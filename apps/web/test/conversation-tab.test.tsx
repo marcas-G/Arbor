@@ -19,7 +19,7 @@ import {
   currentWorkTypical,
   detailTypical,
   transcriptTypical,
-} from "../src/views/fixtures.js";
+} from "./fixtures/views.js";
 
 // jsdom has no layout: Virtuoso renders zero items without measurements.
 // Replace it with a flat renderer that preserves the data/key/startReached

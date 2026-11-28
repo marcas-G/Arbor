@@ -29,7 +29,7 @@ runs:
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
     - name: Install pnpm
-      uses: pnpm/action-setup@v4
+      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       with:
         version: 12.4.2
 
@@ -52,7 +52,7 @@ runs:
 
     - name: Restore hosted pnpm store cache
       if: ${{ inputs.is-hosted == 'true' && inputs.install-deps == 'true' }}
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ inputs.pnpm-store-dir }}
         key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}

@@ -71,7 +71,7 @@ jobs:
       run_functional_ui: ${{ steps.plan_outputs.outputs.run_functional_ui }}
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -116,7 +116,7 @@ jobs:
 
       - name: Upload CI plan
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: arbor-ci-plan-${{ github.sha }}
           path: ci-plan.json
@@ -137,7 +137,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -182,11 +182,27 @@ jobs:
       - name: Manifest and CI planner checks
         run: pnpm test:manifest
 
+      - name: CI and health script unit tests
+        run: node --test scripts/ci/*.test.mjs
+
+      - name: Naming rule unit tests
+        run: pnpm test:naming
+
+      - name: Design-chain integrity check
+        run: node scripts/governance/check-design-chain.mjs
+
+      - name: Production import audit
+        run: node scripts/governance/audit-imports.mjs
+
       - name: Semantic-naming transition gate
-        run: node scripts/governance/check-semantic-naming.mjs --baseline "${{ steps.comparison_base.outputs.sha }}"
+        env:
+          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
+        run: node scripts/governance/check-semantic-naming.mjs --baseline "$BASE_SHA"
 
       - name: Source-size transition gate
-        run: node scripts/governance/check-source-lines.mjs --baseline "${{ steps.comparison_base.outputs.sha }}"
+        env:
+          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
+        run: node scripts/governance/check-source-lines.mjs --baseline "$BASE_SHA"
 
   build:
     # Build once and share dist outputs with unit, functional, functional-ui,
@@ -204,7 +220,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Arbor environment
         uses: ./.github/actions/setup-arbor
@@ -242,7 +258,7 @@ jobs:
           find "$cache_dir" -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
 
       - name: Upload build outputs
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: arbor-dist-${{ github.sha }}
           path: arbor-dist.tar.gz
@@ -274,17 +290,17 @@ jobs:
     name: unit (${{ matrix.shard }}/${{ needs.plan.outputs.unit_shard_total }})
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download CI plan (hosted)
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: arbor-ci-plan-${{ github.sha }}
 
       - name: Download build outputs (hosted)
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: arbor-dist-${{ github.sha }}
 
@@ -353,7 +369,7 @@ jobs:
 
       - name: Upload coverage shard (hosted)
         if: ${{ always() && needs.plan.outputs.collect_coverage == 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: arbor-coverage-shard-${{ matrix.shard }}-${{ github.sha }}
           if-no-files-found: warn
@@ -384,17 +400,17 @@ jobs:
     name: functional (${{ matrix.shard }}/10)
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download CI plan (hosted)
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: arbor-ci-plan-${{ github.sha }}
 
       - name: Download build outputs (hosted)
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: arbor-dist-${{ github.sha }}
 
@@ -416,12 +432,14 @@ jobs:
           tmp-subdir: shard-${{ matrix.shard }}
 
       - name: Functional journey (shard ${{ matrix.shard }}/10)
+        env:
+          FUNCTIONAL_SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
-          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/10" --files-only)"
+          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${FUNCTIONAL_SHARD}/10" --files-only)"
           mapfile -t FILES <<< "$files_output"
           if [ "${#FILES[@]}" -eq 0 ] || [ -z "${FILES[0]}" ]; then
-            echo "Required functional shard ${{ matrix.shard }}/10 resolved zero files; failing closed." >&2
+            echo "Required functional shard ${FUNCTIONAL_SHARD}/10 resolved zero files; failing closed." >&2
             exit 1
           fi
           echo "running ${#FILES[@]} files"
@@ -442,11 +460,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download build outputs (hosted)
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: arbor-dist-${{ github.sha }}
 
@@ -479,10 +497,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download build outputs
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: arbor-dist-${{ github.sha }}
 
@@ -490,12 +508,12 @@ jobs:
         run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 12.4.2
 
       - name: Install Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.21.0
           cache: pnpm
@@ -527,7 +545,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -541,7 +559,7 @@ jobs:
       - name: Download coverage shards (hosted)
         if: ${{ needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: arbor-coverage-shard-*-${{ github.sha }}
           path: coverage-shards/
@@ -561,7 +579,7 @@ jobs:
 
       - name: Upload merged coverage
         if: ${{ always() && needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: arbor-coverage-${{ github.sha }}
           if-no-files-found: warn
@@ -572,7 +590,7 @@ jobs:
         id: audit
         if: always()
         continue-on-error: true
-        run: pnpm audit --audit-level high --json > audit.json
+        run: pnpm audit --prod --audit-level high --json > audit.json
 
       - name: Health snapshot
         if: always()
@@ -585,7 +603,7 @@ jobs:
 
       - name: Upload health snapshot
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: arbor-health-${{ github.sha }}
           if-no-files-found: warn
@@ -605,7 +623,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Evaluate merge gate
         env:

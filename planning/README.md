@@ -7,7 +7,7 @@ The files in this directory are historical planning, governance and
 verification evidence for their recorded source revisions. They are not a
 single mutable current-status document. Use `docs/CURRENT_STATE.md`,
 `docs/KNOWN_PROBLEMS.md`, and `docs/OPEN_QUESTIONS.md` for the maintained
-present-tense project assessment. As of 2026-11-09 the runtime schema is 55;
+present-tense project assessment. As of 2026-11-25 the runtime schema is 57;
 older schema references in result files remain part of their original audit
 record.
 
@@ -15,11 +15,15 @@ record.
 
 ```text
 planning/
-├── phases/    # one file per phase: P0 — P12
-├── tasks/     # task breakdown per phase, derived from the phase file
-├── gaps/      # Design Gaps: questions the frozen design does not answer
-└── results/   # completion evidence per phase: verification output, test runs, review notes
+├── gaps/                # Design Gaps: questions the frozen design does not answer
+├── proposals/           # Accepted and pending design/governance proposals
+├── release/             # Historical release-candidate contract records
+├── results/             # Historical phase completion evidence (retained per GOVERNANCE.md)
+├── reviews/             # Retained paradigm review reference notes
+├── testing/             # Historical capability test evidence and indexes
+└── tool-surface-review/ # Tool-surface review inputs
 ```
+(Historical `phases/` and `tasks/` breakdown directories were retired in `e834a361`; see `docs/engineering/` for active engineering governance.)
 
 ## Conventions
 
@@ -76,18 +80,5 @@ proposing further product work.
 
 Design Gaps `DG-01` … `DG-06` (`planning/gaps/`) and `P1-DG-01` … `P1-DG-11`
 are `RESOLVED`. P0 and P1 planning are frozen. The environment baseline
-(Node 24.21.0 / pnpm 12.4.2) is provided via the pinned image
-`arbor-node24:24.21.0` and the project `env.sh` wrapper.
-P0 is COMPLETE (`planning/results/P0.result.md`).
-P1 is COMPLETE (`planning/results/P1.result.md`).
-P2 is COMPLETE (`planning/results/P2.result.md`).
-P3 is COMPLETE (`planning/results/P3.result.md`).
-P4 is COMPLETE (`planning/results/P4.result.md`).
-P5 is COMPLETE (`planning/results/P5.result.md`).
-P6 is COMPLETE (`planning/results/P6.result.md`).
-P7 is COMPLETE (`planning/results/P7.result.md`).
-P8 is COMPLETE (`planning/results/P8.result.md`).
-P9 is COMPLETE (`planning/results/P9.result.md`).
-P10 is COMPLETE (`planning/results/P10.result.md`).
-P11 is COMPLETE (`planning/results/P11.result.md`).
-P12 is COMPLETE and FORMALLY CLOSED (`planning/results/P12.result.md`).
+(Node 24.21.0 / pnpm 12.4.2) is provided via `.nvmrc`, the pinned image
+`arbor-node24:24.21.0`, and the project `env.sh` wrapper.

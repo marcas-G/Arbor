@@ -15,12 +15,6 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceTab } from "../src/api/router.js";
-import {
-  detailNoCurrentWork,
-  transcriptPage2,
-  treeWsFixture,
-  unavailableProblem,
-} from "../src/pages/workspace/fixtures.js";
 import { WorkspacePage } from "../src/pages/workspace/WorkspacePage.js";
 import {
   SessionContext,
@@ -33,7 +27,13 @@ import {
   detailTypical,
   inboxTypical,
   transcriptTypical,
-} from "../src/views/fixtures.js";
+} from "./fixtures/views.js";
+import {
+  detailNoCurrentWork,
+  transcriptPage2,
+  treeWsFixture,
+  unavailableProblem,
+} from "./fixtures/workspace.js";
 
 type MockOutcome = { readonly dto: unknown } | { readonly problem: Problem };
 type ViewHandler = (request: Record<string, unknown>) => MockOutcome;

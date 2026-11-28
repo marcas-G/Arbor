@@ -4,7 +4,7 @@
  * 经 `id()` cast（同 views/fixtures.ts 约定）。
  */
 import type { AttentionRes, Problem } from "@arbor/api-contracts";
-import { workDetailCurrent } from "../work/fixtures.js";
+import { workDetailCurrent } from "./work.js";
 
 const id = (value: string): never => value as never;
 
