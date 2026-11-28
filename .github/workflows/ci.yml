@@ -48,7 +48,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 10
@@ -104,6 +104,16 @@ jobs:
         continue-on-error: true
         run: node scripts/ci/plan.mjs --report ci-plan.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Cache CI plan on local runner volume
+        if: ${{ !(github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
+        run: |
+          set -euo pipefail
+          cache_dir="/pnpm-store/.arbor-ci-cache"
+          mkdir -p "$cache_dir"
+          cp ci-plan.json "$cache_dir/plan-${GITHUB_SHA}.json.tmp.$$"
+          mv "$cache_dir/plan-${GITHUB_SHA}.json.tmp.$$" "$cache_dir/plan-${GITHUB_SHA}.json"
+          find "$cache_dir" -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
+
       - name: Upload CI plan
         if: always()
         uses: actions/upload-artifact@v6
@@ -121,7 +131,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 20
@@ -188,7 +198,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 15
@@ -221,6 +231,16 @@ jobs:
           fi
           tar -czf arbor-dist.tar.gz "${dirs[@]}"
 
+      - name: Cache build outputs on local runner volume
+        if: ${{ !(github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
+        run: |
+          set -euo pipefail
+          cache_dir="/pnpm-store/.arbor-ci-cache"
+          mkdir -p "$cache_dir"
+          cp arbor-dist.tar.gz "$cache_dir/dist-${GITHUB_SHA}.tar.gz.tmp.$$"
+          mv "$cache_dir/dist-${GITHUB_SHA}.tar.gz.tmp.$$" "$cache_dir/dist-${GITHUB_SHA}.tar.gz"
+          find "$cache_dir" -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
+
       - name: Upload build outputs
         uses: actions/upload-artifact@v6
         with:
@@ -231,7 +251,7 @@ jobs:
 
   unit:
     # Run the selected core inventory using prebuilt dist artifacts.
-    # Full unit runs shard 3-way across isolated containers (~2-3 min wall-clock
+    # Full unit runs shard 4-way across isolated containers (~2 min wall-clock
     # instead of ~9 min); focused selected runs use 1 shard. Full regression
     # mode (push to master / merge_group / full-ci) emits per-shard JSON
     # coverage merged in the `health` job.
@@ -242,13 +262,13 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=3 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2.5 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 25
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.unit_shards_json) }}
     name: unit (${{ matrix.shard }}/${{ needs.plan.outputs.unit_shard_total }})
@@ -256,15 +276,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download CI plan
+      - name: Download CI plan (hosted)
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
         uses: actions/download-artifact@v7
         with:
           name: arbor-ci-plan-${{ github.sha }}
 
-      - name: Download build outputs
+      - name: Download build outputs (hosted)
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
         uses: actions/download-artifact@v7
         with:
           name: arbor-dist-${{ github.sha }}
+
+      - name: Load CI plan and build outputs (local volume)
+        if: ${{ !(github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
+        run: |
+          set -euo pipefail
+          cp "/pnpm-store/.arbor-ci-cache/plan-${GITHUB_SHA}.json" ci-plan.json
+          cp "/pnpm-store/.arbor-ci-cache/dist-${GITHUB_SHA}.tar.gz" arbor-dist.tar.gz
 
       - name: Unpack build outputs
         run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
@@ -307,8 +336,22 @@ jobs:
             pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts --maxWorkers=4 --retry=0
           fi
 
-      - name: Upload coverage shard
-        if: always() && needs.plan.outputs.collect_coverage == 'true'
+      - name: Cache coverage shard on local runner volume
+        if: ${{ always() && needs.plan.outputs.collect_coverage == 'true' && !(github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
+        env:
+          UNIT_SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          src="coverage-shard-${UNIT_SHARD}/coverage-final.json"
+          if [ -f "$src" ]; then
+            dest_dir="/pnpm-store/.arbor-ci-cache/cov-${GITHUB_SHA}/shard-${UNIT_SHARD}"
+            mkdir -p "$dest_dir"
+            cp "$src" "$dest_dir/coverage-final.json.tmp.$$"
+            mv "$dest_dir/coverage-final.json.tmp.$$" "$dest_dir/coverage-final.json"
+          fi
+
+      - name: Upload coverage shard (hosted)
+        if: ${{ always() && needs.plan.outputs.collect_coverage == 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
         uses: actions/upload-artifact@v6
         with:
           name: arbor-coverage-shard-${{ matrix.shard }}-${{ github.sha }}
@@ -318,7 +361,7 @@ jobs:
           overwrite: true
 
   functional:
-    # Daemon-boot functional journey, LPT timing-balanced across up to 6 shards.
+    # Daemon-boot functional journey, LPT timing-balanced across up to 10 shards.
     # Non-required runs skip at job level; partial selections (e.g. 5-file smoke)
     # only materialize the shards that actually have assigned files.
     needs: [plan, build]
@@ -328,29 +371,38 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=3 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2.5 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 35
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 10
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.required_shards_json) }}
-    name: functional (${{ matrix.shard }}/6)
+    name: functional (${{ matrix.shard }}/10)
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download CI plan
+      - name: Download CI plan (hosted)
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
         uses: actions/download-artifact@v7
         with:
           name: arbor-ci-plan-${{ github.sha }}
 
-      - name: Download build outputs
+      - name: Download build outputs (hosted)
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
         uses: actions/download-artifact@v7
         with:
           name: arbor-dist-${{ github.sha }}
+
+      - name: Load CI plan and build outputs (local volume)
+        if: ${{ !(github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
+        run: |
+          set -euo pipefail
+          cp "/pnpm-store/.arbor-ci-cache/plan-${GITHUB_SHA}.json" ci-plan.json
+          cp "/pnpm-store/.arbor-ci-cache/dist-${GITHUB_SHA}.tar.gz" arbor-dist.tar.gz
 
       - name: Unpack build outputs
         run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
@@ -362,13 +414,13 @@ jobs:
           pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
           tmp-subdir: shard-${{ matrix.shard }}
 
-      - name: Functional journey (shard ${{ matrix.shard }}/6)
+      - name: Functional journey (shard ${{ matrix.shard }}/10)
         run: |
           set -euo pipefail
-          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/6" --files-only)"
+          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/10" --files-only)"
           mapfile -t FILES <<< "$files_output"
           if [ "${#FILES[@]}" -eq 0 ] || [ -z "${FILES[0]}" ]; then
-            echo "Required functional shard ${{ matrix.shard }}/6 resolved zero files; failing closed." >&2
+            echo "Required functional shard ${{ matrix.shard }}/10 resolved zero files; failing closed." >&2
             exit 1
           fi
           echo "running ${#FILES[@]} files"
@@ -383,7 +435,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'mcr.microsoft.com/playwright:v1.63.0-noble' || 'localhost:5000/arbor-ci/playwright:1.63.0' }}
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 25
@@ -391,10 +443,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download build outputs
+      - name: Download build outputs (hosted)
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local') }}
         uses: actions/download-artifact@v7
         with:
           name: arbor-dist-${{ github.sha }}
+
+      - name: Load build outputs (local volume)
+        if: ${{ !(github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
+        run: |
+          set -euo pipefail
+          cp "/pnpm-store/.arbor-ci-cache/dist-${GITHUB_SHA}.tar.gz" arbor-dist.tar.gz
 
       - name: Unpack build outputs
         run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
@@ -461,7 +520,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 15
@@ -478,13 +537,20 @@ jobs:
           pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
           verify-storage: "false"
 
-      - name: Download coverage shards
-        if: ${{ needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' }}
+      - name: Download coverage shards (hosted)
+        if: ${{ needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
         continue-on-error: true
         uses: actions/download-artifact@v7
         with:
           pattern: arbor-coverage-shard-*-${{ github.sha }}
           path: coverage-shards/
+
+      - name: Load coverage shards (local volume)
+        if: ${{ needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' && !(github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) }}
+        run: |
+          set -euo pipefail
+          rm -rf coverage-shards
+          cp -r "/pnpm-store/.arbor-ci-cache/cov-${GITHUB_SHA}" coverage-shards
 
       - name: Merge coverage shards
         if: ${{ needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' }}
