@@ -6,6 +6,7 @@ import {
   buildCiPlan,
   checkSummaryMarkdown,
   FUNCTIONAL_SHARD_TOTAL,
+  githubOutputsFromPlan,
   POLICY,
   planSummaryMarkdown,
   policyDigest,
@@ -15,15 +16,13 @@ import {
 const manifest = JSON.parse(
   readFileSync(new URL("../../tests/manifest.json", import.meta.url), "utf8"),
 );
+const smokeFiles = [...new Set(manifest.groups.smoke)].sort();
 const smokeAndSentinels = [
   ...new Set([...manifest.groups.smoke, ...manifest.groups.crashSentinels]),
 ].sort();
 const root = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 const inventory = collectFunctionalShardFiles().map((path) =>
   path.slice(root.length + 1),
-);
-const smokeAndSentinelsInWalk = smokeAndSentinels.filter((path) =>
-  inventory.includes(path),
 );
 
 test("policy digest binds the policy version via sha256", () => {
@@ -33,6 +32,39 @@ test("policy digest binds the policy version via sha256", () => {
   const mutated = structuredClone(POLICY);
   mutated.buckets[1].all.push("examples/**");
   assert.notEqual(policyDigest(mutated), digest);
+});
+
+test("full mode overrides active selection for push-to-master and full-ci", () => {
+  const plan = buildCiPlan(["docs/engineering/ci-architecture.md"], {
+    mode: "full",
+    baseSha: "1111111111111111111111111111111111111111",
+    sourceSha: "2222222222222222222222222222222222222222",
+  });
+  assert.equal(plan.mode, "full");
+  assert.equal(plan.classification, "full-override");
+  assert.equal(plan.selection.core.scope, "full");
+  assert.equal(plan.selection.functional.scope, "full");
+  assert.equal(plan.selection.functionalUi.scope, "full");
+  assert.equal(plan.requiredChecks.unit.required, true);
+  assert.equal(plan.requiredChecks.web.required, true);
+  assert.equal(plan.requiredChecks.functional.required, true);
+  assert.equal(
+    plan.requiredChecks.functional.shards.length,
+    FUNCTIONAL_SHARD_TOTAL,
+  );
+  assert.equal(plan.requiredChecks["functional-ui"].required, true);
+  assert.deepEqual(plan.audit.wouldSkipChecks, []);
+  assert.deepEqual(plan.audit.wouldSkipFunctionalFiles, []);
+
+  const outputs = githubOutputsFromPlan(plan);
+  assert.equal(outputs.mode, "full");
+  assert.equal(outputs.collect_coverage, "true");
+  assert.equal(outputs.coverage_mode, "full");
+  assert.equal(outputs.unit_shards_json, "[1,2,3]");
+  assert.equal(outputs.unit_shard_total, "3");
+  assert.equal(outputs.run_build, "true");
+  assert.equal(outputs.build_web, "true");
+  assert.equal(outputs.base_sha, "1111111111111111111111111111111111111111");
 });
 
 test("pure documentation diff plans the static lane only", () => {
@@ -62,6 +94,13 @@ test("pure documentation diff plans the static lane only", () => {
   ]);
   assert.deepEqual(plan.audit.wouldSkipFunctionalFiles, [...inventory].sort());
   assert.equal(plan.mode, "active");
+
+  const outputs = githubOutputsFromPlan(plan);
+  assert.equal(outputs.run_build, "false");
+  assert.equal(outputs.run_unit, "false");
+  assert.equal(outputs.run_functional, "false");
+  assert.equal(outputs.required_shards_json, "[]");
+  assert.equal(outputs.coverage_mode, "not-run");
 });
 
 test("agent-runtime change plans core full plus the crash-sentinel family", () => {
@@ -83,6 +122,10 @@ test("agent-runtime change plans core full plus the crash-sentinel family", () =
     plan.audit.wouldSkipFunctionalFiles,
     inventory.filter((path) => !smokeAndSentinels.includes(path)).sort(),
   );
+  // Active PRs skip V8 coverage instrumentation overhead while keeping full unit runs.
+  const outputs = githubOutputsFromPlan(plan);
+  assert.equal(outputs.collect_coverage, "false");
+  assert.equal(outputs.coverage_mode, "focused");
 });
 
 test("execution-runtime change and documentation riders stay in the runtime bucket", () => {
@@ -114,7 +157,7 @@ test("web change plans the web build and the browser lane, not core", () => {
   assert.equal(plan.requiredChecks.unit.required, false);
 });
 
-test("provider changes select the provider core contract only", () => {
+test("provider changes select the provider core contract only, excluding shared core wiring", () => {
   const plan = buildCiPlan([
     "packages/model-context/src/model-catalog.ts",
     "docs/engineering/provider-boundaries.md",
@@ -137,13 +180,70 @@ test("provider changes select the provider core contract only", () => {
   assert.equal(plan.requiredChecks.functional.required, false);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
   assert.equal(plan.requiredChecks.web.required, false);
+  const providerOutputs = githubOutputsFromPlan(plan);
+  assert.equal(providerOutputs.unit_shards_json, "[1]");
+  assert.equal(providerOutputs.unit_shard_total, "1");
+
+  // Shared ports and composition root must NEVER be downgraded into provider-only selection.
+  for (const criticalPath of [
+    "packages/ports/src/provider.ts",
+    "apps/single-workspace/src/composition.ts",
+    "apps/single-workspace/src/main.ts",
+  ]) {
+    const critical = buildCiPlan([criticalPath]);
+    assert.equal(critical.classification, "unclassified", criticalPath);
+    assert.equal(critical.selection.core.scope, "full", criticalPath);
+    assert.equal(critical.selection.functional.scope, "full", criticalPath);
+  }
+});
+
+test("domain, contracts, and application buckets enable fast safe PR selection", () => {
+  const domain = buildCiPlan(["packages/domain/src/work.ts"]);
+  assert.equal(domain.classification, "domain");
+  assert.equal(domain.selection.core.scope, "full");
+  assert.equal(domain.selection.functional.scope, "smoke");
+  assert.deepEqual(domain.selection.functional.files, smokeFiles);
+  assert.equal(domain.requiredChecks.web.required, false);
+  assert.equal(domain.requiredChecks["functional-ui"].required, false);
+  // Smoke has 5 files across 6 shards -> shard 6 has 0 files and is skipped!
+  assert.equal(
+    domain.requiredChecks.functional.shards.length,
+    smokeFiles.length,
+  );
+
+  const contracts = buildCiPlan(["packages/api-contracts/src/views.ts"]);
+  assert.equal(contracts.classification, "contracts");
+  assert.equal(contracts.selection.core.scope, "full");
+  assert.equal(contracts.selection.functional.scope, "smoke");
+  assert.equal(contracts.requiredChecks.web.required, true);
+  assert.equal(contracts.requiredChecks["functional-ui"].required, true);
+
+  const app = buildCiPlan(["packages/application/src/work-service.ts"]);
+  assert.equal(app.classification, "application");
+  assert.equal(app.selection.core.scope, "full");
+  assert.equal(app.selection.functional.scope, "smoke+risk-selected");
+});
+
+test("multi-area PRs compose the union of their buckets instead of falling back to full", () => {
+  const mixed = buildCiPlan([
+    "packages/domain/src/work.ts",
+    "packages/application/src/work-service.ts",
+    "apps/web/src/pages/work.tsx",
+  ]);
+  assert.equal(mixed.classification, "mixed:application+domain+web");
+  assert.equal(mixed.selection.core.scope, "full");
+  assert.equal(mixed.selection.functional.scope, "smoke+risk-selected");
+  assert.equal(mixed.selection.functionalUi.scope, "full");
+  assert.equal(mixed.requiredChecks.web.required, true);
 });
 
 test("CI-only changes keep the static and planner checks", () => {
   const plan = buildCiPlan([
     ".github/workflows/ci.yml",
     ".github/workflows/codeql.yml",
+    ".github/actions/setup-arbor/action.yml",
     "scripts/ci/plan.mjs",
+    "scripts/ci/merge-gate.mjs",
   ]);
   assert.equal(plan.classification, "ci");
   assert.equal(plan.selection.core.scope, "none");
@@ -153,6 +253,9 @@ test("CI-only changes keep the static and planner checks", () => {
   assert.equal(plan.requiredChecks.functional.required, false);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
   assert.equal(plan.requiredChecks.web.required, false);
+  const ciOutputs = githubOutputsFromPlan(plan);
+  assert.equal(ciOutputs.unit_shards_json, "[]");
+  assert.equal(ciOutputs.unit_shard_total, "0");
 });
 
 test("lockfile change plans the complete conservative full selection", () => {
@@ -175,7 +278,6 @@ test("lockfile change plans the complete conservative full selection", () => {
 
 test("unclassifiable diffs fall back to conservative full selection", () => {
   for (const paths of [
-    ["packages/domain/src/work.ts"],
     ["packages/agent-runtime/src/a.ts", "apps/single-workspace/src/b.ts"],
     ["vendor/generated/opaque-output.bin"],
     [],
@@ -203,18 +305,17 @@ test("impact-map risk tags escalate within the bucket, never below it", () => {
   assert.equal(schema.selection.functional.scope, "full");
   assert.equal(schema.selection.functionalUi.scope, "full");
 
-  const permissions = buildCiPlan([
-    "packages/agent-runtime/src/permission-policy.ts",
-  ]);
+  const permissions = buildCiPlan(["packages/domain/src/permission-policy.ts"]);
   assert.ok(permissions.riskTags.includes("permissions"));
   assert.equal(permissions.selection.core.scope, "full");
+  assert.equal(permissions.selection.functional.scope, "smoke+risk-selected");
   assert.equal(permissions.selection.functionalUi.scope, "full");
 
   const plain = buildCiPlan(["packages/agent-runtime/src/model-decision.ts"]);
   assert.equal(plain.selection.functionalUi.scope, "none");
 });
 
-test("shard accounting keeps selection and inventory consistent", () => {
+test("shard accounting includes s1-s4 capability suite with zero notInShardWalk", () => {
   const plan = buildCiPlan(["packages/agent-runtime/src/agent-loop-driver.ts"]);
   const shards = plan.selection.functional.shards;
   assert.deepEqual(
@@ -222,28 +323,29 @@ test("shard accounting keeps selection and inventory consistent", () => {
     Array.from({ length: FUNCTIONAL_SHARD_TOTAL }, (_, i) => String(i + 1)),
   );
   assert.equal(plan.selection.functional.shardTotal, FUNCTIONAL_SHARD_TOTAL);
-  const selectedInWalk = Object.values(shards).reduce(
+  const selectedInShards = Object.values(shards).reduce(
     (sum, shard) => sum + shard.selected,
     0,
   );
-  const totalInWalk = Object.values(shards).reduce(
+  const totalInShards = Object.values(shards).reduce(
     (sum, shard) => sum + shard.total,
     0,
   );
-  // The smoke group's s1-s4 capability file runs in the lane include set
-  // but is not part of the shard walk, so it has no shard assignment.
-  assert.equal(selectedInWalk, smokeAndSentinelsInWalk.length);
+  assert.equal(selectedInShards, smokeAndSentinels.length);
   assert.equal(
-    totalInWalk,
-    selectedInWalk + plan.audit.wouldSkipFunctionalFiles.length,
+    totalInShards,
+    selectedInShards + plan.audit.wouldSkipFunctionalFiles.length,
   );
   assert.equal(
     plan.requiredChecks.functional.shards.length,
     FUNCTIONAL_SHARD_TOTAL,
   );
-  assert.deepEqual(plan.selection.functional.notInShardWalk, [
-    "tests/capability/black-box/s1-s4-public-api.test.ts",
-  ]);
+  // Every configured functionalVitest file — including s1-s4-public-api.test.ts —
+  // is now part of the shard walk.
+  assert.deepEqual(plan.selection.functional.notInShardWalk, []);
+  assert.ok(
+    inventory.includes("tests/capability/black-box/s1-s4-public-api.test.ts"),
+  );
 });
 
 test("active summaries report selected and skipped lanes", () => {
@@ -265,10 +367,7 @@ test("active summaries report selected and skipped lanes", () => {
     new RegExp(`functional shard 3/${FUNCTIONAL_SHARD_TOTAL}`),
   );
   assert.match(shard, /this shard runs the selected files/i);
-  assert.match(
-    shard,
-    /selected files for this shard: \*\*\d+\*\* of \*\*\d+\*\*/i,
-  );
+  assert.match(shard, /selected files for this shard: \*\*\d+\*\*/i);
 
   const ui = checkSummaryMarkdown(plan, "functional-ui");
   assert.match(ui, /functional-ui/);
@@ -276,5 +375,8 @@ test("active summaries report selected and skipped lanes", () => {
 
   const docsPlan = buildCiPlan(["docs/engineering/README.md"]);
   const docsShard = shardSummaryMarkdown(docsPlan, 1, FUNCTIONAL_SHARD_TOTAL);
-  assert.match(docsShard, /selection would not require any functional file/i);
+  assert.match(
+    docsShard,
+    /selection does not require any functional file for this shard/i,
+  );
 });

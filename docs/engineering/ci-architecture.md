@@ -34,11 +34,44 @@ merge-blocking evidence — slowness never defers a required invariant.
 
 The adopted implementation keeps six functional shards and caps hosted and
 local execution at six concurrent shards. Container UIDs match the runner
-workspace owner, hosted jobs use a writable per-job pnpm store, and Linux
-process-tree cleanup distinguishes zombie descendants from live processes
-while retaining the descendant disappearance check. These boundaries are part
-of the CI contract because otherwise a green test result can depend on runner
-filesystem ownership or PID-reaping timing.
+workspace owner, hosted jobs use a writable per-job pnpm store with
+`actions/cache` restoration, and Linux process-tree cleanup distinguishes
+zombie descendants from live processes while retaining the descendant
+disappearance check. These boundaries are part of the CI contract because
+otherwise a green test result can depend on runner filesystem ownership or
+PID-reaping timing.
+
+### Implemented P0 + P1 optimizations (2026-11-29)
+
+- **PR vs Main separation**: `push` to `master`, `workflow_dispatch`, and PRs
+  carrying the `full-ci` label run `plan.mjs --mode full` (complete
+  deterministic regression + V8 coverage); ordinary PRs use composable
+  impact selection (`docs-only`, `ci`, `provider`, `web`, `domain`,
+  `contracts`, `runtime`, `application`, or their union, failing closed to
+  full on unknown paths or shared core wiring such as `packages/ports/**`,
+  `composition.ts`, and `main.ts`).
+- **Manifest-unified LPT functional sharding**: `functional-shard.mjs` reads
+  `tests/manifest.json` directly (including
+  `tests/capability/black-box/s1-s4-public-api.test.ts`) and uses greedy
+  Longest Processing Time bin-packing over `tests/ci-timings.json`, reducing
+  6-shard skew from ~1,340s spread (523s–1,867s) to <1s spread (~1,235s each).
+- **Build-once, test-many & zero-cost skips**: `.github/actions/setup-arbor`
+  restores the hosted pnpm store cache; a single `build` job packages
+  `dist/` once for `unit`, `functional`, `functional-ui`, and `web`;
+  non-required jobs/shards skip at job level without container startup or
+  full checkout; `check-source-lines.mjs` moved to `static` so test jobs use
+  shallow checkouts.
+- **3-way unit sharding & cross-runner coverage merge**: full `unit` runs
+  shard 3-way (`--shard=N/3 --maxWorkers=4`), cutting core unit wall-clock
+  from ~9 min to ~2–3 min while focused `selected` runs stay 1 shard. Full
+  regression runs emit per-shard JSON coverage merged in `health` via
+  `scripts/ci/merge-coverage.mjs` (normalizing runner workspace paths,
+  merging by source span, and failing closed if any shard is missing).
+- **Health & Merge Gate fixes**: `health` now runs after `[plan, static, unit]`
+  with the real comparison `base_sha` and `fetch-depth: 0` (fixing empty-diff
+  P0/whitespace checks); `Arbor Merge Gate` (`scripts/ci/merge-gate.mjs`)
+  validates every job result against `plan` outputs and rejects unexpected
+  skips.
 
 ## PR-CI job DAG (stage-2 target)
 

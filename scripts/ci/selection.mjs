@@ -22,7 +22,6 @@ const checkName =
   lane === "core" ? "unit" : lane === "functionalUi" ? "functional-ui" : lane;
 const check = plan.requiredChecks?.[checkName];
 const selection = plan.selection?.[lane] ?? { scope: "full", files: [] };
-const required = check?.required === true;
 
 if (args.includes("--files-only")) {
   if (lane !== "functional") {
@@ -39,14 +38,26 @@ if (args.includes("--files-only")) {
   ) {
     throw new Error("invalid --shard value");
   }
-  const inventory = collectFunctionalShardFiles().map((path) =>
-    path.replaceAll("\\", "/").replace(`${process.cwd()}/`, ""),
-  );
-  const selected = new Set(selection.files ?? []);
-  for (const file of shardFiles(inventory, index, total)) {
-    if (selection.scope === "full" || selected.has(file)) console.log(file);
+  const candidates =
+    Array.isArray(selection.files) && selection.files.length > 0
+      ? selection.files
+      : selection.scope === "full"
+        ? collectFunctionalShardFiles().map((path) =>
+            path.replaceAll("\\", "/").replace(`${process.cwd()}/`, ""),
+          )
+        : [];
+  for (const file of shardFiles(candidates, index, total)) {
+    console.log(file);
   }
   process.exit(0);
+}
+
+let required = check?.required === true;
+if (lane === "functional" && args.includes("--shard")) {
+  const [index] = argument("--shard", args).split("/").map(Number);
+  if (Array.isArray(check?.shards)) {
+    required = check.shards.includes(index);
+  }
 }
 
 console.log(`required=${required}`);

@@ -1,0 +1,67 @@
+name: Setup Arbor CI Environment
+description: Configure git safe directory, pnpm, optional hosted pnpm store cache, isolated TMPDIR, and dependencies.
+
+inputs:
+  is-hosted:
+    description: "'true' on GitHub-hosted ubuntu runners, 'false' on local arbor-ci runners"
+    required: true
+  pnpm-store-dir:
+    description: Path to pnpm store directory
+    required: true
+  tmp-subdir:
+    description: Optional subdirectory under $GITHUB_WORKSPACE/.ci-tmp
+    required: false
+    default: ""
+  verify-storage:
+    description: "'true' to run verify-runner-storage.mjs"
+    required: false
+    default: "true"
+  install-deps:
+    description: "'true' to run pnpm install --frozen-lockfile"
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Mark checkout safe for container user
+      shell: bash
+      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+    - name: Install pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        version: 12.4.2
+
+    - name: Verify Linux runner storage
+      if: ${{ inputs.verify-storage == 'true' }}
+      shell: bash
+      run: node scripts/ci/verify-runner-storage.mjs
+
+    - name: Prepare isolated local temp directory
+      shell: bash
+      env:
+        TMP_SUBDIR: ${{ inputs.tmp-subdir }}
+      run: |
+        ci_tmp="$GITHUB_WORKSPACE/.ci-tmp${TMP_SUBDIR:+/$TMP_SUBDIR}"
+        mkdir -p "$ci_tmp"
+        chmod 700 "$ci_tmp"
+        echo "TMPDIR=$ci_tmp" >> "$GITHUB_ENV"
+        echo "TMP=$ci_tmp" >> "$GITHUB_ENV"
+        echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
+
+    - name: Restore hosted pnpm store cache
+      if: ${{ inputs.is-hosted == 'true' && inputs.install-deps == 'true' }}
+      uses: actions/cache@v4
+      with:
+        path: ${{ inputs.pnpm-store-dir }}
+        key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: |
+          pnpm-store-linux-
+
+    - name: Install dependencies
+      if: ${{ inputs.install-deps == 'true' }}
+      shell: bash
+      env:
+        STORE_DIR: ${{ inputs.pnpm-store-dir }}
+      run: pnpm install --frozen-lockfile --store-dir "$STORE_DIR"
