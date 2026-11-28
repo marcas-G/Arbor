@@ -13,8 +13,11 @@
  * an allowlist of paths.
  */
 
-/** Path segments like `p39-`, `ah7/`, `p10.test.ts`, `p3/` directories. */
-export const PATH_PATTERN = /(^|[-_/])(p|ah)[0-9]{1,3}([-_/]|\.test\.|$)/u;
+/**
+ * Path segments like `p39-`, `ah7/`, `p10.test.ts`, `runnable-source-p7.ts`,
+ * `model-output-ah6.functional.test.ts`, `vitest.ah10-*.config.ts`, `p3/`.
+ */
+export const PATH_PATTERN = /(^|[-_/.])(p|ah)[0-9]{1,3}([-_/.]|$)/iu;
 
 /**
  * New exported-ish symbol declarations carrying a planning code:

@@ -5,6 +5,7 @@ import {
   checkDomainImports,
   checkEdges,
   checkForbiddenPatterns,
+  LEGACY_EFFECT_CATCH_CEILINGS,
   type PackageManifest,
 } from "./package-dag.js";
 
@@ -16,6 +17,7 @@ const readManifests = (dirName: string): ReadonlyArray<PackageManifest> => {
     return [];
   }
   return readdirSync(dir)
+    .sort()
     .filter((entry) => existsSync(join(dir, entry, "package.json")))
     .map((entry) => {
       const manifest = JSON.parse(
@@ -51,7 +53,7 @@ const readSources = (
     return [];
   }
   const files: Array<{ readonly path: string; readonly source: string }> = [];
-  for (const entry of readdirSync(dir)) {
+  for (const entry of readdirSync(dir).sort()) {
     const srcDir = join(dir, entry, "src");
     if (!existsSync(srcDir)) {
       continue;
@@ -59,8 +61,8 @@ const readSources = (
     for (const file of readdirSync(srcDir, {
       recursive: true,
       encoding: "utf8",
-    })) {
-      if (!file.endsWith(".ts")) {
+    }).sort()) {
+      if (!file.endsWith(".ts") && !file.endsWith(".tsx")) {
         continue;
       }
       files.push({
@@ -78,6 +80,7 @@ const readDomainSources = (): ReadonlyArray<{
 }> => {
   const srcDir = join(repoRoot, "packages", "domain", "src");
   return readdirSync(srcDir, { recursive: true, encoding: "utf8" })
+    .sort()
     .filter((entry) => entry.endsWith(".ts"))
     .map((entry) => ({
       path: `packages/domain/src/${entry}`,
@@ -109,25 +112,64 @@ describe("package DAG architecture", () => {
   });
 
   it("adapters depend on domain and ports only", () => {
-    for (const adapter of ["persistence-sqlite", "environment-local"]) {
-      expect([...dependenciesOf(adapter)].sort()).toEqual(["domain", "ports"]);
+    const adapters = readManifests("adapters");
+    expect(adapters.length).toBeGreaterThan(0);
+    for (const adapter of adapters) {
+      expect(
+        [...adapter.internalDependencies].sort(),
+        `adapter ${adapter.name}`,
+      ).toEqual(["domain", "ports"]);
     }
   });
 
-  it("no catch-all error handling or service locator outside domain", () => {
+  it("no unratcheted Effect v4 catch-all error/cause handling or service locator in production sources", () => {
     const sources = [
       ...readSources("packages"),
       ...readSources("adapters"),
-    ].filter((file) => !file.path.startsWith("packages/domain/"));
+      ...readSources("apps"),
+    ];
+    const sourcePaths = new Set(sources.map((file) => file.path));
+    for (const path of Object.keys(LEGACY_EFFECT_CATCH_CEILINGS)) {
+      expect(sourcePaths.has(path), `stale ceiling entry: ${path}`).toBe(true);
+    }
     expect(checkForbiddenPatterns(sources)).toEqual([]);
   });
 
-  it("checker fails on a synthetic forbidden pattern", () => {
+  it("checker fails on synthetic Effect v4 catch, catchCause, ceiling growth, and service locator patterns", () => {
     expect(
       checkForbiddenPatterns([
-        { path: "x.ts", source: "Effect.catchAll(foo)" },
+        { path: "x.ts", source: "program.pipe(Effect.catch(() => fallback))" },
       ]),
     ).toEqual(["x.ts: forbidden catch-all error handling"]);
+
+    expect(
+      checkForbiddenPatterns([
+        {
+          path: "y.ts",
+          source: "program.pipe(Effect.catchCause(() => Effect.void))",
+        },
+      ]),
+    ).toEqual(["y.ts: forbidden catch-all cause handling"]);
+
+    expect(
+      checkForbiddenPatterns([
+        {
+          path: "packages/tool-runtime/src/runtime.ts",
+          source: [
+            "a.pipe(Effect.catch(() => Effect.void));",
+            "b.pipe(Effect.catch(() => Effect.void));",
+          ].join("\n"),
+        },
+      ]),
+    ).toEqual([
+      "packages/tool-runtime/src/runtime.ts: forbidden catch-all error handling (2 > 1 allowed)",
+    ]);
+
+    expect(
+      checkForbiddenPatterns([
+        { path: "z.ts", source: "Context.unsafeGet(ctx, Service)" },
+      ]),
+    ).toEqual(["z.ts: forbidden service locator"]);
   });
 
   it("domain declares no internal dependency", () => {
@@ -135,7 +177,7 @@ describe("package DAG architecture", () => {
     expect(domain?.internalDependencies).toEqual([]);
   });
 
-  it("domain imports only relative, effect, or node: specifiers", () => {
+  it("domain imports only relative or effect specifiers (zero node: imports)", () => {
     expect(checkDomainImports(readDomainSources())).toEqual([]);
   });
 
@@ -159,11 +201,34 @@ describe("package DAG architecture", () => {
     ).toEqual(["deep import: application -> domain/src/internal"]);
   });
 
-  it("domain import checker fails on an infrastructure import", () => {
+  it("domain import checker rejects node:, single/double-quoted, side-effect, and dynamic imports", () => {
     expect(
       checkDomainImports([
-        { path: "x.ts", source: 'import { db } from "sqlite";' },
+        { path: "a.ts", source: 'import { db } from "sqlite";' },
+        { path: "b.ts", source: 'import { createHash } from "node:crypto";' },
+        { path: "c.ts", source: "import { readFileSync } from 'node:fs';" },
+        { path: "d.ts", source: 'import "node:fs";' },
+        { path: "e.ts", source: "import 'node:path';" },
+        { path: "f.ts", source: 'const m = await import("node:crypto");' },
+        { path: "g.ts", source: "type T = typeof import('node:os');" },
+        {
+          path: "clean.ts",
+          source: [
+            '// Mentioning import "node:crypto" in a comment is allowed',
+            'import { Schema } from "effect";',
+            "import { WorkId } from './ids.js';",
+            'type S = typeof import("./environment.js").EnvironmentSnapshot;',
+          ].join("\n"),
+        },
       ]),
-    ).toEqual(['x.ts: forbidden import "sqlite"']);
+    ).toEqual([
+      'a.ts: forbidden import "sqlite"',
+      'b.ts: forbidden import "node:crypto"',
+      'c.ts: forbidden import "node:fs"',
+      'd.ts: forbidden import "node:fs"',
+      'e.ts: forbidden import "node:path"',
+      'f.ts: forbidden import "node:crypto"',
+      'g.ts: forbidden import "node:os"',
+    ]);
   });
 });
