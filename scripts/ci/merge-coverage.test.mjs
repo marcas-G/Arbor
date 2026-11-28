@@ -16,7 +16,7 @@ import {
   normalizeCoverageFilePath,
 } from "./merge-coverage.mjs";
 
-test("normalizeCoverageFilePath collapses distinct runner workspace roots to repo-relative paths", () => {
+test("normalizeCoverageFilePath collapses distinct runner workspace roots without truncating nested directories", () => {
   assert.equal(
     normalizeCoverageFilePath(
       "/home/lgao/actions-runner/arbor-ci-3/_work/Arbor/Arbor/packages/domain/src/work.ts",
@@ -28,6 +28,18 @@ test("normalizeCoverageFilePath collapses distinct runner workspace roots to rep
       "/home/runner/work/Arbor/Arbor/adapters/persistence-sqlite/src/migrations.ts",
     ),
     "adapters/persistence-sqlite/src/migrations.ts",
+  );
+  assert.equal(
+    normalizeCoverageFilePath(
+      "/home/runner/work/Arbor/Arbor/apps/single-workspace/src/adapters/fake.ts",
+    ),
+    "apps/single-workspace/src/adapters/fake.ts",
+  );
+  assert.equal(
+    normalizeCoverageFilePath(
+      "/home/lgao/actions-runner/arbor-ci-4/_work/Arbor/Arbor/adapters/sandbox-windows/scripts/probe.ts",
+    ),
+    "adapters/sandbox-windows/scripts/probe.ts",
   );
 });
 

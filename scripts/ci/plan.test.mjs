@@ -157,32 +157,24 @@ test("web change plans the web build and the browser lane, not core", () => {
   assert.equal(plan.requiredChecks.unit.required, false);
 });
 
-test("provider changes select the provider core contract only, excluding shared core wiring", () => {
+test("provider changes run full sharded unit plus functional smoke, excluding shared core wiring", () => {
   const plan = buildCiPlan([
     "packages/model-context/src/model-catalog.ts",
     "docs/engineering/provider-boundaries.md",
     "planning/testing/provider-qualification/dep-env/qualification.json",
   ]);
   assert.equal(plan.classification, "provider");
-  assert.equal(plan.selection.core.scope, "selected");
-  assert.deepEqual(plan.selection.core.files, [
-    "adapters/provider-openai/test/provider-client.test.ts",
-    "apps/single-workspace/test/provider-config.test.ts",
-    "packages/model-context/test/binding-fingerprint.test.ts",
-    "packages/model-context/test/model-catalog.test.ts",
-    "tests/provider-qualification/gate-c-l1-contracts.test.ts",
-    "tests/provider-qualification/gate-c-l2.test.ts",
-    "tests/providers-tools.test.ts",
-  ]);
-  assert.equal(plan.selection.functional.scope, "none");
+  assert.equal(plan.selection.core.scope, "full");
+  assert.equal(plan.selection.functional.scope, "smoke");
+  assert.deepEqual(plan.selection.functional.files, smokeFiles);
   assert.equal(plan.selection.functionalUi.scope, "none");
   assert.equal(plan.requiredChecks.unit.required, true);
-  assert.equal(plan.requiredChecks.functional.required, false);
+  assert.equal(plan.requiredChecks.functional.required, true);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
   assert.equal(plan.requiredChecks.web.required, false);
   const providerOutputs = githubOutputsFromPlan(plan);
-  assert.equal(providerOutputs.unit_shards_json, "[1]");
-  assert.equal(providerOutputs.unit_shard_total, "1");
+  assert.equal(providerOutputs.unit_shards_json, "[1,2,3]");
+  assert.equal(providerOutputs.unit_shard_total, "3");
 
   // Shared ports and composition root must NEVER be downgraded into provider-only selection.
   for (const criticalPath of [
@@ -237,7 +229,7 @@ test("multi-area PRs compose the union of their buckets instead of falling back 
   assert.equal(mixed.requiredChecks.web.required, true);
 });
 
-test("CI-only changes keep the static and planner checks", () => {
+test("CI-only changes exercise static, build, full unit, web, and functional smoke", () => {
   const plan = buildCiPlan([
     ".github/workflows/ci.yml",
     ".github/workflows/codeql.yml",
@@ -246,16 +238,17 @@ test("CI-only changes keep the static and planner checks", () => {
     "scripts/ci/merge-gate.mjs",
   ]);
   assert.equal(plan.classification, "ci");
-  assert.equal(plan.selection.core.scope, "none");
-  assert.equal(plan.selection.functional.scope, "none");
+  assert.equal(plan.selection.core.scope, "full");
+  assert.equal(plan.selection.functional.scope, "smoke");
+  assert.deepEqual(plan.selection.functional.files, smokeFiles);
   assert.equal(plan.selection.functionalUi.scope, "none");
-  assert.equal(plan.requiredChecks.unit.required, false);
-  assert.equal(plan.requiredChecks.functional.required, false);
+  assert.equal(plan.requiredChecks.unit.required, true);
+  assert.equal(plan.requiredChecks.functional.required, true);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
-  assert.equal(plan.requiredChecks.web.required, false);
+  assert.equal(plan.requiredChecks.web.required, true);
   const ciOutputs = githubOutputsFromPlan(plan);
-  assert.equal(ciOutputs.unit_shards_json, "[]");
-  assert.equal(ciOutputs.unit_shard_total, "0");
+  assert.equal(ciOutputs.unit_shards_json, "[1,2,3]");
+  assert.equal(ciOutputs.unit_shard_total, "3");
 });
 
 test("lockfile change plans the complete conservative full selection", () => {

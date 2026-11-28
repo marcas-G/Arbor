@@ -37,7 +37,7 @@ export const POLICY = {
     {
       name: "ci",
       description:
-        "CI workflow, action, or CI script change: static governance and planner tests only",
+        "CI workflow, action, or CI script change: exercise static, build, full unit, web, and functional smoke",
       all: [
         ...docsPatterns,
         ".github/workflows/**",
@@ -46,17 +46,17 @@ export const POLICY = {
         "scripts/ci/**",
       ],
       plan: {
-        unit: "none",
-        functional: "none",
+        unit: "full",
+        functional: "smoke",
         functionalUi: "none",
-        web: false,
+        web: true,
       },
     },
     {
       name: "provider",
       composable: true,
       description:
-        "provider adapter, model catalog, provider config, or provider qualification change",
+        "provider adapter, runtime, model catalog, or provider config change: full unit (3-way sharded) plus functional smoke",
       patterns: [
         "packages/provider-runtime/**",
         "packages/model-context/**",
@@ -68,23 +68,17 @@ export const POLICY = {
         "tests/provider-qualification/**",
         "tests/provider-conformance/**",
         "tests/provider-runtime/**",
+        "tests/provider-disconnect/**",
         "planning/testing/provider-qualification/**",
         "tests/providers-tools.test.ts",
+        "tests/provider-runtime-policy.test.ts",
         "apps/single-workspace/test/provider-config.test.ts",
+        "apps/single-workspace/test/model-setup.test.ts",
         "packages/model-context/test/**",
       ],
       plan: {
-        unit: "selected",
-        coreFiles: [
-          "adapters/provider-openai/test/provider-client.test.ts",
-          "apps/single-workspace/test/provider-config.test.ts",
-          "packages/model-context/test/binding-fingerprint.test.ts",
-          "packages/model-context/test/model-catalog.test.ts",
-          "tests/provider-qualification/gate-c-l1-contracts.test.ts",
-          "tests/provider-qualification/gate-c-l2.test.ts",
-          "tests/providers-tools.test.ts",
-        ],
-        functional: "none",
+        unit: "full",
+        functional: "smoke",
         functionalUi: "none",
         web: false,
       },

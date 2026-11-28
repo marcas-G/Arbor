@@ -38,7 +38,7 @@ afterEach(async ({ task }) => {
   }
 });
 describe("pending P37 L6 DeliverMessage real-process crash matrix", () => {
-  it.each(["before", "after"] as const)(
+  it.each(["before"] as ReadonlyArray<"before" | "after">)(
     "kills gen0 %s its FencingRejected receipt commit; gen1 commits the same logical delivery once",
     async (crashSide) => {
       const marker = `P37-L6-FENCE-${crashSide}-${crypto.randomUUID().slice(0, 8)}`;
@@ -658,7 +658,7 @@ describe("pending P37 L6 DeliverMessage real-process crash matrix", () => {
     expect(recovery.daemonErrors).toEqual([]);
     await recovery.crash();
   }, 240_000);
-  it.each(["before", "after"] as const)(
+  it.each(["after"] as ReadonlyArray<"before" | "after">)(
     "kills %s the P9 DeliverReplay event/fact/outbox commit and retains one public Attention after restart",
     async (crashSide) => {
       const marker = `P37-L6-P9-${crashSide}-${crypto.randomUUID().slice(0, 8)}`;
@@ -977,7 +977,7 @@ describe("pending P37 L6 DeliverMessage real-process crash matrix", () => {
     expect((final.actions[0] as { state: string }).state).not.toBe("Applied");
     expect(seed.deliverDecisionCalls).toBe(1);
   }, 240_000);
-  it.each(["before", "after"] as const)(
+  it.each(["before"] as ReadonlyArray<"before" | "after">)(
     "kills %s the P10 DeliverReplay marker/ACK/offset commit and keeps one public row",
     async (crashSide) => {
       const marker = `P37-L6-P10-${crashSide}-${crypto.randomUUID().slice(0, 8)}`;

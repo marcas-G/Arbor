@@ -9,32 +9,53 @@
 //     than trusting V8's per-shard numeric IDs.
 //   - Fails closed when `--expected-shards` does not match discovered shards.
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REPO_ROOT_ANCHORS = [
-  "/packages/",
-  "/adapters/",
-  "/apps/",
-  "/scripts/",
-  "/tests/",
-];
+const defaultRepoRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+const REPO_ROOT_ANCHOR_RE =
+  /(?:^|\/)((?:packages|adapters|apps|scripts|tests)\/.+)$/;
 
-export function normalizeCoverageFilePath(filePath) {
-  const posix = String(filePath).replaceAll("\\", "/");
-  for (const anchor of REPO_ROOT_ANCHORS) {
-    const index = posix.lastIndexOf(anchor);
-    if (index >= 0) {
-      return posix.slice(index + 1);
+export function normalizeCoverageFilePath(
+  filePath,
+  repoRoot = defaultRepoRoot,
+) {
+  const posix = String(filePath).replaceAll("\\", "/").replace(/^\.\//, "");
+  // Collect all candidate relative suffixes starting at a known top-level repo
+  // directory, ordered from longest (leftmost anchor) to shortest.
+  const candidates = [];
+  let cursor = 0;
+  while (cursor < posix.length) {
+    const slice = posix.slice(cursor);
+    const match = REPO_ROOT_ANCHOR_RE.exec(slice);
+    if (!match) break;
+    const candidate = match[1];
+    candidates.push(candidate);
+    const candidateStart = cursor + slice.indexOf(candidate);
+    const nextSlash = posix.indexOf("/", candidateStart);
+    if (nextSlash < 0) break;
+    cursor = nextSlash + 1;
+  }
+  if (candidates.length === 0) return posix;
+  if (repoRoot) {
+    for (const candidate of candidates) {
+      if (existsSync(join(repoRoot, candidate))) return candidate;
     }
   }
-  return posix.replace(/^\.\//, "");
+  // Fall back to the longest (leftmost top-level directory) match so nested
+  // subdirectories like `apps/single-workspace/src/adapters/x.ts` are never
+  // truncated to `adapters/x.ts`.
+  return candidates[0];
 }
 
 const posKey = (pos) => (pos ? `${pos.line ?? ""}:${pos.column ?? ""}` : "");

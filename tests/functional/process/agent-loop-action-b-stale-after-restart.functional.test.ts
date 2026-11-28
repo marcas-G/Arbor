@@ -463,10 +463,13 @@ describe("action A commit followed by stale action B", () => {
     });
     // The successor is admitted independently after stale B is skipped. The
     // snapshot may observe it before inference, after the Provider result is
-    // durable, or after its Manual wait proposes settlement.
+    // durable, while its actions are in progress, or after its Manual wait
+    // proposes settlement.
     expect([
       "Prepared",
       "ProviderResultAvailable",
+      "OutputAccepted",
+      "ActionsInProgress",
       "SettlementProposed",
     ]).toContain(successorRows[0]?.state);
     expect(

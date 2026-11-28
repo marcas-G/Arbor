@@ -3,7 +3,8 @@
 //
 // Validates every CI job's actual outcome against the auditable CI plan
 // outputs emitted by `plan`. Prevents skipped required jobs from silently
-// passing branch protection and surfaces a single deterministic verdict.
+// passing branch protection and enforces `health` (audit, duplication, P0
+// defect delta, whitespace, and coverage merge) as merge-blocking.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -67,6 +68,7 @@ export function evaluateMergeGate({ outputs, results }) {
   checkResult("web", runWeb, results.web);
   checkResult("functional", runFunctional, results.functional);
   checkResult("functional-ui", runFunctionalUi, results["functional-ui"]);
+  checkResult("health", true, results.health);
 
   return {
     ok: failures.length === 0,
@@ -123,6 +125,7 @@ if (
       web: env.RESULT_WEB ?? "",
       functional: env.RESULT_FUNCTIONAL ?? "",
       "functional-ui": env.RESULT_FUNCTIONAL_UI ?? "",
+      health: env.RESULT_HEALTH ?? "",
     },
   });
   console.log(formatMergeGateMarkdown(verdict));

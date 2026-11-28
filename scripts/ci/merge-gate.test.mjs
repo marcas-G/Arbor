@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluateMergeGate, formatMergeGateMarkdown } from "./merge-gate.mjs";
 
-test("merge gate passes when all required lanes succeed and non-required lanes are skipped", () => {
+test("merge gate passes when all required lanes and health succeed and non-required lanes are skipped", () => {
   const verdict = evaluateMergeGate({
     outputs: {
       mode: "active",
@@ -21,12 +21,44 @@ test("merge gate passes when all required lanes succeed and non-required lanes a
       web: "skipped",
       functional: "skipped",
       "functional-ui": "skipped",
+      health: "success",
     },
   });
   assert.equal(verdict.ok, true);
   assert.deepEqual(verdict.failures, []);
   const markdown = formatMergeGateMarkdown(verdict);
   assert.match(markdown, /Verdict: \*\*PASS\*\*/);
+});
+
+test("merge gate fails if health fails or is skipped", () => {
+  for (const healthResult of ["failure", "skipped", "cancelled"]) {
+    const verdict = evaluateMergeGate({
+      outputs: {
+        mode: "active",
+        classification: "docs-only",
+        run_build: "false",
+        run_unit: "false",
+        run_web: "false",
+        run_functional: "false",
+        run_functional_ui: "false",
+      },
+      results: {
+        plan: "success",
+        static: "success",
+        build: "skipped",
+        unit: "skipped",
+        web: "skipped",
+        functional: "skipped",
+        "functional-ui": "skipped",
+        health: healthResult,
+      },
+    });
+    assert.equal(verdict.ok, false, healthResult);
+    assert.ok(
+      verdict.failures.some((msg) => msg.startsWith("health:")),
+      healthResult,
+    );
+  }
 });
 
 test("merge gate fails if a required lane is unexpectedly skipped", () => {
@@ -48,6 +80,7 @@ test("merge gate fails if a required lane is unexpectedly skipped", () => {
       web: "skipped",
       functional: "skipped",
       "functional-ui": "success",
+      health: "success",
     },
   });
   assert.equal(verdict.ok, false);
@@ -67,6 +100,7 @@ test("merge gate fails closed when plan itself fails or outputs are missing", ()
       web: "skipped",
       functional: "skipped",
       "functional-ui": "skipped",
+      health: "success",
     },
   });
   assert.equal(verdict.ok, false);
@@ -94,6 +128,7 @@ test("merge gate fails when a non-required lane fails or is cancelled", () => {
       web: "skipped",
       functional: "skipped",
       "functional-ui": "skipped",
+      health: "success",
     },
   });
   assert.equal(verdict.ok, false);

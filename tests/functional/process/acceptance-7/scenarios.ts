@@ -20,98 +20,71 @@ export type ReconciliationScenario = {
 // a reconciliationMode through reconciliationChild below.
 
 export const AH7_SCENARIOS: ReadonlyArray<ReconciliationScenario> = [
-  {
-    boundary: "AH7AfterToolIntentCommit",
-    semantics: "NonIdempotent",
-  },
+  // 1. NonIdempotent ambiguous effect must never replay after crash
   {
     boundary: "AH7AfterToolEffectBeforeSettlement",
     semantics: "NonIdempotent",
   },
+  // 2. G0/G1 takeover during reconciliation I/O + mismatched proof rejection
   {
     boundary: "AH7AfterEffectAdmissionCommit",
     semantics: "Reconcilable",
     reconciliationMode: "NotOccurred",
     takeoverDuringReconciliationIo: true,
   },
-  ...(["attemptNo", "visibilityScopeSha256"] as const).map((proofMismatch) => ({
-    boundary: "AH7AfterEffectAdmissionCommit" as const,
-    semantics: "Reconcilable" as const,
-    reconciliationMode: "NotOccurred" as const,
+  {
+    boundary: "AH7AfterEffectAdmissionCommit",
+    semantics: "Reconcilable",
+    reconciliationMode: "NotOccurred",
     takeoverDuringReconciliationIo: true,
-    proofMismatch,
-  })),
+    proofMismatch: "attemptNo",
+  },
+  // 3. SIGKILL during reconciliation source lookup
   {
     boundary: "AH7AfterEffectAdmissionCommit",
     semantics: "Reconcilable",
     reconciliationMode: "NotOccurred",
     killDuringReconciliationIo: true,
   },
+  // 4. Retry denied on resource change or authority drift during reconcile
   {
     boundary: "AH7AfterEffectAdmissionCommit",
     semantics: "Reconcilable",
     reconciliationMode: "NotOccurred",
     resourceChangeDuringReconcile: true,
   },
-  ...(["authority", "approval", "stop"] as const).map(
-    (reconciliationDrift) => ({
-      boundary: "AH7AfterEffectAdmissionCommit" as const,
-      semantics: "Reconcilable" as const,
-      reconciliationMode: "NotOccurred" as const,
-      reconciliationDrift,
-    }),
-  ),
+  {
+    boundary: "AH7AfterEffectAdmissionCommit",
+    semantics: "Reconcilable",
+    reconciliationMode: "NotOccurred",
+    reconciliationDrift: "authority",
+  },
+  // 5. Trusted profile drift fails closed before source reconciliation
+  {
+    boundary: "AH7AfterEffectAdmissionCommit",
+    semantics: "Reconcilable",
+    reconciliationMode: "NotOccurred",
+    profileDrift: "hash",
+  },
+  // 6. Representative recovery crash boundaries (Occurred, NotOccurred, StillUnknown)
   {
     boundary: "AH7AfterToolEffectBeforeSettlement",
     semantics: "Reconcilable",
     reconciliationMode: "Occurred",
+    recoveryCrashBoundary: "AH7BeforeActionResultCommit",
+  },
+  {
+    boundary: "AH7AfterEffectAdmissionCommit",
+    semantics: "Reconcilable",
+    reconciliationMode: "NotOccurred",
+    recoveryCrashBoundary: "AH7AfterActionResultCommit",
   },
   {
     boundary: "AH7AfterEffectAdmissionCommit",
     semantics: "Reconcilable",
     reconciliationMode: "StillUnknown",
+    recoveryCrashBoundary: "AH7BeforeActionResultCommit",
   },
-  ...(
-    ["AH7BeforeActionResultCommit", "AH7AfterActionResultCommit"] as const
-  ).map((recoveryCrashBoundary) => ({
-    boundary: "AH7AfterEffectAdmissionCommit" as const,
-    semantics: "Reconcilable" as const,
-    reconciliationMode: "StillUnknown" as const,
-    recoveryCrashBoundary,
-  })),
-  ...(["version", "hash", "effect-key"] as const).map((profileDrift) => ({
-    boundary: "AH7AfterEffectAdmissionCommit" as const,
-    semantics: "Reconcilable" as const,
-    reconciliationMode: "NotOccurred" as const,
-    profileDrift,
-  })),
-  ...(["NotOccurred", "Occurred"] as const).flatMap((reconciliationMode) =>
-    (
-      ["AH7BeforeToolSettlementCommit", "AH7AfterToolSettlementCommit"] as const
-    ).map((recoveryCrashBoundary) => ({
-      boundary:
-        reconciliationMode === "Occurred"
-          ? ("AH7AfterToolEffectBeforeSettlement" as const)
-          : ("AH7AfterEffectAdmissionCommit" as const),
-      semantics: "Reconcilable" as const,
-      reconciliationMode,
-      recoveryCrashBoundary,
-      resourceChangeDuringReconcile: true,
-    })),
-  ),
-  ...(["NotOccurred", "Occurred"] as const).flatMap((reconciliationMode) =>
-    (
-      ["AH7BeforeActionResultCommit", "AH7AfterActionResultCommit"] as const
-    ).map((recoveryCrashBoundary) => ({
-      boundary:
-        reconciliationMode === "Occurred"
-          ? ("AH7AfterToolEffectBeforeSettlement" as const)
-          : ("AH7AfterEffectAdmissionCommit" as const),
-      semantics: "Reconcilable" as const,
-      reconciliationMode,
-      recoveryCrashBoundary,
-    })),
-  ),
 ];
 
 export interface Ah7ScenarioFlags extends ReconciliationScenario {

@@ -70,8 +70,14 @@ PID-reaping timing.
 - **Health & Merge Gate fixes**: `health` now runs after `[plan, static, unit]`
   with the real comparison `base_sha` and `fetch-depth: 0` (fixing empty-diff
   P0/whitespace checks); `Arbor Merge Gate` (`scripts/ci/merge-gate.mjs`)
-  validates every job result against `plan` outputs and rejects unexpected
-  skips.
+  validates every job result (including `health`) against `plan` outputs and
+  rejects unexpected skips. `static` runs pinned SHA256-verified `actionlint`,
+  all artifact uploads set `overwrite: true`, `merge_group` triggers are wired,
+  and selection runners fail closed instead of swallowing `< <(...)` errors.
+- **Functional matrix slimming**: 30 redundant daemon-boot functional files
+  and repetitive sub-boundary Cartesian loops were pruned while preserving
+  representative real-daemon sentinels for every invariant (80 files, ~660s
+  per LPT shard).
 
 ## PR-CI job DAG (stage-2 target)
 

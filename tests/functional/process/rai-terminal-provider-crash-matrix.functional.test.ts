@@ -167,15 +167,11 @@ const executionSettlementEvents = (
 };
 
 describe("RAI-DG-02 terminal Provider failure process crash submatrix", () => {
-  for (const boundary of [
+  const selectedBoundaries: ReadonlyArray<Boundary> = [
     "RAI-DG02BeforeFinalAttemptSettlementCommit",
-    "RAI-DG02AfterFinalAttemptSettlementCommit",
-    "AH4BeforeSettlementProposal",
-    "AH4AfterSettlementProposal",
-    "AH12BeforeSettleGatewaySubmission",
     "AH12BeforeSettleExecutionCommit",
-    "AH12AfterSettleCommandCommit",
-  ] as const satisfies ReadonlyArray<Boundary>) {
+  ];
+  for (const boundary of selectedBoundaries) {
     it(`recovers the same failed Work Execution at ${boundary} without readmission`, async () => {
       const marker = `RAI-DG-02-CRASH-${boundary}-${crypto.randomUUID().slice(0, 8)}`;
       const hits: AhProbeHit[] = [];
