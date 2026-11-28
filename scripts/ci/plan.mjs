@@ -35,8 +35,8 @@ const impactMapSha256 = createHash("sha256")
   .digest("hex");
 
 // Must mirror the functional and unit matrix widths in .github/workflows/ci.yml.
-export const FUNCTIONAL_SHARD_TOTAL = 6;
-export const UNIT_SHARD_TOTAL = 3;
+export const FUNCTIONAL_SHARD_TOTAL = 10;
+export const UNIT_SHARD_TOTAL = 4;
 
 const toRelative = (path) => {
   const normalized = path.replaceAll("\\", "/").replace(/^\.\//, "");

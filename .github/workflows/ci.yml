@@ -48,7 +48,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 10
@@ -121,7 +121,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 20
@@ -188,7 +188,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 15
@@ -231,7 +231,7 @@ jobs:
 
   unit:
     # Run the selected core inventory using prebuilt dist artifacts.
-    # Full unit runs shard 3-way across isolated containers (~2-3 min wall-clock
+    # Full unit runs shard 4-way across isolated containers (~2 min wall-clock
     # instead of ~9 min); focused selected runs use 1 shard. Full regression
     # mode (push to master / merge_group / full-ci) emits per-shard JSON
     # coverage merged in the `health` job.
@@ -242,13 +242,13 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=3 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2.5 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 25
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.unit_shards_json) }}
     name: unit (${{ matrix.shard }}/${{ needs.plan.outputs.unit_shard_total }})
@@ -318,7 +318,7 @@ jobs:
           overwrite: true
 
   functional:
-    # Daemon-boot functional journey, LPT timing-balanced across up to 6 shards.
+    # Daemon-boot functional journey, LPT timing-balanced across up to 10 shards.
     # Non-required runs skip at job level; partial selections (e.g. 5-file smoke)
     # only materialize the shards that actually have assigned files.
     needs: [plan, build]
@@ -328,16 +328,16 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=3 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2.5 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 35
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 10
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.required_shards_json) }}
-    name: functional (${{ matrix.shard }}/6)
+    name: functional (${{ matrix.shard }}/10)
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -362,13 +362,13 @@ jobs:
           pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
           tmp-subdir: shard-${{ matrix.shard }}
 
-      - name: Functional journey (shard ${{ matrix.shard }}/6)
+      - name: Functional journey (shard ${{ matrix.shard }}/10)
         run: |
           set -euo pipefail
-          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/6" --files-only)"
+          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/10" --files-only)"
           mapfile -t FILES <<< "$files_output"
           if [ "${#FILES[@]}" -eq 0 ] || [ -z "${FILES[0]}" ]; then
-            echo "Required functional shard ${{ matrix.shard }}/6 resolved zero files; failing closed." >&2
+            echo "Required functional shard ${{ matrix.shard }}/10 resolved zero files; failing closed." >&2
             exit 1
           fi
           echo "running ${#FILES[@]} files"
@@ -383,7 +383,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'mcr.microsoft.com/playwright:v1.63.0-noble' || 'localhost:5000/arbor-ci/playwright:1.63.0' }}
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 25
@@ -461,7 +461,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 15

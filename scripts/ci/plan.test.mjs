@@ -60,8 +60,8 @@ test("full mode overrides active selection for push-to-master and full-ci", () =
   assert.equal(outputs.mode, "full");
   assert.equal(outputs.collect_coverage, "true");
   assert.equal(outputs.coverage_mode, "full");
-  assert.equal(outputs.unit_shards_json, "[1,2,3]");
-  assert.equal(outputs.unit_shard_total, "3");
+  assert.equal(outputs.unit_shards_json, "[1,2,3,4]");
+  assert.equal(outputs.unit_shard_total, "4");
   assert.equal(outputs.run_build, "true");
   assert.equal(outputs.build_web, "true");
   assert.equal(outputs.base_sha, "1111111111111111111111111111111111111111");
@@ -173,8 +173,8 @@ test("provider changes run full sharded unit plus functional smoke, excluding sh
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
   assert.equal(plan.requiredChecks.web.required, false);
   const providerOutputs = githubOutputsFromPlan(plan);
-  assert.equal(providerOutputs.unit_shards_json, "[1,2,3]");
-  assert.equal(providerOutputs.unit_shard_total, "3");
+  assert.equal(providerOutputs.unit_shards_json, "[1,2,3,4]");
+  assert.equal(providerOutputs.unit_shard_total, "4");
 
   // Shared ports and composition root must NEVER be downgraded into provider-only selection.
   for (const criticalPath of [
@@ -247,8 +247,8 @@ test("CI-only changes exercise static, build, full unit, web, and functional smo
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
   assert.equal(plan.requiredChecks.web.required, true);
   const ciOutputs = githubOutputsFromPlan(plan);
-  assert.equal(ciOutputs.unit_shards_json, "[1,2,3]");
-  assert.equal(ciOutputs.unit_shard_total, "3");
+  assert.equal(ciOutputs.unit_shards_json, "[1,2,3,4]");
+  assert.equal(ciOutputs.unit_shard_total, "4");
 });
 
 test("lockfile change plans the complete conservative full selection", () => {

@@ -27,21 +27,24 @@ test("collectFunctionalShardFiles matches manifest functionalVitest exactly", ()
 test("LPT sharding covers every file exactly once and balances total weight tightly", () => {
   const timings = loadFunctionalTimings();
   const all = collectFunctionalShardFiles();
-  const bins = packShards(all, 6, timings);
-  assert.equal(bins.length, 6);
+  const bins = packShards(all, 10, timings);
+  assert.equal(bins.length, 10);
 
   const flattened = bins.flatMap((bin) => bin.files).sort();
   assert.deepEqual(flattened, [...all].sort());
 
   const weights = bins.map((bin) => bin.weightSeconds);
   const spread = Math.max(...weights) - Math.min(...weights);
-  // Measured timings pack all 110 files into 6 shards within < 30s spread (vs > 1300s before).
+  // Measured timings pack all 80 files into 10 shards within < 40s spread.
   assert.ok(
-    spread < 30,
-    `expected tight LPT shard balance (<30s spread), got spread=${spread.toFixed(1)}s (${weights.join(", ")})`,
+    spread < 40,
+    `expected tight LPT shard balance (<40s spread), got spread=${spread.toFixed(1)}s (${weights.join(", ")})`,
   );
 
-  for (let index = 1; index <= 6; index += 1) {
-    assert.deepEqual(shardFiles(all, index, 6, timings), bins[index - 1].files);
+  for (let index = 1; index <= 10; index += 1) {
+    assert.deepEqual(
+      shardFiles(all, index, 10, timings),
+      bins[index - 1].files,
+    );
   }
 });
