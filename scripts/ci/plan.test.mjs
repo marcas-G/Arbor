@@ -54,14 +54,14 @@ test("pure documentation diff plans the static lane only", () => {
   assert.deepEqual(plan.requiredChecks.functional.shards, []);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
   assert.equal(plan.requiredChecks.health.required, true);
-  assert.deepEqual(plan.audit.wouldSkipChecks.sort(), [
+  assert.deepEqual(plan.shadow.wouldSkipChecks.sort(), [
     "functional",
     "functional-ui",
     "unit",
     "web",
   ]);
-  assert.deepEqual(plan.audit.wouldSkipFunctionalFiles, [...inventory].sort());
-  assert.equal(plan.mode, "active");
+  assert.deepEqual(plan.shadow.wouldSkipFunctionalFiles, [...inventory].sort());
+  assert.equal(plan.mode, "shadow");
 });
 
 test("agent-runtime change plans core full plus the crash-sentinel family", () => {
@@ -80,7 +80,7 @@ test("agent-runtime change plans core full plus the crash-sentinel family", () =
   assert.equal(plan.requiredChecks.functional.required, true);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
   assert.deepEqual(
-    plan.audit.wouldSkipFunctionalFiles,
+    plan.shadow.wouldSkipFunctionalFiles,
     inventory.filter((path) => !smokeAndSentinels.includes(path)).sort(),
   );
 });
@@ -114,30 +114,6 @@ test("web change plans the web build and the browser lane, not core", () => {
   assert.equal(plan.requiredChecks.unit.required, false);
 });
 
-test("provider changes select the provider core contract only", () => {
-  const plan = buildCiPlan([
-    "packages/model-context/src/model-catalog.ts",
-    "docs/engineering/provider-boundaries.md",
-  ]);
-  assert.equal(plan.classification, "provider");
-  assert.equal(plan.selection.core.scope, "selected");
-  assert.deepEqual(plan.selection.core.files, [
-    "adapters/provider-openai/test/provider-client.test.ts",
-    "apps/single-workspace/test/provider-config.test.ts",
-    "packages/model-context/test/binding-fingerprint.test.ts",
-    "packages/model-context/test/model-catalog.test.ts",
-    "tests/provider-qualification/gate-c-l1-contracts.test.ts",
-    "tests/provider-qualification/gate-c-l2.test.ts",
-    "tests/providers-tools.test.ts",
-  ]);
-  assert.equal(plan.selection.functional.scope, "none");
-  assert.equal(plan.selection.functionalUi.scope, "none");
-  assert.equal(plan.requiredChecks.unit.required, true);
-  assert.equal(plan.requiredChecks.functional.required, false);
-  assert.equal(plan.requiredChecks["functional-ui"].required, false);
-  assert.equal(plan.requiredChecks.web.required, false);
-});
-
 test("lockfile change plans the complete conservative full selection", () => {
   const plan = buildCiPlan(["docs/notes.md", "pnpm-lock.yaml"]);
   assert.equal(plan.classification, "lockfile");
@@ -145,8 +121,8 @@ test("lockfile change plans the complete conservative full selection", () => {
   assert.equal(plan.selection.functional.scope, "full");
   assert.equal(plan.selection.functionalUi.scope, "full");
   assert.equal(plan.requiredChecks.web.required, true);
-  assert.deepEqual(plan.audit.wouldSkipFunctionalFiles, []);
-  assert.deepEqual(plan.audit.wouldSkipChecks, []);
+  assert.deepEqual(plan.shadow.wouldSkipFunctionalFiles, []);
+  assert.deepEqual(plan.shadow.wouldSkipChecks, []);
   assert.equal(
     plan.selection.functional.files.length,
     Object.values(plan.selection.functional.shards).reduce(
@@ -168,7 +144,7 @@ test("unclassifiable diffs fall back to conservative full selection", () => {
     assert.equal(plan.selection.core.scope, "full");
     assert.equal(plan.selection.functional.scope, "full");
     assert.equal(plan.selection.functionalUi.scope, "full");
-    assert.deepEqual(plan.audit.wouldSkipFunctionalFiles, []);
+    assert.deepEqual(plan.shadow.wouldSkipFunctionalFiles, []);
   }
 
   const unknown = buildCiPlan(["vendor/generated/opaque-output.bin"]);
@@ -218,7 +194,7 @@ test("shard accounting keeps selection and inventory consistent", () => {
   assert.equal(selectedInWalk, smokeAndSentinelsInWalk.length);
   assert.equal(
     totalInWalk,
-    selectedInWalk + plan.audit.wouldSkipFunctionalFiles.length,
+    selectedInWalk + plan.shadow.wouldSkipFunctionalFiles.length,
   );
   assert.equal(
     plan.requiredChecks.functional.shards.length,
@@ -229,7 +205,7 @@ test("shard accounting keeps selection and inventory consistent", () => {
   ]);
 });
 
-test("active summaries report selected and skipped lanes", () => {
+test("shadow summaries report without changing behavior", () => {
   const plan = buildCiPlan(
     ["packages/agent-runtime/src/agent-loop-driver.ts"],
     {
@@ -238,7 +214,7 @@ test("active summaries report selected and skipped lanes", () => {
     },
   );
   const overall = planSummaryMarkdown(plan);
-  assert.match(overall, /## Arbor CI plan/);
+  assert.match(overall, /## Arbor CI plan \(shadow mode\)/);
   assert.match(overall, /smoke\+risk-selected/);
   assert.match(overall, /policy digest/i);
 
@@ -247,15 +223,15 @@ test("active summaries report selected and skipped lanes", () => {
     shard,
     new RegExp(`functional shard 3/${FUNCTIONAL_SHARD_TOTAL}`),
   );
-  assert.match(shard, /this shard runs the selected files/i);
   assert.match(
     shard,
-    /selected files for this shard: \*\*\d+\*\* of \*\*\d+\*\*/i,
+    /this job ran the \*\*full\*\* shard; no test was skipped/i,
   );
+  assert.match(shard, /would run \*\*\d+\*\* of \*\*\d+\*\* files/);
 
   const ui = checkSummaryMarkdown(plan, "functional-ui");
   assert.match(ui, /functional-ui/);
-  assert.match(ui, /required by selection: \*\*no\*\*/i);
+  assert.match(ui, /required by selection if active: \*\*no\*\*/i);
 
   const docsPlan = buildCiPlan(["docs/engineering/README.md"]);
   const docsShard = shardSummaryMarkdown(docsPlan, 1, FUNCTIONAL_SHARD_TOTAL);

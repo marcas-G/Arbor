@@ -38,8 +38,14 @@ env:
 
 jobs:
   plan:
-    # Generate the auditable impact plan consumed by every test lane.
-    # Planner failures degrade to a conservative full-selection plan.
+    # CI campaign PR 5 — impact-analysis shadow mode. Generates the CI
+    # Plan for the base..head diff (scripts/ci/plan.mjs, reusing the
+    # checked impact map) and uploads it as an artifact. The plan NEVER
+    # gates anything in this PR: every lane below still runs its
+    # complete inventory; the functional lanes only report what
+    # selection would have skipped in their step summaries. Planner
+    # failures degrade to a conservative full-selection plan so lane
+    # obligations never depend on this job's logic.
     runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -51,7 +57,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
@@ -83,7 +89,7 @@ jobs:
 
       - name: Upload CI plan
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         with:
           name: arbor-ci-plan-${{ github.sha }}
           path: ci-plan.json
@@ -104,7 +110,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
@@ -161,10 +167,7 @@ jobs:
         run: node scripts/governance/check-semantic-naming.mjs --baseline "${{ steps.comparison_base.outputs.sha }}"
 
   unit:
-    # Build once, then run the selected core inventory. Full coverage remains
-    # the release path; focused PR changes keep the required check name while
-    # avoiding an unrelated full-suite rerun.
-    needs: [plan]
+    # Build once, then core tests + the source-size ratchet + coverage.
     runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -176,22 +179,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Mark checkout safe for container user
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve unit selection
-        id: selection
-        run: |
-          node scripts/ci/selection.mjs --plan ci-plan.json --lane core >> "$GITHUB_OUTPUT"
 
       - name: Resolve comparison base
         id: comparison_base
@@ -207,17 +200,14 @@ jobs:
           echo "sha=$base" >> "$GITHUB_OUTPUT"
 
       - name: Install pnpm
-        if: steps.selection.outputs.required == 'true'
         uses: pnpm/action-setup@v4
         with:
           version: 12.4.2
 
       - name: Verify Linux runner storage
-        if: steps.selection.outputs.required == 'true'
         run: node scripts/ci/verify-runner-storage.mjs
 
       - name: Prepare isolated local temp directory
-        if: steps.selection.outputs.required == 'true'
         shell: bash
         run: |
           ci_tmp="$GITHUB_WORKSPACE/.ci-tmp"
@@ -228,33 +218,20 @@ jobs:
           echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
 
       - name: Install dependencies
-        if: steps.selection.outputs.required == 'true'
         run: pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
 
       - name: Build
-        if: steps.selection.outputs.required == 'true'
         run: pnpm build
 
-      - name: Core tests
-        if: steps.selection.outputs.required == 'true'
-        run: |
-          if [ "${{ steps.selection.outputs.scope }}" = "full" ]; then
-            pnpm test:coverage
-          else
-            mapfile -t FILES < <(node -e '
-              const plan = require("./ci-plan.json");
-              for (const file of plan.selection?.core?.files ?? []) console.log(file);
-            ')
-            pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts --no-file-parallelism --maxWorkers=1 --retry=0
-          fi
+      - name: Core tests with coverage (single pass, plan PR 3)
+        run: pnpm test:coverage
 
       - name: Source-size transition gate
-        if: steps.selection.outputs.required == 'true'
         run: node scripts/governance/check-source-lines.mjs --baseline "${{ steps.comparison_base.outputs.sha }}"
 
       - name: Upload coverage
-        if: always() && steps.selection.outputs.scope == 'full'
-        uses: actions/upload-artifact@v6
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: arbor-coverage-${{ github.sha }}
           if-no-files-found: warn
@@ -270,7 +247,6 @@ jobs:
     # while 6 concurrent shards stay inside the CPU budget. The hosted
     # baseline measured 9-31 min per 6-way shard, so balance matters as
     # much as width.
-    needs: [plan]
     runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -291,40 +267,22 @@ jobs:
     name: functional (${{ matrix.shard }}/6)
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Mark checkout safe for container user
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve functional selection
-        id: selection
-        run: |
-          node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/6" >> "$GITHUB_OUTPUT"
-          echo "functional selection: $(cat "$GITHUB_OUTPUT" | tr '\n' ' ')"
-
-      - name: Report skipped functional shard
-        if: steps.selection.outputs.required != 'true'
-        run: node scripts/ci/plan.mjs --report ci-plan.json --shard ${{ matrix.shard }}/6 >> "$GITHUB_STEP_SUMMARY"
-
       - name: Install pnpm
-        if: steps.selection.outputs.required == 'true'
         uses: pnpm/action-setup@v4
         with:
           version: 12.4.2
 
       - name: Verify Linux runner storage
-        if: steps.selection.outputs.required == 'true'
         run: node scripts/ci/verify-runner-storage.mjs
 
       - name: Prepare isolated local temp directory
-        if: steps.selection.outputs.required == 'true'
         shell: bash
         run: |
           ci_tmp="$GITHUB_WORKSPACE/.ci-tmp/shard-${{ matrix.shard }}"
@@ -335,34 +293,40 @@ jobs:
           echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
 
       - name: Install dependencies
-        if: steps.selection.outputs.required == 'true'
         run: pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
 
       - name: Build
-        if: steps.selection.outputs.required == 'true'
         run: pnpm build
 
       - name: Build web dist (daemon serves it; run-suite did this implicitly)
-        if: steps.selection.outputs.required == 'true'
         run: pnpm --filter @arbor/web build
 
+      - name: Download CI plan (shadow mode)
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: arbor-ci-plan-${{ github.sha }}
+
+      - name: Report CI plan shadow summary (advisory only)
+        continue-on-error: true
+        run: |
+          if [ ! -f ci-plan.json ]; then
+            echo "CI plan artifact unavailable; shadow summary skipped (full shard still runs)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node scripts/ci/plan.mjs --report ci-plan.json --shard ${{ matrix.shard }}/6 >> "$GITHUB_STEP_SUMMARY"
+
       - name: Functional release journey (shard ${{ matrix.shard }}/6)
-        if: steps.selection.outputs.required == 'true'
         run: |
           set -e
-          mapfile -t FILES < <(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/6" --files-only)
+          mapfile -t FILES < <(node scripts/testing/functional-shard.mjs ${{ matrix.shard }} 6)
           echo "running ${#FILES[@]} files"
-          if [ "${#FILES[@]}" -gt 0 ]; then
-            pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts
-          else
-            echo "No selected functional files for this shard." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts
 
   functional-ui:
     # The six Playwright browser specs. Kept out of the shards (which run
     # only .functional.test.ts and need no browser). The Microsoft apt
     # mirror 403s transiently on self-hosted runners — one retry.
-    needs: [plan]
     runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -377,34 +341,19 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Mark checkout safe for container user
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve functional UI selection
-        id: selection
-        run: node scripts/ci/selection.mjs --plan ci-plan.json --lane functionalUi >> "$GITHUB_OUTPUT"
-
-      - name: Report skipped functional UI lane
-        if: steps.selection.outputs.required != 'true'
-        run: node scripts/ci/plan.mjs --report ci-plan.json --check functional-ui >> "$GITHUB_STEP_SUMMARY"
-
       - name: Install pnpm
-        if: steps.selection.outputs.required == 'true'
         uses: pnpm/action-setup@v4
         with:
           version: 12.4.2
 
       - name: Prepare isolated local temp directory
-        if: steps.selection.outputs.required == 'true'
         shell: bash
         run: |
           ci_tmp="$GITHUB_WORKSPACE/.ci-tmp/ui"
@@ -415,75 +364,65 @@ jobs:
           echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
 
       - name: Install dependencies
-        if: steps.selection.outputs.required == 'true'
         run: pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
 
       - name: Build
-        if: steps.selection.outputs.required == 'true'
         run: pnpm build
 
       - name: Build web dist
-        if: steps.selection.outputs.required == 'true'
         run: pnpm --filter @arbor/web build
 
+      - name: Download CI plan (shadow mode)
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: arbor-ci-plan-${{ github.sha }}
+
+      - name: Report CI plan shadow summary (advisory only)
+        continue-on-error: true
+        run: |
+          if [ ! -f ci-plan.json ]; then
+            echo "CI plan artifact unavailable; shadow summary skipped (full browser suite still runs)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node scripts/ci/plan.mjs --report ci-plan.json --check functional-ui >> "$GITHUB_STEP_SUMMARY"
+
       - name: Functional UI journey
-        if: steps.selection.outputs.required == 'true'
         run: pnpm test:functional:ui
 
   web:
     # Independent web verification: root Vitest excludes apps/web, so the
     # web package needs its own typecheck, build and unit-test lane.
-    needs: [plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve web selection
-        id: selection
-        run: node scripts/ci/selection.mjs --plan ci-plan.json --lane web >> "$GITHUB_OUTPUT"
-
-      - name: Report skipped web lane
-        if: steps.selection.outputs.required != 'true'
-        run: node scripts/ci/plan.mjs --report ci-plan.json --check web >> "$GITHUB_STEP_SUMMARY"
+        uses: actions/checkout@v4
 
       - name: Install pnpm
-        if: steps.selection.outputs.required == 'true'
         uses: pnpm/action-setup@v4
         with:
           version: 12.4.2
 
       - name: Install Node
-        if: steps.selection.outputs.required == 'true'
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
           cache: pnpm
 
       - name: Install dependencies
-        if: steps.selection.outputs.required == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Build workspace packages
-        if: steps.selection.outputs.required == 'true'
         run: pnpm build
 
       - name: Web typecheck
-        if: steps.selection.outputs.required == 'true'
         run: pnpm --filter @arbor/web typecheck
 
       - name: Web build
-        if: steps.selection.outputs.required == 'true'
         run: pnpm --filter @arbor/web build
 
       - name: Web unit tests
-        if: steps.selection.outputs.required == 'true'
         run: pnpm --filter @arbor/web test
 
   health:
@@ -491,7 +430,7 @@ jobs:
     # lane's coverage artifact. Not a required check (skips are
     # ambiguous when an upstream lane fails); its verdict rides the
     # run summary and the uploaded snapshot.
-    needs: [plan, static, unit, functional, functional-ui, web]
+    needs: [static, unit, functional, functional-ui, web]
     if: always()
     runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
@@ -504,25 +443,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Mark checkout safe for container user
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve health coverage mode
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from "node:fs";
-          const plan = JSON.parse(readFileSync("ci-plan.json", "utf8"));
-          const scope = plan.selection?.core?.scope ?? "full";
-          const mode = scope === "full" ? "full" : scope === "selected" ? "focused" : "not-run";
-          appendFileSync(process.env.GITHUB_ENV, `ARBOR_COVERAGE_MODE=${mode}\n`);
-          NODE
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -534,7 +458,7 @@ jobs:
 
       - name: Download coverage
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v4
         with:
           name: arbor-coverage-${{ github.sha }}
           path: coverage/
@@ -555,7 +479,7 @@ jobs:
 
       - name: Upload health snapshot
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         with:
           name: arbor-health-${{ github.sha }}
           if-no-files-found: warn

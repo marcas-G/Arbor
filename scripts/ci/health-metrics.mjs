@@ -331,7 +331,6 @@ const auditFailed =
   process.env.ARBOR_AUDIT_STATUS !== "success";
 const auditReportMissing =
   Boolean(process.env.ARBOR_AUDIT_JSON) && !auditReport;
-const coverageMode = process.env.ARBOR_COVERAGE_MODE ?? "full";
 const security = auditVulnerabilities
   ? {
       source: "pnpm audit --prod --audit-level high",
@@ -499,8 +498,7 @@ const summary = {
       ...(duplication.duplicatedLineRatio > 5
         ? [`duplication ratio above 5%: ${duplication.duplicatedLineRatio}`]
         : []),
-      ...(coverageMode === "full" &&
-      coverageFromReport().source === "not-collected"
+      ...(coverageFromReport().source === "not-collected"
         ? ["coverage report missing"]
         : []),
     ],
@@ -549,15 +547,7 @@ summary.metricChecks = {
   },
   coverage: {
     source: summary.coverage.source,
-    mode: coverageMode,
-    status:
-      summary.coverage.source === "not-collected"
-        ? coverageMode === "full"
-          ? "fail"
-          : "not-collected"
-        : coverageMode === "focused"
-          ? "focused"
-          : "pass",
+    status: summary.coverage.source === "not-collected" ? "fail" : "pass",
     report: summary.coverage,
   },
   technicalDebtRatio: {
