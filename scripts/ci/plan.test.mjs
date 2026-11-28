@@ -118,6 +118,7 @@ test("provider changes select the provider core contract only", () => {
   const plan = buildCiPlan([
     "packages/model-context/src/model-catalog.ts",
     "docs/engineering/provider-boundaries.md",
+    "planning/testing/provider-qualification/dep-env/qualification.json",
   ]);
   assert.equal(plan.classification, "provider");
   assert.equal(plan.selection.core.scope, "selected");
