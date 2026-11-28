@@ -138,6 +138,22 @@ test("provider changes select the provider core contract only", () => {
   assert.equal(plan.requiredChecks.web.required, false);
 });
 
+test("CI-only changes keep the static and planner checks", () => {
+  const plan = buildCiPlan([
+    ".github/workflows/ci.yml",
+    ".github/workflows/codeql.yml",
+    "scripts/ci/plan.mjs",
+  ]);
+  assert.equal(plan.classification, "ci");
+  assert.equal(plan.selection.core.scope, "none");
+  assert.equal(plan.selection.functional.scope, "none");
+  assert.equal(plan.selection.functionalUi.scope, "none");
+  assert.equal(plan.requiredChecks.unit.required, false);
+  assert.equal(plan.requiredChecks.functional.required, false);
+  assert.equal(plan.requiredChecks["functional-ui"].required, false);
+  assert.equal(plan.requiredChecks.web.required, false);
+});
+
 test("lockfile change plans the complete conservative full selection", () => {
   const plan = buildCiPlan(["docs/notes.md", "pnpm-lock.yaml"]);
   assert.equal(plan.classification, "lockfile");

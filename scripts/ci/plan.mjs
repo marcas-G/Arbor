@@ -140,6 +140,18 @@ export const POLICY = {
       },
     },
     {
+      name: "ci",
+      description:
+        "CI workflow or CI planner change: static governance and planner tests only",
+      all: [...docsPatterns, ".github/workflows/**", "scripts/ci/**"],
+      plan: {
+        unit: "none",
+        functional: "none",
+        functionalUi: "none",
+        web: false,
+      },
+    },
+    {
       name: "runtime",
       description:
         "agent-runtime/execution-runtime change: core full plus the crash-sentinel functional family",
