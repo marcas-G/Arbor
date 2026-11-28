@@ -17,6 +17,9 @@ const validateResultDirectory = (resultDirectory: string) => {
   const repositoryRoot = resolve(process.cwd());
   const resultsRoot = resolve(repositoryRoot, ".test-results");
   const resolvedResultDirectory = resolve(resultDirectory);
+  if (!existsSync(resultsRoot)) {
+    mkdirSync(resultsRoot, { recursive: true });
+  }
   const resultsStat = lstatSync(resultsRoot);
   if (!resultsStat.isDirectory() || resultsStat.isSymbolicLink()) {
     throw new Error(
