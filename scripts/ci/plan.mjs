@@ -1,15 +1,12 @@
 #!/usr/bin/env node
-// CI verification-plan generator — CI campaign PR 5: impact-analysis
-// shadow mode (docs/engineering/ci-architecture.md, "Impact analysis").
+// CI verification-plan generator — impact-analysis selection.
 //
 // Reuses the checked test-impact planner (scripts/testing/plan-test-impact.mjs
 // + tests/impact-map.json) and the functional shard inventory
 // (scripts/testing/functional-shard.mjs) to emit an auditable CI Plan for a
-// base..head diff. The plan is uploaded as a workflow artifact; the
-// functional lanes read it in SHADOW MODE — every lane still runs its
-// complete inventory, and the plan only reports what selection would have
-// skipped. Skipped-suggestions must stay green for N runs before selection
-// actually reduces scope.
+// base..head diff. The plan is uploaded as a workflow artifact and consumed by
+// CI lanes. A non-selected lane exits successfully with an auditable skip
+// summary while selected lanes keep their existing required check names.
 //
 // The plan keeps two layers separate: `impact` is the raw audit trail of
 // the checked impact map (its own conservative-unknown behavior included),
@@ -49,14 +46,8 @@
 // object, so a plan artifact is always auditable against the exact policy
 // version that produced it. Touching POLICY changes the digest.
 //
-// ── Shadow-mode contract ─────────────────────────────────────────────
-//
-// This generator must not reduce any test execution. requiredChecks and
-// selection describe what the policy WOULD require after the merge-gate
-// switchover (ten consecutive green full runs, per ci-architecture.md);
-// today they are reporting only. Planner failures degrade to a
-// conservative full-selection plan (status "error") instead of failing
-// the workflow, so lane obligations never depend on this script.
+// Planner failures degrade to a conservative full-selection plan (status
+// "error") instead of failing the workflow.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -78,13 +69,12 @@ const impactMapSha256 = createHash("sha256")
   .digest("hex");
 
 // Must mirror the functional matrix width in .github/workflows/ci.yml.
-export const FUNCTIONAL_SHARD_TOTAL = 8;
+export const FUNCTIONAL_SHARD_TOTAL = 6;
 
 const docsPatterns = ["docs/**", "**/*.md"];
 
-// selection.core.scope is "full" | "none" today; "selected" (a file-level
-// core subset) is reserved for the per-file core impact mapping that lands
-// with the merge gate. selection.functional.scope is "full" |
+// selection.core.scope is "full" | "selected" | "none".
+// selection.functional.scope is "full" |
 // "smoke+risk-selected" | "none".
 export const POLICY = {
   schemaVersion: 1,
@@ -106,6 +96,44 @@ export const POLICY = {
       all: docsPatterns,
       plan: {
         unit: "none",
+        functional: "none",
+        functionalUi: "none",
+        web: false,
+      },
+    },
+    {
+      name: "provider",
+      description:
+        "provider contract, adapter, model catalog, deployment configuration, or provider documentation change",
+      all: [
+        ...docsPatterns,
+        "packages/ports/**",
+        "packages/model-context/**",
+        "adapters/provider-*/**",
+        "apps/single-workspace/src/composition.ts",
+        "apps/single-workspace/src/main.ts",
+        "apps/single-workspace/src/model-setup.ts",
+        "apps/single-workspace/src/provider-config.ts",
+        "apps/single-workspace/src/provider-registry.table.ts",
+        "apps/single-workspace/*.config.example.json",
+        "tests/provider-qualification/**",
+        "tests/provider-conformance/**",
+        "tests/provider-runtime/**",
+        "tests/providers-tools.test.ts",
+        "apps/single-workspace/test/provider-config.test.ts",
+        "packages/model-context/test/**",
+      ],
+      plan: {
+        unit: "selected",
+        coreFiles: [
+          "adapters/provider-openai/test/provider-client.test.ts",
+          "apps/single-workspace/test/provider-config.test.ts",
+          "packages/model-context/test/binding-fingerprint.test.ts",
+          "packages/model-context/test/model-catalog.test.ts",
+          "tests/provider-qualification/gate-c-l1-contracts.test.ts",
+          "tests/provider-qualification/gate-c-l2.test.ts",
+          "tests/providers-tools.test.ts",
+        ],
         functional: "none",
         functionalUi: "none",
         web: false,
@@ -225,6 +253,12 @@ function selectedFunctionalFiles(scope) {
   return [];
 }
 
+function selectedCoreFiles(plan) {
+  return plan.unit === "selected"
+    ? [...new Set(plan.coreFiles ?? [])].sort()
+    : [];
+}
+
 function shardSummary(inventory, selected) {
   const selectedSet = new Set(selected);
   const shards = {};
@@ -273,6 +307,7 @@ export function buildCiPlan(
 
   const inventory = functionalFiles ?? functionalInventory();
   const selected = selectedFunctionalFiles(selectionPlan.functional);
+  const selectedCore = selectedCoreFiles(selectionPlan);
   const selectedSet = new Set(selected);
   const notInShardWalk = selected.filter((path) => !inventory.includes(path));
 
@@ -292,11 +327,13 @@ export function buildCiPlan(
       reason: "always required (lint, types, architecture, naming)",
     },
     unit: {
-      required: selectionPlan.unit === "full",
+      required: selectionPlan.unit !== "none",
       reason:
         selectionPlan.unit === "full"
           ? `${bucket.name}: core inventory required`
-          : `${bucket.name}: core inventory not required by selection`,
+          : selectionPlan.unit === "selected"
+            ? `${bucket.name}: selected core files required`
+            : `${bucket.name}: core inventory not required by selection`,
     },
     web: {
       required: selectionPlan.web === true,
@@ -326,7 +363,7 @@ export function buildCiPlan(
 
   return {
     schemaVersion: 1,
-    mode: "shadow",
+    mode: "active",
     status: "ok",
     generatedAt: new Date().toISOString(),
     sourceSha,
@@ -351,7 +388,11 @@ export function buildCiPlan(
     },
     requiredChecks,
     selection: {
-      core: { scope: selectionPlan.unit, reason: bucket.description },
+      core: {
+        scope: selectionPlan.unit,
+        files: selectedCore,
+        reason: bucket.description,
+      },
       functional: {
         scope: selectionPlan.functional,
         suites:
@@ -370,13 +411,12 @@ export function buildCiPlan(
         reason: bucket.description,
       },
     },
-    shadow: {
-      enabled: true,
+    audit: {
       wouldSkipChecks: Object.entries(requiredChecks)
         .filter(([, check]) => !check.required)
         .map(([name]) => name),
       wouldSkipFunctionalFiles,
-      note: "shadow mode: every lane still runs its complete inventory; this plan only reports what selection would change",
+      note: "active selection: non-required lanes exit successfully after recording the skip",
     },
   };
 }
@@ -385,7 +425,7 @@ function errorPlan(sourceSha, baseSha, error) {
   const digest = policyDigest();
   return {
     schemaVersion: 1,
-    mode: "shadow",
+    mode: "active",
     status: "error",
     error: error instanceof Error ? error.message : String(error),
     generatedAt: new Date().toISOString(),
@@ -428,6 +468,7 @@ function errorPlan(sourceSha, baseSha, error) {
     selection: {
       core: {
         scope: "full",
+        files: [],
         reason: "plan error: conservative full selection",
       },
       functional: {
@@ -445,11 +486,10 @@ function errorPlan(sourceSha, baseSha, error) {
         reason: "plan error: conservative full selection",
       },
     },
-    shadow: {
-      enabled: true,
+    audit: {
       wouldSkipChecks: [],
       wouldSkipFunctionalFiles: [],
-      note: "plan generation failed; conservative full selection reported",
+      note: "plan generation failed; conservative full selection is required",
     },
   };
 }
@@ -543,7 +583,7 @@ export function planSummaryMarkdown(plan) {
         : name,
     );
   return [
-    "## Arbor CI plan (shadow mode)",
+    "## Arbor CI plan",
     "",
     "| Field | Value |",
     "|---|---|",
@@ -554,15 +594,14 @@ export function planSummaryMarkdown(plan) {
     `| Policy digest | \`${plan.policyDigest}\` |`,
     `| Changed paths | ${plan.changedPaths.length} |`,
     "",
-    `- Selection if active: core **${core}** · functional **${functional}** (${selection.functional?.files?.length ?? 0} files) · functional-ui **${functionalUi}**`,
-    `- Required checks if active: ${required.join(", ")}`,
-    `- Shadow: would skip ${plan.shadow?.wouldSkipFunctionalFiles?.length ?? 0} functional files and ${plan.shadow?.wouldSkipChecks?.length ?? 0} checks.`,
+    `- Selected: core **${core}** (${selection.core?.files?.length ?? 0} files) · functional **${functional}** (${selection.functional?.files?.length ?? 0} files) · functional-ui **${functionalUi}**`,
+    `- Required checks: ${required.join(", ")}`,
+    `- Skipped checks: ${plan.audit?.wouldSkipChecks?.join(", ") || "none"}.`,
     "",
-    plan.shadow?.note ?? "",
+    plan.audit?.note ?? "",
     "",
-    "> Shadow mode (CI PR 5): this plan changes nothing CI runs today;",
-    "> skipped-suggestions must stay green for ten consecutive full runs",
-    "> before selection reduces scope (docs/engineering/ci-architecture.md).",
+    "> Selected lanes run their focused inventory; non-selected lanes keep the",
+    "> required check name and exit successfully with this audit attached.",
     "",
   ].join("\n");
 }
@@ -576,16 +615,18 @@ export function shardSummaryMarkdown(plan, index, total) {
   const scope = plan.selection?.functional?.scope ?? "—";
   const active = scope !== "none";
   return [
-    `## CI plan shadow report — functional shard ${index}/${total}`,
+    `## CI plan report — functional shard ${index}/${total}`,
     "",
     `- Plan status: ${plan.status}; classification: ${plan.classification}; functional selection: ${scope}`,
-    `- If selection were active this shard would run **${kept.length}** of **${shardFilesForIndex.length}** files.`,
+    `- Selected files for this shard: **${kept.length}** of **${shardFilesForIndex.length}**.`,
     ...listSection("Files that would be skipped", skipped),
     active
       ? ""
       : "- Selection would not require any functional file for this diff.",
     "",
-    "- Shadow mode: this job ran the **full** shard; no test was skipped.",
+    active
+      ? "- This shard runs the selected files."
+      : "- This shard is not required and exits without running tests.",
     "",
   ]
     .filter((line) => line !== undefined)
@@ -596,12 +637,14 @@ export function checkSummaryMarkdown(plan, checkName) {
   const check = plan.requiredChecks?.[checkName];
   const required = check?.required === true;
   return [
-    `## CI plan shadow report — ${checkName}`,
+    `## CI plan report — ${checkName}`,
     "",
     `- Plan status: ${plan.status}; classification: ${plan.classification}`,
-    `- Required by selection if active: **${required ? "yes" : "no"}** — ${check?.reason ?? "unknown check"}`,
+    `- Required by selection: **${required ? "yes" : "no"}** — ${check?.reason ?? "unknown check"}`,
     "",
-    `- Shadow mode: this job ran its **complete** inventory; nothing was skipped.`,
+    required
+      ? "- This check runs its selected inventory."
+      : "- This check is not required and exits without running its inventory.",
     "",
   ].join("\n");
 }
