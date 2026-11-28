@@ -407,6 +407,9 @@ export const providerOpenaiAdapter: ProtocolAdapter = {
         ...(binding.extraHeaders !== undefined
           ? { extraHeaders: headersOf(binding.extraHeaders) }
           : {}),
+        ...(binding.reasoning !== undefined
+          ? { reasoning: binding.reasoning }
+          : {}),
         ...(overrides.fetch !== undefined
           ? { fetch: overrides.fetch as OpenAICompatibleFetch }
           : {}),

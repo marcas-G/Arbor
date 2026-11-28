@@ -800,23 +800,7 @@ const buildSingleWorkspaceLayerInternal = (
             }),
         })
       : deploymentBinding !== undefined
-        ? deploymentBinding.adapter.layerFor({
-            ...(deploymentBinding.deployment.endpoint !== undefined
-              ? { endpoint: deploymentBinding.deployment.endpoint }
-              : {}),
-            ...(deploymentBinding.deployment.wireModelName !== undefined
-              ? { wireModelName: deploymentBinding.deployment.wireModelName }
-              : {}),
-            ...(deploymentBinding.deployment.secretRef !== undefined
-              ? { secretRef: deploymentBinding.deployment.secretRef }
-              : {}),
-            ...(deploymentBinding.deployment.extraHeaders !== undefined
-              ? { extraHeaders: deploymentBinding.deployment.extraHeaders }
-              : {}),
-            ...(deploymentBinding.deployment.reasoning !== undefined
-              ? { reasoning: deploymentBinding.deployment.reasoning }
-              : {}),
-          })
+        ? deploymentBinding.adapter.layerFor(deploymentBinding.deployment)
         : config.provider !== undefined
           ? selectProviderLayer(config.provider)
           : selectProviderLayer({
