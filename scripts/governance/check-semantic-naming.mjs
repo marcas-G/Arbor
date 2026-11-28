@@ -86,7 +86,6 @@ for (const path of changedSourcePaths) {
   if (pathFinding && (fullScan || !baselinePathExemptions.has(path))) {
     findings.push({ category: "path", path, evidence: path });
   }
-  if (!fullScan && !pathFinding && baselinePathExemptions.has(path)) continue;
   let content;
   try {
     content = readFileSync(join(root, path), "utf8");

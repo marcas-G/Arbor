@@ -5,6 +5,7 @@ on:
     branches: [master]
   push:
     branches: [master]
+  merge_group:
   workflow_dispatch:
     inputs:
       runner_pool:
@@ -34,21 +35,40 @@ env:
   # Node tooling inside the job containers must reach their packages through
   # the host proxy; the runner forwards HTTP(S)_PROXY into the container.
   NODE_USE_ENV_PROXY: "1"
-  PNPM_STORE_DIR: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+  PNPM_STORE_DIR: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
 
 jobs:
   plan:
     # Generate the auditable impact plan consumed by every test lane.
-    # Planner failures degrade to a conservative full-selection plan.
-    runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
+    # Push to master, merge_group, workflow_dispatch, or PRs carrying the
+    # `full-ci` label force full regression mode; ordinary PRs use active
+    # impact selection. Planner failures degrade conservatively to full.
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
-      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.plan_outputs.outputs.mode }}
+      classification: ${{ steps.plan_outputs.outputs.classification }}
+      base_sha: ${{ steps.plan_outputs.outputs.base_sha }}
+      run_build: ${{ steps.plan_outputs.outputs.run_build }}
+      build_web: ${{ steps.plan_outputs.outputs.build_web }}
+      run_unit: ${{ steps.plan_outputs.outputs.run_unit }}
+      unit_scope: ${{ steps.plan_outputs.outputs.unit_scope }}
+      unit_shards_json: ${{ steps.plan_outputs.outputs.unit_shards_json }}
+      unit_shard_total: ${{ steps.plan_outputs.outputs.unit_shard_total }}
+      collect_coverage: ${{ steps.plan_outputs.outputs.collect_coverage }}
+      coverage_mode: ${{ steps.plan_outputs.outputs.coverage_mode }}
+      run_web: ${{ steps.plan_outputs.outputs.run_web }}
+      run_functional: ${{ steps.plan_outputs.outputs.run_functional }}
+      functional_scope: ${{ steps.plan_outputs.outputs.functional_scope }}
+      required_shards_json: ${{ steps.plan_outputs.outputs.required_shards_json }}
+      run_functional_ui: ${{ steps.plan_outputs.outputs.run_functional_ui }}
     steps:
       - name: Checkout full history
         uses: actions/checkout@v7
@@ -60,7 +80,6 @@ jobs:
 
       - name: Resolve comparison base
         id: comparison_base
-        shell: bash
         env:
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
         run: |
@@ -72,9 +91,13 @@ jobs:
           echo "sha=$base" >> "$GITHUB_OUTPUT"
 
       - name: Generate CI plan
+        id: plan_outputs
         env:
           BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
-        run: node scripts/ci/plan.mjs --base "$BASE_SHA" --head "$GITHUB_SHA" --output ci-plan.json
+          PLAN_MODE: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'full' || 'active' }}
+        run: |
+          node scripts/ci/plan.mjs --base "$BASE_SHA" --head "$GITHUB_SHA" --mode "$PLAN_MODE" --output ci-plan.json
+          node scripts/ci/plan.mjs --github-outputs ci-plan.json >> "$GITHUB_OUTPUT"
 
       - name: Plan summary
         if: always()
@@ -87,18 +110,18 @@ jobs:
         with:
           name: arbor-ci-plan-${{ github.sha }}
           path: ci-plan.json
+          overwrite: true
 
   static:
-    # Fast lane: everything that needs only the toolchain, no build
-    # artifacts — lint, types, architecture boundaries, manifests and the
-    # naming ratchet. ~4 minutes; failures localize here without waiting
-    # for the long lanes.
-    runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
+    # Fast lane: runs in parallel with plan — workflow actionlint, lint, types,
+    # architecture boundaries, manifests, planner/gate/coverage tests, naming
+    # and source-size gates.
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
-      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 20
@@ -108,12 +131,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Mark checkout safe for container user
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'true' || 'false' }}
+          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
 
       - name: Resolve comparison base
         id: comparison_base
-        shell: bash
         env:
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
         run: |
@@ -124,26 +149,16 @@ jobs:
           git cat-file -e "${base}^{commit}"
           echo "sha=$base" >> "$GITHUB_OUTPUT"
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.4.2
-
-      - name: Verify Linux runner storage
-        run: node scripts/ci/verify-runner-storage.mjs
-
-      - name: Prepare isolated local temp directory
-        shell: bash
+      - name: Workflow lint (actionlint)
         run: |
-          ci_tmp="$GITHUB_WORKSPACE/.ci-tmp"
-          mkdir -p "$ci_tmp"
-          chmod 700 "$ci_tmp"
-          echo "TMPDIR=$ci_tmp" >> "$GITHUB_ENV"
-          echo "TMP=$ci_tmp" >> "$GITHUB_ENV"
-          echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
+          set -euo pipefail
+          al_version="1.7.12"
+          al_sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          al_tar="$TMPDIR/actionlint_${al_version}_linux_amd64.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${al_version}/actionlint_${al_version}_linux_amd64.tar.gz" -o "$al_tar"
+          echo "${al_sha256}  ${al_tar}" | sha256sum -c -
+          tar -xzf "$al_tar" -C "$TMPDIR" actionlint
+          "$TMPDIR/actionlint"
 
       - name: Lint
         run: pnpm lint
@@ -154,351 +169,26 @@ jobs:
       - name: Architecture
         run: pnpm architecture
 
-      - name: Manifest checks
+      - name: Manifest and CI planner checks
         run: pnpm test:manifest
 
       - name: Semantic-naming transition gate
         run: node scripts/governance/check-semantic-naming.mjs --baseline "${{ steps.comparison_base.outputs.sha }}"
 
-  unit:
-    # Build once, then run the selected core inventory. Full coverage remains
-    # the release path; focused PR changes keep the required check name while
-    # avoiding an unrelated full-suite rerun.
-    needs: [plan]
-    runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=3 --memory=8g
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 45
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Mark checkout safe for container user
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve unit selection
-        id: selection
-        run: |
-          node scripts/ci/selection.mjs --plan ci-plan.json --lane core >> "$GITHUB_OUTPUT"
-
-      - name: Resolve comparison base
-        id: comparison_base
-        shell: bash
-        env:
-          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
-        run: |
-          base="$EVENT_BASE_SHA"
-          if [[ "$base" =~ ^0+$ ]]; then
-            base="$GITHUB_SHA"
-          fi
-          git cat-file -e "${base}^{commit}"
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
-
-      - name: Install pnpm
-        if: steps.selection.outputs.required == 'true'
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.4.2
-
-      - name: Verify Linux runner storage
-        if: steps.selection.outputs.required == 'true'
-        run: node scripts/ci/verify-runner-storage.mjs
-
-      - name: Prepare isolated local temp directory
-        if: steps.selection.outputs.required == 'true'
-        shell: bash
-        run: |
-          ci_tmp="$GITHUB_WORKSPACE/.ci-tmp"
-          mkdir -p "$ci_tmp"
-          chmod 700 "$ci_tmp"
-          echo "TMPDIR=$ci_tmp" >> "$GITHUB_ENV"
-          echo "TMP=$ci_tmp" >> "$GITHUB_ENV"
-          echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
-
-      - name: Install dependencies
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
-
-      - name: Build
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm build
-
-      - name: Core tests
-        if: steps.selection.outputs.required == 'true'
-        run: |
-          if [ "${{ steps.selection.outputs.scope }}" = "full" ]; then
-            pnpm test:coverage
-          else
-            mapfile -t FILES < <(node -e '
-              const plan = require("./ci-plan.json");
-              for (const file of plan.selection?.core?.files ?? []) console.log(file);
-            ')
-            pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts --no-file-parallelism --maxWorkers=1 --retry=0
-          fi
-
       - name: Source-size transition gate
-        if: steps.selection.outputs.required == 'true'
         run: node scripts/governance/check-source-lines.mjs --baseline "${{ steps.comparison_base.outputs.sha }}"
 
-      - name: Upload coverage
-        if: always() && steps.selection.outputs.scope == 'full'
-        uses: actions/upload-artifact@v6
-        with:
-          name: arbor-coverage-${{ github.sha }}
-          if-no-files-found: warn
-          path: coverage/
-
-  functional:
-    # The daemon-boot release journey, sharded (plan PR 3): round-robin
-    # over the sorted file list so heavy multi-restart families spread
-    # evenly; each shard is an isolated runner and runs serially inside.
-    # 6 shards x max-parallel 6 against hosted and local runner pools. Measured on
-    # this 32-core host: 12 concurrent shards oversubscribed the box (load
-    # ~48) and daemon-startup/90s test timeouts produced false failures,
-    # while 6 concurrent shards stay inside the CPU budget. The hosted
-    # baseline measured 9-31 min per 6-way shard, so balance matters as
-    # much as width.
+  build:
+    # Build once and share dist outputs with unit, functional, functional-ui,
+    # and web lanes instead of recompiling 8+ times across jobs.
     needs: [plan]
-    runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
+    if: ${{ needs.plan.outputs.run_build == 'true' }}
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
-      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      # Functional shards run one test file at a time but each bootstraps a
-      # daemon plus a web server and browser-less client: 3 cpus keeps the
-      # shard under its standalone budget instead of starving its neighbours.
-      options: --user ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=3 --memory=8g
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    name: functional (${{ matrix.shard }}/6)
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Mark checkout safe for container user
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve functional selection
-        id: selection
-        run: |
-          node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/6" >> "$GITHUB_OUTPUT"
-          echo "functional selection: $(cat "$GITHUB_OUTPUT" | tr '\n' ' ')"
-
-      - name: Report skipped functional shard
-        if: steps.selection.outputs.required != 'true'
-        run: node scripts/ci/plan.mjs --report ci-plan.json --shard ${{ matrix.shard }}/6 >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Install pnpm
-        if: steps.selection.outputs.required == 'true'
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.4.2
-
-      - name: Verify Linux runner storage
-        if: steps.selection.outputs.required == 'true'
-        run: node scripts/ci/verify-runner-storage.mjs
-
-      - name: Prepare isolated local temp directory
-        if: steps.selection.outputs.required == 'true'
-        shell: bash
-        run: |
-          ci_tmp="$GITHUB_WORKSPACE/.ci-tmp/shard-${{ matrix.shard }}"
-          mkdir -p "$ci_tmp"
-          chmod 700 "$ci_tmp"
-          echo "TMPDIR=$ci_tmp" >> "$GITHUB_ENV"
-          echo "TMP=$ci_tmp" >> "$GITHUB_ENV"
-          echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
-
-      - name: Install dependencies
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
-
-      - name: Build
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm build
-
-      - name: Build web dist (daemon serves it; run-suite did this implicitly)
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm --filter @arbor/web build
-
-      - name: Functional release journey (shard ${{ matrix.shard }}/6)
-        if: steps.selection.outputs.required == 'true'
-        run: |
-          set -e
-          mapfile -t FILES < <(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/6" --files-only)
-          echo "running ${#FILES[@]} files"
-          if [ "${#FILES[@]}" -gt 0 ]; then
-            pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts
-          else
-            echo "No selected functional files for this shard." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  functional-ui:
-    # The six Playwright browser specs. Kept out of the shards (which run
-    # only .functional.test.ts and need no browser). The Microsoft apt
-    # mirror 403s transiently on self-hosted runners — one retry.
-    needs: [plan]
-    runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      # Locally built from node:24.21.0-bookworm + Chromium libs + the
-      # 1.63.0 browser build (MCR pulls stall on this host); served by the
-      # pool's local registry. Rebuild: actions-runner/ci-images.
-      image: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'mcr.microsoft.com/playwright:v1.63.0-noble' || 'localhost:5000/arbor-ci/playwright:1.63.0' }}
-      options: --user ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 25
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Mark checkout safe for container user
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve functional UI selection
-        id: selection
-        run: node scripts/ci/selection.mjs --plan ci-plan.json --lane functionalUi >> "$GITHUB_OUTPUT"
-
-      - name: Report skipped functional UI lane
-        if: steps.selection.outputs.required != 'true'
-        run: node scripts/ci/plan.mjs --report ci-plan.json --check functional-ui >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Install pnpm
-        if: steps.selection.outputs.required == 'true'
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.4.2
-
-      - name: Prepare isolated local temp directory
-        if: steps.selection.outputs.required == 'true'
-        shell: bash
-        run: |
-          ci_tmp="$GITHUB_WORKSPACE/.ci-tmp/ui"
-          mkdir -p "$ci_tmp"
-          chmod 700 "$ci_tmp"
-          echo "TMPDIR=$ci_tmp" >> "$GITHUB_ENV"
-          echo "TMP=$ci_tmp" >> "$GITHUB_ENV"
-          echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
-
-      - name: Install dependencies
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
-
-      - name: Build
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm build
-
-      - name: Build web dist
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm --filter @arbor/web build
-
-      - name: Functional UI journey
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm test:functional:ui
-
-  web:
-    # Independent web verification: root Vitest excludes apps/web, so the
-    # web package needs its own typecheck, build and unit-test lane.
-    needs: [plan]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Download CI plan
-        uses: actions/download-artifact@v7
-        with:
-          name: arbor-ci-plan-${{ github.sha }}
-
-      - name: Resolve web selection
-        id: selection
-        run: node scripts/ci/selection.mjs --plan ci-plan.json --lane web >> "$GITHUB_OUTPUT"
-
-      - name: Report skipped web lane
-        if: steps.selection.outputs.required != 'true'
-        run: node scripts/ci/plan.mjs --report ci-plan.json --check web >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Install pnpm
-        if: steps.selection.outputs.required == 'true'
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.4.2
-
-      - name: Install Node
-        if: steps.selection.outputs.required == 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24.21.0
-          cache: pnpm
-
-      - name: Install dependencies
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm install --frozen-lockfile
-
-      - name: Build workspace packages
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm build
-
-      - name: Web typecheck
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm --filter @arbor/web typecheck
-
-      - name: Web build
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm --filter @arbor/web build
-
-      - name: Web unit tests
-        if: steps.selection.outputs.required == 'true'
-        run: pnpm --filter @arbor/web test
-
-  health:
-    # Post-lane aggregation: audit + the health snapshot over the unit
-    # lane's coverage artifact. Not a required check (skips are
-    # ambiguous when an upstream lane fails); its verdict rides the
-    # run summary and the uploaded snapshot.
-    needs: [plan, static, unit, functional, functional-ui, web]
-    if: always()
-    runs-on: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: --user ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 15
@@ -506,38 +196,310 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Mark checkout safe for container user
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'true' || 'false' }}
+          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          verify-storage: "false"
+
+      - name: Build workspace packages
+        run: pnpm build
+
+      - name: Build web dist
+        if: ${{ needs.plan.outputs.build_web == 'true' }}
+        run: pnpm --filter @arbor/web build
+
+      - name: Package build outputs
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dirs=(packages/*/dist adapters/*/dist apps/*/dist)
+          if [ "${#dirs[@]}" -eq 0 ]; then
+            echo "No dist directories produced by build" >&2
+            exit 1
+          fi
+          tar -czf arbor-dist.tar.gz "${dirs[@]}"
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v6
+        with:
+          name: arbor-dist-${{ github.sha }}
+          path: arbor-dist.tar.gz
+          retention-days: 1
+          overwrite: true
+
+  unit:
+    # Run the selected core inventory using prebuilt dist artifacts.
+    # Full unit runs shard 3-way across isolated containers (~2-3 min wall-clock
+    # instead of ~9 min); focused selected runs use 1 shard. Full regression
+    # mode (push to master / merge_group / full-ci) emits per-shard JSON
+    # coverage merged in the `health` job.
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.run_unit == 'true' }}
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
+    env:
+      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+    container:
+      image: node:24.21.0-bookworm
+      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=3 --memory=8g
+      volumes:
+        - arbor-pnpm-store:/pnpm-store
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.unit_shards_json) }}
+    name: unit (${{ matrix.shard }}/${{ needs.plan.outputs.unit_shard_total }})
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
       - name: Download CI plan
         uses: actions/download-artifact@v7
         with:
           name: arbor-ci-plan-${{ github.sha }}
 
-      - name: Resolve health coverage mode
+      - name: Download build outputs
+        uses: actions/download-artifact@v7
+        with:
+          name: arbor-dist-${{ github.sha }}
+
+      - name: Unpack build outputs
+        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
+
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'true' || 'false' }}
+          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          tmp-subdir: unit-${{ matrix.shard }}
+
+      - name: Core tests (shard ${{ matrix.shard }}/${{ needs.plan.outputs.unit_shard_total }})
+        env:
+          COLLECT_COVERAGE: ${{ needs.plan.outputs.collect_coverage }}
+          UNIT_SCOPE: ${{ needs.plan.outputs.unit_scope }}
+          UNIT_SHARD: ${{ matrix.shard }}
+          UNIT_SHARD_TOTAL: ${{ needs.plan.outputs.unit_shard_total }}
         run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from "node:fs";
-          const plan = JSON.parse(readFileSync("ci-plan.json", "utf8"));
-          const scope = plan.selection?.core?.scope ?? "full";
-          const mode = scope === "full" ? "full" : scope === "selected" ? "focused" : "not-run";
-          appendFileSync(process.env.GITHUB_ENV, `ARBOR_COVERAGE_MODE=${mode}\n`);
-          NODE
+          set -euo pipefail
+          if [ "$COLLECT_COVERAGE" = "true" ]; then
+            pnpm exec vitest run --config vitest.config.ts \
+              --shard="${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" \
+              --coverage --coverage.reporter=json \
+              --coverage.reportsDirectory="coverage-shard-${UNIT_SHARD}" \
+              --maxWorkers=4 --retry=0
+          elif [ "$UNIT_SCOPE" = "full" ]; then
+            pnpm exec vitest run --config vitest.config.ts \
+              --shard="${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" \
+              --maxWorkers=4 --retry=0
+          else
+            files_output="$(node -e '
+              const plan = require("./ci-plan.json");
+              for (const file of plan.selection?.core?.files ?? []) console.log(file);
+            ')"
+            mapfile -t FILES <<< "$files_output"
+            if [ "${#FILES[@]}" -eq 0 ] || [ -z "${FILES[0]}" ]; then
+              echo "Required selected unit lane resolved zero files; failing closed." >&2
+              exit 1
+            fi
+            pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts --maxWorkers=4 --retry=0
+          fi
+
+      - name: Upload coverage shard
+        if: always() && needs.plan.outputs.collect_coverage == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: arbor-coverage-shard-${{ matrix.shard }}-${{ github.sha }}
+          if-no-files-found: warn
+          path: coverage-shard-${{ matrix.shard }}/coverage-final.json
+          retention-days: 1
+          overwrite: true
+
+  functional:
+    # Daemon-boot functional journey, LPT timing-balanced across up to 6 shards.
+    # Non-required runs skip at job level; partial selections (e.g. 5-file smoke)
+    # only materialize the shards that actually have assigned files.
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.run_functional == 'true' }}
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
+    env:
+      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+    container:
+      image: node:24.21.0-bookworm
+      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=3 --memory=8g
+      volumes:
+        - arbor-pnpm-store:/pnpm-store
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.required_shards_json) }}
+    name: functional (${{ matrix.shard }}/6)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download CI plan
+        uses: actions/download-artifact@v7
+        with:
+          name: arbor-ci-plan-${{ github.sha }}
+
+      - name: Download build outputs
+        uses: actions/download-artifact@v7
+        with:
+          name: arbor-dist-${{ github.sha }}
+
+      - name: Unpack build outputs
+        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
+
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'true' || 'false' }}
+          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          tmp-subdir: shard-${{ matrix.shard }}
+
+      - name: Functional journey (shard ${{ matrix.shard }}/6)
+        run: |
+          set -euo pipefail
+          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${{ matrix.shard }}/6" --files-only)"
+          mapfile -t FILES <<< "$files_output"
+          if [ "${#FILES[@]}" -eq 0 ] || [ -z "${FILES[0]}" ]; then
+            echo "Required functional shard ${{ matrix.shard }}/6 resolved zero files; failing closed." >&2
+            exit 1
+          fi
+          echo "running ${#FILES[@]} files"
+          pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts
+
+  functional-ui:
+    # Playwright browser specs using prebuilt root + web dist artifacts.
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.run_functional_ui == 'true' }}
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
+    env:
+      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+    container:
+      image: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'mcr.microsoft.com/playwright:v1.63.0-noble' || 'localhost:5000/arbor-ci/playwright:1.63.0' }}
+      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      volumes:
+        - arbor-pnpm-store:/pnpm-store
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download build outputs
+        uses: actions/download-artifact@v7
+        with:
+          name: arbor-dist-${{ github.sha }}
+
+      - name: Unpack build outputs
+        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
+
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'true' || 'false' }}
+          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          tmp-subdir: ui
+          verify-storage: "false"
+
+      - name: Functional UI journey
+        run: pnpm exec playwright test --config tests/configs/playwright.functional.config.ts --retries=0
+
+  web:
+    # Independent web verification (typecheck + jsdom unit tests; web build
+    # already verified and packaged in the `build` job).
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.run_web == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download build outputs
+        uses: actions/download-artifact@v7
+        with:
+          name: arbor-dist-${{ github.sha }}
+
+      - name: Unpack build outputs
+        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 12.4.2
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: pnpm
 
-      - name: Download coverage
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Web typecheck
+        run: pnpm --filter @arbor/web typecheck
+
+      - name: Web unit tests
+        run: pnpm --filter @arbor/web test
+
+  health:
+    # Health snapshot & dependency audit: runs as soon as static + unit settle
+    # (no longer blocked on functional shards). Uses the real comparison base
+    # SHA so P0 defect delta and whitespace gates actually fire, and is enforced
+    # by Arbor Merge Gate.
+    needs: [plan, static, unit]
+    if: always()
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'ubuntu-24.04' || 'arbor-ci' }}
+    env:
+      npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+    container:
+      image: node:24.21.0-bookworm
+      options: --user ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '1001:1001' || '1000:1000' }} --cpus=2 --memory=8g
+      volumes:
+        - arbor-pnpm-store:/pnpm-store
+    timeout-minutes: 15
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'true' || 'false' }}
+          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          verify-storage: "false"
+
+      - name: Download coverage shards
+        if: ${{ needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' }}
         continue-on-error: true
         uses: actions/download-artifact@v7
         with:
+          pattern: arbor-coverage-shard-*-${{ github.sha }}
+          path: coverage-shards/
+
+      - name: Merge coverage shards
+        if: ${{ needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' }}
+        env:
+          EXPECTED_SHARDS: ${{ needs.plan.outputs.unit_shard_total }}
+        run: node scripts/ci/merge-coverage.mjs --input-dir coverage-shards --output-dir coverage --expected-shards "$EXPECTED_SHARDS"
+
+      - name: Upload merged coverage
+        if: ${{ always() && needs.plan.outputs.collect_coverage == 'true' && needs.unit.result == 'success' }}
+        uses: actions/upload-artifact@v6
+        with:
           name: arbor-coverage-${{ github.sha }}
+          if-no-files-found: warn
           path: coverage/
+          overwrite: true
 
       - name: Dependency audit
         id: audit
@@ -550,7 +512,8 @@ jobs:
         env:
           ARBOR_AUDIT_JSON: ${{ github.workspace }}/audit.json
           ARBOR_AUDIT_STATUS: ${{ steps.audit.outcome }}
-          ARBOR_BASE_SHA: ${{ github.sha }}
+          ARBOR_BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+          ARBOR_COVERAGE_MODE: ${{ (needs.unit.result == 'success' && needs.plan.outputs.coverage_mode) || 'not-run' }}
         run: node scripts/ci/health-metrics.mjs --enforce > health-metrics.json
 
       - name: Upload health snapshot
@@ -562,3 +525,38 @@ jobs:
           path: |
             health-metrics.json
             audit.json
+          overwrite: true
+
+  merge-gate:
+    # Single authoritative merge-blocking check: verifies every job outcome
+    # (including `health`) against `plan` so an unexpected skip or health gate
+    # failure can never masquerade as a pass.
+    name: Arbor Merge Gate
+    needs: [plan, static, build, unit, functional, functional-ui, web, health]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Evaluate merge gate
+        env:
+          PLAN_MODE: ${{ needs.plan.outputs.mode }}
+          PLAN_CLASSIFICATION: ${{ needs.plan.outputs.classification }}
+          PLAN_RUN_BUILD: ${{ needs.plan.outputs.run_build }}
+          PLAN_RUN_UNIT: ${{ needs.plan.outputs.run_unit }}
+          PLAN_RUN_WEB: ${{ needs.plan.outputs.run_web }}
+          PLAN_RUN_FUNCTIONAL: ${{ needs.plan.outputs.run_functional }}
+          PLAN_RUN_FUNCTIONAL_UI: ${{ needs.plan.outputs.run_functional_ui }}
+          RESULT_PLAN: ${{ needs.plan.result }}
+          RESULT_STATIC: ${{ needs.static.result }}
+          RESULT_BUILD: ${{ needs.build.result }}
+          RESULT_UNIT: ${{ needs.unit.result }}
+          RESULT_WEB: ${{ needs.web.result }}
+          RESULT_FUNCTIONAL: ${{ needs.functional.result }}
+          RESULT_FUNCTIONAL_UI: ${{ needs.functional-ui.result }}
+          RESULT_HEALTH: ${{ needs.health.result }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/merge-gate.mjs | tee -a "$GITHUB_STEP_SUMMARY"

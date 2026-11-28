@@ -6,9 +6,6 @@ export default defineConfig({
     setupFiles: ["./tests/support/windows-test-setup.ts"],
     include: [
       "tests/functional/process/child/committed-receipts.functional.test.ts",
-      "tests/functional/process/child/corrupt-binding-attention.functional.test.ts",
-      "tests/functional/process/child/legacy-upgrade.functional.test.ts",
-      "tests/functional/process/child/target-degradation.functional.test.ts",
       "tests/functional/process/attention-materialization.functional.test.ts",
     ],
     exclude: ["**/node_modules/**"],

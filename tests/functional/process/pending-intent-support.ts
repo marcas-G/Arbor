@@ -297,12 +297,20 @@ export const ah7CrashSnapshotExpectations = {
   },
 } satisfies Record<Ah7PendingIntentBoundary, Ah7CrashSnapshotExpectation>;
 export const ah7PendingIntentScenarios = [
-  ...ah7PendingIntentBoundaries.map((boundary) => ({
-    boundary,
-    expectedSettlement: "Success" as const,
-  })),
   {
-    boundary: "AH7AfterToolSettlementCommit",
+    boundary: "AH7AfterToolIntentCommit" as const,
+    expectedSettlement: "Success" as const,
+  },
+  {
+    boundary: "AH7BeforeToolSettlementCommit" as const,
+    expectedSettlement: "Success" as const,
+  },
+  {
+    boundary: "AH7BeforeActionResultCommit" as const,
+    expectedSettlement: "Success" as const,
+  },
+  {
+    boundary: "AH7AfterToolSettlementCommit" as const,
     expectedSettlement: "ExpectedFailure" as const,
   },
 ] as const;
