@@ -1,8 +1,5 @@
-import { ReadableStream } from "node:stream/web";
-import { TextEncoder } from "node:util";
 import { ProviderTurnId, parse } from "@arbor/domain";
 import {
-  type PortableModelRequest,
   type PortableModelRequestV2,
   ProviderPort,
   SecretMaterial,
@@ -10,128 +7,93 @@ import {
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  type OpenAICompatibleFetch,
   OpenAICompatibleFetchClient,
-  type OpenAICompatibleFetchResponse,
   OpenAIProviderLive,
   type OpenAISdkChunk,
+  openAICompatibleRequestBody,
+  providerOpenaiAdapter,
 } from "../src/index.js";
-
-const request: PortableModelRequest = {
-  modelRef: "model-live",
-  instructions: [
-    { slotId: "runtime-safety", authorityRole: "A0", text: "Be accurate." },
-  ],
-  messages: [{ role: "user", text: "What is 2 + 2?" }],
-  toolDefinitions: [
-    {
-      name: "read",
-      description: "Read a bounded file.",
-      schemaJson: '{"type":"object","properties":{"path":{"type":"string"}}}',
-    },
-  ],
-  outputContractRef: "agent-directive-v1",
-  budget: { maxOutputTokens: 64 },
-  cacheHints: [],
-};
-
-const chunks = async (
-  client: ReturnType<typeof OpenAICompatibleFetchClient>,
-  secretMaterial: SecretMaterial | null = SecretMaterial.of("test-only-key"),
-  portableRequest: PortableModelRequest = request,
-): Promise<ReadonlyArray<OpenAISdkChunk>> => {
-  const result: OpenAISdkChunk[] = [];
-  const context = {
-    providerTurnId: parse(ProviderTurnId)(
-      "ptn_018f2b3c-4d5e-7abc-8def-0123456789a1",
-    ),
-    attemptNo: 0,
-    ...(secretMaterial !== null ? { secretMaterial } : {}),
-    cancellationSignal: new AbortController().signal,
-    turnDeadlineAt: new Date(Date.now() + 30_000).toISOString(),
-  };
-  for await (const chunk of client.streamChat({
-    modelRef: "model-live",
-    request: portableRequest,
-    context,
-  })) {
-    result.push(chunk);
-  }
-  return result;
-};
-
-const eventStream = (
-  ...events: ReadonlyArray<unknown>
-): OpenAICompatibleFetchResponse => {
-  const text = events
-    .map((event) => `data: ${JSON.stringify(event)}\n\n`)
-    .concat("data: [DONE]\n\n")
-    .join("");
-  return {
-    ok: true,
-    status: 200,
-    body: new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode(text));
-        controller.close();
-      },
-    }),
-  };
-};
-
-const byteChunkedEventStream = (
-  ...events: ReadonlyArray<unknown>
-): OpenAICompatibleFetchResponse => {
-  const bytes = new TextEncoder().encode(
-    events
-      .map((event) => `data: ${JSON.stringify(event)}\r\n\r\n`)
-      .concat("data: [DONE]\r\n\r\n")
-      .join(""),
-  );
-  return {
-    ok: true,
-    status: 200,
-    body: new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (const byte of bytes) {
-          controller.enqueue(Uint8Array.of(byte));
-        }
-        controller.close();
-      },
-    }),
-  };
-};
-
-const openEndedTerminalEventStream = (
-  ...events: ReadonlyArray<unknown>
-): {
-  readonly response: OpenAICompatibleFetchResponse;
-  readonly wasCancelled: () => boolean;
-} => {
-  let cancelled = false;
-  const bytes = new TextEncoder().encode(
-    events
-      .map((event) => `data: ${JSON.stringify(event)}\n\n`)
-      .concat("data: [DONE]\n\n")
-      .join(""),
-  );
-  return {
-    response: {
-      ok: true,
-      status: 200,
-      body: new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(bytes);
-        },
-        cancel() {
-          cancelled = true;
-        },
-      }),
-    },
-    wasCancelled: () => cancelled,
-  };
-};
+import {
+  byteChunkedEventStream,
+  chunks,
+  eventStream,
+  openEndedTerminalEventStream,
+  request,
+} from "./provider-client-support.js";
 
 describe("OpenAI-compatible fetch provider", () => {
+  it("renders explicit reasoning controls for supported compatible dialects", () => {
+    const body = openAICompatibleRequestBody("deepseek-reasoner", request, {
+      dialect: "deepseek",
+      enabled: true,
+    });
+    expect(body).toMatchObject({
+      model: "deepseek-reasoner",
+      thinking: { type: "enabled" },
+    });
+    expect(body).not.toHaveProperty("reasoning_effort");
+    expect(
+      openAICompatibleRequestBody("qwen3-thinking", request, {
+        dialect: "qwen",
+        enabled: true,
+      }),
+    ).toMatchObject({
+      model: "qwen3-thinking",
+      enable_thinking: true,
+    });
+  });
+
+  it("does not infer reasoning controls from a model name", () => {
+    expect(
+      openAICompatibleRequestBody("deepseek-reasoner", request),
+    ).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("passes deployment reasoning controls through the protocol adapter", async () => {
+    let observedBody: Record<string, unknown> | undefined;
+    const response = eventStream({
+      choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+    });
+    const fetch: OpenAICompatibleFetch = async (_url, init) => {
+      observedBody = JSON.parse(init.body) as Record<string, unknown>;
+      return response;
+    };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const provider = yield* ProviderPort;
+        yield* Stream.runCollect(
+          provider.runTurn({
+            request,
+            context: {
+              providerTurnId: parse(ProviderTurnId)(
+                "ptn_018f2b3c-4d5e-7abc-8def-0123456789a3",
+              ),
+              attemptNo: 0,
+              cancellationSignal: new AbortController().signal,
+              turnDeadlineAt: new Date(Date.now() + 30_000).toISOString(),
+            },
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          providerOpenaiAdapter.layerFor({
+            endpoint: "http://127.0.0.1:8011/v1",
+            reasoning: { dialect: "qwen", enabled: true },
+            transportOverride: {
+              allowUnauthenticated: true,
+              fetch,
+            },
+          }),
+        ),
+      ),
+    );
+    expect(observedBody).toMatchObject({
+      model: "model-live",
+      enable_thinking: true,
+    });
+  });
+
   it("settles after [DONE] when the provider keeps the HTTP stream open", async () => {
     const stream = openEndedTerminalEventStream({
       choices: [{ delta: { content: "OK" }, finish_reason: "stop" }],
