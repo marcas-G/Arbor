@@ -3,10 +3,13 @@ dist/
 coverage/
 *.tsbuildinfo
 .pnpm-store/
+.ci-tmp/
 *.log
 *.db
 *.db-shm
 *.db-wal
+*.tar.gz
+arbor-*-preview-*
 .worktrees/
 
 # capability real-provider config (may contain a literal apiKey)
@@ -20,6 +23,7 @@ playwright-report/
 # runtime-safety tests. Their manifests are evidence, not repository source.
 .arbor-functional-schema44-*/
 arbor-schema*-clone-*/
+arbor-schema*-template-*/
 p12-runtime-safety-template-*/
 .arbor-p39-writer-*.sqlite*
 .arbor-artifacts/

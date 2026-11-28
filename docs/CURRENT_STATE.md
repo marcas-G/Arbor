@@ -2,7 +2,7 @@
 
 更新日期：2026-11-25  
 源码基线：`codex/repository-governance-baseline` 分支（master 之上的治理基线工作；本地完整 lint/typecheck/architecture 263/core 508 文件/web 299 项已在 2026-11-25 通过）。  
-说明：本文件描述当前可执行实现，不把历史 `planning/results/**` 的阶段标签当成当前事实。根目录历史会话文件已移至 `planning/history/`。
+说明：本文件描述当前可执行实现，不把历史 `planning/results/**` 的阶段标签当成当前事实。早期根目录历史会话草稿已在治理清理中移除（见提交 `e834a361`），工程规范见 `docs/engineering/`。
 
 ## 2026-11-25 方案 A 修复与发行物启动烟测
 
@@ -436,7 +436,7 @@ Web 发布物内置 Noto Sans SC 的开源字体子集，静态服务同时提�
   含有当前 Linux、精确 provider/version/capability/OS build、规则摘要和 evidence
   的 Supported 行时开放 catalog。当前环境缺少该材料，所以实际仍为不可用。
 - daemon / 前台入口的默认数据库路径是 `./arbor-slice.db`，默认监听 `127.0.0.1`。后台 `scripts/start-user.mjs` 使用 `ARBOR_DB`，或由 `--data-dir` 指定的目录；未指定时使用本机数据目录下的 `Arbor/data/arbor.db`，缺失数据库通过独立离线 `fresh` 初始化。
-- 当前仍存在未配置真实 Provider 时进入 `model-fake` / `provider-fake` 的路径；这与首发要求冲突，必须改为配置引导和明确错误状态。
+- 普通可执行入口在未配置真实 Provider 时已进入首次模型配置门禁（`ModelSetupGate`），阻止业务 API（返回 503）、WebSocket 和后台任务，不再回退到 `model-fake` / `provider-fake` 回答用户；`provider-fake` / `provider-testecho` 仅保留给显式测试注入，真实 Provider 的完整编程任务与公开支持矩阵见 KP-005。
 - 本机用户通过专用 host 接口确认目录；CreateProject 仍只接收稳定引用，事务中不执行文件系统 I/O。兼容的预设列表仍不包含路径。
 
 这些固定值有明确安全边界，但其中一部分是首发 composition 限制，而不是长期产品终态。

@@ -2,7 +2,7 @@
 
 Status: adopted 2026-11-27 (owner decision, full 16-section source plan
 from the owner's parallel analysis). Owner document for the CI campaign.
-The interim four-job split (PR #51) is a stepping stone inside stage 2. The current quality workflow runs on dedicated `self-hosted, linux, x64, arbor-ci` runners; CodeQL remains GitHub-hosted.
+The multi-job workflow (`plan`, `static`, `build`, `unit`, `functional`, `functional-ui`, `web`, `health`, and `Arbor Merge Gate`) runs `pull_request`, `merge_group`, and default hosted `workflow_dispatch` jobs on GitHub-hosted `ubuntu-24.04` runners (with CodeQL `analyze` also on `ubuntu-24.04`), while post-merge `push` runs on `master` and `workflow_dispatch` runs with `runner_pool: local` execute on the dedicated `arbor-ci` Linux runner pool.
 
 ## Problems measured at master@1492bfe2
 
@@ -32,10 +32,11 @@ Four pipelines by verification obligation (not by speed alone):
 Safety invariants (permissions, transactions, execution recovery) keep
 merge-blocking evidence — slowness never defers a required invariant.
 
-The adopted implementation keeps six functional shards and caps hosted and
-local execution at six concurrent shards. Container UIDs match the runner
+The adopted implementation shards functional journeys across up to ten LPT-balanced
+shards and unit suites across four shards in full mode. Container UIDs match the runner
 workspace owner, hosted jobs use a writable per-job pnpm store with
-`actions/cache` restoration, and Linux process-tree cleanup distinguishes
+`actions/cache` restoration (while local `arbor-ci` jobs exchange plan/build/coverage
+artifacts through the shared `/pnpm-store/.arbor-ci-cache` volume), and Linux process-tree cleanup distinguishes
 zombie descendants from live processes while retaining the descendant
 disappearance check. These boundaries are part of the CI contract because
 otherwise a green test result can depend on runner filesystem ownership or
@@ -43,7 +44,7 @@ PID-reaping timing.
 
 ### Implemented P0 + P1 optimizations (2026-11-29)
 
-- **PR vs Main separation**: `push` to `master`, `workflow_dispatch`, and PRs
+- **PR vs Main separation**: `push` to `master`, `merge_group`, `workflow_dispatch`, and PRs
   carrying the `full-ci` label run `plan.mjs --mode full` (complete
   deterministic regression + V8 coverage); ordinary PRs use composable
   impact selection (`docs-only`, `ci`, `provider`, `web`, `domain`,
@@ -61,9 +62,9 @@ PID-reaping timing.
   non-required jobs/shards skip at job level without container startup or
   full checkout; `check-source-lines.mjs` moved to `static` so test jobs use
   shallow checkouts.
-- **3-way unit sharding & cross-runner coverage merge**: full `unit` runs
-  shard 3-way (`--shard=N/3 --maxWorkers=4`), cutting core unit wall-clock
-  from ~9 min to ~2–3 min while focused `selected` runs stay 1 shard. Full
+- **4-way unit sharding & cross-runner coverage merge**: full `unit` runs
+  shard 4-way (`--shard=N/4`, `--maxWorkers=4` on hosted 4-vCPU runners and `--maxWorkers=2` on local 3-CPU containers), cutting core unit wall-clock
+  from ~9 min to ~2 min while focused `selected` runs stay 1 shard. Full
   regression runs emit per-shard JSON coverage merged in `health` via
   `scripts/ci/merge-coverage.mjs` (normalizing runner workspace paths,
   merging by source span, and failing closed if any shard is missing).

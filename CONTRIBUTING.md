@@ -27,15 +27,17 @@ The current package scripts are the executable reference:
     pnpm --filter @arbor/web test
     node scripts/governance/check-design-chain.mjs
     node --test scripts/governance/check-design-chain.test.mjs
+    node scripts/governance/audit-imports.mjs
+    pnpm test:naming
     pnpm check:naming:full
 
-The design-chain and full naming commands are standalone audits. They do not change the existing required CI until their baselines and failure modes are reviewed. Follow AGENTS.md and docs/ENGINEERING_HEALTH.md for complete gates; use pnpm check:release, packaging and real-provider qualification when claiming release readiness. `pnpm check:source-lines` is a separate mandatory gate for release promotion: it is not part of `pnpm check` while its baseline is open (GOVERNANCE.md requires a validated baseline before a gate becomes mandatory), but a release candidate must pass it on the exact promotion SHA. Test on a clean, authorized environment; never test migrations or destructive operations against preserved user data.
+`check-design-chain.mjs`, `audit-imports.mjs`, `pnpm test:naming`, and the baseline transition ratchets (`check-semantic-naming.mjs --baseline` and `check-source-lines.mjs --baseline`) run in the `static` CI lane; `pnpm check:naming:full` remains a standalone full-inventory audit while legacy symbols migrate. Follow AGENTS.md and docs/ENGINEERING_HEALTH.md for complete gates; use pnpm check:release, packaging and real-provider qualification when claiming release readiness. `pnpm check:source-lines` is a separate mandatory gate for release promotion: it is not part of `pnpm check` while its baseline is open (GOVERNANCE.md requires a validated baseline before a gate becomes mandatory), but a release candidate must pass it on the exact promotion SHA. Test on a clean, authorized environment; never test migrations or destructive operations against preserved user data.
 
 ## Review
 
 Review semantic correctness, responsibility and dependency direction, error/interrupt paths, transaction and recovery behavior, authority/secret boundaries, tests and truthful documentation. Avoid approving changes simply because line counts or aggregate health scores improve. Refuse scope creep, duplicated authority and evidence inflation. Report existing defects even when they block a release; do not punish disclosure as though it introduced the defect.
 
-PR quality CI runs on the repository's disposable self-hosted Linux runner pool selected by the `arbor-ci` label; CodeQL stays on GitHub-hosted Ubuntu 24.04 as an independent security boundary. Public fork code must not execute on a persistent self-hosted host: require maintainer approval before any fork workflow runs, and never place credentials or user data on the runner host. Environment-specific qualification outside CI requires an authorized isolated environment and separate evidence. See [engineering practices](docs/engineering/README.md).
+Pull-request (`pull_request`), merge-queue (`merge_group`), default manual (`workflow_dispatch` with `runner_pool: hosted`), and CodeQL (`analyze`) workflows run on GitHub-hosted Ubuntu 24.04 (`ubuntu-24.04`) runners; post-merge `push` runs on `master` (and explicit `workflow_dispatch` runs with `runner_pool: local`) execute on the dedicated self-hosted Linux runner pool selected by the `arbor-ci` label. Public fork code must never execute on a persistent self-hosted host: require maintainer approval before any fork workflow runs, and never place credentials or user data on a runner host. Environment-specific qualification outside CI requires an authorized isolated environment and separate evidence. See [engineering practices](docs/engineering/README.md).
 
 ## References
 
