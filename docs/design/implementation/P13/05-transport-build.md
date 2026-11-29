@@ -133,3 +133,19 @@ The invalidation payload remains `{kind, view, watermark}` only. Negative tests
 cover missing/invalid/unsupported credentials and prove no pre-auth query or
 broadcast; positive tests cover loopback/no-auth and configured local-principal
 query/refetch. Non-loopback/no-auth upgrade fails closed.
+
+## v1.0.0 frontend experience and contract supplement (TR-WPU-V1)
+
+Accepted under `ACCEPT_V1_FRONTEND_EXPERIENCE_AND_CONTRACTS`; proposal SHA-256 `1ed99a2174a609f63f3eb24342656e9846224a3717829aece0946091b2a354fe`.
+
+This supplement owns only the frontend presentation, client-boundary, token, dependency-pin, i18n, and browser-acceptance clauses assigned to this document. It adds no browser authority, domain interpreter, optimistic turn fabrication, or backend runtime change.
+
+##### 2.3 开发态代理、有限退避重连与精确锁版本依赖集（修订 P13 `05` / `EC-12`）
+
+- **开发态 Vite 代理**：完整转发 `/views`、`/commands`、`/ws`、`/model-setup`、`/projects`、`/project-resources`、`/conversation-progress` 及上述已登记本机宿主维护路由至真实 `single-workspace` 守护进程，不引入 dev mock 后端。
+- **WebSocket 有限指数退避重连**：遵循 `AGENTS.md` 禁止无限循环重探规则，实时失效通道断连后按 `1s -> 2s -> 4s -> 8s` 最多自动重连 4 次；耗尽后停止自动重探并进入显式 `disconnected` 状态，保留当前项目路由与已缓存视图供只读查阅（`/projects` 瞬时网络失败同样不得清空 `projectId`），在顶栏下方展示用户可主动点击的“连接已中断 · 重新连接”恢复条。切换会话凭据/身份时必须清空客户端查询缓存。
+- **前端运行期精确锁版本依赖扩充（`EC-12`）**：在 `apps/web/package.json` 既有 exact-pin 集合基础上，批准新增以下 4 个精确锁版本运行时依赖（严禁引入 `rehype-raw` 或任何原始 HTML 执行插件，大体积高亮/Diff 模块按需分包加载）：
+  - `"diff": "9.0.0"`（计算多文件 Unified / Split 行级与词级变更）
+  - `"prism-react-renderer": "2.4.1"`（React 19 兼容轻量代码语法着色，绑定双主题 Arbor Token）
+  - `"react-markdown": "10.1.0"`（安全 AST 渲染对话消息与文档说明）
+  - `"remark-gfm": "4.0.1"`（支持 GFM 表格、列表与代码围栏）
