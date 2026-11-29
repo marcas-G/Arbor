@@ -102,4 +102,114 @@ describe("approval-inspection KP-018 secret masking and schema validation", () =
     );
     expect(missingOwnProtoKey?.inspectable).toBe(false);
   });
+
+  it("masks inline secrets in linear time without ReDoS on unclosed escaped quotes followed by backslashes", () => {
+    const payloads = [
+      `Authorization: Bearer \\"${"\\\\".repeat(200)}`,
+      `Authorization: Bearer \\"${"\\".repeat(200)}`,
+      `curl -H "Cookie: \\"${"\\".repeat(200)}`,
+      `cli --token=\\"${"\\".repeat(200)}`,
+      `cli --token="\\"${"\\".repeat(200)}`,
+    ];
+    for (const payload of payloads) {
+      const start = performance.now();
+      const masked = maskInlineSecrets(payload);
+      const elapsedMs = performance.now() - start;
+      expect(typeof masked).toBe("string");
+      expect(elapsedMs).toBeLessThan(50);
+    }
+  });
+
+  it("masks underscore-prefixed CLI flags while preserving URLs after --no-auth / --no_auth", () => {
+    const secretCmd =
+      "tool --github_token=adv_underscore_secret_1 --db_password=adv_underscore_secret_3 --api_key adv_underscore_secret_2";
+    const maskedSecrets = maskInlineSecrets(secretCmd);
+    expect(maskedSecrets).toBe(
+      "tool --github_token=[redacted] --db_password=[redacted] --api_key [redacted]",
+    );
+
+    const noAuthCmd =
+      "curl --no-auth https://public.example.com/status && curl --no_auth https://public.example.com/health";
+    expect(maskInlineSecrets(noAuthCmd)).toBe(noAuthCmd);
+
+    const noAuthTokenCmd =
+      "curl --no-auth-token=secret_token_val https://public.example.com/status";
+    expect(maskInlineSecrets(noAuthTokenCmd)).toBe(
+      "curl --no-auth-token=[redacted] https://public.example.com/status",
+    );
+  });
+
+  it("aligns matchesReviewSchema additionalProperties and depth bounds with ResolveExecutableApproval while redacting unknown keys", () => {
+    const openSchema = JSON.stringify({
+      type: "object",
+      additionalProperties: true,
+      required: ["command"],
+      properties: {
+        command: { type: "string" },
+      },
+    });
+    const openResult = inspectApprovalArguments(
+      JSON.stringify({
+        command: "git status",
+        extra: "unknown_value_should_redact",
+      }),
+      openSchema,
+      SHELL_META,
+    );
+    expect(openResult?.inspectable).toBe(true);
+    expect(openResult?.command).toBe("git status");
+    expect(openResult?.validatedArgumentsPreview).toContain(
+      '"command":"git status"',
+    );
+    expect(openResult?.validatedArgumentsPreview).toContain(
+      '"extra":"[redacted]"',
+    );
+    expect(openResult?.validatedArgumentsPreview).not.toContain(
+      "unknown_value_should_redact",
+    );
+
+    const closedResult = inspectApprovalArguments(
+      JSON.stringify({
+        command: "git status",
+        cwd: { mount: "workspace", path: "." },
+        extra: "forbidden",
+      }),
+      SHELL_SCHEMA,
+      SHELL_META,
+    );
+    expect(closedResult?.inspectable).toBe(false);
+
+    const makeNestedSchema = (levels: number): Record<string, unknown> => {
+      let node: Record<string, unknown> = { type: "string" };
+      for (let i = 0; i < levels; i += 1) {
+        node = {
+          type: "object",
+          required: ["next"],
+          properties: { next: node },
+        };
+      }
+      return node;
+    };
+    const makeNestedValue = (levels: number): Record<string, unknown> => {
+      let node: unknown = "leaf";
+      for (let i = 0; i < levels; i += 1) {
+        node = { next: node };
+      }
+      return node as Record<string, unknown>;
+    };
+
+    const depth12 = inspectApprovalArguments(
+      JSON.stringify(makeNestedValue(12)),
+      JSON.stringify(makeNestedSchema(12)),
+      SHELL_META,
+    );
+    expect(depth12?.inspectable).toBe(true);
+
+    const depth18 = inspectApprovalArguments(
+      JSON.stringify(makeNestedValue(18)),
+      JSON.stringify(makeNestedSchema(18)),
+      SHELL_META,
+    );
+    expect(depth18?.inspectable).toBe(false);
+  });
 });

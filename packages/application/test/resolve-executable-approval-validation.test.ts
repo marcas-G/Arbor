@@ -281,4 +281,75 @@ describe("ResolveExecutableApproval blind-approval prevention", () => {
         }
       }),
   );
+
+  it.effect(
+    "fails closed on payloads deeper than 16 levels even without toolDefinitions and honors additionalProperties: true",
+    () =>
+      Effect.gen(function* () {
+        let deepWithProtoJson = '{"__proto__":{"x":1}}';
+        let deepCleanJson = '{"leaf":"ok"}';
+        for (let i = 0; i < 18; i += 1) {
+          deepWithProtoJson = `{"nested":${deepWithProtoJson}}`;
+          deepCleanJson = `{"nested":${deepCleanJson}}`;
+        }
+
+        for (const payloadJson of [deepWithProtoJson, deepCleanJson]) {
+          const denied = yield* runDecision(payloadJson, "Approve", null);
+          expect(denied.ok).toBe(false);
+          if (!denied.ok) {
+            expect(denied.error._tag).toBe("AuthorityDenied");
+          }
+
+          const rejected = yield* runDecision(
+            payloadJson,
+            "Reject",
+            "reject overly deep payload",
+          );
+          expect(rejected.ok).toBe(true);
+        }
+
+        const openToolDefinitions: Pick<
+          ToolDefinitionStoreService,
+          "definition"
+        > = {
+          definition: () =>
+            Effect.succeed(
+              Option.some({
+                name: "shell",
+                version: "2",
+                hash: "shell-open-hash",
+                description: "Open shell",
+                inputSchemaJson: JSON.stringify({
+                  type: "object",
+                  additionalProperties: true,
+                  required: ["command"],
+                  properties: {
+                    command: { type: "string" },
+                  },
+                }),
+                resultSchemaJson: "{}",
+                capabilityMetadata: ["shell:exec"],
+                sideEffectSemantics: "Reconcilable",
+                source: "Builtin",
+              }),
+            ),
+        };
+
+        const openAllowed = yield* runDecision(
+          JSON.stringify({ command: "git status", extra: "allowed" }),
+          "Approve",
+          "open schema",
+          openToolDefinitions,
+        );
+        expect(openAllowed.ok).toBe(true);
+
+        const openProtoDenied = yield* runDecision(
+          '{"command":"git status","__proto__":{"x":1}}',
+          "Approve",
+          null,
+          openToolDefinitions,
+        );
+        expect(openProtoDenied.ok).toBe(false);
+      }),
+  );
 });

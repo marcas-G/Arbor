@@ -44,7 +44,10 @@ interface ApprovalSchemaNode {
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const hasDangerousOwnKeys = (value: unknown, depth = 0): boolean => {
-  if (depth > 16 || typeof value !== "object" || value === null) {
+  if (depth > 16) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null) {
     return false;
   }
   if (Array.isArray(value)) {

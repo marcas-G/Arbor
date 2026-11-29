@@ -4,6 +4,7 @@ export interface ReviewSchema {
   readonly properties?: Readonly<Record<string, ReviewSchema>>;
   readonly items?: ReviewSchema;
   readonly enum?: ReadonlyArray<unknown>;
+  readonly additionalProperties?: boolean;
   readonly format?: string;
   readonly writeOnly?: boolean;
   readonly secret?: boolean;
@@ -33,9 +34,9 @@ export const truncatePreview = (text: string, maxChars: number): string => {
 };
 
 const QUOTED_OR_TOKEN_VALUE =
-  '(?:\\\\"(?:\\\\\\\\|\\\\[^"]|[^"\\\\])*\\\\"|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s\'"`,;]+)';
+  '(?:\\\\"(?:\\\\\\\\|\\\\[^"\\\\]|[^"\\\\])*\\\\"|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s\'"`,;]+)';
 const CLI_VALUE_PATTERN =
-  '(?:\\\\"(?:\\\\\\\\|\\\\[^"]|[^"\\\\])*\\\\"|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|\\S+)';
+  '(?:\\\\"(?:\\\\\\\\|\\\\[^"\\\\]|[^"\\\\])*\\\\"|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|\\S+)';
 
 export const maskInlineSecrets = (text: string): string => {
   let masked = text;
@@ -52,18 +53,18 @@ export const maskInlineSecrets = (text: string): string => {
     `$1${REDACTED}`,
   );
   masked = masked.replace(
-    /(\bCookie:[ \t]*)(?:\\"(?:\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n'"]+)/giu,
+    /(\bCookie:[ \t]*)(?:\\"(?:\\\\|\\[^"\\]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n'"]+)/giu,
     `$1${REDACTED}`,
   );
   // Standalone Bearer token
   masked = masked.replace(
-    /\b(Bearer\s+)(?:\\"(?:\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z0-9._~+/=-]{6,})/giu,
+    /\b(Bearer\s+)(?:\\"(?:\\\\|\\[^"\\]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z0-9._~+/=-]{6,})/giu,
     `$1${REDACTED}`,
   );
-  // CLI secret flags (--flag value / --flag=value, including prefixed flags)
+  // CLI secret flags (--flag value / --flag=value, including underscore-prefixed flags, excluding --no-auth)
   masked = masked.replace(
     new RegExp(
-      `((?:^|\\s)--[a-z0-9-]*?(?:token|api[-_]?key|auth[-_]?key|private[-_]?key|client[-_]?secret|access[-_]?token|refresh[-_]?token|passphrase|password|passwd|secret|auth|bearer|credential)(?:\\s*=\\s*|\\s+))${CLI_VALUE_PATTERN}`,
+      `((?:^|\\s)--(?!no[-_]auth(?:\\s|=|$))[a-z0-9_-]*?(?:token|api[-_]?key|auth[-_]?key|private[-_]?key|client[-_]?secret|access[-_]?token|refresh[-_]?token|passphrase|password|passwd|secret|auth|bearer|credential)(?:\\s*=\\s*|\\s+))${CLI_VALUE_PATTERN}`,
       "giu",
     ),
     `$1${REDACTED}`,
@@ -153,7 +154,13 @@ const previewValue = (
       const childSchema = Object.hasOwn(properties, key)
         ? properties[key]
         : undefined;
-      if (childSchema === undefined) return REDACTED;
+      if (childSchema === undefined) {
+        if (schema.additionalProperties === true) {
+          result[key] = REDACTED;
+          continue;
+        }
+        return REDACTED;
+      }
       result[key] = previewValue(
         item,
         childSchema,
@@ -251,7 +258,7 @@ const matchesReviewSchema = (
   schema: ReviewSchema,
   depth = 0,
 ): boolean => {
-  if (depth > 8) return false;
+  if (depth > 16) return false;
   if (schema.type !== undefined) {
     const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
     if (!allowed.some((expected) => matchesJsonType(value, expected))) {
@@ -284,6 +291,7 @@ const matchesReviewSchema = (
     }
     for (const [key, item] of Object.entries(record)) {
       if (!Object.hasOwn(properties, key)) {
+        if (schema.additionalProperties === true) continue;
         return false;
       }
       const childSchema = properties[key];
