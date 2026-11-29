@@ -1,14 +1,9 @@
 #!/usr/bin/env node
 
-// P16 `02` E3 — Provider Conformance Suite runner.
-//
-// The suite itself lives in tests/provider-conformance/ and runs offline via
-// injected transport doubles. This runner is the mechanical entry the
-// qualification record references (`conformanceRun`): it prints a stable run
-// id and the per-adapter verdict.
+// Provider Conformance Suite runner (A1..A10 across all native & in-process adapters).
 //
 // Usage:
-//   node scripts/testing/run-provider-conformance.mjs [--adapter provider-openai]
+//   node scripts/testing/run-provider-conformance.mjs [--adapter <adapter-id>]
 // Exit code: 0 iff every selected adapter target passed.
 
 import { spawnSync } from "node:child_process";
@@ -16,10 +11,42 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const KNOWN_ADAPTERS = [
+  "provider-openai",
+  "provider-openai-responses",
+  "provider-anthropic",
+  "provider-gemini",
+  "provider-fake",
+  "provider-testecho",
+  "provider-openai@dep-openai-compat-echo",
+];
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const args = process.argv.slice(2);
 const adapterIndex = args.indexOf("--adapter");
-const adapter = adapterIndex >= 0 ? args[adapterIndex + 1] : undefined;
+let adapter;
+if (adapterIndex >= 0) {
+  adapter = args[adapterIndex + 1];
+  if (adapter === undefined || adapter.startsWith("-")) {
+    console.error(
+      `--adapter requires an adapter id (${KNOWN_ADAPTERS.join(", ")})`,
+    );
+    process.exit(1);
+  }
+  if (!KNOWN_ADAPTERS.includes(adapter)) {
+    console.error(
+      `unknown adapter "${adapter}". Known adapters: ${KNOWN_ADAPTERS.join(", ")}`,
+    );
+    process.exit(1);
+  }
+}
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+const testFilter =
+  adapter !== undefined
+    ? [`(?:^|[^a-zA-Z0-9-])${escapeRegExp(adapter)}(?:$|[^a-zA-Z0-9-])`]
+    : [];
+
 const runId = `conf-${new Date().toISOString()}-${randomUUID().slice(0, 8)}`;
 
 const vitest = spawnSync(
@@ -28,7 +55,7 @@ const vitest = spawnSync(
     "vitest",
     "run",
     "tests/provider-conformance/provider-conformance.test.ts",
-    ...(adapter !== undefined ? ["-t", adapter] : []),
+    ...(testFilter.length > 0 ? ["-t", ...testFilter] : []),
   ],
   { cwd: root, stdio: "inherit" },
 );
