@@ -58,7 +58,7 @@ describe("Attention wire normalization and canonical sources", () => {
     expect(rows[0]?.source).toBe("VerificationSignalReconciliation");
   });
 
-  it("maps internal sources onto wire AttentionSource values while passing SubmittedDecisionBindingFailure and WorkEpisodeBlocked through", async () => {
+  it("maps internal sources onto legacy /views/attention wire AttentionSource values while passing SubmittedDecisionBindingFailure and WorkEpisodeBlocked through", async () => {
     const attentionDeps = baseAttentionDeps({
       listWorkspacesByProject: () =>
         Effect.succeed([
@@ -179,8 +179,8 @@ describe("Attention wire normalization and canonical sources", () => {
     expect(sources).toContain("VacantProducer");
     expect(sources).toContain("SubmittedDecisionBindingFailure");
     expect(sources).toContain("WorkEpisodeBlocked");
-    expect(sources).toContain("VerificationSignalReconciliation");
-    expect(sources).not.toContain("F18VerificationSignalReconciliation");
+    expect(sources).toContain("F18VerificationSignalReconciliation");
+    expect(sources).not.toContain("VerificationSignalReconciliation");
     expect(sources).not.toContain("WaitingOnVacantProducer");
     void WORK_ID;
   });

@@ -1,4 +1,50 @@
 import { Schema } from "effect";
+import type { AttentionSource } from "./views.js";
+
+export const CANONICAL_ATTENTION_CODES = [
+  "DependencyUnfulfillable",
+  "Deadlock",
+  "RuntimeSafetyEnvelope",
+  "RecoveryEscalation",
+  "AssignWorkTargetBindingFailure",
+  "DeliverReplayFailure",
+  "ToolObservationReplayEvidenceFailure",
+  "LegacyAdoptionEvidenceInsufficient",
+  "WorkspaceResourceActivationPending",
+  "SandboxProviderUnavailable",
+  "SandboxRecoveryBindingFailure",
+  "SandboxPolicyDecisionRequired",
+  "ProcessExecutionUnavailable",
+  "VerificationSignalReconciliation",
+  "SubmittedDecisionBindingFailure",
+  "TerminalProviderFailure",
+  "TerminalProviderFailureIntegrity",
+  "WorkEpisodeBlocked",
+  "VerifierOrphan",
+  "VacantProducer",
+] as const;
+
+export const CanonicalAttentionCodeSchema = Schema.Literals(
+  CANONICAL_ATTENTION_CODES,
+);
+export type CanonicalAttentionCode = typeof CanonicalAttentionCodeSchema.Type;
+
+const CANONICAL_ATTENTION_ALIASES: ReadonlyMap<string, CanonicalAttentionCode> =
+  new Map<string, CanonicalAttentionCode>([
+    ...CANONICAL_ATTENTION_CODES.map(
+      (code): readonly [string, CanonicalAttentionCode] => [code, code],
+    ),
+    ["F18VerificationSignalReconciliation", "VerificationSignalReconciliation"],
+    ["ReconciliationEscalated", "RecoveryEscalation"],
+    ["WaitingOnVacantProducer", "VacantProducer"],
+  ]);
+
+/** Canonicalizes legacy or derive-side attention sources without throwing on unknown inputs. */
+export function canonicalizeAttentionSource(
+  source: AttentionSource | string,
+): CanonicalAttentionCode {
+  return CANONICAL_ATTENTION_ALIASES.get(source) ?? "RecoveryEscalation";
+}
 
 export const LocaleSchema = Schema.Literals(["zh-CN", "en"]);
 export type Locale = typeof LocaleSchema.Type;

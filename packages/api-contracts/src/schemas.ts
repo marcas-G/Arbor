@@ -1,4 +1,9 @@
 import { Schema } from "effect";
+import {
+  CANONICAL_ATTENTION_CODES,
+  type CanonicalAttentionCode,
+  CanonicalAttentionCodeSchema,
+} from "./i18n-codes.js";
 
 // --- Shared Primitive & Identifier Validators (Effect v4 Schema) ----------
 
@@ -87,28 +92,9 @@ export const StrictIsoTimestampSchema = Schema.String.pipe(
 
 // --- Attention & Sealing Metadata -----------------------------------------
 
-export const AttentionSourceSchema = Schema.Literals([
-  "DependencyUnfulfillable",
-  "Deadlock",
-  "RuntimeSafetyEnvelope",
-  "RecoveryEscalation",
-  "AssignWorkTargetBindingFailure",
-  "DeliverReplayFailure",
-  "ToolObservationReplayEvidenceFailure",
-  "LegacyAdoptionEvidenceInsufficient",
-  "WorkspaceResourceActivationPending",
-  "SandboxProviderUnavailable",
-  "SandboxRecoveryBindingFailure",
-  "SandboxPolicyDecisionRequired",
-  "ProcessExecutionUnavailable",
-  "VerificationSignalReconciliation",
-  "SubmittedDecisionBindingFailure",
-  "TerminalProviderFailure",
-  "TerminalProviderFailureIntegrity",
-  "WorkEpisodeBlocked",
-  "VerifierOrphan",
-  "VacantProducer",
-]);
+export const CANONICAL_ATTENTION_SOURCES = CANONICAL_ATTENTION_CODES;
+export type CanonicalAttentionSource = CanonicalAttentionCode;
+export const AttentionSourceSchema = CanonicalAttentionCodeSchema;
 
 export const AttentionSeveritySchema = Schema.Literals([
   "Attention",

@@ -60,7 +60,13 @@ export interface UsageSummary {
   readonly turns: number;
 }
 
-/** The frozen attention fact sources (P10 `02` §1). */
+/**
+ * Legacy UI-compatible attention fact sources (P10 `02` §1).
+ * @deprecated Prefer `CanonicalAttentionCode` / `CANONICAL_ATTENTION_CODES`
+ * (or `CanonicalAttentionSource` / `CANONICAL_ATTENTION_SOURCES`) for
+ * canonical backend and `/api/v1/*` contracts. Retained for existing `/views/*`
+ * and `apps/web` compatibility.
+ */
 export type AttentionSource =
   | "DependencyUnfulfillable"
   | "Deadlock"
@@ -68,21 +74,23 @@ export type AttentionSource =
   | "RecoveryEscalation"
   | "AssignWorkTargetBindingFailure"
   | "DeliverReplayFailure"
+  | "WorkspaceResourceActivationPending"
   | "ToolObservationReplayEvidenceFailure"
   | "LegacyAdoptionEvidenceInsufficient"
-  | "WorkspaceResourceActivationPending"
   | "SandboxProviderUnavailable"
   | "SandboxRecoveryBindingFailure"
   | "SandboxPolicyDecisionRequired"
   | "ProcessExecutionUnavailable"
-  | "VerificationSignalReconciliation"
-  | "SubmittedDecisionBindingFailure"
+  | "F18VerificationSignalReconciliation"
   | "TerminalProviderFailure"
   | "TerminalProviderFailureIntegrity"
-  | "WorkEpisodeBlocked"
   | "VerifierOrphan"
   | "VacantProducer";
 
+/**
+ * Legacy UI-compatible attention source list.
+ * @deprecated Prefer `CANONICAL_ATTENTION_CODES` / `CANONICAL_ATTENTION_SOURCES`.
+ */
 export const ATTENTION_SOURCES: ReadonlyArray<AttentionSource> = [
   "DependencyUnfulfillable",
   "Deadlock",
@@ -92,24 +100,19 @@ export const ATTENTION_SOURCES: ReadonlyArray<AttentionSource> = [
   "DeliverReplayFailure",
   "ToolObservationReplayEvidenceFailure",
   "LegacyAdoptionEvidenceInsufficient",
-  "WorkspaceResourceActivationPending",
   "SandboxProviderUnavailable",
   "SandboxRecoveryBindingFailure",
   "SandboxPolicyDecisionRequired",
   "ProcessExecutionUnavailable",
-  "VerificationSignalReconciliation",
-  "SubmittedDecisionBindingFailure",
+  "F18VerificationSignalReconciliation",
   "TerminalProviderFailure",
   "TerminalProviderFailureIntegrity",
-  "WorkEpisodeBlocked",
   "VerifierOrphan",
   "VacantProducer",
 ];
 
 /** Normalizes legacy persisted/emitted AttentionSource identifiers at read boundaries. */
-export const normalizeAttentionSource = (
-  source: string,
-): AttentionSource | string =>
+export const normalizeAttentionSource = (source: string): string =>
   source === "F18VerificationSignalReconciliation"
     ? "VerificationSignalReconciliation"
     : source;

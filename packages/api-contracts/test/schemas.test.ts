@@ -1,10 +1,16 @@
 import { Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  ATTENTION_SOURCES,
+  AttentionSourceSchema,
   BackupEntryDtoSchema,
   BlobIntegrityReportSchema,
+  CANONICAL_ATTENTION_CODES,
+  CANONICAL_ATTENTION_SOURCES,
+  CanonicalAttentionCodeSchema,
   CLI_MESSAGE_CATALOG,
   CreateReplacementWorkInputSchema,
+  canonicalizeAttentionSource,
   EnvironmentRecheckResponseSchema,
   ExecutableApprovalInspectionDtoSchema,
   ExternalServiceDisclosureDtoSchema,
@@ -345,7 +351,78 @@ describe("@arbor/api-contracts effect/Schema runtime contracts", () => {
     }
   });
 
-  it("normalizes legacy F18VerificationSignalReconciliation without breaking canonical sources", () => {
+  it("exposes 20 canonical attention codes/sources without F18 prefix while keeping deprecated ATTENTION_SOURCES UI-compatible", () => {
+    expect(CANONICAL_ATTENTION_CODES).toHaveLength(20);
+    expect([...CANONICAL_ATTENTION_SOURCES]).toEqual([
+      ...CANONICAL_ATTENTION_CODES,
+    ]);
+    expect(CANONICAL_ATTENTION_CODES).toContain(
+      "VerificationSignalReconciliation",
+    );
+    expect(CANONICAL_ATTENTION_CODES).toContain(
+      "SubmittedDecisionBindingFailure",
+    );
+    expect(CANONICAL_ATTENTION_CODES).toContain("WorkEpisodeBlocked");
+    expect(
+      CANONICAL_ATTENTION_CODES.includes(
+        "F18VerificationSignalReconciliation" as never,
+      ),
+    ).toBe(false);
+
+    for (const code of CANONICAL_ATTENTION_CODES) {
+      expect(decodeOk(CanonicalAttentionCodeSchema, code)).toBe(code);
+      expect(decodeOk(AttentionSourceSchema, code)).toBe(code);
+    }
+    decodeFail(
+      CanonicalAttentionCodeSchema,
+      "F18VerificationSignalReconciliation",
+    );
+    decodeFail(AttentionSourceSchema, "F18VerificationSignalReconciliation");
+    decodeFail(AttentionSourceSchema, "MysterySource");
+
+    expect(
+      canonicalizeAttentionSource("F18VerificationSignalReconciliation"),
+    ).toBe("VerificationSignalReconciliation");
+    expect(
+      canonicalizeAttentionSource("VerificationSignalReconciliation"),
+    ).toBe("VerificationSignalReconciliation");
+    expect(canonicalizeAttentionSource("ReconciliationEscalated")).toBe(
+      "RecoveryEscalation",
+    );
+    expect(canonicalizeAttentionSource("RecoveryEscalation")).toBe(
+      "RecoveryEscalation",
+    );
+    expect(canonicalizeAttentionSource("WaitingOnVacantProducer")).toBe(
+      "VacantProducer",
+    );
+    expect(canonicalizeAttentionSource("VacantProducer")).toBe(
+      "VacantProducer",
+    );
+    expect(canonicalizeAttentionSource("SubmittedDecisionBindingFailure")).toBe(
+      "SubmittedDecisionBindingFailure",
+    );
+    expect(canonicalizeAttentionSource("WorkEpisodeBlocked")).toBe(
+      "WorkEpisodeBlocked",
+    );
+    expect(
+      Exit.isSuccess(
+        Schema.decodeUnknownExit(CanonicalAttentionCodeSchema)(
+          canonicalizeAttentionSource("toString"),
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isSuccess(
+        Schema.decodeUnknownExit(CanonicalAttentionCodeSchema)(
+          canonicalizeAttentionSource("UnknownFutureSource"),
+        ),
+      ),
+    ).toBe(true);
+
+    expect(ATTENTION_SOURCES).toContain("F18VerificationSignalReconciliation");
+    expect(
+      ATTENTION_SOURCES.includes("VerificationSignalReconciliation" as never),
+    ).toBe(false);
     expect(
       normalizeAttentionSource("F18VerificationSignalReconciliation"),
     ).toBe("VerificationSignalReconciliation");
