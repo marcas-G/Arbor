@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   authorizeEgressConnectV2,
+  authorizeEgressHttpV2,
   authorizeEgressUrl,
   validateEgressAnswers,
   validateEgressAnswersV2,
@@ -50,16 +51,75 @@ describe("Native broker origin authorization", () => {
 });
 
 describe("Native broker address filtering", () => {
-  it("uses canonical DNS CONNECT targets and only returns public IPv4", () => {
+  it("uses canonical DNS CONNECT targets and returns public IPv4 and global-unicast IPv6 candidates", () => {
     expect(authorizeEgressConnectV2(enabled, "github.com")).toBe(true);
     expect(authorizeEgressConnectV2(restricted, "github.com")).toBe(false);
     expect(authorizeEgressConnectV2(enabled, "127.0.0.1")).toBe(false);
     expect(authorizeEgressConnectV2(enabled, "GitHub.com")).toBe(false);
+    expect(authorizeEgressConnectV2(enabled, "localhost")).toBe(false);
+    expect(authorizeEgressConnectV2(enabled, "sub.localhost")).toBe(false);
+    expect(authorizeEgressConnectV2(enabled, "printer.local")).toBe(false);
+    expect(authorizeEgressConnectV2(enabled, "metadata.google.internal")).toBe(
+      false,
+    );
+    expect(authorizeEgressConnectV2(enabled, "intranet")).toBe(false);
     expect(
       validateEgressAnswersV2(["2606:4700:4700::1111", "8.8.8.8"]),
-    ).toEqual([{ address: "8.8.8.8", family: 4 }]);
-    expect(validateEgressAnswersV2(["2606:4700:4700::1111"])).toBeNull();
+    ).toEqual([
+      { address: "2606:4700:4700::1111", family: 6 },
+      { address: "8.8.8.8", family: 4 },
+    ]);
+    expect(validateEgressAnswersV2(["2606:4700:4700::1111"])).toEqual([
+      { address: "2606:4700:4700::1111", family: 6 },
+    ]);
     expect(validateEgressAnswersV2(["8.8.8.8", "127.0.0.1"])).toBeNull();
+    expect(validateEgressAnswersV2(["fc00::1"])).toBeNull();
+    expect(validateEgressAnswersV2(["fe80::1"])).toBeNull();
+    expect(validateEgressAnswersV2(["fec0::1"])).toBeNull();
+    expect(validateEgressAnswersV2(["::ffff:127.0.0.1"])).toBeNull();
+  });
+
+  it("authorizes HTTP port 80 GET and HEAD package requests only in Enabled mode", () => {
+    expect(
+      authorizeEgressHttpV2(enabled, "http://registry.npmjs.org/pkg", "GET")
+        ?.href,
+    ).toBe("http://registry.npmjs.org/pkg");
+    expect(
+      authorizeEgressHttpV2(enabled, "http://registry.npmjs.org:80/pkg", "HEAD")
+        ?.hostname,
+    ).toBe("registry.npmjs.org");
+    expect(
+      authorizeEgressHttpV2(restricted, "http://registry.npmjs.org/pkg", "GET"),
+    ).toBeNull();
+    expect(
+      authorizeEgressHttpV2(
+        { ...enabled, mode: "Disabled" },
+        "http://registry.npmjs.org/pkg",
+        "GET",
+      ),
+    ).toBeNull();
+    for (const badMethod of ["POST", "PUT", "DELETE", "PATCH"]) {
+      expect(
+        authorizeEgressHttpV2(
+          enabled,
+          "http://registry.npmjs.org/pkg",
+          badMethod,
+        ),
+      ).toBeNull();
+    }
+    for (const badUrl of [
+      "https://registry.npmjs.org/pkg",
+      "http://127.0.0.1/pkg",
+      "http://[::1]/pkg",
+      "http://localhost/pkg",
+      "http://db.internal/pkg",
+      "http://registry.npmjs.org:8080/pkg",
+      "http://user@registry.npmjs.org/pkg",
+      "http://registry.npmjs.org/pkg#frag",
+      "http://registry.npmjs.org\\@evil.test/pkg",
+    ]) {
+      expect(authorizeEgressHttpV2(enabled, badUrl, "GET")).toBeNull();
+    }
   });
 
   it.each([

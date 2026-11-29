@@ -472,12 +472,10 @@ describe("unqualified native command boundary regression", () => {
   it
     .skipIf(process.env.ARBOR_RUN_NATIVE_POSIX !== "1")
     .each(["ReadOnly" as const, "ReadWrite" as const])(
-    "denies a real host pathname socket in a %s project mount",
+    "rejects pre-existing host S_IFSOCK in a %s project mount before launch",
     async (access) => {
       const root = makeRoot();
-      let connections = 0;
       const host = createServer((socket) => {
-        connections += 1;
         socket.end("host-reached");
       });
       try {
@@ -501,18 +499,77 @@ describe("unqualified native command boundary regression", () => {
             mounts: handle.mounts.map((mount) => ({ ...mount, access })),
           },
           executable: "python3",
+          args: ["-c", "print('should-not-launch')"],
+          cwd: { mount: "workspace", path: "." },
+          ambientEnvironment: {},
+        });
+        expect(plan).toMatchObject({
+          _tag: "Unavailable",
+          failureCode: "HostSocketInMount",
+        });
+      } finally {
+        await new Promise<void>((resolveClose) =>
+          host.close(() => resolveClose()),
+        );
+      }
+    },
+  );
+
+  it.skipIf(process.env.ARBOR_RUN_NATIVE_POSIX !== "1")(
+    "allows intra-sandbox pathname AF_UNIX IPC while keeping host Unix sockets unreachable",
+    async () => {
+      const root = makeRoot();
+      const hostOutsideDir = makeRoot();
+      const outsideSockPath = join(hostOutsideDir, "outside-host.sock");
+      let hostUnixConnections = 0;
+      const hostOutside = createServer((socket) => {
+        hostUnixConnections += 1;
+        socket.end("outside-host");
+      });
+      let hostAbstractConnections = 0;
+      const abstractName = `arbor-host-abstract-${process.pid}-${Date.now()}`;
+      const hostAbstract = createServer((socket) => {
+        hostAbstractConnections += 1;
+        socket.end("abstract-host");
+      });
+      try {
+        await new Promise<void>((resolveListen, rejectListen) => {
+          hostOutside.once("error", rejectListen);
+          hostOutside.listen(outsideSockPath, resolveListen);
+        });
+        await new Promise<void>((resolveListen, rejectListen) => {
+          hostAbstract.once("error", rejectListen);
+          hostAbstract.listen(`\0${abstractName}`, resolveListen);
+        });
+        const plan = buildBwrapPlan({
+          policy: policyFor(root),
+          handle: handleFor(root),
+          executable: "python3",
           args: [
             "-c",
             [
-              "import errno,socket,subprocess,sys",
-              "code = \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/arbor/mounts/workspace/host.sock')\"",
+              "import errno,os,socket,subprocess,sys,threading",
+              "for sock_path in ['/tmp/sandbox.sock', '/run/sandbox.sock', '/arbor/mounts/workspace/app.sock']:",
+              "  srv=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)",
+              "  srv.bind(sock_path)",
+              "  srv.listen(1)",
+              "  def accept_one(s=srv):",
+              "    c,_=s.accept(); c.sendall(b'unix-ipc-ok'); c.close()",
+              "  t=threading.Thread(target=accept_one); t.start()",
+              "  child=subprocess.run([sys.executable,'-c',f\"import socket; c=socket.socket(socket.AF_UNIX); c.connect({sock_path!r}); assert c.recv(16)==b'unix-ipc-ok'; c.close()\"],capture_output=True)",
+              "  assert child.returncode == 0, child.stderr",
+              "  t.join(); srv.close()",
+              `outside_path = ${JSON.stringify(outsideSockPath)}`,
               "try:",
-              " s=socket.socket(socket.AF_UNIX); s.connect('/arbor/mounts/workspace/host.sock'); raise AssertionError('host reached')",
-              "except PermissionError as e:",
-              " assert e.errno == errno.EPERM",
-              "child=subprocess.run([sys.executable,'-c',code],capture_output=True)",
-              "assert child.returncode != 0 and b'Operation not permitted' in child.stderr",
-              "print('parent and descendant denied')",
+              "  s=socket.socket(socket.AF_UNIX); s.connect(outside_path); raise AssertionError('reached host outside socket')",
+              "except OSError as e:",
+              "  assert e.errno == errno.ENOENT",
+              `abstract_addr = ${JSON.stringify(`\0${abstractName}`)}`,
+              "try:",
+              "  s=socket.socket(socket.AF_UNIX); s.connect(abstract_addr); raise AssertionError('reached host abstract socket')",
+              "except OSError as e:",
+              "  assert e.errno == errno.ECONNREFUSED",
+              "print('intra-sandbox-af-unix-ok')",
             ].join("\n"),
           ],
           cwd: { mount: "workspace", path: "." },
@@ -525,12 +582,14 @@ describe("unqualified native command boundary regression", () => {
           cwd: plan.cwd,
           timeout: 5000,
         });
-        expect(child.stdout.trim()).toBe("parent and descendant denied");
-        expect(connections).toBe(0);
+        expect(child.stdout.trim()).toBe("intra-sandbox-af-unix-ok");
+        expect(hostUnixConnections).toBe(0);
+        expect(hostAbstractConnections).toBe(0);
       } finally {
-        await new Promise<void>((resolveClose) =>
-          host.close(() => resolveClose()),
-        );
+        await Promise.all([
+          new Promise<void>((res) => hostOutside.close(() => res())),
+          new Promise<void>((res) => hostAbstract.close(() => res())),
+        ]);
       }
     },
   );

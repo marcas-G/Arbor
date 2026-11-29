@@ -1,3 +1,4 @@
+import type { IncomingHttpHeaders, OutgoingHttpHeaders } from "node:http";
 import { BlockList, isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import { decodeNetworkPolicyV1, type NetworkPolicyV1 } from "@arbor/domain";
@@ -184,7 +185,7 @@ export const validateEgressAnswers = (
   return normalized;
 };
 
-const canonicalDnsName = (hostname: string): boolean => {
+export const canonicalDnsName = (hostname: string): boolean => {
   if (
     hostname.length === 0 ||
     hostname.length > 253 ||
@@ -194,6 +195,10 @@ const canonicalDnsName = (hostname: string): boolean => {
   )
     return false;
   const labels = hostname.split(".");
+  if (labels.length < 2) return false;
+  const tld = labels.at(-1);
+  if (tld === "localhost" || tld === "local" || tld === "internal")
+    return false;
   return labels.every(
     (label) =>
       label.length > 0 &&
@@ -212,9 +217,50 @@ export const authorizeEgressConnectV2 = (
   canonicalDnsName(hostname) &&
   authorizeEgressUrl(policy, `https://${hostname}/`) !== null;
 
-/** V2 checks every DNS answer but only returns public IPv4 candidates. A
- * public AAAA is harmlessly ignored; a special-use or mapped answer rejects
- * the whole resolution so the broker never hides a mixed unsafe response. */
+/** V2 HTTP port 80 authorization for public package registry downloads in
+ * Enabled mode only. Restricted mode allows explicit HTTPS origins only. */
+export const authorizeEgressHttpV2 = (
+  policy: NetworkPolicyV1,
+  input: string,
+  method = "GET",
+): URL | null => {
+  const decoded = decodeNetworkPolicyV1(policy);
+  if (decoded === undefined || decoded.mode !== "Enabled") return null;
+  if (method !== "GET" && method !== "HEAD") return null;
+  const authority = /^http:\/\/([^/?#]+)(?:[/?#]|$)/u.exec(input)?.[1];
+  if (authority === undefined) return null;
+  const authorityMatch = /^([a-z0-9.-]+)(?::(80))?$/u.exec(authority);
+  const host = authorityMatch?.[1];
+  if (host === undefined || !canonicalDnsName(host)) return null;
+  if (
+    input.includes("\\") ||
+    Array.from(input).some((character) => {
+      const code = character.charCodeAt(0);
+      return code <= 32 || code === 127;
+    })
+  )
+    return null;
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    return null;
+  }
+  if (
+    url.protocol !== "http:" ||
+    url.hostname !== host ||
+    (url.port !== "" && url.port !== "80") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.hash !== ""
+  )
+    return null;
+  return url;
+};
+
+/** V2 checks every DNS answer and returns validated public IPv4 and
+ * global-unicast IPv6 candidates. Any special-use, non-global-unicast, or
+ * mapped answer rejects the whole resolution. */
 export const validateEgressAnswersV2 = (
   answers: ReadonlyArray<string>,
 ): ReadonlyArray<EgressAddress> | null => {
@@ -224,8 +270,136 @@ export const validateEgressAnswersV2 = (
     const address = normalizeAddress(answer);
     if (address === null) return null;
     const family = address.family === 4 ? "ipv4" : "ipv6";
-    if (denied.check(address.address, family)) return null;
-    if (address.family === 4) normalized.push(address);
+    if (
+      denied.check(address.address, family) ||
+      (address.family === 6 && ipv6Value(address.address) >> 125n !== 1n)
+    )
+      return null;
+    normalized.push(address);
   }
   return normalized.length === 0 ? null : normalized;
+};
+
+export interface UpstreamProxySettings {
+  readonly httpProxy?: string | undefined;
+  readonly httpsProxy?: string | undefined;
+  readonly noProxy?: string | undefined;
+}
+
+export interface ParsedUpstreamProxy {
+  readonly protocol: "http:" | "https:";
+  readonly hostname: string;
+  readonly port: number;
+  readonly proxyAuthorization?: string;
+}
+
+const upstreamProxyFromEnv = (): UpstreamProxySettings => ({
+  httpsProxy:
+    process.env.HTTPS_PROXY ??
+    process.env.https_proxy ??
+    process.env.ALL_PROXY ??
+    process.env.all_proxy,
+  httpProxy: process.env.HTTP_PROXY ?? process.env.http_proxy,
+  noProxy: process.env.NO_PROXY ?? process.env.no_proxy,
+});
+
+const matchesNoProxy = (
+  hostname: string,
+  port: number,
+  noProxy: string | undefined,
+): boolean => {
+  if (noProxy === undefined || noProxy.trim() === "") return false;
+  for (const rawEntry of noProxy.split(",")) {
+    const entry = rawEntry.trim().toLowerCase();
+    if (entry === "") continue;
+    if (entry === "*") return true;
+    const colon = entry.lastIndexOf(":");
+    const hostPattern = colon > 0 ? entry.slice(0, colon) : entry;
+    const portPattern = colon > 0 ? entry.slice(colon + 1) : undefined;
+    if (portPattern !== undefined && portPattern !== String(port)) continue;
+    const normalized = hostPattern.startsWith(".")
+      ? hostPattern.slice(1)
+      : hostPattern;
+    if (hostname === normalized || hostname.endsWith(`.${normalized}`)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const parseUpstreamProxyUrl = (
+  raw: string | undefined,
+): ParsedUpstreamProxy | undefined => {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return undefined;
+  }
+  if (parsed.hostname === "") return undefined;
+  const port =
+    parsed.port !== ""
+      ? Number(parsed.port)
+      : parsed.protocol === "https:"
+        ? 443
+        : 80;
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+    return undefined;
+  }
+  const username = decodeURIComponent(parsed.username);
+  const password = decodeURIComponent(parsed.password);
+  const proxyAuthorization =
+    username !== "" || password !== ""
+      ? `Basic ${Buffer.from(`${username}:${password}`, "utf8").toString("base64")}`
+      : undefined;
+  return {
+    protocol: parsed.protocol,
+    hostname: parsed.hostname.replace(/^\[|\]$/gu, ""),
+    port,
+    ...(proxyAuthorization === undefined ? {} : { proxyAuthorization }),
+  };
+};
+
+export const resolveUpstreamProxyFor = (
+  settings: UpstreamProxySettings | null | undefined,
+  scheme: "http" | "https",
+  hostname: string,
+  port: number,
+): ParsedUpstreamProxy | undefined => {
+  if (settings === null) return undefined;
+  const resolved = settings ?? upstreamProxyFromEnv();
+  if (matchesNoProxy(hostname, port, resolved.noProxy)) return undefined;
+  const raw =
+    scheme === "https"
+      ? (resolved.httpsProxy ?? resolved.httpProxy)
+      : (resolved.httpProxy ?? resolved.httpsProxy);
+  return parseUpstreamProxyUrl(raw);
+};
+
+export const forwardedHttpHeaders = (
+  headers: IncomingHttpHeaders,
+): OutgoingHttpHeaders => {
+  const hopHeaders = new Set([
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    ...(headers.connection ?? "")
+      .split(",")
+      .map((value) => value.trim().toLowerCase()),
+  ]);
+  return Object.fromEntries(
+    Object.entries(headers).filter(
+      ([key]) => !hopHeaders.has(key.toLowerCase()),
+    ),
+  );
 };
