@@ -12,20 +12,16 @@ export function GateShell({
 }) {
   const { t } = useI18n();
   return (
-    <main className="grid min-h-dvh w-full place-items-center bg-background px-6 py-12 text-foreground">
-      <div className={cn("flex w-full flex-col gap-ui-4", maxWidthClass)}>
-        <div className="flex items-center gap-ui-2.5">
-          <span className="grid size-10 shrink-0 place-items-center rounded-md border border-solid border-primary/20 bg-accent text-primary">
-            <Icon name="leaf" size={20} />
+    <main className="grid min-h-dvh w-full place-items-center bg-background px-ui-4 py-ui-6 text-foreground">
+      <div className={cn("flex w-full flex-col gap-ui-3", maxWidthClass)}>
+        <div className="flex items-center gap-ui-2 border-b border-solid border-border pb-ui-2">
+          <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground">
+            <Icon name="leaf" size={13} />
           </span>
-          <div className="min-w-0">
-            <strong className="block font-sans text-body font-bold tracking-tight text-foreground">
-              Arbor
-            </strong>
-            <span className="block text-caption text-muted-foreground">
-              {t("shell.brand.tagline")}
-            </span>
-          </div>
+          <strong className="font-sans text-body font-semibold tracking-tight text-foreground">
+            Arbor
+          </strong>
+          <span className="sr-only">{t("shell.brand.tagline")}</span>
         </div>
         {children}
       </div>

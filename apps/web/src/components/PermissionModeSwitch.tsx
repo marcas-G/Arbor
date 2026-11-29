@@ -179,7 +179,13 @@ export function PermissionModeSwitch({
     hasExplicitServerMode,
   ]);
 
-  const { state, isLocked, submit } = useCommandSubmission({
+  const {
+    state,
+    isLocked: submissionLocked,
+    submit,
+    retryPending,
+    abandonAndUnlock,
+  } = useCommandSubmission({
     actor: session?.actor ?? "user:local",
     token: session?.token ?? undefined,
     onSubmitted: () => {
@@ -196,9 +202,10 @@ export function PermissionModeSwitch({
       }
       void queryClient?.invalidateQueries({ queryKey: ["view"] });
     },
+    onReleasePending: () => {
+      pendingTargetRef.current = null;
+    },
   });
-
-  const submissionLocked = isLocked;
 
   const isLockedByCeiling = (mode: PermissionMode): boolean =>
     effectiveCeiling !== undefined &&
@@ -315,7 +322,7 @@ export function PermissionModeSwitch({
         aria-label={t(
           "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
         )}
-        className="arbor-segmented m-0 inline-flex flex-wrap items-center gap-1 rounded-full border border-solid border-border bg-surface-subtle p-1"
+        className="arbor-segmented m-0 inline-flex flex-wrap items-center gap-0.5 rounded-sm border border-solid border-border bg-surface-subtle p-0.5"
       >
         {PERMISSION_MODES.map((mode) => {
           const checked = activeMode === mode;
@@ -343,11 +350,11 @@ export function PermissionModeSwitch({
               onClick={() => requestModeSelect(mode)}
               onKeyDown={(event) => handleKeyDown(event, mode)}
               className={cn(
-                "inline-flex min-h-7 min-w-12 cursor-pointer items-center justify-center gap-1 rounded-full border border-solid px-3 py-1 font-sans text-caption font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
+                "inline-flex min-h-6 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-sm border border-solid px-2.5 py-0.5 font-sans text-caption font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
                 checked
                   ? mode === "Bypass"
-                    ? "border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_16%,var(--arbor-surface))] text-attention shadow-xs"
-                    : "border-primary bg-primary text-primary-foreground shadow-xs"
+                    ? "border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_16%,var(--arbor-surface))] text-attention"
+                    : "border-primary bg-primary text-primary-foreground"
                   : "border-transparent bg-transparent text-muted-foreground hover:bg-card hover:text-foreground",
               )}
             >
@@ -374,15 +381,19 @@ export function PermissionModeSwitch({
         </p>
       ) : null}
 
-      {state.problem !== null ||
-      state.rejection !== null ||
+      {state.phase === "retry-locked" ||
+      state.phase === "failed-editable" ||
+      state.phase === "terminal-rejected" ||
       state.abandonedNotice !== null ? (
         <FormFeedback
           state={state}
           onRetry={() => {
-            if (pendingTargetRef.current !== null) {
-              executeModeSubmit(pendingTargetRef.current);
-            }
+            void retryPending();
+          }}
+          onAbandon={() => {
+            abandonAndUnlock(() => {
+              void queryClient?.invalidateQueries({ queryKey: ["view"] });
+            });
           }}
         />
       ) : null}
@@ -399,7 +410,7 @@ export function PermissionModeSwitch({
           <DialogOverlay className="fixed inset-0 z-[1000] bg-foreground/30" />
           <DialogContent
             aria-describedby="arbor-bypass-dialog-desc"
-            className="fixed top-1/2 left-1/2 z-[1001] flex w-[min(30rem,calc(100%-2rem))] -translate-1/2 flex-col gap-4 rounded-lg border border-solid border-border bg-popover p-5 text-popover-foreground shadow-float"
+            className="fixed top-1/2 left-1/2 z-[1001] flex w-[min(30rem,calc(100%-2rem))] -translate-1/2 flex-col gap-4 rounded-md border border-solid border-border bg-popover p-4 text-popover-foreground shadow-float"
           >
             <DialogTitle className="m-0 font-sans text-title font-bold text-foreground">
               {t(

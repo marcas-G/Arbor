@@ -105,9 +105,6 @@ function AttentionInspection({
     <div className={styles.inspection}>
       <div className={styles.inspectionHeading}>
         <div>
-          <p className={styles.eyebrow}>
-            {t("views.attentionPage.inspectionEyebrow")}
-          </p>
           <h2>{row.summaryRef}</h2>
         </div>
         <EnumBadge
@@ -357,7 +354,6 @@ export function AttentionPage({
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <p className={styles.eyebrow}>{t("views.attentionPage.eyebrow")}</p>
           <h1 className={styles.title}>{t("views.attentionPage.title")}</h1>
         </div>
         <span className={styles.caption}>

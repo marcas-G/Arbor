@@ -96,7 +96,7 @@ export function SubmitHumanMessageForm({
     <form
       className={cn(
         "arbor-command-form arbor-conversation-composer",
-        "flex flex-col gap-ui-2 [&_textarea]:min-h-[76px] [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:leading-[1.55] [&_textarea]:outline-none [&_textarea:focus]:border-0 [&_textarea:focus]:outline-none",
+        "flex flex-col gap-ui-2 [&_textarea]:min-h-[64px] [&_textarea]:rounded-sm [&_textarea]:border [&_textarea]:border-solid [&_textarea]:border-border [&_textarea]:bg-card [&_textarea]:px-ui-2 [&_textarea]:py-1.5 [&_textarea]:leading-[1.5] [&_textarea:focus]:border-primary",
       )}
       onSubmit={doSubmit}
     >
@@ -104,7 +104,7 @@ export function SubmitHumanMessageForm({
         control="textarea"
         label={t("governance.forms.messageLabel")}
         disabled={isLocked}
-        rows={3}
+        rows={2}
         placeholder={t("governance.forms.messagePlaceholder")}
         error={formState.errors.bodyRef?.message}
         value={bodyRef}
@@ -140,7 +140,7 @@ export function SubmitHumanMessageForm({
       <div
         className={cn(
           "arbor-composer-footer",
-          "flex items-center justify-between gap-ui-3 pt-ui-2 border-t border-solid border-border",
+          "flex items-center justify-between gap-ui-3",
         )}
       >
         <span className={cn("arbor-composer-hint", "text-subtle text-caption")}>

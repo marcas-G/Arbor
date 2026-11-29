@@ -308,7 +308,7 @@ function ApprovalItemCard({
           ? t("governance.permissionsSelfHeal.inlineApproval.execHeading")
           : t("governance.permissionsSelfHeal.inlineApproval.controlHeading")
       }
-      className="flex flex-col gap-3 rounded-lg border border-solid border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_8%,var(--arbor-surface))] p-4 shadow-card"
+      className="my-2 flex flex-col gap-2.5 rounded-sm border border-solid border-border border-l-2 border-l-attention bg-surface-subtle p-ui-3"
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">

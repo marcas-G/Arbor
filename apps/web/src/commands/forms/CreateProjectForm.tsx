@@ -1,5 +1,5 @@
 /**
- * W-08 — CreateProject form (RHF + Zod over the two user inputs). The full
+ * W-08 — CreateProject form (RHF + Zod over the user inputs). The full
  * frozen payload is assembled with caller-preallocated prj_/ws_/ses_
  * uuid-v7 ids (DID §4.1 single-transaction bootstrap; ids held across
  * retry-locked retries like the commandId, cleared on settlement or abandon).
@@ -83,6 +83,14 @@ const isSelectionAvailable = (
   );
 };
 
+function deriveFolderBasename(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (trimmed === "") return "";
+  const cleaned = trimmed.replace(/[\\/]+$/u, "");
+  if (cleaned === "") return "/";
+  return cleaned.split(/[\\/]/u).at(-1) ?? "";
+}
+
 export function CreateProjectForm({
   actor,
   token,
@@ -97,7 +105,7 @@ export function CreateProjectForm({
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onAbandonRefetch?: (() => void) | undefined;
   readonly embedded?: boolean | undefined;
-  /** Homepage mode supplies a default project name before folder selection. */
+  /** Homepage mode uses quick-start submit copy and auto-fills fallback name when unbound. */
   readonly quickStart?: boolean | undefined;
   readonly onProjectOpened?: ((projectId: string) => void) | undefined;
 }) {
@@ -111,6 +119,7 @@ export function CreateProjectForm({
     readonly rootWorkspaceId: string;
     readonly sessionId: string;
   } | null>(null);
+  const nameEditedRef = useRef(false);
   const preparedSelection = useRef<ResourceSelection | null>(null);
   const { state, isLocked, submit, retryPending, abandonAndUnlock } =
     useCommandSubmission({
@@ -129,7 +138,7 @@ export function CreateProjectForm({
     });
   const { handleSubmit, setValue, watch, formState } = useForm<CreateValues>({
     resolver: zodResolver(schema) as Resolver<CreateValues>,
-    defaultValues: { name: quickStart ? defaultQuickStartName : "" },
+    defaultValues: { name: "" },
   });
   const [catalog, setCatalog] = useState<ProjectResourceCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -193,6 +202,7 @@ export function CreateProjectForm({
     void loadCatalog(controller.signal);
     return () => controller.abort();
   }, [loadCatalog]);
+
   const name = watch("name");
   const supportsDirectories = catalog?.directorySelectionSupported === true;
   const resourceChoiceLocked = preparing || isLocked;
@@ -202,6 +212,19 @@ export function CreateProjectForm({
     (supportsDirectories
       ? conversationOnly || directoryPath.trim().length > 0
       : isSelectionAvailable(catalog, resourceSelection));
+
+  const handleToggleConversationOnly = (checked: boolean): void => {
+    setConversationOnly(checked);
+    if (checked) setDirectoryError(null);
+    if (!nameEditedRef.current) {
+      if (checked) {
+        setValue("name", quickStart ? defaultQuickStartName : "");
+      } else {
+        setValue("name", deriveFolderBasename(directoryPath));
+      }
+    }
+  };
+
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
     void handleSubmit(async (values) => {
@@ -239,7 +262,7 @@ export function CreateProjectForm({
             selection = prepared.selection;
             preparedSelection.current = selection;
             setDirectoryPath(prepared.path);
-            if (!formState.dirtyFields.name) projectName = prepared.name;
+            if (!nameEditedRef.current) projectName = prepared.name;
           } catch (failure) {
             setDirectoryError(
               failure instanceof ProjectDirectoryError
@@ -305,33 +328,20 @@ export function CreateProjectForm({
       });
     })();
   };
+
+  const unboundCheckbox = (
+    <Checkbox
+      label={t("governance.forms.createUnboundCheckbox")}
+      checked={conversationOnly}
+      disabled={resourceChoiceLocked}
+      onCheckedChange={handleToggleConversationOnly}
+    />
+  );
+
   const form = (
     <form className="flex flex-col gap-ui-3" onSubmit={doSubmit}>
-      <Field
-        control="input"
-        label={
-          quickStart
-            ? t("governance.forms.createNameOptional")
-            : t("governance.forms.createName")
-        }
-        disabled={resourceChoiceLocked}
-        placeholder={
-          quickStart
-            ? t("governance.forms.createNamePlaceholderQuick")
-            : t("governance.forms.createNamePlaceholder")
-        }
-        error={formState.errors.name?.message}
-        value={name}
-        onChange={(next) => {
-          setValue("name", next, { shouldDirty: true });
-        }}
-      />
       {supportsDirectories ? (
-        <fieldset
-          disabled={resourceChoiceLocked}
-          className="flex flex-col gap-ui-2 rounded-md border border-border p-ui-3 text-small text-muted-foreground"
-        >
-          <legend>{t("governance.forms.createLocationLegend")}</legend>
+        <div className="flex flex-col gap-ui-2">
           {!conversationOnly ? (
             <ProjectFolderPicker
               token={token ?? "local"}
@@ -340,43 +350,43 @@ export function CreateProjectForm({
               disabled={resourceChoiceLocked}
               error={directoryError ?? undefined}
               onUnauthenticated={reportUnauthenticated}
+              trailingToggle={unboundCheckbox}
               onPathChange={(next) => {
                 setDirectoryPath(next);
                 setDirectoryError(null);
-                if (!formState.dirtyFields.name) {
-                  const folder = next
-                    .replace(/[\\/]+$/u, "")
-                    .split(/[\\/]/u)
-                    .at(-1);
-                  if (folder) setValue("name", folder);
+                if (!nameEditedRef.current) {
+                  setValue("name", deriveFolderBasename(next));
                 }
               }}
               onCreateChange={setCreateDirectory}
             />
           ) : (
-            <p>{t("governance.forms.createUnboundNotice")}</p>
+            <div className="flex flex-wrap items-center justify-between gap-ui-2 rounded-sm border border-solid border-border bg-surface-subtle px-ui-3 py-ui-2 text-small text-muted-foreground">
+              <span>{t("governance.forms.createUnboundNotice")}</span>
+              {unboundCheckbox}
+            </div>
           )}
-          <Checkbox
-            label={t("governance.forms.createUnboundCheckbox")}
-            checked={conversationOnly}
-            disabled={resourceChoiceLocked}
-            onCheckedChange={(checked) => {
-              setConversationOnly(checked);
-              if (checked) setDirectoryError(null);
-            }}
-          />
-        </fieldset>
+        </div>
       ) : (
         <fieldset
-          className="flex flex-col gap-ui-2 rounded-md border border-border p-ui-3 text-small text-muted-foreground"
+          className="m-0 flex flex-col gap-ui-2 rounded-sm border border-solid border-border bg-surface-subtle p-ui-3 text-small text-muted-foreground"
           disabled={resourceChoiceLocked}
         >
-          <legend>{t("governance.forms.createFilesLegend")}</legend>
+          <legend className="px-1 text-caption font-semibold text-muted-foreground">
+            {t("governance.forms.createFilesLegend")}
+          </legend>
           {catalogLoading ? (
-            <p role="status">{t("governance.forms.createLoadingProfiles")}</p>
+            <p role="status" className="m-0">
+              {t("governance.forms.createLoadingProfiles")}
+            </p>
           ) : catalogError ? (
-            <div role="alert" className={cn("m-0 text-small text-destructive")}>
-              <p>
+            <div
+              role="alert"
+              className={cn(
+                "m-0 flex flex-col items-start gap-ui-2 text-small text-destructive",
+              )}
+            >
+              <p className="m-0">
                 {quickStart
                   ? t("governance.forms.createProfilesErrorQuick")
                   : t("governance.forms.createProfilesError")}
@@ -413,24 +423,58 @@ export function CreateProjectForm({
                   checked={resourceSelection?._tag === "ConversationOnly"}
                   disabled={resourceChoiceLocked}
                   label={t("governance.forms.createConversationOnly")}
-                  onSelect={() =>
-                    setResourceSelection({ _tag: "ConversationOnly" })
-                  }
+                  onSelect={() => {
+                    setResourceSelection({ _tag: "ConversationOnly" });
+                    if (
+                      quickStart &&
+                      !nameEditedRef.current &&
+                      name.trim() === ""
+                    ) {
+                      setValue("name", defaultQuickStartName);
+                    }
+                  }}
                 />
               ) : null}
               {catalog.profiles.every((profile) => !profile.available) ? (
-                <p>{t("governance.forms.createNoProfilesHint")}</p>
+                <p className="m-0 text-caption">
+                  {t("governance.forms.createNoProfilesHint")}
+                </p>
               ) : catalog.profiles.filter((profile) => profile.available)
                   .length > 1 && resourceSelection === null ? (
-                <p>{t("governance.forms.createSelectProfileHint")}</p>
+                <p className="m-0 text-caption">
+                  {t("governance.forms.createSelectProfileHint")}
+                </p>
               ) : null}
             </>
           ) : null}
         </fieldset>
       )}
+
+      <Field
+        control="input"
+        label={t("governance.forms.createName")}
+        disabled={resourceChoiceLocked}
+        placeholder={
+          quickStart
+            ? t("governance.forms.createNamePlaceholderQuick")
+            : t("governance.forms.createNamePlaceholder")
+        }
+        error={formState.errors.name?.message}
+        value={name}
+        onChange={(next) => {
+          nameEditedRef.current = next.trim().length > 0;
+          setValue("name", next, { shouldDirty: true });
+        }}
+      />
+
       {state.rejection === "ProjectResourceUnavailable" ? (
-        <div role="alert" className={cn("m-0 text-small text-destructive")}>
-          <p>
+        <div
+          role="alert"
+          className={cn(
+            "m-0 flex flex-col items-start gap-ui-2 text-small text-destructive",
+          )}
+        >
+          <p className="m-0">
             {supportsDirectories
               ? t("governance.forms.createStaleDirectory")
               : t("governance.forms.createStaleProfile")}

@@ -106,7 +106,7 @@ function UnauthenticatedTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-4 border border-solid border-border rounded-md bg-card shadow-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
       )}
       role="alert"
     >
@@ -136,7 +136,7 @@ function ForbiddenTreatment({
     <div
       className={cn(
         "arbor-problem arbor-problem-danger",
-        "flex flex-col items-start gap-ui-2 p-ui-4 border border-solid border-border rounded-md bg-card shadow-card border-destructive [&_.arbor-problem-title]:text-destructive",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-destructive rounded-sm bg-card [&_.arbor-problem-title]:text-destructive",
       )}
       role="alert"
     >
@@ -199,7 +199,7 @@ function InvalidRequestTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-4 border border-solid border-border rounded-md bg-card shadow-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
       )}
       role="alert"
     >
@@ -230,7 +230,7 @@ function StaleTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-4 border border-solid border-border rounded-md bg-card shadow-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
       )}
       role="alert"
     >
@@ -273,7 +273,7 @@ function UnavailableTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-4 border border-solid border-border rounded-md bg-card shadow-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
       )}
       role="alert"
     >
@@ -331,7 +331,7 @@ function UnknownTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-4 border border-solid border-border rounded-md bg-card shadow-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
       )}
       role="alert"
     >

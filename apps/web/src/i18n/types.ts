@@ -328,6 +328,9 @@ export interface GovernanceMessages {
     readonly folderCollapse: string;
     readonly folderLoading: string;
     readonly folderUseCurrent: string;
+    readonly folderSelectEntry: string;
+    readonly folderFilterLabel: string;
+    readonly folderFilterPlaceholder: string;
     readonly folderEmpty: string;
     readonly folderTruncated: string;
     readonly sandboxCardTitle: string;

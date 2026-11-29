@@ -66,7 +66,7 @@ export function TranscriptView({
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
       {visibleEntries.length > 0 ? (
-        <div className="flex items-center justify-between text-caption text-muted-foreground">
+        <div className="flex items-center justify-between font-mono text-caption text-muted-foreground tabular-nums">
           <span>
             {t("views.transcript.entryCount", { count: visibleEntries.length })}
           </span>
@@ -78,7 +78,7 @@ export function TranscriptView({
         <ol
           className={cn(
             "arbor-conversation-list",
-            "m-0 flex list-none flex-col gap-ui-3 p-0",
+            "m-0 flex list-none flex-col divide-y divide-border rounded-md border border-solid border-border bg-card p-0",
           )}
         >
           {visibleEntries.map((entry) => {
@@ -94,7 +94,7 @@ export function TranscriptView({
                   key={turnKey}
                   className={cn(
                     "arbor-conversation-turn arbor-conversation-assistant",
-                    "flex flex-col gap-ui-2 rounded-lg border border-solid border-border border-l-[3px] border-l-primary bg-card p-ui-3 text-foreground shadow-card [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
+                    "flex flex-col gap-ui-2 border-l-2 border-solid border-l-primary px-ui-3 py-ui-3 text-foreground [&_.arbor-time]:font-mono [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
                   )}
                   data-conversation-turn-key={turnKey}
                 >
@@ -102,7 +102,7 @@ export function TranscriptView({
                     <span
                       className={cn(
                         "arbor-conversation-author",
-                        "inline-flex items-center gap-1.5 text-caption font-bold tracking-[0.02em] text-primary",
+                        "inline-flex items-center gap-1.5 font-mono text-caption font-semibold text-primary",
                       )}
                     >
                       <Badge tone="leaf">
@@ -114,7 +114,7 @@ export function TranscriptView({
                   <div
                     className={cn(
                       "arbor-conversation-body",
-                      "min-w-0 leading-[1.65] wrap-anywhere",
+                      "min-w-0 leading-[1.6] wrap-anywhere",
                     )}
                   >
                     <MarkdownContent content={entry.body} />
@@ -129,7 +129,7 @@ export function TranscriptView({
                   key={turnKey}
                   className={cn(
                     "arbor-conversation-turn arbor-conversation-human",
-                    "flex flex-col gap-ui-2 rounded-lg border border-solid border-primary/25 bg-accent p-ui-3 text-foreground [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
+                    "flex flex-col gap-ui-2 border-l-2 border-solid border-l-border-strong bg-surface-subtle px-ui-3 py-ui-3 text-foreground [&_.arbor-time]:font-mono [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
                   )}
                   data-conversation-turn-key={turnKey}
                 >
@@ -137,7 +137,7 @@ export function TranscriptView({
                     <span
                       className={cn(
                         "arbor-conversation-author",
-                        "inline-flex items-center gap-1.5 text-caption font-bold tracking-[0.02em] text-primary",
+                        "inline-flex items-center gap-1.5 font-mono text-caption font-semibold text-foreground",
                       )}
                     >
                       <Badge tone="muted">
@@ -149,7 +149,7 @@ export function TranscriptView({
                   <span
                     className={cn(
                       "arbor-conversation-body",
-                      "wrap-anywhere whitespace-pre-wrap leading-[1.65]",
+                      "wrap-anywhere whitespace-pre-wrap leading-[1.6]",
                     )}
                   >
                     {entry.body}
@@ -191,7 +191,7 @@ export function TranscriptView({
                 key={eventKey}
                 className={cn(
                   "arbor-conversation-turn arbor-conversation-event",
-                  "flex flex-col gap-ui-1 rounded-md border border-solid border-border border-l-[3px] bg-surface-subtle px-ui-3 py-ui-2 text-foreground [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
+                  "flex flex-col gap-ui-1 border-l-2 border-solid bg-surface-subtle px-ui-3 py-ui-2 text-foreground [&_.arbor-time]:font-mono [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
                   borderClass,
                 )}
               >

@@ -39,6 +39,9 @@ export type GovernanceExtraForms = Pick<
   | "folderCollapse"
   | "folderLoading"
   | "folderUseCurrent"
+  | "folderSelectEntry"
+  | "folderFilterLabel"
+  | "folderFilterPlaceholder"
   | "folderEmpty"
   | "folderTruncated"
   | "sandboxCardTitle"
@@ -109,8 +112,8 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
   createDefaultName: "新项目",
   createNameOptional: "项目名称（可选）",
   createName: "项目名称",
-  createNamePlaceholderQuick: "保留“新项目”或改成一个名称",
-  createNamePlaceholder: "例如：论文写作平台",
+  createNamePlaceholderQuick: "选定目录后自动带出名称，也可自定义",
+  createNamePlaceholder: "选定目录后自动带出，或输入项目名称",
   createLocationLegend: "项目位置",
   createUnboundNotice: "此项目暂不绑定文件夹，无法使用项目文件工具。",
   createUnboundCheckbox: "暂不绑定文件夹",
@@ -145,6 +148,9 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
   folderCollapse: "收起",
   folderLoading: "正在读取目录…",
   folderUseCurrent: "使用此文件夹",
+  folderSelectEntry: "选定",
+  folderFilterLabel: "过滤子目录",
+  folderFilterPlaceholder: "过滤当前层级子目录…",
   folderEmpty: "没有子文件夹，可使用当前文件夹。",
   folderTruncated: "目录较多，仅显示部分结果；可直接输入更具体的路径。",
   sandboxCardTitle: "选择执行沙箱策略",

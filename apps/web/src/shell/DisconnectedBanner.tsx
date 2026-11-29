@@ -15,7 +15,7 @@ export function DisconnectedBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-wrap items-center justify-between gap-ui-3 border-b border-solid border-[color-mix(in_srgb,_var(--arbor-attention)_34%,_transparent)] bg-[color-mix(in_srgb,_var(--arbor-attention)_11%,_var(--arbor-surface))] px-ui-5 py-ui-2 text-foreground max-[63.99rem]:px-ui-3"
+      className="flex flex-wrap items-center justify-between gap-ui-3 border-b border-solid border-[color-mix(in_srgb,_var(--arbor-attention)_34%,_transparent)] bg-[color-mix(in_srgb,_var(--arbor-attention)_9%,_var(--arbor-surface))] px-ui-4 py-1.5 text-foreground max-[63.99rem]:px-ui-3"
     >
       <div className="flex min-w-0 items-center gap-ui-2">
         <span className="flex-none text-attention">

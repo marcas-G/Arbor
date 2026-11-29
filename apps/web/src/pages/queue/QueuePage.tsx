@@ -455,9 +455,6 @@ export function QueuePage({
           >
             <header className={styles.listHeader}>
               <div>
-                <p className={styles.eyebrow}>
-                  {t("views.queuePage.listEyebrow")}
-                </p>
                 <h2>{t("views.queuePage.listTitle")}</h2>
               </div>
               <Badge tone="attention">
@@ -593,7 +590,6 @@ function QueueHeader() {
   return (
     <header className={styles.header}>
       <div>
-        <p className={styles.eyebrow}>{t("views.queuePage.eyebrow")}</p>
         <h1 className={styles.heading}>{t("views.queuePage.title")}</h1>
       </div>
       <p className={styles.intro}>{t("views.queuePage.intro")}</p>

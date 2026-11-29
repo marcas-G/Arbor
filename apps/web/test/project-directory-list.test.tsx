@@ -184,4 +184,25 @@ describe("existing project directory", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("focuses BootstrapPage on opening/creating a project when zero projects exist", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === "/projects"
+          ? response({ projects: [] })
+          : response({
+              profiles: [],
+              conversationOnlySupported: true,
+              directorySelectionSupported: true,
+            }),
+      ),
+    );
+    renderDirectory(true);
+    expect(
+      await screen.findByLabelText("项目目录", {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "已有项目" })).toBeNull();
+    expect(screen.queryByLabelText("筛选项目")).toBeNull();
+  });
 });
