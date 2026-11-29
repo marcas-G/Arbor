@@ -1,14 +1,14 @@
 # Arbor System Design Specification
 
-**Version:** 1.27
+**Version:** 1.28
 
 **Status:** FROZEN — Minimal Architecture Convergence, Native OS Sandbox, S2-RDG-01, RAI-DG-02, and S3 canonical ownership carve-out governance addenda
 
-**Supersedes:** v1.26
+**Supersedes:** v1.27
 
-**Date:** 2026-11-20
+**Date:** 2026-11-29
 
-**Depends on:** `Arbor Problem Definition & Goals v1.4` + `Arbor Scenarios S1–S4 v1.12`
+**Depends on:** `Arbor Problem Definition & Goals v1.4` + `Arbor Scenarios S1–S4 v1.13`
 **Owns:** 领域模型、组织/执行语义、权限治理、Verification、恢复语义、Environment/UI Projection、Runtime 组件边界与系统不变量
 
 **Does not own:** P1–P8/G1–G8 的定义、S1–S4 行为正文、最终 TypeScript/Effect API、数据库表结构、包目录或具体基础设施选型
@@ -2878,3 +2878,45 @@ the complete current source chain; originating Parent Execution lifetime is
 only provenance after the allocation commits. No capability allocation admits a
 resource or defeats an exact sensitive-action approval. This supplements the
 accepted Workspace continuity semantics without adding human identities.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+#### 1. 提案目的、版本基线与严格职责边界
+
+本提案将项目负责人最终确认的 `v1.0.0` 后端产品决策 `B1`–`B6`（闭合 `Q-001`–`Q-003`、`Q-005`、`Q-009`–`Q-015` 及 `KP-000`、`KP-002`、`KP-003`、`KP-005`、`KP-013`、`KP-014`、`KP-017`、`KP-018`、`KP-019`、`GAP-TOOL-01`），按 `GOVERNANCE.md` 精确落地到冻结设计链（`01-scenarios.md` v1.13、`02-system-design.md` v1.28、`03-detailed-implementation-design.md` v1.69）及其所属实现子合同。
+
+本提案严格遵守以下边界：
+- **前后端并行解耦**：不修改 `P13/**`、`P14/**` 与 `apps/web/**` 组件实现；`@arbor/api-contracts` 在保持既有前端类型与测试锚点兼容的前提下，以 `effect/Schema` 增量导出后端新契约。
+- **不直接宣称实现或资格完成**：本提案仅授权并固定 `v1.0.0` 后端目标合同；实际代码实现、单元测试、架构检查与同 commit Linux 发布资格仍须逐项通过门禁验证。
+- **历史提案与设计链对齐**：同步将 `docs/proposals/2026-11-15-linux-workspace-network-v2/manifest.json` 的治理状态从历史遗留的 `PREPARED_NOT_ACCEPTED` 对账为 `ACCEPTED_AND_APPLIED`（保留原 `9801a907...` 提案文件与全部历史 SHA-256 记录不变），消除设计文档引用与提案清单之间的状态矛盾。
+
+#### 3. 系统语义与不变量增补（归属 02-system-design.md）
+
+对系统领域语义、工具/权限流水线、运行边界与系统不变量作如下增量修订（本条对 Linux `v1.0.0` 作用域内的冲突旧条款构成精确增补，Windows 与历史证据保持原义）：
+
+1. **Project 与 Work 的只读封存及替代/重绑语义（B1）**：
+   - 新增 Work 封存标记 `SealedReadOnly`：当历史 Work 记录损坏、绑定关系不可证或缺失不可恢复关键载体时，领域层保持 fail-closed，禁止继续推进执行或产生外部副作用；仅允许发起 `CreateReplacementWork` 基于原目标与审计引用创建新 Work。
+   - 无法证明初始资源来源（`LegacyUnknown`）的历史 Project 默认处于只读态，禁止自动恢复宿主机目录读写授权；仅当本地授权用户显式执行 `RebindProjectDirectory` 选择真实宿主机目录并生成新的资源绑定与审计修订后，后续新任务方可在新边界内运行，旧 Work 历史保持只读可审计。
+   - 生产环境禁止使用 `/tmp/arbor-blobs` 或任何 `/tmp` 路径作为持久 Blob 或独立验证临时目录；所有持久状态与受控验证工作目录均锚定至单一上下文派生的 `${ARBOR_DATA_DIR}`。
+2. **Linux Workspace Network V2 与预览网关语义（B2）**：
+   - 正式签批 `2026-11-15` Network V2 原则并补充 `v1.0.0` 完整范围：同沙箱内允许 loopback TCP 与沙箱受控私有目录（私有 tmpfs `/tmp`、`/run` 等）内的路径型 `AF_UNIX` socket；共享只读挂载内的宿主机 `S_IFSOCK` 节点与外部抽象/路径 socket 继续被严格阻断。
+   - 公网出站通道扩展支持 IPv4 与 IPv6（对 A/AAAA 全部答案执行特殊/私网地址 deny-set 校验后按已验证数值 IP 拨号）、公开软件源 HTTP `:80`、宿主受信 broker 接入上游 HTTP/HTTPS 代理，以及按 Project 显式配置的受控 HTTPS Git 凭据注入（限定域名与用途，不透传宿主机 `$HOME` 或 `~/.ssh`）。
+   - 受控本机预览网关仅服务用户显式开启的当前 Workspace 内部端口，单向绑定至宿主机 `127.0.0.1` 上与 Arbor 控制面隔离的独立 Origin（严禁 `0.0.0.0`），转发 HTTP 与 HMR WebSocket 流量，不转发 Arbor 控制面认证凭据，并在任务停止、Workspace 撤权或守护进程退出时立即销毁。
+   - 原始 Git SSH（`:22`）及按项目白名单访问宿主机/内网服务明确延后至 `v1.1`。
+3. **双轴权限引擎、外发解耦与 `OutcomeUnknown` 不可变不变量（B5）**：
+   - **轴 1（不可绕过的物理沙箱硬边界）**：合格 Linux 宿主默认 `NativeOsSupportedOnly` 与 Workspace 初始化 `WorkspaceWrite × Enabled`；`Disabled` 仅用于显式停用/回滚或环境不合格。单一运行时上下文（`ARBOR_DB`、`XDG_DATA_HOME`、`ARBOR_CONFIG`、`ARBOR_DATA_DIR`）缺失或冲突时 fail-closed，禁止静默回退 `~/.local/share`；独立验证器在 `${ARBOR_DATA_DIR}/verification-runs` 执行带活跃 Child 排除项的分段快照拷贝且禁止吞没准备异常。
+   - **轴 2（Workspace 3 档持久权限模式 `PermissionMode`）**：每个 Workspace 持久维护 `Plan | Ask | Bypass`（默认 `Ask`）。不变量：
+     - `effectivePermissionMode <= parentEffectiveCeiling`；
+     - 用户显式撤权锁持续生效，Parent 不得自行解除或重授；
+     - `Ask` 模式下放行边界内文件增删改、只读联网与常规本地构建/测试命令，拦截向外写副作用命令进入人工审批并支持“本 Workspace 记住规则”；
+     - `Bypass` 仅跳过沙箱内工具审批弹窗，**绝不**关闭 OS 沙箱、**绝不**跳过独立验证（Independent Verification）、**绝不**跳过 `AcceptWorkOutcome`；
+     - `fetch`/`websearch` 读取权限与 `shell` 外发权限严格独立，禁止由域名读取自动推导 `shell` 外发免审。
+   - **`OutcomeUnknown` 恢复底线**：自动退避重试仅限（a）模型 API 首包/流式瞬时网络错误或 `429`（未发生外部工具副作用前），以及（b）纯只读内置工具 `fetch`/`websearch` 超时。任何 `shell` 或非纯只读动作进入 `OutcomeUnknown` 时，无论处于 `Ask` 还是 `Bypass`，引擎**严禁**后台自动重放，必须持久化阻塞事实、发射 Attention 并等待人工经 `ResolveOutcomeUnknownAction` 显式处置。
+4. **内置工具矩阵、原生 Provider 与发行边界（B3, B4, B6）**：
+   - `v1.0.0` 工具面锁定为核心 10 本地工具 + `fetch` + `websearch`（未配置搜索 Key 时向模型隐藏），关闭未接通授权存储的动态自定义项目工具暴露，外部浏览器与 MCP 延后至 `v1.1`。
+   - 生产构建闭包仅包含 4 个原生 Provider 适配器（`provider-openai`、`provider-openai-responses`、`provider-anthropic`、`provider-gemini`），严禁将 `provider-fake`、`provider-testecho`、`TrustedLocalProcessPortLive` 或 `"model-fake"` 编入生产装配；对外展示按 candidate commit 资格清单严格区分 `Verified` 与 `Experimental`。
+   - 公开发行版本以 `v1.0.0` 为升级起点（不兼容未公开开发期旧库），后续版本自动执行一致性备份 + 迁移 + 失败无损回滚，默认零后台遥测与零后台自更新。

@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const designPaths = [
@@ -14,6 +15,97 @@ const titles = [
   "Arbor Scenarios S1–S4",
   "Arbor System Design Specification",
 ];
+
+export const activeManifestSpecs = [
+  {
+    manifestPath:
+      "docs/proposals/2026-11-29-v1-backend-contract-alignment/manifest.json",
+    verifyTargetFiles: true,
+    required: true,
+  },
+  {
+    manifestPath:
+      "docs/proposals/2026-11-15-linux-workspace-network-v2/manifest.json",
+    verifyTargetFiles: false,
+    required: true,
+  },
+];
+
+function sha256Hex(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function checkProposalManifest(
+  readBytes,
+  manifestPath,
+  { verifyTargetFiles = true } = {},
+) {
+  const errors = [];
+  let manifest;
+  try {
+    manifest = JSON.parse(
+      Buffer.from(readBytes(manifestPath)).toString("utf8"),
+    );
+  } catch (error) {
+    return [`${manifestPath}: cannot parse manifest: ${String(error)}`];
+  }
+
+  if (manifest.status !== "ACCEPTED_AND_APPLIED") {
+    errors.push(
+      `${manifestPath}: expected status ACCEPTED_AND_APPLIED, got ${String(manifest.status)}`,
+    );
+  }
+
+  const proposalDir = dirname(manifestPath);
+  const artifactChecks = [
+    ["proposal", manifest.proposal, "proposalSha256"],
+    ["preparer", `${proposalDir}/prepare.py`, "preparerSha256"],
+    ["patch", `${proposalDir}/landing.patch`, "patchSha256"],
+  ];
+
+  for (const [label, targetPath, hashField] of artifactChecks) {
+    const expected = manifest[hashField];
+    if (typeof expected !== "string" || expected.length === 0) {
+      errors.push(`${manifestPath}: missing ${hashField}`);
+      continue;
+    }
+    try {
+      const actual = sha256Hex(readBytes(targetPath));
+      if (actual !== expected) {
+        errors.push(
+          `${manifestPath}: ${label} (${targetPath}) SHA-256 mismatch: expected ${expected}, got ${actual}`,
+        );
+      }
+    } catch (error) {
+      errors.push(
+        `${manifestPath}: cannot read ${label} (${targetPath}): ${String(error)}`,
+      );
+    }
+  }
+
+  if (verifyTargetFiles) {
+    if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+      errors.push(`${manifestPath}: missing files[] entries`);
+    } else {
+      for (const entry of manifest.files) {
+        try {
+          const actual = sha256Hex(readBytes(entry.path));
+          if (actual !== entry.afterSha256) {
+            errors.push(
+              `${manifestPath}: target ${entry.path} afterSha256 mismatch: expected ${entry.afterSha256}, got ${actual}`,
+            );
+          }
+        } catch (error) {
+          errors.push(
+            `${manifestPath}: cannot read target ${entry.path}: ${String(error)}`,
+          );
+        }
+      }
+    }
+  }
+
+  return errors;
+}
 
 export function checkDesignChain(read) {
   const errors = [];
@@ -65,6 +157,22 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const result = checkDesignChain((path) =>
     readFileSync(join(root, path), "utf8"),
   );
-  console.log(JSON.stringify(result, null, 2));
-  if (result.errors.length) process.exitCode = 1;
+  const manifestErrors = [];
+  for (const spec of activeManifestSpecs) {
+    if (!spec.required && !existsSync(join(root, spec.manifestPath))) continue;
+    manifestErrors.push(
+      ...checkProposalManifest(
+        (path) => readFileSync(join(root, path)),
+        spec.manifestPath,
+        { verifyTargetFiles: spec.verifyTargetFiles },
+      ),
+    );
+  }
+  const output = {
+    errors: [...result.errors, ...manifestErrors],
+    versions: result.versions,
+    verifiedManifests: activeManifestSpecs.map((spec) => spec.manifestPath),
+  };
+  console.log(JSON.stringify(output, null, 2));
+  if (output.errors.length) process.exitCode = 1;
 }

@@ -359,3 +359,19 @@ not claim OS process isolation. Exact-intent approval is evaluated separately
 and never changes the sandbox profile, mounts, network or resource limits.
 P39 fixed trusted host probes remain the only narrowly registered host-side
 spawn exception and are not an executor capability.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 6.1 P4 工具重试语义与流水线对账（归属 P4/01, P4/02, P4/06）
+
+1. **自动退避重试的封闭边界（`Q-014`）**：
+   - 运行时自动退避重试仅允许用于两类确定无外部写副作用的场景：
+     1. 模型 Provider 请求在尚未触发任何外部工具落地前的首包/流式瞬时网络错误或 `429`；
+     2. 明确标记 `sideEffectSemantics: ReadOnly` 的内置联网只读工具（`fetch@1`、`websearch@1`）网络超时或瞬时连接错误。
+2. **`OutcomeUnknown` 严格禁止自动重放**：
+   - 任何 `shell@3` 命令或可能产生本地写入/外部副作用的工具在执行途中因进程崩溃、宿主机断网或执行超时进入 `OutcomeUnknown` 时，**无论当前 Workspace 处于 `Ask` 还是 `Bypass` 权限档位**，Tool Runtime 与恢复管道均**严禁**在后台静默自动重放该动作。
+   - 引擎必须将该调用持久化为待对账阻塞事实（`Reconcilable` 挂起状态），生成用户可见 Attention，并等待人工核实外部真实状态后经 `ResolveOutcomeUnknownAction` 显式标记已完成、放弃或重新执行。

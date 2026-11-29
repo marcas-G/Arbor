@@ -139,3 +139,15 @@ C-3  qualification runner（记录状态机 + --check-qualification 状态机合
 C-4  E1–E5 复归绿 + pnpm check 全绿 + scope guards 复核
 C-5  真实新家族接入（含 cache/continuation 的生产实现）仍需独立授权（不在 Gate C 实现内）
 ```
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 10.4 P16 Gate C L1/L2/L3 资格与 Verified/Experimental 分级（归属 P16/04）
+
+- 正式授权执行 Gate C 全量资格验证矩阵（覆盖 4 个原生生产适配器）：
+  - **L1（纯协议编码/解码与错包 fail-closed）** 与 **L2（离线确定性 SSE / 工具往返 / 推理续传 / 中断恢复测试）** 作为每次 CI 必过门禁；
+  - **L3（真实在线模型三轮稳定性与能力实证）**：每个协议族在候选发布 commit 上至少完成 1 个主力旗舰真实模型的完整 L3 实证并登记至 `qualified-models.manifest.json`（作为 `Verified` 标记与正式发布资格依据）；若本地测试环境未提供在线 API 凭据，必须如实记录为 `NOT_RUN (missing online API credentials locally)`，严禁伪造或以 fake/L2 结果替代 L3。

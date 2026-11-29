@@ -1013,3 +1013,21 @@ the standing input to the existing exact Execution/Episode policy Binder.
 changes, capability/boundary expansion, weaker isolation choices or other
 governed overrides. The baseline source must never be encoded as a fake
 HumanPrincipal, Parent allocation or caller-supplied authority field.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 5.1 P1 命令契约增补（归属 P1/01）
+
+1. **新增领域/应用命令**：
+   - **`CreateReplacementWork`**：当既有 Work 处于 `SealedReadOnly` 时，允许授权用户基于原 Work 目标描述创建全新替代 Work；新 Work 获得独立身份与干净执行起点，记录只读来源引用 `replacedSealedWorkId`，**严禁**继承原损坏 Work 的未结算动作、租约或外部副作用状态。
+   - **`RebindProjectDirectory`**：当既有 Project 的资源来源为 `LegacyUnknown`（处于默认只读态）时，允许本地授权用户选定经过宿主机路径校验的真实目录，为该 Project 及其根 Workspace 生成新的 `ResourceBoundary` 修订与审计记录；历史 Work 与既有审计保持只读可查，新绑定生效前不自动放开写入或命令执行。
+   - **`SetWorkspacePermissionMode`**：显式切换 Workspace 的持久化审批模式 `permissionMode: "Plan" | "Ask" | "Bypass"`；命令执行时必须验证新模式不超过其 Parent Workspace 当前有效权限上限（`effectiveMode <= parentEffectiveCeiling`），且若存在用户显式撤权锁，Parent 不得代为提升或恢复。
+   - **`ResolveOutcomeUnknownAction`**：对处于 `OutcomeUnknown` 挂起态的 `shell` 或非纯只读工具动作执行人工显式裁决（`disposition: "MarkCompleted" | "Abandon" | "ReExecute"`），记录操作者、原因与时间戳，解除阻塞前严禁自动重放。
+2. **拒止与连续性护栏（`DomainError` / `CommandRejection`）**：
+   - 对 `SealedReadOnly` 状态的 Work 发起执行、继续、工具调用或恢复外部副作用命令时，应用层必须 fail-closed 拒绝（`work/sealed-read-only`）。
+   - 对未完成有效目录绑定的 `LegacyUnknown` Project 发起写入或命令执行类任务时，必须 fail-closed 拒绝（`project/directory-rebind-required`）。
+   - `SetWorkspacePermissionMode` 与 Workspace 记住规则仅调控 Axis 2 审批策略，始终从属于既有 `DecideSandboxPolicy` 与 OS 沙箱边界。

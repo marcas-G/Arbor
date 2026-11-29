@@ -92,3 +92,15 @@ Artifact metadata or terminal result ref.
 - No concrete blob backend/layout or size thresholds (implementation/empirical).
 - No retention policy for artifacts (later phase).
 - No projection/UI artifact views (P10).
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 6.4 P4 Blob 存储与路径收敛（归属 P4/07）
+
+1. **禁止 `/tmp` 持久与临时生产依赖（`KP-019`、`B1`）**：
+   - `BlobStorePort` 在生产组合根中必须绑定至单一运行时上下文派生的 `${ARBOR_BLOB_DIR}`（默认 `${ARBOR_DATA_DIR}/.blobs`），严禁使用 `/tmp/arbor-blobs` 或任何 `/tmp` 兼容回退路径。
+   - 新增缺失 Blob 完整性扫描与定向恢复诊断支撑：能够识别缺失或摘要不匹配的 Blob 引用，避免静默返回空内容或掩盖数据损坏。

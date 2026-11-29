@@ -1,8 +1,8 @@
 # Arbor 核心场景定义（S1–S4）
 
-**Version:** 1.12
+**Version:** 1.13
 **Status:** FROZEN — Minimal Architecture Convergence, Native OS Sandbox, Workspace default execution capability, accepted S2-RDG-01, S3 child resource ownership/carve-outs, and first-release process-mode governance addenda
-**Date:** 2026-11-20
+**Date:** 2026-11-29
 **Depends on:** `Arbor Problem Definition & Goals v1.4`
 **Owns:** S1–S4 的参与者、端到端行为、分支、异常与恢复的用户可感知语义  
 **Does not own:** Domain Entity、Runtime/module、数据库、Command/Event、状态机、接口、技术实现
@@ -1308,3 +1308,44 @@ coding immediately after initialization. `Disabled` remains an explicit
 stop/rollback or unavailable-environment state. The older Windows
 `ReadOnly × Disabled` candidate above remains historical and does not define
 the qualified Linux release path.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+#### 1. 提案目的、版本基线与严格职责边界
+
+本提案将项目负责人最终确认的 `v1.0.0` 后端产品决策 `B1`–`B6`（闭合 `Q-001`–`Q-003`、`Q-005`、`Q-009`–`Q-015` 及 `KP-000`、`KP-002`、`KP-003`、`KP-005`、`KP-013`、`KP-014`、`KP-017`、`KP-018`、`KP-019`、`GAP-TOOL-01`），按 `GOVERNANCE.md` 精确落地到冻结设计链（`01-scenarios.md` v1.13、`02-system-design.md` v1.28、`03-detailed-implementation-design.md` v1.69）及其所属实现子合同。
+
+本提案严格遵守以下边界：
+- **前后端并行解耦**：不修改 `P13/**`、`P14/**` 与 `apps/web/**` 组件实现；`@arbor/api-contracts` 在保持既有前端类型与测试锚点兼容的前提下，以 `effect/Schema` 增量导出后端新契约。
+- **不直接宣称实现或资格完成**：本提案仅授权并固定 `v1.0.0` 后端目标合同；实际代码实现、单元测试、架构检查与同 commit Linux 发布资格仍须逐项通过门禁验证。
+- **历史提案与设计链对齐**：同步将 `docs/proposals/2026-11-15-linux-workspace-network-v2/manifest.json` 的治理状态从历史遗留的 `PREPARED_NOT_ACCEPTED` 对账为 `ACCEPTED_AND_APPLIED`（保留原 `9801a907...` 提案文件与全部历史 SHA-256 记录不变），消除设计文档引用与提案清单之间的状态矛盾。
+
+#### 2. 场景补充：v1.0.0 后端可感知行为契约（归属 01-scenarios.md）
+
+在 `S1–S4` 原有场景框架下，补充并对齐以下 `v1.0.0` 用户可感知后端行为契约：
+
+1. **版本基线、自动备份升级与异常历史处置（B1）**：
+   - 首个公开发行版为 `v1.0.0`，以其最终 SQLite Schema 作为公开用户数据库升级起点；后续版本在启动检测到较低公开版本数据库或执行 `arbor upgrade` 前，自动对 SQLite 主库与 `.blobs` 创建一致性备份（默认保留最近 5 份且不超过 30 天，手动备份不自动清理）。迁移失败时保留原库与备份、阻断进入就绪态并展示明确恢复指引。
+   - 损坏或归属不可证明的历史 Work 保持 fail-closed，呈现为只读封存态（`SealedReadOnly`），完整保留原始记录与审计链路，允许用户基于原目标新建替代 Work（`CreateReplacementWork`），严禁在损坏记录上恢复任何外部副作用。
+   - 无法证明初始资源来源的旧 Project 默认设为只读态，不自动恢复旧目录权限；允许用户重新选择宿主机真实目录建立新绑定（`RebindProjectDirectory`），旧历史保持只读可审计。
+2. **Linux 沙箱网络 V2 与受控开发预览（B2）**：
+   - 正式签批 Linux Workspace Network V2：同沙箱内放行 loopback TCP 及当前沙箱受控私有目录内的路径型 `AF_UNIX` socket（支持本地构建与测试运行器 IPC），继续严禁触达宿主机共享挂载 `S_IFSOCK` 与其他 Workspace。
+   - 出站网络支持公网 HTTPS（IPv4 与 IPv6、标准 `:443` 及合法重定向）、公开软件源 HTTP `:80`、宿主受信层接入上游 HTTP/HTTPS 代理（凭据不透传入沙箱），以及按项目配置的受控 HTTPS Git 凭据注入（绝不透传宿主 `$HOME`、`~/.ssh` 或全局凭据库）。原始 Git SSH（`:22`）与宿主机/公司内网白名单穿透延后至 `v1.1`。
+   - 受控本机开发预览映射网关：仅当用户显式开启当前 Workspace 的内部服务端口时，单向映射至宿主机 `127.0.0.1` 独立隔离 Origin（支持 HTTP 与 HMR WebSocket，绝不绑定 `0.0.0.0`），并在停止、撤权或守护进程退出时同步销毁。
+3. **首发 12 内置工具与扩展边界（B3）**：
+   - 正式交付核心 10 个本地工具（`read`、`write`、`edit`、`patch`、`delete`、`move`、`list`、`glob`、`grep`、`shell`）与 2 个内置联网只读工具（公开无登录态 `fetch`、用户自配 API Key 的 `websearch`；未配置搜索密钥时向模型隐藏 `websearch`）。
+   - 关闭未接通执行期授权存储的动态自定义项目工具向模型的暴露（闭环 `GAP-TOOL-01`）；Agent 自动化外部浏览器与本机/远程 MCP 统一延后至 `v1.1+`。
+4. **四大原生 Provider 矩阵与模型管理（B4）**：
+   - 完整交付 `provider-openai`（Chat Completions 兼容族）、`provider-openai-responses`、`provider-anthropic` 与 `provider-gemini`，从生产构建闭包与默认配置中剥离 `provider-fake`、`provider-testecho` 与 `TrustedLocalProcessPortLive`（闭环 `KP-019`）。
+   - 解除首次配置后锁定不可更改模型的限制，支持多模型部署管理、密钥轮换与连通性探测；命中候选发布 commit 官方 L3 资格指纹的部署标记为 `Verified`，仅通过实时连通性检查的自定义或新模型标记为 `Experimental`。
+5. **双轴权限分级、审批透视与中断恢复底线（B5）**：
+   - 轴 1：合格 Linux 环境生产默认启用 `NativeOsSupportedOnly` 与 Workspace `WorkspaceWrite × Enabled` 基线，绑定单一运行时上下文（`ARBOR_DB`、`XDG_DATA_HOME`、`ARBOR_CONFIG`、`ARBOR_DATA_DIR`），取消配置文件对 `"Disabled"` 的永久锁死并支持环境复检恢复；独立验证器运行于用户数据目录下的沙箱临时副本（排除活跃 Child 子目录，禁止异常吞没，闭环 `KP-017`）。
+   - 轴 2：每个 Workspace 持久化 `Plan / Ask（默认）/ Bypass` 3 档权限模式（Child 上限不高于 Parent，用户撤权后 Parent 不得自行恢复）。`Plan` 仅放行只读文件与只读联网工具；`Ask` 自动放行工作区内部常规文件操作、只读联网与常规本地构建/测试命令，并对向外写副作用（如 `git push`、包发布、远程部署、外部上传）或越界高危操作呈现可读审批卡（保留真实 `command`、`cwd` 与目标，仅掩码内联密钥，闭环 `KP-018`，并支持“记住本工作区规则”）；`Bypass` 仅跳过沙箱内工具审批弹窗，绝不绕过 OS 沙箱、独立验证或人工/Parent 成果验收。
+   - `fetch`/`websearch` 读取权限与 `shell` 外发权限严格解耦；自动退避重试仅限模型瞬断/429（无外部副作用前）与纯只读联网工具超时；任何 `shell` 或可能含外部写副作用的动作进入 `OutcomeUnknown` 时（含 `Bypass` 档）严禁后台静默重放，必须生成待人工对账 Attention。
+6. **Linux 发行形态与更新边界（B6）**：
+   - 交付 Linux `x64` 与 `arm64` 自包含 `tar.gz` 发行包（捆绑固定 Node 24 运行时，零测试桩/源码泄露）+ 官方 `install.sh`（串联 `arbor install-environment`）。
+   - 不提供守护进程后台静默自更新与默认后台遥测；提供双语 `arbor upgrade` CLI 与手动触发的版本检查接口。`.deb`/`.rpm`/界面热替换自更新延后至 `v1.1`。

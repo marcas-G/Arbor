@@ -199,3 +199,15 @@ under schema 1; it receives the current schema-2 durable
 OsEnforced receipts use the explicit version/capability selector under schema
 2. No recovery rewrite, backfill, migration or old receipt re-interpretation
 is permitted.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 5.4 P1 迁移与故障恢复矩阵增补（归属 P1/06）
+
+1. **`v1.0.0+` 启动与 `arbor upgrade` 迁移恢复矩阵**：
+   - **Pre-migration Backup**：检测到较低公开版本用户库时，在获得单写者租约后、执行任何 DDL 前，必须对 SQLite 主库（含 WAL 检查点合入后的一致性快照）与 `${ARBOR_DATA_DIR}/.blobs` 完整备份至 `${ARBOR_DATA_DIR}/backups/auto-<timestamp>-from-v<old>/`，生成每文件 SHA-256 清单并校验通过。
+   - **Failure / Verification Abort（无损中止）**：迁移 SQL 执行失败、约束检查失败、谱系不匹配或升级后完整性校验失败时，严禁覆盖原数据库或伪造成功，必须完整保留原数据库与刚生成的备份目录，阻断守护进程进入就绪态，向 CLI 与 Web 诊断面暴露结构化恢复错误码与回滚路径。

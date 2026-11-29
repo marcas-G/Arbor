@@ -134,3 +134,16 @@ ToolCatalogPort returns model-facing projection for a visible ToolDefinitionRef
 resolveForModel(unregistered) → ToolNotRegistered (no placeholder)
 unregistered ref absent from visibleRefs
 ```
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 9.1 P12 插件与动态自定义工具边界（归属 P12/01 & P12/07）
+
+1. **闭环 `GAP-TOOL-01`（模型可见即完整可执行闭环）**：
+   - 保持 `model-context !-> tool-runtime` 包边界与 `ProjectToolRegistry` 端口契约不变；在 `v1.0.0` 生产 `ToolCatalogPortLive` 中关闭尚未接通执行期持久化授权存储的动态自定义项目工具向模型的暴露（`visibleRefs()` 仅暴露具备完整授权与可执行器的内置 12 工具集，消除“模型可见但执行必拒”断层）。
+   - 当用户尚未配置 `websearch` 搜索服务 API Key 时，`ToolCatalogPortLive.visibleRefs()` 自动隐藏 `websearch@1`；用户配置生效后动态开放可见。
+   - 明确记录 Agent 自动化外部浏览器（`Q-012`）与本机 `stdio` / 远程 HTTP/SSE/WS MCP（`Q-013`）统一延后至 `v1.1` 完成等效沙箱隔离与动态权限模型后再开放。

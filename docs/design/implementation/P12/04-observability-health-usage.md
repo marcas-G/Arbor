@@ -262,3 +262,13 @@ health readiness = DB open + migration baseline + T1 recovery complete
   readiness false when DB closed / migrations behind; true only after T1 recovery
 no scheduler/admission code path imports the observability module or telemetry service
 ```
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 9.3 P12 可观测性与零默认遥测边界（归属 P12/04）
+
+- `v1.0.0` 默认严格执行**零后台遥测、零静默上报、零后台定时联网版本轮询**（`Q-005`）；全部健康、用量与诊断信息均保存在本地受控数据目录并仅按需向本地已认证会话展示，外部模型/搜索调用数据流向须在设置面板明确告知用户。

@@ -450,3 +450,22 @@ to the P1 exact stored-receipt replay path. P12 adds no request-derived host,
 evidence or authority fields, no route, and no transport-side selection or
 defaulting. The accepted source is proposal SHA-256
 `02D2687AA87D6E2B08D06090F293961CCBCFDFF884B6348872D42AFAA59B3013`.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 9.5 P12 传输壳、设置热管理、CLI 运维与打包交付（归属 P12/10）
+
+1. **解除首启配置锁死，升级为 `/api/v1/settings/*` 常态化管理（B4）**：
+   - **正式撤销 L275 `"it is first-run only. An existing configured provider rejects this route"` 对运行期配置变更的永久限制**（原 `/model-setup` 保留首启引导兼容，同时在本地认证后开放 `/api/v1/settings/*`）：
+     - 支持 4 大原生协议族多模型部署的增删改查、默认部署切换、实时连通性/基础工具能力探测、`0600` 原子文件写入与 API Key 轮换（严格 `fsync` 目录，明文密钥永不回显至响应/日志/浏览器存储）；
+     - 支持可选 `websearch` 服务商凭据配置、按 Project 显式配置的 HTTPS Git 凭据管理，以及外部服务数据流向摘要查询；变更后对后续新回合与新执行热生效。
+2. **正式撤销 L416 无重绑限制并补齐 `/api/v1/*` 后端路由（B1–B6）**：
+   - 撤销 `FT-DG-01` L416 `"No automatic Profile fallback, rebind, or browser free-path repair is provided"` 对 `LegacyUnknown` 历史 Project 的限制，通过认证保护的 `/api/v1/projects/:id/rebind` 支撑显式目录重绑。
+   - 统一经本地认证与 Origin 边界暴露 `/api/v1/*` 表面：`/api/v1/environment/recheck`、`/api/v1/workspaces/:id/permission-mode`（及记住规则管理）、`/api/v1/works/:id/diff`、`/api/v1/works/:id/seal`、`/api/v1/works/:id/replacement`、`/api/v1/preview/*`（受控本机预览网关）、`/api/v1/maintenance/backups`、`/api/v1/maintenance/blobs`、`/api/v1/maintenance/version-check`（严格仅限用户显式手动点击触发，零后台轮询）。
+3. **Linux 发行产物与双语运维 CLI（B6）**：
+   - 官方产出 **Linux `x64` 与 `arm64` 自包含 `tar.gz` 发行包**（捆绑固定 Node 24 运行时、Web 静态产物与 MIT/第三方许可证，附带含版本、Commit SHA 与 SHA-256 的 `release-manifest.json`，零测试桩或源码泄露）及一键安装脚本 `install.sh`（自动识别架构、校验摘要并串联 `arbor install-environment` 完成 22 项沙箱资格初始化）。
+   - 提供显式 CLI 命令 `arbor upgrade`（停机检查 → 自动 SQLite + `.blobs` 备份 → 新包 SHA-256 校验与切换 → 启动自动 Schema 迁移）及 `--lang` / `LANG` 双语（`zh-CN` / `en`）诊断输出。`.deb` / `.rpm` / `.AppImage` 与守护进程界面内热替换自更新延后至 `v1.1`。
