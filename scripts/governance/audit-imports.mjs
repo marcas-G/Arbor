@@ -1,13 +1,20 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
 import { moduleOf, specifiers } from "./inventory-lib.mjs";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
-const git = (args) =>
-  execFileSync("git", args, {
+const args = process.argv.slice(2);
+if (args.length !== 0 && (args.length !== 2 || args[0] !== "--root")) {
+  throw new Error("Usage: audit-imports.mjs [--root <dir>]");
+}
+const root =
+  args.length === 2
+    ? resolve(args[1])
+    : fileURLToPath(new URL("../../", import.meta.url));
+const git = (gitArgs) =>
+  execFileSync("git", gitArgs, {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
@@ -124,5 +131,5 @@ console.log(
     2,
   ),
 );
-if (errors.length || head !== headAfter || before !== after)
+if (findings.length || errors.length || head !== headAfter || before !== after)
   process.exitCode = 1;

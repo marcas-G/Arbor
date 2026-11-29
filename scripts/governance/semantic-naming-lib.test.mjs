@@ -11,14 +11,19 @@ import {
   testNameViolation,
 } from "./semantic-naming-lib.mjs";
 
-test("path rule matches the historical p/ah planning-code shapes", () => {
+test("path rule matches historical and dot-delimited p/ah planning-code shapes", () => {
   for (const path of [
     "tests/ah99-fake.test.ts",
     "tests/p3-driver.test.ts",
-    "tests/scenario-10/actions.test.ts",
-    "packages/agent-runtime/src/safety-identity.ts",
-    "adapters/persistence-sqlite/src/maintenance.ts",
-    "tests/functional/support/conversation-native-owner-fixture.ts",
+    "tests/p10/actions.test.ts",
+    "packages/agent-runtime/src/p12-safety-identity.ts",
+    "adapters/persistence-sqlite/src/p39-maintenance.ts",
+    "tests/functional/support/ah19-conversation-native-owner-fixture.ts",
+    "apps/single-workspace/src/runnable-source-p7.ts",
+    "tests/functional/process/model-output-ah6.functional.test.ts",
+    "tests/functional/process/provider-failure-ah4.functional.test.ts",
+    "tests/configs/vitest.ah10-qualification.config.ts",
+    "tests/configs/vitest.p10-runtime-safety.config.ts",
   ])
     assert.equal(PATH_PATTERN.test(path), true, path);
   for (const path of [
@@ -26,6 +31,9 @@ test("path rule matches the historical p/ah planning-code shapes", () => {
     "packages/ports/src/recovery-binding.ts",
     "tests/functional/ui/app.spec.ts",
     "packages/ports/src/attention-projection.ts",
+    "packages/ports/src/p2p-transport.ts",
+    "packages/domain/src/http2-frame.ts",
+    "packages/domain/src/step1-transition.ts",
   ])
     assert.equal(PATH_PATTERN.test(path), false, path);
 });
@@ -34,6 +42,12 @@ test("path rule only considers source files and in-scope trees", () => {
   assert.deepEqual(pathViolation("tests/ah99-fake.test.ts"), {
     path: "tests/ah99-fake.test.ts",
   });
+  assert.deepEqual(
+    pathViolation("apps/single-workspace/src/runnable-source-p7.ts"),
+    {
+      path: "apps/single-workspace/src/runnable-source-p7.ts",
+    },
+  );
   assert.equal(pathViolation("docs/engineering/p3-note.md"), null);
   assert.equal(pathViolation("planning/p1-governance-patch.md"), null);
   assert.equal(pathViolation("assets/p10-diagram.svg"), null);
@@ -47,11 +61,14 @@ test("symbol rule matches planning-coded declarations only", () => {
   const constDecl = "const ";
   const fnDecl = "function ";
   for (const [line, symbol] of [
-    [`${head}WriterLockClient extends Context.Service<`, "WriterLockClient"],
+    [
+      `${head}P39WriterLockClient extends Context.Service<`,
+      "P39WriterLockClient",
+    ],
     [`${iface}AH7RecoveryProbe {`, "AH7RecoveryProbe"],
     [
-      `${typeDecl}SandboxUnavailableObservationV1 =`,
-      "SandboxUnavailableObservationV1",
+      `${typeDecl}P4SandboxUnavailableObservationV1 =`,
+      "P4SandboxUnavailableObservationV1",
     ],
     [
       `${constDecl}P10AfterDeliverAttentionConsumerCommit = 1;`,
@@ -65,8 +82,8 @@ test("symbol rule matches planning-coded declarations only", () => {
     "export const schemaV57 = Schema.Struct({});",
     "function digest(input: string) { return sha256(input); }",
     "export class WriterLockClient {",
-    "import type { WriterLockFailure } from './p39-writer-lock.js';",
-    "  type MaintenanceFailure,",
+    "import type { P39WriterLockFailure } from './p39-writer-lock.js';",
+    "  type P39MaintenanceFailure,",
   ])
     assert.equal(symbolViolation(line), null, line);
 });
@@ -85,15 +102,16 @@ test("number exemption accepts protocol, algorithm and version numerals", () => 
     NUMBER_EXEMPT_PATTERN.test("ConversationCheckpointSourceManifestV1"),
     true,
   );
-  assert.equal(NUMBER_EXEMPT_PATTERN.test("WriterLockClient"), false);
-  assert.equal(NUMBER_EXEMPT_PATTERN.test("RecoveryProbe"), false);
+  assert.equal(NUMBER_EXEMPT_PATTERN.test("P39WriterLockClient"), false);
+  assert.equal(NUMBER_EXEMPT_PATTERN.test("AH7RecoveryProbe"), false);
   // The planning code wins over a trailing version suffix.
-  const versioned = ["export type ", "SandboxUnavailableObservationV1 ="].join(
-    "",
-  );
+  const versioned = [
+    "export type ",
+    "P4SandboxUnavailableObservationV1 =",
+  ].join("");
   assert.equal(
     symbolViolation(versioned)?.symbol,
-    "SandboxUnavailableObservationV1",
+    "P4SandboxUnavailableObservationV1",
   );
 });
 
