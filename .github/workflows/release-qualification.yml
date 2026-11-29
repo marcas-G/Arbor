@@ -1,0 +1,104 @@
+name: Arbor Release Qualification
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      runner_pool:
+        description: Runner pool for release-candidate qualification
+        required: true
+        default: hosted
+        type: choice
+        options:
+          - hosted
+          - local
+
+concurrency:
+  group: arbor-release-qualification-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_USE_ENV_PROXY: "1"
+  PNPM_STORE_DIR: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+
+jobs:
+  release-qualification:
+    name: Release Qualification Gate
+    runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
+    env:
+      npm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+    container:
+      image: node:24.21.0-bookworm
+      options: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=3 --memory=8g' }}
+      volumes:
+        - arbor-pnpm-store:/pnpm-store
+    timeout-minutes: 35
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'true' || 'false' }}
+          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          tmp-subdir: release-qualification
+
+      - name: RC contract and report unit checks
+        run: node --test scripts/release/report-rc.test.mjs
+
+      - name: Generate RC qualification report
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          node scripts/release/report-rc.mjs --format=json > release-evidence/rc-report.json
+          node scripts/release/report-rc.mjs --format=md | tee release-evidence/rc-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build workspace and web independently
+        run: |
+          set -euo pipefail
+          pnpm build
+          pnpm --filter @arbor/web build
+
+      - name: Package standalone Linux artifact and verify checksum
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence/packages
+          node scripts/build-linux-preview.mjs --output release-evidence/packages | tee release-evidence/package-build.json
+          (cd release-evidence/packages && sha256sum -c ./*.sha256)
+
+      - name: Clean-checkout packaging and installed-artifact smoke qualification
+        run: pnpm test:package
+
+      - name: Append package qualification summary
+        if: always()
+        run: |
+          shopt -s nullglob
+          summaries=(.test-results/*/summary.md)
+          for summary in "${summaries[@]}"; do
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload release qualification evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: arbor-release-qualification-${{ github.sha }}
+          if-no-files-found: warn
+          path: |
+            release-evidence/
+            .test-results/
+          retention-days: 30
+          overwrite: true

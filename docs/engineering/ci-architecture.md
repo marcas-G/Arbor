@@ -79,6 +79,28 @@ PID-reaping timing.
   and repetitive sub-boundary Cartesian loops were pruned while preserving
   representative real-daemon sentinels for every invariant (80 files, ~660s
   per LPT shard).
+- **Nightly full-depth workflow (`#73` Direction 3 — `.github/workflows/nightly.yml`)**:
+  daily cron (`17 19 * * *` UTC / `03:17 CST`) and manual `workflow_dispatch`
+  (`runner_pool: local | hosted`, defaulting to `arbor-ci` for scheduled and
+  local runs) execute the complete full-mode matrix (`static`, `build`, 4-way
+  `unit` shards with V8 coverage, `health` with `ARBOR_COVERAGE_MODE=full` +
+  `health-metrics.mjs --enforce` + `pnpm audit --prod`, `web`,
+  `functional-ui`, all 10 LPT `functional` shards, and `package-qualification`
+  via `pnpm test:package`) gated by `Arbor Nightly Gate`. Dependabot
+  (`.github/dependabot.yml`) caps open PRs at 5 per ecosystem and groups
+  `minor` + `patch` updates for `npm` and `github-actions` to prevent runner
+  floods.
+- **Release-qualification gate (`#80` / `KP-001` — `.github/workflows/release-qualification.yml`)**:
+  triggered on `push` of `v*` tags and manual `workflow_dispatch` (never
+  blocking ordinary PRs), builds workspace and web packages independently from
+  source, validates and emits the RC qualification report
+  (`scripts/release/report-rc.mjs` + `report-rc.test.mjs`), builds and
+  SHA-256-verifies the standalone Linux archive (`scripts/build-linux-preview.mjs`),
+  and runs `pnpm test:package` (`tests/functional/package/clean-checkout.functional.test.ts`),
+  which both runs the clean-checkout black-box suite and extracts the packaged
+  `.tar.gz` into an isolated directory with dev tools stripped from `PATH` to
+  execute a real HTTP + daemon-restart smoke journey against the installed
+  artifact.
 
 ## PR-CI job DAG (stage-2 target)
 
