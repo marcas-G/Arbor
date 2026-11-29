@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -381,15 +381,19 @@ export function diffLiveLabels(manifestLabels, liveLabels) {
 
 export function loadTemplatesFromDisk(templatesDir = defaultTemplatesDir) {
   const templates = new Map();
-  if (!statSync(templatesDir, { throwIfNoEntry: false })?.isDirectory()) {
+  let entries;
+  try {
+    entries = readdirSync(templatesDir, { withFileTypes: true });
+  } catch {
     return templates;
   }
-  for (const entry of readdirSync(templatesDir)) {
-    if (!entry.endsWith(".yml") && !entry.endsWith(".yaml")) continue;
-    const fullPath = join(templatesDir, entry);
-    if (statSync(fullPath).isFile()) {
-      templates.set(entry, readFileSync(fullPath, "utf8"));
-    }
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    if (!entry.name.endsWith(".yml") && !entry.name.endsWith(".yaml")) continue;
+    templates.set(
+      entry.name,
+      readFileSync(join(templatesDir, entry.name), "utf8"),
+    );
   }
   return templates;
 }

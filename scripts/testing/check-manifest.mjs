@@ -400,10 +400,13 @@ export function validateManifest(
   const functional = manifest.configuredSuites?.functionalVitest;
   const coreConfigPath = resolve(root, "vitest.config.ts");
   let coreActiveFiles = [];
-  if (!statSync(coreConfigPath, { throwIfNoEntry: false })?.isFile()) {
+  let coreConfigText = null;
+  try {
+    coreConfigText = readFileSync(coreConfigPath, "utf8");
+  } catch {
     report("core Vitest config is missing");
-  } else {
-    const coreConfigText = readFileSync(coreConfigPath, "utf8");
+  }
+  if (coreConfigText !== null) {
     const coreIncludes = readConfigStrings(coreConfigText, "include");
     const coreExcludes = readConfigStrings(coreConfigText, "exclude");
     const exclusionMatchers = coreExcludes.map(globToRegExp);
