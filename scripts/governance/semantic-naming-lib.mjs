@@ -20,16 +20,19 @@
 export const PATH_PATTERN = /(^|[-_/.])(p|ah)[0-9]{1,3}([-_/.]|$)/iu;
 
 /**
- * New exported-ish symbol declarations carrying a planning code:
- * DatabaseWriterLockClient, AH7RecoveryProbe, SandboxOutcomeReadPort.
- * A declaration continues with `=`, `{`, `(`, a `|` union member or a line
- * end — import-list entries (`,` or `}` after the identifier) and bare
- * references are not declarations. A letter must follow the digits so that
- * V-numbered schema/protocol names are a distinct shape covered by the
- * version exemption.
+ * New exported-ish symbol declarations carrying a planning or ticket code:
+ * DatabaseWriterLockClient, AH7RecoveryProbe, P39_WRITER_LOCK_DDL,
+ * makeP1CommandHandlers, F18CaseDiagnostics.
+ * A declaration continues with `=`, `:`, `{`, `(`, `<`, a `|` union member,
+ * `extends`, `implements`, or a line end — import-list entries (`,` or `}`
+ * after the identifier) and bare references are not declarations.
+ * Boundary rules require uppercase `P<N>` / `AH<N>` / `F<N>` followed by `_`,
+ * `[A-Z]`, or end-of-identifier so version/protocol identifiers like `sha256`,
+ * `schemaV57`, `http2Frame`, `p2pTransport`, `utf16Units`, `UTF16_MAX`, and
+ * `EXE_DF1` are never matched.
  */
 export const SYMBOL_PATTERN =
-  /\b(?:class|interface|type|const|function|enum)\s+(P[0-9]{1,3}|AH[0-9]{1,2})[A-Za-z][A-Za-z0-9_]*(?=\s*(?:[={(|]|\bextends\b|$))/u;
+  /\b(?:class|interface|type|const|function|enum)\s+((?:(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:_|[A-Z]|(?![A-Za-z0-9_$]))|(?:[A-Za-z0-9_$]*_)(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:_|[A-Z]|(?![A-Za-z0-9_$]))|(?:[A-Za-z0-9_$]*[a-z])(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:_|[A-Z]|(?![A-Za-z0-9_$])))[A-Za-z0-9_$]*)(?=\s*(?:[=:{(<|]|\bextends\b|\bimplements\b|$))/u;
 
 /** describe / it / test name literals opening with a planning code. */
 export const TEST_NAME_PATTERN =
@@ -62,26 +65,13 @@ export function isOutOfScope(path) {
 }
 
 /**
- * The symbol rule fires only when the identifier head is genuinely a
- * planning code, not a protocol/algorithm/version number: the digits must be
- * followed by a letter that starts a word, and the whole identifier must not
- * be exempt (sha256, vNN, …V1).
+ * The symbol rule fires only when the declared identifier carries a planning
+ * or ticket code under SYMBOL_PATTERN's strict boundary rules.
  */
 export function symbolViolation(line) {
   const match = SYMBOL_PATTERN.exec(line);
   if (!match) return null;
-  const rest = line.slice(match.index);
-  const identifier = rest.replace(
-    /^(?:class|interface|type|const|function|enum)\s+/u,
-    "",
-  );
-  if (
-    NUMBER_EXEMPT_PATTERN.test(identifier) &&
-    !/^(?:P|AH)[0-9]/u.test(identifier)
-  ) {
-    return null;
-  }
-  return { symbol: match[0].trim().split(/\s+/u).pop(), line: line.trim() };
+  return { symbol: match[1], line: line.trim() };
 }
 
 export function pathViolation(path) {

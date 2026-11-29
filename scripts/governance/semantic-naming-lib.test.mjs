@@ -134,6 +134,71 @@ test("test-name rule matches describe/it/test literals opening with a code", () 
     assert.equal(testNameViolation(line), null, line);
 });
 
+test("symbol rule catches SCREAMING_SNAKE_CASE, mid-word codes, F<N> prefixes, trailing codes, and typed exports without false positives", () => {
+  const c = "export const ";
+  const f = "export function ";
+  const t = "export type ";
+  const cls = "export class ";
+  const iface = "export interface ";
+  const enm = "export enum ";
+  const cases = [
+    [`${c}P39_WRITER_LOCK_DDL = \`...\`;`, "P39_WRITER_LOCK_DDL"],
+    [
+      `${c}PINNED_P45_BACKFILL_SOURCE_SHA256 = "abc";`,
+      "PINNED_P45_BACKFILL_SOURCE_SHA256",
+    ],
+    [`${c}AH7_SCENARIOS = [];`, "AH7_SCENARIOS"],
+    [`${c}F18_CASE_BUDGET = 10;`, "F18_CASE_BUDGET"],
+    [`${c}NOT_P39_RECEIPT = "no";`, "NOT_P39_RECEIPT"],
+    [`${f}makeP1CommandHandlers() {}`, "makeP1CommandHandlers"],
+    [`${f}runP39SqliteMaintenance<T>() {}`, "runP39SqliteMaintenance"],
+    [
+      `${t}SelectedP39RecoveryEvidence = string;`,
+      "SelectedP39RecoveryEvidence",
+    ],
+    [`${f}canonicalP6InboxJson() {}`, "canonicalP6InboxJson"],
+    [`${f}waitForF18Public() {}`, "waitForF18Public"],
+    [`${t}F18CaseDiagnostics = { ok: boolean };`, "F18CaseDiagnostics"],
+    [`${c}F18StageRecord: Record<string, unknown> = {};`, "F18StageRecord"],
+    [
+      `${c}P1CommandHandlerRegistryLive: Layer.Layer<never> =`,
+      "P1CommandHandlerRegistryLive",
+    ],
+    [`${cls}F18Runner implements Disposable {`, "F18Runner"],
+    [`${t}LegacyP39 = string;`, "LegacyP39"],
+    [`${c}FOO_P39 = 1;`, "FOO_P39"],
+    [`${f}waitForF18() {}`, "waitForF18"],
+    [`${c}P39 = 1;`, "P39"],
+    [`${c}P1 = 1;`, "P1"],
+    [`${f}makeP4() {}`, "makeP4"],
+    [`${c}x_P12 = 1;`, "x_P12"],
+    [`${t}FooP4 = string;`, "FooP4"],
+    [`${cls}FooP12 extends Bar {}`, "FooP12"],
+    [`${iface}FooAH7 {`, "FooAH7"],
+    [`${enm}P12 {`, "P12"],
+    [`${t}F18 = string;`, "F18"],
+    [`${c}fooP39_bar = 1;`, "fooP39_bar"],
+  ];
+  for (const [line, expected] of cases) {
+    assert.equal(symbolViolation(line)?.symbol, expected, line);
+  }
+
+  for (const line of [
+    "export const sha256 = createHash('sha256');",
+    "export const http2 = 1;",
+    "export const http2Frame = { id: 1 };",
+    "export const base64 = 1;",
+    "export const UTF16_MAX = 0xffff;",
+    "export const utf16Units = 2;",
+    "export const EXE_DF1 = 'ok';",
+    "export const schemaV57 = 57;",
+    "export const p2pTransport = { ready: true };",
+    "export type ConversationCheckpointSourceManifestV1 = { v: 1 };",
+  ]) {
+    assert.equal(symbolViolation(line), null, line);
+  }
+});
+
 test("scope helpers exclude frozen inventory trees", () => {
   assert.deepEqual(OUT_OF_SCOPE_PREFIXES, ["docs/", "planning/"]);
   assert.equal(isOutOfScope("planning/history/p3-map.md"), true);

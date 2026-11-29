@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Arbor P0 environment wrapper.
+# Arbor containerized toolchain wrapper.
 #
-# The host is Ubuntu 18.04 / glibc 2.27, which cannot run Node 24.
-# This wrapper runs all toolchain commands inside the pinned image
-# `arbor-node24:24.21.0` (Node 24.21.0 + pnpm 12.4.2), with the repo and a
-# pnpm store on /data bind-mounted so nothing is written to the container.
+# For Linux hosts that do not install Node 24 natively (for example hosts with
+# an older system glibc), this wrapper runs toolchain commands inside the pinned
+# image `arbor-node24:24.21.0` (Node 24.21.0 + pnpm 12.4.2), bind-mounting the
+# repository and a host pnpm store so nothing is persisted in the container.
 #
 # Usage:
 #   source env.sh
@@ -14,7 +14,7 @@
 
 ARBOR_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ARBOR_IMAGE="${ARBOR_IMAGE:-arbor-node24:24.21.0}"
-ARBOR_PNPM_STORE="${ARBOR_PNPM_STORE:-/data/students/gaolei/tools/pnpm-store}"
+ARBOR_PNPM_STORE="${ARBOR_PNPM_STORE:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm/store}"
 
 mkdir -p "$ARBOR_PNPM_STORE"
 

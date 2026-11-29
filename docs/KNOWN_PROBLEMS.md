@@ -29,8 +29,7 @@ KP-000
 
 - `package.json`
 - `scripts/start-user.mjs`
-- `scripts/start-release.ps1`
-- `scripts/testing/`
+- `scripts/testing/`（注：原 Windows `scripts/start-release.ps1` 已在 Wave 0B 移除）
 - `README.md`
 - `FIRST-RELEASE.md`
 

@@ -3,7 +3,7 @@
 **状态：** FROZEN product implementation baseline；DID v1.17 D-1 已采纳其
 TR-WPU-A–D 的 presentation/read-model closure。D0–D10 Web product implementation
 仍未获授权；本文件本身不授权超出 D-1 的 `apps/web` route/component/visual work。
-**设计输入：** `docs/arbor-ui-designs.zip`（3 张系统参考图、7 张最终页面图）。
+**设计输入：** 3 张系统参考图、7 张最终页面图（原二进制归档 `docs/arbor-ui-designs.zip` 已在 Wave 0B 清理归档）。
 **冻结依据（优先级由高到低）：** 已裁决的 Web Product UI Contract Closure
 `02-contract-closure.md`（DID v1.17 已采纳）→ P14 `00`–`05`（尤其
 `04-web-surface`）→ P13 `00`–`06` → `packages/api-contracts/src/views.ts` → Web

@@ -69,7 +69,7 @@
       "status": "OPEN",
       "evidenceClass": ["process", "deterministic"],
       "exactSha": null,
-      "evidence": ["planning/testing/manifest.json", "tests/functional/process/ah10-verification-recorded-at-fingerprint.functional.test.ts", "tests/functional/process/p8-conclusion-criteria-snapshot.functional.test.ts", "tests/functional/process/f23-retry-verification-permanent-replay.functional.test.ts", "tests/functional/process/f23-exact-tuple-receipt-integrity.functional.test.ts"],
+      "evidence": ["tests/manifest.json", "tests/functional/process/verification-recorded-at-fingerprint.functional.test.ts", "tests/functional/process/conclusion-criteria-snapshot.functional.test.ts", "tests/functional/process/f23-retry-verification-permanent-replay.functional.test.ts", "tests/functional/process/f23-exact-tuple-receipt-integrity.functional.test.ts"],
       "closureCondition": "四案已在 96df63929c4250efa06ceafaf3b95b0bcf563b16 晋升到默认 release manifest；仍须在最终候选 SHA 上无 retry 全部通过，并由完整覆盖报告列出四案。晋升提交不等于资格运行。"
     },
     {
@@ -107,13 +107,18 @@
     },
     {
       "id": "existing-database-upgrade",
-      "name": "首发数据库支持范围：仅全新 schema 52",
+      "name": "首发数据库支持范围：当前 runtime schema 57（待最终候选资格化）",
       "owner": "Persistence / Release Engineering",
-      "status": "PASS",
+      "status": "OPEN",
       "evidenceClass": ["process", "package"],
-      "exactSha": "eece5de33dfed3af631ab4da10d45e3a74fff1f2",
-      "evidence": ["planning/results/release-candidate-convergence-772ba5d7.result.md", "planning/results/S2-schema52-convergence.result.md", "planning/results/fresh-schema52-release-scope-2026-10-24.result.md"],
-      "closureCondition": "首发只支持离线 fresh 创建的 schema 52；普通启动拒绝 38–51 及更新版本，不自动迁移。操作文档明确禁止对保留用户数据使用 copy/resume-copy。未来支持旧库须另行资格化。"
+      "exactSha": null,
+      "evidence": [
+        "adapters/persistence-sqlite/src/migrations.ts",
+        "planning/results/release-candidate-convergence-772ba5d7.result.md",
+        "planning/results/S2-schema52-convergence.result.md",
+        "planning/results/fresh-schema52-release-scope-2026-10-24.result.md"
+      ],
+      "closureCondition": "当前 runtime schema 为 57（历史 schema 52 资格已过期）；离线 copy upgrader 仅接受可丢弃资格源库 36–38 与 44–57。v1.0.0 发布前须完成 schema 57 全新库、自动备份/升级器（v1.0.0 基线）及失败回滚的最终候选资格化；在此之前保留用户数据库仍不受支持。"
     },
     {
       "id": "full-local-gates",
@@ -122,7 +127,7 @@
       "status": "PASS",
       "evidenceClass": ["deterministic", "process", "browser"],
       "exactSha": "772ba5d713032fbccd7623264f5b664bee22f4a9",
-      "evidence": ["planning/results/release-candidate-convergence-772ba5d7.result.md", ".test-results/2026-10-24T12-31-19-483Z-29480/summary.md"],
+      "evidence": ["planning/results/release-candidate-convergence-772ba5d7.result.md", "package.json", ".github/workflows/ci.yml"],
       "closureCondition": "每个最终候选 SHA 均运行 pnpm check 与完整 release functional profile，completeCoverage=true，UI/browser 全通过且零 retry；兼容续跑的 inherited files 必须被报告保留并核对来源 SHA。"
     },
     {

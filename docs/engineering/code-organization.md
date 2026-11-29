@@ -29,8 +29,9 @@ do", not "which phase introduced it".
   the design-chain term wins; the planning code does not.
 - Existing names are not renamed in bulk. A module takes its semantic name
   the next time it is materially modified (the R5 decomposition seam is the
-  natural moment). `planning/history/` keeps the code→semantics map as
-  modules migrate.
+  natural moment). [naming-vocabulary.md](naming-vocabulary.md) and
+  [semantic-naming-policy.md](semantic-naming-policy.md) own the code→semantics
+  map and baseline ratchet as modules migrate.
 - Tests follow the same rule for new files; the existing `pN-*` inventory
   in `tests/` is frozen until the R5 test-suite pass reorganizes it.
 

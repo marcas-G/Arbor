@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   loadContract,
   renderMarkdown,
   validateContract,
 } from "./report-rc.mjs";
+
+const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 test("RC contract contains only conservative, explicit evidence statuses", async () => {
   const contract = await loadContract();
@@ -35,6 +40,16 @@ test("RC contract contains only conservative, explicit evidence statuses", async
   assert.equal(p6.status, "PASS");
   assert.deepEqual(p6.evidenceClass, ["process"]);
   assert.equal(p6.exactSha, "f5df474a49760898dae001daf49cb652ef39811a");
+  const upgrade = contract.items.find(
+    (item) => item.id === "existing-database-upgrade",
+  );
+  assert.ok(upgrade);
+  assert.equal(upgrade.status, "OPEN");
+  assert.equal(upgrade.exactSha, null);
+  assert.match(upgrade.name, /schema 57/i);
+  assert.ok(
+    upgrade.evidence.includes("adapters/persistence-sqlite/src/migrations.ts"),
+  );
   assert.ok(
     contract.items
       .filter((item) => item.status === "PASS")
@@ -53,7 +68,7 @@ test("report describes evidence classes and preserves the contract status", asyn
   assert.match(markdown, /真实 Provider/);
   assert.match(markdown, /BLOCKED/);
   assert.match(markdown, /不根据证据文件是否存在推断状态/);
-  assert.match(markdown, /汇总：PASS 3 · OPEN 6 · BLOCKED 3/);
+  assert.match(markdown, /汇总：PASS 4 · OPEN 7 · BLOCKED 1/);
   assert.equal(
     contract.items.find((item) => item.id === "scenario-s1").status,
     "OPEN",
@@ -74,4 +89,17 @@ test("contract validation rejects unbound PASS and unknown evidence classes", as
   const badClass = structuredClone(contract);
   badClass.items[0].evidenceClass = ["probably-passed"];
   assert.throws(() => validateContract(badClass), /Unknown evidenceClass/);
+});
+
+test("every RC contract evidence path exists on disk in the repository", async () => {
+  const contract = await loadContract();
+  for (const item of contract.items) {
+    for (const entry of item.evidence) {
+      assert.equal(
+        existsSync(path.join(repoRoot, entry)),
+        true,
+        `${item.id} references missing evidence path: ${entry}`,
+      );
+    }
+  }
 });
