@@ -176,7 +176,11 @@ describe("project folder selection", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "重试" }, { timeout: 5000 }),
+      await screen.findByRole(
+        "button",
+        { name: "重试原请求" },
+        { timeout: 5000 },
+      ),
     );
     await waitFor(() => expect(commandAttempts).toBe(2));
     const calls = fetchMock.mock.calls as unknown as Array<

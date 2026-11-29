@@ -52,7 +52,7 @@ export function TabsContent({
     <TabsPrimitive.Content
       data-slot="tabs-content"
       className={cn(
-        "min-w-0 outline-none focus-visible:outline-2 focus-visible:outline-ring",
+        "flex min-h-0 min-w-0 flex-1 flex-col outline-none focus-visible:outline-2 focus-visible:outline-ring",
         className,
       )}
       {...props}

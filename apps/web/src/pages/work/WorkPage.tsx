@@ -22,6 +22,7 @@ import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
+import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
@@ -211,10 +212,30 @@ function WorkGovernance({
   const [mode, setMode] = useState<
     "accept" | "steer" | "permission" | "commands" | null
   >(null);
+  const invalidateWorkViews = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ["view", "work-detail"] });
+    void queryClient.invalidateQueries({ queryKey: ["view", "verification"] });
+    void queryClient.invalidateQueries({
+      queryKey: ["view", "workspace-detail"],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ["view", "responsibility-tree"],
+    });
+  };
   const onSubmitted = (_receipt: CommandReceiptView): void => {
     setMode(null);
-    void queryClient.invalidateQueries({ queryKey: ["view"] });
+    invalidateWorkViews();
   };
+  const sheetTitle =
+    mode === "accept"
+      ? t("views.sheets.acceptOutcome")
+      : mode === "steer"
+        ? t("views.sheets.steerWork")
+        : mode === "permission"
+          ? t("views.sheets.filePermissions")
+          : mode === "commands"
+            ? t("views.sheets.commandPermissions")
+            : "";
   return (
     <div className={styles.governance}>
       <span className={styles.governanceCaption}>
@@ -248,53 +269,64 @@ function WorkGovernance({
           </>
         ) : null}
       </div>
-      {mode === "permission" && blocked && steer !== null ? (
-        <WorkspaceFilePermissionForm
-          actor={session.actor ?? ""}
-          projectId={projectId}
-          workspaceId={workspaceId}
-          objective={steer.objective}
-          token={session.token ?? undefined}
-          onSubmitted={() => {
-            void queryClient.invalidateQueries({ queryKey: ["view"] });
-          }}
-        />
-      ) : null}
-      {mode === "commands" && blocked && steer !== null ? (
-        <WorkspaceCommandPermissionForm
-          actor={session.actor ?? ""}
-          projectId={projectId}
-          workspaceId={workspaceId}
-          objective={steer.objective}
-          token={session.token ?? undefined}
-          onSubmitted={() => {
-            void queryClient.invalidateQueries({ queryKey: ["view"] });
-          }}
-        />
-      ) : null}
-      {mode === "accept" && accept !== null ? (
-        <AcceptWorkOutcomeForm
-          actor={session.actor ?? ""}
-          projectId={projectId}
-          workId={accept.workId}
-          targetWorkRevision={accept.targetWorkRevision}
-          verificationId={accept.verificationId}
-          token={session.token ?? undefined}
-          onSubmitted={onSubmitted}
-        />
-      ) : null}
-      {mode === "steer" && steer !== null ? (
-        <SteerWorkForm
-          actor={session.actor ?? ""}
-          projectId={projectId}
-          workId={steer.workId}
-          workspaceId={workspaceId}
-          objective={steer.objective}
-          expectedWorkRevision={steer.revision}
-          token={session.token ?? undefined}
-          onSubmitted={onSubmitted}
-        />
-      ) : null}
+      <Sheet
+        open={mode !== null}
+        title={sheetTitle}
+        mobileFullscreen
+        onClose={() => setMode(null)}
+      >
+        {mode === "permission" && blocked && steer !== null ? (
+          <WorkspaceFilePermissionForm
+            actor={session.actor ?? ""}
+            projectId={projectId}
+            workspaceId={workspaceId}
+            objective={steer.objective}
+            token={session.token ?? undefined}
+            onAbandonRefetch={invalidateWorkViews}
+            onSubmitted={() => {
+              invalidateWorkViews();
+            }}
+          />
+        ) : null}
+        {mode === "commands" && blocked && steer !== null ? (
+          <WorkspaceCommandPermissionForm
+            actor={session.actor ?? ""}
+            projectId={projectId}
+            workspaceId={workspaceId}
+            objective={steer.objective}
+            token={session.token ?? undefined}
+            onAbandonRefetch={invalidateWorkViews}
+            onSubmitted={() => {
+              invalidateWorkViews();
+            }}
+          />
+        ) : null}
+        {mode === "accept" && accept !== null ? (
+          <AcceptWorkOutcomeForm
+            actor={session.actor ?? ""}
+            projectId={projectId}
+            workId={accept.workId}
+            targetWorkRevision={accept.targetWorkRevision}
+            verificationId={accept.verificationId}
+            token={session.token ?? undefined}
+            onAbandonRefetch={invalidateWorkViews}
+            onSubmitted={onSubmitted}
+          />
+        ) : null}
+        {mode === "steer" && steer !== null ? (
+          <SteerWorkForm
+            actor={session.actor ?? ""}
+            projectId={projectId}
+            workId={steer.workId}
+            workspaceId={workspaceId}
+            objective={steer.objective}
+            expectedWorkRevision={steer.revision}
+            token={session.token ?? undefined}
+            onAbandonRefetch={invalidateWorkViews}
+            onSubmitted={onSubmitted}
+          />
+        ) : null}
+      </Sheet>
     </div>
   );
 }

@@ -16,15 +16,22 @@ export function Tabs({
   items,
   active,
   onChange,
+  className,
   children,
 }: {
   readonly items: ReadonlyArray<TabItem>;
   readonly active: string;
   readonly onChange: (key: string) => void;
+  readonly className?: string | undefined;
   readonly children?: ReactNode;
 }) {
   return (
-    <UiTabs value={active} onValueChange={onChange} activationMode="manual">
+    <UiTabs
+      value={active}
+      onValueChange={onChange}
+      activationMode="manual"
+      className={className}
+    >
       <TabsList>
         {items.map((item) => (
           <TabsTrigger key={item.key} value={item.key}>

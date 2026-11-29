@@ -3,7 +3,7 @@
  * {permissionGrantId}; grant list comes from a structured source (settings
  * currently shows the empty state pending transport DTO enhancement).
  */
-import { type FormEvent, useMemo } from "react";
+import { type FormEvent, useEffect, useMemo } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
@@ -31,27 +31,39 @@ export function RevokePermissionForm({
   grants,
   token,
   onSubmitted,
+  onAbandonRefetch,
 }: {
   readonly actor: string;
   readonly projectId: string;
   readonly grants: ReadonlyArray<GrantListItem>;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const schema = useMemo(() => makeRevokePermissionSchema(t), [t]);
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted,
-  });
-  const { handleSubmit, setValue, watch } = useForm<RevokeValues>({
-    resolver: zodResolver(schema) as Resolver<RevokeValues>,
-    defaultValues: { permissionGrantId: grants[0]?.grantId ?? "" },
-  });
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted,
+      onAbandonRefetch,
+    });
+  const { handleSubmit, setValue, watch, formState, clearErrors } =
+    useForm<RevokeValues>({
+      resolver: zodResolver(schema) as Resolver<RevokeValues>,
+      defaultValues: { permissionGrantId: grants[0]?.grantId ?? "" },
+    });
   const permissionGrantId = watch("permissionGrantId");
-  const submissionLocked =
-    state.phase === "submitting" || state.phase === "transport-failed";
+  useEffect(() => {
+    if (isLocked) return;
+    if (
+      grants.length > 0 &&
+      !grants.some((grant) => grant.grantId === permissionGrantId)
+    ) {
+      setValue("permissionGrantId", grants[0]?.grantId ?? "");
+    }
+  }, [grants, isLocked, permissionGrantId, setValue]);
   if (grants.length === 0) {
     return (
       <Card title={t("governance.forms.revokeTitle")}>
@@ -76,22 +88,24 @@ export function RevokePermissionForm({
         <Field
           control="select"
           label={t("governance.forms.revokeSelect")}
-          disabled={submissionLocked}
+          disabled={isLocked}
+          error={formState.errors.permissionGrantId?.message}
           value={permissionGrantId}
           onChange={(next) => {
             setValue("permissionGrantId", next);
+            clearErrors("permissionGrantId");
           }}
           options={grants.map((grant) => ({
             value: grant.grantId,
             label: `${grant.principal} · ${capabilityLabel(grant.commandType, t)}`,
           }))}
         />
-        <FormFeedback state={state} onRetry={() => doSubmit()} />
-        <Button
-          variant="primary"
-          type="submit"
-          disabled={state.phase === "submitting"}
-        >
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
+        <Button variant="primary" type="submit" disabled={isLocked}>
           {t("governance.forms.revokeSubmit")}
         </Button>
       </form>

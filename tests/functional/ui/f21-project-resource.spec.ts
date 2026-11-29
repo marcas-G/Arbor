@@ -170,7 +170,7 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
   await page.getByRole("button", { name: "新建项目" }).click();
   await page.getByLabel("项目名称").fill("F21 同 Profile 资源冲突");
   await page.getByRole("button", { name: "创建项目" }).click();
-  await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+\/attention$/u);
+  await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);
   await expect(
     page.getByRole("status").filter({
       hasText: "项目已创建，但资源尚未激活，文件操作暂不可用",
@@ -178,6 +178,9 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
   ).toBeVisible();
   await expect(
     page.getByText("Project resource activation is pending").first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "查看关注事项" }),
   ).toBeVisible();
 
   // A failed Attention read cannot make a committed project look like a
@@ -207,7 +210,7 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
     return url.pathname === "/views/attention" && response.status() === 503;
   });
   await page.getByRole("button", { name: "创建项目" }).click();
-  await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+\/attention$/u);
+  await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);
   await attentionUnavailable;
   const unknownActivationNotice = page.getByRole("status").filter({
     hasText:

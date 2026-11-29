@@ -114,6 +114,14 @@ export const shellZhCN: ShellMessages = {
       "打开已有项目继续工作，或创建一个新项目。Arbor 会用清晰的工作区结构组织工作，并在对话中与你协作推进。",
     existingProjects: "已有项目",
     newProject: "新建项目",
+    missingActor:
+      "当前会话缺少用户标识，无法创建项目。请重新连接并提供用户标识。",
+  },
+  disconnectedBanner: {
+    title: "连接已中断",
+    hint: "当前显示已缓存的只读视图，操作暂不可实时刷新。",
+    reconnect: "重新连接",
+    reconnecting: "正在重连...",
   },
   modelSetup: {
     title: "配置 Arbor 的模型",

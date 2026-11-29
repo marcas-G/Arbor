@@ -46,13 +46,20 @@ export function SubmitHumanMessageForm({
     readonly messageId: string;
     readonly bodyRef: string;
   } | null>(null);
-  const { handleSubmit, setValue, watch, reset, formState } =
+  const { handleSubmit, setValue, watch, reset, formState, clearErrors } =
     useForm<MessageValues>({
       resolver: zodResolver(schema) as Resolver<MessageValues>,
       defaultValues: { bodyRef: "" },
     });
   const bodyRef = watch("bodyRef");
-  const { state, submit } = useCommandSubmission({
+  const {
+    state,
+    isLocked,
+    submit,
+    retryPending,
+    abandonAndUnlock,
+    clearCommitted,
+  } = useCommandSubmission({
     actor,
     token,
     onSubmitted: (receipt) => {
@@ -62,12 +69,14 @@ export function SubmitHumanMessageForm({
       }
       idsRef.current = null;
       reset({ bodyRef: "" });
+      clearCommitted();
       void queryClient.invalidateQueries({ queryKey: ["view"] });
       onSubmitted?.(receipt);
     },
+    onReleasePending: () => {
+      idsRef.current = null;
+    },
   });
-  const submissionLocked =
-    state.phase === "submitting" || state.phase === "transport-failed";
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
     void handleSubmit((values) => {
@@ -87,22 +96,26 @@ export function SubmitHumanMessageForm({
     <form
       className={cn(
         "arbor-command-form arbor-conversation-composer",
-        "flex flex-col gap-ui-3 gap-ui-2 [&_textarea]:min-h-[76px] [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:leading-[1.55] [&_textarea]:outline-none [&_textarea:focus]:border-0 [&_textarea:focus]:outline-none",
+        "flex flex-col gap-ui-2 [&_textarea]:min-h-[76px] [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:leading-[1.55] [&_textarea]:outline-none [&_textarea:focus]:border-0 [&_textarea:focus]:outline-none",
       )}
       onSubmit={doSubmit}
     >
       <Field
         control="textarea"
         label={t("governance.forms.messageLabel")}
-        disabled={submissionLocked}
+        disabled={isLocked}
         rows={3}
         placeholder={t("governance.forms.messagePlaceholder")}
+        error={formState.errors.bodyRef?.message}
         value={bodyRef}
         onChange={(next) => {
           setValue("bodyRef", next);
+          clearErrors("bodyRef");
+          clearCommitted();
         }}
         onKeyDown={(event) => {
           if (
+            !isLocked &&
             event.key === "Enter" &&
             !event.shiftKey &&
             !event.nativeEvent.isComposing &&
@@ -113,17 +126,17 @@ export function SubmitHumanMessageForm({
           }
         }}
       />
-      {formState.errors.bodyRef ? (
-        <p
-          className={cn(
-            "arbor-command-error",
-            "m-0 text-small text-destructive",
-          )}
-        >
-          {formState.errors.bodyRef.message}
-        </p>
-      ) : null}
-      <FormFeedback state={state} onRetry={() => doSubmit()} />
+      <FormFeedback
+        state={state}
+        onRetry={() => void retryPending()}
+        onAbandon={() =>
+          abandonAndUnlock(() => {
+            void queryClient.invalidateQueries({
+              queryKey: ["view", "transcript"],
+            });
+          })
+        }
+      />
       <div
         className={cn(
           "arbor-composer-footer",
@@ -133,11 +146,7 @@ export function SubmitHumanMessageForm({
         <span className={cn("arbor-composer-hint", "text-subtle text-caption")}>
           {t("governance.forms.messageHint")}
         </span>
-        <Button
-          variant="primary"
-          type="submit"
-          disabled={state.phase === "submitting"}
-        >
+        <Button variant="primary" type="submit" disabled={isLocked}>
           {t("governance.forms.messageSubmit")}
         </Button>
       </div>

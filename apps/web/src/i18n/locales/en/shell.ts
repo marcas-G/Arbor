@@ -117,6 +117,14 @@ export const shellEn: ShellMessages = {
       "Open an existing project to continue, or create a new one. Arbor organizes work in clear workspaces and collaborates with you through conversation.",
     existingProjects: "Existing Projects",
     newProject: "New Project",
+    missingActor:
+      "Current session is missing a user ID, so projects cannot be created. Please reconnect with a valid user ID.",
+  },
+  disconnectedBanner: {
+    title: "Connection lost",
+    hint: "Showing cached read-only views. Live updates are paused.",
+    reconnect: "Reconnect",
+    reconnecting: "Reconnecting...",
   },
   modelSetup: {
     title: "Configure Arbor Model",

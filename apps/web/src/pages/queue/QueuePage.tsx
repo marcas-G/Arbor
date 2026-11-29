@@ -256,9 +256,9 @@ export function QueuePage({
   const [acceptanceOpenFor, setAcceptanceOpenFor] = useState<string | null>(
     null,
   );
-  const [lastReceipt, setLastReceipt] = useState<CommandReceiptView | null>(
-    null,
-  );
+  const [receiptsByItem, setReceiptsByItem] = useState<
+    Readonly<Record<string, CommandReceiptView>>
+  >({});
   const [lastApprovedExecutableApproval, setLastApprovedExecutableApproval] =
     useState<ApprovedExecutableApprovalReceipt | null>(null);
   const projectApprovedExecutableApproval =
@@ -267,6 +267,10 @@ export function QueuePage({
       : null;
   const selectedItem =
     items.find((item) => item.id === selectedId) ?? items[0] ?? null;
+  const selectedReceipt =
+    selectedItem === null
+      ? null
+      : (receiptsByItem[`${projectId}:${selectedItem.id}`] ?? null);
   const mobileSheetOpen =
     compact && selectedId !== null && selectedItem?.id === selectedId;
   const hasInboxPending = inboxQueries.some((query) => query.isPending);
@@ -275,32 +279,77 @@ export function QueuePage({
   );
   const anyPending = hasInboxPending || hasVerificationPending;
 
-  const onSubmitted = (receipt: CommandReceiptView): void => {
-    setLastReceipt(receipt);
+  const invalidateQueueItemViews = (targetItem: QueueItem | null): void => {
+    if (targetItem !== null) {
+      void queryClient.invalidateQueries({
+        queryKey: [
+          "view",
+          "inbox-view",
+          { workspaceId: targetItem.workspaceId },
+        ],
+      });
+      if (targetItem.type === "acceptance") {
+        void queryClient.invalidateQueries({
+          queryKey: ["view", "verification", { workId: targetItem.workId }],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: [
+            "view",
+            "work-detail",
+            {
+              projectId,
+              workspaceId: targetItem.workspaceId,
+              workId: targetItem.workId,
+            },
+          ],
+        });
+      }
+    } else {
+      void queryClient.invalidateQueries({ queryKey: ["view", "inbox-view"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["view", "verification"],
+      });
+    }
+    void queryClient.invalidateQueries({
+      queryKey: ["view", "responsibility-tree", { projectId }],
+    });
+  };
+
+  const onSubmitted = (
+    submittedItem: QueueItem | null,
+    receipt: CommandReceiptView,
+  ): void => {
+    if (submittedItem !== null) {
+      const receiptKey = `${projectId}:${submittedItem.id}`;
+      setReceiptsByItem((previous) => ({
+        ...previous,
+        [receiptKey]: receipt,
+      }));
+    }
     const receiptResult =
       typeof receipt.result === "object" && receipt.result !== null
         ? (receipt.result as Record<string, unknown>)
         : undefined;
     if (
-      selectedItem?.type === "executable-approval" &&
+      submittedItem?.type === "executable-approval" &&
       receipt.resolution === "Committed" &&
-      receiptResult?.approvalId === selectedItem.target.approvalId &&
-      receiptResult.executionId === selectedItem.target.executionId &&
+      receiptResult?.approvalId === submittedItem.target.approvalId &&
+      receiptResult.executionId === submittedItem.target.executionId &&
       receiptResult.state === "Approved" &&
-      receiptResult.revision === selectedItem.target.revision + 1
+      receiptResult.revision === submittedItem.target.revision + 1
     ) {
       setLastApprovedExecutableApproval({
-        approvalId: selectedItem.target.approvalId,
-        executionId: selectedItem.target.executionId,
+        approvalId: submittedItem.target.approvalId,
+        executionId: submittedItem.target.executionId,
         projectId,
-        workspaceId: selectedItem.workspaceId,
+        workspaceId: submittedItem.workspaceId,
         commandId: receipt.commandId,
       });
     } else {
       setLastApprovedExecutableApproval(null);
     }
     setAcceptanceOpenFor(null);
-    void queryClient.invalidateQueries({ queryKey: ["view"] });
+    invalidateQueueItemViews(submittedItem);
   };
 
   if (tree.isPending) {
@@ -497,11 +546,12 @@ export function QueuePage({
                 actor={actor ?? ""}
                 token={token ?? undefined}
                 acceptanceOpen={acceptanceOpenFor === selectedItem?.id}
-                lastReceipt={lastReceipt}
+                lastReceipt={selectedReceipt}
                 onOpenAcceptance={() =>
                   setAcceptanceOpenFor(selectedItem?.id ?? null)
                 }
-                onSubmitted={onSubmitted}
+                onSubmitted={(receipt) => onSubmitted(selectedItem, receipt)}
+                onAbandonRefetch={() => invalidateQueueItemViews(selectedItem)}
               />
             </aside>
           ) : null}
@@ -524,11 +574,12 @@ export function QueuePage({
               actor={actor ?? ""}
               token={token ?? undefined}
               acceptanceOpen={acceptanceOpenFor === selectedItem?.id}
-              lastReceipt={lastReceipt}
+              lastReceipt={selectedReceipt}
               onOpenAcceptance={() =>
                 setAcceptanceOpenFor(selectedItem?.id ?? null)
               }
-              onSubmitted={onSubmitted}
+              onSubmitted={(receipt) => onSubmitted(selectedItem, receipt)}
+              onAbandonRefetch={() => invalidateQueueItemViews(selectedItem)}
             />
           </Sheet>
         </div>

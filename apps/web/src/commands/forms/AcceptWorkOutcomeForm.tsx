@@ -2,10 +2,11 @@
  * W-08 — AcceptWorkOutcome form (RHF + Zod). Frozen payload
  * {acceptanceId, workId, targetWorkRevision, verificationId};
  * `acceptanceId` caller-preallocated (`acc_<uuid-v7>`) and held across
- * transport retries like the commandId.
+ * retry-locked transport retries like the commandId, cleared on settlement or
+ * explicit abandon.
  */
 import type { FormEvent } from "react";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
@@ -31,6 +32,7 @@ export function AcceptWorkOutcomeForm({
   verificationId,
   token,
   onSubmitted,
+  onAbandonRefetch,
 }: {
   readonly actor: string;
   readonly projectId: string;
@@ -39,33 +41,45 @@ export function AcceptWorkOutcomeForm({
   readonly verificationId: string;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const schema = useMemo(() => makeAcceptWorkOutcomeSchema(t), [t]);
   const acceptanceIdRef = useRef<string | null>(null);
-  const handleSubmitted = (receipt: CommandReceiptView): void => {
-    acceptanceIdRef.current = null;
-    onSubmitted(receipt);
-  };
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted: handleSubmitted,
-  });
-  const { handleSubmit } = useForm<AcceptValues>({
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted: (receipt) => {
+        acceptanceIdRef.current = null;
+        onSubmitted(receipt);
+      },
+      onAbandonRefetch,
+      onReleasePending: () => {
+        acceptanceIdRef.current = null;
+      },
+    });
+  const { handleSubmit, setValue } = useForm<AcceptValues>({
     resolver: zodResolver(schema) as Resolver<AcceptValues>,
     defaultValues: { workId, targetWorkRevision, verificationId },
   });
+  useEffect(() => {
+    if (isLocked) return;
+    setValue("workId", workId);
+    setValue("targetWorkRevision", targetWorkRevision);
+    setValue("verificationId", verificationId);
+  }, [isLocked, setValue, targetWorkRevision, verificationId, workId]);
+
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
-    void handleSubmit(() => {
+    void handleSubmit((values) => {
       const acceptanceId = acceptanceIdRef.current ?? `acc_${uuidv7()}`;
       acceptanceIdRef.current = acceptanceId;
       void submit("AcceptWorkOutcome", projectId, {
         acceptanceId,
-        workId,
-        targetWorkRevision,
-        verificationId,
+        workId: values.workId,
+        targetWorkRevision: values.targetWorkRevision,
+        verificationId: values.verificationId,
       });
     })();
   };
@@ -76,12 +90,12 @@ export function AcceptWorkOutcomeForm({
         onSubmit={doSubmit}
       >
         <p>{t("governance.forms.acceptConfirm")}</p>
-        <FormFeedback state={state} onRetry={() => doSubmit()} />
-        <Button
-          variant="primary"
-          type="submit"
-          disabled={state.phase === "submitting"}
-        >
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
+        <Button variant="primary" type="submit" disabled={isLocked}>
           {t("governance.forms.acceptSubmit")}
         </Button>
       </form>

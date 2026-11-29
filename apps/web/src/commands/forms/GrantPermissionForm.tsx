@@ -2,11 +2,11 @@
  * W-08 — GrantPermission form (RHF + Zod). Frozen payload
  * CAPA v2 payload binds an explicit subject, capability, target and expiry;
  * `permissionGrantId`
- * caller-preallocated (`pgr_<uuid-v7>`) and held across retries;
+ * caller-preallocated (`pgr_<uuid-v7>`) and held across retry-locked retries;
  * **issuer = the current authenticated principal, UI read-only**
  * (W-00 proof ④ — no delegated issuance in Web v1).
  */
-import { type FormEvent, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
@@ -21,6 +21,11 @@ import { makeGrantPermissionSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { uuidv7 } from "../uuid7.js";
+import {
+  type DurationPreset,
+  durationPresetOptions,
+  resolveDurationExpiryIso,
+} from "./durationPreset.js";
 import { FormFeedback } from "./FormFeedback.js";
 
 const CUSTOM = "__custom__";
@@ -58,60 +63,90 @@ export function GrantPermissionForm({
   projectId,
   token,
   onSubmitted,
+  onAbandonRefetch,
 }: {
   readonly actor: string;
   readonly projectId: string;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const schema = useMemo(() => makeGrantPermissionSchema(t), [t]);
   const grantIdRef = useRef<string | null>(null);
-  const handleSubmitted = (receipt: CommandReceiptView): void => {
-    grantIdRef.current = null;
-    onSubmitted(receipt);
-  };
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted: handleSubmitted,
-  });
-  const { handleSubmit, setValue, watch, formState } = useForm<GrantValues>({
-    resolver: zodResolver(schema) as Resolver<GrantValues>,
-    defaultValues: {
-      subjectKind: "HumanPrincipal",
-      subjectRef: actor,
-      capability: HUMAN_ACTIONABLE_COMMANDS[0],
-      target: "",
-      expiresAt: "",
-    },
-  });
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted: (receipt) => {
+        grantIdRef.current = null;
+        onSubmitted(receipt);
+      },
+      onAbandonRefetch,
+      onReleasePending: () => {
+        grantIdRef.current = null;
+      },
+    });
+  const { handleSubmit, setValue, watch, formState, clearErrors } =
+    useForm<GrantValues>({
+      resolver: zodResolver(schema) as Resolver<GrantValues>,
+      defaultValues: {
+        subjectKind: "HumanPrincipal",
+        subjectRef: actor,
+        capability: HUMAN_ACTIONABLE_COMMANDS[0],
+        target: "",
+        expiresAt: "",
+      },
+    });
   const [selection, setSelection] = useState<string>(
     HUMAN_ACTIONABLE_COMMANDS[0],
   );
   const [customCapability, setCustomCapability] = useState("");
+  const [durationPreset, setDurationPreset] = useState<DurationPreset>("8h");
+  const [customExpiry, setCustomExpiry] = useState("");
+  const [customExpiryError, setCustomExpiryError] = useState<string | null>(
+    null,
+  );
   const target = watch("target");
   const subjectKind = watch("subjectKind");
   const subjectRef = watch("subjectRef");
-  const expiresAt = watch("expiresAt");
+  useEffect(() => {
+    if (
+      !isLocked &&
+      subjectKind === "HumanPrincipal" &&
+      !formState.dirtyFields.subjectRef
+    ) {
+      setValue("subjectRef", actor);
+    }
+  }, [
+    actor,
+    formState.dirtyFields.subjectRef,
+    isLocked,
+    setValue,
+    subjectKind,
+  ]);
   const effectiveCapability =
     selection === CUSTOM ? customCapability.trim() : selection;
-  const submissionLocked =
-    state.phase === "submitting" || state.phase === "transport-failed";
   const subjectLabel =
     subjectKind === "HumanPrincipal"
       ? t("governance.forms.grantUserId")
       : subjectKind === "WorkspaceAgent"
         ? t("governance.forms.grantWorkspaceId")
         : t("governance.forms.grantExecutionId");
+
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
-    if (effectiveCapability.length === 0) {
-      setValue("capability", "");
-      return;
-    }
+    setCustomExpiryError(null);
     setValue("capability", effectiveCapability);
+    const expiry = resolveDurationExpiryIso(durationPreset, customExpiry, t);
+    if (expiry.ok) {
+      setValue("expiresAt", expiry.iso);
+    } else {
+      setValue("expiresAt", "");
+      setCustomExpiryError(expiry.error);
+    }
     void handleSubmit((values) => {
+      if (!expiry.ok) return;
       const permissionGrantId = grantIdRef.current ?? `pgr_${uuidv7()}`;
       grantIdRef.current = permissionGrantId;
       void submit("GrantPermission", projectId, {
@@ -135,6 +170,7 @@ export function GrantPermissionForm({
       });
     })();
   };
+
   return (
     <Card title={t("governance.forms.grantTitle")}>
       <form
@@ -144,7 +180,7 @@ export function GrantPermissionForm({
         <Field
           control="select"
           label={t("governance.forms.grantWho")}
-          disabled={submissionLocked}
+          disabled={isLocked}
           value={subjectKind}
           onChange={(next) => {
             setValue("subjectKind", next as GrantValues["subjectKind"]);
@@ -164,20 +200,25 @@ export function GrantPermissionForm({
         <Field
           control="input"
           label={subjectLabel}
-          disabled={submissionLocked}
+          disabled={isLocked}
           placeholder={t("governance.forms.grantEnterSubject", {
             subject: subjectLabel,
           })}
+          error={formState.errors.subjectRef?.message}
           value={subjectRef}
-          onChange={(next) => setValue("subjectRef", next)}
+          onChange={(next) => {
+            setValue("subjectRef", next);
+            clearErrors("subjectRef");
+          }}
         />
         <Field
           control="select"
           label={t("governance.forms.grantOperations")}
-          disabled={submissionLocked}
+          disabled={isLocked}
           value={selection}
           onChange={(next) => {
             setSelection(next);
+            clearErrors("capability");
           }}
           options={[
             ...HUMAN_ACTIONABLE_COMMANDS.map((value) => ({
@@ -194,62 +235,66 @@ export function GrantPermissionForm({
           <Field
             control="input"
             label={t("governance.forms.grantOperationName")}
-            disabled={submissionLocked}
+            disabled={isLocked}
             placeholder={t("governance.forms.grantOperationPlaceholder")}
+            error={formState.errors.capability?.message}
             value={customCapability}
             onChange={(next) => {
               setCustomCapability(next);
+              clearErrors("capability");
             }}
           />
         ) : null}
         <Field
           control="input"
           label={t("governance.forms.grantScope")}
-          disabled={submissionLocked}
+          disabled={isLocked}
           placeholder={t("governance.forms.grantScopePlaceholder")}
+          error={formState.errors.target?.message}
           value={target}
           onChange={(next) => {
             setValue("target", next);
+            clearErrors("target");
           }}
         />
-        {formState.errors.target ? (
-          <p
-            className={cn(
-              "arbor-command-error",
-              "m-0 text-small text-destructive",
-            )}
-          >
-            {formState.errors.target.message}
-          </p>
-        ) : null}
         <Field
-          control="input"
+          control="select"
           label={t("governance.forms.grantExpires")}
-          disabled={submissionLocked}
-          placeholder={t("governance.forms.grantExpiresPlaceholder")}
-          value={expiresAt}
-          onChange={(next) => {
-            setValue("expiresAt", next);
-          }}
-        />
-        {formState.errors.expiresAt ? (
-          <p
-            className={cn(
-              "arbor-command-error",
-              "m-0 text-small text-destructive",
-            )}
-          >
-            {formState.errors.expiresAt.message}
-          </p>
-        ) : null}
-        <FormFeedback state={state} onRetry={() => doSubmit()} />
-        <Button
-          variant="primary"
-          type="submit"
-          disabled={
-            state.phase === "submitting" || effectiveCapability.length === 0
+          disabled={isLocked}
+          value={durationPreset}
+          error={
+            durationPreset === "custom"
+              ? undefined
+              : formState.errors.expiresAt?.message
           }
-        >
+          onChange={(next) => {
+            setDurationPreset(next as DurationPreset);
+            setCustomExpiryError(null);
+            clearErrors("expiresAt");
+          }}
+          options={durationPresetOptions(t)}
+        />
+        {durationPreset === "custom" ? (
+          <Field
+            control="input"
+            type="datetime-local"
+            label={t("governance.forms.customExpiryLabel")}
+            disabled={isLocked}
+            value={customExpiry}
+            error={customExpiryError ?? formState.errors.expiresAt?.message}
+            onChange={(next) => {
+              setCustomExpiry(next);
+              setCustomExpiryError(null);
+              clearErrors("expiresAt");
+            }}
+          />
+        ) : null}
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
+        <Button variant="primary" type="submit" disabled={isLocked}>
           {t("governance.forms.grantSubmit")}
         </Button>
       </form>

@@ -8,8 +8,8 @@ const styles = {
   depthSelect:
     "font-sans text-small text-foreground bg-card border border-solid border-border rounded-sm p-[var(--arbor-space-1)_var(--arbor-space-2)]",
   layout:
-    "grid grid-cols-1 gap-ui-4 items-start min-[1280px]:grid-cols-[minmax(0,_1fr)_320px]",
-  detail: "min-w-0 min-[1280px]:sticky min-[1280px]:top-ui-3",
+    "grid grid-cols-1 gap-ui-4 items-start min-[80rem]:grid-cols-[minmax(0,_1fr)_320px]",
+  detail: "min-w-0 min-[80rem]:sticky min-[80rem]:top-ui-3",
   detailBody: "flex flex-col gap-ui-3",
   listSection: "min-w-0",
   list: "flex flex-col gap-ui-3 m-0 p-0 list-none",

@@ -1,3 +1,4 @@
+import type { Problem } from "@arbor/api-contracts";
 import { useRef, useState } from "react";
 import {
   browseProjectDirectories,
@@ -6,6 +7,7 @@ import {
 } from "../../api/projectDirectories.js";
 import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
+import { Checkbox } from "../../components/ui/checkbox.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 
 export function ProjectFolderPicker({
@@ -13,15 +15,19 @@ export function ProjectFolderPicker({
   path,
   create,
   disabled,
+  error: pathError,
   onPathChange,
   onCreateChange,
+  onUnauthenticated,
 }: {
   readonly token: string;
   readonly path: string;
   readonly create: boolean;
   readonly disabled: boolean;
+  readonly error?: string | undefined;
   readonly onPathChange: (path: string) => void;
   readonly onCreateChange: (create: boolean) => void;
+  readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
 }) {
   const { t } = useI18n();
   const [listing, setListing] = useState<ProjectDirectoryListing | null>(null);
@@ -35,7 +41,9 @@ export function ProjectFolderPicker({
     setLoading(true);
     setError(null);
     try {
-      const next = await browseProjectDirectories(token, target);
+      const next = await browseProjectDirectories(token, target, {
+        onUnauthenticated,
+      });
       if (requestGeneration !== generation.current) return;
       setListing(next);
     } catch (failure) {
@@ -59,24 +67,22 @@ export function ProjectFolderPicker({
         value={path}
         disabled={disabled}
         placeholder={t("governance.forms.folderPlaceholder")}
+        error={pathError}
         onChange={onPathChange}
       />
-      <div className="flex flex-wrap gap-ui-2">
+      <div className="flex flex-wrap items-center gap-ui-2">
         <Button
           disabled={disabled}
           onClick={() => void browse(path || undefined)}
         >
           {t("governance.forms.folderBrowse")}
         </Button>
-        <label>
-          <input
-            type="checkbox"
-            checked={create}
-            disabled={disabled}
-            onChange={(event) => onCreateChange(event.target.checked)}
-          />
-          {t("governance.forms.folderCreateCheckbox")}
-        </label>
+        <Checkbox
+          label={t("governance.forms.folderCreateCheckbox")}
+          checked={create}
+          disabled={disabled}
+          onCheckedChange={onCreateChange}
+        />
       </div>
       <p className="m-0 text-caption text-muted-foreground">
         {t("governance.forms.folderHostHint")}

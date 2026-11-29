@@ -7,12 +7,12 @@
 import type {
   CurrentWorkSummary,
   Problem,
-  TranscriptReq,
+  TranscriptRes,
   VerificationRes,
   ViewRequestMap,
   WorkspaceDetailRes,
 } from "@arbor/api-contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   navigate,
@@ -20,6 +20,7 @@ import {
   WORKSPACE_TABS,
   type WorkspaceTab,
 } from "../../api/router.js";
+import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { DecideSandboxPolicyForm } from "../../commands/forms/DecideSandboxPolicyForm.js";
 import { SteerWorkForm } from "../../commands/forms/SteerWorkForm.js";
@@ -31,6 +32,7 @@ import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { MonoText } from "../../components/MonoText.js";
+import { Sheet } from "../../components/Sheet.js";
 import { Tabs } from "../../components/Tabs.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import {
@@ -109,12 +111,27 @@ const boundaryBrief = (boundary: Boundary, t: TranslateFn): string => {
     : firstText;
 };
 
+const candidateReadKey = (
+  read: NonNullable<WorkspaceDetailRes["sandboxPolicyCandidateRead"]>,
+): string =>
+  JSON.stringify([
+    read.commonPreconditions,
+    read.candidates.map((candidate) => [
+      candidate.candidateId,
+      candidate.sandboxHandleBindingDigest,
+    ]),
+  ]);
+
 function WorkspaceHeader({
   projectId,
   workspaceId,
+  onOpenSteer,
+  onOpenAuth,
 }: {
   readonly projectId: ProjectId;
   readonly workspaceId: WorkspaceId;
+  readonly onOpenSteer: () => void;
+  readonly onOpenAuth?: (() => void) | undefined;
 }) {
   const { locale, t } = useI18n();
   const detail = useViewQuery("workspace-detail", { workspaceId });
@@ -211,8 +228,10 @@ function WorkspaceHeader({
       </div>
       <ContextualGovernance
         projectId={projectId}
-        workspaceId={workspaceId}
+        workspaceName={treeNode?.name}
         currentWork={detail.data?.currentWork ?? null}
+        onOpenSteer={onOpenSteer}
+        onOpenAuth={onOpenAuth}
       />
     </header>
   );
@@ -221,9 +240,11 @@ function WorkspaceHeader({
 function OverviewTab({
   projectId,
   workspaceId,
+  onOpenAuth,
 }: {
   readonly projectId: string;
   readonly workspaceId: WorkspaceId;
+  readonly onOpenAuth: () => void;
 }) {
   const { t } = useI18n();
   const detail = useViewQuery("workspace-detail", { workspaceId });
@@ -347,17 +368,24 @@ function OverviewTab({
             </p>
           )}
           {detail.data.workspaceSandboxAuthorization === undefined ? null : (
-            <WorkspaceSandboxAuthorizationForm
-              projectId={projectId}
-              workspaceId={workspaceId}
-              actor={session.actor ?? ""}
-              token={session.token ?? undefined}
-              authorization={detail.data.workspaceSandboxAuthorization}
-              candidateRead={candidateReadIsFresh ? candidateRead : undefined}
-              onSubmitted={() =>
-                refreshCandidateRead(t("views.workspace.authSubmitted"))
-              }
-            />
+            <Card title={t("governance.forms.authCardTitle")}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-small text-muted-foreground">
+                  {detail.data.workspaceSandboxAuthorization.current === null
+                    ? t("governance.forms.authUninitializedDesc")
+                    : detail.data.workspaceSandboxAuthorization.current
+                          .state === "Granted"
+                      ? t("governance.forms.authGrantedNote")
+                      : detail.data.workspaceSandboxAuthorization.current
+                            .state === "Revoked"
+                        ? t("governance.forms.authRevokedNote")
+                        : t("governance.forms.authNoneNote")}
+                </span>
+                <Button variant="quiet" onClick={onOpenAuth}>
+                  {t("views.sheets.workspaceGovernance")}
+                </Button>
+              </div>
+            </Card>
           )}
           {detail.data.workspaceSandboxAuthorization !== undefined ||
           candidateRead === undefined ||
@@ -365,7 +393,7 @@ function OverviewTab({
             <p role="alert">{t("views.workspace.missingActiveExecution")}</p>
           ) : (
             <DecideSandboxPolicyForm
-              key={detail.dataUpdatedAt}
+              key={candidateReadKey(candidateRead)}
               projectId={projectId}
               workspaceId={workspaceId}
               executionId={activeExecutionId}
@@ -379,6 +407,9 @@ function OverviewTab({
                 refreshCandidateRead(t("views.workspace.policyStaleReset"))
               }
               onCandidateSelected={() => setCandidateReadNotice(null)}
+              onAbandonRefetch={() => {
+                void detail.refetch();
+              }}
             />
           )}
         </>
@@ -443,24 +474,53 @@ function VerificationTab({
 
 function TranscriptTab({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
   const { t } = useI18n();
-  const [cursor, setCursor] = useState<string | undefined>(undefined);
-  const request: TranscriptReq =
-    cursor === undefined
-      ? { workspaceId, limit: TRANSCRIPT_PAGE_SIZE }
-      : { workspaceId, cursor, limit: TRANSCRIPT_PAGE_SIZE };
-  const query = useViewQuery("transcript", request);
+  const session = useSession();
+  const query = useInfiniteQuery({
+    queryKey: ["view", "transcript", "timeline", workspaceId],
+    enabled: session.token !== null,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      fetchView(
+        "transcript",
+        pageParam === undefined
+          ? { workspaceId, limit: TRANSCRIPT_PAGE_SIZE }
+          : { workspaceId, cursor: pageParam, limit: TRANSCRIPT_PAGE_SIZE },
+        {
+          token: session.token,
+          signal,
+          onUnauthenticated: session.reportUnauthenticated,
+        },
+      ).then((outcome) => {
+        if (!outcome.ok) {
+          throw outcome.problem;
+        }
+        return outcome.dto;
+      }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  });
   if (query.isPending) {
     return <Empty>{t("views.loading")}</Empty>;
   }
   if (query.isError) {
     return <ProblemCard problem={asProblem(query.error)} />;
   }
+  const pages = query.data.pages;
+  const lastPage = pages[pages.length - 1];
+  const res: TranscriptRes = {
+    entries: pages.flatMap((page) => page.entries),
+    nextCursor: query.hasNextPage ? lastPage?.nextCursor : undefined,
+  };
   return (
     <TranscriptView
-      res={query.data}
-      onLoadMore={(nextCursor) => {
-        setCursor(nextCursor);
-      }}
+      res={res}
+      isLoadingMore={query.isFetchingNextPage}
+      onLoadMore={
+        query.hasNextPage
+          ? () => {
+              void query.fetchNextPage();
+            }
+          : undefined
+      }
     />
   );
 }
@@ -483,8 +543,17 @@ export function WorkspacePage({
   readonly route: Extract<Route, { name: "workspace" }>;
 }) {
   const { t } = useI18n();
+  const session = useSession();
+  const queryClient = useQueryClient();
   const { projectId, workspaceId, tab } = route;
   const workspaceIdTyped = workspaceId as WorkspaceId;
+  const detail = useViewQuery("workspace-detail", {
+    workspaceId: workspaceIdTyped,
+  });
+  const [sheetMode, setSheetMode] = useState<"steer" | "auth" | null>(null);
+  const currentWork = detail.data?.currentWork ?? null;
+  const canSteer = currentWork?.workId !== undefined;
+  const workspaceAuth = detail.data?.workspaceSandboxAuthorization;
   const tabItems = WORKSPACE_TABS.map((key) => ({
     key,
     label: t(WORKSPACE_TAB_MAP[key]),
@@ -500,11 +569,24 @@ export function WorkspacePage({
       <WorkspaceHeader
         projectId={projectId as ProjectId}
         workspaceId={workspaceIdTyped}
+        onOpenSteer={() => setSheetMode("steer")}
+        onOpenAuth={
+          workspaceAuth !== undefined ? () => setSheetMode("auth") : undefined
+        }
       />
-      <Tabs items={tabItems} active={tab} onChange={handleTabChange}>
+      <Tabs
+        items={tabItems}
+        active={tab}
+        onChange={handleTabChange}
+        className="min-h-0 flex-1"
+      >
         <div className={styles.tabPanel} key={workspaceId}>
           {tab === "overview" ? (
-            <OverviewTab projectId={projectId} workspaceId={workspaceIdTyped} />
+            <OverviewTab
+              projectId={projectId}
+              workspaceId={workspaceIdTyped}
+              onOpenAuth={() => setSheetMode("auth")}
+            />
           ) : tab === "dependencies" ? (
             <DependencyTab workspaceId={workspaceIdTyped} />
           ) : tab === "verification" ? (
@@ -512,12 +594,67 @@ export function WorkspacePage({
           ) : tab === "transcript" ? (
             <TranscriptTab workspaceId={workspaceIdTyped} />
           ) : tab === "conversation" ? (
-            <ConversationTab projectId={projectId} workspaceId={workspaceId} />
+            <ConversationTab
+              projectId={projectId}
+              workspaceId={workspaceId}
+              onOpenSteer={canSteer ? () => setSheetMode("steer") : undefined}
+            />
           ) : (
             <InboxTab workspaceId={workspaceIdTyped} />
           )}
         </div>
       </Tabs>
+      <Sheet
+        open={
+          (sheetMode === "steer" && canSteer) ||
+          (sheetMode === "auth" && workspaceAuth !== undefined)
+        }
+        title={
+          sheetMode === "auth"
+            ? t("views.sheets.workspaceGovernance")
+            : t("views.sheets.steerWork")
+        }
+        onClose={() => setSheetMode(null)}
+        mobileFullscreen
+      >
+        {sheetMode === "steer" && currentWork?.workId !== undefined ? (
+          <SteerWorkForm
+            actor={session.actor ?? ""}
+            projectId={projectId}
+            workId={currentWork.workId}
+            workspaceId={workspaceId}
+            objective={currentWork.objective}
+            expectedWorkRevision={currentWork.revision}
+            token={session.token ?? undefined}
+            onAbandonRefetch={() => {
+              void detail.refetch();
+            }}
+            onSubmitted={() => {
+              setSheetMode(null);
+              void queryClient.invalidateQueries({ queryKey: ["view"] });
+            }}
+          />
+        ) : null}
+        {sheetMode === "auth" && workspaceAuth !== undefined ? (
+          <WorkspaceSandboxAuthorizationForm
+            projectId={projectId}
+            workspaceId={workspaceId}
+            actor={session.actor ?? ""}
+            token={session.token ?? undefined}
+            authorization={workspaceAuth}
+            candidateRead={detail.data?.sandboxPolicyCandidateRead}
+            onAbandonRefetch={() => {
+              void detail.refetch();
+            }}
+            onSubmitted={() => {
+              setSheetMode(null);
+              void queryClient.invalidateQueries({
+                queryKey: ["view", "workspace-detail", { workspaceId }],
+              });
+            }}
+          />
+        ) : null}
+      </Sheet>
     </div>
   );
 }
@@ -526,19 +663,21 @@ export function WorkspacePage({
  * ONLY here and in Work/active-Execution contexts (never on the Tree). */
 function ContextualGovernance({
   projectId,
-  workspaceId,
+  workspaceName,
   currentWork,
+  onOpenSteer,
+  onOpenAuth,
 }: {
   readonly projectId: string;
-  readonly workspaceId: string;
+  readonly workspaceName?: string | undefined;
   readonly currentWork: CurrentWorkSummary | null;
+  readonly onOpenSteer: () => void;
+  readonly onOpenAuth?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"steer" | "stop" | null>(null);
   const onSubmitted = (_receipt: CommandReceiptView): void => {
-    setMode(null);
     void queryClient.invalidateQueries({ queryKey: ["view"] });
   };
   const executionId = currentWork?.activeExecution?.executionId ?? null;
@@ -549,46 +688,29 @@ function ContextualGovernance({
         {t("views.workspace.contextGovernance")}
       </span>
       <div className={styles.governanceActions}>
-        <Button
-          variant="quiet"
-          disabled={!canSteer}
-          onClick={() => {
-            setMode("steer");
-          }}
-        >
+        <Button variant="quiet" disabled={!canSteer} onClick={onOpenSteer}>
           {t("views.workspace.steer")}
         </Button>
-        <Button
-          variant="danger"
-          disabled={executionId === null}
-          onClick={() => {
-            setMode("stop");
-          }}
-        >
-          {t("views.workspace.stop")}
-        </Button>
-      </div>
-      {mode === "steer" && currentWork?.workId !== undefined ? (
-        <SteerWorkForm
-          actor={session.actor ?? ""}
-          projectId={projectId}
-          workId={currentWork.workId}
-          workspaceId={workspaceId}
-          objective={currentWork.objective}
-          expectedWorkRevision={currentWork.revision}
-          token={session.token ?? undefined}
-          onSubmitted={onSubmitted}
-        />
-      ) : null}
-      {mode === "stop" && executionId !== null ? (
+        {onOpenAuth === undefined ? null : (
+          <Button variant="quiet" onClick={onOpenAuth}>
+            {t("views.sheets.workspaceGovernance")}
+          </Button>
+        )}
         <StopExecutionForm
           actor={session.actor ?? ""}
           projectId={projectId}
-          executionId={executionId}
+          executionId={executionId ?? ""}
+          workspaceName={workspaceName}
           token={session.token ?? undefined}
+          triggerVariant="danger"
+          triggerLabel={t("views.workspace.stop")}
+          disabled={executionId === null}
           onSubmitted={onSubmitted}
+          onAbandonRefetch={() => {
+            void queryClient.invalidateQueries({ queryKey: ["view"] });
+          }}
         />
-      ) : null}
+      </div>
     </div>
   );
 }

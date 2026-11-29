@@ -9,6 +9,7 @@ import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
+import { Field } from "../../components/Field.js";
 import { RadioOption } from "../../components/ui/radio-group.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import type { Locale } from "../../i18n/types.js";
@@ -72,10 +73,14 @@ function ProjectSection({
   const session = useSession();
   const directory = useQuery({
     queryKey: ["project-directory"],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetchProjectDirectory({
         token,
+        signal,
         onUnauthenticated: session.reportUnauthenticated,
+      }).then((outcome) => {
+        if (!outcome.ok) throw outcome.problem;
+        return outcome;
       }),
     enabled: token !== null,
   });
@@ -105,10 +110,9 @@ function ProjectSection({
   });
   const renameLocked =
     rename.state.phase === "submitting" ||
-    rename.state.phase === "transport-failed";
+    rename.state.phase === "retry-locked";
   const closeLocked =
-    close.state.phase === "submitting" ||
-    close.state.phase === "transport-failed";
+    close.state.phase === "submitting" || close.state.phase === "retry-locked";
   const submitRename = (): void => {
     if (current === undefined) return;
     void rename.submit("RenameProject", projectId, {
@@ -140,20 +144,17 @@ function ProjectSection({
       current.lifecycle === "Open" ? (
         <Card title={t("settings.project.manageCardTitle")}>
           <div className={styles.stack}>
-            <label className={styles.renameLabel}>
-              {t("settings.project.nameLabel")}
-              <input
-                value={name}
-                disabled={renameLocked}
-                placeholder={current.name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
+            <Field
+              control="input"
+              label={t("settings.project.nameLabel")}
+              value={name}
+              disabled={renameLocked}
+              placeholder={current.name}
+              onChange={setName}
+            />
             <Button
               variant="quiet"
-              disabled={
-                name.trim().length === 0 || rename.state.phase === "submitting"
-              }
+              disabled={name.trim().length === 0 || renameLocked}
               onClick={submitRename}
             >
               {t("settings.project.renameButton")}
@@ -163,7 +164,17 @@ function ProjectSection({
                 {t("settings.project.renamingStatus")}
               </p>
             ) : null}
-            <FormFeedback state={rename.state} onRetry={submitRename} />
+            <FormFeedback
+              state={rename.state}
+              onRetry={() => {
+                void rename.retryPending();
+              }}
+              onAbandon={() => {
+                rename.abandonAndUnlock(() => {
+                  void directory.refetch();
+                });
+              }}
+            />
             <p className={styles.note}>{t("settings.project.archiveNote")}</p>
             {closeConfirming ? (
               <div className={styles.confirmPanel}>
@@ -174,11 +185,21 @@ function ProjectSection({
                     {t("settings.project.archivingStatus")}
                   </p>
                 ) : null}
-                <FormFeedback state={close.state} onRetry={submitClose} />
+                <FormFeedback
+                  state={close.state}
+                  onRetry={() => {
+                    void close.retryPending();
+                  }}
+                  onAbandon={() => {
+                    close.abandonAndUnlock(() => {
+                      void directory.refetch();
+                    });
+                  }}
+                />
                 <div className={styles.confirmActions}>
                   <Button
                     variant="danger"
-                    disabled={close.state.phase === "submitting"}
+                    disabled={closeLocked}
                     onClick={submitClose}
                   >
                     {t("settings.project.confirmArchiveButton")}

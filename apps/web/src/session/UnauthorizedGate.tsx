@@ -9,6 +9,7 @@ import { Button } from "../components/Button.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
+import { GateShell } from "../shell/GateShell.js";
 
 export function UnauthorizedGate({
   problem,
@@ -19,16 +20,18 @@ export function UnauthorizedGate({
 }) {
   const { t } = useI18n();
   return (
-    <div
-      className={cn(
-        "arbor-unauthorized-gate",
-        "flex flex-col items-start gap-ui-3 max-w-[560px] m-[0_auto]",
-      )}
-    >
-      <ProblemCard problem={problem} />
-      <Button variant="primary" onClick={onRelogin}>
-        {t("shell.session.relogin")}
-      </Button>
-    </div>
+    <GateShell maxWidthClass="max-w-[35rem]">
+      <div
+        className={cn(
+          "arbor-unauthorized-gate",
+          "flex w-full flex-col items-start gap-ui-3",
+        )}
+      >
+        <ProblemCard problem={problem} />
+        <Button variant="primary" onClick={onRelogin}>
+          {t("shell.session.relogin")}
+        </Button>
+      </div>
+    </GateShell>
   );
 }

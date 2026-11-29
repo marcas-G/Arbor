@@ -1,0 +1,128 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MarkdownContent } from "../src/components/MarkdownContent.js";
+import { I18nProvider } from "../src/i18n/I18nProvider.js";
+import {
+  THEME_STORAGE_KEY,
+  ThemeProvider,
+} from "../src/theme/ThemeProvider.js";
+
+afterEach(() => {
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
+  vi.restoreAllMocks();
+});
+
+describe("MarkdownContent", () => {
+  it("renders GFM tables, lists, and blockquotes with explicit layout classes", () => {
+    const md = [
+      "> Quoted insight",
+      "",
+      "- Alpha item",
+      "- Beta item",
+      "",
+      "| Col A | Col B |",
+      "| --- | --- |",
+      "| Cell 1 | Cell 2 |",
+    ].join("\n");
+
+    const { container } = render(
+      <I18nProvider>
+        <ThemeProvider>
+          <MarkdownContent content={md} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    const quote = container.querySelector("blockquote");
+    expect(quote).not.toBeNull();
+    expect(quote?.className).toContain("border-l-[3px]");
+
+    const ul = container.querySelector("ul");
+    expect(ul?.className).toContain("list-disc");
+    expect(ul?.className).toContain("pl-5");
+
+    const table = container.querySelector("table");
+    expect(table).not.toBeNull();
+    expect(screen.getByText("Col A")).toBeTruthy();
+    expect(screen.getByText("Cell 2")).toBeTruthy();
+  });
+
+  it("neutralizes raw HTML and unsafe javascript: links while securing external links", () => {
+    const md = [
+      '<script>window.__xss = true;</script><img src="x" onerror="alert(1)" />',
+      "",
+      "[Unsafe](javascript:alert(1))",
+      "",
+      "[Safe External](https://example.com/docs)",
+      "",
+      "[Safe Relative](/p/prj_1)",
+      "",
+      "[Safe Mail](mailto:team@example.com)",
+    ].join("\n");
+
+    const { container } = render(
+      <I18nProvider>
+        <ThemeProvider>
+          <MarkdownContent content={md} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+
+    const unsafeText = screen.getByText("Unsafe");
+    expect(unsafeText.tagName).toBe("SPAN");
+    expect(unsafeText.closest("a")).toBeNull();
+
+    const external = screen.getByRole("link", { name: "Safe External" });
+    expect(external.getAttribute("href")).toBe("https://example.com/docs");
+    expect(external.getAttribute("target")).toBe("_blank");
+    expect(external.getAttribute("rel")).toBe("noopener noreferrer");
+
+    const relative = screen.getByRole("link", { name: "Safe Relative" });
+    expect(relative.getAttribute("href")).toBe("/p/prj_1");
+    expect(relative.getAttribute("target")).toBeNull();
+
+    const mail = screen.getByRole("link", { name: "Safe Mail" });
+    expect(mail.getAttribute("href")).toBe("mailto:team@example.com");
+  });
+
+  it("lazy-loads Prism code block with language badge, token theme, and copy button", async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "dark");
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const md = "```ts\nconst answer = 42;\n```\n\n```\nplain block\n```";
+    const { container } = render(
+      <I18nProvider>
+        <ThemeProvider>
+          <MarkdownContent content={md} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("ts")).toBeTruthy());
+    expect(screen.getByText("代码")).toBeTruthy();
+
+    const prismWrapper = container.querySelector('[data-prism-theme="dark"]');
+    expect(prismWrapper).not.toBeNull();
+    const pre = prismWrapper?.querySelector("pre");
+    expect(pre?.style.color).toContain("var(--arbor-ink)");
+
+    const copyButtons = screen.getAllByRole("button", { name: "复制代码" });
+    expect(copyButtons).toHaveLength(2);
+    expect(copyButtons[0]?.className).toContain("min-h-7");
+    expect(copyButtons[0]?.className).toContain("min-w-7");
+
+    fireEvent.click(copyButtons[0] as HTMLButtonElement);
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("const answer = 42;"),
+    );
+    await waitFor(() => expect(screen.getByText("已复制")).toBeTruthy());
+  });
+});

@@ -14,11 +14,13 @@ export interface InvalidationHandlers {
   onInvalidate(view: string, watermark: number): void;
   onOpen?(): void;
   onClose?(): void;
+  onDisconnected?(): void;
   onUnauthenticated?(problem: Problem): void;
 }
 
 export interface InvalidationConnection {
   close(): void;
+  reconnect(): void;
 }
 
 interface SocketLike {
@@ -40,7 +42,7 @@ export interface InvalidationConnectionOptions {
   readonly firstView: InitialViewProof;
 }
 
-const RECONNECT_DELAY_MS = 1000;
+export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
 
 const isInvalidationFrame = (
   value: unknown,
@@ -70,7 +72,24 @@ export function connectInvalidation(
 ): InvalidationConnection {
   let socket: SocketLike | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempt = 0;
   let closed = false;
+
+  const scheduleReconnectOrDisconnect = (authRejected: boolean): void => {
+    if (closed || authRejected || reconnectTimer !== null) {
+      return;
+    }
+    const delay = RECONNECT_DELAYS_MS[reconnectAttempt];
+    if (delay === undefined) {
+      handlers.onDisconnected?.();
+      return;
+    }
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      openSocket();
+    }, delay);
+  };
 
   const openSocket = (): void => {
     if (closed) {
@@ -83,6 +102,7 @@ export function connectInvalidation(
     ).WebSocket;
     if (socketFactory === undefined) {
       handlers.onClose?.();
+      scheduleReconnectOrDisconnect(false);
       return;
     }
     let nextSocket: SocketLike;
@@ -90,6 +110,7 @@ export function connectInvalidation(
       nextSocket = new socketFactory(url);
     } catch {
       handlers.onClose?.();
+      scheduleReconnectOrDisconnect(false);
       return;
     }
 
@@ -149,12 +170,7 @@ export function connectInvalidation(
         socket = null;
       }
       handlers.onClose?.();
-      if (!closed && !authenticationRejected && reconnectTimer === null) {
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          openSocket();
-        }, RECONNECT_DELAY_MS);
-      }
+      scheduleReconnectOrDisconnect(authenticationRejected);
     };
     nextSocket.onmessage = (event) => {
       let parsed: unknown;
@@ -174,6 +190,7 @@ export function connectInvalidation(
             parsed.status === 200
           ) {
             firstViewAccepted = true;
+            reconnectAttempt = 0;
             handlers.onOpen?.();
             for (const [view, watermark] of pendingInvalidations) {
               queueInvalidation(view, watermark);
@@ -229,6 +246,22 @@ export function connectInvalidation(
         socket = null;
       }
     },
+    reconnect() {
+      if (closed) {
+        return;
+      }
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (socket !== null) {
+        detach(socket);
+        socket.close();
+        socket = null;
+      }
+      reconnectAttempt = 0;
+      openSocket();
+    },
   };
 }
 
@@ -248,7 +281,7 @@ export interface ViewInvalidationChannel {
 export function createViewInvalidationChannel(
   url: string,
   firstView: InitialViewProof,
-): ViewInvalidationChannel & { close(): void } {
+): ViewInvalidationChannel & { close(): void; reconnect(): void } {
   const listenersByView = new Map<string, Set<(watermark: number) => void>>();
   const connection = connectInvalidation(
     url,
@@ -280,5 +313,6 @@ export function createViewInvalidationChannel(
       };
     },
     close: connection.close,
+    reconnect: connection.reconnect,
   };
 }

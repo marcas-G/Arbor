@@ -84,7 +84,7 @@ function ApprovalSummary({
                   value.length === 0 ? (
                     t("governance.common.none")
                   ) : (
-                    <ul>
+                    <ul className="pl-5 list-disc">
                       {value.map((entry) => (
                         <li key={entry}>{entry}</li>
                       ))}
@@ -104,7 +104,7 @@ function ApprovalSummary({
           <h3>{t("governance.forms.controlVerification")}</h3>
           <p>{missionRecord.goal}</p>
           {Array.isArray(missionRecord.criteria) ? (
-            <ul>
+            <ul className="pl-5 list-disc">
               {missionRecord.criteria.map((criterion: unknown) => {
                 if (
                   typeof criterion !== "object" ||
@@ -138,7 +138,7 @@ function ApprovalSummary({
           missionRecord.riskRequirements.length > 0 ? (
             <>
               <p>{t("governance.forms.controlRisk")}</p>
-              <ul>
+              <ul className="pl-5 list-disc">
                 {missionRecord.riskRequirements.map((risk: string) => (
                   <li key={risk}>{risk}</li>
                 ))}
@@ -169,6 +169,7 @@ export function ResolveControlApprovalForm({
   workspaceNames,
   token,
   onSubmitted,
+  onAbandonRefetch,
 }: {
   readonly actor: string;
   readonly projectId: string;
@@ -179,15 +180,18 @@ export function ResolveControlApprovalForm({
   readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const [decision, setDecision] = useState<"Approve" | "Reject">("Approve");
   const [reason, setReason] = useState("");
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted,
-  });
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted,
+      onAbandonRefetch,
+    });
   const doSubmit = (): void => {
     void submit("ResolveControlApproval", projectId, {
       approvalId,
@@ -207,7 +211,7 @@ export function ResolveControlApprovalForm({
         <Field
           control="select"
           label={t("governance.forms.approvalDecision")}
-          disabled={state.phase === "submitting"}
+          disabled={isLocked}
           value={decision}
           onChange={(next) => setDecision(next as "Approve" | "Reject")}
           options={[
@@ -218,19 +222,33 @@ export function ResolveControlApprovalForm({
         <Field
           control="textarea"
           label={t("governance.common.optionalReason")}
-          disabled={
-            state.phase === "submitting" || state.phase === "transport-failed"
-          }
+          disabled={isLocked}
           value={reason}
           onChange={setReason}
+          onKeyDown={(event) => {
+            if (
+              (event.ctrlKey || event.metaKey) &&
+              event.key === "Enter" &&
+              !event.nativeEvent.isComposing &&
+              !isLocked
+            ) {
+              event.preventDefault();
+              doSubmit();
+            }
+          }}
         />
-        <FormFeedback state={state} onRetry={doSubmit} />
+        <p className="m-0 text-caption text-muted-foreground">
+          {t("governance.forms.approvalShortcutHint")}
+        </p>
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
         <Button
           variant={decision === "Approve" ? "primary" : "danger"}
           type="button"
-          disabled={
-            state.phase === "submitting" || state.phase === "transport-failed"
-          }
+          disabled={isLocked}
           onClick={doSubmit}
         >
           {decision === "Approve"

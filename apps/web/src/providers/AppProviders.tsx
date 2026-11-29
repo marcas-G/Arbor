@@ -17,15 +17,23 @@ import {
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { parseRoute } from "../api/router.js";
-import { fetchProjectDirectory } from "../api/transport.js";
-import { connectInvalidation } from "../data/invalidation.js";
-import { ErrorBoundary } from "../ErrorBoundary.js";
+import {
+  fetchProjectDirectory,
+  type ProjectDirectoryEntry,
+  type ViewOutcome,
+} from "../api/transport.js";
+import {
+  connectInvalidation,
+  type InvalidationConnection,
+} from "../data/invalidation.js";
 import { SessionProvider, useSession } from "../session/SessionContext.js";
 
 const queryClient = new QueryClient({
@@ -43,14 +51,20 @@ const wsUrl = (): string =>
 
 export type FreshnessState = "fresh" | "stale" | "idle" | "offline";
 
-interface FreshnessValue {
+export interface FreshnessValue {
   readonly state: FreshnessState;
   readonly lastWatermark: number | null;
+  readonly disconnected: boolean;
+  readonly reconnecting: boolean;
+  readonly reconnect: () => void;
 }
 
 const FreshnessContext = createContext<FreshnessValue>({
   state: "offline",
   lastWatermark: null,
+  disconnected: false,
+  reconnecting: false,
+  reconnect: () => undefined,
 });
 
 export const useFreshness = (): FreshnessValue => useContext(FreshnessContext);
@@ -64,6 +78,11 @@ function WSInvalidationProvider({
   const session = useSession();
   const path = usePath();
   const routeProjectId = parseRoute(path)?.projectId ?? null;
+  const sessionIdentity = useRef({
+    token: session.token,
+    actor: session.actor,
+  });
+  const channelRef = useRef<InvalidationConnection | null>(null);
   const routeSelection = useRef({
     path,
     token: session.token,
@@ -71,10 +90,33 @@ function WSInvalidationProvider({
     pendingGeneration: null as number | null,
     validatedGeneration: null as number | null,
   });
-  const [freshness, setFreshness] = useState<FreshnessValue>({
+  const [freshnessState, setFreshnessState] = useState<{
+    readonly state: FreshnessState;
+    readonly lastWatermark: number | null;
+    readonly disconnected: boolean;
+    readonly reconnecting: boolean;
+  }>({
     state: "offline",
     lastWatermark: null,
+    disconnected: false,
+    reconnecting: false,
   });
+
+  useEffect(() => {
+    const prev = sessionIdentity.current;
+    if (prev.token !== session.token || prev.actor !== session.actor) {
+      sessionIdentity.current = {
+        token: session.token,
+        actor: session.actor,
+      };
+      if (session.token === null) {
+        client.clear();
+      } else {
+        client.removeQueries({ type: "inactive" });
+        void client.resetQueries();
+      }
+    }
+  }, [client, session.actor, session.token]);
 
   // The route is the project identity. Mirror a verified route into the
   // Session's recent-project memory so the invalidation socket follows direct
@@ -124,9 +166,18 @@ function WSInvalidationProvider({
       pendingGeneration: generation,
     };
 
-    // Disconnect any prior project's invalidation stream while the route is
-    // checked against the canonical local directory.
-    if (session.projectId !== routeProjectId) {
+    const cachedDirectory = client.getQueryData<
+      ViewOutcome<{ readonly projects: ReadonlyArray<ProjectDirectoryEntry> }>
+    >(["project-directory"]);
+    const cachedRouteExists =
+      cachedDirectory?.ok === true &&
+      cachedDirectory.dto.projects.some(
+        (project) => project.projectId === routeProjectId,
+      );
+
+    // Disconnect any prior project's invalidation stream while an unverified
+    // route is checked against the canonical local directory.
+    if (session.projectId !== routeProjectId && !cachedRouteExists) {
       session.setProjectId(null);
     }
     void client
@@ -147,12 +198,14 @@ function WSInvalidationProvider({
           pendingGeneration: null,
           validatedGeneration: generation,
         };
-        const routeExists =
-          data?.ok === true &&
-          data.dto.projects.some(
+        if (data?.ok === true) {
+          const routeExists = data.dto.projects.some(
             (project) => project.projectId === routeProjectId,
           );
-        session.setProjectId(routeExists ? routeProjectId : null);
+          session.setProjectId(routeExists ? routeProjectId : null);
+        } else if (cachedRouteExists) {
+          session.setProjectId(routeProjectId);
+        }
       })
       .catch(() => {
         if (isCurrentGeneration()) {
@@ -161,7 +214,9 @@ function WSInvalidationProvider({
             pendingGeneration: null,
             validatedGeneration: generation,
           };
-          session.setProjectId(null);
+          if (cachedRouteExists) {
+            session.setProjectId(routeProjectId);
+          }
         }
       });
   }, [
@@ -176,26 +231,65 @@ function WSInvalidationProvider({
 
   useEffect(() => {
     if (session.token === null) {
-      setFreshness({ state: "offline", lastWatermark: null });
+      channelRef.current = null;
+      setFreshnessState({
+        state: "offline",
+        lastWatermark: null,
+        disconnected: false,
+        reconnecting: false,
+      });
       return;
     }
     if (session.projectId === null) {
-      setFreshness({ state: "idle", lastWatermark: null });
+      channelRef.current = null;
+      setFreshnessState({
+        state: "idle",
+        lastWatermark: null,
+        disconnected: false,
+        reconnecting: false,
+      });
       return;
     }
+    setFreshnessState((previous) => ({
+      ...previous,
+      disconnected: false,
+      reconnecting: false,
+    }));
     const channel = connectInvalidation(
       wsUrl(),
       {
         onOpen: () => {
           void client.invalidateQueries({ queryKey: ["view"] });
-          setFreshness((previous) => ({ ...previous, state: "fresh" }));
+          setFreshnessState((previous) => ({
+            ...previous,
+            state: "fresh",
+            disconnected: false,
+            reconnecting: false,
+          }));
         },
         onClose: () => {
-          setFreshness((previous) => ({ ...previous, state: "offline" }));
+          setFreshnessState((previous) => ({
+            ...previous,
+            state: "offline",
+            reconnecting: false,
+          }));
+        },
+        onDisconnected: () => {
+          setFreshnessState((previous) => ({
+            ...previous,
+            state: "offline",
+            disconnected: true,
+            reconnecting: false,
+          }));
         },
         onUnauthenticated: session.reportUnauthenticated,
         onInvalidate: (view: ViewId, watermark: number) => {
-          setFreshness({ state: "fresh", lastWatermark: watermark });
+          setFreshnessState({
+            state: "fresh",
+            lastWatermark: watermark,
+            disconnected: false,
+            reconnecting: false,
+          });
           void client.invalidateQueries({
             queryKey: ["view", view],
           });
@@ -209,10 +303,34 @@ function WSInvalidationProvider({
         },
       },
     );
+    channelRef.current = channel;
     return () => {
+      if (channelRef.current === channel) {
+        channelRef.current = null;
+      }
       channel.close();
     };
   }, [client, session.projectId, session.reportUnauthenticated, session.token]);
+
+  const reconnect = useCallback(() => {
+    if (channelRef.current === null) {
+      return;
+    }
+    setFreshnessState((previous) => ({
+      ...previous,
+      reconnecting: true,
+    }));
+    channelRef.current.reconnect();
+  }, []);
+
+  const freshness = useMemo<FreshnessValue>(
+    () => ({
+      ...freshnessState,
+      reconnect,
+    }),
+    [freshnessState, reconnect],
+  );
+
   return (
     <FreshnessContext.Provider value={freshness}>
       {children}
@@ -237,12 +355,10 @@ export const usePath = (): string => {
 
 export function AppProviders({ children }: { readonly children: ReactNode }) {
   return (
-    <ErrorBoundary>
-      <SessionProvider>
-        <QueryClientProvider client={queryClient}>
-          <WSInvalidationProvider>{children}</WSInvalidationProvider>
-        </QueryClientProvider>
-      </SessionProvider>
-    </ErrorBoundary>
+    <SessionProvider>
+      <QueryClientProvider client={queryClient}>
+        <WSInvalidationProvider>{children}</WSInvalidationProvider>
+      </QueryClientProvider>
+    </SessionProvider>
   );
 }

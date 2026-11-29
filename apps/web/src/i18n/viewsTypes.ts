@@ -347,8 +347,17 @@ export interface ViewsMessages {
     readonly empty: string;
     readonly you: string;
     readonly arbor: string;
+    readonly roleHuman: string;
+    readonly roleAssistant: string;
+    readonly badgeToolCall: string;
+    readonly badgeToolResult: string;
+    readonly badgeControlAction: string;
+    readonly badgeObservation: string;
     readonly historicalEntry: string;
     readonly loadMore: string;
+    readonly loadingMore: string;
+    readonly summaryLabel: string;
+    readonly entryCount: string;
     readonly events: {
       readonly Message: string;
       readonly HumanInput: string;
@@ -387,6 +396,8 @@ export interface ViewsMessages {
     readonly swapPanes: string;
     readonly resetSplit: string;
     readonly resizeAriaLabel: string;
+    readonly openAttention: string;
+    readonly refreshStatus: string;
   };
   readonly tree: {
     readonly title: string;
@@ -532,6 +543,19 @@ export interface ViewsMessages {
     readonly receiptCommitted: string;
     readonly receiptRejected: string;
   };
+  readonly markdown: {
+    readonly copyCode: string;
+    readonly copiedCode: string;
+    readonly copyCodeFailed: string;
+    readonly defaultCodeLanguage: string;
+  };
+  readonly sheets: {
+    readonly steerWork: string;
+    readonly acceptOutcome: string;
+    readonly filePermissions: string;
+    readonly commandPermissions: string;
+    readonly workspaceGovernance: string;
+  };
   readonly conversationTab: {
     readonly mainLabel: string;
     readonly readOnlyLabel: string;
@@ -539,10 +563,16 @@ export interface ViewsMessages {
     readonly loadingOlder: string;
     readonly attemptStatus: string;
     readonly stageConnecting: string;
+    readonly stageConnectingLive: string;
     readonly stageTool: string;
     readonly stageRetrying: string;
     readonly stageAnswering: string;
     readonly stageAnalyzing: string;
+    readonly stageDone: string;
+    readonly stageError: string;
+    readonly scrollToBottom: string;
+    readonly childReadOnlyBanner: string;
+    readonly openSteer: string;
     readonly toolCallPrefix: string;
     readonly queued: string;
     readonly retryScheduled: string;

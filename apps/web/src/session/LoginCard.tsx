@@ -13,6 +13,7 @@ import { Card } from "../components/Card.js";
 import { Field } from "../components/Field.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
+import { GateShell } from "../shell/GateShell.js";
 import { useSession } from "./SessionContext.js";
 
 export function LoginCard() {
@@ -30,45 +31,47 @@ export function LoginCard() {
     setSession(trimmedToken, trimmedActor);
   };
   return (
-    <div
-      className={cn(
-        "arbor-session-login",
-        "w-full max-w-[440px] max-[56rem]:m-[0_auto]",
-      )}
-    >
-      <Card title={t("shell.session.loginTitle")}>
-        <form
-          className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
-          onSubmit={connect}
-        >
-          <p>{t("shell.session.loginIntro")}</p>
-          <Field
-            control="input"
-            label={t("shell.session.tokenLabel")}
-            placeholder={t("shell.session.tokenPlaceholder")}
-            value={token}
-            onChange={setToken}
-          />
-          <Field
-            control="input"
-            label={t("shell.session.actorLabel")}
-            placeholder={t("shell.session.actorPlaceholder")}
-            value={actor}
-            onChange={setActor}
-          />
-          <details>
-            <summary>{t("shell.session.loginDetailsSummary")}</summary>
-            <p>{t("shell.session.loginDetailsHelp")}</p>
-          </details>
-          <Button
-            variant="primary"
-            type="submit"
-            disabled={token.trim() === "" || actor.trim() === ""}
+    <GateShell maxWidthClass="max-w-[28rem]">
+      <div className={cn("arbor-session-login", "w-full")}>
+        <Card title={t("shell.session.loginTitle")}>
+          <form
+            className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
+            onSubmit={connect}
           >
-            {t("shell.session.connect")}
-          </Button>
-        </form>
-      </Card>
-    </div>
+            <p className="m-0 text-small text-muted-foreground">
+              {t("shell.session.loginIntro")}
+            </p>
+            <Field
+              control="input"
+              type="password"
+              label={t("shell.session.tokenLabel")}
+              placeholder={t("shell.session.tokenPlaceholder")}
+              value={token}
+              onChange={setToken}
+            />
+            <Field
+              control="input"
+              label={t("shell.session.actorLabel")}
+              placeholder={t("shell.session.actorPlaceholder")}
+              value={actor}
+              onChange={setActor}
+            />
+            <details className="text-small text-muted-foreground [&_summary]:cursor-pointer">
+              <summary>{t("shell.session.loginDetailsSummary")}</summary>
+              <p className="mt-ui-1 mb-0">
+                {t("shell.session.loginDetailsHelp")}
+              </p>
+            </details>
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={token.trim() === "" || actor.trim() === ""}
+            >
+              {t("shell.session.connect")}
+            </Button>
+          </form>
+        </Card>
+      </div>
+    </GateShell>
   );
 }

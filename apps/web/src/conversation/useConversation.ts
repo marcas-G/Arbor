@@ -24,11 +24,17 @@ export interface ConversationMessage {
 
 const toMessage = (
   entry: TranscriptEntry,
-  index: number,
+  seenCounts: Map<string, number>,
 ): ConversationMessage => {
+  const uniqueKey = (baseKey: string): string => {
+    const count = seenCounts.get(baseKey) ?? 0;
+    seenCounts.set(baseKey, count + 1);
+    return count === 0 ? baseKey : `${baseKey}#${String(count)}`;
+  };
+
   if (entry.kind === "HumanConversationTurn" && "messageId" in entry) {
     return {
-      key: `h:${entry.messageId}`,
+      key: uniqueKey(`h:${entry.messageId}`),
       role: "human",
       messageId: entry.messageId,
       body: entry.body,
@@ -40,7 +46,9 @@ const toMessage = (
   }
   if (entry.kind === "AssistantConversationTurn" && "executionId" in entry) {
     return {
-      key: `a:${entry.messageId ?? entry.executionId}`,
+      key: uniqueKey(
+        `a:${entry.executionId}:${entry.messageId ?? ""}:${entry.occurredAt}`,
+      ),
       role: "assistant",
       ...(entry.messageId === undefined ? {} : { messageId: entry.messageId }),
       body: entry.body,
@@ -52,7 +60,7 @@ const toMessage = (
     { readonly summaryRef: string }
   >;
   return {
-    key: `x:${legacy.at}:${index}`,
+    key: uniqueKey(`x:${legacy.kind}:${legacy.summaryRef}:${legacy.at}`),
     role: "assistant",
     body: legacy.summaryRef,
     occurredAt: legacy.at,
@@ -86,14 +94,13 @@ export const useConversation = (workspaceId: string) => {
     getNextPageParam: (page) => page.nextCursor,
   });
 
-  const messages = useMemo(
-    () =>
-      [...(transcript.data?.pages ?? [])]
-        .reverse()
-        .flatMap((page) => page.entries)
-        .map(toMessage),
-    [transcript.data],
-  );
+  const messages = useMemo(() => {
+    const seenCounts = new Map<string, number>();
+    return [...(transcript.data?.pages ?? [])]
+      .reverse()
+      .flatMap((page) => page.entries)
+      .map((entry) => toMessage(entry, seenCounts));
+  }, [transcript.data]);
 
   return {
     messages,

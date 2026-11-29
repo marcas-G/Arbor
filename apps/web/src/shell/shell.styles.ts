@@ -2,7 +2,7 @@
 const styles = {
   shell:
     "flex min-h-screen bg-background text-foreground max-[47.99rem]:flex-col",
-  rail: "sticky top-0 hidden w-[264px] h-screen flex-none flex-col gap-ui-4 p-[var(--arbor-space-4)_var(--arbor-space-3)] border-r border-solid border-rail-line bg-rail text-rail-ink max-[63.99rem]:w-[224px] min-[768px]:flex",
+  rail: "sticky top-0 hidden w-[264px] h-screen flex-none flex-col gap-ui-4 p-[var(--arbor-space-4)_var(--arbor-space-3)] border-r border-solid border-rail-line bg-rail text-rail-ink max-[63.99rem]:w-[224px] min-[48rem]:flex",
   brandBlock:
     "flex items-center gap-ui-3 p-[var(--arbor-space-1)_var(--arbor-space-2)_var(--arbor-space-2)]",
   brandMark:
@@ -59,7 +59,7 @@ const styles = {
   content:
     "flex min-w-0 min-h-0 flex-1 p-ui-5 overflow-x-clip max-[63.99rem]:p-ui-3 max-[47.99rem]:pb-[calc(var(--arbor-space-3)+4rem+env(safe-area-inset-bottom))]",
   tabbar:
-    "sticky bottom-0 z-[20] flex border-t border-solid border-border bg-[color-mix(in_srgb,_var(--arbor-paper-2)_94%,_transparent)] [backdrop-filter:blur(14px)] min-[768px]:hidden pb-[env(safe-area-inset-bottom)]",
+    "sticky bottom-0 z-[20] flex border-t border-solid border-border bg-[color-mix(in_srgb,_var(--arbor-paper-2)_94%,_transparent)] [backdrop-filter:blur(14px)] min-[48rem]:hidden pb-[env(safe-area-inset-bottom)]",
   tabItem:
     "flex flex-1 flex-col items-center gap-[2px] p-[var(--arbor-space-2)_0] border-0 bg-transparent text-subtle cursor-pointer font-sans text-caption",
   tabItemActive:
