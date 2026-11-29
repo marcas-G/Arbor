@@ -58,6 +58,17 @@ export function normalizeCoverageFilePath(
   return candidates[0];
 }
 
+export function isProductionCoveragePath(filePath, repoRoot = defaultRepoRoot) {
+  const rel = normalizeCoverageFilePath(filePath, repoRoot);
+  if (
+    /(?:^|\/)(?:scripts|tests|test|dist|node_modules)\//.test(rel) ||
+    /^packages\/testkit(?:\/|$)/.test(rel)
+  ) {
+    return false;
+  }
+  return /^(?:packages|adapters|apps)\/[^/]+\/src\//.test(rel);
+}
+
 const posKey = (pos) => (pos ? `${pos.line ?? ""}:${pos.column ?? ""}` : "");
 const spanKey = (loc) => (loc ? `${posKey(loc.start)}-${posKey(loc.end)}` : "");
 
@@ -202,7 +213,7 @@ function summarizeFile(entry) {
   };
 }
 
-export function buildCoverageSummary(mergedMap) {
+export function buildCoverageSummary(mergedMap, repoRoot = defaultRepoRoot) {
   const totals = {
     lines: { total: 0, covered: 0 },
     statements: { total: 0, covered: 0 },
@@ -211,6 +222,7 @@ export function buildCoverageSummary(mergedMap) {
   };
   const summary = { total: null };
   for (const [filePath, entry] of Object.entries(mergedMap)) {
+    if (!isProductionCoveragePath(entry?.path ?? filePath, repoRoot)) continue;
     const fileSummary = summarizeFile(entry);
     summary[filePath] = fileSummary;
     for (const key of Object.keys(totals)) {
