@@ -5,8 +5,10 @@
  * only forwards `onLoadMore(nextCursor)`; no input box.
  */
 import type { TranscriptRes } from "@arbor/api-contracts";
+import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
+import { MarkdownContent } from "../components/MarkdownContent.js";
 import {
   resolveEnumLabel,
   TRANSCRIPT_EVENT_KIND_MAP,
@@ -23,81 +25,127 @@ function summaryLabel(summary: string, t: TranslateFn): string {
     : summary;
 }
 
+type TimelineCategory = "tool-call" | "tool-result" | "control" | "observation";
+
+function classifyEventKind(kind: string): TimelineCategory {
+  switch (kind) {
+    case "ToolCall":
+      return "tool-call";
+    case "ToolResult":
+      return "tool-result";
+    case "ControlResult":
+    case "HumanInput":
+    case "SpecialistSettled":
+      return "control";
+    default:
+      return "observation";
+  }
+}
+
 export function TranscriptView({
   res,
   onLoadMore,
+  isLoadingMore = false,
 }: {
   readonly res: TranscriptRes;
   readonly onLoadMore?: ((cursor: string) => void) | undefined;
+  readonly isLoadingMore?: boolean | undefined;
 }) {
   const { t } = useI18n();
   const nextCursor = res.nextCursor;
   const visibleEntries = res.entries.filter(
     (entry) => entry.kind !== "ModelOutput",
   );
+  const seenKeys = new Map<string, number>();
+  const uniqueKey = (baseKey: string): string => {
+    const count = seenKeys.get(baseKey) ?? 0;
+    seenKeys.set(baseKey, count + 1);
+    return count === 0 ? baseKey : `${baseKey}#${String(count)}`;
+  };
+
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
+      {visibleEntries.length > 0 ? (
+        <div className="flex items-center justify-between text-caption text-muted-foreground">
+          <span>
+            {t("views.transcript.entryCount", { count: visibleEntries.length })}
+          </span>
+        </div>
+      ) : null}
       {visibleEntries.length === 0 ? (
         <Empty>{t("views.transcript.empty")}</Empty>
       ) : (
-        <ul
+        <ol
           className={cn(
             "arbor-conversation-list",
-            "flex flex-col gap-ui-4 m-0 p-0 list-none",
+            "m-0 flex list-none flex-col gap-ui-3 p-0",
           )}
         >
-          {visibleEntries.map((entry, index) => {
-            // The legacy arm's `kind: string` overlaps the turn literals, so
-            // narrow by property presence (the frozen arms are distinguished
-            // by their payload fields, not by the tag alone).
-            if ("messageId" in entry) {
+          {visibleEntries.map((entry) => {
+            // Check executionId BEFORE messageId: AssistantConversationTurn
+            // carries an optional correlating messageId, so checking messageId
+            // first would mislabel assistant replies as human turns.
+            if ("executionId" in entry) {
+              const turnKey = uniqueKey(
+                `assistant:${entry.executionId}:${entry.messageId ?? ""}:${entry.occurredAt}`,
+              );
               return (
                 <li
-                  key={`human:${entry.messageId}`}
+                  key={turnKey}
                   className={cn(
-                    "arbor-conversation-turn arbor-conversation-human",
-                    "flex max-w-[min(84%,_48rem)] flex-col gap-ui-1 p-[var(--arbor-space-3)_var(--arbor-space-4)] border border-solid border-border rounded-lg text-foreground [&_.arbor-time]:text-subtle [&_.arbor-time]:text-caption max-[47.99rem]:max-w-[100%] self-end rounded-br-[var(--arbor-space-1)] border-[color-mix(in_srgb,_var(--arbor-leaf)_18%,_var(--arbor-line))] bg-accent",
+                    "arbor-conversation-turn arbor-conversation-assistant",
+                    "flex flex-col gap-ui-2 rounded-lg border border-solid border-border border-l-[3px] border-l-primary bg-card p-ui-3 text-foreground shadow-card [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
                   )}
-                  data-conversation-turn-key={`human:${entry.messageId}`}
+                  data-conversation-turn-key={turnKey}
                 >
-                  <span
-                    className={cn(
-                      "arbor-conversation-author",
-                      "text-primary text-caption font-bold tracking-[0.02em]",
-                    )}
-                  >
-                    {t("views.transcript.you")}
-                  </span>
-                  <span
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={cn(
+                        "arbor-conversation-author",
+                        "inline-flex items-center gap-1.5 text-caption font-bold tracking-[0.02em] text-primary",
+                      )}
+                    >
+                      <Badge tone="leaf">
+                        {t("views.transcript.roleAssistant")}
+                      </Badge>
+                    </span>
+                    <TimeText at={entry.occurredAt} />
+                  </div>
+                  <div
                     className={cn(
                       "arbor-conversation-body",
-                      "wrap-anywhere whitespace-pre-wrap leading-[1.65]",
+                      "min-w-0 leading-[1.65] wrap-anywhere",
                     )}
                   >
-                    {entry.body}
-                  </span>
-                  <TimeText at={entry.occurredAt} />
+                    <MarkdownContent content={entry.body} />
+                  </div>
                 </li>
               );
             }
-            if ("executionId" in entry) {
+            if ("messageId" in entry) {
+              const turnKey = uniqueKey(`human:${entry.messageId}`);
               return (
                 <li
-                  key={`assistant:${entry.executionId}:${entry.occurredAt}`}
+                  key={turnKey}
                   className={cn(
-                    "arbor-conversation-turn arbor-conversation-assistant",
-                    "flex max-w-[min(84%,_48rem)] flex-col gap-ui-1 p-[var(--arbor-space-3)_var(--arbor-space-4)] border border-solid border-border rounded-lg text-foreground [&_.arbor-time]:text-subtle [&_.arbor-time]:text-caption max-[47.99rem]:max-w-[100%] self-start rounded-bl-[var(--arbor-space-1)] bg-card [box-shadow:0_3px_12px_color-mix(in_srgb,_var(--arbor-ink)_5%,_transparent)]",
+                    "arbor-conversation-turn arbor-conversation-human",
+                    "flex flex-col gap-ui-2 rounded-lg border border-solid border-primary/25 bg-accent p-ui-3 text-foreground [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
                   )}
-                  data-conversation-turn-key={`assistant:${entry.executionId}:${entry.occurredAt}`}
+                  data-conversation-turn-key={turnKey}
                 >
-                  <span
-                    className={cn(
-                      "arbor-conversation-author",
-                      "text-primary text-caption font-bold tracking-[0.02em]",
-                    )}
-                  >
-                    {t("views.transcript.arbor")}
-                  </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={cn(
+                        "arbor-conversation-author",
+                        "inline-flex items-center gap-1.5 text-caption font-bold tracking-[0.02em] text-primary",
+                      )}
+                    >
+                      <Badge tone="muted">
+                        {t("views.transcript.roleHuman")}
+                      </Badge>
+                    </span>
+                    <TimeText at={entry.occurredAt} />
+                  </div>
                   <span
                     className={cn(
                       "arbor-conversation-body",
@@ -106,7 +154,6 @@ export function TranscriptView({
                   >
                     {entry.body}
                   </span>
-                  <TimeText at={entry.occurredAt} />
                 </li>
               );
             }
@@ -115,30 +162,76 @@ export function TranscriptView({
               entry.kind,
               t,
             );
+            const category = classifyEventKind(entry.kind);
+            const eventKey = uniqueKey(
+              `event:${entry.kind}:${entry.summaryRef}:${entry.at}`,
+            );
+            const categoryTone =
+              category === "tool-result"
+                ? "leaf"
+                : category === "tool-call" || category === "control"
+                  ? "attention"
+                  : "muted";
+            const borderClass =
+              category === "tool-result"
+                ? "border-l-primary"
+                : category === "tool-call" || category === "control"
+                  ? "border-l-attention"
+                  : "border-l-border-strong";
+            const categoryLabel =
+              category === "tool-call"
+                ? t("views.transcript.badgeToolCall")
+                : category === "tool-result"
+                  ? t("views.transcript.badgeToolResult")
+                  : category === "control"
+                    ? t("views.transcript.badgeControlAction")
+                    : t("views.transcript.badgeObservation");
             return (
               <li
-                key={`${entry.at}:${String(index)}`}
+                key={eventKey}
                 className={cn(
                   "arbor-conversation-turn arbor-conversation-event",
-                  "flex max-w-[min(84%,_48rem)] flex-col gap-ui-1 p-[var(--arbor-space-3)_var(--arbor-space-4)] border border-solid border-border rounded-lg text-foreground [&_.arbor-time]:text-subtle [&_.arbor-time]:text-caption max-[47.99rem]:max-w-[100%] self-start rounded-bl-[var(--arbor-space-1)] bg-card [box-shadow:0_3px_12px_color-mix(in_srgb,_var(--arbor-ink)_5%,_transparent)]",
+                  "flex flex-col gap-ui-1 rounded-md border border-solid border-border border-l-[3px] bg-surface-subtle px-ui-3 py-ui-2 text-foreground [&_.arbor-time]:text-caption [&_.arbor-time]:text-subtle",
+                  borderClass,
                 )}
               >
-                <EnumBadge
-                  label={resolved.label}
-                  raw={resolved.raw}
-                  known={resolved.known}
-                  tone={resolved.known ? statusTone(resolved.raw) : "muted"}
-                />
-                <span>{summaryLabel(entry.summaryRef, t)}</span>
-                <TimeText at={entry.at} />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {categoryLabel !== resolved.label ? (
+                      <Badge tone={categoryTone}>{categoryLabel}</Badge>
+                    ) : null}
+                    <EnumBadge
+                      label={resolved.label}
+                      raw={resolved.raw}
+                      known={resolved.known}
+                      tone={resolved.known ? statusTone(resolved.raw) : "muted"}
+                    />
+                  </div>
+                  <TimeText at={entry.at} />
+                </div>
+                <div className="flex flex-wrap items-baseline gap-1.5 text-small">
+                  <span className="text-caption font-semibold text-muted-foreground">
+                    {t("views.transcript.summaryLabel")}:
+                  </span>
+                  <span className="wrap-anywhere text-foreground">
+                    {summaryLabel(entry.summaryRef, t)}
+                  </span>
+                </div>
               </li>
             );
           })}
-        </ul>
+        </ol>
       )}
       {nextCursor == null || onLoadMore === undefined ? null : (
-        <Button variant="quiet" onClick={() => onLoadMore?.(nextCursor)}>
-          {t("views.transcript.loadMore")}
+        <Button
+          variant="quiet"
+          disabled={isLoadingMore}
+          loading={isLoadingMore}
+          onClick={() => onLoadMore(nextCursor)}
+        >
+          {isLoadingMore
+            ? t("views.transcript.loadingMore")
+            : t("views.transcript.loadMore")}
         </Button>
       )}
     </div>

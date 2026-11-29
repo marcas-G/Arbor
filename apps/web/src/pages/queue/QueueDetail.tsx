@@ -104,6 +104,7 @@ export function QueueDetail({
   lastReceipt,
   onOpenAcceptance,
   onSubmitted,
+  onAbandonRefetch,
 }: {
   readonly item: QueueItem | null;
   readonly workspaceNames: ReadonlyMap<string, string>;
@@ -114,6 +115,7 @@ export function QueueDetail({
   readonly lastReceipt: CommandReceiptView | null;
   readonly onOpenAcceptance: () => void;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { locale, t } = useI18n();
   const listSeparator = locale === "zh-CN" ? "、" : ", ";
@@ -180,6 +182,7 @@ export function QueueDetail({
             }}
             token={token}
             onSubmitted={onSubmitted}
+            onAbandonRefetch={onAbandonRefetch}
           />
         </>
       ) : item.type === "control-approval" ? (
@@ -195,6 +198,7 @@ export function QueueDetail({
             workspaceNames={workspaceNames}
             token={token}
             onSubmitted={onSubmitted}
+            onAbandonRefetch={onAbandonRefetch}
           />
         </>
       ) : item.type === "executable-approval" ? (
@@ -283,6 +287,7 @@ export function QueueDetail({
               summary={item.summary}
               token={token}
               onSubmitted={onSubmitted}
+              onAbandonRefetch={onAbandonRefetch}
             />
           )}
         </>
@@ -324,6 +329,7 @@ export function QueueDetail({
               verificationId={item.verificationId}
               token={token}
               onSubmitted={onSubmitted}
+              onAbandonRefetch={onAbandonRefetch}
             />
           ) : (
             <Button variant="primary" onClick={onOpenAcceptance}>

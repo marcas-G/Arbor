@@ -95,6 +95,13 @@ export type GovernanceExtraForms = Pick<
   | "filePermPostGrantHint"
   | "filePermCommandSubmit"
   | "filePermWriteSubmit"
+  | "duration1h"
+  | "duration8h"
+  | "duration24h"
+  | "duration7d"
+  | "durationCustom"
+  | "customExpiryLabel"
+  | "customExpiryInvalid"
 >;
 
 export const governanceFormsZhCN: GovernanceExtraForms = {
@@ -206,4 +213,11 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
     "点击“调整方向”，提供继续工作的说明；授权本身不会自动重试被拒绝的操作。",
   filePermCommandSubmit: "授权执行项目命令",
   filePermWriteSubmit: "授权修改项目文件",
+  duration1h: "1 小时",
+  duration8h: "8 小时（默认）",
+  duration24h: "24 小时",
+  duration7d: "7 天",
+  durationCustom: "自定义时间",
+  customExpiryLabel: "自定义过期时间",
+  customExpiryInvalid: "请选择有效的未来日期时间",
 };

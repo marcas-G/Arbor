@@ -21,6 +21,7 @@ export function RetryVerificationForm({
   expectedWorkRevision,
   token,
   onSubmitted,
+  onAbandonRefetch,
 }: {
   readonly actor: string;
   readonly projectId: string;
@@ -29,6 +30,7 @@ export function RetryVerificationForm({
   readonly expectedWorkRevision: number;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const schema = useMemo(() => makeRetryVerificationSchema(t), [t]);
@@ -36,23 +38,34 @@ export function RetryVerificationForm({
   const [validationError, setValidationError] = useState<string | null>(null);
   const successorVerificationId = useRef<string | null>(null);
   const verifierExecutionId = useRef<string | null>(null);
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted,
-  });
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted: (receipt) => {
+        successorVerificationId.current = null;
+        verifierExecutionId.current = null;
+        onSubmitted(receipt);
+      },
+      onAbandonRefetch,
+      onReleasePending: () => {
+        successorVerificationId.current = null;
+        verifierExecutionId.current = null;
+      },
+    });
 
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
-    successorVerificationId.current ??= `ver_${uuidv7()}`;
-    verifierExecutionId.current ??= `exe_${uuidv7()}`;
+    const nextVerificationId =
+      successorVerificationId.current ?? `ver_${uuidv7()}`;
+    const nextExecutionId = verifierExecutionId.current ?? `exe_${uuidv7()}`;
     const payload = {
       workId,
       verificationId,
       expectedWorkRevision,
       summaryContent,
-      successorVerificationId: successorVerificationId.current,
-      verifierExecutionId: verifierExecutionId.current,
+      successorVerificationId: nextVerificationId,
+      verifierExecutionId: nextExecutionId,
     };
     const parsed = schema.safeParse(payload);
     if (!parsed.success) {
@@ -61,6 +74,8 @@ export function RetryVerificationForm({
       );
       return;
     }
+    successorVerificationId.current = nextVerificationId;
+    verifierExecutionId.current = nextExecutionId;
     setValidationError(null);
     void submit("RetryVerification", projectId, parsed.data);
   };
@@ -94,31 +109,36 @@ export function RetryVerificationForm({
         <Field
           control="textarea"
           label={t("governance.forms.retryVerReason")}
+          disabled={isLocked}
           rows={3}
           placeholder={t("governance.forms.retryVerPlaceholder")}
+          error={validationError ?? undefined}
           value={summaryContent}
           onChange={(value) => {
             setSummaryContent(value);
             setValidationError(null);
           }}
+          onKeyDown={(event) => {
+            if (
+              (event.ctrlKey || event.metaKey) &&
+              event.key === "Enter" &&
+              !event.nativeEvent.isComposing &&
+              !isLocked
+            ) {
+              event.preventDefault();
+              doSubmit();
+            }
+          }}
         />
-        {validationError !== null ? (
-          <p
-            className={cn(
-              "arbor-command-error",
-              "m-0 text-small text-destructive",
-            )}
-          >
-            {validationError}
-          </p>
-        ) : null}
-        <FormFeedback state={state} onRetry={() => doSubmit()} />
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
         <Button
           variant="primary"
           type="submit"
-          disabled={
-            state.phase === "submitting" || summaryContent.trim() === ""
-          }
+          disabled={isLocked || summaryContent.trim() === ""}
         >
           {t("governance.forms.retryVerSubmit")}
         </Button>

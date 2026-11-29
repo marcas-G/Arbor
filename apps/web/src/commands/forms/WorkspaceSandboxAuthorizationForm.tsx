@@ -50,6 +50,7 @@ export function WorkspaceSandboxAuthorizationForm({
   authorization,
   candidateRead,
   onSubmitted,
+  onAbandonRefetch,
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
@@ -58,23 +59,22 @@ export function WorkspaceSandboxAuthorizationForm({
   readonly authorization: AuthorizationRead;
   readonly candidateRead?: WorkspaceDetailRes["sandboxPolicyCandidateRead"];
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
-  const { state, submit } = useCommandSubmission({ actor, token, onSubmitted });
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({ actor, token, onSubmitted, onAbandonRefetch });
   const [candidateId, setCandidateId] = useState("");
   const [duration, setDuration] = useState("persistent");
   const [destinationsText, setDestinationsText] = useState("");
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [lastAction, setLastAction] = useState<"authorize" | "revoke">(
-    "authorize",
+  const [candidateError, setCandidateError] = useState<string | null>(null);
+  const [destinationsError, setDestinationsError] = useState<string | null>(
+    null,
   );
-  const locked =
-    state.phase === "submitting" || state.phase === "transport-failed";
   const candidates =
     candidateRead?.candidates.filter(
       (candidate): candidate is Extract<Candidate, { kind: "OsEnforced" }> =>
-        candidate.kind === "OsEnforced" &&
-        candidate.providerId === "linux-bwrap",
+        candidate.kind === "OsEnforced",
     ) ?? [];
   const candidate = candidates.find((item) => item.candidateId === candidateId);
   if (authorization.current === null) {
@@ -85,7 +85,8 @@ export function WorkspaceSandboxAuthorizationForm({
     );
   }
   const send = (action: "authorize" | "revoke") => {
-    setLastAction(action);
+    setCandidateError(null);
+    setDestinationsError(null);
     if (action === "revoke") {
       void submit("RevokeWorkspaceSandboxAuthorization", projectId, {
         workspaceId,
@@ -95,7 +96,7 @@ export function WorkspaceSandboxAuthorizationForm({
       return;
     }
     if (candidate === undefined) {
-      setValidationError(t("governance.forms.authErrSelect"));
+      setCandidateError(t("governance.forms.authErrSelect"));
       return;
     }
     const destinations =
@@ -103,7 +104,7 @@ export function WorkspaceSandboxAuthorizationForm({
         ? canonicalDestinations(destinationsText)
         : [];
     if (destinations === undefined) {
-      setValidationError(t("governance.forms.authErrHttps"));
+      setDestinationsError(t("governance.forms.authErrHttps"));
       return;
     }
     const networkPolicy = {
@@ -111,7 +112,6 @@ export function WorkspaceSandboxAuthorizationForm({
       mode: candidate.networkMode,
       destinations,
     };
-    setValidationError(null);
     void submit("AuthorizeWorkspaceSandbox", projectId, {
       workspaceId,
       expectedAuthorizationRevision:
@@ -152,8 +152,13 @@ export function WorkspaceSandboxAuthorizationForm({
           control="select"
           label={t("governance.forms.authEnvLabel")}
           value={candidateId}
-          onChange={setCandidateId}
-          disabled={locked}
+          error={candidateError ?? undefined}
+          onChange={(next) => {
+            setCandidateId(next);
+            setCandidateError(null);
+            setDestinationsError(null);
+          }}
+          disabled={isLocked}
           options={[
             { value: "", label: t("governance.forms.authEnvPlaceholder") },
             ...candidates.map((item) => ({
@@ -167,8 +172,23 @@ export function WorkspaceSandboxAuthorizationForm({
             control="textarea"
             label={t("governance.forms.authDestinationsLabel")}
             value={destinationsText}
-            onChange={setDestinationsText}
-            disabled={locked}
+            error={destinationsError ?? undefined}
+            onChange={(next) => {
+              setDestinationsText(next);
+              setDestinationsError(null);
+            }}
+            onKeyDown={(event) => {
+              if (
+                (event.ctrlKey || event.metaKey) &&
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                !isLocked
+              ) {
+                event.preventDefault();
+                send("authorize");
+              }
+            }}
+            disabled={isLocked}
           />
         ) : null}
         <Field
@@ -176,7 +196,7 @@ export function WorkspaceSandboxAuthorizationForm({
           label={t("governance.forms.authDurationLabel")}
           value={duration}
           onChange={setDuration}
-          disabled={locked}
+          disabled={isLocked}
           options={[
             {
               value: "persistent",
@@ -187,23 +207,24 @@ export function WorkspaceSandboxAuthorizationForm({
             { value: "24", label: t("governance.common.duration24h") },
           ]}
         />
-        <Button type="submit" disabled={locked || candidate === undefined}>
+        <Button type="submit" disabled={isLocked || candidate === undefined}>
           {t("governance.forms.authSubmit")}
         </Button>
         {authorization.current?.state === "Granted" ? (
           <Button
             type="button"
             variant="quiet"
-            disabled={locked}
+            disabled={isLocked}
             onClick={() => send("revoke")}
           >
             {t("governance.forms.authRevoke")}
           </Button>
         ) : null}
-        {validationError === null ? null : (
-          <p role="alert">{validationError}</p>
-        )}
-        <FormFeedback state={state} onRetry={() => send(lastAction)} />
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
       </form>
     </Card>
   );

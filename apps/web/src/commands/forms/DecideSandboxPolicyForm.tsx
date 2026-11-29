@@ -1,14 +1,28 @@
 import type { WorkspaceDetailRes } from "@arbor/api-contracts";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Checkbox } from "../../components/ui/checkbox.js";
+import { RadioOption } from "../../components/ui/radio-group.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { decideSandboxPolicyPayloadFromCandidate } from "../sandbox-policy-selection.js";
 import { makeSandboxPolicySelectionSchema } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
+import {
+  type DurationPreset,
+  durationPresetOptions,
+  resolveDurationExpiryIso,
+} from "./durationPreset.js";
 import { FormFeedback } from "./FormFeedback.js";
 
 type CandidateRead = NonNullable<
@@ -25,6 +39,7 @@ export function DecideSandboxPolicyForm({
   onSubmitted,
   onStaleReceipt,
   onCandidateSelected,
+  onAbandonRefetch,
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
@@ -35,6 +50,7 @@ export function DecideSandboxPolicyForm({
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onStaleReceipt: () => void;
   readonly onCandidateSelected: () => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const selectionSchema = useMemo(
@@ -51,16 +67,26 @@ export function DecideSandboxPolicyForm({
       : mode === "Restricted"
         ? t("governance.forms.sandboxNetworkRestricted")
         : t("governance.forms.sandboxNetworkEnabled");
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted,
-  });
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted,
+      onAbandonRefetch,
+    });
   const [candidateId, setCandidateId] = useState("");
-  const [expiresAt, setExpiresAt] = useState("");
+  const [durationPreset, setDurationPreset] = useState<DurationPreset>("8h");
+  const [customExpiry, setCustomExpiry] = useState("");
   const [networkDestinationsText, setNetworkDestinationsText] = useState("");
   const [trustedLocalConfirmed, setTrustedLocalConfirmed] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [destinationsError, setDestinationsError] = useState<string | null>(
+    null,
+  );
+  const [customExpiryError, setCustomExpiryError] = useState<string | null>(
+    null,
+  );
+  const selectionErrorId = useId();
   const staleNotified = useRef(false);
   const candidate = candidateRead.candidates.find(
     (item) => item.candidateId === candidateId,
@@ -83,21 +109,34 @@ export function DecideSandboxPolicyForm({
 
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
+    setSelectionError(null);
+    setDestinationsError(null);
+    setCustomExpiryError(null);
     if (candidate === undefined) {
-      setValidationError(t("governance.forms.sandboxErrSelect"));
+      setSelectionError(t("governance.forms.sandboxErrSelect"));
+      return;
+    }
+    const expiry = resolveDurationExpiryIso(durationPreset, customExpiry, t);
+    if (!expiry.ok) {
+      setCustomExpiryError(expiry.error);
       return;
     }
     const selection = selectionSchema.safeParse({
       candidateId,
-      decisionExpiresAt: expiresAt,
+      decisionExpiresAt: expiry.iso,
       networkDestinations: destinations,
       trustedLocalConfirmed,
     });
     if (!selection.success) {
-      setValidationError(
-        selection.error.issues[0]?.message ??
-          t("governance.forms.sandboxErrInvalid"),
-      );
+      const issue = selection.error.issues[0];
+      const message = issue?.message ?? t("governance.forms.sandboxErrInvalid");
+      if (issue?.path[0] === "networkDestinations") {
+        setDestinationsError(message);
+      } else if (issue?.path[0] === "decisionExpiresAt") {
+        setCustomExpiryError(message);
+      } else {
+        setSelectionError(message);
+      }
       return;
     }
     const mapped = decideSandboxPolicyPayloadFromCandidate({
@@ -111,16 +150,15 @@ export function DecideSandboxPolicyForm({
       trustedLocalConfirmed: selection.data.trustedLocalConfirmed,
     });
     if (mapped._tag !== "Ready") {
-      setValidationError(
-        mapped.reason === "TrustedLocalNeedsExplicitConfirmation"
-          ? t("governance.forms.sandboxErrTrustedLocal")
-          : mapped.reason === "NetworkDestinationsInvalid"
-            ? t("governance.forms.sandboxErrDestinations")
-            : t("governance.forms.sandboxErrNotInRead"),
-      );
+      if (mapped.reason === "NetworkDestinationsInvalid") {
+        setDestinationsError(t("governance.forms.sandboxErrDestinations"));
+      } else if (mapped.reason === "TrustedLocalNeedsExplicitConfirmation") {
+        setSelectionError(t("governance.forms.sandboxErrTrustedLocal"));
+      } else {
+        setSelectionError(t("governance.forms.sandboxErrNotInRead"));
+      }
       return;
     }
-    setValidationError(null);
     void submit("DecideSandboxPolicy", projectId, mapped.payload);
   };
 
@@ -131,7 +169,14 @@ export function DecideSandboxPolicyForm({
         onSubmit={doSubmit}
       >
         <p>{t("governance.forms.sandboxIntro")}</p>
-        <fieldset className="arbor-sandbox-candidate-list">
+        <fieldset
+          className="arbor-sandbox-candidate-list flex flex-col gap-ui-2 rounded-md border border-border p-ui-3"
+          disabled={isLocked}
+          aria-invalid={selectionError !== null ? true : undefined}
+          aria-describedby={
+            selectionError !== null ? selectionErrorId : undefined
+          }
+        >
           <legend>{t("governance.forms.sandboxLegend")}</legend>
           {candidateRead.candidates.map((item) => {
             const label =
@@ -139,54 +184,67 @@ export function DecideSandboxPolicyForm({
                 ? t("governance.forms.sandboxTrustedLocalOption")
                 : `${profileLabel(item.profile)} · ${item.providerId} ${item.providerVersion} · ${t("governance.forms.sandboxCapabilityRevision", { revision: item.capabilityRevision })} · ${networkLabel(item.networkMode)}`;
             return (
-              <label
-                className={cn(
-                  "arbor-command-check",
-                  "flex items-center gap-ui-2 text-muted-foreground text-small",
-                )}
+              <RadioOption
                 key={item.candidateId}
-              >
-                <input
-                  type="radio"
-                  name="sandbox-policy-candidate"
-                  value={item.candidateId}
-                  checked={candidateId === item.candidateId}
-                  onChange={() => {
-                    setCandidateId(item.candidateId);
-                    setTrustedLocalConfirmed(false);
-                    setNetworkDestinationsText("");
-                    setValidationError(null);
-                    onCandidateSelected();
-                  }}
-                />
-                {label}
-              </label>
+                name="sandbox-policy-candidate"
+                value={item.candidateId}
+                checked={candidateId === item.candidateId}
+                disabled={isLocked}
+                label={label}
+                onSelect={() => {
+                  setCandidateId(item.candidateId);
+                  setTrustedLocalConfirmed(false);
+                  setNetworkDestinationsText("");
+                  setSelectionError(null);
+                  setDestinationsError(null);
+                  onCandidateSelected();
+                }}
+              />
             );
           })}
+          {selectionError === null ? null : (
+            <p
+              id={selectionErrorId}
+              role="alert"
+              className="m-0 text-small text-destructive"
+            >
+              {selectionError}
+            </p>
+          )}
         </fieldset>
         {candidate?.kind === "TrustedLocalUnconfinedV1" ? (
-          <label
-            className={cn(
-              "arbor-command-check",
-              "flex items-center gap-ui-2 text-muted-foreground text-small",
-            )}
-          >
-            <input
-              type="checkbox"
-              checked={trustedLocalConfirmed}
-              onChange={(event) =>
-                setTrustedLocalConfirmed(event.currentTarget.checked)
-              }
-            />
-            {t("governance.forms.sandboxTrustedLocalConfirm")}
-          </label>
+          <Checkbox
+            label={t("governance.forms.sandboxTrustedLocalConfirm")}
+            checked={trustedLocalConfirmed}
+            disabled={isLocked}
+            onCheckedChange={(checked) => {
+              setTrustedLocalConfirmed(checked);
+              setSelectionError(null);
+            }}
+          />
         ) : null}
         {requiresRestrictedDestinations ? (
           <Field
             control="textarea"
             label={t("governance.forms.sandboxDestinationsLabel")}
             value={networkDestinationsText}
-            onChange={setNetworkDestinationsText}
+            disabled={isLocked}
+            error={destinationsError ?? undefined}
+            onChange={(next) => {
+              setNetworkDestinationsText(next);
+              setDestinationsError(null);
+            }}
+            onKeyDown={(event) => {
+              if (
+                (event.ctrlKey || event.metaKey) &&
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                !isLocked
+              ) {
+                event.preventDefault();
+                doSubmit();
+              }
+            }}
             placeholder="https://service.example"
           />
         ) : candidate?.kind === "OsEnforced" &&
@@ -194,18 +252,35 @@ export function DecideSandboxPolicyForm({
           <p>{t("governance.forms.sandboxEnabledNotice")}</p>
         ) : null}
         <Field
-          control="input"
-          label={t("governance.forms.sandboxExpiresLabel")}
-          value={expiresAt}
-          onChange={setExpiresAt}
-          placeholder="2030-01-01T00:00:00Z"
+          control="select"
+          label={t("governance.forms.grantExpires")}
+          value={durationPreset}
+          disabled={isLocked}
+          options={durationPresetOptions(t)}
+          onChange={(next) => {
+            setDurationPreset(next as DurationPreset);
+            setCustomExpiryError(null);
+          }}
         />
-        {validationError === null ? null : (
-          <p role="alert" className="arbor-form-error">
-            {validationError}
-          </p>
-        )}
-        <FormFeedback state={state} onRetry={() => doSubmit()} />
+        {durationPreset === "custom" ? (
+          <Field
+            control="input"
+            type="datetime-local"
+            label={t("governance.forms.customExpiryLabel")}
+            value={customExpiry}
+            disabled={isLocked}
+            error={customExpiryError ?? undefined}
+            onChange={(next) => {
+              setCustomExpiry(next);
+              setCustomExpiryError(null);
+            }}
+          />
+        ) : null}
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
         {state.rejection === "StaleSandboxPolicyInputs" ? (
           <p role="status">{t("governance.forms.sandboxStaleNotice")}</p>
         ) : null}
@@ -213,12 +288,11 @@ export function DecideSandboxPolicyForm({
           <Button
             type="submit"
             disabled={
+              isLocked ||
               candidate === undefined ||
-              expiresAt.length === 0 ||
               (candidate.kind === "TrustedLocalUnconfinedV1" &&
                 !trustedLocalConfirmed) ||
-              (requiresRestrictedDestinations && destinations.length === 0) ||
-              state.phase === "submitting"
+              (requiresRestrictedDestinations && destinations.length === 0)
             }
           >
             {t("governance.forms.sandboxSubmit")}

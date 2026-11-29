@@ -26,15 +26,21 @@ export function ProjectDirectoryList({
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const directory = useQuery({
     queryKey: ["project-directory"],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetchProjectDirectory({
         token: session.token,
+        signal,
         onUnauthenticated: session.reportUnauthenticated,
+      }).then((outcome) => {
+        if (!outcome.ok) throw outcome.problem;
+        return outcome;
       }),
     enabled: session.token !== null,
   });
   const allProjects =
     directory.data?.ok === true ? directory.data.dto.projects : [];
+  const showControls =
+    allProjects.length > 0 || filterText.trim().length > 0 || showArchived;
   const projects = allProjects.filter(
     (project) =>
       (showArchived || project.lifecycle === "Open") &&
@@ -53,24 +59,29 @@ export function ProjectDirectoryList({
       className="grid min-w-0 gap-ui-2"
       aria-label={t("shell.projectDirectory.ariaLabel")}
     >
-      <div className="flex flex-wrap items-end gap-ui-3 text-caption text-muted-foreground">
-        <label htmlFor={filterInputId} className="grid min-w-0 flex-1 gap-ui-1">
-          {t("shell.projectDirectory.filterLabel")}
-          <Input
-            id={filterInputId}
-            type="search"
-            value={filterText}
-            placeholder={t("shell.projectDirectory.filterPlaceholder")}
-            onChange={(event) => setFilterText(event.target.value)}
-            className="box-border min-w-0 w-full rounded-sm border border-solid border-border bg-card p-ui-2 text-foreground"
+      {showControls ? (
+        <div className="flex flex-wrap items-end gap-ui-3 text-caption text-muted-foreground">
+          <label
+            htmlFor={filterInputId}
+            className="grid min-w-0 flex-1 gap-ui-1"
+          >
+            {t("shell.projectDirectory.filterLabel")}
+            <Input
+              id={filterInputId}
+              type="search"
+              value={filterText}
+              placeholder={t("shell.projectDirectory.filterPlaceholder")}
+              onChange={(event) => setFilterText(event.target.value)}
+              className="box-border min-w-0 w-full rounded-sm border border-solid border-border bg-card p-ui-2 text-foreground"
+            />
+          </label>
+          <Checkbox
+            label={t("shell.projectDirectory.showArchived")}
+            checked={showArchived}
+            onCheckedChange={setShowArchived}
           />
-        </label>
-        <Checkbox
-          label={t("shell.projectDirectory.showArchived")}
-          checked={showArchived}
-          onCheckedChange={setShowArchived}
-        />
-      </div>
+        </div>
+      ) : null}
       {copyStatus !== null ? <p role="status">{copyStatus}</p> : null}
       {directory.isPending ? (
         <Empty>{t("shell.projectDirectory.loading")}</Empty>

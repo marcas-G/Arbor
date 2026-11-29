@@ -15,6 +15,7 @@ type PermissionProps = {
   readonly objective: string;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 };
 
 export function WorkspaceFilePermissionForm(props: PermissionProps) {
@@ -33,6 +34,7 @@ function WorkspaceToolPermissionForm({
   objective,
   token,
   onSubmitted,
+  onAbandonRefetch,
   capability,
 }: PermissionProps & {
   readonly capability: "fs:write" | "shell:exec";
@@ -41,16 +43,19 @@ function WorkspaceToolPermissionForm({
   const commands = capability === "shell:exec";
   const [hours, setHours] = useState("persistent");
   const grantId = useRef<string | null>(null);
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted: (receipt) => {
-      grantId.current = null;
-      onSubmitted(receipt);
-    },
-  });
-  const locked =
-    state.phase === "submitting" || state.phase === "transport-failed";
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted: (receipt) => {
+        grantId.current = null;
+        onSubmitted(receipt);
+      },
+      onAbandonRefetch,
+      onReleasePending: () => {
+        grantId.current = null;
+      },
+    });
   const doSubmit = (): void => {
     const duration = Number(hours);
     if (hours !== "persistent" && ![1, 8, 24].includes(duration)) return;
@@ -97,7 +102,7 @@ function WorkspaceToolPermissionForm({
               ? t("governance.forms.filePermCommandDuration")
               : t("governance.forms.filePermWriteDuration")
           }
-          disabled={locked}
+          disabled={isLocked}
           value={hours}
           onChange={setHours}
           options={[
@@ -110,7 +115,11 @@ function WorkspaceToolPermissionForm({
             { value: "24", label: t("governance.common.duration24h") },
           ]}
         />
-        <FormFeedback state={state} onRetry={doSubmit} />
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
         {state.phase === "committed" ? (
           <p role="status">
             {commands
@@ -119,7 +128,7 @@ function WorkspaceToolPermissionForm({
             {t("governance.forms.filePermPostGrantHint")}
           </p>
         ) : null}
-        <Button variant="primary" type="submit" disabled={locked}>
+        <Button variant="primary" type="submit" disabled={isLocked}>
           {commands
             ? t("governance.forms.filePermCommandSubmit")
             : t("governance.forms.filePermWriteSubmit")}

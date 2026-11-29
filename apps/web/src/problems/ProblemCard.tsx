@@ -5,6 +5,7 @@
  * Retry affordances follow `retryDisposition`, never guess it client-side.
  */
 import type { Problem } from "@arbor/api-contracts";
+import type { ReactNode } from "react";
 import { notifyConfigurationRequired } from "../api/modelConfigurationEvents.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
@@ -12,6 +13,8 @@ import { Empty } from "../components/Empty.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { Mono } from "../views/shared.js";
+
+export type CommandSafetyMode = "retry-locked" | "failed-editable";
 
 export function ProblemDetail({ problem }: { readonly problem: Problem }) {
   const { t } = useI18n();
@@ -47,7 +50,57 @@ export function ProblemDetail({ problem }: { readonly problem: Problem }) {
   );
 }
 
-function UnauthenticatedTreatment({ problem }: { readonly problem: Problem }) {
+function CommandSafetySection({
+  safetyMode,
+  onRetry,
+  onAbandon,
+}: {
+  readonly safetyMode?: CommandSafetyMode | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  readonly onAbandon?: (() => void) | undefined;
+}) {
+  const { t } = useI18n();
+  if (safetyMode === "retry-locked") {
+    return (
+      <div className="flex flex-col items-start gap-ui-2 rounded-sm border border-solid border-attention bg-accent p-ui-2 text-small text-foreground">
+        <strong className="font-semibold">
+          {t("problems.commandSafety.retryLockedTitle")}
+        </strong>
+        <p className="m-0 text-muted-foreground">
+          {t("problems.commandSafety.retryLockedHint")}
+        </p>
+        <div className="flex flex-wrap items-center gap-ui-2">
+          {onRetry === undefined ? null : (
+            <Button variant="primary" onClick={onRetry}>
+              {t("problems.commandSafety.retryOriginal")}
+            </Button>
+          )}
+          {onAbandon === undefined ? null : (
+            <Button variant="quiet" onClick={onAbandon}>
+              {t("problems.commandSafety.abandonAndUnlock")}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (safetyMode === "failed-editable") {
+    return (
+      <p className="m-0 text-small text-muted-foreground">
+        {t("problems.commandSafety.failedEditableHint")}
+      </p>
+    );
+  }
+  return null;
+}
+
+function UnauthenticatedTreatment({
+  problem,
+  safetyFooter,
+}: {
+  readonly problem: Problem;
+  readonly safetyFooter?: ReactNode;
+}) {
   const { t } = useI18n();
   return (
     <div
@@ -62,12 +115,19 @@ function UnauthenticatedTreatment({ problem }: { readonly problem: Problem }) {
       </h2>
       <Badge tone="danger">{t("problems.unauthenticated.badge")}</Badge>
       <p>{t("problems.unauthenticated.description")}</p>
+      {safetyFooter}
       <ProblemDetail problem={problem} />
     </div>
   );
 }
 
-function ForbiddenTreatment({ problem }: { readonly problem: Problem }) {
+function ForbiddenTreatment({
+  problem,
+  safetyFooter,
+}: {
+  readonly problem: Problem;
+  readonly safetyFooter?: ReactNode;
+}) {
   const { t } = useI18n();
   const isLocalConfigRequired =
     problem.code === "local-configuration-required" ||
@@ -89,6 +149,7 @@ function ForbiddenTreatment({ problem }: { readonly problem: Problem }) {
           ? t("settings.modelServices.gate.localConfigurationRequired")
           : t("problems.forbidden.description")}
       </p>
+      {safetyFooter}
       <ProblemDetail problem={problem} />
     </div>
   );
@@ -97,13 +158,18 @@ function ForbiddenTreatment({ problem }: { readonly problem: Problem }) {
 function NotFoundTreatment({
   problem,
   onBack,
+  safetyFooter,
 }: {
   readonly problem: Problem;
   readonly onBack?: (() => void) | undefined;
+  readonly safetyFooter?: ReactNode;
 }) {
   const { t } = useI18n();
   return (
-    <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
+    <div
+      className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}
+      role={safetyFooter ? "alert" : undefined}
+    >
       <Empty
         action={
           onBack === undefined ? undefined : (
@@ -115,12 +181,19 @@ function NotFoundTreatment({
       >
         {t("problems.notFound.description")}
       </Empty>
+      {safetyFooter}
       <ProblemDetail problem={problem} />
     </div>
   );
 }
 
-function InvalidRequestTreatment({ problem }: { readonly problem: Problem }) {
+function InvalidRequestTreatment({
+  problem,
+  safetyFooter,
+}: {
+  readonly problem: Problem;
+  readonly safetyFooter?: ReactNode;
+}) {
   const { t } = useI18n();
   return (
     <div
@@ -135,6 +208,7 @@ function InvalidRequestTreatment({ problem }: { readonly problem: Problem }) {
       </h2>
       <Badge tone="attention">{t("problems.invalidRequest.badge")}</Badge>
       <p>{t("problems.invalidRequest.description")}</p>
+      {safetyFooter}
       <ProblemDetail problem={problem} />
     </div>
   );
@@ -143,9 +217,13 @@ function InvalidRequestTreatment({ problem }: { readonly problem: Problem }) {
 function StaleTreatment({
   problem,
   onRetry,
+  hideDefaultRetry = false,
+  safetyFooter,
 }: {
   readonly problem: Problem;
   readonly onRetry?: (() => void) | undefined;
+  readonly hideDefaultRetry?: boolean | undefined;
+  readonly safetyFooter?: ReactNode;
 }) {
   const { t } = useI18n();
   return (
@@ -161,11 +239,12 @@ function StaleTreatment({
       </h2>
       <Badge tone="attention">{t("problems.stale.badge")}</Badge>
       <p>{t("problems.stale.description")}</p>
-      {onRetry === undefined ? null : (
+      {hideDefaultRetry || onRetry === undefined ? null : (
         <Button variant="quiet" onClick={onRetry}>
           {t("problems.stale.retry")}
         </Button>
       )}
+      {safetyFooter}
       <ProblemDetail problem={problem} />
     </div>
   );
@@ -174,9 +253,13 @@ function StaleTreatment({
 function UnavailableTreatment({
   problem,
   onRetry,
+  hideDefaultRetry = false,
+  safetyFooter,
 }: {
   readonly problem: Problem;
   readonly onRetry?: (() => void) | undefined;
+  readonly hideDefaultRetry?: boolean | undefined;
+  readonly safetyFooter?: ReactNode;
 }) {
   const { t } = useI18n();
   const retryable = problem.retryDisposition === "retryable";
@@ -225,17 +308,24 @@ function UnavailableTreatment({
           ? t("problems.unavailable.retryableDescription")
           : t("problems.unavailable.nonRetryableDescription")}
       </p>
-      {retryable && onRetry !== undefined ? (
+      {!hideDefaultRetry && retryable && onRetry !== undefined ? (
         <Button variant="quiet" onClick={onRetry}>
           {t("problems.unavailable.retry")}
         </Button>
       ) : null}
+      {safetyFooter}
       <ProblemDetail problem={problem} />
     </div>
   );
 }
 
-function UnknownTreatment({ problem }: { readonly problem: Problem }) {
+function UnknownTreatment({
+  problem,
+  safetyFooter,
+}: {
+  readonly problem: Problem;
+  readonly safetyFooter?: ReactNode;
+}) {
   const { t } = useI18n();
   return (
     <div
@@ -249,6 +339,7 @@ function UnknownTreatment({ problem }: { readonly problem: Problem }) {
         {t("problems.unknown.title")}
       </h2>
       <Badge tone="muted">{t("problems.unknown.badge")}</Badge>
+      {safetyFooter}
       <ProblemDetail problem={problem} />
     </div>
   );
@@ -258,25 +349,70 @@ export function ProblemCard({
   problem,
   onBack,
   onRetry,
+  onAbandon,
+  safetyMode,
 }: {
   readonly problem: Problem;
   readonly onBack?: (() => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
+  readonly onAbandon?: (() => void) | undefined;
+  readonly safetyMode?: CommandSafetyMode | undefined;
 }) {
+  const hideDefaultRetry = safetyMode === "retry-locked";
+  const safetyFooter =
+    safetyMode !== undefined ? (
+      <CommandSafetySection
+        safetyMode={safetyMode}
+        onRetry={onRetry}
+        onAbandon={onAbandon}
+      />
+    ) : undefined;
   switch (problem.category) {
     case "unauthenticated":
-      return <UnauthenticatedTreatment problem={problem} />;
+      return (
+        <UnauthenticatedTreatment
+          problem={problem}
+          safetyFooter={safetyFooter}
+        />
+      );
     case "forbidden":
-      return <ForbiddenTreatment problem={problem} />;
+      return (
+        <ForbiddenTreatment problem={problem} safetyFooter={safetyFooter} />
+      );
     case "not-found":
-      return <NotFoundTreatment problem={problem} onBack={onBack} />;
+      return (
+        <NotFoundTreatment
+          problem={problem}
+          onBack={onBack}
+          safetyFooter={safetyFooter}
+        />
+      );
     case "invalid-request":
-      return <InvalidRequestTreatment problem={problem} />;
+      return (
+        <InvalidRequestTreatment
+          problem={problem}
+          safetyFooter={safetyFooter}
+        />
+      );
     case "stale":
-      return <StaleTreatment problem={problem} onRetry={onRetry} />;
+      return (
+        <StaleTreatment
+          problem={problem}
+          onRetry={onRetry}
+          hideDefaultRetry={hideDefaultRetry}
+          safetyFooter={safetyFooter}
+        />
+      );
     case "unavailable":
-      return <UnavailableTreatment problem={problem} onRetry={onRetry} />;
+      return (
+        <UnavailableTreatment
+          problem={problem}
+          onRetry={onRetry}
+          hideDefaultRetry={hideDefaultRetry}
+          safetyFooter={safetyFooter}
+        />
+      );
     default:
-      return <UnknownTreatment problem={problem} />;
+      return <UnknownTreatment problem={problem} safetyFooter={safetyFooter} />;
   }
 }

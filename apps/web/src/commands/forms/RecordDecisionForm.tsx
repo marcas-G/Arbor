@@ -4,7 +4,7 @@
  * structured contexts only (W-00 proof: gov: entryKey binding) — no manual
  * proposalId entry path in the product surface.
  */
-import { type FormEvent, useMemo } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
@@ -34,31 +34,48 @@ export function RecordDecisionForm({
   target,
   token,
   onSubmitted,
+  onAbandonRefetch,
 }: {
   readonly actor: string;
   readonly projectId: string;
   readonly target: DecisionTarget;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const schema = useMemo(() => makeRecordDecisionSchema(t), [t]);
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted,
-  });
-  const { handleSubmit, setValue, watch } = useForm<DecisionValues>({
-    resolver: zodResolver(schema) as Resolver<DecisionValues>,
-    defaultValues: {
-      proposalId: target.proposalId,
-      expectedProposalRevision: target.proposalRevision,
-      outcome: "Approve",
-    },
-  });
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted,
+      onAbandonRefetch,
+    });
+  const { handleSubmit, setValue, watch, formState, clearErrors } =
+    useForm<DecisionValues>({
+      resolver: zodResolver(schema) as Resolver<DecisionValues>,
+      defaultValues: {
+        proposalId: target.proposalId,
+        expectedProposalRevision: target.proposalRevision,
+        outcome: "Approve",
+      },
+    });
+  useEffect(() => {
+    if (isLocked) return;
+    setValue("proposalId", target.proposalId);
+    setValue("expectedProposalRevision", target.proposalRevision);
+  }, [isLocked, setValue, target.proposalId, target.proposalRevision]);
+
   const outcome = watch("outcome");
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
+    if (outcome !== "Approve" && outcome !== "Reject") {
+      setDecisionError(t("governance.validation.decisionRequired"));
+      return;
+    }
+    setDecisionError(null);
     void handleSubmit((values) =>
       submit("RecordDecision", projectId, {
         proposalId: values.proposalId,
@@ -67,34 +84,55 @@ export function RecordDecisionForm({
       }),
     )();
   };
+  const fieldError =
+    decisionError ??
+    (formState.errors.outcome !== undefined
+      ? t("governance.validation.decisionRequired")
+      : undefined);
+
   return (
     <Card title={t("governance.forms.decisionTitle")}>
       <form
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
+        onKeyDown={(event) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            event.key === "Enter" &&
+            !event.nativeEvent.isComposing &&
+            !isLocked
+          ) {
+            event.preventDefault();
+            doSubmit();
+          }
+        }}
       >
         <p>{target.summary}</p>
         <Field
           control="select"
           label={t("governance.forms.decisionField")}
-          disabled={
-            state.phase === "submitting" || state.phase === "transport-failed"
-          }
+          disabled={isLocked}
           value={outcome}
+          error={fieldError}
           onChange={(next) => {
             setValue("outcome", next as DecisionValues["outcome"]);
+            setDecisionError(null);
+            clearErrors("outcome");
           }}
           options={[
             { value: "Approve", label: t("governance.forms.decisionApprove") },
             { value: "Reject", label: t("governance.forms.decisionReject") },
           ]}
         />
-        <FormFeedback state={state} onRetry={() => doSubmit()} />
-        <Button
-          variant="primary"
-          type="submit"
-          disabled={state.phase === "submitting"}
-        >
+        <p className="m-0 text-caption text-muted-foreground">
+          {t("governance.forms.approvalShortcutHint")}
+        </p>
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
+        <Button variant="primary" type="submit" disabled={isLocked}>
           {t("governance.forms.decisionSubmit")}
         </Button>
       </form>

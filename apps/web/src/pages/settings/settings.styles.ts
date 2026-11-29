@@ -8,10 +8,10 @@ const styles = {
     "m-0 font-sans text-display [font-weight:720] text-foreground tracking-[-0.03em]",
   pageIntro: "m-[var(--arbor-space-1)_0_0] text-muted-foreground text-small",
   settingsGrid:
-    "grid grid-cols-[minmax(0,_1.35fr)_minmax(19rem,_0.65fr)] items-start gap-ui-5 max-[72rem]:grid-cols-1",
+    "grid grid-cols-[minmax(0,_1.35fr)_minmax(19rem,_0.65fr)] items-start gap-ui-5 max-[64rem]:grid-cols-1",
   primaryColumn: "flex min-w-0 flex-col gap-ui-5",
   secondaryColumn:
-    "flex min-w-0 flex-col gap-ui-5 sticky top-[calc(64px_+_var(--arbor-space-4))] max-[72rem]:static",
+    "flex min-w-0 flex-col gap-ui-5 sticky top-[calc(64px_+_var(--arbor-space-4))] max-[64rem]:static",
   section: "flex flex-col gap-ui-3",
   sectionTitle: "m-0 font-sans text-title [font-weight:680] text-foreground",
   stack: "flex flex-col gap-ui-3",

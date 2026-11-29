@@ -221,11 +221,15 @@ describe("D3 Root Workbench shell", () => {
     );
     fireEvent.keyDown(divider, { key: "ArrowRight" });
     expect(shell.dataset.treeBasis).toBe(
-      String(DEFAULT_WORKBENCH_LAYOUT.treeBasis + 2),
+      String(DEFAULT_WORKBENCH_LAYOUT.treeBasis - 2),
+    );
+    fireEvent.keyDown(divider, { key: "ArrowLeft" });
+    expect(shell.dataset.treeBasis).toBe(
+      String(DEFAULT_WORKBENCH_LAYOUT.treeBasis),
     );
     fireEvent.keyDown(divider, { key: "End" });
     expect(shell.dataset.treeBasis).toBe("70");
-    fireEvent.keyDown(divider, { key: "ArrowRight" });
+    fireEvent.keyDown(divider, { key: "ArrowLeft" });
     expect(shell.dataset.treeBasis).toBe("70");
     fireEvent.keyDown(divider, { key: "Home" });
     expect(shell.dataset.treeBasis).toBe("30");
@@ -301,5 +305,118 @@ describe("D3 Root Workbench shell", () => {
     expect(conversation.getAttribute("aria-pressed")).toBe("false");
     expect(shell.dataset.mobilePane).toBe("tree");
     expect(location.pathname).not.toContain("conversation");
+  });
+
+  it("renders pending resource activation banner directly on Workbench with attention and refresh actions", async () => {
+    let attentionCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        if (url === "/views/attention") {
+          attentionCalls += 1;
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                value: {
+                  rows: [
+                    {
+                      source: "WorkspaceResourceActivationPending",
+                      severity: "Attention",
+                      summaryRef: "Project resource activation is pending",
+                      occurredAt: "2026-11-29T00:00:00.000Z",
+                      targetWorkspaceId:
+                        "ws_018f6a2e-0000-7000-8000-000000000001",
+                      dedupKey: "pending:prj_workbench",
+                    },
+                  ],
+                },
+                watermark: 1,
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        const value = url.includes("/transcript")
+          ? transcriptTypical
+          : treeTypical;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            status: 200,
+            body: { value, watermark: 1 },
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+    renderWorkbench();
+    const banner = await screen.findByText(
+      /项目已创建，但资源尚未激活，文件操作暂不可用/,
+      {},
+      { timeout: 5000 },
+    );
+    expect(banner.getAttribute("role")).toBe("status");
+    expect(
+      screen.getByText("Project resource activation is pending"),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    await waitFor(() => expect(attentionCalls).toBeGreaterThanOrEqual(2));
+    fireEvent.click(screen.getByRole("button", { name: "查看关注事项" }));
+    expect(location.pathname).toBe("/p/prj_workbench/attention");
+  });
+
+  it("renders unconfirmed activation notice and ProblemCard when attention query fails on Workbench", async () => {
+    let attentionCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        if (url === "/views/attention") {
+          attentionCalls += 1;
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              problem: {
+                code: "view/unavailable",
+                category: "unavailable",
+                message: "view unavailable",
+                correlationId: null,
+                retryDisposition: "retryable",
+                safeDetails: {},
+              },
+            }),
+            { status: 503 },
+          );
+        }
+        const value = url.includes("/transcript")
+          ? transcriptTypical
+          : treeTypical;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            status: 200,
+            body: { value, watermark: 1 },
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+    renderWorkbench();
+    const notice = await screen.findByText(
+      "无法确认此项目的资源激活状态。请勿重复创建；刷新关注事项后再确认。",
+      {},
+      { timeout: 5000 },
+    );
+    expect(notice.getAttribute("role")).toBe("status");
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(
+      within(alert).getByRole("heading", { name: "服务不可用" }),
+    ).toBeTruthy();
+    expect(within(alert).getByText("连接暂时中断，请重试。")).toBeTruthy();
+    fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(attentionCalls).toBeGreaterThanOrEqual(2));
   });
 });

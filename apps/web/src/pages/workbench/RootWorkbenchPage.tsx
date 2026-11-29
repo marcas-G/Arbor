@@ -28,6 +28,7 @@ import {
 } from "./layoutPreference.js";
 
 type ProjectId = ViewRequestMap["responsibility-tree"]["projectId"];
+type AttentionProjectId = ViewRequestMap["attention"]["projectId"];
 
 export {
   DEFAULT_WORKBENCH_LAYOUT,
@@ -260,6 +261,15 @@ export function RootWorkbenchPage({
   const projectTree = useViewQuery("responsibility-tree", {
     projectId: route.projectId as ProjectId,
   });
+  const attention = useViewQuery("attention", {
+    projectId: route.projectId as AttentionProjectId,
+  });
+  const attentionRows = Array.isArray(attention.data?.rows)
+    ? attention.data.rows
+    : [];
+  const pendingActivationRow = attentionRows.find(
+    (row) => row.source === "WorkspaceResourceActivationPending",
+  );
   const projectTreePresented =
     projectTree.data === undefined
       ? undefined
@@ -441,6 +451,71 @@ export function RootWorkbenchPage({
         )}
       </header>
 
+      {attention.isError ? (
+        <section
+          className="flex flex-col gap-2 rounded-md border border-solid border-border border-l-[3px] border-l-attention bg-card p-3 shadow-card"
+          aria-label={t("views.attentionPage.title")}
+        >
+          <p className="m-0 text-small text-foreground" role="status">
+            {t("views.attentionPage.loadActivationWarning")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="quiet"
+              onClick={() => {
+                navigate({ name: "attention", projectId: route.projectId });
+              }}
+            >
+              {t("views.workbench.openAttention")}
+            </Button>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                void attention.refetch();
+              }}
+            >
+              {t("views.workbench.refreshStatus")}
+            </Button>
+          </div>
+          <ProblemCard
+            problem={problemFromUnknown(attention.error)}
+            onRetry={() => {
+              void attention.refetch();
+            }}
+          />
+        </section>
+      ) : pendingActivationRow !== undefined ? (
+        <section
+          className="flex flex-col gap-2 rounded-md border border-solid border-border border-l-[3px] border-l-attention bg-card p-3 shadow-card"
+          aria-label={t("views.attentionPage.title")}
+        >
+          <p className="m-0 text-small text-foreground" role="status">
+            {t("views.attentionPage.activationPendingBanner")}
+          </p>
+          <p className="m-0 text-caption text-muted-foreground">
+            {pendingActivationRow.summaryRef}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="quiet"
+              onClick={() => {
+                navigate({ name: "attention", projectId: route.projectId });
+              }}
+            >
+              {t("views.workbench.openAttention")}
+            </Button>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                void attention.refetch();
+              }}
+            >
+              {t("views.workbench.refreshStatus")}
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
       <fieldset
         className="m-0 hidden min-w-0 gap-2 border-0 p-0 max-[48rem]:flex"
         aria-label={t("views.workbench.mobilePaneAriaLabel")}
@@ -506,12 +581,13 @@ export function RootWorkbenchPage({
           onPointerDown={startResize}
           onDoubleClick={resetTreeBasis}
           onKeyDown={(event) => {
+            const delta = layout.order === "tree-first" ? 2 : -2;
             if (event.key === "ArrowLeft") {
               event.preventDefault();
-              setTreeBasis(layout.treeBasis - 2);
+              setTreeBasis(layout.treeBasis - delta);
             } else if (event.key === "ArrowRight") {
               event.preventDefault();
-              setTreeBasis(layout.treeBasis + 2);
+              setTreeBasis(layout.treeBasis + delta);
             } else if (event.key === "Home") {
               event.preventDefault();
               setTreeBasis(MIN_TREE_BASIS);

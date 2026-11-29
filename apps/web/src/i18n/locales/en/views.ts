@@ -1,9 +1,11 @@
 import type { ViewsMessages } from "../../types.js";
+import { viewsConversationEn } from "./viewsConversation.js";
 import { viewsEnumsEn } from "./viewsEnums.js";
 import { viewsQueueEn } from "./viewsQueue.js";
 
 export const viewsEn: ViewsMessages = {
   ...viewsEnumsEn,
+  ...viewsConversationEn,
   queuePage: viewsQueueEn,
   loading: "Loading",
   unknownStatus: "Unknown Status",
@@ -164,8 +166,17 @@ export const viewsEn: ViewsMessages = {
     empty: "No transcript entries",
     you: "You",
     arbor: "Arbor",
+    roleHuman: "Human",
+    roleAssistant: "Arbor",
+    badgeToolCall: "Tool call",
+    badgeToolResult: "Tool result",
+    badgeControlAction: "Control action",
+    badgeObservation: "Observation",
     historicalEntry: "Historical session entry",
     loadMore: "Load more entries",
+    loadingMore: "Loading...",
+    summaryLabel: "Summary",
+    entryCount: "{count} entries",
     events: {
       Message: "Message",
       HumanInput: "Human Input",
@@ -206,6 +217,8 @@ export const viewsEn: ViewsMessages = {
     swapPanes: "Swap workspaces & chat",
     resetSplit: "Reset split ratio",
     resizeAriaLabel: "Resize workspaces and chat split",
+    openAttention: "Open Attention",
+    refreshStatus: "Refresh status",
   },
   tree: {
     title: "Structure",
@@ -300,54 +313,4 @@ export const viewsEn: ViewsMessages = {
     },
   },
   usagePage: { title: "Usage", detailTitle: "Usage Details" },
-  conversationTab: {
-    mainLabel: "Main Conversation",
-    readOnlyLabel: "Transcript (read-only)",
-    empty: "No transcript entries",
-    loadingOlder: "Loading older messages…",
-    attemptStatus: "Processing (attempt {attempt})",
-    stageConnecting: "Connecting to model",
-    stageTool: "Running tool",
-    stageRetrying: "Retrying model request",
-    stageAnswering: "Generating reply",
-    stageAnalyzing: "Analyzing request",
-    toolCallPrefix: "Tool call: {toolName}",
-    queued: "Queued",
-    retryScheduled: "Retry scheduled",
-    retryAtPrefix: "Next attempt at",
-    resume: "Try again",
-    cancel: "Stop response",
-    reasons: {
-      deterministicFailure: "Model did not return a usable reply",
-      deterministicFailureDesc:
-        "Automatic retries are paused. You can try again or stop this response.",
-      authFailed: "Model authentication failed",
-      authFailedDesc: "Check your model credentials and try again.",
-      requestRejected: "Model rejected the request",
-      requestRejectedDesc:
-        "The request is incompatible with the model service. Check model or context configuration.",
-      contextBlocked: "Conversation context is not ready",
-      contextBlockedDesc:
-        "Model calls were paused to avoid using incomplete context.",
-      reconciliationRequired: "Previous call outcome unconfirmed",
-      reconciliationRequiredDesc:
-        "The system needs to reconcile the previous external call before retrying.",
-      retryBudgetExhausted: "Model service unavailable",
-      retryBudgetExhaustedDesc:
-        "Automatic retries stopped. Try again once the service recovers.",
-      defaultTitle: "Response incomplete",
-      defaultDesc:
-        "Automatic retries are paused. You can try again or stop this response.",
-    },
-    cancelled: {
-      humanCancelledTitle: "Stopped by your request",
-      humanCancelledDesc: "Arbor will not continue generating this reply.",
-      projectClosedTitle: "Project archived; reply stopped",
-      projectClosedDesc: "Reopen the project to send new messages.",
-      controlledStopTitle: "Response stopped",
-      controlledStopDesc: "Arbor safely stopped this response.",
-      defaultTitle: "Response stopped",
-      defaultDesc: "Generation did not continue.",
-    },
-  },
 };

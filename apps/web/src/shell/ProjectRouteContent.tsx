@@ -27,6 +27,9 @@ export function ProjectRouteContent({
         token: session.token,
         signal,
         onUnauthenticated: session.reportUnauthenticated,
+      }).then((outcome) => {
+        if (!outcome.ok) throw outcome.problem;
+        return outcome;
       }),
     enabled: session.token !== null,
     staleTime: 0,
@@ -71,11 +74,8 @@ export function ProjectRouteContent({
   ) {
     return <Empty>{t("shell.route.confirmingProject")}</Empty>;
   }
-  if (directory.isError) {
+  if (directory.isError && directory.data === undefined) {
     return <ProblemCard problem={problemFromUnknown(directory.error)} />;
-  }
-  if (directory.data?.ok === false) {
-    return <ProblemCard problem={directory.data.problem} />;
   }
   if (directory.data === undefined) {
     return <Empty>{t("shell.route.directoryUnavailable")}</Empty>;
@@ -87,8 +87,11 @@ export function ProjectRouteContent({
     if (tree.isPending || (tree.isFetching && tree.data === undefined)) {
       return <Empty>{t("shell.route.confirmingWorkspace")}</Empty>;
     }
-    if (tree.isError) {
+    if (tree.isError && tree.data === undefined) {
       return <ProblemCard problem={problemFromUnknown(tree.error)} />;
+    }
+    if (tree.data === undefined) {
+      return <Empty>{t("shell.route.confirmingWorkspace")}</Empty>;
     }
     if (!tree.data.nodes.some((node) => node.workspaceId === workspaceId)) {
       return <Empty>{t("shell.route.objectNotFound")}</Empty>;

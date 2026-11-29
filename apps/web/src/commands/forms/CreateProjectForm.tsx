@@ -2,10 +2,17 @@
  * W-08 — CreateProject form (RHF + Zod over the two user inputs). The full
  * frozen payload is assembled with caller-preallocated prj_/ws_/ses_
  * uuid-v7 ids (DID §4.1 single-transaction bootstrap; ids held across
- * retries like the commandId).
+ * retry-locked retries like the commandId, cleared on settlement or abandon).
  */
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import {
   ProjectDirectoryError,
@@ -20,8 +27,11 @@ import { fetchProjectResources } from "../../api/transport.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Checkbox } from "../../components/ui/checkbox.js";
+import { RadioOption } from "../../components/ui/radio-group.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
+import { SessionContext } from "../../session/SessionContext.js";
 import { makeCreateProjectSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
@@ -77,6 +87,7 @@ export function CreateProjectForm({
   actor,
   token,
   onSubmitted,
+  onAbandonRefetch,
   embedded = false,
   quickStart = false,
   onProjectOpened,
@@ -84,12 +95,15 @@ export function CreateProjectForm({
   readonly actor: string;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onAbandonRefetch?: (() => void) | undefined;
   readonly embedded?: boolean | undefined;
   /** Homepage mode supplies a default project name before folder selection. */
   readonly quickStart?: boolean | undefined;
   readonly onProjectOpened?: ((projectId: string) => void) | undefined;
 }) {
   const { t } = useI18n();
+  const session = useContext(SessionContext);
+  const reportUnauthenticated = session?.reportUnauthenticated;
   const schema = useMemo(() => makeCreateProjectSchema(t), [t]);
   const defaultQuickStartName = t("governance.forms.createDefaultName");
   const idsRef = useRef<{
@@ -97,15 +111,22 @@ export function CreateProjectForm({
     readonly rootWorkspaceId: string;
     readonly sessionId: string;
   } | null>(null);
-  const handleSubmitted = (receipt: CommandReceiptView): void => {
-    idsRef.current = null;
-    onSubmitted(receipt);
-  };
-  const { state, submit } = useCommandSubmission({
-    actor,
-    token,
-    onSubmitted: handleSubmitted,
-  });
+  const preparedSelection = useRef<ResourceSelection | null>(null);
+  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
+    useCommandSubmission({
+      actor,
+      token,
+      onSubmitted: (receipt) => {
+        idsRef.current = null;
+        preparedSelection.current = null;
+        onSubmitted(receipt);
+      },
+      onAbandonRefetch,
+      onReleasePending: () => {
+        idsRef.current = null;
+        preparedSelection.current = null;
+      },
+    });
   const { handleSubmit, setValue, watch, formState } = useForm<CreateValues>({
     resolver: zodResolver(schema) as Resolver<CreateValues>,
     defaultValues: { name: quickStart ? defaultQuickStartName : "" },
@@ -121,7 +142,6 @@ export function CreateProjectForm({
   const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
   const preparingRef = useRef(false);
-  const preparedSelection = useRef<ResourceSelection | null>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -136,6 +156,7 @@ export function CreateProjectForm({
       try {
         outcome = await fetchProjectResources({
           token: token ?? null,
+          onUnauthenticated: reportUnauthenticated,
           ...(signal === undefined ? {} : { signal }),
         });
       } catch (error) {
@@ -165,7 +186,7 @@ export function CreateProjectForm({
           : null;
       });
     },
-    [token],
+    [reportUnauthenticated, token],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -174,10 +195,7 @@ export function CreateProjectForm({
   }, [loadCatalog]);
   const name = watch("name");
   const supportsDirectories = catalog?.directorySelectionSupported === true;
-  const resourceChoiceLocked =
-    preparing ||
-    state.phase === "submitting" ||
-    state.phase === "transport-failed";
+  const resourceChoiceLocked = preparing || isLocked;
   const canCreate =
     !catalogLoading &&
     !catalogError &&
@@ -192,7 +210,7 @@ export function CreateProjectForm({
       let projectName = values.name;
       if (supportsDirectories && !conversationOnly) {
         if (
-          state.phase === "transport-failed" &&
+          state.phase === "retry-locked" &&
           preparedSelection.current !== null
         ) {
           selection = preparedSelection.current;
@@ -205,6 +223,7 @@ export function CreateProjectForm({
               token ?? "local",
               directoryPath,
               createDirectory,
+              { onUnauthenticated: reportUnauthenticated },
             );
             if (!mountedRef.current) return;
             if (prepared.existingProject !== null) {
@@ -301,21 +320,12 @@ export function CreateProjectForm({
             ? t("governance.forms.createNamePlaceholderQuick")
             : t("governance.forms.createNamePlaceholder")
         }
+        error={formState.errors.name?.message}
         value={name}
         onChange={(next) => {
           setValue("name", next, { shouldDirty: true });
         }}
       />
-      {formState.errors.name ? (
-        <p
-          className={cn(
-            "arbor-command-error",
-            "m-0 text-small text-destructive",
-          )}
-        >
-          {formState.errors.name.message}
-        </p>
-      ) : null}
       {supportsDirectories ? (
         <fieldset
           disabled={resourceChoiceLocked}
@@ -328,6 +338,8 @@ export function CreateProjectForm({
               path={directoryPath}
               create={createDirectory}
               disabled={resourceChoiceLocked}
+              error={directoryError ?? undefined}
+              onUnauthenticated={reportUnauthenticated}
               onPathChange={(next) => {
                 setDirectoryPath(next);
                 setDirectoryError(null);
@@ -344,25 +356,15 @@ export function CreateProjectForm({
           ) : (
             <p>{t("governance.forms.createUnboundNotice")}</p>
           )}
-          <label>
-            <input
-              type="checkbox"
-              checked={conversationOnly}
-              onChange={(event) => setConversationOnly(event.target.checked)}
-            />
-            {t("governance.forms.createUnboundCheckbox")}
-          </label>
-          {directoryError ? (
-            <p
-              role="alert"
-              className={cn(
-                "arbor-command-error",
-                "m-0 text-small text-destructive",
-              )}
-            >
-              {directoryError}
-            </p>
-          ) : null}
+          <Checkbox
+            label={t("governance.forms.createUnboundCheckbox")}
+            checked={conversationOnly}
+            disabled={resourceChoiceLocked}
+            onCheckedChange={(checked) => {
+              setConversationOnly(checked);
+              if (checked) setDirectoryError(null);
+            }}
+          />
         </fieldset>
       ) : (
         <fieldset
@@ -373,13 +375,7 @@ export function CreateProjectForm({
           {catalogLoading ? (
             <p role="status">{t("governance.forms.createLoadingProfiles")}</p>
           ) : catalogError ? (
-            <div
-              role="alert"
-              className={cn(
-                "arbor-command-error",
-                "m-0 text-small text-destructive",
-              )}
-            >
+            <div role="alert" className={cn("m-0 text-small text-destructive")}>
               <p>
                 {quickStart
                   ? t("governance.forms.createProfilesErrorQuick")
@@ -394,37 +390,33 @@ export function CreateProjectForm({
               {catalog.profiles.map((profile) => {
                 const choice = profileSelectionOf(profile);
                 return (
-                  <label
+                  <RadioOption
                     key={`${profile.resourceProfileRef}\u0000${profile.version}`}
-                  >
-                    <input
-                      type="radio"
-                      name="project-resource-selection"
-                      checked={isSameSelection(resourceSelection, choice)}
-                      disabled={!profile.available}
-                      onChange={() => setResourceSelection(choice)}
-                    />
-                    <span>{profile.displayName}</span>
-                    <span>
-                      {profile.available
+                    name="project-resource-selection"
+                    value={`${profile.resourceProfileRef}:${profile.version}`}
+                    checked={isSameSelection(resourceSelection, choice)}
+                    disabled={resourceChoiceLocked || !profile.available}
+                    label={profile.displayName}
+                    description={
+                      profile.available
                         ? t("governance.forms.createProfileAvailable")
-                        : t("governance.forms.createProfileUnavailable")}
-                    </span>
-                  </label>
+                        : t("governance.forms.createProfileUnavailable")
+                    }
+                    onSelect={() => setResourceSelection(choice)}
+                  />
                 );
               })}
               {catalog.conversationOnlySupported ? (
-                <label>
-                  <input
-                    type="radio"
-                    name="project-resource-selection"
-                    checked={resourceSelection?._tag === "ConversationOnly"}
-                    onChange={() =>
-                      setResourceSelection({ _tag: "ConversationOnly" })
-                    }
-                  />
-                  <span>{t("governance.forms.createConversationOnly")}</span>
-                </label>
+                <RadioOption
+                  name="project-resource-selection"
+                  value="__conversation_only__"
+                  checked={resourceSelection?._tag === "ConversationOnly"}
+                  disabled={resourceChoiceLocked}
+                  label={t("governance.forms.createConversationOnly")}
+                  onSelect={() =>
+                    setResourceSelection({ _tag: "ConversationOnly" })
+                  }
+                />
               ) : null}
               {catalog.profiles.every((profile) => !profile.available) ? (
                 <p>{t("governance.forms.createNoProfilesHint")}</p>
@@ -437,13 +429,7 @@ export function CreateProjectForm({
         </fieldset>
       )}
       {state.rejection === "ProjectResourceUnavailable" ? (
-        <div
-          role="alert"
-          className={cn(
-            "arbor-command-error",
-            "m-0 text-small text-destructive",
-          )}
-        >
+        <div role="alert" className={cn("m-0 text-small text-destructive")}>
           <p>
             {supportsDirectories
               ? t("governance.forms.createStaleDirectory")
@@ -454,12 +440,16 @@ export function CreateProjectForm({
           </Button>
         </div>
       ) : (
-        <FormFeedback state={state} onRetry={() => doSubmit()} />
+        <FormFeedback
+          state={state}
+          onRetry={() => void retryPending()}
+          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+        />
       )}
       <Button
         variant="primary"
         type="submit"
-        disabled={state.phase === "submitting" || !canCreate}
+        disabled={resourceChoiceLocked || !canCreate}
       >
         {quickStart
           ? t("governance.forms.createSubmitQuick")

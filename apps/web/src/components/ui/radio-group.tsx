@@ -32,7 +32,7 @@ export function RadioOption<Value extends string = string>({
     <label
       htmlFor={inputId}
       className={cn(
-        "inline-flex min-h-6 cursor-pointer items-start gap-ui-2 rounded-sm border border-solid border-border bg-card px-3 py-2 text-small text-foreground transition-colors select-none hover:border-primary has-[:checked]:border-primary has-[:checked]:bg-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+        "inline-flex min-h-6 min-w-6 cursor-pointer items-start gap-ui-2 rounded-sm border border-solid border-border bg-card px-3 py-2 text-small text-foreground transition-colors select-none hover:border-primary has-[:checked]:border-primary has-[:checked]:bg-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
         className,
       )}
     >

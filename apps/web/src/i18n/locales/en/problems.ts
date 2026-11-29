@@ -84,4 +84,15 @@ export const problemsEn: ProblemsMessages = {
     incompleteResponse:
       "Arbor returned incomplete directory details. Please retry.",
   },
+  commandSafety: {
+    retryLockedTitle: "Request outcome unconfirmed — form locked",
+    retryLockedHint:
+      "Retry the exact request, or abandon and refresh the latest state before editing.",
+    failedEditableHint:
+      "Request was not applied. Edit the fields and submit again.",
+    retryOriginal: "Retry original request",
+    abandonAndUnlock: "Abandon & unlock",
+    abandonedNotice:
+      "Form unlocked. The original request's server outcome is unconfirmed—verify the latest state.",
+  },
 };

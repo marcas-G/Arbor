@@ -31,6 +31,15 @@ const localProblem = (code: string): Problem => ({
   safeDetails: {},
 });
 
+const unauthenticatedProblem = (code: string): Problem => ({
+  code,
+  category: "unauthenticated",
+  message: code,
+  correlationId: null,
+  retryDisposition: "non-retryable",
+  safeDetails: {},
+});
+
 const isProblem = (value: unknown): value is Problem => {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -45,6 +54,84 @@ const isProblem = (value: unknown): value is Problem => {
     typeof record.safeDetails === "object" &&
     record.safeDetails !== null
   );
+};
+
+type ParsedJsonOutcome =
+  | { readonly ok: true; readonly parsed: unknown }
+  | { readonly ok: false; readonly problem: Problem };
+
+type TransportScope = "project-resources" | "project-directory" | "view";
+
+const SCOPE_PROBLEM_CODES: Readonly<
+  Record<
+    TransportScope,
+    { readonly unauthenticated: string; readonly nonJson: string }
+  >
+> = {
+  "project-resources": {
+    unauthenticated: "project-resources/unauthenticated",
+    nonJson: "project-resources/non-json-body",
+  },
+  "project-directory": {
+    unauthenticated: "project-directory/unauthenticated",
+    nonJson: "project-directory/non-json-body",
+  },
+  view: {
+    unauthenticated: "view/unauthenticated",
+    nonJson: "view/non-json-body",
+  },
+};
+
+const parseJsonWithAuthEscalation = async (
+  response: Response,
+  scope: TransportScope,
+  onUnauthenticated?: ((problem: Problem) => void) | undefined,
+): Promise<ParsedJsonOutcome> => {
+  const codes = SCOPE_PROBLEM_CODES[scope];
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
+    if (response.status === 401) {
+      const problem = unauthenticatedProblem(codes.unauthenticated);
+      onUnauthenticated?.(problem);
+      return { ok: false, problem };
+    }
+    return { ok: false, problem: localProblem(codes.nonJson) };
+  }
+
+  if (typeof parsed === "object" && parsed !== null) {
+    const record = parsed as Record<string, unknown>;
+    const candidate =
+      record.ok === false && isProblem(record.problem)
+        ? record.problem
+        : isProblem(parsed)
+          ? parsed
+          : null;
+    if (candidate !== null) {
+      if (candidate.category === "unauthenticated") {
+        onUnauthenticated?.(candidate);
+        return { ok: false, problem: candidate };
+      }
+      if (response.status === 401) {
+        const problem: Problem = {
+          ...candidate,
+          category: "unauthenticated",
+          retryDisposition: "non-retryable",
+        };
+        onUnauthenticated?.(problem);
+        return { ok: false, problem };
+      }
+    }
+  }
+
+  if (response.status === 401) {
+    const problem = unauthenticatedProblem(codes.unauthenticated);
+    onUnauthenticated?.(problem);
+    return { ok: false, problem };
+  }
+
+  return { ok: true, parsed };
 };
 
 /** Normalize a query-library rejection after transport validation. */
@@ -111,15 +198,15 @@ export const fetchProjectResources = async (
       problem: localProblem("project-resources/fetch-failed"),
     };
   }
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    return {
-      ok: false,
-      problem: localProblem("project-resources/non-json-body"),
-    };
+  const parsedOutcome = await parseJsonWithAuthEscalation(
+    response,
+    "project-resources",
+    options.onUnauthenticated,
+  );
+  if (!parsedOutcome.ok) {
+    return parsedOutcome;
   }
+  const parsed = parsedOutcome.parsed;
   if (typeof parsed !== "object" || parsed === null) {
     return {
       ok: false,
@@ -142,11 +229,9 @@ export const fetchProjectResources = async (
   if (envelope.ok !== true || typeof body !== "object" || body === null) {
     return {
       ok: false,
-      problem: localProblem(
-        response.status === 401
-          ? "project-resources/unauthenticated"
-          : "project-resources/unavailable",
-      ),
+      problem: isProblem(envelope.problem)
+        ? envelope.problem
+        : localProblem("project-resources/unavailable"),
     };
   }
   const dto = body as Record<string, unknown>;
@@ -205,39 +290,52 @@ export const fetchProjectDirectory = async (
       ok: false,
       problem: localProblem("project-directory/no-session-token"),
     };
+  let response: Response;
   try {
-    const response = await fetch("/projects", {
+    response = await fetch("/projects", {
       headers: { Authorization: `Bearer ${options.token}` },
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
-    const parsed: unknown = await response.json();
-    const configReason = detectConfigurationRequiredReason(
-      response.status,
-      parsed,
-    );
-    if (configReason !== null) {
-      notifyConfigurationRequired(configReason);
-      return { ok: false, problem: localProblem(configReason) };
-    }
-    if (typeof parsed === "object" && parsed !== null) {
-      const record = parsed as Record<string, unknown>;
-      if (
-        record.ok === true &&
-        typeof record.body === "object" &&
-        record.body !== null
-      )
-        return {
-          ok: true,
-          dto: record.body as {
-            readonly projects: ReadonlyArray<ProjectDirectoryEntry>;
-          },
-        };
-      if (record.ok === false && isProblem(record.problem))
-        return { ok: false, problem: record.problem };
-    }
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError")
       throw error;
+    return {
+      ok: false,
+      problem: localProblem("project-directory/fetch-failed"),
+    };
+  }
+  const parsedOutcome = await parseJsonWithAuthEscalation(
+    response,
+    "project-directory",
+    options.onUnauthenticated,
+  );
+  if (!parsedOutcome.ok) {
+    return parsedOutcome;
+  }
+  const parsed = parsedOutcome.parsed;
+  const configReason = detectConfigurationRequiredReason(
+    response.status,
+    parsed,
+  );
+  if (configReason !== null) {
+    notifyConfigurationRequired(configReason);
+    return { ok: false, problem: localProblem(configReason) };
+  }
+  if (typeof parsed === "object" && parsed !== null) {
+    const record = parsed as Record<string, unknown>;
+    if (
+      record.ok === true &&
+      typeof record.body === "object" &&
+      record.body !== null
+    )
+      return {
+        ok: true,
+        dto: record.body as {
+          readonly projects: ReadonlyArray<ProjectDirectoryEntry>;
+        },
+      };
+    if (record.ok === false && isProblem(record.problem))
+      return { ok: false, problem: record.problem };
   }
   return { ok: false, problem: localProblem("project-directory/fetch-failed") };
 };
@@ -267,12 +365,15 @@ export const fetchView = async <View extends keyof ViewRequestMap & string>(
     }
     return { ok: false, problem: localProblem("view/fetch-failed") };
   }
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    return { ok: false, problem: localProblem("view/non-json-body") };
+  const parsedOutcome = await parseJsonWithAuthEscalation(
+    response,
+    "view",
+    options.onUnauthenticated,
+  );
+  if (!parsedOutcome.ok) {
+    return parsedOutcome;
   }
+  const parsed = parsedOutcome.parsed;
   if (typeof parsed === "object" && parsed !== null) {
     const configReason = detectConfigurationRequiredReason(
       response.status,
@@ -295,9 +396,6 @@ export const fetchView = async <View extends keyof ViewRequestMap & string>(
       return { ok: true, dto: dto as ViewResponseMap[View] };
     }
     if (record.ok === false && isProblem(record.problem)) {
-      if (record.problem.category === "unauthenticated") {
-        options.onUnauthenticated?.(record.problem);
-      }
       return { ok: false, problem: record.problem };
     }
   }

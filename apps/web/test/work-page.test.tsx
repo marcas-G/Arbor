@@ -322,4 +322,47 @@ describe("W-06 Work Detail 页", () => {
     expect(screen.getByText("历史验收")).toBeTruthy();
     expect(screen.queryByText("工作操作")).toBeNull();
   });
+
+  it("opens governance forms inside mobileFullscreen right-side Sheets rather than inline in header", async () => {
+    installViews({
+      ...defaultHandlers,
+      "work-detail": () => ({
+        dto: {
+          ...workDetailCurrent,
+          blockedEpisode: workDetailBlocked.blockedEpisode,
+        },
+      }),
+      verification: () => ({ dto: verificationEligible }),
+    });
+    const { container } = renderWork(WORK_CURRENT);
+    await screen.findByRole(
+      "heading",
+      { level: 1, name: "当前工作目标" },
+      { timeout: 5000 },
+    );
+    expect(container.querySelector("header form")).toBeNull();
+
+    const cases = [
+      { button: "验收工作成果", sheetTitle: "验收成果" },
+      { button: "调整方向", sheetTitle: "纠偏" },
+      { button: "文件权限", sheetTitle: "文件权限" },
+      { button: "命令权限", sheetTitle: "命令权限" },
+    ] as const;
+
+    for (const item of cases) {
+      fireEvent.click(
+        await screen.findByRole(
+          "button",
+          { name: item.button },
+          { timeout: 5000 },
+        ),
+      );
+      const dialog = screen.getByRole("dialog", { name: item.sheetTitle });
+      expect(dialog.getAttribute("data-mobile-fullscreen")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+      expect(
+        screen.queryByRole("dialog", { name: item.sheetTitle }),
+      ).toBeNull();
+    }
+  });
 });

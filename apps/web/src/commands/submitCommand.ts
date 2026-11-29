@@ -30,12 +30,26 @@ const activeUnavailableMessage = (): string =>
     ? enMessages.problems.unavailableMessage
     : zhCNMessages.problems.unavailableMessage;
 
+const activeUnauthenticatedMessage = (): string =>
+  typeof document !== "undefined" && document.documentElement.lang === "en"
+    ? enMessages.problems.unauthenticated.description
+    : zhCNMessages.problems.unauthenticated.description;
+
 const unavailableProblem = (detail: string): Problem => ({
   code: "transport/unavailable",
   category: "unavailable",
   message: activeUnavailableMessage(),
   correlationId: null,
   retryDisposition: "retryable",
+  safeDetails: { detail },
+});
+
+const unauthenticatedProblem = (detail: string): Problem => ({
+  code: "auth/unauthenticated",
+  category: "unauthenticated",
+  message: activeUnauthenticatedMessage(),
+  correlationId: null,
+  retryDisposition: "non-retryable",
   safeDetails: { detail },
 });
 
@@ -70,6 +84,7 @@ const isProblem = (value: unknown): value is Problem => {
 export async function submitCommand(
   envelope: ExternalCommandEnvelope,
   token?: string | undefined,
+  onUnauthenticated?: ((problem: Problem) => void) | undefined,
 ): Promise<TransportResponse<CommandReceiptView>> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -95,6 +110,15 @@ export async function submitCommand(
   try {
     parsed = await response.json();
   } catch {
+    if (response.status === 401) {
+      const problem = unauthenticatedProblem("non-JSON response body");
+      onUnauthenticated?.(problem);
+      return {
+        ok: false,
+        status: response.status,
+        problem,
+      };
+    }
     return {
       ok: false,
       status: response.status,
@@ -129,12 +153,40 @@ export async function submitCommand(
       return { ok: true, status: response.status, body: record.body };
     }
     if (record.ok === false && isProblem(record.problem)) {
+      if (
+        record.problem.category === "unauthenticated" ||
+        response.status === 401
+      ) {
+        const problem: Problem =
+          record.problem.category === "unauthenticated"
+            ? record.problem
+            : {
+                ...record.problem,
+                category: "unauthenticated",
+                retryDisposition: "non-retryable",
+              };
+        onUnauthenticated?.(problem);
+        return {
+          ok: false,
+          status: response.status,
+          problem,
+        };
+      }
       return {
         ok: false,
         status: response.status,
         problem: record.problem,
       };
     }
+  }
+  if (response.status === 401) {
+    const problem = unauthenticatedProblem("unexpected response body");
+    onUnauthenticated?.(problem);
+    return {
+      ok: false,
+      status: response.status,
+      problem,
+    };
   }
   return {
     ok: false,

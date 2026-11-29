@@ -335,10 +335,6 @@ describe("W-05 Workspace page", () => {
     );
     fireEvent.click(osChoice);
     fireEvent.change(
-      screen.getByLabelText("策略过期时间（ISO 8601，需包含时区）"),
-      { target: { value: "2099-10-12T08:30:00Z" } },
-    );
-    fireEvent.change(
       screen.getByLabelText("受限网络目的地（每行一个 HTTPS 地址）"),
       { target: { value: "https://a.example" } },
     );

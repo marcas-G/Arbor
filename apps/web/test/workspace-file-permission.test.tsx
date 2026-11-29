@@ -111,7 +111,7 @@ describe("contextual file permission", () => {
       },
     });
     clock.mockReturnValue(1794666000000 + 300000);
-    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试原请求" }));
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledOnce());
     expect(requests[1]?.commandId).toBe(requests[0]?.commandId);
     expect(requests[1]?.payload).toEqual(requests[0]?.payload);

@@ -461,7 +461,7 @@ describe("conversation tab", () => {
     expect(
       (screen.getByLabelText("消息") as HTMLTextAreaElement).disabled,
     ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    fireEvent.click(screen.getByRole("button", { name: "重试原请求" }));
     await waitFor(() => expect(harness.commandCalls.length).toBe(2));
     const first = harness.commandCalls[0]?.payload as Record<string, unknown>;
     const second = harness.commandCalls[1]?.payload as Record<string, unknown>;
@@ -659,7 +659,7 @@ describe("conversation tab", () => {
     );
     const retry = await screen.findByRole(
       "button",
-      { name: "重试" },
+      { name: "重试原请求" },
       { timeout: 5000 },
     );
     expect(

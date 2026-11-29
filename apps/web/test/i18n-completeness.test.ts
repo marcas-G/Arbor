@@ -561,3 +561,88 @@ describe("PR-2 TechnicalIdChip", () => {
     expect(screen.getByText("4")).toBeTruthy();
   });
 });
+
+describe("resilience, command safety, governance sheets, and markdown i18n keys", () => {
+  it("provides non-empty zh-CN and en translations and matching placeholder parameters for all new UI keys", () => {
+    const requiredKeys = [
+      "shell.disconnectedBanner.title",
+      "shell.disconnectedBanner.hint",
+      "shell.disconnectedBanner.reconnect",
+      "shell.disconnectedBanner.reconnecting",
+      "shell.bootstrap.missingActor",
+      "problems.commandSafety.retryLockedTitle",
+      "problems.commandSafety.retryLockedHint",
+      "problems.commandSafety.failedEditableHint",
+      "problems.commandSafety.retryOriginal",
+      "problems.commandSafety.abandonAndUnlock",
+      "problems.commandSafety.abandonedNotice",
+      "governance.validation.decisionRequired",
+      "governance.validation.customExpiryInvalid",
+      "governance.forms.stopQuietTrigger",
+      "governance.forms.stopDialogTitle",
+      "governance.forms.stopDialogDesc",
+      "governance.forms.stopDialogCancel",
+      "governance.forms.approvalShortcutHint",
+      "governance.forms.duration1h",
+      "governance.forms.duration8h",
+      "governance.forms.duration24h",
+      "governance.forms.duration7d",
+      "governance.forms.durationCustom",
+      "governance.forms.customExpiryLabel",
+      "governance.forms.customExpiryInvalid",
+      "views.markdown.copyCode",
+      "views.markdown.copiedCode",
+      "views.markdown.copyCodeFailed",
+      "views.markdown.defaultCodeLanguage",
+      "views.sheets.steerWork",
+      "views.sheets.acceptOutcome",
+      "views.sheets.filePermissions",
+      "views.sheets.commandPermissions",
+      "views.sheets.workspaceGovernance",
+      "views.conversationTab.stageConnectingLive",
+      "views.conversationTab.stageDone",
+      "views.conversationTab.stageError",
+      "views.conversationTab.scrollToBottom",
+      "views.conversationTab.childReadOnlyBanner",
+      "views.conversationTab.openSteer",
+      "views.transcript.roleHuman",
+      "views.transcript.roleAssistant",
+      "views.transcript.badgeToolCall",
+      "views.transcript.badgeToolResult",
+      "views.transcript.badgeControlAction",
+      "views.transcript.badgeObservation",
+      "views.transcript.loadingMore",
+      "views.transcript.summaryLabel",
+      "views.transcript.entryCount",
+      "views.workbench.openAttention",
+      "views.workbench.refreshStatus",
+    ] as const;
+
+    const zhLeaves = new Map(
+      collectLeafPaths(zhCNMessages).map((leaf) => [
+        leaf.path,
+        String(leaf.value),
+      ]),
+    );
+    const enLeaves = new Map(
+      collectLeafPaths(enMessages).map((leaf) => [
+        leaf.path,
+        String(leaf.value),
+      ]),
+    );
+
+    for (const key of requiredKeys) {
+      const zhVal = zhLeaves.get(key);
+      const enVal = enLeaves.get(key);
+      expect(zhVal, `missing zh-CN key ${key}`).toBeTruthy();
+      expect(enVal, `missing en key ${key}`).toBeTruthy();
+      const zhParams = [...(zhVal ?? "").matchAll(/\{([A-Za-z0-9_]+)\}/g)]
+        .map((m) => m[1])
+        .sort();
+      const enParams = [...(enVal ?? "").matchAll(/\{([A-Za-z0-9_]+)\}/g)]
+        .map((m) => m[1])
+        .sort();
+      expect(zhParams, `parameter mismatch for ${key}`).toEqual(enParams);
+    }
+  });
+});

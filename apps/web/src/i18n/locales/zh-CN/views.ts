@@ -1,9 +1,11 @@
 import type { ViewsMessages } from "../../types.js";
+import { viewsConversationZhCN } from "./viewsConversation.js";
 import { viewsEnumsZhCN } from "./viewsEnums.js";
 import { viewsQueueZhCN } from "./viewsQueue.js";
 
 export const viewsZhCN: ViewsMessages = {
   ...viewsEnumsZhCN,
+  ...viewsConversationZhCN,
   queuePage: viewsQueueZhCN,
   loading: "加载中",
   unknownStatus: "未知状态",
@@ -158,8 +160,17 @@ export const viewsZhCN: ViewsMessages = {
     empty: "无会话记录",
     you: "你",
     arbor: "Arbor",
+    roleHuman: "人类",
+    roleAssistant: "Arbor",
+    badgeToolCall: "工具调用",
+    badgeToolResult: "工具结果",
+    badgeControlAction: "控制动作",
+    badgeObservation: "观察记录",
     historicalEntry: "历史会话记录",
     loadMore: "加载更多记录",
+    loadingMore: "正在加载...",
+    summaryLabel: "摘要",
+    entryCount: "{count} 条记录",
     events: {
       Message: "消息",
       HumanInput: "人工调整",
@@ -198,6 +209,8 @@ export const viewsZhCN: ViewsMessages = {
     swapPanes: "交换工作区与对话位置",
     resetSplit: "重置分栏比例",
     resizeAriaLabel: "调整工作区与对话比例",
+    openAttention: "查看关注事项",
+    refreshStatus: "刷新状态",
   },
   tree: {
     title: "项目结构",
@@ -288,50 +301,4 @@ export const viewsZhCN: ViewsMessages = {
     },
   },
   usagePage: { title: "用量", detailTitle: "用量明细" },
-  conversationTab: {
-    mainLabel: "项目主对话",
-    readOnlyLabel: "对话记录（只读）",
-    empty: "无会话记录",
-    loadingOlder: "正在加载更早的消息…",
-    attemptStatus: "正在处理（第 {attempt} 次尝试）",
-    stageConnecting: "正在连接模型",
-    stageTool: "正在调用工具",
-    stageRetrying: "正在重试模型请求",
-    stageAnswering: "正在生成回复",
-    stageAnalyzing: "正在分析请求",
-    toolCallPrefix: "工具调用：{toolName}",
-    queued: "已排队",
-    retryScheduled: "等待自动重试",
-    retryAtPrefix: "预计再次尝试于",
-    resume: "再次尝试",
-    cancel: "停止本次回复",
-    reasons: {
-      deterministicFailure: "模型没有返回可用回复",
-      deterministicFailureDesc:
-        "系统已暂停自动重试。你可以再次尝试，或停止本次回复。",
-      authFailed: "模型服务认证失败",
-      authFailedDesc: "请检查模型服务的访问凭据，修复后再试。",
-      requestRejected: "模型服务拒绝了请求",
-      requestRejectedDesc: "当前请求与模型服务不兼容，请检查模型或上下文配置。",
-      contextBlocked: "对话上下文尚未准备好",
-      contextBlockedDesc: "系统已停止继续调用模型，以免使用不完整的上下文。",
-      reconciliationRequired: "上一次调用结果尚未确认",
-      reconciliationRequiredDesc:
-        "系统需要先确认外部调用结果，避免产生重复回复。",
-      retryBudgetExhausted: "模型服务连续不可用",
-      retryBudgetExhaustedDesc: "自动重试已经停止。服务恢复后可以再次尝试。",
-      defaultTitle: "这次回复未能完成",
-      defaultDesc: "系统已暂停自动重试。你可以再次尝试或停止本次回复。",
-    },
-    cancelled: {
-      humanCancelledTitle: "已按你的要求停止",
-      humanCancelledDesc: "Arbor 不会继续生成这次回复。",
-      projectClosedTitle: "项目已归档，回复已停止",
-      projectClosedDesc: "重新打开项目后可以发送新的消息。",
-      controlledStopTitle: "回复已停止",
-      controlledStopDesc: "Arbor 已安全停止这次回复。",
-      defaultTitle: "回复已停止",
-      defaultDesc: "这次回复没有继续生成。",
-    },
-  },
 };

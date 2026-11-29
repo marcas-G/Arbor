@@ -1,3 +1,4 @@
+import type { Problem } from "@arbor/api-contracts";
 import { z } from "zod";
 import { formatMessage } from "../i18n/I18nProvider.js";
 import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
@@ -51,11 +52,25 @@ export class ProjectDirectoryError extends Error {
   }
 }
 
+export interface ProjectDirectoryRequestOptions {
+  readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
+}
+
+const problemShape = z.object({
+  code: z.string(),
+  category: z.string().optional(),
+  message: z.string().optional(),
+  correlationId: z.string().nullable().optional(),
+  retryDisposition: z.enum(["retryable", "non-retryable"]).optional(),
+  safeDetails: z.record(z.string(), z.unknown()).optional(),
+});
+
 const request = async <Value>(
   url: string,
   token: string,
   schema: z.ZodType<Value>,
   body?: unknown,
+  options?: ProjectDirectoryRequestOptions,
 ): Promise<Value> => {
   let response: Response;
   try {
@@ -74,13 +89,31 @@ const request = async <Value>(
     .object({
       ok: z.boolean(),
       body: z.unknown().optional(),
-      problem: z.object({ code: z.string() }).optional(),
+      problem: problemShape.optional(),
     })
     .safeParse(await response.json().catch(() => null));
   if (!envelope.success || !response.ok || !envelope.data.ok) {
-    const code = envelope.success
-      ? (envelope.data.problem?.code.split("/").at(-1) ?? "")
-      : "";
+    const serverProblem = envelope.success ? envelope.data.problem : undefined;
+    const code = serverProblem?.code.split("/").at(-1) ?? "";
+    if (
+      response.status === 401 ||
+      serverProblem?.category === "unauthenticated" ||
+      code === "unauthenticated"
+    ) {
+      const problem: Problem = {
+        code: serverProblem?.code ?? "project-directories/unauthenticated",
+        category: "unauthenticated",
+        message:
+          serverProblem?.message ?? "project-directories/unauthenticated",
+        correlationId: serverProblem?.correlationId ?? null,
+        retryDisposition: "non-retryable",
+        safeDetails: serverProblem?.safeDetails ?? {},
+      };
+      options?.onUnauthenticated?.(problem);
+      throw new ProjectDirectoryError(
+        "problems.directoryErrors.unauthenticated",
+      );
+    }
     throw new ProjectDirectoryError(
       messageKeys[code] ?? "problems.directoryErrors.genericFailed",
     );
@@ -94,15 +127,23 @@ const request = async <Value>(
   return value.data;
 };
 
-export const browseProjectDirectories = (token: string, path?: string) =>
+export const browseProjectDirectories = (
+  token: string,
+  path?: string,
+  options?: ProjectDirectoryRequestOptions,
+) =>
   request(
     `/project-directories${path === undefined || path === "" ? "" : `?path=${encodeURIComponent(path)}`}`,
     token,
     listing,
+    undefined,
+    options,
   );
 
 export const prepareProjectDirectory = (
   token: string,
   path: string,
   create: boolean,
-) => request("/project-directories", token, prepared, { path, create });
+  options?: ProjectDirectoryRequestOptions,
+) =>
+  request("/project-directories", token, prepared, { path, create }, options);

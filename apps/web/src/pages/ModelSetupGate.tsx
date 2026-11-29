@@ -22,13 +22,13 @@ import {
 } from "../api/modelConfigurationEvents.js";
 import { Badge } from "../components/Badge.js";
 import { Card } from "../components/Card.js";
-import { Icon } from "../components/Icon.js";
 import { Button } from "../components/ui/button.js";
 import { Checkbox } from "../components/ui/checkbox.js";
 import { Input } from "../components/ui/input.js";
 import { Select } from "../components/ui/select.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import type { MessageKey } from "../i18n/types.js";
+import { GateShell } from "../shell/GateShell.js";
 
 const messageKeys: Readonly<Record<string, MessageKey>> = {
   "model-setup/authentication-failed":
@@ -291,282 +291,268 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
   }));
 
   return (
-    <main className="grid min-h-screen w-full place-items-center bg-background px-ui-4 py-ui-6">
-      <div className="flex w-full max-w-xl flex-col gap-ui-4">
-        <header className="flex items-center justify-between gap-ui-3">
-          <div className="flex items-center gap-ui-2">
-            <span className="grid h-9 w-9 place-items-center rounded-md border border-solid border-border bg-accent text-accent-foreground">
-              <Icon name="leaf" size={18} />
-            </span>
-            <div>
-              <p className="m-0 font-sans text-caption font-semibold text-primary">
-                {t("settings.modelServices.gate.brandEyebrow")}
+    <GateShell maxWidthClass="max-w-xl">
+      <div className="flex items-center justify-between gap-ui-3">
+        <p className="m-0 font-sans text-caption font-semibold text-primary">
+          {t("settings.modelServices.gate.brandEyebrow")}
+        </p>
+        <Button
+          variant="quiet"
+          aria-label={t("shell.topbar.switchLocale")}
+          onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
+        >
+          {t("shell.topbar.localeButtonLabel")}
+        </Button>
+      </div>
+
+      <Card>
+        <div className="flex flex-col gap-ui-4">
+          <div>
+            <h1 className="m-0 font-sans text-title font-semibold text-foreground">
+              {t("shell.modelSetup.title")}
+            </h1>
+            {state === "setup" ? (
+              <p className="m-[var(--arbor-space-1)_0_0] text-small text-muted-foreground">
+                {t("shell.modelSetup.intro")}
               </p>
-              <span className="font-sans text-title font-bold text-foreground">
-                Arbor
-              </span>
-            </div>
+            ) : null}
           </div>
-          <Button
-            variant="quiet"
-            aria-label={t("shell.topbar.switchLocale")}
-            onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
-          >
-            {t("shell.topbar.localeButtonLabel")}
-          </Button>
-        </header>
 
-        <Card>
-          <div className="flex flex-col gap-ui-4">
-            <div>
-              <h1 className="m-0 font-sans text-title font-semibold text-foreground">
-                {t("shell.modelSetup.title")}
-              </h1>
-              {state === "setup" ? (
-                <p className="m-[var(--arbor-space-1)_0_0] text-small text-muted-foreground">
-                  {t("shell.modelSetup.intro")}
-                </p>
-              ) : null}
-            </div>
-
-            {state === "loading" ? (
-              <p role="status" className="m-0 text-small text-muted-foreground">
-                {t("shell.modelSetup.loading")}
-              </p>
-            ) : state === "unavailable" ? (
-              <div className="flex flex-col items-start gap-ui-3">
-                <div
-                  role="alert"
-                  className="w-full rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-3 text-small text-destructive"
-                >
-                  {unavailableDetail !== null
-                    ? t(unavailableDetail)
-                    : t("shell.modelSetup.unavailable")}
-                </div>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    setProblem(null);
-                    setUnavailableDetail(null);
-                    setState("loading");
-                  }}
-                >
-                  {t("shell.modelSetup.reconnect")}
-                </Button>
-              </div>
-            ) : (
-              <form
-                onSubmit={(event) => {
-                  void submit(event);
-                }}
-                className="flex flex-col gap-ui-3"
+          {state === "loading" ? (
+            <p role="status" className="m-0 text-small text-muted-foreground">
+              {t("shell.modelSetup.loading")}
+            </p>
+          ) : state === "unavailable" ? (
+            <div className="flex flex-col items-start gap-ui-3">
+              <div
+                role="alert"
+                className="w-full rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-3 text-small text-destructive"
               >
+                {unavailableDetail !== null
+                  ? t(unavailableDetail)
+                  : t("shell.modelSetup.unavailable")}
+              </div>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setProblem(null);
+                  setUnavailableDetail(null);
+                  setState("loading");
+                }}
+              >
+                {t("shell.modelSetup.reconnect")}
+              </Button>
+            </div>
+          ) : (
+            <form
+              onSubmit={(event) => {
+                void submit(event);
+              }}
+              className="flex flex-col gap-ui-3"
+            >
+              <div className="grid gap-ui-1">
+                <label
+                  htmlFor={`${formId}-protocol`}
+                  className="font-sans text-caption font-semibold text-muted-foreground"
+                >
+                  {t("settings.modelServices.protocols.label")}
+                </label>
+                <Select
+                  id={`${formId}-protocol`}
+                  value={protocol}
+                  options={protocolOptions}
+                  onValueChange={handleProtocolChange}
+                  disabled={busy || restarting}
+                />
+                <p className="m-0 text-caption text-muted-foreground">
+                  {t(protocolHintKey[protocol])}
+                </p>
+              </div>
+
+              {protocol === "openai-compatible" ? (
                 <div className="grid gap-ui-1">
                   <label
-                    htmlFor={`${formId}-protocol`}
+                    htmlFor={`${formId}-preset`}
                     className="font-sans text-caption font-semibold text-muted-foreground"
                   >
-                    {t("settings.modelServices.protocols.label")}
+                    {t("settings.modelServices.presets.label")}
                   </label>
                   <Select
-                    id={`${formId}-protocol`}
-                    value={protocol}
-                    options={protocolOptions}
-                    onValueChange={handleProtocolChange}
+                    id={`${formId}-preset`}
+                    value={preset}
+                    options={presetOptions}
+                    onValueChange={handlePresetChange}
                     disabled={busy || restarting}
                   />
-                  <p className="m-0 text-caption text-muted-foreground">
-                    {t(protocolHintKey[protocol])}
-                  </p>
                 </div>
+              ) : null}
 
-                {protocol === "openai-compatible" ? (
-                  <div className="grid gap-ui-1">
-                    <label
-                      htmlFor={`${formId}-preset`}
-                      className="font-sans text-caption font-semibold text-muted-foreground"
-                    >
-                      {t("settings.modelServices.presets.label")}
-                    </label>
-                    <Select
-                      id={`${formId}-preset`}
-                      value={preset}
-                      options={presetOptions}
-                      onValueChange={handlePresetChange}
-                      disabled={busy || restarting}
-                    />
+              <div className="grid gap-ui-1">
+                <label
+                  htmlFor={`${formId}-endpoint`}
+                  className="font-sans text-caption font-semibold text-muted-foreground"
+                >
+                  {t("shell.modelSetup.endpointLabel")}
+                </label>
+                <Input
+                  id={`${formId}-endpoint`}
+                  type="url"
+                  value={endpoint}
+                  onChange={(event) => {
+                    const nextEndpoint = event.target.value;
+                    setEndpoint(nextEndpoint);
+                    if (protocol === "openai-compatible") {
+                      setPreset(inferCompatiblePreset(nextEndpoint));
+                    }
+                    setExperimentalConfirmed(false);
+                  }}
+                  placeholder={t("shell.modelSetup.endpointPlaceholder")}
+                  required
+                  disabled={busy || restarting}
+                />
+              </div>
+
+              <div className="grid gap-ui-1">
+                <label
+                  htmlFor={`${formId}-model`}
+                  className="font-sans text-caption font-semibold text-muted-foreground"
+                >
+                  {t("shell.modelSetup.modelLabel")}
+                </label>
+                <Input
+                  id={`${formId}-model`}
+                  value={model}
+                  onChange={(event) => {
+                    setModel(event.target.value);
+                    setExperimentalConfirmed(false);
+                  }}
+                  placeholder={PROTOCOL_DEFAULTS[protocol].placeholderModel}
+                  required
+                  disabled={busy || restarting}
+                />
+                {suggestedModels.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-ui-1 pt-1">
+                    <span className="text-caption text-muted-foreground">
+                      {t(
+                        "settings.modelServices.qualification.suggestedModelsLabel",
+                      )}
+                    </span>
+                    {suggestedModels.slice(0, 4).map((candidate) => (
+                      <button
+                        key={candidate}
+                        type="button"
+                        disabled={busy || restarting}
+                        onClick={() => {
+                          setModel(candidate);
+                          setExperimentalConfirmed(false);
+                          setProblem(null);
+                        }}
+                        className="min-h-6 cursor-pointer rounded-sm border border-solid border-border bg-surface-subtle px-2 py-0.5 font-mono text-caption text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50"
+                      >
+                        {candidate}
+                      </button>
+                    ))}
                   </div>
                 ) : null}
+              </div>
 
-                <div className="grid gap-ui-1">
-                  <label
-                    htmlFor={`${formId}-endpoint`}
-                    className="font-sans text-caption font-semibold text-muted-foreground"
-                  >
-                    {t("shell.modelSetup.endpointLabel")}
-                  </label>
-                  <Input
-                    id={`${formId}-endpoint`}
-                    type="url"
-                    value={endpoint}
-                    onChange={(event) => {
-                      const nextEndpoint = event.target.value;
-                      setEndpoint(nextEndpoint);
-                      if (protocol === "openai-compatible") {
-                        setPreset(inferCompatiblePreset(nextEndpoint));
-                      }
-                      setExperimentalConfirmed(false);
-                    }}
-                    placeholder={t("shell.modelSetup.endpointPlaceholder")}
-                    required
-                    disabled={busy || restarting}
-                  />
-                </div>
-
-                <div className="grid gap-ui-1">
-                  <label
-                    htmlFor={`${formId}-model`}
-                    className="font-sans text-caption font-semibold text-muted-foreground"
-                  >
-                    {t("shell.modelSetup.modelLabel")}
-                  </label>
-                  <Input
-                    id={`${formId}-model`}
-                    value={model}
-                    onChange={(event) => {
-                      setModel(event.target.value);
-                      setExperimentalConfirmed(false);
-                    }}
-                    placeholder={PROTOCOL_DEFAULTS[protocol].placeholderModel}
-                    required
-                    disabled={busy || restarting}
-                  />
-                  {suggestedModels.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-ui-1 pt-1">
-                      <span className="text-caption text-muted-foreground">
-                        {t(
-                          "settings.modelServices.qualification.suggestedModelsLabel",
+              {qualification !== null ? (
+                <div className="flex flex-col gap-ui-2 rounded-sm border border-solid border-border bg-surface-subtle p-ui-3">
+                  <div className="flex items-center gap-ui-2">
+                    <Badge
+                      tone={qualification === "Verified" ? "leaf" : "attention"}
+                    >
+                      {qualification === "Verified"
+                        ? t(
+                            "settings.modelServices.qualification.verifiedBadge",
+                          )
+                        : t(
+                            "settings.modelServices.qualification.experimentalBadge",
+                          )}
+                    </Badge>
+                    <span className="font-mono text-caption text-foreground">
+                      {model.trim()}
+                    </span>
+                  </div>
+                  <p className="m-0 text-caption text-muted-foreground">
+                    {qualification === "Verified"
+                      ? t("settings.modelServices.qualification.verifiedDesc")
+                      : t(
+                          "settings.modelServices.qualification.experimentalDesc",
                         )}
-                      </span>
-                      {suggestedModels.slice(0, 4).map((candidate) => (
-                        <button
-                          key={candidate}
-                          type="button"
-                          disabled={busy || restarting}
-                          onClick={() => {
-                            setModel(candidate);
-                            setExperimentalConfirmed(false);
-                            setProblem(null);
-                          }}
-                          className="min-h-6 cursor-pointer rounded-sm border border-solid border-border bg-surface-subtle px-2 py-0.5 font-mono text-caption text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50"
-                        >
-                          {candidate}
-                        </button>
-                      ))}
-                    </div>
+                  </p>
+                  {qualification === "Experimental" ? (
+                    <Checkbox
+                      checked={experimentalConfirmed}
+                      disabled={busy || restarting}
+                      onCheckedChange={(checked) => {
+                        setExperimentalConfirmed(checked);
+                        if (checked) setProblem(null);
+                      }}
+                      label={t(
+                        "settings.modelServices.qualification.experimentalAckLabel",
+                      )}
+                    />
                   ) : null}
                 </div>
+              ) : null}
 
-                {qualification !== null ? (
-                  <div className="flex flex-col gap-ui-2 rounded-sm border border-solid border-border bg-surface-subtle p-ui-3">
-                    <div className="flex items-center gap-ui-2">
-                      <Badge
-                        tone={
-                          qualification === "Verified" ? "leaf" : "attention"
-                        }
-                      >
-                        {qualification === "Verified"
-                          ? t(
-                              "settings.modelServices.qualification.verifiedBadge",
-                            )
-                          : t(
-                              "settings.modelServices.qualification.experimentalBadge",
-                            )}
-                      </Badge>
-                      <span className="font-mono text-caption text-foreground">
-                        {model.trim()}
-                      </span>
-                    </div>
-                    <p className="m-0 text-caption text-muted-foreground">
-                      {qualification === "Verified"
-                        ? t("settings.modelServices.qualification.verifiedDesc")
-                        : t(
-                            "settings.modelServices.qualification.experimentalDesc",
-                          )}
-                    </p>
-                    {qualification === "Experimental" ? (
-                      <Checkbox
-                        checked={experimentalConfirmed}
-                        disabled={busy || restarting}
-                        onCheckedChange={(checked) => {
-                          setExperimentalConfirmed(checked);
-                          if (checked) setProblem(null);
-                        }}
-                        label={t(
-                          "settings.modelServices.qualification.experimentalAckLabel",
-                        )}
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
+              <div className="grid gap-ui-1">
+                <label
+                  htmlFor={`${formId}-key`}
+                  className="font-sans text-caption font-semibold text-muted-foreground"
+                >
+                  {t("shell.modelSetup.apiKeyLabel")}
+                </label>
+                <Input
+                  id={`${formId}-key`}
+                  type="password"
+                  autoComplete="off"
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                  required
+                  disabled={busy || restarting}
+                />
+              </div>
 
-                <div className="grid gap-ui-1">
-                  <label
-                    htmlFor={`${formId}-key`}
-                    className="font-sans text-caption font-semibold text-muted-foreground"
-                  >
-                    {t("shell.modelSetup.apiKeyLabel")}
-                  </label>
-                  <Input
-                    id={`${formId}-key`}
-                    type="password"
-                    autoComplete="off"
-                    value={apiKey}
-                    onChange={(event) => setApiKey(event.target.value)}
-                    required
-                    disabled={busy || restarting}
-                  />
-                </div>
+              <p className="m-0 text-caption text-muted-foreground">
+                {t("shell.modelSetup.hint")}
+              </p>
 
-                <p className="m-0 text-caption text-muted-foreground">
-                  {t("shell.modelSetup.hint")}
+              {busy ? (
+                <p
+                  role="status"
+                  className="m-0 text-small text-muted-foreground"
+                >
+                  {t("settings.modelServices.gate.checkingConnection")}
                 </p>
+              ) : null}
 
-                {busy ? (
-                  <p
-                    role="status"
-                    className="m-0 text-small text-muted-foreground"
-                  >
-                    {t("settings.modelServices.gate.checkingConnection")}
-                  </p>
-                ) : null}
+              {problem !== null ? (
+                <div
+                  role="alert"
+                  className="rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-3 text-small text-destructive"
+                >
+                  {problem}
+                </div>
+              ) : null}
 
-                {problem !== null ? (
-                  <div
-                    role="alert"
-                    className="rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-3 text-small text-destructive"
-                  >
-                    {problem}
-                  </div>
-                ) : null}
-
-                {restarting ? (
-                  <p
-                    role="status"
-                    className="m-0 text-small text-muted-foreground"
-                  >
-                    {t("shell.modelSetup.restarting")}
-                  </p>
-                ) : (
-                  <Button type="submit" variant="primary" loading={busy}>
-                    {t("shell.modelSetup.submit")}
-                  </Button>
-                )}
-              </form>
-            )}
-          </div>
-        </Card>
-      </div>
-    </main>
+              {restarting ? (
+                <p
+                  role="status"
+                  className="m-0 text-small text-muted-foreground"
+                >
+                  {t("shell.modelSetup.restarting")}
+                </p>
+              ) : (
+                <Button type="submit" variant="primary" loading={busy}>
+                  {t("shell.modelSetup.submit")}
+                </Button>
+              )}
+            </form>
+          )}
+        </div>
+      </Card>
+    </GateShell>
   );
 }

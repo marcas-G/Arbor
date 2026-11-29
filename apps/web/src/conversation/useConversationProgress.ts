@@ -23,6 +23,11 @@ const initialState = (): ConversationProgressState => ({
   attemptNo: null,
 });
 
+const isStreamEvent = (value: unknown): value is ConversationStreamEvent =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as { readonly type?: unknown }).type === "string";
+
 /**
  * Presentation-only SSE preview for one human message. The transcript query
  * remains authoritative; this hook is discarded as soon as the answer lands.
@@ -33,7 +38,7 @@ export function useConversationProgress(
   messageId: string | undefined,
   enabled: boolean,
 ): ConversationProgressState | null {
-  const { token } = useSession();
+  const { token, reportUnauthenticated } = useSession();
   const [state, setState] = useState<ConversationProgressState | null>(null);
 
   useEffect(() => {
@@ -45,6 +50,7 @@ export function useConversationProgress(
     setState(initialState());
     let active = true;
     let lastEventId = 0;
+    let terminalEventReceived = false;
 
     const consume = async (): Promise<void> => {
       try {
@@ -61,12 +67,22 @@ export function useConversationProgress(
           },
         );
         if (!response.ok || response.body === null) {
-          if (active)
-            setState((previous) =>
-              previous === null
-                ? { ...initialState(), stage: "error" }
-                : previous,
-            );
+          if (response.status === 401) {
+            reportUnauthenticated({
+              code: "conversation-progress/unauthenticated",
+              category: "unauthenticated",
+              message: "conversation-progress/unauthenticated",
+              correlationId: null,
+              retryDisposition: "non-retryable",
+              safeDetails: {},
+            });
+          }
+          if (active) {
+            setState((previous) => ({
+              ...(previous ?? initialState()),
+              stage: "error",
+            }));
+          }
           return;
         }
         const reader = response.body.getReader();
@@ -74,6 +90,15 @@ export function useConversationProgress(
         let buffer = "";
         const apply = (event: ConversationStreamEvent): void => {
           if (!active) return;
+          if (
+            event.type === "ready" ||
+            event.type === "settled" ||
+            event.type === "interrupted"
+          ) {
+            terminalEventReceived = true;
+          } else if (event.type === "reset") {
+            terminalEventReceived = false;
+          }
           setState((previous) => {
             const current = previous ?? initialState();
             switch (event.type) {
@@ -123,6 +148,8 @@ export function useConversationProgress(
                   toolNames: [],
                   stage: "thinking",
                 };
+              default:
+                return current;
             }
           });
         };
@@ -130,35 +157,43 @@ export function useConversationProgress(
           const chunk = await reader.read();
           if (chunk.done) break;
           buffer += decoder.decode(chunk.value, { stream: true });
-          const frames = buffer.split("\n\n");
+          const frames = buffer.split(/\r?\n\r?\n/);
           buffer = frames.pop() ?? "";
           for (const frame of frames) {
             let id: number | null = null;
             let data = "";
-            for (const line of frame.split("\n")) {
+            for (const line of frame.split(/\r?\n/)) {
               if (line.startsWith("id:")) id = Number(line.slice(3).trim());
               if (line.startsWith("data:")) data += line.slice(5).trim();
             }
             if (id !== null && Number.isFinite(id)) lastEventId = id;
             if (data.length > 0) {
               try {
-                apply(JSON.parse(data) as ConversationStreamEvent);
+                const parsed: unknown = JSON.parse(data);
+                if (isStreamEvent(parsed)) {
+                  apply(parsed);
+                }
               } catch {
                 /* ignore malformed preview frame */
               }
             }
           }
         }
+        if (active && !controller.signal.aborted && !terminalEventReceived) {
+          setState((previous) => ({
+            ...(previous ?? initialState()),
+            stage: "error",
+          }));
+        }
       } catch (error) {
         if (
           active &&
           !(error instanceof DOMException && error.name === "AbortError")
         ) {
-          setState((previous) =>
-            previous === null
-              ? { ...initialState(), stage: "error" }
-              : previous,
-          );
+          setState((previous) => ({
+            ...(previous ?? initialState()),
+            stage: "error",
+          }));
         }
       }
     };
@@ -167,7 +202,7 @@ export function useConversationProgress(
       active = false;
       controller.abort();
     };
-  }, [enabled, messageId, token]);
+  }, [enabled, messageId, reportUnauthenticated, token]);
 
   return useMemo(() => state, [state]);
 }

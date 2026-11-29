@@ -25,7 +25,7 @@ export function Checkbox({
     <label
       htmlFor={inputId}
       className={cn(
-        "inline-flex min-h-6 cursor-pointer items-start gap-ui-2 py-1 text-small text-foreground select-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+        "inline-flex min-h-6 min-w-6 cursor-pointer items-start gap-ui-2 py-1 text-small text-foreground select-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
         className,
       )}
     >

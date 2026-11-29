@@ -114,6 +114,13 @@ export interface ShellMessages {
     readonly description: string;
     readonly existingProjects: string;
     readonly newProject: string;
+    readonly missingActor: string;
+  };
+  readonly disconnectedBanner: {
+    readonly title: string;
+    readonly hint: string;
+    readonly reconnect: string;
+    readonly reconnecting: string;
   };
   readonly modelSetup: {
     readonly title: string;
@@ -188,6 +195,8 @@ export interface GovernanceMessages {
     readonly policyExpiresFuture: string;
     readonly tooManyDestinations: string;
     readonly messageRequired: string;
+    readonly decisionRequired: string;
+    readonly customExpiryInvalid: string;
   };
   readonly common: {
     readonly submitted: string;
@@ -214,6 +223,10 @@ export interface GovernanceMessages {
     readonly steerCriticalConfirm: string;
     readonly steerSubmit: string;
     readonly stopTitle: string;
+    readonly stopQuietTrigger: string;
+    readonly stopDialogTitle: string;
+    readonly stopDialogDesc: string;
+    readonly stopDialogCancel: string;
     readonly stopAction: string;
     readonly stopDescDefault: string;
     readonly stopDescWorkspace: string;
@@ -241,6 +254,7 @@ export interface GovernanceMessages {
     readonly approvalReject: string;
     readonly approvalSubmit: string;
     readonly approvalRejectAction: string;
+    readonly approvalShortcutHint: string;
     readonly execTitle: string;
     readonly execApprove: string;
     readonly execExpired: string;
@@ -367,6 +381,13 @@ export interface GovernanceMessages {
     readonly filePermPostGrantHint: string;
     readonly filePermCommandSubmit: string;
     readonly filePermWriteSubmit: string;
+    readonly duration1h: string;
+    readonly duration8h: string;
+    readonly duration24h: string;
+    readonly duration7d: string;
+    readonly durationCustom: string;
+    readonly customExpiryLabel: string;
+    readonly customExpiryInvalid: string;
   };
 }
 
@@ -435,6 +456,14 @@ export interface ProblemsMessages {
     readonly connectFailed: string;
     readonly genericFailed: string;
     readonly incompleteResponse: string;
+  };
+  readonly commandSafety: {
+    readonly retryLockedTitle: string;
+    readonly retryLockedHint: string;
+    readonly failedEditableHint: string;
+    readonly retryOriginal: string;
+    readonly abandonAndUnlock: string;
+    readonly abandonedNotice: string;
   };
 }
 

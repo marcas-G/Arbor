@@ -122,4 +122,11 @@ export const governanceFormsEn: GovernanceExtraForms = {
     'Click "Steer Work" to provide instructions to continue; granting permission does not automatically retry denied actions.',
   filePermCommandSubmit: "Grant Command Permission",
   filePermWriteSubmit: "Grant File Permission",
+  duration1h: "1 hour",
+  duration8h: "8 hours (default)",
+  duration24h: "24 hours",
+  duration7d: "7 days",
+  durationCustom: "Custom time",
+  customExpiryLabel: "Custom expiration time",
+  customExpiryInvalid: "Please choose a valid expiration date and time",
 };

@@ -73,4 +73,13 @@ export const problemsZhCN: ProblemsMessages = {
     genericFailed: "无法读取或选择项目目录，请重试。",
     incompleteResponse: "Arbor 返回的目录信息不完整，请重试。",
   },
+  commandSafety: {
+    retryLockedTitle: "请求结果尚未确认，表单已锁定",
+    retryLockedHint: "可重试原请求，或放弃本地等待并刷新最新状态后再重新填写。",
+    failedEditableHint: "请求未被执行，可直接修改后重新提交。",
+    retryOriginal: "重试原请求",
+    abandonAndUnlock: "放弃并解锁",
+    abandonedNotice:
+      "已解锁表单；原请求在服务端的最终结果尚未确认，请核对最新状态。",
+  },
 };

@@ -47,6 +47,8 @@ export const governanceEn: GovernanceMessages = {
     policyExpiresFuture: "Policy expiration time must be in the future",
     tooManyDestinations: "Too many network destinations",
     messageRequired: "Message cannot be empty",
+    decisionRequired: "Please choose Approve or Reject",
+    customExpiryInvalid: "Please choose a valid expiration date and time",
   },
   common: {
     submitted: "Submitted",
@@ -74,6 +76,10 @@ export const governanceEn: GovernanceMessages = {
     steerCriticalConfirm: "I confirm this adjustment should take effect now",
     steerSubmit: "Send Guidance",
     stopTitle: "Emergency Stop Execution",
+    stopQuietTrigger: "Stop execution",
+    stopDialogTitle: "Confirm stopping execution",
+    stopDialogDesc: "Stopping will interrupt the currently running execution.",
+    stopDialogCancel: "Cancel",
     stopAction: "Stop Current Run",
     stopDescDefault: "Stopping halts Arbor's current execution.",
     stopDescWorkspace: "Stopping halts {workspaceName}'s current execution.",
@@ -102,6 +108,7 @@ export const governanceEn: GovernanceMessages = {
     approvalReject: "Reject",
     approvalSubmit: "Approve & Continue",
     approvalRejectAction: "Reject Action",
+    approvalShortcutHint: "Tip: Press Ctrl+Enter or Cmd+Enter to submit",
     execTitle: "Executable Tool Approval",
     execApprove: "Approve this exact action",
     execExpired:
