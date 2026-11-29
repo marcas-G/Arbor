@@ -1,8 +1,17 @@
 # 当前状态
 
-更新日期：2026-11-25  
-源码基线：`codex/repository-governance-baseline` 分支（master 之上的治理基线工作；本地完整 lint/typecheck/architecture 263/core 508 文件/web 299 项已在 2026-11-25 通过）。  
-说明：本文件描述当前可执行实现，不把历史 `planning/results/**` 的阶段标签当成当前事实。早期根目录历史会话草稿已在治理清理中移除（见提交 `e834a361`），工程规范见 `docs/engineering/`。
+更新日期：2026-11-29
+
+源码基线：`master@279776ea`（`279776eafb0ad7df360e6f1c3ae91102e1cdb45c`）。
+
+说明：本文件描述当前可执行实现，不把历史 `planning/results/**` 或已归档 `planning/gaps/**` 的阶段标签当成当前事实。活动缺陷、发布阻断项与结构收敛任务已于 2026-11-29 统一迁移至 **GitHub Issues** 与 **GitHub Milestones**（[#71](https://github.com/marcas-G/Arbor/issues/71)、[#72](https://github.com/marcas-G/Arbor/issues/72)、[#84](https://github.com/marcas-G/Arbor/issues/84)）；`docs/KNOWN_PROBLEMS.md` 现仅保留历史 `KP-000`–`KP-021` 到 Issue 编号的映射索引。下文带日期的段落均为对应日期与提交上的历史验证记录。
+
+## 2026-11-29 治理、CI 与结构基线（`master@279776ea`）
+
+- **持久化与升级边界**：当前源码 Runtime 精确要求 schema `57`（`adapters/persistence-sqlite/src/migrations.ts`）；离线副本升级器（`apps/single-workspace/src/schema-upgrade.ts`）仅面向可丢弃资格夹具支持 schema `36–38` 与 `44–57`，保留用户数据库的自动升级仍不受支持（跟踪于 [#78](https://github.com/marcas-G/Arbor/issues/78)）。
+- **CI 与质量门禁（`.github/workflows/ci.yml` + `codeql.yml`）**：`Arbor CI` 已收敛为影响面规划（`plan`）、静态门禁（`static`：actionlint、Biome lint、TypeScript `tsc -b` + `tsconfig.test.json`、`pnpm architecture`、`pnpm test:manifest`、RC 合同校验、设计链完整性、生产导入审计、语义命名与源码行数棘轮）、单次构建产物共享（`build`）、4 分片核心单测与 V8 覆盖率合并（`unit` + `merge-coverage`）、Web 构建单测（`web`）、10 分片真实进程功能测试（`functional`）与 Playwright 浏览器套件（`functional-ui`）、健康与安全审计门禁（`health`：`scripts/ci/health-metrics.mjs --enforce` + `pnpm audit --prod`）以及统一汇聚门禁 `Arbor Merge Gate`；同时运行 `Arbor CodeQL` 静态安全扫描（剩余安全告警跟踪于 [#98](https://github.com/marcas-G/Arbor/issues/98)）。
+- **测试清单与待定用例治理**：默认与发布测试套件由 `tests/manifest.json` 精确声明；`tests/functional/pending/` 下的历史待定用例由 `tests/pending-disposition.json` 与 `scripts/testing/check-manifest.mjs` 强制登记唯一处置分类（物理清理与晋升跟踪于 [#83](https://github.com/marcas-G/Arbor/issues/83)）。
+- **任务与历史文档归档**：`planning/gaps/**` 全部 44 份历史设计缺口文档及 `planning/release/full-delivery-gap-and-acceptance-matrix.md` 已核对闭合、标记为冻结归档证据并由 `scripts/governance/check-planning-archive.mjs` 防止重新漂移为 `OPEN`；后续缺陷、提案、里程碑与超长文件拆分均在 GitHub Issues 中维护。
 
 ## 2026-11-25 方案 A 修复与发行物启动烟测
 
@@ -512,13 +521,11 @@ Scheduler finds runnable Episode
 
 ### 当前包组织的真实状态
 
-- workspace 共 28 个 package；声明的 package DAG 没有循环，运行时代码扫描也没有模块循环。
-- 复杂度没有平均分布：`agent-runtime`、`application`、`persistence-sqlite` 和
-  `single-workspace` 承担了绝大多数实现；其中 `control-actions.ts`、
-  `model-decision.ts` 和 `tool-runtime/src/runtime.ts` 都是数千行级文件。
+- workspace 共 28 个 package（`758` 个 TypeScript/TSX 生产源文件，共 `192,293` 行）；声明的 package DAG 没有循环，运行时代码扫描也没有模块循环。
+- 复杂度集中于 `agent-runtime`、`application`、`persistence-sqlite` 和 `single-workspace`：早期数千行核心运行时文件已完成结构拆分并降回 800 行上限以内——`packages/agent-runtime/src/model-decision.ts` 现为 `486` 行、`apps/single-workspace/src/control-actions.ts` 为 `534` 行、`packages/tool-runtime/src/runtime.ts` 为 `621` 行、`adapters/persistence-sqlite/src/attention-projection.ts` 为 `38` 行门面。截至 `master@279776ea`，仍有 `29` 个生产源文件（`28` 个 TS/TSX 文件与 `1` 个 C# 文件）超过 800 行（最高为 `apps/single-workspace/src/schema-upgrade.ts` `2,975` 行、`apps/single-workspace/src/projection-query.ts` `2,179` 行、`adapters/sandbox-native-posix/src/index.ts` `1,784` 行、`apps/single-workspace/src/composition.ts` `1,581` 行、`packages/projection-runtime/src/attention-loader.ts` `1,575` 行），由 `scripts/governance/check-source-lines.mjs --baseline` 阻止继续膨胀，并在 [#139](https://github.com/marcas-G/Arbor/issues/139)（[#136](https://github.com/marcas-G/Arbor/issues/136)、[#137](https://github.com/marcas-G/Arbor/issues/137)、[#138](https://github.com/marcas-G/Arbor/issues/138)）中跟踪拆分。
 - `adapters/environment-local` 明确是 TEST-ONLY，`provider-fake`/`provider-testecho`
   是确定性测试协议适配器；它们存在于 workspace 不等于普通生产会自动使用 fake。
-  但 fake 注册表仍被入口应用静态编译，发布物边界因此没有完全收窄。
+  但 fake 注册表仍被入口应用静态编译，发布物边界收窄跟踪于 [#91](https://github.com/marcas-G/Arbor/issues/91)（原 `KP-019`）；应用层剩余直接 SQL 收敛跟踪于 [#95](https://github.com/marcas-G/Arbor/issues/95)。
 - 类型导入仍有三组循环，集中在 ports/application 合同；这不构成运行时循环，
   但会放大接口修改的编译和审查范围。
 - 已将验证输入副本实现移入 `adapters/sandbox-local`；`single-workspace` 继续拥有

@@ -1,5 +1,8 @@
 # MAC-DG-01 — 系统复杂度超过已闭合的用户价值链
 
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
 ## 状态
 
 **RESOLVED — Problem & Goals v1.3 / Scenarios v1.3 / System Design v1.9 / DID v1.31 / MAC contracts**

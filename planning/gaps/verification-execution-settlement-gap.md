@@ -1,5 +1,8 @@
 # VD-RUNTIME-GAP-01 — Verifier 成功交付后的 Execution Settlement 缺口
 
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
 **Status:** CLOSED — design accepted by `ACCEPT_VERIFIER_EXECUTION_SETTLEMENT`; implemented and live-qualified by `3f57c9e`
 
 **Date:** 2026-10-02

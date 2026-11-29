@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,8 +17,10 @@ import {
   coverageFromReport,
   evaluateCoverageGate,
   evaluateFunctionComplexityRatchet,
+  evaluateTrackerArchiveBlockers,
   MAX_NEW_FUNCTION_COMPLEXITY,
   MIN_FULL_STATEMENT_COVERAGE_PCT,
+  parseKnownProblems,
 } from "./health-metrics.mjs";
 
 const makeBranchyFunctionSource = (fnName, branchCount, extraInner = false) => {
@@ -326,4 +334,44 @@ test("buildStructuralDebt replaces SonarQube not-configured placeholder with rea
   assert.equal(parsed.source.topFunctions.length, 20);
   assert.ok(Array.isArray(parsed.changeCoupling.missingCoupledPartners));
   assert.ok(!cli.stdout.includes("SonarQube"));
+});
+
+test("parseKnownProblems and health-metrics --enforce stay green on KNOWN_PROBLEMS stub and fail closed on new ### KP- blocks", () => {
+  const stubText = readFileSync("docs/KNOWN_PROBLEMS.md", "utf8");
+  assert.deepEqual(parseKnownProblems(stubText), []);
+  assert.deepEqual(evaluateTrackerArchiveBlockers(stubText, process.cwd()), []);
+
+  const regressedH3 = `${stubText}\n\n### KP-022: Reintroduced inline problem block\n\n**优先级**\nP1\n`;
+  const parsedH3 = parseKnownProblems(regressedH3);
+  assert.deepEqual(parsedH3, [{ id: "KP-022", priority: "P1" }]);
+
+  const regressedBlockers = evaluateTrackerArchiveBlockers(
+    regressedH3,
+    process.cwd(),
+  );
+  assert.ok(
+    regressedBlockers.some((b) =>
+      b.includes("inline KP blocks in docs/KNOWN_PROBLEMS.md: KP-022"),
+    ),
+  );
+
+  const legacyHistorical = [
+    "## KP-001：历史问题",
+    "",
+    "**优先级**",
+    "P0 — 发布前阻断。",
+  ].join("\n");
+  assert.deepEqual(parseKnownProblems(legacyHistorical), [
+    { id: "KP-001", priority: "P0 — 发布前阻断。" },
+  ]);
+
+  const enforceCli = spawnSync(
+    process.execPath,
+    ["scripts/ci/health-metrics.mjs", "--enforce"],
+    {
+      encoding: "utf8",
+      env: { ...process.env, ARBOR_COVERAGE_MODE: "not-run" },
+    },
+  );
+  assert.equal(enforceCli.status, 0, enforceCli.stderr);
 });

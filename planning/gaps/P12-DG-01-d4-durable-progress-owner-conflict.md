@@ -1,5 +1,8 @@
 # P12-DG-01 — D4 durable-progress source conflict
 
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
 Status: **CLOSED — accepted P12 D2/D4 convergence landed, implemented, and independently reviewed**
 
 ## Resolution — 2026-10-24

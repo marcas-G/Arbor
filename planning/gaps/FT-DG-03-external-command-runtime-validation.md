@@ -1,6 +1,9 @@
 # FT-DG-03 — 外部 Command 缺少统一运行时解码
 
-状态：**OPEN / 需人工治理**。影响 F23 与所有公开命令入口的数据完整性。
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
+状态：**CLOSED / ARCHIVED — 外部 Command 运行时解码器已落地**（`packages/application/src/external-command-codec.ts`；正式进程测试已晋升至 `tests/functional/process/command-input-validation.functional.test.ts`，下文引用的 `vitest.pending-functional.config.ts` 已退役）。
 
 ## 失败证据
 

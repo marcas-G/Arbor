@@ -1,7 +1,9 @@
 # AH7-DG-01 — 已结算 ToolInvocation 缺少可重放的模型观察
 
-状态：**OPEN / 需人工治理**。影响 AH7 中“P4 settlement 已提交、AgentLoop
-Observation 尚未提交”崩溃恢复，尤其是 `ExpectedFailure` 和无 Artifact 的结果。
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
+状态：**CLOSED / ARCHIVED — 治理合同已接受并落地实现**（`packages/agent-runtime/src/observation-replay.ts`、migrations v40/v44/v54；正式回归已晋升至 `tests/functional/process/agent-action-pending-intent.functional.test.ts` 与 `adapters/persistence-sqlite/test/observation-evidence.test.ts`）。下文保留治理前触发证据（注：早期 `vitest.pending-functional.config.ts` 已退役）。
 
 ## 恢复反例
 

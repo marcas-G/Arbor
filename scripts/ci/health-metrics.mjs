@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
+import {
+  evaluateTrackerArchiveBlockers,
+  parseKnownProblems,
+} from "../governance/check-planning-archive.mjs";
 import { isProductionCoveragePath } from "./merge-coverage.mjs";
+
+export { evaluateTrackerArchiveBlockers, parseKnownProblems };
 
 const root = resolve(import.meta.dirname, "../..");
 const sourceRoots = ["packages", "adapters", "apps"];
@@ -347,15 +353,6 @@ export const buildStructuralDebt = (counts) => ({
   ...counts,
 });
 
-export const parseKnownProblems = (text) =>
-  text
-    .split(/(?=^## KP-)/m)
-    .filter((block) => /^## KP-/.test(block))
-    .map((block) => ({
-      id: block.match(/^## (KP-\d+)/)?.[1] ?? "unknown",
-      priority: block.match(/\*\*优先级\*\*\s*\n([^\n]+)/)?.[1] ?? "UNSET",
-    }));
-
 const collectPackageCycles = () => {
   const packageGraph = new Map();
   for (const directory of sourceRoots) {
@@ -446,8 +443,14 @@ const runCli = () => {
     process.env.ARBOR_BASE_SHA ||
     git(["merge-base", "HEAD", "origin/master"]) ||
     "";
-  const problems = parseKnownProblems(
-    readFileSync(join(root, "docs/KNOWN_PROBLEMS.md"), "utf8"),
+  const knownProblemsRaw = readFileSync(
+    join(root, "docs/KNOWN_PROBLEMS.md"),
+    "utf8",
+  );
+  const problems = parseKnownProblems(knownProblemsRaw);
+  const archiveBlockers = evaluateTrackerArchiveBlockers(
+    knownProblemsRaw,
+    root,
   );
   const baseProblemText = gitShowAtRef(baseSha, "docs/KNOWN_PROBLEMS.md");
   const baseById = new Map(
@@ -575,20 +578,13 @@ const runCli = () => {
   const changedHotspots = complexity
     .filter((f) => changedProductionFiles.has(f.file))
     .map((f) => {
-      const recentCommits = gitLines([
-        "log",
-        "--format=%H",
-        "-n",
-        "100",
-        "--",
-        f.file,
-      ]).length;
+      const n = gitLines(["log", "--format=%H", "-n100", "--", f.file]).length;
       return {
         file: f.file,
         complexity: f.complexity,
         lines: f.lines,
-        recentCommits,
-        riskScore: f.complexity * (1 + recentCommits),
+        recentCommits: n,
+        riskScore: f.complexity * (1 + n),
       };
     })
     .sort((a, b) => b.riskScore - a.riskScore)
@@ -640,7 +636,7 @@ const runCli = () => {
       `function branch complexity above ${MAX_NEW_FUNCTION_COMPLEXITY}: ${v.file}#${v.functionName} (${v.branches} branches, baseline max ${v.baselineMax ?? "new"})`,
     );
   }
-  blockers.push(...coverageGate.blockers);
+  blockers.push(...archiveBlockers, ...coverageGate.blockers);
 
   const topComplexity = [...complexity]
     .sort((a, b) => b.complexity - a.complexity)

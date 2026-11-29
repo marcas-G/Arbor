@@ -1,5 +1,8 @@
 # WSC-DG-01 — DependencySatisfied 不递增 revision，严格 revision wake 无法清 wait
 
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
 ## 状态
 
 **RESOLVED — `ACCEPT_DEPENDENCY_SATISFACTION_CLEARS_WAIT_WITHOUT_REVISION_ADVANCE`；
