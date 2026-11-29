@@ -1,0 +1,423 @@
+import type {
+  PortableInputItem,
+  PortableModelRequest,
+  PortableRequestCompatibility,
+  ProviderReasoningConfig,
+} from "@arbor/ports";
+import {
+  portableInputItems,
+  validatePortableRequestCompatibility,
+  validatePortableToolPairing,
+} from "@arbor/ports";
+import { GeminiSdkError } from "./sdk.js";
+
+export const GEMINI_PROTOCOL_FAMILY = "gemini-generate-content";
+
+interface GeminiContentEntry {
+  readonly role: "user" | "model";
+  readonly parts: Array<Record<string, unknown>>;
+}
+
+interface ParsedGeminiReasoning {
+  readonly thoughtParts: Array<Record<string, unknown>>;
+  readonly callSignatures: Map<string, string>;
+  readonly textSignature?: string;
+}
+
+const GEMINI_COMPATIBILITY = {
+  operationKinds: ["Inference", "CompactionSummary"],
+  inputItemKinds: [
+    "Message",
+    "ToolCall",
+    "ToolResult",
+    "ControlResult",
+    "ContextUpdate",
+    "ReasoningAttachment",
+  ],
+} as const satisfies PortableRequestCompatibility;
+
+export const geminiEndpointOf = (
+  baseUrl: string,
+  wireModel: string,
+): string => {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  const normalizedModel = wireModel.startsWith("models/")
+    ? wireModel.slice("models/".length)
+    : wireModel;
+  const encodedModel = encodeURIComponent(normalizedModel);
+  if (/:streamGenerateContent(?:\?|$)/u.test(trimmed)) {
+    if (trimmed.includes("?")) {
+      return /(?:^|[?&])alt=sse(?:&|$)/u.test(trimmed)
+        ? trimmed
+        : `${trimmed}&alt=sse`;
+    }
+    return `${trimmed}?alt=sse`;
+  }
+  if (trimmed.endsWith("/models")) {
+    return `${trimmed}/${encodedModel}:streamGenerateContent?alt=sse`;
+  }
+  if (/\/models\/[^/]+$/u.test(trimmed)) {
+    return `${trimmed}:streamGenerateContent?alt=sse`;
+  }
+  return `${trimmed}/models/${encodedModel}:streamGenerateContent?alt=sse`;
+};
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const parseJsonObject = (
+  rawJson: string,
+  errorCode: string,
+): Record<string, unknown> => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson) as unknown;
+  } catch {
+    throw new GeminiSdkError(400, errorCode);
+  }
+  if (!isPlainObject(parsed)) {
+    throw new GeminiSdkError(400, errorCode);
+  }
+  return parsed;
+};
+
+const parseGeminiReasoningAttachment = (
+  attachment: Extract<PortableInputItem, { _tag: "ReasoningAttachment" }>,
+): ParsedGeminiReasoning => {
+  if (
+    attachment.protocolFamily !== GEMINI_PROTOCOL_FAMILY ||
+    !/^p16fp_[0-9a-f]{64}$/u.test(attachment.bindingFingerprint)
+  ) {
+    throw new GeminiSdkError(
+      400,
+      "portable_reasoning_attachment_binding_invalid",
+    );
+  }
+  const lines = attachment.opaquePayload
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) {
+    throw new GeminiSdkError(400, "portable_reasoning_attachment_malformed");
+  }
+  const thoughtParts: Array<Record<string, unknown>> = [];
+  const callSignatures = new Map<string, string>();
+  let textSignature: string | undefined;
+
+  for (const line of lines) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line) as unknown;
+    } catch {
+      throw new GeminiSdkError(400, "portable_reasoning_attachment_malformed");
+    }
+    if (!isPlainObject(parsed)) {
+      throw new GeminiSdkError(400, "portable_reasoning_attachment_malformed");
+    }
+    if (parsed.thought === true) {
+      const hasValidText =
+        parsed.text === undefined || typeof parsed.text === "string";
+      const hasValidSig =
+        parsed.thoughtSignature === undefined ||
+        (typeof parsed.thoughtSignature === "string" &&
+          parsed.thoughtSignature.length > 0);
+      if (
+        !hasValidText ||
+        !hasValidSig ||
+        (parsed.text === undefined && parsed.thoughtSignature === undefined)
+      ) {
+        throw new GeminiSdkError(
+          400,
+          "portable_reasoning_attachment_malformed",
+        );
+      }
+      thoughtParts.push({
+        thought: true,
+        ...(typeof parsed.text === "string" ? { text: parsed.text } : {}),
+        ...(typeof parsed.thoughtSignature === "string"
+          ? { thoughtSignature: parsed.thoughtSignature }
+          : {}),
+      });
+      continue;
+    }
+    if (typeof parsed.callRef === "string") {
+      if (
+        parsed.callRef.length === 0 ||
+        typeof parsed.thoughtSignature !== "string" ||
+        parsed.thoughtSignature.length === 0
+      ) {
+        throw new GeminiSdkError(
+          400,
+          "portable_reasoning_attachment_malformed",
+        );
+      }
+      callSignatures.set(parsed.callRef, parsed.thoughtSignature);
+      continue;
+    }
+    if (typeof parsed.textSignature === "string") {
+      if (parsed.textSignature.length === 0) {
+        throw new GeminiSdkError(
+          400,
+          "portable_reasoning_attachment_malformed",
+        );
+      }
+      textSignature = parsed.textSignature;
+      continue;
+    }
+    throw new GeminiSdkError(400, "portable_reasoning_attachment_malformed");
+  }
+
+  return {
+    thoughtParts,
+    callSignatures,
+    ...(textSignature !== undefined ? { textSignature } : {}),
+  };
+};
+
+const resultContent = (
+  item: Extract<
+    PortableInputItem,
+    { readonly _tag: "ToolResult" | "ControlResult" }
+  >,
+): string => {
+  const base =
+    item.status === "Succeeded"
+      ? item.outputText
+      : `[${item.status}] ${item.outputText}`;
+  if (item._tag === "ToolResult" && item.artifactRefs.length > 0) {
+    return `${base}\n[Artifacts] ${JSON.stringify(item.artifactRefs)}`;
+  }
+  if (item._tag === "ControlResult" && item.canonicalRefs.length > 0) {
+    return `${base}\n[CanonicalRefs] ${JSON.stringify(item.canonicalRefs)}`;
+  }
+  return base;
+};
+
+const pushContent = (
+  contents: GeminiContentEntry[],
+  role: "user" | "model",
+  parts: ReadonlyArray<Record<string, unknown>>,
+): void => {
+  if (parts.length === 0) return;
+  const previous = contents[contents.length - 1];
+  if (previous !== undefined && previous.role === role) {
+    previous.parts.push(...parts);
+    return;
+  }
+  contents.push({ role, parts: [...parts] });
+};
+
+const lowerToolCallPart = (
+  call: Extract<PortableInputItem, { _tag: "ToolCall" }>,
+  thoughtSignature?: string,
+): Record<string, unknown> => ({
+  functionCall: {
+    name: call.toolName,
+    args: parseJsonObject(
+      call.argumentsJson,
+      "portable_tool_call_arguments_invalid",
+    ),
+  },
+  ...(thoughtSignature !== undefined ? { thoughtSignature } : {}),
+});
+
+const lowerConversationItems = (
+  items: ReadonlyArray<PortableInputItem>,
+  systemParts: Array<{ readonly text: string }>,
+): ReadonlyArray<GeminiContentEntry> => {
+  const contents: GeminiContentEntry[] = [];
+  for (let index = 0; index < items.length; ) {
+    const item = items[index] as PortableInputItem;
+    if (item._tag === "Message" && item.role === "assistant") {
+      let cursor = index + 1;
+      const reasoning =
+        items[cursor]?._tag === "ReasoningAttachment"
+          ? (items[cursor] as Extract<
+              PortableInputItem,
+              { _tag: "ReasoningAttachment" }
+            >)
+          : undefined;
+      const parsedReasoning =
+        reasoning === undefined
+          ? undefined
+          : parseGeminiReasoningAttachment(reasoning);
+      if (reasoning !== undefined) cursor += 1;
+      const calls: Array<Extract<PortableInputItem, { _tag: "ToolCall" }>> = [];
+      while (cursor < items.length && items[cursor]?._tag === "ToolCall") {
+        calls.push(
+          items[cursor] as Extract<PortableInputItem, { _tag: "ToolCall" }>,
+        );
+        cursor += 1;
+      }
+      const parts: Array<Record<string, unknown>> = [];
+      if (parsedReasoning !== undefined) {
+        parts.push(...parsedReasoning.thoughtParts);
+      }
+      if (item.text.length > 0) {
+        parts.push({
+          text: item.text,
+          ...(parsedReasoning?.textSignature !== undefined
+            ? { thoughtSignature: parsedReasoning.textSignature }
+            : {}),
+        });
+      }
+      for (const call of calls) {
+        parts.push(
+          lowerToolCallPart(
+            call,
+            parsedReasoning?.callSignatures.get(call.callRef),
+          ),
+        );
+      }
+      if (parts.length === 0) {
+        parts.push({ text: "" });
+      }
+      pushContent(contents, "model", parts);
+      index = cursor;
+      continue;
+    }
+
+    if (item._tag === "ToolCall") {
+      const parts: Array<Record<string, unknown>> = [];
+      while (index < items.length && items[index]?._tag === "ToolCall") {
+        parts.push(
+          lowerToolCallPart(
+            items[index] as Extract<PortableInputItem, { _tag: "ToolCall" }>,
+          ),
+        );
+        index += 1;
+      }
+      pushContent(contents, "model", parts);
+      continue;
+    }
+
+    switch (item._tag) {
+      case "Message":
+        if (item.role === "system") {
+          systemParts.push({ text: item.text });
+        } else if (item.role === "tool") {
+          pushContent(contents, "user", [
+            { text: `Legacy tool observation:\n${item.text}` },
+          ]);
+        } else {
+          pushContent(contents, "user", [{ text: item.text }]);
+        }
+        index += 1;
+        break;
+      case "ToolResult":
+      case "ControlResult": {
+        const toolName =
+          item._tag === "ToolResult" ? item.toolName : item.actionKind;
+        pushContent(contents, "user", [
+          {
+            functionResponse: {
+              name: toolName,
+              response: {
+                callRef: item.callRef,
+                status: item.status,
+                output: resultContent(item),
+              },
+            },
+          },
+        ]);
+        index += 1;
+        break;
+      }
+      case "ContextUpdate":
+        pushContent(contents, "user", [
+          {
+            text: `[Context ${item.updateKind} ${item.sourceRef}@${item.revision}]\n${item.text}`,
+          },
+        ]);
+        index += 1;
+        break;
+      case "CompactionCheckpoint":
+      case "AttachmentRef":
+        throw new GeminiSdkError(400, "portable_request_incompatible");
+      case "ReasoningAttachment":
+        throw new GeminiSdkError(400, "portable_reasoning_attachment_orphan");
+    }
+  }
+  return contents;
+};
+
+const THINKING_BUDGET_BY_EFFORT: Readonly<Record<string, number>> = {
+  low: 1024,
+  medium: 8192,
+  high: 16384,
+  xhigh: 24576,
+};
+
+const thinkingConfigOf = (
+  reasoning?: ProviderReasoningConfig,
+): Record<string, unknown> | undefined => {
+  const dialect: string | undefined = reasoning?.dialect;
+  if (dialect !== "gemini" && reasoning?.enabled !== true) {
+    return undefined;
+  }
+  if (reasoning?.enabled === false || reasoning?.effort === "none") {
+    return { thinkingBudget: 0, includeThoughts: false };
+  }
+  const budget =
+    reasoning?.effort !== undefined
+      ? THINKING_BUDGET_BY_EFFORT[reasoning.effort]
+      : undefined;
+  return {
+    includeThoughts: true,
+    ...(budget !== undefined ? { thinkingBudget: budget } : {}),
+  };
+};
+
+/**
+ * Sole Gemini `generateContent` request rendering boundary for a portable request.
+ */
+export const geminiRequestBody = (
+  _modelRef: string,
+  request: PortableModelRequest,
+  reasoning?: ProviderReasoningConfig,
+): Record<string, unknown> => {
+  const compatible = validatePortableRequestCompatibility(
+    request,
+    GEMINI_COMPATIBILITY,
+  );
+  if (!compatible.ok) {
+    throw new GeminiSdkError(400, "portable_request_incompatible");
+  }
+  const items = portableInputItems(request);
+  const pairing = validatePortableToolPairing(items);
+  if (!pairing.ok) {
+    throw new GeminiSdkError(400, "portable_tool_pairing_invalid");
+  }
+
+  const systemParts: Array<{ readonly text: string }> =
+    request.instructions.map((instruction) => ({ text: instruction.text }));
+  const contents = lowerConversationItems(items, systemParts);
+  const thinkingConfig = thinkingConfigOf(reasoning);
+
+  return {
+    ...(systemParts.length > 0
+      ? { systemInstruction: { parts: systemParts } }
+      : {}),
+    contents,
+    generationConfig: {
+      maxOutputTokens: request.budget.maxOutputTokens,
+      ...(thinkingConfig !== undefined ? { thinkingConfig } : {}),
+    },
+    ...(request.toolDefinitions.length > 0
+      ? {
+          tools: [
+            {
+              functionDeclarations: request.toolDefinitions.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                parameters: parseJsonObject(
+                  tool.schemaJson,
+                  "portable_tool_schema_invalid",
+                ),
+              })),
+            },
+          ],
+        }
+      : {}),
+  };
+};
