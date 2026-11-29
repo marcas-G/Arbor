@@ -1,4 +1,10 @@
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -720,38 +726,29 @@ export const persistRaiFailureEvidence = (input: {
   readonly diagnostic: unknown;
   readonly daemonErrors: ReadonlyArray<string>;
   readonly daemonStdoutLines?: ReadonlyArray<string>;
-  readonly daemonProcessSnapshot?: ProductionFixture["daemonProcessSnapshot"] extends () => infer A
-    ? A
-    : never;
+  readonly daemonProcessSnapshot?: ReturnType<
+    NonNullable<ProductionFixture["daemonProcessSnapshot"]>
+  >;
 }) => {
-  const directory = join(
-    tmpdir(),
-    "arbor-rai-blackbox-diagnostics",
-    `${Date.now()}-${crypto.randomUUID()}`,
-  );
-  mkdirSync(directory, { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), "arbor-rai-blackbox-diagnostics-"));
   for (const suffix of ["", "-wal", "-shm"]) {
     const source = `${input.databaseFile}${suffix}`;
-    if (existsSync(source))
-      copyFileSync(source, join(directory, `db${suffix}`));
+    if (existsSync(source)) copyFileSync(source, join(dir, `db${suffix}`));
   }
+  const payload = {
+    diagnostic: input.diagnostic,
+    daemonErrors: input.daemonErrors
+      .slice(-32)
+      .map((line) => line.replace(/Bearer\s+\S+/giu, "Bearer [REDACTED]")),
+    daemonStdoutLines: input.daemonStdoutLines?.slice(-128) ?? [],
+    daemonProcessSnapshot: input.daemonProcessSnapshot ?? null,
+  };
   writeFileSync(
-    join(directory, "diagnostic.json"),
-    JSON.stringify(
-      {
-        diagnostic: input.diagnostic,
-        daemonErrors: input.daemonErrors
-          .slice(-32)
-          .map((line) => line.replace(/Bearer\s+\S+/giu, "Bearer [REDACTED]")),
-        daemonStdoutLines: input.daemonStdoutLines?.slice(-128) ?? [],
-        daemonProcessSnapshot: input.daemonProcessSnapshot ?? null,
-      },
-      null,
-      2,
-    ),
+    join(dir, "diagnostic.json"),
+    JSON.stringify(payload, null, 2),
     "utf8",
   );
-  return directory;
+  return dir;
 };
 
 export const seedDeliverableWaitingForDelivery = async (
