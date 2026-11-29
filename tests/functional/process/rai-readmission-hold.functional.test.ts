@@ -103,192 +103,29 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
           probe.logicalActionId === firstAction.logical_action_id,
       );
     } catch (error) {
-      const diagnostic = readP37Snapshot(seed.fixture.databaseFile);
-      const diagnosticClient = makePublicClient(recovery.baseUrl);
-      const targetExecution = diagnostic.executions.find(
-        (execution) => execution.execution_id === firstAction.execution_id,
-      );
-      let publicCurrentWork: Record<string, unknown> | null = null;
-      try {
-        const currentWork = await diagnosticClient.view<{
-          workId?: string;
-          revision?: number;
-          status?: string;
-          activeExecution?: { executionId?: string };
-        } | null>("current-work", {
-          workspaceId: seed.producer.workspaceId,
-        });
-        publicCurrentWork =
-          currentWork === null
-            ? null
-            : {
-                workId: currentWork.workId,
-                revision: currentWork.revision,
-                status: currentWork.status,
-                activeExecutionId: currentWork.activeExecution?.executionId,
-              };
-      } catch {
-        publicCurrentWork = null;
-      }
-      let publicAttention: ReadonlyArray<Record<string, unknown>> | null = null;
-      try {
-        publicAttention = (
-          await readPublicAttention(diagnosticClient, seed.project.projectId)
-        ).rows
-          .slice(-12)
-          .map((row) => ({
-            source: row.source,
-            severity: row.severity,
-            targetWorkspaceId: row.targetWorkspaceId,
-            dedupKey: row.dedupKey,
-            failureCode: row.failureCode,
-          }));
-      } catch {
-        publicAttention = null;
-      }
-      const relevantBoundaries = new Set([
-        "BeforeDeliverReplayAttentionCommit",
-        "AfterDeliverReplayAttentionCommit",
-        "P10AfterAttentionRowWriteBeforeConsumerCommit",
-        "P10AfterDeliverAttentionConsumerCommit",
-        "P37AfterSettlementCommit",
-      ]);
-      const relevantProbes = seed.probes
-        .filter(
-          (probe) =>
-            probe.role === "new" &&
-            relevantBoundaries.has(probe.boundary) &&
-            (probe.executionId === firstAction.execution_id ||
-              probe.logicalActionId === firstAction.logical_action_id),
-        )
-        .slice(-12)
-        .map((probe) => ({
-          boundary: probe.boundary,
-          executionId: probe.executionId,
-          logicalActionId: probe.logicalActionId,
-          attentionFactId: probe.attentionFactId,
-          failureCode: probe.failureCode,
-        }));
-      const targetAction = diagnostic.actions.find(
-        (action) => action.logical_action_id === firstAction.logical_action_id,
-      );
-      const targetFacts = diagnostic.facts
-        .filter((factRow) => factRow.execution_id === firstAction.execution_id)
-        .slice(-8)
-        .map((factRow) => ({
-          attentionFactId: factRow.attention_fact_id,
-          eventId: factRow.event_id,
-          logicalActionId: factRow.logical_action_id,
-          messageId: factRow.message_id,
-          failureCode: factRow.failure_code,
-        }));
-      const targetWorkRows = diagnostic.works
-        .filter((work) => work.work_id === seed.seededWork.workId)
-        .slice(-4)
-        .map((work) => ({
-          workId: work.work_id,
-          projectId: work.project_id,
-          workspaceId: work.workspace_id,
-          revision: work.revision,
-          lifecycle: work.lifecycle,
-        }));
-      const targetLeases = diagnostic.leases
-        .filter((lease) => lease.execution_id === firstAction.execution_id)
-        .slice(-2)
-        .map((lease) => ({
-          executionId: lease.execution_id,
-          generation: lease.generation,
-          expiresAt: lease.expires_at,
-        }));
+      const diagnostic = await readRaiBoundaryDiagnostic({
+        databaseFile: seed.fixture.databaseFile,
+        client: recoveryClient,
+        projectId: seed.project.projectId,
+        workspaceId: seed.producer.workspaceId,
+        workId,
+        workRevision: initialRevision,
+        executionId: firstAction.execution_id,
+        logicalActionId: firstAction.logical_action_id,
+        probes: seed.probes,
+        providerRequestCount: seed.fixture.providerCalls.length,
+        providerRequestBaselineCount,
+        maxNoProgressTurns: d4Threshold,
+        daemonErrorCount: recovery.daemonErrors.length,
+      });
+      await recovery.crash();
+      const evidenceDirectory = persistRaiFailureEvidence({
+        databaseFile: seed.fixture.databaseFile,
+        diagnostic,
+        daemonErrors: recovery.daemonErrors,
+      });
       throw new Error(
-        `RAI P9 replay probe timeout; cause=${error instanceof Error ? error.message : String(error)}; diagnostic=${JSON.stringify(
-          {
-            target: {
-              projectId: seed.project.projectId,
-              workspaceId: seed.producer.workspaceId,
-              workId: seed.seededWork.workId,
-              workRevision: initialRevision,
-              executionId: firstAction.execution_id,
-              logicalActionId: firstAction.logical_action_id,
-            },
-            originalExecution: targetExecution
-              ? {
-                  executionId: targetExecution.execution_id,
-                  episodeKind: targetExecution.episode_kind,
-                  episodeRef: targetExecution.episode_ref,
-                  episodeRevision: targetExecution.episode_revision,
-                  settlementKind: targetExecution.settlement_kind,
-                  settlementJson: targetExecution.settlement_json,
-                  hasRuntimeSafetyStop: String(
-                    targetExecution.settlement_json ?? "",
-                  ).includes("RuntimeSafetyStop"),
-                }
-              : null,
-            targetWorkExecutions: diagnostic.executions
-              .filter((execution) => execution.episode_ref === workId)
-              .map((execution) => ({
-                executionId: execution.execution_id,
-                episodeRevision: execution.episode_revision,
-                settlementKind: execution.settlement_kind,
-                settlementJson: execution.settlement_json,
-              })),
-            originalAction: targetAction
-              ? {
-                  executionId: targetAction.execution_id,
-                  logicalActionId: targetAction.logical_action_id,
-                  actionKind: targetAction.action_kind,
-                  routeKind: targetAction.route_kind,
-                  actionState: targetAction.state,
-                  stepState: targetAction.step_state,
-                  stepRevision: targetAction.step_revision,
-                  actionIndex: targetAction.action_index,
-                  disposition: targetAction.disposition_json,
-                  resultRef: targetAction.result_ref,
-                  settlementRef: targetAction.settlement_ref,
-                }
-              : null,
-            p9Probes: relevantProbes,
-            p9Facts: targetFacts,
-            pendingFacts: diagnostic.pendingFacts
-              .filter((pending) =>
-                targetFacts.some(
-                  (factRow) =>
-                    factRow.attentionFactId === pending.attention_fact_id,
-                ),
-              )
-              .slice(-8),
-            p10Markers: diagnostic.markers
-              .filter((markerRow) =>
-                targetFacts.some(
-                  (factRow) =>
-                    factRow.attentionFactId === markerRow.attention_fact_id,
-                ),
-              )
-              .slice(-8),
-            attentionOffsets: diagnostic.attentionOffsets
-              .filter((offset) => offset.project_id === seed.project.projectId)
-              .slice(-2),
-            targetWork: targetWorkRows,
-            deliverMessages: diagnostic.messages,
-            deliverInbox: diagnostic.inbox,
-            loopSteps: diagnostic.loopSteps.filter((step) =>
-              diagnostic.executions.some(
-                (execution) =>
-                  execution.execution_id === step.execution_id &&
-                  execution.episode_ref === workId,
-              ),
-            ),
-            targetLease: targetLeases,
-            publicCurrentWork,
-            publicAttention,
-            providerRequestCount: seed.fixture.providerCalls.length,
-            providerRequestBaselineCount,
-            maxNoProgressTurns: d4Threshold,
-            recoveryDaemonErrorCount: recovery.daemonErrors.length,
-          },
-          null,
-          0,
-        )}`,
+        `RAI P9 replay probe timeout; cause=${error instanceof Error ? error.message : String(error)}; evidence=${evidenceDirectory}; diagnostic=${JSON.stringify(diagnostic)}`,
       );
     }
     expect(p9Failure?.failureCode).toBe("PriorReceiptResultMismatch");
@@ -662,7 +499,8 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
             execution.episode_ref === seed.seededWork.workId &&
             Number(execution.episode_revision) === initialRevision + 1,
         ),
-      (execution) => execution !== undefined,
+      (execution) =>
+        execution !== undefined && execution.settlement_kind !== null,
       30_000,
     ).catch(async (error: unknown) => {
       const diagnostic = await readRaiBoundaryDiagnostic({
@@ -688,7 +526,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
         daemonProcessSnapshot: seed.fixture.daemonProcessSnapshot(),
       });
       throw new Error(
-        `RAI exact revised-episode execution did not appear: cause=${error instanceof Error ? error.message : String(error)}; evidence=${evidenceDirectory}; diagnostic=${JSON.stringify(diagnostic)}`,
+        `RAI exact revised-episode execution did not settle: cause=${error instanceof Error ? error.message : String(error)}; evidence=${evidenceDirectory}; diagnostic=${JSON.stringify(diagnostic)}`,
       );
     });
     if (resumedExecution === undefined) {
@@ -696,6 +534,8 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     }
     expect(resumedExecution.episode_ref).toBe(seed.seededWork.workId);
     expect(Number(resumedExecution.episode_revision)).toBe(initialRevision + 1);
+    expect(resumedExecution.settlement_kind).toBe("Completed");
+    expect(String(resumedExecution.settlement_json ?? "")).toContain("Yielded");
     const postSteerRows = await readPublicAttention(
       seed.client,
       seed.project.projectId,
@@ -716,7 +556,32 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     ).toBe(false);
     const afterSteer = readP37Snapshot(seed.fixture.databaseFile);
     expect(afterSteer.facts).toHaveLength(1);
-    expect(afterSteer.executions).toContainEqual(resumedExecution);
+    expect(
+      afterSteer.executions.filter(
+        (execution) =>
+          execution.episode_ref === seed.seededWork.workId &&
+          Number(execution.episode_revision) === initialRevision,
+      ),
+    ).toHaveLength(1);
+    expect(
+      afterSteer.executions.filter(
+        (execution) =>
+          execution.episode_ref === seed.seededWork.workId &&
+          Number(execution.episode_revision) === initialRevision + 1,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        execution_id: resumedExecution.execution_id,
+        project_id: resumedExecution.project_id,
+        workspace_id: resumedExecution.workspace_id,
+        episode_kind: "WorkEpisode",
+        episode_ref: seed.seededWork.workId,
+        episode_revision: initialRevision + 1,
+        session_id: resumedExecution.session_id,
+        admitted_at: resumedExecution.admitted_at,
+        settlement_kind: "Completed",
+      }),
+    ]);
   }, 240_000);
 
   it("keeps an ordinary RuntimeSafetyStop Work revision held without any P9 fact", async () => {
@@ -886,7 +751,8 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
         snapshot.executions.some(
           (execution) =>
             execution.episode_ref === seed.seededWork.workId &&
-            Number(execution.episode_revision) === initialRevision + 2,
+            Number(execution.episode_revision) === initialRevision + 2 &&
+            execution.settlement_kind !== null,
         ),
     );
     expect(afterSteer.facts).toHaveLength(0);
