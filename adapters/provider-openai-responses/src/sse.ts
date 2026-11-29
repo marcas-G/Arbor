@@ -116,6 +116,255 @@ export const readOpenAIResponsesSse = async function* (
     }
   };
 
+  const consumeOutputItemAdded = (
+    root: Record<string, unknown>,
+  ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
+    const item = asRecord(root.item);
+    const outputIndex =
+      typeof root.output_index === "number"
+        ? root.output_index
+        : pendingCallsByIndex.size + pendingReasoningByIndex.size;
+    const itemId = stringField(item, "id");
+    if (item?.type === "function_call") {
+      const callRef = stringField(item, "call_id") ?? itemId ?? "";
+      const toolName = stringField(item, "name") ?? "";
+      const initialArgs =
+        typeof item.arguments === "string" ? item.arguments : "";
+      const pending: PendingFunctionCall = {
+        outputIndex,
+        ...(itemId !== undefined ? { itemId } : {}),
+        callRef,
+        toolName,
+        argumentsJson: initialArgs,
+      };
+      pendingCallsByIndex.set(outputIndex, pending);
+      if (itemId !== undefined) {
+        pendingCallsByItemId.set(itemId, pending);
+      }
+    } else if (item?.type === "reasoning") {
+      pendingReasoningByIndex.set(outputIndex, {
+        outputIndex,
+        ...(itemId !== undefined ? { itemId } : {}),
+      });
+    }
+    return [];
+  };
+
+  const consumeOutputTextDelta = (
+    root: Record<string, unknown>,
+  ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
+    if (typeof root.output_index === "number") {
+      streamedTextIndices.add(root.output_index);
+    }
+    const delta = root.delta;
+    return typeof delta === "string" && delta.length > 0
+      ? [{ type: "text", text: delta }]
+      : [];
+  };
+
+  const consumeFunctionCallArgumentsDelta = (
+    root: Record<string, unknown>,
+  ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
+    const outputIndex =
+      typeof root.output_index === "number" ? root.output_index : undefined;
+    const itemId = stringField(root, "item_id");
+    let pending = findPendingCall(outputIndex, itemId);
+    if (pending === undefined) {
+      const fallbackIndex = outputIndex ?? pendingCallsByIndex.size;
+      pending = {
+        outputIndex: fallbackIndex,
+        ...(itemId !== undefined ? { itemId } : {}),
+        callRef: itemId ?? "",
+        toolName: "",
+        argumentsJson: "",
+      };
+      pendingCallsByIndex.set(fallbackIndex, pending);
+      if (itemId !== undefined) {
+        pendingCallsByItemId.set(itemId, pending);
+      }
+    }
+    if (typeof root.delta === "string") {
+      pending.argumentsJson += root.delta;
+    }
+    return [];
+  };
+
+  const consumeFunctionCallArgumentsDone = (
+    root: Record<string, unknown>,
+  ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
+    const outputIndex =
+      typeof root.output_index === "number" ? root.output_index : undefined;
+    const itemId = stringField(root, "item_id");
+    const pending = findPendingCall(outputIndex, itemId);
+    if (
+      pending !== undefined &&
+      pending.argumentsJson.length === 0 &&
+      typeof root.arguments === "string"
+    ) {
+      pending.argumentsJson = root.arguments;
+    }
+    return [];
+  };
+
+  const consumeOutputItemDone = (
+    root: Record<string, unknown>,
+  ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
+    const item = asRecord(root.item);
+    const outputIndex =
+      typeof root.output_index === "number" ? root.output_index : undefined;
+    if (item === undefined) {
+      throw new OpenAIResponsesProtocolError("malformed-output-item");
+    }
+    if (item.type === "function_call") {
+      const itemId = stringField(item, "id");
+      const pending = findPendingCall(outputIndex, itemId);
+      removePendingCall(pending);
+      const callRef =
+        stringField(item, "call_id") ?? pending?.callRef ?? itemId ?? "";
+      const toolName = stringField(item, "name") ?? pending?.toolName ?? "";
+      const argumentsJson =
+        pending !== undefined && pending.argumentsJson.length > 0
+          ? pending.argumentsJson
+          : typeof item.arguments === "string"
+            ? item.arguments
+            : "";
+      if (callRef.length === 0 || toolName.length === 0) {
+        throw new OpenAIResponsesProtocolError("tool-call-missing-identity");
+      }
+      if (argumentsJson.length === 0) {
+        throw new OpenAIResponsesProtocolError("tool_arguments_truncated");
+      }
+      try {
+        JSON.parse(argumentsJson);
+      } catch {
+        throw new OpenAIResponsesProtocolError("tool_arguments_truncated");
+      }
+      toolCallEmitted = true;
+      return [
+        {
+          type: "tool_call",
+          callRef,
+          toolName,
+          argumentsJson,
+        },
+      ];
+    }
+    if (item.type === "reasoning") {
+      const itemId = stringField(item, "id");
+      if (outputIndex !== undefined) {
+        pendingReasoningByIndex.delete(outputIndex);
+      } else if (itemId !== undefined) {
+        for (const [idx, entry] of pendingReasoningByIndex) {
+          if (entry.itemId === itemId) {
+            pendingReasoningByIndex.delete(idx);
+          }
+        }
+      }
+      const id = stringField(item, "id") ?? "";
+      const encryptedContent = stringField(item, "encrypted_content");
+      const summary = Array.isArray(item.summary) ? item.summary : undefined;
+      const hasEncrypted =
+        encryptedContent !== undefined && encryptedContent.length > 0;
+      const hasSummary = summary !== undefined && summary.length > 0;
+      if (id.length === 0 || (!hasEncrypted && !hasSummary)) {
+        throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
+      }
+      const normalizedItem = {
+        type: "reasoning",
+        id,
+        ...(hasEncrypted ? { encrypted_content: encryptedContent } : {}),
+        ...(summary !== undefined ? { summary } : {}),
+      };
+      return [
+        {
+          type: "reasoning",
+          text: `${JSON.stringify(normalizedItem)}\n`,
+        },
+      ];
+    }
+    if (
+      item.type === "message" &&
+      (outputIndex === undefined || !streamedTextIndices.has(outputIndex))
+    ) {
+      const content = item.content;
+      if (Array.isArray(content)) {
+        const chunks: OpenAIResponsesSdkChunk[] = [];
+        for (const part of content) {
+          const partRec = asRecord(part);
+          if (
+            partRec?.type === "output_text" &&
+            typeof partRec.text === "string" &&
+            partRec.text.length > 0
+          ) {
+            chunks.push({ type: "text", text: partRec.text });
+          }
+        }
+        return chunks;
+      }
+    }
+    return [];
+  };
+
+  const consumeCompleted = (
+    root: Record<string, unknown>,
+  ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
+    if (pendingCallsByIndex.size > 0) {
+      throw new OpenAIResponsesProtocolError("unclosed-tool-call");
+    }
+    if (pendingReasoningByIndex.size > 0) {
+      throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
+    }
+    const responseObj = asRecord(root.response) ?? root;
+    const chunks: OpenAIResponsesSdkChunk[] = [];
+    const usageChunk = extractUsageChunk(responseObj);
+    if (usageChunk !== undefined) {
+      chunks.push(usageChunk);
+    }
+    chunks.push({
+      type: "completed",
+      finishReason: toolCallEmitted ? "tool_calls" : "stop",
+    });
+    terminalSeen = true;
+    return chunks;
+  };
+
+  const consumeIncomplete = (
+    root: Record<string, unknown>,
+  ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
+    const responseObj = asRecord(root.response) ?? root;
+    const details = asRecord(responseObj.incomplete_details);
+    const reason = stringField(details, "reason");
+    let finishReason: "max_output_tokens" | "content_filter";
+    if (reason === "max_output_tokens") {
+      finishReason = "max_output_tokens";
+    } else if (reason === "content_filter") {
+      finishReason = "content_filter";
+    } else {
+      throw new OpenAIResponsesProtocolError("unsupported-finish-reason");
+    }
+    const chunks: OpenAIResponsesSdkChunk[] = [];
+    const usageChunk = extractUsageChunk(responseObj);
+    if (usageChunk !== undefined) {
+      chunks.push(usageChunk);
+    }
+    chunks.push({ type: "completed", finishReason });
+    terminalSeen = true;
+    return chunks;
+  };
+
+  const consumeError = (
+    root: Record<string, unknown>,
+  ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
+    const responseErr = asRecord(asRecord(root.response)?.error);
+    const rootErr = asRecord(root.error);
+    const err = responseErr ?? rootErr ?? root;
+    const code =
+      stringField(err, "code") ?? stringField(err, "type") ?? "server_error";
+    const status =
+      typeof err.status === "number" ? err.status : errorStatusForCode(code);
+    throw new OpenAIResponsesSdkError(status, code);
+  };
+
   const consumeEvent = (
     name: string,
     data: string,
@@ -143,248 +392,23 @@ export const readOpenAIResponsesSse = async function* (
       case "response.created":
       case "response.in_progress":
         return [{ type: "response_started" }];
-
-      case "response.output_item.added": {
-        const item = asRecord(root.item);
-        const outputIndex =
-          typeof root.output_index === "number"
-            ? root.output_index
-            : pendingCallsByIndex.size + pendingReasoningByIndex.size;
-        const itemId = stringField(item, "id");
-        if (item?.type === "function_call") {
-          const callRef = stringField(item, "call_id") ?? itemId ?? "";
-          const toolName = stringField(item, "name") ?? "";
-          const initialArgs =
-            typeof item.arguments === "string" ? item.arguments : "";
-          const pending: PendingFunctionCall = {
-            outputIndex,
-            ...(itemId !== undefined ? { itemId } : {}),
-            callRef,
-            toolName,
-            argumentsJson: initialArgs,
-          };
-          pendingCallsByIndex.set(outputIndex, pending);
-          if (itemId !== undefined) {
-            pendingCallsByItemId.set(itemId, pending);
-          }
-        } else if (item?.type === "reasoning") {
-          pendingReasoningByIndex.set(outputIndex, {
-            outputIndex,
-            ...(itemId !== undefined ? { itemId } : {}),
-          });
-        }
-        return [];
-      }
-
-      case "response.output_text.delta": {
-        if (typeof root.output_index === "number") {
-          streamedTextIndices.add(root.output_index);
-        }
-        const delta = root.delta;
-        return typeof delta === "string" && delta.length > 0
-          ? [{ type: "text", text: delta }]
-          : [];
-      }
-
-      case "response.function_call_arguments.delta": {
-        const outputIndex =
-          typeof root.output_index === "number" ? root.output_index : undefined;
-        const itemId = stringField(root, "item_id");
-        let pending = findPendingCall(outputIndex, itemId);
-        if (pending === undefined) {
-          const fallbackIndex = outputIndex ?? pendingCallsByIndex.size;
-          pending = {
-            outputIndex: fallbackIndex,
-            ...(itemId !== undefined ? { itemId } : {}),
-            callRef: itemId ?? "",
-            toolName: "",
-            argumentsJson: "",
-          };
-          pendingCallsByIndex.set(fallbackIndex, pending);
-          if (itemId !== undefined) {
-            pendingCallsByItemId.set(itemId, pending);
-          }
-        }
-        if (typeof root.delta === "string") {
-          pending.argumentsJson += root.delta;
-        }
-        return [];
-      }
-
-      case "response.function_call_arguments.done": {
-        const outputIndex =
-          typeof root.output_index === "number" ? root.output_index : undefined;
-        const itemId = stringField(root, "item_id");
-        const pending = findPendingCall(outputIndex, itemId);
-        if (
-          pending !== undefined &&
-          pending.argumentsJson.length === 0 &&
-          typeof root.arguments === "string"
-        ) {
-          pending.argumentsJson = root.arguments;
-        }
-        return [];
-      }
-
-      case "response.output_item.done": {
-        const item = asRecord(root.item);
-        const outputIndex =
-          typeof root.output_index === "number" ? root.output_index : undefined;
-        if (item === undefined) {
-          throw new OpenAIResponsesProtocolError("malformed-output-item");
-        }
-        if (item.type === "function_call") {
-          const itemId = stringField(item, "id");
-          const pending = findPendingCall(outputIndex, itemId);
-          removePendingCall(pending);
-          const callRef =
-            stringField(item, "call_id") ?? pending?.callRef ?? itemId ?? "";
-          const toolName = stringField(item, "name") ?? pending?.toolName ?? "";
-          const argumentsJson =
-            pending !== undefined && pending.argumentsJson.length > 0
-              ? pending.argumentsJson
-              : typeof item.arguments === "string"
-                ? item.arguments
-                : "";
-          if (callRef.length === 0 || toolName.length === 0) {
-            throw new OpenAIResponsesProtocolError(
-              "tool-call-missing-identity",
-            );
-          }
-          if (argumentsJson.length === 0) {
-            throw new OpenAIResponsesProtocolError("tool_arguments_truncated");
-          }
-          try {
-            JSON.parse(argumentsJson);
-          } catch {
-            throw new OpenAIResponsesProtocolError("tool_arguments_truncated");
-          }
-          toolCallEmitted = true;
-          return [
-            {
-              type: "tool_call",
-              callRef,
-              toolName,
-              argumentsJson,
-            },
-          ];
-        }
-        if (item.type === "reasoning") {
-          const itemId = stringField(item, "id");
-          if (outputIndex !== undefined) {
-            pendingReasoningByIndex.delete(outputIndex);
-          } else if (itemId !== undefined) {
-            for (const [idx, entry] of pendingReasoningByIndex) {
-              if (entry.itemId === itemId) {
-                pendingReasoningByIndex.delete(idx);
-              }
-            }
-          }
-          const id = stringField(item, "id") ?? "";
-          const encryptedContent = stringField(item, "encrypted_content");
-          const summary = Array.isArray(item.summary)
-            ? item.summary
-            : undefined;
-          const hasEncrypted =
-            encryptedContent !== undefined && encryptedContent.length > 0;
-          const hasSummary = summary !== undefined && summary.length > 0;
-          if (id.length === 0 || (!hasEncrypted && !hasSummary)) {
-            throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
-          }
-          const normalizedItem = {
-            type: "reasoning",
-            id,
-            ...(hasEncrypted ? { encrypted_content: encryptedContent } : {}),
-            ...(summary !== undefined ? { summary } : {}),
-          };
-          return [
-            {
-              type: "reasoning",
-              text: `${JSON.stringify(normalizedItem)}\n`,
-            },
-          ];
-        }
-        if (
-          item.type === "message" &&
-          (outputIndex === undefined || !streamedTextIndices.has(outputIndex))
-        ) {
-          const content = item.content;
-          if (Array.isArray(content)) {
-            const chunks: OpenAIResponsesSdkChunk[] = [];
-            for (const part of content) {
-              const partRec = asRecord(part);
-              if (
-                partRec?.type === "output_text" &&
-                typeof partRec.text === "string" &&
-                partRec.text.length > 0
-              ) {
-                chunks.push({ type: "text", text: partRec.text });
-              }
-            }
-            return chunks;
-          }
-        }
-        return [];
-      }
-
-      case "response.completed": {
-        if (pendingCallsByIndex.size > 0) {
-          throw new OpenAIResponsesProtocolError("unclosed-tool-call");
-        }
-        if (pendingReasoningByIndex.size > 0) {
-          throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
-        }
-        const responseObj = asRecord(root.response) ?? root;
-        const chunks: OpenAIResponsesSdkChunk[] = [];
-        const usageChunk = extractUsageChunk(responseObj);
-        if (usageChunk !== undefined) {
-          chunks.push(usageChunk);
-        }
-        chunks.push({
-          type: "completed",
-          finishReason: toolCallEmitted ? "tool_calls" : "stop",
-        });
-        terminalSeen = true;
-        return chunks;
-      }
-
-      case "response.incomplete": {
-        const responseObj = asRecord(root.response) ?? root;
-        const details = asRecord(responseObj?.incomplete_details);
-        const reason = stringField(details, "reason");
-        let finishReason: "max_output_tokens" | "content_filter";
-        if (reason === "max_output_tokens") {
-          finishReason = "max_output_tokens";
-        } else if (reason === "content_filter") {
-          finishReason = "content_filter";
-        } else {
-          throw new OpenAIResponsesProtocolError("unsupported-finish-reason");
-        }
-        const chunks: OpenAIResponsesSdkChunk[] = [];
-        const usageChunk = extractUsageChunk(responseObj);
-        if (usageChunk !== undefined) {
-          chunks.push(usageChunk);
-        }
-        chunks.push({ type: "completed", finishReason });
-        terminalSeen = true;
-        return chunks;
-      }
-
+      case "response.output_item.added":
+        return consumeOutputItemAdded(root);
+      case "response.output_text.delta":
+        return consumeOutputTextDelta(root);
+      case "response.function_call_arguments.delta":
+        return consumeFunctionCallArgumentsDelta(root);
+      case "response.function_call_arguments.done":
+        return consumeFunctionCallArgumentsDone(root);
+      case "response.output_item.done":
+        return consumeOutputItemDone(root);
+      case "response.completed":
+        return consumeCompleted(root);
+      case "response.incomplete":
+        return consumeIncomplete(root);
       case "response.failed":
-      case "error": {
-        const responseErr = asRecord(asRecord(root.response)?.error);
-        const rootErr = asRecord(root.error);
-        const err = responseErr ?? rootErr ?? root;
-        const code =
-          stringField(err, "code") ??
-          stringField(err, "type") ??
-          "server_error";
-        const status =
-          typeof err.status === "number"
-            ? err.status
-            : errorStatusForCode(code);
-        throw new OpenAIResponsesSdkError(status, code);
-      }
+      case "error":
+        return consumeError(root);
 
       default:
         return [];
