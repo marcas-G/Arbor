@@ -100,6 +100,7 @@ import {
   makeP39RecoveryEvidenceStoreLive,
   makeRecoveryAttentionFactStoreLive,
   makeTransactionPortLive,
+  OutcomeUnknownDispositionStoreLive,
   OwnershipWriteServiceLive,
   OwnershipWriteServiceWithQualificationProbe,
   P12_MIGRATIONS,
@@ -143,6 +144,7 @@ import {
   WorkContractRevisionRepositoryLive,
   WorkReadmissionGateStoreLive,
   WorkRepositoryLive,
+  WorkspacePermissionStoreLive,
   WorkspaceRepositoryLive,
   type WorkspaceResourceActivationQualificationProbe,
   WorkspaceResourceActivationStoreLive,
@@ -175,6 +177,7 @@ import {
   type ModelDeployment,
   makeProviderRegistry,
   makeToolReconciliationProfileRegistry,
+  type OutcomeUnknownDispositionStore,
   OwnershipWriteService,
   type PermissionGrantRepository,
   type PersistenceHealthProbe,
@@ -214,6 +217,7 @@ import {
   type WorkReadmissionGateStore,
   WorkRepository,
   type WorkspaceKnowledgePort,
+  type WorkspacePermissionStore,
   type WorkspacePlacementPort,
   WorkspaceRepository,
   WorkspaceSandboxAuthorizationStore,
@@ -323,6 +327,10 @@ import { openNetworkProxyBroker } from "./transport/network-proxy-broker.js";
 import { openNetworkProxyBrokerV2 } from "./transport/network-proxy-broker-v2.js";
 import { assertNoIncompleteRestore } from "./user-data-restore-guard.js";
 import { WorkspaceKnowledgePortLive } from "./workspace-knowledge.js";
+import {
+  type WorkspacePermissionService,
+  WorkspacePermissionServiceLive,
+} from "./workspace-permission-service.js";
 import { WorkspacePlacementPortLive } from "./workspace-placement.js";
 import { makeWorkspaceSandboxPolicyBindingService } from "./workspace-sandbox-policy-binding.js";
 
@@ -563,6 +571,9 @@ export type SingleWorkspaceServices =
   | SnapshotRetention
   | RuntimeIdentity
   | WorkspaceKnowledgePort
+  | WorkspacePermissionService
+  | WorkspacePermissionStore
+  | OutcomeUnknownDispositionStore
   | WorkspacePlacementPort;
 
 /** One production construction path shared by composition and qualification
@@ -936,6 +947,8 @@ const buildSingleWorkspaceLayerInternal = (
     Layer.provide(PermissionGrantRepositoryLive, infra),
     Layer.provide(SandboxPolicyDecisionStoreLive, infra),
     Layer.provide(WorkspaceSandboxAuthorizationStoreLive, infra),
+    Layer.provide(WorkspacePermissionStoreLive, infra),
+    Layer.provide(OutcomeUnknownDispositionStoreLive, infra),
     Layer.provide(SandboxPolicyRequirementReadPortLive, infra),
     candidateBoundarySources,
     candidateBoundaryReadPortLayer,
@@ -1461,6 +1474,10 @@ const buildSingleWorkspaceLayerInternal = (
     SnapshotRetentionLive(blobRoot),
     coreAll,
   );
+  const workspacePermissionService = Layer.provide(
+    WorkspacePermissionServiceLive,
+    Layer.mergeAll(coreAll, authorityResolver),
+  );
   const usage = UsageServiceLive;
 
   const all = Layer.mergeAll(
@@ -1477,6 +1494,7 @@ const buildSingleWorkspaceLayerInternal = (
     productionDaemon,
     recordEnvironmentChange,
     snapshotRetention,
+    workspacePermissionService,
     usage,
   );
   const latestSupportedSchema = CURRENT_MIGRATION_BASELINE;

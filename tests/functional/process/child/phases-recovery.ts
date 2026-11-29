@@ -303,7 +303,7 @@ export const ah10PhaseLeaseQualification = async (
             }
           ).user_version,
         ),
-      ).toBe(57);
+      ).toBe(58);
       expect(
         schema57
           .prepare(
@@ -382,7 +382,7 @@ export const ah10PhaseNewGeneration = async (
   }
   if (crashSide === "legacy-p32-upgrade") {
     const upgraded = readRows(recoveryDatabaseFile);
-    expect(upgraded.schemaVersion).toBe(57);
+    expect(upgraded.schemaVersion).toBe(58);
     expect(upgraded.assignWorkTargetBindings).toHaveLength(0);
     expect(
       upgraded.commands.find(

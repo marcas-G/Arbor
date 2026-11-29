@@ -254,9 +254,9 @@ describe("historical migration descriptor identity", () => {
 
   it("preserves the ordinary historical registry and maintenance-only P39", () => {
     expect(
-      CURRENT_MIGRATIONS.filter((item) => item.id <= 57).map((item) => item.id),
+      CURRENT_MIGRATIONS.filter((item) => item.id <= 58).map((item) => item.id),
     ).toEqual(
-      Array.from({ length: 57 }, (_, index) => index + 1).filter(
+      Array.from({ length: 58 }, (_, index) => index + 1).filter(
         (id) => id !== 39,
       ),
     );

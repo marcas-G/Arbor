@@ -107,7 +107,7 @@
     },
     {
       "id": "existing-database-upgrade",
-      "name": "首发数据库支持范围：当前 runtime schema 57（待最终候选资格化）",
+      "name": "首发数据库支持范围：当前 runtime schema 58（待最终候选资格化）",
       "owner": "Persistence / Release Engineering",
       "status": "OPEN",
       "evidenceClass": ["process", "package"],
@@ -118,7 +118,7 @@
         "planning/results/S2-schema52-convergence.result.md",
         "planning/results/fresh-schema52-release-scope-2026-10-24.result.md"
       ],
-      "closureCondition": "当前 runtime schema 为 57（历史 schema 52 资格已过期）；离线 copy upgrader 仅接受可丢弃资格源库 36–38 与 44–57。v1.0.0 发布前须完成 schema 57 全新库、自动备份/升级器（v1.0.0 基线）及失败回滚的最终候选资格化；在此之前保留用户数据库仍不受支持。"
+      "closureCondition": "当前 runtime schema 为 58（历史 schema 52 资格已过期）；离线 copy upgrader 仅接受可丢弃资格源库 36–38 与 44–58。v1.0.0 发布前须完成 schema 58 全新库、自动备份/升级器（v1.0.0 基线）及失败回滚的最终候选资格化；在此之前保留用户数据库仍不受支持。"
     },
     {
       "id": "full-local-gates",

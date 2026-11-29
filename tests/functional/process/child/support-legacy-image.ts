@@ -70,9 +70,9 @@ const projectCurrentSchemaIntoSchema44Image = (
       (target.prepare("PRAGMA user_version").get() as { user_version: number })
         .user_version,
     );
-    if (sourceVersion !== 57 || targetVersion !== 44) {
+    if (sourceVersion !== 58 || targetVersion !== 44) {
       throw new Error(
-        `Legacy projection requires exact schema 57 -> 44; got ${sourceVersion} -> ${targetVersion}`,
+        `Legacy projection requires exact schema 58 -> 44; got ${sourceVersion} -> ${targetVersion}`,
       );
     }
 

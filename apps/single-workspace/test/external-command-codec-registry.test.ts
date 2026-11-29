@@ -19,12 +19,15 @@ import {
   makeRecordVerificationEvidenceHandler,
   makeResolveControlApprovalHandler,
   makeResolveExecutableApprovalHandler,
+  makeResolveOutcomeUnknownActionHandler,
   makeResumeConversationResponseHandler,
   makeRetryVerificationHandler,
   makeRevokePermissionHandler,
+  makeRevokeWorkspacePermissionRuleHandler,
   makeSatisfyDependencyHandler,
   makeSelectCurrentWorkHandler,
   makeSendMessageHandler,
+  makeSetWorkspacePermissionModeHandler,
   makeStartVerificationHandler,
   makeSteerWorkHandler,
   makeSubmitHumanMessageHandler,
@@ -97,6 +100,9 @@ describe("external command codec registry parity", () => {
       "SubmitHumanMessage",
       "ResumeConversationResponse",
       "CancelConversationResponse",
+      "SetWorkspacePermissionMode",
+      "RevokeWorkspacePermissionRule",
+      "ResolveOutcomeUnknownAction",
     ];
     const unused = {} as never;
     const productionSource = readFileSync(
@@ -130,11 +136,14 @@ describe("external command codec registry parity", () => {
       makeRetryVerificationHandler,
       makeResolveControlApprovalHandler,
       makeResolveExecutableApprovalHandler,
+      makeResolveOutcomeUnknownActionHandler,
       makeResumeConversationResponseHandler,
       makeRevokePermissionHandler,
+      makeRevokeWorkspacePermissionRuleHandler,
       makeSatisfyDependencyHandler,
       makeSelectCurrentWorkHandler,
       makeSendMessageHandler,
+      makeSetWorkspacePermissionModeHandler,
       makeStartVerificationHandler,
       makeSteerWorkHandler,
       makeSubmitHumanMessageHandler,
@@ -189,8 +198,8 @@ describe("external command codec registry parity", () => {
     }
 
     const registry = makeCommandInputContractRegistry(productionHandlerTypes);
-    expect(registry.commandTypes).toHaveLength(32);
-    expect(new Set(registry.commandTypes).size).toBe(32);
+    expect(registry.commandTypes).toHaveLength(35);
+    expect(new Set(registry.commandTypes).size).toBe(35);
     expect(
       registry.commandTypes
         .filter(
@@ -299,10 +308,10 @@ describe("external command codec registry parity", () => {
     const fullRegistry = makeCommandInputContractRegistry(withApproval);
     const reducedRegistry = makeCommandInputContractRegistry(withoutApproval);
 
-    expect(withApproval).toHaveLength(32);
-    expect(fullRegistry.commandTypes).toHaveLength(32);
-    expect(withoutApproval).toHaveLength(31);
-    expect(reducedRegistry.commandTypes).toHaveLength(31);
+    expect(withApproval).toHaveLength(35);
+    expect(fullRegistry.commandTypes).toHaveLength(35);
+    expect(withoutApproval).toHaveLength(34);
+    expect(reducedRegistry.commandTypes).toHaveLength(34);
     expect(reducedRegistry.lookup("ResolveControlApproval")).toBeUndefined();
     expect(withApproval.toSorted()).toEqual(
       CommandInputContractRegistry.commandTypes.toSorted(),

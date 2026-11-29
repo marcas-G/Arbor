@@ -46,7 +46,7 @@ test("RC contract contains only conservative, explicit evidence statuses", async
   assert.ok(upgrade);
   assert.equal(upgrade.status, "OPEN");
   assert.equal(upgrade.exactSha, null);
-  assert.match(upgrade.name, /schema 57/i);
+  assert.match(upgrade.name, /schema 58/i);
   assert.ok(
     upgrade.evidence.includes("adapters/persistence-sqlite/src/migrations.ts"),
   );

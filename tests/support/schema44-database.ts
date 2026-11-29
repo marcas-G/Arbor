@@ -28,6 +28,7 @@ import {
   runP39SqliteMaintenance,
   splitStatements,
   layer as sqliteLayer,
+  V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { backfillRetryVerificationOrigins } from "../../apps/single-workspace/src/retry-verification-origin-backfill.js";
 import { HISTORICAL_SCHEMA42_SUFFIX_MIGRATIONS } from "./schema-prefix-contract.js";
@@ -87,8 +88,13 @@ export interface Schema42TestDatabaseOptions {
     | 54
     | 55
     | 56
-    | 57;
+    | 57
+    | 58;
 }
+
+const SCHEMA_SUFFIX_VERSIONS = new Set([
+  45, 46, 47, 48, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+]);
 
 export interface Schema42TestDatabaseFactory {
   /** Copies the closed trusted template into a new, independent SQLite file. */
@@ -551,6 +557,20 @@ const upgradeSchema57Suffix = async (
   await checkpointSqlite(databaseFilename);
 };
 
+const upgradeSchema58Suffix = async (
+  databaseFilename: string,
+): Promise<void> => {
+  await runPrimary(
+    databaseFilename,
+    runMigrations([V58_WORKSPACE_PERMISSION_MODE_MIGRATION], {
+      allowOfflineOnly: true,
+    }),
+  );
+  const version = await readUserVersion(databaseFilename);
+  if (version !== 58) throw new Error(`Schema-58 fixture ended at ${version}`);
+  await checkpointSqlite(databaseFilename);
+};
+
 const upgradeSchema56Suffix = async (
   databaseFilename: string,
 ): Promise<void> => {
@@ -980,18 +1000,8 @@ export const createSchema42TestDatabase = async (
   const directory = createSchema42PrivateTestDirectory(
     options.parentDirectory ?? process.cwd(),
     options.prefix ??
-      (options.targetSchemaVersion === 45 ||
-      options.targetSchemaVersion === 46 ||
-      options.targetSchemaVersion === 47 ||
-      options.targetSchemaVersion === 48 ||
-      options.targetSchemaVersion === 50 ||
-      options.targetSchemaVersion === 51 ||
-      options.targetSchemaVersion === 52 ||
-      options.targetSchemaVersion === 53 ||
-      options.targetSchemaVersion === 54 ||
-      options.targetSchemaVersion === 55 ||
-      options.targetSchemaVersion === 56 ||
-      options.targetSchemaVersion === 57
+      (options.targetSchemaVersion !== undefined &&
+      SCHEMA_SUFFIX_VERSIONS.has(options.targetSchemaVersion)
         ? `arbor-schema${options.targetSchemaVersion}-test-`
         : options.targetSchemaVersion === 44
           ? "arbor-schema44-test-"
@@ -1014,7 +1024,7 @@ export const createSchema42TestDatabase = async (
     }
 
     const target = options.targetSchemaVersion;
-    if (target !== undefined && target >= 45 && target <= 57) {
+    if (target !== undefined && target >= 45 && target <= 58) {
       await upgradeSchema44TestDatabase({
         databaseFilename,
         p39ReportFilename,
@@ -1036,6 +1046,7 @@ export const createSchema42TestDatabase = async (
       if (target >= 55) await upgradeSchema55Suffix(databaseFilename);
       if (target >= 56) await upgradeSchema56Suffix(databaseFilename);
       if (target >= 57) await upgradeSchema57Suffix(databaseFilename);
+      if (target >= 58) await upgradeSchema58Suffix(databaseFilename);
     } else if (options.targetSchemaVersion === 44)
       await upgradeSchema44TestDatabase({
         databaseFilename,
@@ -1138,18 +1149,8 @@ export const createSchema42TestDatabaseFactory = async (
     ...options,
     prefix:
       options.prefix ??
-      (options.targetSchemaVersion === 45 ||
-      options.targetSchemaVersion === 46 ||
-      options.targetSchemaVersion === 47 ||
-      options.targetSchemaVersion === 48 ||
-      options.targetSchemaVersion === 50 ||
-      options.targetSchemaVersion === 51 ||
-      options.targetSchemaVersion === 52 ||
-      options.targetSchemaVersion === 53 ||
-      options.targetSchemaVersion === 54 ||
-      options.targetSchemaVersion === 55 ||
-      options.targetSchemaVersion === 56 ||
-      options.targetSchemaVersion === 57
+      (options.targetSchemaVersion !== undefined &&
+      SCHEMA_SUFFIX_VERSIONS.has(options.targetSchemaVersion)
         ? `arbor-schema${options.targetSchemaVersion}-template-`
         : options.targetSchemaVersion === 44
           ? "arbor-schema44-template-"
@@ -1167,18 +1168,8 @@ export const createSchema42TestDatabaseFactory = async (
       }
       const directory = createSchema42PrivateTestDirectory(
         process.cwd(),
-        options.targetSchemaVersion === 45 ||
-          options.targetSchemaVersion === 46 ||
-          options.targetSchemaVersion === 47 ||
-          options.targetSchemaVersion === 48 ||
-          options.targetSchemaVersion === 50 ||
-          options.targetSchemaVersion === 51 ||
-          options.targetSchemaVersion === 52 ||
-          options.targetSchemaVersion === 53 ||
-          options.targetSchemaVersion === 54 ||
-          options.targetSchemaVersion === 55 ||
-          options.targetSchemaVersion === 56 ||
-          options.targetSchemaVersion === 57
+        options.targetSchemaVersion !== undefined &&
+          SCHEMA_SUFFIX_VERSIONS.has(options.targetSchemaVersion)
           ? `arbor-schema${options.targetSchemaVersion}-clone-`
           : options.targetSchemaVersion === 44
             ? "arbor-schema44-clone-"

@@ -12,6 +12,7 @@ const historicalSchemaFixtureOwners = [
   "adapters/persistence-sqlite/test/submitted-decision-binding-storage.test.ts",
   "adapters/persistence-sqlite/test/project-resource-source-migration.test.ts",
   "adapters/persistence-sqlite/test/work-blocker-store.test.ts",
+  "adapters/persistence-sqlite/test/workspace-permission-mode-migration.test.ts",
   "adapters/persistence-sqlite/test/approval-rejected-no-effect-migration.test.ts",
   "adapters/persistence-sqlite/test/retry-verification-origin-migration.test.ts",
   "adapters/persistence-sqlite/test/legacy-adoption-attention-migration.test.ts",

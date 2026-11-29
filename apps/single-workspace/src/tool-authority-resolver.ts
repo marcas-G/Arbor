@@ -4,7 +4,15 @@ import {
   loadWorkspaceSandboxAuthorizationSnapshot,
   workspaceSandboxAuthorizationCapabilities,
 } from "@arbor/application";
-import { resolveWorkspaceSandboxAuthorization } from "@arbor/domain";
+import {
+  DEFAULT_WORKSPACE_PERMISSION_MODE,
+  resolveEffectiveWorkspacePermissionMode,
+  resolveWorkspaceSandboxAuthorization,
+  type Workspace,
+  type WorkspaceId,
+  type WorkspacePermissionLineageEntry,
+  type WorkspacePermissionMode,
+} from "@arbor/domain";
 import {
   invocationAuthoritySourceRevisionOf,
   PermissionGrantRepository,
@@ -14,6 +22,7 @@ import {
   TransactionPort,
   TransactionScope,
   VerificationRepository,
+  WorkspacePermissionStore,
   WorkspaceRepository,
   WorkspaceSandboxAuthorizationStore,
 } from "@arbor/ports";
@@ -42,6 +51,9 @@ export const ToolAuthorityResolverLive = (
       const verifications = yield* VerificationRepository;
       const authorizations = yield* Effect.serviceOption(
         WorkspaceSandboxAuthorizationStore,
+      );
+      const workspacePermissions = yield* Effect.serviceOption(
+        WorkspacePermissionStore,
       );
       const isPolicyDenial = (cause: unknown): boolean =>
         typeof cause === "object" &&
@@ -75,12 +87,47 @@ export const ToolAuthorityResolverLive = (
                 input.workspaceId,
               )
             : undefined;
+          let workspacePermissionMode: WorkspacePermissionMode =
+            DEFAULT_WORKSPACE_PERMISSION_MODE;
+          if (Option.isSome(workspacePermissions)) {
+            const modes = yield* workspacePermissions.value.listModesByProject(
+              input.projectId,
+            );
+            const modeMap = new Map(modes.map((m) => [m.workspaceId, m.mode]));
+            const lineage: Array<WorkspacePermissionLineageEntry> = [];
+            const visited = new Set<WorkspaceId>();
+            let cursor: WorkspaceId | null = input.workspaceId;
+            while (cursor !== null && !visited.has(cursor)) {
+              visited.add(cursor);
+              const ws: Option.Option<Workspace> =
+                yield* workspaces.findById(cursor);
+              if (Option.isNone(ws)) break;
+              lineage.push({
+                workspaceId: ws.value.workspaceId,
+                parentWorkspaceId: ws.value.parentWorkspaceId,
+                mode:
+                  modeMap.get(ws.value.workspaceId) ??
+                  DEFAULT_WORKSPACE_PERMISSION_MODE,
+              });
+              cursor = ws.value.parentWorkspaceId;
+            }
+            if (lineage.length > 0) {
+              workspacePermissionMode = resolveEffectiveWorkspacePermissionMode(
+                {
+                  projectId: input.projectId,
+                  workspaceId: input.workspaceId,
+                  lineage,
+                },
+              ).effectiveMode;
+            }
+          }
           return {
             project,
             workspace,
             activeGrants,
             verification,
             workspaceSandbox,
+            workspacePermissionMode,
           };
         });
       return ToolAuthorityResolver.of({
@@ -180,6 +227,7 @@ export const ToolAuthorityResolverLive = (
                 governance,
                 policy: snapshot.workspace.value.workspacePolicy,
                 delegationDepth: input.context.delegationDepth ?? 0,
+                workspacePermissionMode: snapshot.workspacePermissionMode,
                 ...(Option.isSome(snapshot.verification)
                   ? { executionRole: "Verifier" as const }
                   : {}),

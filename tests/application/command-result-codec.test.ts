@@ -286,6 +286,25 @@ const resultByCommand = {
     state: "Cancelled",
     revision: 2,
   },
+  SetWorkspacePermissionMode: {
+    workspaceId: id("ws_"),
+    permissionMode: "Plan",
+    effectiveMode: "Plan",
+    humanLocked: true,
+    revision: 1,
+  },
+  RevokeWorkspacePermissionRule: {
+    workspaceId: id("ws_"),
+    ruleId: "wpr_1",
+    revoked: true,
+  },
+  ResolveOutcomeUnknownAction: {
+    dispositionId: "oud_1",
+    workId: id("wrk_"),
+    executionId: id("exe_"),
+    actionId: "tin_1",
+    disposition: "ReExecute",
+  },
 } as const;
 
 const storedReceipt = (

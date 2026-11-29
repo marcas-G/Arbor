@@ -46,6 +46,7 @@ import {
   runP39SqliteMaintenance,
   runP39SqliteMaintenanceWithPermit,
   splitStatements,
+  V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
   validateProtectedDirectory,
 } from "@arbor/persistence-sqlite";
 import { canonicalWorkContractJson, sha256Hex } from "@arbor/ports";
@@ -75,66 +76,15 @@ import {
   sqliteSchemaSignature,
   verifyP39ReportEvidence,
 } from "./schema-upgrade-manifest.js";
-
-const PINNED_DESCRIPTOR_HASHES: Readonly<Record<number, string>> = {
-  37: "0d23988891b3a19a36b6a836a9697d674667681dde2123be4dcae6659e39e737",
-  38: "fa109e056d88c49dada808a7b0bcc9edce4595d1812990c0fa4facd0b248110d",
-  39: "6e791168987f23f5c282ce7d6bd2c5b5ad8361942dab968adbcca64aab753aec",
-  40: "3b06ee795277152a3e09a97679c4017b5c7ad3d1009f8cd14b04329a2be002aa",
-  41: "d3ad9133ea28150a271c9867ae390c1f6ba0692f9e6b449817b8aeae2aa1dfed",
-  42: "a0294a5db440e402a6c32b5a2b596502e059642431157eadcb6be7212224e5aa",
-  43: "8a125c31202b6a3fda240095d5b85547c8f16347ea9fd759a943971547119cf5",
-  44: "2378c0170aae7beb0592c69bfffef9e611da6d5323caaa0de5b7d5360b7ff33f",
-  45: "346659273206a75f46d89d01d08d722c0d07ea4a2470ca6694c70e15310de947",
-  46: "f665e11ff762922c7c7bb4115c6a5527c49f94d734b889474b0bedbb6ab67790",
-  47: "7cc51d23acee151a45f9949c11c0179543b8344ac97ac3894878e9d52b92e4c1",
-  48: "55b3283f50865c5e47e5f503e66f65d989390d7abd8c2753e123d22c6cd7846d",
-  49: "b8145e3a49f1de191544bd2598eea250910f2d54f9f56e497dd9e49e03cf22dc",
-  50: "9f1bd851506ca468098c56f2efd6db3b277f443f1ed65ea910b3370db45bdf98",
-  51: "b9f5e98b4d41499e84e83c0d399c9a48cc2e1489c85c22ce9914161e0e721317",
-  52: "a0cfebb4d6257a37e2bf6ad9db3c1d9f2540af424854ae05ac2dd39646ab7a82",
-  53: "b6c7c70ee009a987cb09387157891c55ad3a79cbf435e5b715b6f1335b418e3e",
-  54: "161e6b70c9940a80387eb41dd8fa14d5c0dc5834bc220097681d1f6df60f5597",
-  55: "589030dc55c5e6fef68e8bdc5d239894494a1800ee0f5178235501092dd52a1a",
-  56: "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
-  57: "49086e7ed47f922dc1a15211a9e246ad37469781be0afb5a04154cbfb635b1e7",
-};
-const PINNED_P45_BACKFILL_SOURCE_SHA256 =
-  "4ee4f89cf3c9eb59af576bf3cbe9b9ae061f2f97280f724c438230ac01340d3c";
-const PINNED_P46_PREFLIGHT_SOURCE_SHA256 =
-  "2e300fbbade6570968ce0d8552efd5f8d00296d58d4cc4f8bb90f4b6ff19f326";
-const PINNED_SCHEMA44_SIGNATURE =
-  "3cbae01c8835a1b4e40d62660725f15f746b04f06e2b08aca94eedc66c9d6ce7";
-const PINNED_SCHEMA45_SIGNATURE =
-  "38c6e9348dab9dbbea21b92b2b6a0bd7b92d9a66cbda404753ac64b526a2e938";
-const PINNED_SCHEMA46_SIGNATURE =
-  "b25426eeeead9607bfcb929931736caad7dfb7f2b73590dd6d7a7da0163650bb";
-const PINNED_SCHEMA47_SIGNATURE =
-  "858207e87e4dbd90f65ea9297810208da0a36ff67268582743ba4a3ebbc006dd";
-const PINNED_SCHEMA48_SIGNATURE =
-  "f4333689c6f854362a985bd95153e9141f9c6ed443289a224185fe0a30e95a50";
-const PINNED_SCHEMA49_SIGNATURE =
-  "83995e8b4d1d124c1dab226ba4e96f94a73fbaedbaf6a84deefc5ca1f353c531";
-const PINNED_SCHEMA50_SIGNATURE =
-  "e196df9930f33dda47420f0ed3105711220dd7044fda5195742f70c2aad9da2c";
-const PINNED_SCHEMA51_SIGNATURE =
-  "c64712a855f044dc5c542daef562851bf6f11ea8c6bf376c80154bc917f58e49";
-const PINNED_SCHEMA52_SIGNATURE =
-  "61ed34cde0d043de9678829e7a2280afd382250b17de81a07164d7a6c3c554c9";
-const PINNED_SCHEMA53_SIGNATURE =
-  "603bf200195cfebc2215cc76ef361b2a525d95d2f1e3eecc49d55adb72d584c4";
-const PINNED_SCHEMA54_SIGNATURE =
-  "2592a3628003c1afe9cb394f3b52d2085ce866e5a52da226c67bd07878712711";
-const PINNED_SCHEMA55_SIGNATURE =
-  "af4b1fc084fffbf5fa53c8e8dbde0e4a1f108814057bca1f2e1dead2a9643269";
-const PINNED_SCHEMA56_SIGNATURE =
-  "f521381fabc4d48242dde9135e9174099cbf136163d278855f9e18ddd2f0fbe7";
-const PINNED_SCHEMA57_SIGNATURE =
-  "3311a475d0f0e84997761f30eafc4014267fefa6e064f22e1466d8ca798cfea7";
-const PINNED_P51_MIGRATION_SOURCE_SHA256 =
-  "c3c7423014bbf1f6078dc6a5ab326bfd92afe3630741c2b9271d9a1b8beef9cc";
-const PINNED_P52_MIGRATION_SOURCE_SHA256 =
-  "3951d08f403ebc8334c4041208ecc1a954daac8637e089156fdde7a33370d1d2";
+import {
+  PINNED_DESCRIPTOR_HASHES,
+  PINNED_P45_BACKFILL_SOURCE_SHA256,
+  PINNED_P46_PREFLIGHT_SOURCE_SHA256,
+  PINNED_P51_MIGRATION_SOURCE_SHA256,
+  PINNED_P52_MIGRATION_SOURCE_SHA256,
+  PINNED_SCHEMA_SIGNATURES,
+  PINNED_SCHEMA58_SIGNATURE,
+} from "./schema-upgrade-pins.js";
 
 /** Offline resume may hold the permit while checking trusted file provenance
  * and applying several schema transactions. A competing resume can wait up to
@@ -301,7 +251,8 @@ export interface SchemaUpgradeTestHooks {
       | 54
       | 55
       | 56
-      | 57,
+      | 57
+      | 58,
   ) => void;
   readonly afterDatabaseCommit?: (
     version:
@@ -323,10 +274,11 @@ export interface SchemaUpgradeTestHooks {
       | 54
       | 55
       | 56
-      | 57,
+      | 57
+      | 58,
   ) => void;
   readonly afterLatestVersionNoOpVerification?: (evidence: {
-    readonly userVersion: 57;
+    readonly userVersion: 58;
     readonly reopenedReadOnly: true;
   }) => void;
   readonly beforeMaintenancePermitAcquire?: () => void;
@@ -588,11 +540,11 @@ const validatePathSet = (
 const assertSourcePrefix = (version: number): void => {
   if (
     ![
-      36, 37, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+      36, 37, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
     ].includes(version)
   )
     throw new SchemaUpgradeRefusal(
-      `copy source schema ${version} is unsupported; expected 36–38 or 44–57`,
+      `copy source schema ${version} is unsupported; expected 36–38 or 44–58`,
     );
 };
 
@@ -600,78 +552,8 @@ const verifySourcePrefixSchema = async (
   filename: string,
   version: number,
 ): Promise<void> => {
-  if (version === 44) {
-    if (
-      readUserVersion(filename) !== 44 ||
-      sqliteSchemaSignature(filename) !== PINNED_SCHEMA44_SIGNATURE
-    )
-      throw new SchemaUpgradeRefusal(
-        "schema 44 source does not match the trusted cumulative descriptor prefix",
-      );
-    return;
-  }
-  if (version === 45) {
-    if (
-      readUserVersion(filename) !== 45 ||
-      sqliteSchemaSignature(filename) !== PINNED_SCHEMA45_SIGNATURE
-    )
-      throw new SchemaUpgradeRefusal(
-        "schema 45 source does not match the trusted cumulative descriptor prefix",
-      );
-    return;
-  }
-  if (version === 46) {
-    if (
-      readUserVersion(filename) !== 46 ||
-      sqliteSchemaSignature(filename) !== PINNED_SCHEMA46_SIGNATURE
-    )
-      throw new SchemaUpgradeRefusal(
-        "schema 46 source does not match the trusted cumulative descriptor prefix",
-      );
-    return;
-  }
-  if (version === 47) {
-    if (
-      readUserVersion(filename) !== 47 ||
-      sqliteSchemaSignature(filename) !== PINNED_SCHEMA47_SIGNATURE
-    )
-      throw new SchemaUpgradeRefusal(
-        "schema 47 source does not match the trusted cumulative descriptor prefix",
-      );
-    return;
-  }
-  if (
-    version === 48 ||
-    version === 49 ||
-    version === 50 ||
-    version === 51 ||
-    version === 52 ||
-    version === 53 ||
-    version === 54 ||
-    version === 55 ||
-    version === 56 ||
-    version === 57
-  ) {
-    const expected =
-      version === 48
-        ? PINNED_SCHEMA48_SIGNATURE
-        : version === 49
-          ? PINNED_SCHEMA49_SIGNATURE
-          : version === 50
-            ? PINNED_SCHEMA50_SIGNATURE
-            : version === 51
-              ? PINNED_SCHEMA51_SIGNATURE
-              : version === 52
-                ? PINNED_SCHEMA52_SIGNATURE
-                : version === 53
-                  ? PINNED_SCHEMA53_SIGNATURE
-                  : version === 54
-                    ? PINNED_SCHEMA54_SIGNATURE
-                    : version === 55
-                      ? PINNED_SCHEMA55_SIGNATURE
-                      : version === 56
-                        ? PINNED_SCHEMA56_SIGNATURE
-                        : PINNED_SCHEMA57_SIGNATURE;
+  if (version >= 44 && version <= 58) {
+    const expected = PINNED_SCHEMA_SIGNATURES[version] ?? "";
     if (
       expected.length !== 64 ||
       readUserVersion(filename) !== version ||
@@ -916,7 +798,7 @@ const manifestStepState = (
     !Number.isInteger(header.initialUserVersion) ||
     header.initialUserVersion < 36 ||
     ![
-      36, 37, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+      36, 37, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
     ].includes(header.initialUserVersion) ||
     (header.mode === "copy" &&
       (header.source === null ||
@@ -948,6 +830,7 @@ const manifestStepState = (
     ...(
       [
         40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+        58,
       ] as const
     )
       .map((to) => ({
@@ -1232,7 +1115,7 @@ const validateResume = async (
       "copy target version/content differs from its last committed manifest boundary",
     );
   }
-  if (actualVersion < 36 || actualVersion > 57)
+  if (actualVersion < 36 || actualVersion > 58)
     throw new SchemaUpgradeRefusal(
       `resume target version ${actualVersion} is unsupported`,
     );
@@ -1294,6 +1177,8 @@ const migrationDescriptorByVersion = (
       return P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION;
     case 57:
       return P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION;
+    case 58:
+      return V58_WORKSPACE_PERMISSION_MODE_MIGRATION;
     default:
       return undefined;
   }
@@ -1427,7 +1312,7 @@ export interface SchemaUpgradeDescriptorPinKat {
  */
 export const schemaUpgradeDescriptorPinKats =
   (): ReadonlyArray<SchemaUpgradeDescriptorPinKat> =>
-    Array.from({ length: 21 }, (_, index) => index + 37).map((version) => {
+    Array.from({ length: 22 }, (_, index) => index + 37).map((version) => {
       validateDescriptorPin(version);
       return {
         version,
@@ -1554,6 +1439,7 @@ const previewCommittedPrefixes = async (
     }
     for (const version of [
       40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+      58,
     ]) {
       const current = readVersionWithOpenSource(database);
       if (current >= version) continue;
@@ -1798,12 +1684,13 @@ const runP40ToP57 = (
         "PRAGMA user_version",
       ))[0]?.user_version,
     );
-    if (startingVersion < 39 || startingVersion > 57)
+    if (startingVersion < 39 || startingVersion > 58)
       throw new SchemaUpgradeRefusal(
-        `P40–P57 suffix expected version 39–57, found ${startingVersion}`,
+        `P40–P58 suffix expected version 39–58, found ${startingVersion}`,
       );
     for (const version of [
       40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+      58,
     ]) {
       const currentRows = yield* primary.unsafe<{ user_version: number }>(
         "PRAGMA user_version",
@@ -1859,7 +1746,8 @@ const runP40ToP57 = (
           | 54
           | 55
           | 56
-          | 57,
+          | 57
+          | 58,
       );
       if (version === 45 || version === 46 || version === 57) {
         yield* Effect.sync(() => {
@@ -1932,7 +1820,8 @@ const runP40ToP57 = (
               version === 54 ||
               version === 55 ||
               version === 56 ||
-              version === 57
+              version === 57 ||
+              version === 58
             ) {
               const violations = yield* primary.unsafe(
                 "PRAGMA foreign_key_check",
@@ -1964,25 +1853,11 @@ const runP40ToP57 = (
           | 54
           | 55
           | 56
-          | 57,
+          | 57
+          | 58,
       );
-      if (
-        version === 53 ||
-        version === 54 ||
-        version === 55 ||
-        version === 56 ||
-        version === 57
-      ) {
-        const expectedSchemaSignature =
-          version === 53
-            ? PINNED_SCHEMA53_SIGNATURE
-            : version === 54
-              ? PINNED_SCHEMA54_SIGNATURE
-              : version === 55
-                ? PINNED_SCHEMA55_SIGNATURE
-                : version === 56
-                  ? PINNED_SCHEMA56_SIGNATURE
-                  : PINNED_SCHEMA57_SIGNATURE;
+      if (version >= 53 && version <= 58) {
+        const expectedSchemaSignature = PINNED_SCHEMA_SIGNATURES[version] ?? "";
         const actualSchemaSignature = sqliteSchemaSignature(targetPath);
         if (actualSchemaSignature !== expectedSchemaSignature) {
           throw new SchemaUpgradeRefusal(
@@ -2019,15 +1894,15 @@ const runP40ToP57 = (
         "PRAGMA user_version",
       ))[0]?.user_version,
     );
-    if (finalVersion !== 57)
+    if (finalVersion !== 58)
       throw new SchemaUpgradeRefusal(
-        `schema upgrade ended at ${finalVersion}, expected 57`,
+        `schema upgrade ended at ${finalVersion}, expected 58`,
       );
     validateP52WorkContractRevisionState(targetPath);
     const violations = yield* primary.unsafe("PRAGMA foreign_key_check");
     if (violations.length > 0)
       throw new SchemaUpgradeRefusal(
-        "schema version 57 failed foreign_key_check",
+        "schema version 58 failed foreign_key_check",
       );
     const f18Tables = yield* primary.unsafe<{ name: string }>(
       `SELECT name FROM sqlite_master WHERE type='table' AND name IN (
@@ -2115,11 +1990,11 @@ const runP40ToP57 = (
       );
     const finalDigest = logicalSqliteDigest(targetPath);
     if (finalDigest.length !== 64)
-      throw new SchemaUpgradeRefusal("version 57 logical digest is invalid");
+      throw new SchemaUpgradeRefusal("version 58 logical digest is invalid");
     if (source !== undefined) assertSourceUnchanged(source);
-    if (finalVersion === 57 && manifestStepState(manifest).version < 57) {
+    if (finalVersion === 58 && manifestStepState(manifest).version < 58) {
       throw new SchemaUpgradeRefusal(
-        "version 57 target lacks its final committed provenance record",
+        "version 58 target lacks its final committed provenance record",
       );
     }
     return manifest;
@@ -2157,7 +2032,7 @@ const runP39AndSuffix = async (
   try {
     previews =
       hooks.previewTemplate ??
-      (previewVersion === 57
+      (previewVersion === 58
         ? {
             prefixes: new Map(),
             p39Blocked: false,
@@ -2202,7 +2077,7 @@ const runP39AndSuffix = async (
     validateDescriptorPin(id);
     return pinnedDescriptorHash(id);
   });
-  if (previewVersion > 57) {
+  if (previewVersion > 58) {
     throw new SchemaUpgradeRefusal(
       `offline schema version ${previewVersion} is unsupported`,
     );
@@ -2585,15 +2460,15 @@ const runP39AndSuffix = async (
                 validateP52WorkContractRevisionState(targetPath);
               }
               const digest = logicalSqliteDigest(targetPath);
-              const expectedVersion = 57;
-              const expectedSignature = PINNED_SCHEMA57_SIGNATURE;
+              const expectedVersion = 58;
+              const expectedSignature = PINNED_SCHEMA58_SIGNATURE;
               const signature = prefixSignatureForDigest(
                 expectedVersion,
                 descriptorHashesThrough(expectedVersion),
                 digest,
               );
               if (
-                version !== 57 ||
+                version !== 58 ||
                 state.version !== expectedVersion ||
                 state.pending !== undefined ||
                 state.isolated ||
@@ -2606,7 +2481,7 @@ const runP39AndSuffix = async (
                 );
               }
               hooks.afterLatestVersionNoOpVerification?.({
-                userVersion: 57,
+                userVersion: 58,
                 reopenedReadOnly: true,
               });
             }),
