@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "releaseTarget": "1.0.0",
+  "generatedAt": "2026-11-29T00:00:00Z",
+  "entries": [
+    {
+      "deploymentId": "dep-openai-gpt4o",
+      "adapterId": "provider-openai",
+      "protocolFamily": "openai-chat-completions",
+      "internalProtocolFamily": "openai-chat-completions-sse",
+      "modelRef": "model-openai",
+      "wireModelName": "gpt-4o",
+      "endpoint": "https://api.openai.com/v1",
+      "bindingFingerprint": "p16fp_e2c98cc0568785d03d1fbdd0daa17d441c75791574b92f4441f751735e7af92a",
+      "protocolBindingFingerprint": "p16fp_05fdc5477438a6893238cfc29e9db6fb572e928c2556b862753038fe65d10edb",
+      "allowCustomDeploymentId": true,
+      "l3Status": "NOT_RUN",
+      "capabilities": ["text", "tools"]
+    },
+    {
+      "deploymentId": "dep-openai-responses-gpt41",
+      "adapterId": "provider-openai-responses",
+      "protocolFamily": "openai-responses",
+      "internalProtocolFamily": "openai-responses",
+      "modelRef": "model-openai-responses",
+      "wireModelName": "gpt-4.1",
+      "endpoint": "https://api.openai.com/v1",
+      "bindingFingerprint": "p16fp_5b881861544e6bbec6e6da987aa2224d28d029d9bf3be27db5b1f9f0a92273d6",
+      "protocolBindingFingerprint": "p16fp_f9c6d0cac2a54eb8de7dd7bbe2d0d2690752095acc0267dc41e293443fb60643",
+      "allowCustomDeploymentId": true,
+      "l3Status": "NOT_RUN",
+      "capabilities": ["text", "tools", "reasoning"]
+    },
+    {
+      "deploymentId": "dep-anthropic-claude-sonnet-4",
+      "adapterId": "provider-anthropic",
+      "protocolFamily": "anthropic-messages",
+      "internalProtocolFamily": "anthropic-messages",
+      "modelRef": "model-anthropic",
+      "wireModelName": "claude-sonnet-4-20250514",
+      "endpoint": "https://api.anthropic.com",
+      "bindingFingerprint": "p16fp_4dd15e3566f4e2c5781499870a4be9e2895dd0bdb6a58086e644c15d237af939",
+      "protocolBindingFingerprint": "p16fp_9d95d0a7dea189a2f95fcc296bb806a02624abef4330f14ffc5dcae882305946",
+      "allowCustomDeploymentId": true,
+      "l3Status": "NOT_RUN",
+      "capabilities": ["text", "tools", "reasoning"]
+    },
+    {
+      "deploymentId": "dep-gemini-2-5-pro",
+      "adapterId": "provider-gemini",
+      "protocolFamily": "gemini-generate-content",
+      "internalProtocolFamily": "gemini-generate-content",
+      "modelRef": "model-gemini",
+      "wireModelName": "gemini-2.5-pro",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+      "bindingFingerprint": "p16fp_5e5ec3c36ba619a55a7530ee3d742e0406ce74c05088e5a28e1a45b198928a87",
+      "protocolBindingFingerprint": "p16fp_509d4832e5b1f108d3082272b7ab9e6f54f8cf6ecca1f8024db51a5898bceb32",
+      "allowCustomDeploymentId": true,
+      "l3Status": "NOT_RUN",
+      "capabilities": ["text", "tools", "reasoning"]
+    }
+  ]
+}
