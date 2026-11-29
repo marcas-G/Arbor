@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -58,6 +59,7 @@ export function WorkspaceSandboxAuthorizationForm({
   readonly candidateRead?: WorkspaceDetailRes["sandboxPolicyCandidateRead"];
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
   const { state, submit } = useCommandSubmission({ actor, token, onSubmitted });
   const [candidateId, setCandidateId] = useState("");
   const [duration, setDuration] = useState("persistent");
@@ -77,11 +79,8 @@ export function WorkspaceSandboxAuthorizationForm({
   const candidate = candidates.find((item) => item.candidateId === candidateId);
   if (authorization.current === null) {
     return (
-      <Card title="工作区执行环境">
-        <p role="status">
-          系统尚未为此工作区建立默认的 Linux
-          隔离执行环境。请先安装或修复环境；不能通过手工授权绕过环境资格检查。
-        </p>
+      <Card title={t("governance.forms.authUninitializedTitle")}>
+        <p role="status">{t("governance.forms.authUninitializedDesc")}</p>
       </Card>
     );
   }
@@ -96,7 +95,7 @@ export function WorkspaceSandboxAuthorizationForm({
       return;
     }
     if (candidate === undefined) {
-      setValidationError("请先选择当前可用的隔离环境");
+      setValidationError(t("governance.forms.authErrSelect"));
       return;
     }
     const destinations =
@@ -104,9 +103,7 @@ export function WorkspaceSandboxAuthorizationForm({
         ? canonicalDestinations(destinationsText)
         : [];
     if (destinations === undefined) {
-      setValidationError(
-        "请填写有效的 HTTPS 地址，每行一个，不含路径或登录信息",
-      );
+      setValidationError(t("governance.forms.authErrHttps"));
       return;
     }
     const networkPolicy = {
@@ -132,7 +129,7 @@ export function WorkspaceSandboxAuthorizationForm({
     });
   };
   return (
-    <Card title="工作区执行环境授权">
+    <Card title={t("governance.forms.authCardTitle")}>
       <form
         className="flex flex-col gap-ui-3"
         onSubmit={(event) => {
@@ -140,44 +137,35 @@ export function WorkspaceSandboxAuthorizationForm({
           send("authorize");
         }}
       >
-        <p>
-          授权只适用于这个工作区的资源范围，对后续任务和重启持续有效。具体命令的审批仍单独处理。
-        </p>
+        <p>{t("governance.forms.authScopeDesc")}</p>
         {authorization.current?.state === "Granted" ? (
-          <p>
-            已保存执行环境授权。可撤销；撤销后 Parent
-            不能重新授予，只有你能恢复。
-          </p>
+          <p>{t("governance.forms.authGrantedNote")}</p>
         ) : authorization.current?.state === "Revoked" ? (
-          <p role="status">
-            你已撤销此工作区的执行环境授权。只有你重新授权才能恢复。
-          </p>
+          <p role="status">{t("governance.forms.authRevokedNote")}</p>
         ) : (
-          <p>尚未授予执行环境权限。</p>
+          <p>{t("governance.forms.authNoneNote")}</p>
         )}
         {candidates.length === 0 ? (
-          <p role="status">
-            当前没有可用的 Linux 隔离环境候选；请先完成安装或修复。
-          </p>
+          <p role="status">{t("governance.forms.authNoCandidates")}</p>
         ) : null}
         <Field
           control="select"
-          label="隔离环境"
+          label={t("governance.forms.authEnvLabel")}
           value={candidateId}
           onChange={setCandidateId}
           disabled={locked}
           options={[
-            { value: "", label: "请选择隔离环境" },
+            { value: "", label: t("governance.forms.authEnvPlaceholder") },
             ...candidates.map((item) => ({
               value: item.candidateId,
-              label: `${item.profile === "WorkspaceWrite" ? "允许修改工作区" : "只读工作区"} · ${item.networkMode === "Enabled" ? "允许联网" : item.networkMode === "Restricted" ? "指定联网地址" : "禁止联网"}`,
+              label: `${item.profile === "WorkspaceWrite" ? t("governance.forms.authProfileWrite") : t("governance.forms.authProfileReadOnly")} · ${item.networkMode === "Enabled" ? t("governance.forms.authNetEnabled") : item.networkMode === "Restricted" ? t("governance.forms.authNetRestricted") : t("governance.forms.authNetDisabled")}`,
             })),
           ]}
         />
         {candidate?.networkMode === "Restricted" ? (
           <Field
             control="textarea"
-            label="允许访问的 HTTPS 地址（每行一个）"
+            label={t("governance.forms.authDestinationsLabel")}
             value={destinationsText}
             onChange={setDestinationsText}
             disabled={locked}
@@ -185,19 +173,22 @@ export function WorkspaceSandboxAuthorizationForm({
         ) : null}
         <Field
           control="select"
-          label="执行环境授权有效期"
+          label={t("governance.forms.authDurationLabel")}
           value={duration}
           onChange={setDuration}
           disabled={locked}
           options={[
-            { value: "persistent", label: "持续有效，直到撤销" },
-            { value: "1", label: "1 小时" },
-            { value: "8", label: "8 小时" },
-            { value: "24", label: "24 小时" },
+            {
+              value: "persistent",
+              label: t("governance.common.durationForever"),
+            },
+            { value: "1", label: t("governance.common.duration1h") },
+            { value: "8", label: t("governance.common.duration8h") },
+            { value: "24", label: t("governance.common.duration24h") },
           ]}
         />
         <Button type="submit" disabled={locked || candidate === undefined}>
-          授权此工作区使用
+          {t("governance.forms.authSubmit")}
         </Button>
         {authorization.current?.state === "Granted" ? (
           <Button
@@ -206,7 +197,7 @@ export function WorkspaceSandboxAuthorizationForm({
             disabled={locked}
             onClick={() => send("revoke")}
           >
-            撤销执行环境授权
+            {t("governance.forms.authRevoke")}
           </Button>
         ) : null}
         {validationError === null ? null : (

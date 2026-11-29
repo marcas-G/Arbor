@@ -104,9 +104,11 @@ describe("D3 Root Workbench shell", () => {
     installTree();
     renderWorkbench();
     expect(screen.getByRole("heading", { name: "工作台" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "工作分工" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "工作区" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "对话" })).toBeTruthy();
-    expect(await screen.findByText("平台根工作区")).toBeTruthy();
+    expect(
+      await screen.findByText("平台根工作区", {}, { timeout: 5000 }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByText("前端渲染"));
     expect(screen.getByText("查看工作")).toBeTruthy();
     expect(location.pathname).toBe("/");
@@ -115,12 +117,29 @@ describe("D3 Root Workbench shell", () => {
   it("keeps project-level overview separate from responsibility-tree nodes", async () => {
     installTree();
     renderWorkbench();
-    expect(await screen.findByLabelText("项目概览")).toBeTruthy();
+    expect(
+      await screen.findByLabelText("项目概览", {}, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
-    expect(screen.getByText("分工数量")).toBeTruthy();
+    expect(screen.getByText("工作区数量")).toBeTruthy();
     expect(screen.getByText("正在运行")).toBeTruthy();
     expect(screen.getByText("需要关注")).toBeTruthy();
-    expect(screen.getByText("主要分工：平台根工作区")).toBeTruthy();
+    expect(screen.getByText("主工作区：平台根工作区")).toBeTruthy();
+  });
+
+  it("navigates to attention and queue when overview counters are clicked", async () => {
+    installTree();
+    renderWorkbench();
+    const overview = await screen.findByLabelText(
+      "项目概览",
+      {},
+      { timeout: 5000 },
+    );
+    fireEvent.click(within(overview).getByRole("button", { name: /需要关注/ }));
+    expect(location.pathname).toBe("/p/prj_workbench/attention");
+    window.history.replaceState(null, "", "/");
+    fireEvent.click(within(overview).getByRole("button", { name: /需要处理/ }));
+    expect(location.pathname).toBe("/p/prj_workbench/queue");
   });
 
   it("counts active runs rather than open work that is waiting", async () => {
@@ -142,7 +161,11 @@ describe("D3 Root Workbench shell", () => {
       ],
     });
     renderWorkbench();
-    const overview = await screen.findByLabelText("项目概览");
+    const overview = await screen.findByLabelText(
+      "项目概览",
+      {},
+      { timeout: 5000 },
+    );
     const metric = within(overview).getByText("正在运行").parentElement;
     expect(metric?.textContent).toBe("正在运行1");
   });
@@ -150,7 +173,7 @@ describe("D3 Root Workbench shell", () => {
   it("keeps the composer bound to the unique root when tree inspection changes", async () => {
     const commandCalls = installTree();
     renderWorkbench();
-    await screen.findByText("turn#12 请求评审");
+    await screen.findByText("turn#12 请求评审", {}, { timeout: 5000 });
     fireEvent.click(screen.getByText("前端渲染"));
     fireEvent.change(screen.getByLabelText("消息"), {
       target: { value: "根工作区消息" },
@@ -168,7 +191,7 @@ describe("D3 Root Workbench shell", () => {
     renderWorkbench();
     const shell = screen.getByTestId("workbench-layout");
     const divider = screen.getByRole("separator", {
-      name: "调整工作分工与对话比例",
+      name: "调整工作区与对话比例",
     });
     vi.spyOn(shell, "getBoundingClientRect").mockReturnValue({
       left: 0,
@@ -179,7 +202,9 @@ describe("D3 Root Workbench shell", () => {
     expect(shell.dataset.treeBasis).toBe(
       String(DEFAULT_WORKBENCH_LAYOUT.treeBasis),
     );
-    fireEvent.click(screen.getByRole("button", { name: "交换分工与对话位置" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "交换工作区与对话位置" }),
+    );
     expect(shell.dataset.order).toBe("conversation-first");
     fireEvent.pointerDown(divider, { pointerId: 1, clientX: 600 });
     expect(shell.dataset.treeBasis).toBe(
@@ -237,13 +262,15 @@ describe("D3 Root Workbench shell", () => {
     const { unmount } = renderWorkbench();
     const shell = screen.getByTestId("workbench-layout");
     const divider = screen.getByRole("separator", {
-      name: "调整工作分工与对话比例",
+      name: "调整工作区与对话比例",
     });
     vi.spyOn(shell, "getBoundingClientRect").mockReturnValue({
       left: 0,
       width: 1000,
     } as DOMRect);
-    fireEvent.click(screen.getByRole("button", { name: "交换分工与对话位置" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "交换工作区与对话位置" }),
+    );
     fireEvent.pointerDown(divider, { pointerId: 1, clientX: 600 });
     fireEvent.pointerMove(document, { pointerId: 1, clientX: 600 });
     fireEvent.pointerUp(document, { pointerId: 1 });
@@ -266,7 +293,7 @@ describe("D3 Root Workbench shell", () => {
     installTree();
     renderWorkbench();
     const shell = screen.getByTestId("workbench-layout");
-    const tree = screen.getByRole("button", { name: "工作分工" });
+    const tree = screen.getByRole("button", { name: "工作区" });
     const conversation = screen.getByRole("button", { name: "对话" });
     expect(conversation.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(tree);

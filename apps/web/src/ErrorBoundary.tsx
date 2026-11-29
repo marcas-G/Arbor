@@ -8,7 +8,46 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "./components/Button.js";
 import { Card } from "./components/Card.js";
 import { MonoText } from "./components/MonoText.js";
+import { useI18n } from "./i18n/I18nProvider.js";
 import { cn } from "./lib/utils.js";
+
+function ErrorFallback({ message }: { readonly message: string }) {
+  const { t } = useI18n();
+  return (
+    <div
+      className={cn(
+        "arbor-error-boundary",
+        "min-h-screen bg-background p-ui-4 grid place-items-center",
+      )}
+    >
+      <div className="w-full max-w-[32rem]">
+        <Card title={t("shell.errorBoundary.title")}>
+          <div className="flex flex-col items-start gap-ui-3">
+            <p className="m-0 text-body text-foreground">
+              {t("shell.errorBoundary.description")}
+            </p>
+            <details className="w-full">
+              <summary className="min-h-6 cursor-pointer py-1 text-small text-muted-foreground">
+                {t("shell.errorBoundary.details")}
+              </summary>
+              <p className="m-0 pt-ui-1">
+                <MonoText>{message}</MonoText>
+              </p>
+            </details>
+            <Button
+              variant="primary"
+              onClick={() => {
+                location.reload();
+              }}
+            >
+              {t("shell.errorBoundary.reload")}
+            </Button>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
 
 export class ErrorBoundary extends Component<
   { readonly children: ReactNode },
@@ -28,40 +67,7 @@ export class ErrorBoundary extends Component<
 
   override render(): ReactNode {
     if (this.state.message !== null) {
-      return (
-        <div
-          className={cn(
-            "arbor-error-boundary",
-            "min-h-screen bg-background p-ui-4 grid place-items-center",
-          )}
-        >
-          <div className="w-full max-w-[32rem]">
-            <Card title="页面暂时无法显示">
-              <div className="flex flex-col items-start gap-ui-3">
-                <p className="m-0 text-body text-foreground">
-                  重新加载页面通常可以恢复。未提交的输入可能需要重新填写。
-                </p>
-                <details className="w-full">
-                  <summary className="min-h-6 cursor-pointer py-1 text-small text-muted-foreground">
-                    问题详情
-                  </summary>
-                  <p className="m-0 pt-ui-1">
-                    <MonoText>{this.state.message}</MonoText>
-                  </p>
-                </details>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    location.reload();
-                  }}
-                >
-                  重新加载页面
-                </Button>
-              </div>
-            </Card>
-          </div>
-        </div>
-      );
+      return <ErrorFallback message={this.state.message} />;
     }
     return this.props.children;
   }

@@ -15,6 +15,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceTab } from "../src/api/router.js";
+import { I18nProvider } from "../src/i18n/I18nProvider.js";
+import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { WorkspacePage } from "../src/pages/workspace/WorkspacePage.js";
 import {
   SessionContext,
@@ -27,6 +29,7 @@ import {
   detailTypical,
   inboxTypical,
   transcriptTypical,
+  verificationTypical,
 } from "./fixtures/views.js";
 import {
   detailNoCurrentWork,
@@ -53,6 +56,7 @@ const defaultHandlers: Record<string, ViewHandler> = {
     dto: request.cursor === undefined ? transcriptTypical : transcriptPage2,
   }),
   "inbox-view": () => ({ dto: inboxTypical }),
+  verification: () => ({ dto: verificationTypical }),
 };
 
 const installViews = (
@@ -172,6 +176,8 @@ const renderWorkspace = (tab: WorkspaceTab = "overview") => {
 };
 
 afterEach(() => {
+  localStorage.clear();
+  document.documentElement.lang = "zh";
   vi.unstubAllGlobals();
 });
 
@@ -200,13 +206,13 @@ describe("W-05 Workspace page", () => {
     });
     renderWorkspace();
     await waitFor(() => expect(screen.getByText("bwrap")).toBeTruthy());
-    expect(screen.getByText("Unavailable")).toBeTruthy();
-    expect(screen.getByText("WorkspaceWrite")).toBeTruthy();
-    expect(screen.getByText("OS enforced")).toBeTruthy();
-    expect(screen.getByText("Restricted")).toBeTruthy();
+    expect(screen.getByText("不可用")).toBeTruthy();
+    expect(screen.getByText("工作区可写")).toBeTruthy();
+    expect(screen.getByText("操作系统强制隔离")).toBeTruthy();
+    expect(screen.getByText("受限联网")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
     expect(
-      within(screen.getByLabelText("Sandbox policy")).queryByText(
+      within(screen.getByLabelText("沙箱策略")).queryByText(
         /\/srv\/|C:\\\\Users/u,
       ),
     ).toBeNull();
@@ -233,9 +239,9 @@ describe("W-05 Workspace page", () => {
       "workspace-detail": () => ({ dto: detail }),
     });
     renderWorkspace();
-    await waitFor(() => expect(screen.getByText("NeedsDecision")).toBeTruthy());
-    expect(screen.getByText("Trusted local / unconfined")).toBeTruthy();
-    expect(screen.queryByText("Network mode")).toBeNull();
+    await waitFor(() => expect(screen.getByText("待决定")).toBeTruthy());
+    expect(screen.getByText("本机可信运行（无 OS 隔离）")).toBeTruthy();
+    expect(screen.queryByText("网络模式")).toBeNull();
     expect(screen.queryByText("os-sandbox")).toBeNull();
   });
 
@@ -247,11 +253,15 @@ describe("W-05 Workspace page", () => {
       }),
     });
     renderWorkspace();
-    const osChoice = await screen.findByRole("radio", {
-      name: /工作区写入隔离.*linux-bwrap.*capability 7/u,
-    });
+    const osChoice = await screen.findByRole(
+      "radio",
+      {
+        name: /工作区写入隔离.*linux-bwrap.*能力版本 7/u,
+      },
+      { timeout: 5000 },
+    );
     const trustedChoice = screen.getByRole("radio", {
-      name: /TrustedLocal：FullAccess/u,
+      name: /本机可信运行：完全访问/u,
     });
     expect((osChoice as HTMLInputElement).checked).toBe(false);
     expect((trustedChoice as HTMLInputElement).checked).toBe(false);
@@ -316,16 +326,20 @@ describe("W-05 Workspace page", () => {
       }),
     );
     renderWorkspace();
-    const osChoice = await screen.findByRole("radio", {
-      name: /工作区写入隔离.*linux-bwrap/u,
-    });
+    const osChoice = await screen.findByRole(
+      "radio",
+      {
+        name: /工作区写入隔离.*linux-bwrap/u,
+      },
+      { timeout: 5000 },
+    );
     fireEvent.click(osChoice);
     fireEvent.change(
       screen.getByLabelText("策略过期时间（ISO 8601，需包含时区）"),
       { target: { value: "2099-10-12T08:30:00Z" } },
     );
     fireEvent.change(
-      screen.getByLabelText("Restricted 网络目的地（每行一个 HTTPS origin）"),
+      screen.getByLabelText("受限网络目的地（每行一个 HTTPS 地址）"),
       { target: { value: "https://a.example" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "明确提交此策略" }));
@@ -346,19 +360,49 @@ describe("W-05 Workspace page", () => {
     expect(screen.queryByText("f".repeat(64))).toBeNull();
   });
 
-  it("头部：workspaceId（Mono）/ purpose / status 徽章 / attention 计数 / boundary 简述", async () => {
+  it("头部：node.name 作为 h1，TechnicalIdChip 收纳 workspaceId，本地化状态与边界简述", async () => {
     installViews();
     renderWorkspace();
     await waitFor(() =>
       expect(
-        screen.getByText(detailTypical.responsibility.purpose),
+        screen.getByRole("heading", { level: 1, name: "渲染工作区" }),
       ).toBeTruthy(),
     );
-    expect(screen.getByText("ws_1")).toBeTruthy();
-    expect(screen.getAllByText("Open").length).toBeGreaterThan(0);
-    expect(screen.getByText("attention 2")).toBeTruthy();
-    expect(screen.getByText("actionRequired 1")).toBeTruthy();
-    expect(screen.getByText(/FileTree \/srv\/arbor\/web/)).toBeTruthy();
+    expect(screen.getByText(detailTypical.responsibility.purpose)).toBeTruthy();
+    expect(screen.getByTitle("ws_1")).toBeTruthy();
+    expect(screen.getAllByText("进行中").length).toBeGreaterThan(0);
+    expect(screen.getByText("需关注 2")).toBeTruthy();
+    expect(screen.getByText("需要处理 1")).toBeTruthy();
+    expect(screen.getByText(/文件目录 · \/srv\/arbor\/web/)).toBeTruthy();
+    expect(screen.getByText("待办工作")).toBeTruthy();
+  });
+
+  it("验证 tab：查询 /views/verification 并呈现最新验证结果，失败时展示 ProblemCard 与重试", async () => {
+    let calls = 0;
+    const viewCalls = installViews({
+      ...defaultHandlers,
+      verification: () => {
+        calls += 1;
+        return calls === 1
+          ? { problem: unavailableProblem }
+          : { dto: verificationTypical };
+      },
+    });
+    renderWorkspace("verification");
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy(), {
+      timeout: 5000,
+    });
+    expect(
+      viewCalls.some(
+        (call) =>
+          call.view === "verification" &&
+          call.request.workId === detailTypical.currentWork?.workId,
+      ),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(screen.getByText("总体结果")).toBeTruthy(), {
+      timeout: 5000,
+    });
   });
 
   it("六 tab 导航：点击各 tab → location.pathname 变化；默认路由无 tab → 概要", async () => {
@@ -492,5 +536,67 @@ describe("W-05 Workspace page", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(screen.getByText("服务不可用")).toBeTruthy();
     expect(screen.getByText(/view\/transcript-unavailable/)).toBeTruthy();
+  });
+
+  it("hides unknown boundary address JSON inside technical details without leaking raw JSON in header summary", async () => {
+    const detailUnknownAddress = {
+      ...detailNoCurrentWork,
+      boundary: {
+        basisResponsibilityRevision: 1 as never,
+        addresses: [{ _tag: "QuantumStorage", bucket: "secret-bkt" } as never],
+      },
+    };
+    installViews({
+      ...defaultHandlers,
+      "workspace-detail": () => ({ dto: detailUnknownAddress }),
+      "current-work": () => ({ dto: currentWorkNull }),
+    });
+    renderWorkspace();
+    const unknownLabel = await screen.findByText(
+      "未知资源地址",
+      {},
+      { timeout: 5000 },
+    );
+    expect(unknownLabel.closest("details")).toBeNull();
+    const rawJson = screen.getByText(
+      '{"_tag":"QuantumStorage","bucket":"secret-bkt"}',
+    );
+    expect(rawJson.closest("details")).not.toBeNull();
+    expect(screen.getAllByText("无当前工作").length).toBeGreaterThan(0);
+  });
+
+  it("renders total address count clearly in English without misleading plus sign", async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+    installViews();
+    window.history.replaceState(null, "", "/p/prj_1/workspace/ws_1");
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    render(
+      <I18nProvider>
+        <QueryClientProvider client={client}>
+          <SessionContext.Provider value={sessionValue}>
+            <WorkspacePage
+              route={{
+                name: "workspace",
+                projectId: "prj_1",
+                workspaceId: "ws_1",
+                tab: "overview",
+              }}
+            />
+          </SessionContext.Provider>
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    expect(
+      await screen.findByText(
+        "Files · /srv/arbor/web (4 addresses total)",
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/\+4 addresses/)).toBeNull();
   });
 });

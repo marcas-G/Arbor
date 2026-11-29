@@ -6,15 +6,18 @@
  * **issuer = the current authenticated principal, UI read-only**
  * (W-00 proof ④ — no delegated issuance in Web v1).
  */
-import type { FormEvent } from "react";
-import { useRef, useState } from "react";
+import { type FormEvent, useMemo, useRef, useState } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { COMMAND_CAPABILITY_MAP } from "../../i18n/enumMaps.js";
+import { formatMessage, useI18n } from "../../i18n/I18nProvider.js";
+import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
+import type { MessageKey, TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import { HUMAN_ACTIONABLE_COMMANDS } from "../catalog.js";
-import { grantPermissionSchema, zodResolver } from "../schemas.js";
+import { makeGrantPermissionSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { uuidv7 } from "../uuid7.js";
@@ -22,22 +25,25 @@ import { FormFeedback } from "./FormFeedback.js";
 
 const CUSTOM = "__custom__";
 
-export const capabilityLabel = (capability: string): string =>
-  ({
-    CreateProject: "创建项目",
-    RenameProject: "重命名项目",
-    CloseProject: "归档项目",
-    RecordDecision: "确认项目决策",
-    ResolveControlApproval: "批准敏感操作",
-    SteerWork: "调整工作方向",
-    AcceptWorkOutcome: "验收工作成果",
-    StopExecution: "停止当前运行",
-    GrantPermission: "授予权限",
-    RevokePermission: "撤销权限",
-    SubmitHumanMessage: "发送消息",
-    ResumeConversationResponse: "继续生成回复",
-    CancelConversationResponse: "取消生成回复",
-  })[capability] ?? capability;
+const CAPABILITY_LABELS_BY_KEY = COMMAND_CAPABILITY_MAP as Readonly<
+  Record<string, MessageKey>
+>;
+
+export const capabilityLabel = (
+  capability: string,
+  translate?: TranslateFn,
+): string => {
+  const key = Object.hasOwn(CAPABILITY_LABELS_BY_KEY, capability)
+    ? CAPABILITY_LABELS_BY_KEY[capability]
+    : undefined;
+  if (key === undefined) {
+    return capability;
+  }
+  const t: TranslateFn =
+    translate ??
+    ((msgKey, params) => formatMessage(zhCNMessages, msgKey, params));
+  return t(key);
+};
 
 type GrantValues = {
   subjectKind: "HumanPrincipal" | "WorkspaceAgent" | "Execution";
@@ -58,6 +64,8 @@ export function GrantPermissionForm({
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeGrantPermissionSchema(t), [t]);
   const grantIdRef = useRef<string | null>(null);
   const handleSubmitted = (receipt: CommandReceiptView): void => {
     grantIdRef.current = null;
@@ -69,7 +77,7 @@ export function GrantPermissionForm({
     onSubmitted: handleSubmitted,
   });
   const { handleSubmit, setValue, watch, formState } = useForm<GrantValues>({
-    resolver: zodResolver(grantPermissionSchema) as Resolver<GrantValues>,
+    resolver: zodResolver(schema) as Resolver<GrantValues>,
     defaultValues: {
       subjectKind: "HumanPrincipal",
       subjectRef: actor,
@@ -92,10 +100,10 @@ export function GrantPermissionForm({
     state.phase === "submitting" || state.phase === "transport-failed";
   const subjectLabel =
     subjectKind === "HumanPrincipal"
-      ? "用户标识"
+      ? t("governance.forms.grantUserId")
       : subjectKind === "WorkspaceAgent"
-        ? "分工标识"
-        : "运行标识";
+        ? t("governance.forms.grantWorkspaceId")
+        : t("governance.forms.grantExecutionId");
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
     if (effectiveCapability.length === 0) {
@@ -128,36 +136,44 @@ export function GrantPermissionForm({
     })();
   };
   return (
-    <Card title="开放额外操作">
+    <Card title={t("governance.forms.grantTitle")}>
       <form
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
       >
         <Field
           control="select"
-          label="开放给谁"
+          label={t("governance.forms.grantWho")}
           disabled={submissionLocked}
           value={subjectKind}
           onChange={(next) => {
             setValue("subjectKind", next as GrantValues["subjectKind"]);
           }}
           options={[
-            { value: "HumanPrincipal", label: "用户" },
-            { value: "WorkspaceAgent", label: "自动分工" },
-            { value: "Execution", label: "本次运行" },
+            { value: "HumanPrincipal", label: t("governance.forms.grantUser") },
+            {
+              value: "WorkspaceAgent",
+              label: t("governance.forms.grantWorkspaceAgent"),
+            },
+            {
+              value: "Execution",
+              label: t("governance.forms.grantExecution"),
+            },
           ]}
         />
         <Field
           control="input"
           label={subjectLabel}
           disabled={submissionLocked}
-          placeholder={`输入${subjectLabel}`}
+          placeholder={t("governance.forms.grantEnterSubject", {
+            subject: subjectLabel,
+          })}
           value={subjectRef}
           onChange={(next) => setValue("subjectRef", next)}
         />
         <Field
           control="select"
-          label="允许的操作"
+          label={t("governance.forms.grantOperations")}
           disabled={submissionLocked}
           value={selection}
           onChange={(next) => {
@@ -166,17 +182,20 @@ export function GrantPermissionForm({
           options={[
             ...HUMAN_ACTIONABLE_COMMANDS.map((value) => ({
               value,
-              label: capabilityLabel(value),
+              label: capabilityLabel(value, t),
             })),
-            { value: CUSTOM, label: "其他操作…" },
+            {
+              value: CUSTOM,
+              label: t("governance.forms.grantOtherOperation"),
+            },
           ]}
         />
         {selection === CUSTOM ? (
           <Field
             control="input"
-            label="操作名称"
+            label={t("governance.forms.grantOperationName")}
             disabled={submissionLocked}
-            placeholder="输入操作名称"
+            placeholder={t("governance.forms.grantOperationPlaceholder")}
             value={customCapability}
             onChange={(next) => {
               setCustomCapability(next);
@@ -185,9 +204,9 @@ export function GrantPermissionForm({
         ) : null}
         <Field
           control="input"
-          label="适用范围"
+          label={t("governance.forms.grantScope")}
           disabled={submissionLocked}
-          placeholder="填写精确资源 ID"
+          placeholder={t("governance.forms.grantScopePlaceholder")}
           value={target}
           onChange={(next) => {
             setValue("target", next);
@@ -205,9 +224,9 @@ export function GrantPermissionForm({
         ) : null}
         <Field
           control="input"
-          label="过期时间"
+          label={t("governance.forms.grantExpires")}
           disabled={submissionLocked}
-          placeholder="未来 ISO 时间，例如 2026-10-12T08:30:00Z"
+          placeholder={t("governance.forms.grantExpiresPlaceholder")}
           value={expiresAt}
           onChange={(next) => {
             setValue("expiresAt", next);
@@ -231,7 +250,7 @@ export function GrantPermissionForm({
             state.phase === "submitting" || effectiveCapability.length === 0
           }
         >
-          开放操作
+          {t("governance.forms.grantSubmit")}
         </Button>
       </form>
     </Card>

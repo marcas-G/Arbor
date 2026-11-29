@@ -11,6 +11,8 @@ import {
 } from "../support/public-client.js";
 import { makeWorkProvider } from "../support/work-provider.js";
 
+test.use({ locale: "zh-CN" });
+
 let fixture: ProductionFixture;
 let projectId: string;
 let rootWorkspaceId: string;
@@ -54,7 +56,7 @@ test("F22 a completed Work remains visible from its original page", async ({
     .getByLabel("消息")
     .fill(`请完成目标 ${marker}，读取 proof.txt 并独立验证。`);
   await page.getByRole("button", { name: "发送" }).click();
-  await page.getByRole("button", { name: "待处理" }).click();
+  await page.getByRole("link", { name: /^待处理/u }).click();
   await expect(page.getByRole("button", { name: "批准并继续" })).toBeVisible({
     timeout: 30_000,
   });
@@ -66,9 +68,11 @@ test("F22 a completed Work remains visible from its original page", async ({
   await page.getByRole("button", { name: "查看工作与验证" }).click();
   await expect(page).toHaveURL(/\/workspace\/ws_[^/]+\/work\/wrk_[^/]+$/u);
   const workUrl = page.url();
-  await expect(page.getByText(`Complete ${marker}.`)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Complete ${marker}.` }),
+  ).toBeVisible();
 
-  await page.getByRole("button", { name: "待处理" }).click();
+  await page.getByRole("link", { name: /^待处理/u }).click();
   await page.getByRole("button", { name: "验收成果" }).click();
   await page.getByRole("button", { name: "记录验收" }).click();
   await expect(page.getByText("没有等你处理的事项")).toBeVisible({
@@ -188,7 +192,9 @@ test("F22 a completed Work remains visible from its original page", async ({
   await expect(page.getByText("已完成", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByText(`Complete ${marker}.`)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Complete ${marker}.` }),
+  ).toBeVisible();
   await expect(page.getByText("验收结果", { exact: true })).toBeVisible();
   await expect(page.getByText(acceptanceId).first()).toHaveCount(0);
   await expect(page.getByText(verificationId).first()).toHaveCount(0);

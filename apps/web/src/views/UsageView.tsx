@@ -7,9 +7,12 @@ import type { UsageReq, UsageRes } from "@arbor/api-contracts";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { useCompactLayout } from "../components/useCompactLayout.js";
+import { resolveEnumLabel, USAGE_GROUP_BY_MAP } from "../i18n/enumMaps.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
 import styles from "../pages/usage/usage.styles.js";
-import { formatCost, Mono } from "./shared.js";
+import { EnumBadge, formatCost, Mono } from "./shared.js";
 
 const GROUP_BY_OPTIONS: ReadonlyArray<UsageReq["groupBy"]> = [
   "workspace",
@@ -17,17 +20,13 @@ const GROUP_BY_OPTIONS: ReadonlyArray<UsageReq["groupBy"]> = [
   "project",
 ];
 
-const GROUP_BY_LABELS: Readonly<Record<UsageReq["groupBy"], string>> = {
-  workspace: "按责任",
-  subtree: "含下级责任",
-  project: "整个项目",
-};
-
-const renderCost = (cost: UsageRes["rows"][number]["cost"]) =>
+const renderCost = (cost: UsageRes["rows"][number]["cost"], t: TranslateFn) =>
   cost._tag === "Known" ? (
-    <Mono>{formatCost(cost)}</Mono>
+    <Mono>{formatCost(cost, t)}</Mono>
   ) : (
-    <span className="font-sans text-muted-foreground">{formatCost(cost)}</span>
+    <span className="font-sans text-muted-foreground">
+      {formatCost(cost, t)}
+    </span>
   );
 
 export function UsageView({
@@ -41,6 +40,7 @@ export function UsageView({
   readonly onGroupByChange?: ((next: UsageReq["groupBy"]) => void) | undefined;
   readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
 }) {
+  const { t } = useI18n();
   const knownGroup = GROUP_BY_OPTIONS.includes(groupBy);
   const compact = useCompactLayout();
   return (
@@ -50,7 +50,7 @@ export function UsageView({
           "arbor-segmented",
           "flex flex-wrap items-center gap-ui-2 border-0 p-0 m-0",
         )}
-        aria-label="统计范围"
+        aria-label={t("views.usage.scopeAriaLabel")}
       >
         {GROUP_BY_OPTIONS.map((option) => (
           <Button
@@ -59,37 +59,47 @@ export function UsageView({
             aria-pressed={option === groupBy}
             onClick={() => onGroupByChange?.(option)}
           >
-            {GROUP_BY_LABELS[option]}
+            {t(USAGE_GROUP_BY_MAP[option])}
           </Button>
         ))}
-        {knownGroup ? null : <Mono>{groupBy}</Mono>}
+        {knownGroup ? null : (
+          <EnumBadge
+            label={resolveEnumLabel(USAGE_GROUP_BY_MAP, groupBy, t).label}
+            raw={groupBy}
+            known={false}
+            tone="muted"
+          />
+        )}
       </fieldset>
       {res.rows.length === 0 ? (
-        <Empty>无用量数据</Empty>
+        <Empty>{t("views.usage.empty")}</Empty>
       ) : compact ? (
-        <ul className={styles.mobileRows} aria-label="用量明细">
+        <ul
+          className={styles.mobileRows}
+          aria-label={t("views.usage.mobileAriaLabel")}
+        >
           {res.rows.map((row, index) => (
             <li className={styles.mobileRow} key={row.workspaceId}>
               <dl className={styles.rowValues}>
                 <div>
-                  <dt>分工</dt>
+                  <dt>{t("views.usage.colWorkspace")}</dt>
                   <dd>
                     {workspaceNames?.get(row.workspaceId) ??
-                      `责任 ${String(index + 1)}`}
+                      t("views.usage.workspaceFallback", { index: index + 1 })}
                   </dd>
                 </div>
                 <div>
-                  <dt>处理量</dt>
+                  <dt>{t("views.usage.colTokens")}</dt>
                   <dd className="font-mono tabular-nums">
                     {String(row.tokens)}
                   </dd>
                 </div>
                 <div>
-                  <dt>费用</dt>
-                  <dd className="tabular-nums">{renderCost(row.cost)}</dd>
+                  <dt>{t("views.usage.colCost")}</dt>
+                  <dd className="tabular-nums">{renderCost(row.cost, t)}</dd>
                 </div>
                 <div>
-                  <dt>运行次数</dt>
+                  <dt>{t("views.usage.colTurns")}</dt>
                   <dd className="font-mono tabular-nums">
                     {String(row.turns)}
                   </dd>
@@ -109,16 +119,16 @@ export function UsageView({
             <thead>
               <tr>
                 <th scope="col" className="text-left">
-                  分工
+                  {t("views.usage.colWorkspace")}
                 </th>
                 <th scope="col" className="text-right">
-                  处理量
+                  {t("views.usage.colTokens")}
                 </th>
                 <th scope="col" className="text-right">
-                  费用
+                  {t("views.usage.colCost")}
                 </th>
                 <th scope="col" className="text-right">
-                  运行次数
+                  {t("views.usage.colTurns")}
                 </th>
               </tr>
             </thead>
@@ -127,13 +137,13 @@ export function UsageView({
                 <tr key={row.workspaceId}>
                   <td className="text-left font-medium">
                     {workspaceNames?.get(row.workspaceId) ??
-                      `责任 ${String(index + 1)}`}
+                      t("views.usage.workspaceFallback", { index: index + 1 })}
                   </td>
                   <td className="text-right font-mono tabular-nums">
                     {String(row.tokens)}
                   </td>
                   <td className="text-right tabular-nums">
-                    {renderCost(row.cost)}
+                    {renderCost(row.cost, t)}
                   </td>
                   <td className="text-right font-mono tabular-nums">
                     {String(row.turns)}

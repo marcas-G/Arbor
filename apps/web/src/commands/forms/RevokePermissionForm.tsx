@@ -3,14 +3,15 @@
  * {permissionGrantId}; grant list comes from a structured source (settings
  * currently shows the empty state pending transport DTO enhancement).
  */
-import type { FormEvent } from "react";
+import { type FormEvent, useMemo } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
-import { revokePermissionSchema, zodResolver } from "../schemas.js";
+import { makeRevokePermissionSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -37,13 +38,15 @@ export function RevokePermissionForm({
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeRevokePermissionSchema(t), [t]);
   const { state, submit } = useCommandSubmission({
     actor,
     token,
     onSubmitted,
   });
   const { handleSubmit, setValue, watch } = useForm<RevokeValues>({
-    resolver: zodResolver(revokePermissionSchema) as Resolver<RevokeValues>,
+    resolver: zodResolver(schema) as Resolver<RevokeValues>,
     defaultValues: { permissionGrantId: grants[0]?.grantId ?? "" },
   });
   const permissionGrantId = watch("permissionGrantId");
@@ -51,8 +54,8 @@ export function RevokePermissionForm({
     state.phase === "submitting" || state.phase === "transport-failed";
   if (grants.length === 0) {
     return (
-      <Card title="撤销额外操作">
-        <Empty>暂无可撤销的授权</Empty>
+      <Card title={t("governance.forms.revokeTitle")}>
+        <Empty>{t("governance.forms.revokeEmpty")}</Empty>
       </Card>
     );
   }
@@ -65,14 +68,14 @@ export function RevokePermissionForm({
     )();
   };
   return (
-    <Card title="撤销额外操作">
+    <Card title={t("governance.forms.revokeTitle")}>
       <form
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
       >
         <Field
           control="select"
-          label="选择授权"
+          label={t("governance.forms.revokeSelect")}
           disabled={submissionLocked}
           value={permissionGrantId}
           onChange={(next) => {
@@ -80,7 +83,7 @@ export function RevokePermissionForm({
           }}
           options={grants.map((grant) => ({
             value: grant.grantId,
-            label: `${grant.principal} · ${capabilityLabel(grant.commandType)}`,
+            label: `${grant.principal} · ${capabilityLabel(grant.commandType, t)}`,
           }))}
         />
         <FormFeedback state={state} onRetry={() => doSubmit()} />
@@ -89,7 +92,7 @@ export function RevokePermissionForm({
           type="submit"
           disabled={state.phase === "submitting"}
         >
-          撤销授权
+          {t("governance.forms.revokeSubmit")}
         </Button>
       </form>
     </Card>

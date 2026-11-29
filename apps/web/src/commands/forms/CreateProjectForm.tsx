@@ -5,9 +5,12 @@
  * retries like the commandId).
  */
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Resolver, useForm } from "react-hook-form";
-import { prepareProjectDirectory } from "../../api/projectDirectories.js";
+import {
+  ProjectDirectoryError,
+  prepareProjectDirectory,
+} from "../../api/projectDirectories.js";
 import { navigate } from "../../api/router.js";
 import type {
   ProjectResourceCatalog,
@@ -17,8 +20,9 @@ import { fetchProjectResources } from "../../api/transport.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
-import { createProjectSchema, zodResolver } from "../schemas.js";
+import { makeCreateProjectSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { uuidv7 } from "../uuid7.js";
@@ -85,6 +89,9 @@ export function CreateProjectForm({
   readonly quickStart?: boolean | undefined;
   readonly onProjectOpened?: ((projectId: string) => void) | undefined;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeCreateProjectSchema(t), [t]);
+  const defaultQuickStartName = t("governance.forms.createDefaultName");
   const idsRef = useRef<{
     readonly projectId: string;
     readonly rootWorkspaceId: string;
@@ -100,8 +107,8 @@ export function CreateProjectForm({
     onSubmitted: handleSubmitted,
   });
   const { handleSubmit, setValue, watch, formState } = useForm<CreateValues>({
-    resolver: zodResolver(createProjectSchema) as Resolver<CreateValues>,
-    defaultValues: { name: quickStart ? "新项目" : "" },
+    resolver: zodResolver(schema) as Resolver<CreateValues>,
+    defaultValues: { name: quickStart ? defaultQuickStartName : "" },
   });
   const [catalog, setCatalog] = useState<ProjectResourceCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -213,12 +220,14 @@ export function CreateProjectForm({
             selection = prepared.selection;
             preparedSelection.current = selection;
             setDirectoryPath(prepared.path);
-            if (projectName === "新项目") projectName = prepared.name;
+            if (!formState.dirtyFields.name) projectName = prepared.name;
           } catch (failure) {
             setDirectoryError(
-              failure instanceof Error
-                ? failure.message
-                : "目录选择失败，请重试。",
+              failure instanceof ProjectDirectoryError
+                ? t(failure.messageKey)
+                : failure instanceof Error
+                  ? failure.message
+                  : t("governance.forms.createDirFailedFallback"),
             );
             return;
           } finally {
@@ -281,10 +290,16 @@ export function CreateProjectForm({
     <form className="flex flex-col gap-ui-3" onSubmit={doSubmit}>
       <Field
         control="input"
-        label={quickStart ? "项目名称（可选）" : "项目名称"}
+        label={
+          quickStart
+            ? t("governance.forms.createNameOptional")
+            : t("governance.forms.createName")
+        }
         disabled={resourceChoiceLocked}
         placeholder={
-          quickStart ? "保留“新项目”或改成一个名称" : "例如：论文写作平台"
+          quickStart
+            ? t("governance.forms.createNamePlaceholderQuick")
+            : t("governance.forms.createNamePlaceholder")
         }
         value={name}
         onChange={(next) => {
@@ -306,7 +321,7 @@ export function CreateProjectForm({
           disabled={resourceChoiceLocked}
           className="flex flex-col gap-ui-2 rounded-md border border-border p-ui-3 text-small text-muted-foreground"
         >
-          <legend>项目位置</legend>
+          <legend>{t("governance.forms.createLocationLegend")}</legend>
           {!conversationOnly ? (
             <ProjectFolderPicker
               token={token ?? "local"}
@@ -327,7 +342,7 @@ export function CreateProjectForm({
               onCreateChange={setCreateDirectory}
             />
           ) : (
-            <p>此项目暂不绑定文件夹，无法使用项目文件工具。</p>
+            <p>{t("governance.forms.createUnboundNotice")}</p>
           )}
           <label>
             <input
@@ -335,7 +350,7 @@ export function CreateProjectForm({
               checked={conversationOnly}
               onChange={(event) => setConversationOnly(event.target.checked)}
             />
-            暂不绑定文件夹
+            {t("governance.forms.createUnboundCheckbox")}
           </label>
           {directoryError ? (
             <p
@@ -354,9 +369,9 @@ export function CreateProjectForm({
           className="flex flex-col gap-ui-2 rounded-md border border-border p-ui-3 text-small text-muted-foreground"
           disabled={resourceChoiceLocked}
         >
-          <legend>项目文件</legend>
+          <legend>{t("governance.forms.createFilesLegend")}</legend>
           {catalogLoading ? (
-            <p role="status">正在读取可用文件目录…</p>
+            <p role="status">{t("governance.forms.createLoadingProfiles")}</p>
           ) : catalogError ? (
             <div
               role="alert"
@@ -367,11 +382,11 @@ export function CreateProjectForm({
             >
               <p>
                 {quickStart
-                  ? "默认项目文件夹暂时不可用，请重试。"
-                  : "无法读取项目文件目录。加载完成前不会创建项目。"}
+                  ? t("governance.forms.createProfilesErrorQuick")
+                  : t("governance.forms.createProfilesError")}
               </p>
               <Button type="button" onClick={() => void loadCatalog()}>
-                重试
+                {t("governance.common.retry")}
               </Button>
             </div>
           ) : catalog !== null ? (
@@ -390,7 +405,11 @@ export function CreateProjectForm({
                       onChange={() => setResourceSelection(choice)}
                     />
                     <span>{profile.displayName}</span>
-                    <span>{profile.available ? "可用" : "不可用"}</span>
+                    <span>
+                      {profile.available
+                        ? t("governance.forms.createProfileAvailable")
+                        : t("governance.forms.createProfileUnavailable")}
+                    </span>
                   </label>
                 );
               })}
@@ -404,17 +423,14 @@ export function CreateProjectForm({
                       setResourceSelection({ _tag: "ConversationOnly" })
                     }
                   />
-                  <span>仅对话</span>
+                  <span>{t("governance.forms.createConversationOnly")}</span>
                 </label>
               ) : null}
               {catalog.profiles.every((profile) => !profile.available) ? (
-                <p>
-                  当前没有可用的文件目录。仅对话项目不能使用文件工具，也不能完成需要文件证据的
-                  Work；如仍要创建，请明确选择“仅对话”。
-                </p>
+                <p>{t("governance.forms.createNoProfilesHint")}</p>
               ) : catalog.profiles.filter((profile) => profile.available)
                   .length > 1 && resourceSelection === null ? (
-                <p>请选择一个可用文件目录，或明确选择“仅对话”。</p>
+                <p>{t("governance.forms.createSelectProfileHint")}</p>
               ) : null}
             </>
           ) : null}
@@ -430,11 +446,11 @@ export function CreateProjectForm({
         >
           <p>
             {supportsDirectories
-              ? "目录状态已变化，或已被其他项目使用。请重新选择并提交；已存在的项目会直接打开。"
-              : "所选文件目录不可用或配置已变化。请重新加载目录并选择可用资源，或明确选择“仅对话”，然后再次提交。"}
+              ? t("governance.forms.createStaleDirectory")
+              : t("governance.forms.createStaleProfile")}
           </p>
           <Button type="button" onClick={() => void loadCatalog()}>
-            重新加载目录
+            {t("governance.forms.createReloadCatalog")}
           </Button>
         </div>
       ) : (
@@ -445,9 +461,15 @@ export function CreateProjectForm({
         type="submit"
         disabled={state.phase === "submitting" || !canCreate}
       >
-        {quickStart ? "开始使用" : "创建项目"}
+        {quickStart
+          ? t("governance.forms.createSubmitQuick")
+          : t("governance.forms.createSubmit")}
       </Button>
     </form>
   );
-  return embedded ? form : <Card title="创建项目">{form}</Card>;
+  return embedded ? (
+    form
+  ) : (
+    <Card title={t("governance.forms.createCardTitle")}>{form}</Card>
+  );
 }

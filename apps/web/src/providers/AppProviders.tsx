@@ -41,7 +41,7 @@ const queryClient = new QueryClient({
 const wsUrl = (): string =>
   `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
-export type FreshnessState = "fresh" | "stale" | "offline";
+export type FreshnessState = "fresh" | "stale" | "idle" | "offline";
 
 interface FreshnessValue {
   readonly state: FreshnessState;
@@ -175,8 +175,12 @@ function WSInvalidationProvider({
   ]);
 
   useEffect(() => {
-    if (session.token === null || session.projectId === null) {
+    if (session.token === null) {
       setFreshness({ state: "offline", lastWatermark: null });
+      return;
+    }
+    if (session.projectId === null) {
+      setFreshness({ state: "idle", lastWatermark: null });
       return;
     }
     const channel = connectInvalidation(

@@ -114,11 +114,13 @@ describe("W-04 TreePage (read-only navigation)", () => {
     ).toBeTruthy();
   });
 
-  it("unknown status enum renders verbatim with the muted badge", async () => {
+  it("unknown status enum falls back to localized unknown label with muted badge and preserves raw value in technical details", async () => {
     vi.stubGlobal("fetch", makeFetch([okBody(treeUnknownEnum)]).fn);
     renderTree();
-    const badge = await screen.findByText("weird-state");
+    const badge = await screen.findByText("未知状态");
     expect(badge.className).toContain("arbor-badge-muted");
+    const raw = screen.getByText("weird-state");
+    expect(raw.closest("details")).not.toBeNull();
   });
 
   it("explicit null optionals leave blank slots and do not crash", async () => {
@@ -135,7 +137,7 @@ describe("W-04 TreePage (read-only navigation)", () => {
     renderTree();
     fireEvent.click(await screen.findByText("平台根工作区"));
     expect(window.location.pathname).toBe("/");
-    expect(screen.getByText("分工详情")).toBeTruthy();
+    expect(screen.getByText("工作区详情")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "查看工作" }));
     expect(window.location.pathname).toBe(
       "/p/prj_1/workspace/ws_018f6a2e-0000-7000-8000-000000000001",
@@ -162,7 +164,7 @@ describe("W-04 TreePage (read-only navigation)", () => {
     expect(await screen.findByText("相关提醒")).toBeTruthy();
     expect(screen.getByText("名称")).toBeTruthy();
     expect(screen.getByText("类型")).toBeTruthy();
-    expect(screen.getByText("项目分工")).toBeTruthy();
+    expect(screen.getByText("工作区")).toBeTruthy();
     expect(screen.getByText("状态")).toBeTruthy();
     expect(screen.getByText("当前工作")).toBeTruthy();
     expect(screen.getByText("用量")).toBeTruthy();

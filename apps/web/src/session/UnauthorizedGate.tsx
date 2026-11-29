@@ -6,6 +6,7 @@
  */
 import type { Problem } from "@arbor/api-contracts";
 import { Button } from "../components/Button.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
 
@@ -16,6 +17,7 @@ export function UnauthorizedGate({
   readonly problem: Problem;
   readonly onRelogin: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -25,7 +27,7 @@ export function UnauthorizedGate({
     >
       <ProblemCard problem={problem} />
       <Button variant="primary" onClick={onRelogin}>
-        重新登录
+        {t("shell.session.relogin")}
       </Button>
     </div>
   );

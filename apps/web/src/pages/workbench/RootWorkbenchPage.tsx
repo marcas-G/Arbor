@@ -15,6 +15,7 @@ import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 import { ConversationTab } from "../workspace/ConversationTab.js";
@@ -43,6 +44,7 @@ function TreePane({
   readonly projectId: string;
   readonly hiddenOnMobile: boolean;
 }) {
+  const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const tree = useViewQuery("responsibility-tree", {
     projectId: projectId as ProjectId,
@@ -66,9 +68,9 @@ function TreePane({
           </span>
           <div>
             <p className="m-0 mb-0.5 text-caption font-bold tracking-[0.08em] text-primary uppercase">
-              项目结构
+              {t("views.workbench.treeEyebrow")}
             </p>
-            <h2 id="workbench-tree-title">工作分工</h2>
+            <h2 id="workbench-tree-title">{t("views.workbench.treeTitle")}</h2>
           </div>
         </div>
         <Button
@@ -77,11 +79,11 @@ function TreePane({
             navigate({ name: "tree", projectId });
           }}
         >
-          查看完整结构
+          {t("views.workbench.viewFullTree")}
         </Button>
       </header>
       {tree.isPending ? (
-        <Empty>正在加载工作分工</Empty>
+        <Empty>{t("views.workbench.loadingWorkspaces")}</Empty>
       ) : tree.isError ? (
         <ProblemCard
           problem={problemFromUnknown(tree.error)}
@@ -90,12 +92,12 @@ function TreePane({
           }}
         />
       ) : presented === null || presented === undefined ? (
-        <Empty>项目结构暂不可用，请刷新后重试</Empty>
+        <Empty>{t("views.workbench.treeUnavailable")}</Empty>
       ) : (
         <>
           <ul
             className="m-0 flex list-none flex-col gap-2 p-0"
-            aria-label="工作分工"
+            aria-label={t("views.workbench.treeTitle")}
           >
             {tree.data.nodes.map((node) => {
               const depth =
@@ -128,10 +130,18 @@ function TreePane({
                     node.subtreeAttention.actionRequired === 0 ? null : (
                       <span className="flex flex-wrap items-center gap-1">
                         {node.subtreeAttention.attention === 0 ? null : (
-                          <Badge tone="attention">{`需关注 ${String(node.subtreeAttention.attention)}`}</Badge>
+                          <Badge tone="attention">
+                            {t("views.workspace.attentionBadge", {
+                              count: node.subtreeAttention.attention,
+                            })}
+                          </Badge>
                         )}
                         {node.subtreeAttention.actionRequired === 0 ? null : (
-                          <Badge tone="danger">{`需要处理 ${String(node.subtreeAttention.actionRequired)}`}</Badge>
+                          <Badge tone="danger">
+                            {t("views.workspace.actionRequiredBadge", {
+                              count: node.subtreeAttention.actionRequired,
+                            })}
+                          </Badge>
                         )}
                       </span>
                     )}
@@ -142,12 +152,15 @@ function TreePane({
           </ul>
           {selected === undefined ? (
             <p className="mt-auto flex flex-col gap-2 rounded-md border border-solid border-border bg-card p-3 text-small text-muted-foreground">
-              选择一项分工查看当前工作。
+              {t("views.workbench.selectWorkspaceHint")}
             </p>
           ) : (
             <div className="mt-auto flex flex-col gap-2 rounded-md border border-solid border-border bg-card p-3 text-small text-muted-foreground">
               <strong>{selected.name}</strong>
-              <span>{selected.currentWork?.objective ?? "无当前工作"}</span>
+              <span>
+                {selected.currentWork?.objective ??
+                  t("views.workbench.noCurrentWork")}
+              </span>
               <Button
                 variant="quiet"
                 onClick={() => {
@@ -159,7 +172,7 @@ function TreePane({
                   });
                 }}
               >
-                查看工作
+                {t("views.workbench.viewWork")}
               </Button>
             </div>
           )}
@@ -176,6 +189,7 @@ function ConversationPane({
   readonly projectId: string;
   readonly hiddenOnMobile: boolean;
 }) {
+  const { t } = useI18n();
   const tree = useViewQuery("responsibility-tree", {
     projectId: projectId as ProjectId,
   });
@@ -195,17 +209,19 @@ function ConversationPane({
           </span>
           <div>
             <p className="m-0 mb-0.5 text-caption font-bold tracking-[0.08em] text-primary uppercase">
-              项目对话
+              {t("views.workbench.chatEyebrow")}
             </p>
-            <h2 id="workbench-conversation-title">对话</h2>
+            <h2 id="workbench-conversation-title">
+              {t("views.workbench.chatTitle")}
+            </h2>
           </div>
         </div>
         <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-solid border-primary/20 bg-accent px-2 py-1 text-caption font-semibold text-primary before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
-          项目主对话
+          {t("views.workbench.mainConversation")}
         </span>
       </header>
       {tree.isPending ? (
-        <Empty>正在准备项目对话</Empty>
+        <Empty>{t("views.workbench.preparingChat")}</Empty>
       ) : tree.isError ? (
         <ProblemCard
           problem={problemFromUnknown(tree.error)}
@@ -214,7 +230,7 @@ function ConversationPane({
           }}
         />
       ) : presented === null || presented === undefined ? (
-        <Empty>项目结构暂不可用，无法打开项目对话。</Empty>
+        <Empty>{t("views.workbench.chatUnavailable")}</Empty>
       ) : (
         <ConversationTab
           projectId={projectId}
@@ -234,6 +250,7 @@ export function RootWorkbenchPage({
 }: {
   readonly route: Extract<Route, { readonly name: "workbench" }>;
 }) {
+  const { t } = useI18n();
   const [layout, setLayout] = useWorkbenchLayoutPreference();
   const [mobilePane, setMobilePane] = useState<"tree" | "conversation">(
     "conversation",
@@ -356,39 +373,68 @@ export function RootWorkbenchPage({
           </span>
           <div>
             <p className="m-0 mb-0.5 text-caption font-bold tracking-[0.08em] text-primary uppercase">
-              项目主页
+              {t("views.workbench.eyebrow")}
             </p>
-            <h1>工作台</h1>
+            <h1>{t("views.workbench.title")}</h1>
             <p className="m-0 mt-1 max-w-[40rem] text-small text-muted-foreground">
-              从一次对话开始，让项目分工承接持续推进的工作。
+              {t("views.workbench.subtitle")}
             </p>
           </div>
         </div>
         {projectOverview === undefined ? null : (
           <section
             className="flex min-w-0 items-center gap-5 rounded-md border border-solid border-border bg-card px-3 py-2 shadow-card max-[80rem]:w-full max-[64rem]:flex-col max-[64rem]:items-stretch"
-            aria-label="项目概览"
+            aria-label={t("views.workbench.overviewAriaLabel")}
           >
             <div className="grid min-w-36 grid-cols-[auto_1fr] items-center gap-x-2 gap-y-px text-caption text-muted-foreground [&_strong]:col-start-2 [&_strong]:truncate [&_strong]:text-small [&_strong]:font-semibold [&_strong]:text-foreground">
               <span className="row-start-1 size-2 rounded-full border-2 border-solid border-card bg-accent-foreground shadow-[0_0_0_3px_var(--arbor-leaf-pale)]" />
-              <strong>{`主要分工：${projectOverview.rootName}`}</strong>
+              <strong>
+                {t("views.workbench.mainWorkspace", {
+                  name: projectOverview.rootName,
+                })}
+              </strong>
             </div>
             <dl className="m-0 grid flex-1 grid-cols-4 gap-3 border-0 border-l border-solid border-border pl-5 max-[64rem]:border-t max-[64rem]:border-l-0 max-[64rem]:pt-3 max-[64rem]:pl-0 max-[48rem]:grid-cols-2 [&>div]:min-w-0 [&_dt]:truncate [&_dt]:text-caption [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:mt-0.5 [&_dd]:text-title [&_dd]:font-bold">
               <div>
-                <dt>分工数量</dt>
+                <dt>{t("views.workbench.workspaceCount")}</dt>
                 <dd>{projectOverview.workspaceCount}</dd>
               </div>
               <div>
-                <dt>正在运行</dt>
+                <dt>{t("views.workbench.runningCount")}</dt>
                 <dd>{projectOverview.runningCount}</dd>
               </div>
               <div>
-                <dt>需要关注</dt>
-                <dd>{projectOverview.attention}</dd>
+                <dt>{t("views.workbench.attentionCount")}</dt>
+                <dd>
+                  <button
+                    type="button"
+                    className="cursor-pointer border-0 bg-transparent p-0 font-sans text-title font-bold text-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    aria-label={`${t("views.workbench.attentionCount")} ${String(projectOverview.attention)}`}
+                    onClick={() => {
+                      navigate({
+                        name: "attention",
+                        projectId: route.projectId,
+                      });
+                    }}
+                  >
+                    {projectOverview.attention}
+                  </button>
+                </dd>
               </div>
               <div>
-                <dt>需要处理</dt>
-                <dd>{projectOverview.actionRequired}</dd>
+                <dt>{t("views.workbench.actionRequiredCount")}</dt>
+                <dd>
+                  <button
+                    type="button"
+                    className="cursor-pointer border-0 bg-transparent p-0 font-sans text-title font-bold text-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    aria-label={`${t("views.workbench.actionRequiredCount")} ${String(projectOverview.actionRequired)}`}
+                    onClick={() => {
+                      navigate({ name: "queue", projectId: route.projectId });
+                    }}
+                  >
+                    {projectOverview.actionRequired}
+                  </button>
+                </dd>
               </div>
             </dl>
           </section>
@@ -397,7 +443,7 @@ export function RootWorkbenchPage({
 
       <fieldset
         className="m-0 hidden min-w-0 gap-2 border-0 p-0 max-[48rem]:flex"
-        aria-label="工作台面板"
+        aria-label={t("views.workbench.mobilePaneAriaLabel")}
       >
         <button
           type="button"
@@ -409,7 +455,7 @@ export function RootWorkbenchPage({
           }
           onClick={() => setMobilePane("tree")}
         >
-          工作分工
+          {t("views.workbench.treeTitle")}
         </button>
         <button
           type="button"
@@ -421,20 +467,20 @@ export function RootWorkbenchPage({
           }
           onClick={() => setMobilePane("conversation")}
         >
-          对话
+          {t("views.workbench.chatTitle")}
         </button>
       </fieldset>
 
       <div className="flex min-h-9 items-center justify-between gap-3 max-[48rem]:hidden">
         <span className="text-caption font-semibold text-muted-foreground">
-          工作台布局
+          {t("views.workbench.layoutLabel")}
         </span>
         <div className="flex gap-1 [&_.arbor-button]:min-h-8 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption [&_.arbor-button]:text-muted-foreground">
           <Button variant="quiet" onClick={swapPanes}>
-            交换分工与对话位置
+            {t("views.workbench.swapPanes")}
           </Button>
           <Button variant="quiet" onClick={resetTreeBasis}>
-            重置分栏比例
+            {t("views.workbench.resetSplit")}
           </Button>
         </div>
       </div>
@@ -451,7 +497,7 @@ export function RootWorkbenchPage({
         {panes[0]}
         <hr
           aria-orientation="vertical"
-          aria-label="调整工作分工与对话比例"
+          aria-label={t("views.workbench.resizeAriaLabel")}
           aria-valuemin={MIN_TREE_BASIS}
           aria-valuemax={MAX_TREE_BASIS}
           aria-valuenow={layout.treeBasis}

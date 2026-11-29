@@ -115,7 +115,7 @@ describe("W-07 UsagePage (frozen §2.9)", () => {
     expect(fetchMock.bodies).toEqual([
       { projectId: "prj_1", groupBy: "workspace" },
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "含下级责任" }));
+    fireEvent.click(screen.getByRole("button", { name: "含子工作区" }));
     await waitFor(() => expect(fetchMock.bodies.length).toBe(2));
     expect(fetchMock.bodies[1]).toEqual({
       projectId: "prj_1",

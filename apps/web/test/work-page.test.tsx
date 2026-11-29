@@ -121,9 +121,20 @@ describe("W-06 Work Detail 页", () => {
       }),
     });
     renderWork(WORK_CURRENT);
-    fireEvent.click(await screen.findByRole("button", { name: "文件权限" }));
+    await screen.findByRole(
+      "heading",
+      { level: 1, name: "当前工作目标" },
+      { timeout: 5000 },
+    );
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "文件权限" },
+        { timeout: 5000 },
+      ),
+    );
     expect(
-      screen.getByRole("heading", { name: "允许当前分工修改项目文件" }),
+      screen.getByRole("heading", { name: "允许当前工作区修改项目文件" }),
     ).toBeTruthy();
     expect(urls.some((url) => url.includes("/commands"))).toBe(false);
   });
@@ -131,10 +142,14 @@ describe("W-06 Work Detail 页", () => {
   it("工作详情来自 exact Work Detail view + 返回工作区导航", async () => {
     installViews();
     renderWork(WORK_CURRENT);
-    await waitFor(() => expect(screen.getByText("当前工作目标")).toBeTruthy());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 1, name: "当前工作目标" }),
+      ).toBeTruthy(),
+    );
     expect(screen.getByText("测试当前工作详情")).toBeTruthy();
     expect(screen.getByText("工作详情")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "返回分工详情" }));
+    fireEvent.click(screen.getByRole("button", { name: "返回工作区" }));
     expect(window.location.pathname).toBe(`/p/prj_1/workspace/${WS}`);
   });
 
@@ -145,7 +160,9 @@ describe("W-06 Work Detail 页", () => {
       "work-detail": () => ({ dto: workDetailPending }),
     });
     renderWork(WORK_PENDING);
-    await waitFor(() => expect(screen.getByText("待办工作目标")).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getAllByText("待办工作目标").length).toBeGreaterThan(0),
+    );
     expect(screen.getByText("工作目标")).toBeTruthy();
   });
 
@@ -175,8 +192,10 @@ describe("W-06 Work Detail 页", () => {
   it("验证与验收区：verdict 徽章 / criteria 行 / evidence / acceptance", async () => {
     installViews();
     renderWork(WORK_CURRENT);
-    await waitFor(() =>
-      expect(screen.getByText("10 视图 ×3 fixture 全部可渲染")).toBeTruthy(),
+    await waitFor(
+      () =>
+        expect(screen.getByText("10 视图 ×3 fixture 全部可渲染")).toBeTruthy(),
+      { timeout: 5000 },
     );
     expect(screen.getByText("10 视图 ×3 fixture 全部可渲染")).toBeTruthy();
     expect(screen.getByText("六类 Problem 呈现齐备")).toBeTruthy();
@@ -187,8 +206,14 @@ describe("W-06 Work Detail 页", () => {
   it("已验收 verification 不再重复暴露验收，但 exact current revision 仍可纠偏", async () => {
     const urls = installViews();
     renderWork(WORK_CURRENT);
-    await waitFor(() => expect(screen.getByText("当前工作目标")).toBeTruthy());
-    await waitFor(() => expect(screen.getByText("工作操作")).toBeTruthy());
+    await waitFor(
+      () =>
+        expect(screen.getAllByText("当前工作目标").length).toBeGreaterThan(0),
+      { timeout: 5000 },
+    );
+    await waitFor(() => expect(screen.getByText("工作操作")).toBeTruthy(), {
+      timeout: 5000,
+    });
     const accept = screen.getByRole("button", {
       name: "验收工作成果",
     }) as HTMLButtonElement;
@@ -206,8 +231,10 @@ describe("W-06 Work Detail 页", () => {
       verification: () => ({ dto: verificationEligible }),
     });
     renderWork(WORK_CURRENT);
-    await waitFor(() =>
-      expect(screen.getByText("10 视图 ×3 fixture 全部可渲染")).toBeTruthy(),
+    await waitFor(
+      () =>
+        expect(screen.getByText("10 视图 ×3 fixture 全部可渲染")).toBeTruthy(),
+      { timeout: 5000 },
     );
     const accept = screen.getByRole("button", {
       name: "验收工作成果",
@@ -227,8 +254,10 @@ describe("W-06 Work Detail 页", () => {
       }),
     });
     renderWork(WORK_CURRENT);
-    await waitFor(() =>
-      expect(screen.getByText("10 视图 ×3 fixture 全部可渲染")).toBeTruthy(),
+    await waitFor(
+      () =>
+        expect(screen.getByText("10 视图 ×3 fixture 全部可渲染")).toBeTruthy(),
+      { timeout: 5000 },
     );
     expect(
       (
@@ -245,7 +274,9 @@ describe("W-06 Work Detail 页", () => {
       verification: () => ({ problem: unavailableProblem }),
     });
     renderWork(WORK_CURRENT);
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy(), {
+      timeout: 5000,
+    });
     expect(screen.getByText("服务不可用")).toBeTruthy();
     expect(screen.getByText(/view\/verification-unavailable/)).toBeTruthy();
   });

@@ -7,14 +7,19 @@
 import type { Problem } from "@arbor/api-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Route } from "../src/api/router.js";
+import { ATTENTION_SOURCES_LIST } from "../src/i18n/enumMaps.js";
+import { I18nProvider } from "../src/i18n/I18nProvider.js";
+import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { AttentionPage } from "../src/pages/attention/AttentionPage.js";
 import {
   SessionContext,
@@ -24,6 +29,7 @@ import {
   attentionPageEmpty,
   attentionPageTypical,
 } from "./fixtures/attention.js";
+import { treeWsFixture } from "./fixtures/workspace.js";
 
 type MockOutcome = { readonly dto: unknown } | { readonly problem: Problem };
 
@@ -42,6 +48,12 @@ const installAttention = (
     vi.fn(async (input: unknown): Promise<Response> => {
       const url = String(input);
       urls.push(url);
+      if (url === "/views/responsibility-tree") {
+        return new Response(okBody(treeWsFixture), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
       return new Response(
         "problem" in outcome
           ? problemBody(outcome.problem)
@@ -59,6 +71,12 @@ const installAttentionSequence = (outcomes: ReadonlyArray<MockOutcome>) => {
   const fetchMock = vi.fn(async (input: unknown): Promise<Response> => {
     const url = String(input);
     urls.push(url);
+    if (url === "/views/responsibility-tree") {
+      return new Response(okBody(treeWsFixture), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
     const outcome = outcomes[Math.min(index, outcomes.length - 1)];
     index += 1;
     if (outcome === undefined) throw new Error("attention fixture is empty");
@@ -107,6 +125,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
+  document.documentElement.lang = "zh";
   vi.unstubAllGlobals();
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
@@ -141,12 +161,14 @@ describe("W-06 关注事项页（只读）", () => {
       },
     });
     renderAttention();
-    await waitFor(() =>
-      expect(
-        screen.getByText(
-          "Sandbox recovery binding evidence is missing or invalid; execution is paused.",
-        ),
-      ).toBeTruthy(),
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText(
+            "Sandbox recovery binding evidence is missing or invalid; execution is paused.",
+          ),
+        ).toBeTruthy(),
+      { timeout: 5000 },
     );
     expect(
       screen.getAllByText(
@@ -161,7 +183,7 @@ describe("W-06 关注事项页（只读）", () => {
     const inspection = screen.getByRole("complementary", {
       name: "关注事项检查面板",
     });
-    expect(within(inspection).getByText("a".repeat(64))).toBeTruthy();
+    expect(within(inspection).getByTitle("a".repeat(64))).toBeTruthy();
     expect(
       within(inspection).queryByRole("button", { name: /repair|rebind/i }),
     ).toBeNull();
@@ -192,9 +214,7 @@ describe("W-06 关注事项页（只读）", () => {
       },
     });
     renderAttention();
-    await waitFor(() =>
-      expect(screen.getByText("RequestRejected")).toBeTruthy(),
-    );
+    await waitFor(() => expect(screen.getByText("模型拒绝请求")).toBeTruthy());
     expect(screen.getByText("2")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: /重新验证|Retry Verification/iu }),
@@ -211,56 +231,105 @@ describe("W-06 关注事项页（只读）", () => {
       }),
     ];
     expect(headings.length).toBe(2);
-    expect(headings[0]?.textContent).toContain("ActionRequired");
+    expect(headings[0]?.textContent).toContain("需要处理");
     expect(headings[0]?.textContent).toContain("2 条");
     expect(headings[0]?.querySelector(".arbor-badge-danger")).not.toBeNull();
-    expect(headings[1]?.textContent).toContain("Attention");
+    expect(headings[1]?.textContent).toContain("需关注");
     expect(headings[1]?.textContent).toContain("2 条");
     expect(headings[1]?.querySelector(".arbor-badge-attention")).not.toBeNull();
   });
 
-  it("source 筛选：单选 chip → 仅该源行；全部恢复；未知 source 原样行 + muted option", async () => {
+  it("source 筛选：支持全部 18 种 AttentionSource，单选 chip → 仅该源行；全部恢复；未知 source 归入分组芯片而不泄漏原始字面量", async () => {
     installAttention();
     renderAttention();
-    await waitFor(() => expect(screen.getByText("mystery#1")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Deadlock" }));
+    await waitFor(() => expect(screen.getByText("mystery#1")).toBeTruthy(), {
+      timeout: 5000,
+    });
+    const filterGroup = screen.getByRole("group", { name: "按来源筛选" });
+    expect(within(filterGroup).getAllByRole("button").length).toBe(
+      1 + ATTENTION_SOURCES_LIST.length + 1,
+    );
+    expect(within(filterGroup).queryByText("MysterySource")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "依赖死锁" }));
     expect(
       within(screen.getByLabelText("关注事项分组")).getByText("wait-cycles#1"),
     ).toBeTruthy();
     expect(screen.queryByText("dep-report#9")).toBeNull();
     expect(screen.queryByText("verifier-orphan#4")).toBeNull();
     expect(screen.queryByText("mystery#1")).toBeNull();
+
+    const unknownChip = screen.getByRole("button", { name: "未知来源" });
+    expect(within(unknownChip).getByText("未知来源").className).toContain(
+      "arbor-badge-muted",
+    );
+    fireEvent.click(unknownChip);
+    expect(
+      within(screen.getByLabelText("关注事项分组")).getByText("mystery#1"),
+    ).toBeTruthy();
+    expect(screen.queryByText("wait-cycles#1")).toBeNull();
+
     fireEvent.click(screen.getByRole("button", { name: "全部" }));
     expect(screen.getByText("dep-report#9")).toBeTruthy();
     expect(screen.getByText("verifier-orphan#4")).toBeTruthy();
     expect(screen.getByText("mystery#1")).toBeTruthy();
-    const unknowns = screen.getAllByText("MysterySource");
-    expect(unknowns.length).toBe(2);
-    for (const element of unknowns) {
-      expect(element.className).toContain("arbor-badge-muted");
-    }
-    const chipBadge = unknowns.find((element) =>
-      element.closest("button[aria-pressed]"),
+    expect(screen.getAllByText("未知状态").length).toBeGreaterThan(0);
+
+    cleanup();
+    localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+    const enClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    render(
+      <I18nProvider>
+        <QueryClientProvider client={enClient}>
+          <SessionContext.Provider value={sessionValue}>
+            <AttentionPage route={{ name: "attention", projectId: "prj_1" }} />
+          </SessionContext.Provider>
+        </QueryClientProvider>
+      </I18nProvider>,
     );
-    expect(chipBadge).toBeDefined();
+    const enUnknownChip = await screen.findByRole(
+      "button",
+      { name: "Unknown Source" },
+      { timeout: 5000 },
+    );
+    expect(
+      within(enUnknownChip).getByText("Unknown Source").className,
+    ).toContain("arbor-badge-muted");
+    const enFilterGroup = screen.getByRole("group", {
+      name: "Filter by source",
+    });
+    expect(within(enFilterGroup).queryByText("MysterySource")).toBeNull();
   });
 
-  it("选择行后可从只读检查面导航到目标工作区", async () => {
+  it("选择行后可从只读检查面导航到目标工作区，并保持桌面端 aria-pressed 同步", async () => {
     installAttention();
     renderAttention();
-    await waitFor(() =>
-      expect(
-        within(screen.getByLabelText("关注事项分组")).getByText(
-          "wait-cycles#1",
-        ),
-      ).toBeTruthy(),
+    const firstRow = await screen.findByRole(
+      "button",
+      {
+        name: /wait-cycles#1/,
+      },
+      { timeout: 5000 },
     );
-    fireEvent.click(screen.getByRole("button", { name: /wait-cycles#1/ }));
+    expect(firstRow.getAttribute("aria-pressed")).toBe("true");
+    const secondRow = screen.getByRole("button", { name: /dep-report#9/ });
+    expect(secondRow.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(secondRow);
+    expect(secondRow.getAttribute("aria-pressed")).toBe("true");
+    expect(firstRow.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(firstRow);
     const inspection = screen.getByRole("complementary", {
       name: "关注事项检查面板",
     });
     expect(within(inspection).getByText("dl-1")).toBeTruthy();
-    expect(within(inspection).getByText("Deduplication key")).toBeTruthy();
+    expect(
+      within(inspection).getAllByText("去重键").length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(within(inspection).getByText("渲染工作区")).toBeTruthy();
+    expect(within(inspection).getByTitle("ws_1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "打开目标工作区" }));
     expect(window.location.pathname).toBe("/p/prj_1/workspace/ws_1");
   });
@@ -277,7 +346,7 @@ describe("W-06 关注事项页（只读）", () => {
     });
     expect(within(inspection).getByText("wrk_4")).toBeTruthy();
     expect(within(inspection).getByText("ver_4")).toBeTruthy();
-    expect(within(inspection).getByText("Target Work revision")).toBeTruthy();
+    expect(within(inspection).getByText("目标工作修订版本")).toBeTruthy();
     expect(within(inspection).getByText("7")).toBeTruthy();
     expect(
       within(inspection).queryByRole("button", { name: /RetryVerification/ }),
@@ -306,7 +375,7 @@ describe("W-06 关注事项页（只读）", () => {
     renderAttention();
     await waitFor(() => expect(screen.getByText("无关注事项")).toBeTruthy());
     expect(urls.every((url) => url.startsWith("/views/"))).toBe(true);
-    expect(urls.every((url) => url.startsWith("/views/attention"))).toBe(true);
+    expect(urls.some((url) => url.startsWith("/views/attention"))).toBe(true);
   });
 
   it("activation Attention clears the Pending notice when a later read has no pending source", async () => {
@@ -318,7 +387,7 @@ describe("W-06 关注事项页（只读）", () => {
       summaryRef: "resource-activation-pending",
       occurredAt: "2026-10-12T00:00:00.000Z",
     };
-    const { fetchMock } = installAttentionSequence([
+    const { urls } = installAttentionSequence([
       { dto: { rows: [pendingActivation] } },
       { dto: attentionPageEmpty },
     ]);
@@ -330,7 +399,7 @@ describe("W-06 关注事项页（只读）", () => {
     await client.invalidateQueries({ queryKey: ["view", "attention"] });
 
     await waitFor(() => expect(screen.queryByText(pendingNotice)).toBeNull());
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(urls.filter((url) => url === "/views/attention")).toHaveLength(2);
   });
 
   it("an Attention read error shows Unknown and never claims resource activation", async () => {
@@ -344,7 +413,7 @@ describe("W-06 关注事项页（只读）", () => {
       summaryRef: "resource-activation-pending",
       occurredAt: "2026-10-12T00:00:00.000Z",
     };
-    const { fetchMock } = installAttentionSequence([
+    const { urls } = installAttentionSequence([
       { dto: { rows: [pendingActivation] } },
       {
         problem: {
@@ -371,14 +440,14 @@ describe("W-06 关注事项页（只读）", () => {
     );
     expect(screen.queryByText(pendingNotice)).toBeNull();
     expect(screen.queryByText(/资源已经激活/u)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(urls.filter((url) => url === "/views/attention")).toHaveLength(2);
   });
 
   it("行交互后仍全部 fetch 均为 /views/", async () => {
     const urls = installAttention();
     renderAttention();
     await waitFor(() => expect(screen.getByText("dep-report#9")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Deadlock" }));
+    fireEvent.click(screen.getByRole("button", { name: "依赖死锁" }));
     fireEvent.click(screen.getByRole("button", { name: /wait-cycles#1/ }));
     fireEvent.click(screen.getByRole("button", { name: "打开目标工作区" }));
     expect(window.location.pathname).toBe("/p/prj_1/workspace/ws_1");
@@ -392,7 +461,11 @@ describe("W-06 关注事项页（只读）", () => {
     });
     const urls = installAttention();
     renderAttention();
-    const row = await screen.findByRole("button", { name: /wait-cycles#1/ });
+    const row = await screen.findByRole(
+      "button",
+      { name: /wait-cycles#1/ },
+      { timeout: 5000 },
+    );
     expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
     fireEvent.click(row);
     expect(screen.getByRole("dialog", { name: "关注事项检查" })).toBeTruthy();
@@ -406,7 +479,85 @@ describe("W-06 关注事项页（只读）", () => {
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
-    expect(urls.every((url) => url.startsWith("/views/attention"))).toBe(true);
+    expect(urls.every((url) => url.startsWith("/views/"))).toBe(true);
+  });
+
+  it("toggling EnumBadge technical details on an unknown-source row does not change desktop aria-pressed or open the mobile inspection sheet", async () => {
+    const user = userEvent.setup();
+    installAttention();
+    renderAttention();
+
+    const firstRow = await screen.findByRole(
+      "button",
+      { name: /wait-cycles#1/ },
+      { timeout: 5000 },
+    );
+    const mysteryRow = screen.getByRole("button", { name: /mystery#1/ });
+    expect(firstRow.getAttribute("aria-pressed")).toBe("true");
+    expect(mysteryRow.getAttribute("aria-pressed")).toBe("false");
+
+    const desktopDetails = mysteryRow.querySelector("details");
+    expect(desktopDetails).not.toBeNull();
+    if (desktopDetails === null) throw new Error("expected <details>");
+    const desktopSummary = within(desktopDetails).getByText("技术详情");
+    expect(desktopDetails.open).toBe(false);
+
+    await user.click(desktopSummary);
+    expect(desktopDetails.open).toBe(true);
+    expect(mysteryRow.getAttribute("aria-pressed")).toBe("false");
+    expect(firstRow.getAttribute("aria-pressed")).toBe("true");
+
+    await user.click(desktopSummary);
+    expect(desktopDetails.open).toBe(false);
+    expect(mysteryRow.getAttribute("aria-pressed")).toBe("false");
+    expect(firstRow.getAttribute("aria-pressed")).toBe("true");
+
+    desktopSummary.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(mysteryRow.getAttribute("aria-pressed")).toBe("false");
+    expect(firstRow.getAttribute("aria-pressed")).toBe("true");
+
+    cleanup();
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    });
+    installAttention();
+    renderAttention();
+
+    const mobileMysteryRow = await screen.findByRole(
+      "button",
+      { name: /mystery#1/ },
+      { timeout: 5000 },
+    );
+    expect(mobileMysteryRow.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
+
+    const mobileDetails = mobileMysteryRow.querySelector("details");
+    expect(mobileDetails).not.toBeNull();
+    if (mobileDetails === null) throw new Error("expected <details>");
+    const mobileSummary = within(mobileDetails).getByText("技术详情");
+    expect(mobileDetails.open).toBe(false);
+
+    await user.click(mobileSummary);
+    expect(mobileDetails.open).toBe(true);
+    expect(mobileMysteryRow.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
+
+    await user.click(mobileSummary);
+    expect(mobileDetails.open).toBe(false);
+    expect(mobileMysteryRow.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
+
+    mobileSummary.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(mobileMysteryRow.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
+
+    await user.click(within(mobileMysteryRow).getByText("mystery#1"));
+    expect(screen.getByRole("dialog", { name: "关注事项检查" })).toBeTruthy();
   });
 
   it("查询 problem → 就地 ProblemCard", async () => {

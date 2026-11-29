@@ -4,21 +4,12 @@
  * server remains the sole authority on accepted shapes).
  */
 import { z } from "zod";
+import { formatMessage } from "../i18n/I18nProvider.js";
+import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
+import type { TranslateFn } from "../i18n/types.js";
 
-const workspaceId = z
-  .string()
-  .regex(/^ws_[A-Za-z0-9_-]+$/, "ws_ 前缀的工作区 ID");
-const workId = z.string().regex(/^wrk_[A-Za-z0-9_-]+$/, "wrk_ 前缀的工作 ID");
-const executionId = z
-  .string()
-  .regex(/^exe_[A-Za-z0-9_-]+$/, "exe_ 前缀的执行 ID");
-const proposalId = z
-  .string()
-  .regex(/^fpr_[A-Za-z0-9_-]+$/, "fpr_ 前缀的提案 ID");
-const verificationId = z
-  .string()
-  .regex(/^ver_[A-Za-z0-9_-]+$/, "ver_ 前缀的验证 ID");
-const grantId = z.string().regex(/^pgr_[A-Za-z0-9_-]+$/, "pgr_ 前缀的授权 ID");
+const defaultTranslate: TranslateFn = (key, params) =>
+  formatMessage(zhCNMessages, key, params);
 
 const isStrictIsoTimestamp = (value: string): boolean => {
   const match =
@@ -66,103 +57,193 @@ const isStrictIsoTimestamp = (value: string): boolean => {
   );
 };
 
-export const createProjectSchema = z.object({
-  name: z.string().trim().min(1, "项目名称必填"),
-});
-
-export const renameProjectSchema = z.object({
-  name: z
+const idSchemas = (t: TranslateFn) => ({
+  workspaceId: z
     .string()
-    .trim()
-    .min(1, "项目名称必填")
-    .max(120, "项目名称最多 120 个字符"),
+    .regex(/^ws_[A-Za-z0-9_-]+$/, t("governance.validation.wsId")),
+  workId: z
+    .string()
+    .regex(/^wrk_[A-Za-z0-9_-]+$/, t("governance.validation.wrkId")),
+  executionId: z
+    .string()
+    .regex(/^exe_[A-Za-z0-9_-]+$/, t("governance.validation.exeId")),
+  proposalId: z
+    .string()
+    .regex(/^fpr_[A-Za-z0-9_-]+$/, t("governance.validation.fprId")),
+  verificationId: z
+    .string()
+    .regex(/^ver_[A-Za-z0-9_-]+$/, t("governance.validation.verId")),
+  grantId: z
+    .string()
+    .regex(/^pgr_[A-Za-z0-9_-]+$/, t("governance.validation.pgrId")),
 });
 
-export const recordDecisionSchema = z.object({
-  proposalId,
-  expectedProposalRevision: z.number().int().min(1),
-  outcome: z.enum(["Approve", "Reject"]),
-});
-
-export const steerWorkSchema = z
-  .object({
-    workId,
-    workspaceId,
-    guidance: z.string().trim().min(1, "纠偏内容必填"),
-    severity: z.enum(["Normal", "Critical"]),
-    criticalConfirmed: z.boolean(),
-    expectedWorkRevision: z.number().int().min(0),
-  })
-  .refine((value) => value.severity !== "Critical" || value.criticalConfirmed, {
-    message: "Critical 需显式二次确认",
-    path: ["criticalConfirmed"],
+export const makeCreateProjectSchema = (t: TranslateFn) =>
+  z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1, t("governance.validation.projectNameRequired")),
   });
 
-export const acceptWorkOutcomeSchema = z.object({
-  workId,
-  targetWorkRevision: z.number().int().min(0),
-  verificationId,
-});
+export const makeRenameProjectSchema = (t: TranslateFn) =>
+  z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1, t("governance.validation.projectNameRequired"))
+      .max(120, t("governance.validation.projectNameMax")),
+  });
 
-export const retryVerificationSchema = z.object({
-  workId,
-  verificationId,
-  expectedWorkRevision: z.number().int().min(0),
-  summaryContent: z.string().trim().min(1, "说明必填").max(8192),
-  successorVerificationId: verificationId,
-  verifierExecutionId: executionId,
-});
+export const makeRecordDecisionSchema = (t: TranslateFn) => {
+  const { proposalId } = idSchemas(t);
+  return z.object({
+    proposalId,
+    expectedProposalRevision: z.number().int().min(1),
+    outcome: z.enum(["Approve", "Reject"]),
+  });
+};
 
-export const stopExecutionSchema = z.object({
-  executionId,
-  confirmed: z.literal(true, { message: "必须显式确认停止" }),
-});
-
-export const grantPermissionSchema = z.object({
-  subjectKind: z.enum(["HumanPrincipal", "WorkspaceAgent", "Execution"]),
-  subjectRef: z.string().trim().min(1, "授权主体必填"),
-  capability: z.string().trim().min(1, "capability 必填"),
-  target: z
-    .string()
-    .min(1, "授权目标必填；请填写精确的资源 ID")
-    .refine((value) => value === value.trim(), "授权目标不能包含首尾空格"),
-  expiresAt: z
-    .string()
-    .min(1, "过期时间必填；GrantPermission 必须有有效期")
-    .refine(isStrictIsoTimestamp, "请输入有效的 ISO 时间，并明确包含时区")
+export const makeSteerWorkSchema = (t: TranslateFn) => {
+  const { workId, workspaceId } = idSchemas(t);
+  return z
+    .object({
+      workId,
+      workspaceId,
+      guidance: z
+        .string()
+        .trim()
+        .min(1, t("governance.validation.steerRequired")),
+      severity: z.enum(["Normal", "Critical"]),
+      criticalConfirmed: z.boolean(),
+      expectedWorkRevision: z.number().int().min(0),
+    })
     .refine(
-      (value) => Date.parse(value) > Date.now(),
-      "过期时间必须晚于当前时间",
-    ),
-});
+      (value) => value.severity !== "Critical" || value.criticalConfirmed,
+      {
+        message: t("governance.validation.criticalConfirm"),
+        path: ["criticalConfirmed"],
+      },
+    );
+};
 
-export const revokePermissionSchema = z.object({
-  permissionGrantId: grantId,
-});
+export const makeAcceptWorkOutcomeSchema = (t: TranslateFn) => {
+  const { workId, verificationId } = idSchemas(t);
+  return z.object({
+    workId,
+    targetWorkRevision: z.number().int().min(0),
+    verificationId,
+  });
+};
+
+export const makeRetryVerificationSchema = (t: TranslateFn) => {
+  const { workId, verificationId, executionId } = idSchemas(t);
+  return z.object({
+    workId,
+    verificationId,
+    expectedWorkRevision: z.number().int().min(0),
+    summaryContent: z
+      .string()
+      .trim()
+      .min(1, t("governance.validation.reasonRequired"))
+      .max(8192),
+    successorVerificationId: verificationId,
+    verifierExecutionId: executionId,
+  });
+};
+
+export const makeStopExecutionSchema = (t: TranslateFn) => {
+  const { executionId } = idSchemas(t);
+  return z.object({
+    executionId,
+    confirmed: z.literal(true, {
+      message: t("governance.validation.stopConfirmRequired"),
+    }),
+  });
+};
+
+export const makeGrantPermissionSchema = (t: TranslateFn) =>
+  z.object({
+    subjectKind: z.enum(["HumanPrincipal", "WorkspaceAgent", "Execution"]),
+    subjectRef: z
+      .string()
+      .trim()
+      .min(1, t("governance.validation.subjectRequired")),
+    capability: z
+      .string()
+      .trim()
+      .min(1, t("governance.validation.capabilityRequired")),
+    target: z
+      .string()
+      .min(1, t("governance.validation.targetRequired"))
+      .refine(
+        (value) => value === value.trim(),
+        t("governance.validation.targetTrim"),
+      ),
+    expiresAt: z
+      .string()
+      .min(1, t("governance.validation.expiresRequired"))
+      .refine(isStrictIsoTimestamp, t("governance.validation.expiresIso"))
+      .refine(
+        (value) => Date.parse(value) > Date.now(),
+        t("governance.validation.expiresFuture"),
+      ),
+  });
+
+export const makeRevokePermissionSchema = (t: TranslateFn) => {
+  const { grantId } = idSchemas(t);
+  return z.object({
+    permissionGrantId: grantId,
+  });
+};
 
 /** Local deliberate-choice state only. The candidateId is used to identify an
  * option in the refreshed read model and is never sent in the P1 command. */
-export const sandboxPolicySelectionSchema = z
-  .object({
-    candidateId: z.string().regex(/^spc2_[0-9a-f]{64}$/u),
-    decisionExpiresAt: z
-      .string()
-      .min(1, "策略过期时间必填")
-      .refine(isStrictIsoTimestamp, "请输入有效的 ISO 时间，并明确包含时区")
-      .refine(
-        (value) => Date.parse(value) > Date.now(),
-        "策略过期时间必须晚于当前时间",
-      ),
-    networkDestinations: z
-      .array(z.string().trim().min(1))
-      .max(64, "网络目的地过多"),
-    trustedLocalConfirmed: z.boolean(),
-  })
-  .strict();
+export const makeSandboxPolicySelectionSchema = (t: TranslateFn) =>
+  z
+    .object({
+      candidateId: z.string().regex(/^spc2_[0-9a-f]{64}$/u),
+      decisionExpiresAt: z
+        .string()
+        .min(1, t("governance.validation.policyExpiresRequired"))
+        .refine(isStrictIsoTimestamp, t("governance.validation.expiresIso"))
+        .refine(
+          (value) => Date.parse(value) > Date.now(),
+          t("governance.validation.policyExpiresFuture"),
+        ),
+      networkDestinations: z
+        .array(z.string().trim().min(1))
+        .max(64, t("governance.validation.tooManyDestinations")),
+      trustedLocalConfirmed: z.boolean(),
+    })
+    .strict();
 
-export const submitHumanMessageSchema = z.object({
-  bodyRef: z.string().trim().min(1).max(8192),
-});
+export const makeSubmitHumanMessageSchema = (t: TranslateFn) =>
+  z.object({
+    bodyRef: z
+      .string()
+      .trim()
+      .min(1, t("governance.validation.messageRequired"))
+      .max(8192),
+  });
+
+export const createProjectSchema = makeCreateProjectSchema(defaultTranslate);
+export const renameProjectSchema = makeRenameProjectSchema(defaultTranslate);
+export const recordDecisionSchema = makeRecordDecisionSchema(defaultTranslate);
+export const steerWorkSchema = makeSteerWorkSchema(defaultTranslate);
+export const acceptWorkOutcomeSchema =
+  makeAcceptWorkOutcomeSchema(defaultTranslate);
+export const retryVerificationSchema =
+  makeRetryVerificationSchema(defaultTranslate);
+export const stopExecutionSchema = makeStopExecutionSchema(defaultTranslate);
+export const grantPermissionSchema =
+  makeGrantPermissionSchema(defaultTranslate);
+export const revokePermissionSchema =
+  makeRevokePermissionSchema(defaultTranslate);
+export const sandboxPolicySelectionSchema =
+  makeSandboxPolicySelectionSchema(defaultTranslate);
+export const submitHumanMessageSchema =
+  makeSubmitHumanMessageSchema(defaultTranslate);
 
 /** RHF-compatible resolver built from a Zod schema (no extra dependency).
  * Loosely typed to satisfy RHF's Resolver variance across input/output. */

@@ -183,7 +183,7 @@ describe("ProblemCard treatments", () => {
     expect(screen.getByText("沙箱策略权威来源不可用")).toBeTruthy();
     expect(screen.getByText(/请先配置或恢复可信策略来源后重试/u)).toBeTruthy();
     expect(
-      screen.getByText(/不会自动选择 TrustedLocal 或绕过权限/u),
+      screen.getByText(/不会自动选择本机非隔离运行或绕过权限/u),
     ).toBeTruthy();
     expect(screen.getByText("错误代码：projection/unavailable")).toBeTruthy();
   });

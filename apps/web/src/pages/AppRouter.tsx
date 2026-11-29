@@ -4,6 +4,7 @@
 import { lazy, type ReactNode, Suspense } from "react";
 import type { Route } from "../api/router.js";
 import { Empty } from "../components/Empty.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { AppShell } from "../shell/AppShell.js";
 
 const AttentionPage = lazy(() =>
@@ -65,10 +66,11 @@ function ProjectPage({ route }: { readonly route: Route }): ReactNode {
 }
 
 export function AppRouter(): ReactNode {
+  const { t } = useI18n();
   return (
     <AppShell
       pageFor={(route) => (
-        <Suspense fallback={<Empty>正在打开页面…</Empty>}>
+        <Suspense fallback={<Empty>{t("shell.route.openingPage")}</Empty>}>
           <ProjectPage route={route} />
         </Suspense>
       )}

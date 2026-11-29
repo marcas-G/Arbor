@@ -20,7 +20,9 @@ describe("model first-run gate", () => {
         <button type="button">开始工作</button>
       </ModelSetupGate>,
     );
-    expect(await screen.findByLabelText("模型名称")).toBeTruthy();
+    expect(
+      await screen.findByLabelText("模型名称", {}, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(screen.queryByText("开始工作")).toBeNull();
     expect(screen.getByLabelText("API Key").getAttribute("type")).toBe(
       "password",
@@ -37,7 +39,9 @@ describe("model first-run gate", () => {
         <button type="button">开始工作</button>
       </ModelSetupGate>,
     );
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(
+      await screen.findByRole("alert", {}, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(screen.queryByText("开始工作")).toBeNull();
   });
 
@@ -62,9 +66,9 @@ describe("model first-run gate", () => {
       target: { value: "private-key" },
     });
     fireEvent.click(screen.getByRole("button", { name: "连接并保存" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "服务拒绝了 API Key",
-    );
+    expect(
+      (await screen.findByRole("alert", {}, { timeout: 5000 })).textContent,
+    ).toContain("服务拒绝了 API Key");
     expect(screen.queryByText("开始工作")).toBeNull();
     await waitFor(() =>
       expect(

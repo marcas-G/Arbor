@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 
 /** W-01 TimeText: ISO timestamp → localized text; the raw value stays
@@ -12,11 +13,13 @@ export function TimeText(
         readonly className?: string;
       },
 ) {
+  const { locale } = useI18n();
   const raw = props.iso ?? props.at;
   const parsed = new Date(raw);
+  const intlLocale = locale === "zh-CN" ? "zh-CN" : "en-US";
   const text = Number.isNaN(parsed.getTime())
     ? raw
-    : parsed.toLocaleString("zh-CN", { hour12: false });
+    : parsed.toLocaleString(intlLocale, { hour12: false });
   return (
     <time
       className={cn(

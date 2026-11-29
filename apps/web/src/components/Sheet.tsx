@@ -1,4 +1,5 @@
 import { type ReactNode, useRef } from "react";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { Icon } from "./Icon.js";
 import {
   Dialog,
@@ -23,6 +24,7 @@ export function Sheet({
   readonly mobileFullscreen?: boolean | undefined;
   readonly children: ReactNode;
 }) {
+  const { t } = useI18n();
   const openerRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -55,7 +57,7 @@ export function Sheet({
                 ref={closeRef}
                 type="button"
                 className="grid min-h-[var(--arbor-row-height)] min-w-[var(--arbor-row-height)] cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                aria-label="关闭"
+                aria-label={t("shell.sheet.close")}
               >
                 <Icon name="close" size={18} />
               </button>

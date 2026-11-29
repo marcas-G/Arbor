@@ -3,13 +3,13 @@
  * two-stage explicit confirmation; external Human/Parent stop REQUEST —
  * the server Authority Resolver remains the sole enforcement (P13 `02` U-3).
  */
-import type { FormEvent } from "react";
-import { useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
-import { stopExecutionSchema, zodResolver } from "../schemas.js";
+import { makeStopExecutionSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -31,6 +31,8 @@ export function StopExecutionForm({
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeStopExecutionSchema(t), [t]);
   const [stage, setStage] = useState<"idle" | "confirming">("idle");
   const { state, submit } = useCommandSubmission({
     actor,
@@ -38,7 +40,7 @@ export function StopExecutionForm({
     onSubmitted,
   });
   const { handleSubmit, setValue, watch } = useForm<StopValues>({
-    resolver: zodResolver(stopExecutionSchema) as Resolver<StopValues>,
+    resolver: zodResolver(schema) as Resolver<StopValues>,
     defaultValues: {
       executionId,
       confirmed: false,
@@ -50,7 +52,7 @@ export function StopExecutionForm({
   if (stage === "idle") {
     return (
       <Button variant="danger" onClick={() => setStage("confirming")}>
-        紧急停止执行
+        {t("governance.forms.stopTitle")}
       </Button>
     );
   }
@@ -64,15 +66,15 @@ export function StopExecutionForm({
     )();
   };
   return (
-    <Card title="停止当前运行">
+    <Card title={t("governance.forms.stopAction")}>
       <form
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
       >
         <p>
           {workspaceName === undefined
-            ? "停止后，Arbor 将不再继续当前运行。"
-            : `停止后，${workspaceName}将不再继续当前运行。`}
+            ? t("governance.forms.stopDescDefault")
+            : t("governance.forms.stopDescWorkspace", { workspaceName })}
         </p>
         <label
           className={cn(
@@ -88,7 +90,7 @@ export function StopExecutionForm({
               setValue("confirmed", event.target.checked);
             }}
           />
-          我确认要立即停止
+          {t("governance.forms.stopConfirmLabel")}
         </label>
         <FormFeedback state={state} onRetry={() => doSubmit()} />
         <div className="arbor-command-actions">
@@ -97,14 +99,14 @@ export function StopExecutionForm({
             type="submit"
             disabled={state.phase === "submitting" || confirmed !== true}
           >
-            确认停止
+            {t("governance.forms.stopConfirmButton")}
           </Button>
           <Button
             variant="quiet"
             disabled={submissionLocked}
             onClick={() => setStage("idle")}
           >
-            取消
+            {t("governance.common.cancel")}
           </Button>
         </div>
       </form>

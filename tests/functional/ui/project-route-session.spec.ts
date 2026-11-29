@@ -15,6 +15,8 @@ interface SocketObservation {
   closed: boolean;
 }
 
+test.use({ locale: "zh-CN" });
+
 let fixture: ProductionFixture;
 let firstProjectId: string;
 let secondProjectId: string;

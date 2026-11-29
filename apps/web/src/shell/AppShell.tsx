@@ -4,8 +4,20 @@
  * the recent-selection memory used solely for the empty-path redirect.
  */
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import type { ViewResponseMap } from "@arbor/api-contracts";
+import {
+  type QueryClient,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   formatRoute,
   navigate,
@@ -15,6 +27,7 @@ import {
 import { fetchProjectDirectory, fetchView } from "../api/transport.js";
 import { CreateProjectForm } from "../commands/forms/CreateProjectForm.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
+import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { FreshnessChip } from "../components/FreshnessChip.js";
 import { Icon, type IconName } from "../components/Icon.js";
@@ -27,6 +40,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.js";
+import { WORKSPACE_TAB_MAP } from "../i18n/enumMaps.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import type { MessageKey } from "../i18n/types.js";
+import { cn } from "../lib/utils.js";
 import { BootstrapPage } from "../pages/bootstrap/BootstrapPage.js";
 import { useFreshness, usePath } from "../providers/AppProviders.js";
 import { useSession } from "../session/SessionContext.js";
@@ -35,6 +52,98 @@ import styles from "./shell.styles.js";
 
 export interface ShellPageProps {
   readonly route: Route;
+}
+
+type NavKey =
+  | "workbench"
+  | "tree"
+  | "queue"
+  | "attention"
+  | "usage"
+  | "settings";
+
+interface NavItem {
+  readonly key: NavKey;
+  readonly labelKey: MessageKey;
+  readonly descKey: MessageKey;
+  readonly icon: IconName;
+  readonly match: (route: Route) => boolean;
+  readonly toRoute: (projectId: string) => Route;
+}
+
+const NAV_ITEMS: ReadonlyArray<NavItem> = [
+  {
+    key: "workbench",
+    labelKey: "shell.nav.workbench",
+    descKey: "shell.nav.workbenchDesc",
+    icon: "workbench",
+    match: (route) => route.name === "workbench",
+    toRoute: (projectId) => ({ name: "workbench", projectId }),
+  },
+  {
+    key: "tree",
+    labelKey: "shell.nav.tree",
+    descKey: "shell.nav.treeDesc",
+    icon: "tree",
+    match: (route) =>
+      route.name === "tree" ||
+      route.name === "workspace" ||
+      route.name === "work",
+    toRoute: (projectId) => ({ name: "tree", projectId }),
+  },
+  {
+    key: "queue",
+    labelKey: "shell.nav.queue",
+    descKey: "shell.nav.queueDesc",
+    icon: "queue",
+    match: (route) => route.name === "queue",
+    toRoute: (projectId) => ({ name: "queue", projectId }),
+  },
+  {
+    key: "attention",
+    labelKey: "shell.nav.attention",
+    descKey: "shell.nav.attentionDesc",
+    icon: "attention",
+    match: (route) => route.name === "attention",
+    toRoute: (projectId) => ({ name: "attention", projectId }),
+  },
+  {
+    key: "usage",
+    labelKey: "shell.nav.usage",
+    descKey: "shell.nav.usageDesc",
+    icon: "usage",
+    match: (route) => route.name === "usage",
+    toRoute: (projectId) => ({ name: "usage", projectId }),
+  },
+  {
+    key: "settings",
+    labelKey: "shell.nav.settings",
+    descKey: "shell.nav.settingsDesc",
+    icon: "settings",
+    match: (route) => route.name === "settings",
+    toRoute: (projectId) => ({ name: "settings", projectId }),
+  },
+];
+
+function handleNavLinkClick(
+  event: MouseEvent<HTMLAnchorElement>,
+  targetRoute: Route | null,
+): void {
+  if (targetRoute === null) {
+    event.preventDefault();
+    return;
+  }
+  if (
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0
+  ) {
+    return;
+  }
+  event.preventDefault();
+  navigate(targetRoute);
 }
 
 export function AppShell({
@@ -147,14 +256,15 @@ function RouteNotFound({
 }: {
   readonly onOpenProjects: () => void;
 }) {
+  const { t } = useI18n();
   const session = useSession();
   return (
     <Empty
       action={
         session.projectId === null
-          ? { label: "选择项目", onClick: onOpenProjects }
+          ? { label: t("shell.route.selectProject"), onClick: onOpenProjects }
           : {
-              label: "返回工作台",
+              label: t("shell.route.backToWorkbench"),
               onClick: () =>
                 navigate({
                   name: "workbench",
@@ -163,64 +273,66 @@ function RouteNotFound({
             }
       }
     >
-      页面不存在或已被移除
+      {t("shell.route.notFound")}
     </Empty>
   );
 }
 
-const NAV: ReadonlyArray<{
-  readonly label: string;
-  readonly description: string;
-  readonly icon: IconName;
-  readonly match: (route: Route) => boolean;
-  readonly go: (projectId: string) => void;
-}> = [
-  {
-    label: "工作台",
-    description: "项目总览",
-    icon: "workbench",
-    match: (route) => route.name === "workbench",
-    go: (projectId) => navigate({ name: "workbench", projectId }),
-  },
-  {
-    label: "项目结构",
-    description: "工作分工",
-    icon: "tree",
-    match: (route) =>
-      route.name === "tree" ||
-      route.name === "workspace" ||
-      route.name === "work",
-    go: (projectId) => navigate({ name: "tree", projectId }),
-  },
-  {
-    label: "待处理",
-    description: "等待决策",
-    icon: "queue",
-    match: (route) => route.name === "queue",
-    go: (projectId) => navigate({ name: "queue", projectId }),
-  },
-  {
-    label: "关注事项",
-    description: "风险与阻塞",
-    icon: "attention",
-    match: (route) => route.name === "attention",
-    go: (projectId) => navigate({ name: "attention", projectId }),
-  },
-  {
-    label: "用量",
-    description: "资源消耗",
-    icon: "usage",
-    match: (route) => route.name === "usage",
-    go: (projectId) => navigate({ name: "usage", projectId }),
-  },
-  {
-    label: "设置",
-    description: "项目配置",
-    icon: "settings",
-    match: (route) => route.name === "settings",
-    go: (projectId) => navigate({ name: "settings", projectId }),
-  },
-];
+function selectPassiveCachedView<K extends keyof ViewResponseMap>(
+  queryClient: QueryClient,
+  view: K,
+  projectId: string | null,
+): ViewResponseMap[K] | undefined {
+  if (projectId === null) {
+    return undefined;
+  }
+  const queries = queryClient.getQueryCache().findAll({
+    queryKey: ["view", view, { projectId }],
+    exact: false,
+  });
+  let latest: ViewResponseMap[K] | undefined;
+  let latestUpdatedAt = -1;
+  for (const query of queries) {
+    const data = query.state.data as ViewResponseMap[K] | undefined;
+    if (data !== undefined && query.state.dataUpdatedAt >= latestUpdatedAt) {
+      latestUpdatedAt = query.state.dataUpdatedAt;
+      latest = data;
+    }
+  }
+  return latest;
+}
+
+function usePassiveCachedView<K extends keyof ViewResponseMap>(
+  view: K,
+  projectId: string | null,
+): ViewResponseMap[K] | undefined {
+  const queryClient = useQueryClient();
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (projectId === null) {
+        return () => undefined;
+      }
+      return queryClient.getQueryCache().subscribe((event) => {
+        const key = event.query.queryKey;
+        if (
+          key[0] === "view" &&
+          key[1] === view &&
+          typeof key[2] === "object" &&
+          key[2] !== null &&
+          (key[2] as { readonly projectId?: unknown }).projectId === projectId
+        ) {
+          onStoreChange();
+        }
+      });
+    },
+    [queryClient, view, projectId],
+  );
+  const getSnapshot = useCallback(
+    () => selectPassiveCachedView(queryClient, view, projectId),
+    [queryClient, view, projectId],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
 
 function SideRail({
   route,
@@ -229,47 +341,81 @@ function SideRail({
   readonly route: Route | null;
   readonly onOpenProjects: () => void;
 }) {
+  const { t } = useI18n();
   const session = useSession();
+  const attentionData = usePassiveCachedView(
+    "attention",
+    route?.projectId ?? null,
+  );
+  const treeData = usePassiveCachedView(
+    "responsibility-tree",
+    route?.projectId ?? null,
+  );
   if (session.token === null) {
     return null;
   }
+  const rootSubtreeAttention = treeData?.nodes.find(
+    (node) => node.parentWorkspaceId === null,
+  )?.subtreeAttention;
+  const attentionCount =
+    attentionData?.rows.length ?? rootSubtreeAttention?.attention ?? 0;
+  const actionRequiredCount = rootSubtreeAttention?.actionRequired ?? 0;
   return (
-    <nav className={styles.rail} aria-label="主导航">
+    <nav className={styles.rail} aria-label={t("shell.brand.navAriaLabel")}>
       <div className={styles.brandBlock}>
         <span className={styles.brandMark}>
           <Icon name="leaf" size={20} />
         </span>
         <span className={styles.brandCopy}>
           <span className={styles.brand}>Arbor</span>
-          <span className={styles.brandTagline}>让复杂工作持续生长</span>
+          <span className={styles.brandTagline}>
+            {t("shell.brand.tagline")}
+          </span>
         </span>
       </div>
       <ProjectSwitcher route={route} onOpen={onOpenProjects} />
       <div className={styles.navSection}>
-        <span className={styles.navCaption}>项目空间</span>
+        <span className={styles.navCaption}>{t("shell.brand.navCaption")}</span>
         <div className={styles.navList}>
-          {NAV.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              className={`${styles.navItem} ${route !== null && item.match(route) ? styles.navItemActive : ""}`}
-              onClick={() => {
-                if (route !== null) {
-                  item.go(route.projectId);
+          {NAV_ITEMS.map((item) => {
+            const targetRoute =
+              route !== null ? item.toRoute(route.projectId) : null;
+            const active = route !== null && item.match(route);
+            const badgeCount =
+              item.key === "attention" && attentionCount > 0
+                ? attentionCount
+                : item.key === "queue" && actionRequiredCount > 0
+                  ? actionRequiredCount
+                  : null;
+            return (
+              <a
+                key={item.key}
+                href={
+                  targetRoute !== null ? formatRoute(targetRoute) : undefined
                 }
-              }}
-              disabled={route === null}
-              aria-current={
-                route !== null && item.match(route) ? "page" : undefined
-              }
-            >
-              <Icon name={item.icon} size={18} />
-              <span className={styles.navItemCopy}>
-                <span>{item.label}</span>
-                <small>{item.description}</small>
-              </span>
-            </button>
-          ))}
+                className={cn(
+                  styles.navItem,
+                  "no-underline",
+                  active ? styles.navItemActive : "",
+                  targetRoute === null ? "pointer-events-none opacity-45" : "",
+                )}
+                aria-disabled={targetRoute === null ? "true" : undefined}
+                aria-current={active ? "page" : undefined}
+                onClick={(event) => handleNavLinkClick(event, targetRoute)}
+              >
+                <Icon name={item.icon} size={18} />
+                <span className={styles.navItemCopy}>
+                  <span>{t(item.labelKey)}</span>
+                  <small>{t(item.descKey)}</small>
+                </span>
+                {badgeCount !== null ? (
+                  <span className="ml-auto rounded-full border border-solid border-rail-line bg-rail-raised px-1.5 py-0.5 text-caption font-semibold text-rail-ink tabular-nums">
+                    {badgeCount}
+                  </span>
+                ) : null}
+              </a>
+            );
+          })}
         </div>
       </div>
       <div className={styles.sessionBlock}>
@@ -277,15 +423,19 @@ function SideRail({
           <Icon name="leaf" size={16} />
         </span>
         <span className={styles.sessionCopy}>
-          <span className={styles.sessionLabel}>已连接</span>
-          <span className={styles.sessionActor}>当前工作环境</span>
+          <span className={styles.sessionLabel}>
+            {t("shell.session.connected")}
+          </span>
+          <span className={styles.sessionActor}>
+            {t("shell.session.currentEnv")}
+          </span>
         </span>
         <button
           type="button"
           className={styles.disconnect}
           onClick={session.clearSession}
-          title="断开连接"
-          aria-label="断开连接"
+          title={t("shell.session.disconnect")}
+          aria-label={t("shell.session.disconnect")}
         >
           <Icon name="disconnect" size={17} />
         </button>
@@ -301,6 +451,7 @@ function ProjectSwitcher({
   readonly route: Route | null;
   readonly onOpen: () => void;
 }) {
+  const { t } = useI18n();
   const session = useSession();
   const directory = useQuery({
     queryKey: ["project-directory"],
@@ -327,9 +478,11 @@ function ProjectSwitcher({
         <Icon name="spark" size={17} />
       </span>
       <span className={styles.projectCopy}>
-        <span className={styles.projectLabel}>当前项目</span>
+        <span className={styles.projectLabel}>
+          {t("shell.projectSwitcher.currentProject")}
+        </span>
         <span className={styles.projectName}>
-          {current?.name ?? "选择项目"}
+          {current?.name ?? t("shell.projectSwitcher.selectProject")}
         </span>
       </span>
       <Icon name="chevron" size={15} className={styles.projectChevron} />
@@ -348,6 +501,7 @@ function ProjectPanel({
   readonly onClose: () => void;
   readonly onProjectCreated: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<"directory" | "create">("directory");
@@ -365,7 +519,11 @@ function ProjectPanel({
   return (
     <Sheet
       open={open}
-      title={mode === "directory" ? "项目中心" : "新建项目"}
+      title={
+        mode === "directory"
+          ? t("shell.projectSwitcher.projectCenter")
+          : t("shell.projectSwitcher.newProject")
+      }
       onClose={close}
       mobileFullscreen
     >
@@ -376,7 +534,7 @@ function ProjectPanel({
             className={styles.projectPanelBack}
             onClick={() => setMode("directory")}
           >
-            ← 返回项目列表
+            {t("shell.projectSwitcher.backToList")}
           </button>
           {session.actor !== null && session.token !== null ? (
             <CreateProjectForm
@@ -391,7 +549,7 @@ function ProjectPanel({
               embedded
             />
           ) : (
-            <Empty>当前会话不可用</Empty>
+            <Empty>{t("shell.projectSwitcher.sessionUnavailable")}</Empty>
           )}
         </div>
       ) : (
@@ -399,13 +557,13 @@ function ProjectPanel({
           <button
             type="button"
             className={styles.projectPanelCreateButton}
-            aria-label="新建项目"
+            aria-label={t("shell.projectSwitcher.newProject")}
             onClick={() => setMode("create")}
           >
             <Icon name="spark" size={17} />
             <span>
-              <strong>新建项目</strong>
-              <small>创建一个可持续推进的新项目</small>
+              <strong>{t("shell.projectSwitcher.newProject")}</strong>
+              <small>{t("shell.projectSwitcher.newProjectSubtitle")}</small>
             </span>
           </button>
           <ProjectDirectoryList
@@ -425,6 +583,7 @@ function Topbar({
   readonly route: Route | null;
   readonly onOpenProjects: () => void;
 }) {
+  const { locale, setLocale, t } = useI18n();
   const freshness = useFreshness();
   const session = useSession();
   const directory = useQuery({
@@ -436,11 +595,48 @@ function Topbar({
       }),
     enabled: session.token !== null,
   });
+  const treeData = usePassiveCachedView(
+    "responsibility-tree",
+    route !== null && route.name === "workspace" ? route.projectId : null,
+  );
   const projects =
     directory.data?.ok === true ? directory.data.dto.projects : [];
   const projectName = projects.find(
     (project) => project.projectId === route?.projectId,
   )?.name;
+  const workspaceName =
+    route?.name === "workspace"
+      ? treeData?.nodes.find((node) => node.workspaceId === route.workspaceId)
+          ?.name
+      : undefined;
+
+  const breadcrumbText = (() => {
+    if (route === null) {
+      return t("shell.topbar.fallbackTitle");
+    }
+    switch (route.name) {
+      case "workbench":
+        return t("shell.nav.workbench");
+      case "tree":
+        return t("shell.nav.tree");
+      case "queue":
+        return t("shell.nav.queue");
+      case "attention":
+        return t("shell.nav.attention");
+      case "usage":
+        return t("shell.nav.usage");
+      case "settings":
+        return t("shell.nav.settings");
+      case "workspace": {
+        const wsLabel = workspaceName ?? t("shell.topbar.breadcrumbWorkspace");
+        const tabLabel = t(WORKSPACE_TAB_MAP[route.tab]);
+        return `${wsLabel} / ${tabLabel}`;
+      }
+      case "work":
+        return t("views.work.title");
+    }
+  })();
+
   return (
     <header className={styles.topbar}>
       <div className={styles.breadcrumb}>
@@ -448,106 +644,92 @@ function Topbar({
           type="button"
           className={styles.breadcrumbProject}
           onClick={onOpenProjects}
-          aria-label="打开项目中心"
+          aria-label={t("shell.brand.openProjectCenter")}
         >
           {projectName ?? "Arbor"}
           <Icon name="chevron" size={13} />
         </button>
-        <span className={styles.breadcrumbSeparator}>/</span>
-        <strong>{breadcrumbOf(route)}</strong>
+        <strong>{breadcrumbText}</strong>
       </div>
       <div className={styles.topbarStatus}>
-        <RefreshingStatus />
+        <span className="max-[47.99rem]:hidden">
+          <RefreshingStatus />
+        </span>
         <FreshnessChip state={freshness.state} />
+        <Button
+          variant="quiet"
+          type="button"
+          className="min-h-8 px-2 py-0 text-caption"
+          aria-label={t("shell.topbar.switchLocale")}
+          onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
+        >
+          <Icon name="globe" size={15} />
+          <span>{t("shell.topbar.localeButtonLabel")}</span>
+        </Button>
       </div>
     </header>
   );
 }
 
-const breadcrumbOf = (route: Route | null): string => {
-  if (route === null) {
-    return "项目";
-  }
-  switch (route.name) {
-    case "workbench":
-      return "工作台";
-    case "tree":
-    case "queue":
-    case "attention":
-    case "usage":
-    case "settings":
-      return labelOf(route.name);
-    case "workspace":
-      return `分工详情 / ${workspaceTabLabel(route.tab)}`;
-    case "work":
-      return "工作详情";
-  }
-};
-
-const workspaceTabLabel = (tab: string): string =>
-  ({
-    overview: "概览",
-    work: "工作",
-    dependencies: "依赖",
-    verification: "验证",
-    inbox: "收件箱",
-    conversation: "对话",
-    transcript: "记录",
-  })[tab] ?? tab;
-
-const labelOf = (name: string): string =>
-  NAV.find((item) => item.label !== "工作台" && romanize(item.label) === name)
-    ?.label ?? name;
-
-const romanize = (label: string): string =>
-  ({
-    工作台: "workbench",
-    项目结构: "tree",
-    待处理: "queue",
-    关注事项: "attention",
-    用量: "usage",
-    设置: "settings",
-  })[
-    label as "工作台" | "项目结构" | "待处理" | "关注事项" | "用量" | "设置"
-  ] ?? label;
-
 function MobileTabbar({ route }: { readonly route: Route | null }) {
+  const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
   if (session.token === null) {
     return null;
   }
-  const tabs = NAV.filter(
-    (item) => item.label !== "用量" && item.label !== "设置",
+  const tabs = NAV_ITEMS.filter(
+    (item) => item.key !== "usage" && item.key !== "settings",
   );
+  const moreActive =
+    route !== null && (route.name === "usage" || route.name === "settings");
   return (
-    <nav className={styles.tabbar} aria-label="移动导航">
-      {tabs.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          className={`${styles.tabItem} ${route !== null && item.match(route) ? styles.tabItemActive : ""}`}
-          onClick={() => {
-            if (route !== null) {
-              item.go(route.projectId);
-            }
-          }}
-          disabled={route === null}
-          aria-current={
-            route !== null && item.match(route) ? "page" : undefined
-          }
-        >
-          <Icon name={item.icon} size={18} />
-          <span>{item.label}</span>
-        </button>
-      ))}
+    <nav
+      className={styles.tabbar}
+      aria-label={t("shell.brand.mobileNavAriaLabel")}
+    >
+      {tabs.map((item) => {
+        const targetRoute =
+          route !== null ? item.toRoute(route.projectId) : null;
+        const active = route !== null && item.match(route);
+        return (
+          <a
+            key={item.key}
+            href={targetRoute !== null ? formatRoute(targetRoute) : undefined}
+            className={cn(
+              styles.tabItem,
+              "no-underline",
+              active ? styles.tabItemActive : "",
+              targetRoute === null ? "pointer-events-none opacity-45" : "",
+            )}
+            aria-disabled={targetRoute === null ? "true" : undefined}
+            aria-current={active ? "page" : undefined}
+            onClick={(event) => handleNavLinkClick(event, targetRoute)}
+          >
+            <Icon name={item.icon} size={18} />
+            <span>{t(item.labelKey)}</span>
+          </a>
+        );
+      })}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" className={styles.tabItem}>
-            更多
+          <button
+            type="button"
+            className={cn(
+              styles.tabItem,
+              moreActive ? styles.tabItemActive : "",
+            )}
+            data-active={moreActive ? "true" : undefined}
+          >
+            <Icon name="more" size={18} />
+            <span>{t("shell.nav.more")}</span>
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" aria-label="更多">
+        <DropdownMenuContent
+          side="top"
+          align="end"
+          aria-label={t("shell.nav.more")}
+        >
           <DropdownMenuItem
             disabled={route === null}
             onSelect={() => {
@@ -555,7 +737,7 @@ function MobileTabbar({ route }: { readonly route: Route | null }) {
                 navigate({ name: "usage", projectId: route.projectId });
             }}
           >
-            用量
+            {t("shell.nav.usage")}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={route === null}
@@ -564,17 +746,17 @@ function MobileTabbar({ route }: { readonly route: Route | null }) {
                 navigate({ name: "settings", projectId: route.projectId });
             }}
           >
-            设置
+            {t("shell.nav.settings")}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
               void queryClient.invalidateQueries({ queryKey: ["view"] });
             }}
           >
-            刷新数据
+            {t("shell.nav.refreshData")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={session.clearSession}>
-            断开连接
+            {t("shell.session.disconnect")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

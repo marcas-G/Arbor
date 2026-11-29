@@ -12,6 +12,7 @@ import { problemFromUnknown } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { UsageView } from "../../views/UsageView.js";
 import styles from "./usage.styles.js";
@@ -21,6 +22,7 @@ export function UsagePage({
 }: {
   readonly route: Extract<Route, { name: "usage" }>;
 }) {
+  const { t } = useI18n();
   const [groupBy, setGroupBy] = useState<UsageReq["groupBy"]>("workspace");
   const query = useViewQuery("usage", {
     projectId: route.projectId as never,
@@ -40,10 +42,10 @@ export function UsagePage({
   );
   return (
     <div className={styles.page}>
-      <h1 className={styles.title}>用量</h1>
-      <Card title="用量明细">
+      <h1 className={styles.title}>{t("views.usagePage.title")}</h1>
+      <Card title={t("views.usagePage.detailTitle")}>
         {query.isPending ? (
-          <Empty>加载中</Empty>
+          <Empty>{t("views.loading")}</Empty>
         ) : query.isError ? (
           <ProblemCard
             problem={problemFromUnknown(query.error)}

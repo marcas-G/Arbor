@@ -1,9 +1,10 @@
 /**
- * W-02 — the Arbor Web v1 root: top-level ErrorBoundary + ThemeProvider +
- * ModelSetupGate + project-scoped router shell.
+ * W-02 — the Arbor Web v1 root: top-level I18nProvider + ThemeProvider +
+ * ErrorBoundary + ModelSetupGate + project-scoped router shell.
  */
 
 import { ErrorBoundary } from "./ErrorBoundary.js";
+import { I18nProvider } from "./i18n/I18nProvider.js";
 import { AppRouter } from "./pages/AppRouter.js";
 import { ModelSetupGate } from "./pages/ModelSetupGate.js";
 import { AppProviders } from "./providers/AppProviders.js";
@@ -30,14 +31,16 @@ function SessionGate() {
 
 export function App() {
   return (
-    <ThemeProvider>
-      <ErrorBoundary>
-        <ModelSetupGate>
-          <AppProviders>
-            <SessionGate />
-          </AppProviders>
-        </ModelSetupGate>
-      </ErrorBoundary>
-    </ThemeProvider>
+    <I18nProvider>
+      <ThemeProvider>
+        <ErrorBoundary>
+          <ModelSetupGate>
+            <AppProviders>
+              <SessionGate />
+            </AppProviders>
+          </ModelSetupGate>
+        </ErrorBoundary>
+      </ThemeProvider>
+    </I18nProvider>
   );
 }

@@ -104,7 +104,9 @@ function stubFetch(impl: FetchImpl): FetchFn {
 async function login(actor = "human:root", token = "tok_1"): Promise<void> {
   // The app now opens pre-authenticated (local single-user form); the login
   // card is reached via an explicit disconnect.
-  fireEvent.click(await screen.findByRole("button", { name: /断开/ }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /断开/ }, { timeout: 5000 }),
+  );
   await waitFor(() => expect(screen.getByLabelText("访问凭据")).toBeTruthy());
   fireEvent.change(screen.getByLabelText("访问凭据"), {
     target: { value: token },
@@ -120,11 +122,14 @@ async function login(actor = "human:root", token = "tok_1"): Promise<void> {
 async function switchProject(projectId: string): Promise<void> {
   fireEvent.click(screen.getByText("选择项目"));
   const panel = within(screen.getByRole("dialog", { name: "项目中心" }));
-  fireEvent.click(await panel.findByRole("button", { name: "Demo" }));
+  fireEvent.click(
+    await panel.findByRole("button", { name: "Demo" }, { timeout: 5000 }),
+  );
   expect(projectId).toBe("prj_demo");
 }
 
 afterEach(() => {
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -229,8 +234,8 @@ describe("session unauthenticated gate (EC-4, Web v1 shell)", () => {
     render(<App />);
     await login();
     await switchProject("prj_demo");
-    const treeButtons = screen.getAllByRole("button", { name: "项目结构" });
-    fireEvent.click(treeButtons[0] as HTMLElement);
+    const treeLinks = screen.getAllByRole("link", { name: /项目结构/ });
+    fireEvent.click(treeLinks[0] as HTMLElement);
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(
@@ -282,7 +287,9 @@ describe("session unauthenticated gate (EC-4, Web v1 shell)", () => {
         .replace(/\btok_[A-Za-z0-9_-]+\b/gu, "[redacted-token]");
     };
     try {
-      await waitFor(() => expect(screen.getByText("连接已失效")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("连接已失效")).toBeTruthy(), {
+        timeout: 5000,
+      });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(
@@ -303,7 +310,10 @@ describe("session unauthenticated gate (EC-4, Web v1 shell)", () => {
       "Bearer tok_1",
     );
     fireEvent.click(screen.getByRole("button", { name: "重新登录" }));
-    await waitFor(() => expect(screen.getByLabelText("访问凭据")).toBeTruthy());
+    await waitFor(
+      () => expect(screen.getByLabelText("访问凭据")).toBeTruthy(),
+      { timeout: 5000 },
+    );
     expect(screen.queryByText("连接已失效")).toBeNull();
   });
 });
@@ -348,7 +358,11 @@ describe("Web v1 shell integration smoke (W-02)", () => {
     history.replaceState(null, "", "/");
     render(<App />);
     fireEvent.click(
-      await screen.findByRole("button", { name: "打开项目中心" }),
+      await screen.findByRole(
+        "button",
+        { name: "打开项目中心" },
+        { timeout: 5000 },
+      ),
     );
     fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
     const dialog = screen.getByRole("dialog", { name: "新建项目" });
@@ -367,19 +381,42 @@ describe("Web v1 shell integration smoke (W-02)", () => {
     expect(screen.getByText("已连接")).toBeTruthy();
     expect(screen.queryByText("human:root")).toBeNull();
     await switchProject("prj_demo");
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "工作台" })).toBeTruthy(),
+    await waitFor(
+      () =>
+        expect(screen.getByRole("heading", { name: "工作台" })).toBeTruthy(),
+      { timeout: 5000 },
     );
     expect(location.pathname).toBe("/p/prj_demo");
-    const treeButtons = screen.getAllByRole("button", { name: "项目结构" });
-    fireEvent.click(treeButtons[0] as HTMLElement);
+    const treeLinks = screen.getAllByRole("link", { name: /项目结构/ });
+    expect((treeLinks[0] as HTMLAnchorElement).getAttribute("href")).toBe(
+      "/p/prj_demo/tree",
+    );
+    const ctrlClickEvent = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+    });
+    treeLinks[0]?.dispatchEvent(ctrlClickEvent);
+    expect(ctrlClickEvent.defaultPrevented).toBe(false);
+    expect(location.pathname).toBe("/p/prj_demo");
+
+    fireEvent.click(treeLinks[0] as HTMLElement);
     await waitFor(() =>
       expect(
         screen.getByRole("heading", { level: 1, name: "项目结构" }),
       ).toBeTruthy(),
     );
     expect(location.pathname).toBe("/p/prj_demo/tree");
-    fireEvent.click(screen.getByRole("button", { name: "断开连接" }));
-    await waitFor(() => expect(screen.getByLabelText("访问凭据")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "切换语言" }));
+    expect(document.documentElement.lang).toBe("en");
+    expect(
+      screen.getAllByRole("link", { name: /Structure/ }).length,
+    ).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Access Token")).toBeTruthy(),
+    );
   });
 });

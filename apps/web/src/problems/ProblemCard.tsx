@@ -8,10 +8,12 @@ import type { Problem } from "@arbor/api-contracts";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { Mono } from "../views/shared.js";
 
 export function ProblemDetail({ problem }: { readonly problem: Problem }) {
+  const { t } = useI18n();
   return (
     <details
       className={cn(
@@ -19,14 +21,16 @@ export function ProblemDetail({ problem }: { readonly problem: Problem }) {
         "p-ui-2 [border:1px_dashed_var(--arbor-line)] rounded-sm text-muted-foreground text-small [&_summary]:cursor-pointer [&_summary]:font-sans [&_summary]:text-caption",
       )}
     >
-      <summary>问题详情</summary>
+      <summary>{t("problems.detailsSummary")}</summary>
       <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
         <span>
-          <Mono>{`错误代码：${problem.code}`}</Mono>
+          <Mono>{t("problems.codePrefix", { code: problem.code })}</Mono>
         </span>
         {problem.correlationId === null ? null : (
           <span>
-            <Mono>{`跟踪编号：${problem.correlationId}`}</Mono>
+            <Mono>
+              {t("problems.correlationPrefix", { id: problem.correlationId })}
+            </Mono>
           </span>
         )}
         <pre
@@ -43,6 +47,7 @@ export function ProblemDetail({ problem }: { readonly problem: Problem }) {
 }
 
 function UnauthenticatedTreatment({ problem }: { readonly problem: Problem }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -52,16 +57,17 @@ function UnauthenticatedTreatment({ problem }: { readonly problem: Problem }) {
       role="alert"
     >
       <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        连接已失效
+        {t("problems.unauthenticated.title")}
       </h2>
-      <Badge tone="danger">需要重新连接</Badge>
-      <p>请重新连接 Arbor 后继续。</p>
+      <Badge tone="danger">{t("problems.unauthenticated.badge")}</Badge>
+      <p>{t("problems.unauthenticated.description")}</p>
       <ProblemDetail problem={problem} />
     </div>
   );
 }
 
 function ForbiddenTreatment({ problem }: { readonly problem: Problem }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -71,10 +77,10 @@ function ForbiddenTreatment({ problem }: { readonly problem: Problem }) {
       role="alert"
     >
       <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        权限拒绝
+        {t("problems.forbidden.title")}
       </h2>
-      <Badge tone="danger">没有操作权限</Badge>
-      <p>当前连接没有执行此操作的权限。</p>
+      <Badge tone="danger">{t("problems.forbidden.badge")}</Badge>
+      <p>{t("problems.forbidden.description")}</p>
       <ProblemDetail problem={problem} />
     </div>
   );
@@ -87,18 +93,19 @@ function NotFoundTreatment({
   readonly problem: Problem;
   readonly onBack?: (() => void) | undefined;
 }) {
+  const { t } = useI18n();
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
       <Empty
         action={
           onBack === undefined ? undefined : (
             <Button variant="quiet" onClick={onBack}>
-              返回
+              {t("problems.notFound.back")}
             </Button>
           )
         }
       >
-        对象不存在
+        {t("problems.notFound.description")}
       </Empty>
       <ProblemDetail problem={problem} />
     </div>
@@ -106,6 +113,7 @@ function NotFoundTreatment({
 }
 
 function InvalidRequestTreatment({ problem }: { readonly problem: Problem }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -115,10 +123,10 @@ function InvalidRequestTreatment({ problem }: { readonly problem: Problem }) {
       role="alert"
     >
       <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        请求错误
+        {t("problems.invalidRequest.title")}
       </h2>
-      <Badge tone="attention">请检查输入</Badge>
-      <p>提交的内容无法处理，请检查后重试。</p>
+      <Badge tone="attention">{t("problems.invalidRequest.badge")}</Badge>
+      <p>{t("problems.invalidRequest.description")}</p>
       <ProblemDetail problem={problem} />
     </div>
   );
@@ -131,6 +139,7 @@ function StaleTreatment({
   readonly problem: Problem;
   readonly onRetry?: (() => void) | undefined;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -140,13 +149,13 @@ function StaleTreatment({
       role="alert"
     >
       <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        数据滞后
+        {t("problems.stale.title")}
       </h2>
-      <Badge tone="attention">正在同步</Badge>
-      <p>最新变化仍在同步，请稍后重试。</p>
+      <Badge tone="attention">{t("problems.stale.badge")}</Badge>
+      <p>{t("problems.stale.description")}</p>
       {onRetry === undefined ? null : (
         <Button variant="quiet" onClick={onRetry}>
-          重试
+          {t("problems.stale.retry")}
         </Button>
       )}
       <ProblemDetail problem={problem} />
@@ -161,6 +170,7 @@ function UnavailableTreatment({
   readonly problem: Problem;
   readonly onRetry?: (() => void) | undefined;
 }) {
+  const { t } = useI18n();
   const retryable = problem.retryDisposition === "retryable";
   const sandboxPolicyAuthorityUnavailable =
     problem.code === "projection/unavailable" &&
@@ -176,22 +186,25 @@ function UnavailableTreatment({
     >
       <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
         {sandboxPolicyAuthorityUnavailable
-          ? "沙箱策略权威来源不可用"
-          : "服务不可用"}
+          ? t("problems.unavailable.sandboxAuthorityTitle")
+          : t("problems.unavailable.title")}
       </h2>
       <Badge tone={retryable ? "attention" : "muted"}>
-        {retryable ? "可以重试" : "暂时无法恢复"}
+        {retryable
+          ? t("problems.unavailable.retryableBadge")
+          : t("problems.unavailable.nonRetryableBadge")}
       </Badge>
       {sandboxPolicyAuthorityUnavailable ? (
-        <p>
-          当前无法验证沙箱策略候选。请先配置或恢复可信策略来源后重试；系统不会自动选择
-          TrustedLocal 或绕过权限。
-        </p>
+        <p>{t("problems.unavailable.sandboxAuthorityDescription")}</p>
       ) : null}
-      <p>{retryable ? "连接暂时中断，请重试。" : "当前请求暂时无法完成。"}</p>
+      <p>
+        {retryable
+          ? t("problems.unavailable.retryableDescription")
+          : t("problems.unavailable.nonRetryableDescription")}
+      </p>
       {retryable && onRetry !== undefined ? (
         <Button variant="quiet" onClick={onRetry}>
-          重试
+          {t("problems.unavailable.retry")}
         </Button>
       ) : null}
       <ProblemDetail problem={problem} />
@@ -200,6 +213,7 @@ function UnavailableTreatment({
 }
 
 function UnknownTreatment({ problem }: { readonly problem: Problem }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -209,9 +223,9 @@ function UnknownTreatment({ problem }: { readonly problem: Problem }) {
       role="alert"
     >
       <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        未知问题
+        {t("problems.unknown.title")}
       </h2>
-      <Badge tone="muted">暂时无法完成</Badge>
+      <Badge tone="muted">{t("problems.unknown.badge")}</Badge>
       <ProblemDetail problem={problem} />
     </div>
   );

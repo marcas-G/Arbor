@@ -1,31 +1,26 @@
 /**
  * transcript view: cursor-paginated read-only entry list rendering the frozen
  * P14 `03` union — HumanConversationTurn / AssistantConversationTurn carry
- * bounded bodies; the legacy arm keeps `kind + summaryRef + at`. "更早" only
- * forwards `onLoadMore(nextCursor)`; no input box (the composer is P14 `04`).
+ * bounded bodies; the legacy arm keeps `kind + summaryRef + at`. Load-more
+ * only forwards `onLoadMore(nextCursor)`; no input box.
  */
 import type { TranscriptRes } from "@arbor/api-contracts";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
+import {
+  resolveEnumLabel,
+  TRANSCRIPT_EVENT_KIND_MAP,
+} from "../i18n/enumMaps.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
+import { statusTone } from "../tokens.js";
 import { EnumBadge, TimeText } from "./shared.js";
 
-function eventKindLabel(kind: string): string {
-  return (
-    {
-      Message: "消息",
-      HumanInput: "人工调整",
-      SpecialistSettled: "协作结果已确认",
-      ToolCall: "工具调用",
-      ToolResult: "工具结果",
-      ControlResult: "控制动作",
-      Observation: "运行观察",
-    }[kind] ?? kind
-  );
-}
-
-function summaryLabel(summary: string): string {
-  return summary.startsWith("session-entry:") ? "历史会话记录" : summary;
+function summaryLabel(summary: string, t: TranslateFn): string {
+  return summary.startsWith("session-entry:")
+    ? t("views.transcript.historicalEntry")
+    : summary;
 }
 
 export function TranscriptView({
@@ -35,6 +30,7 @@ export function TranscriptView({
   readonly res: TranscriptRes;
   readonly onLoadMore?: ((cursor: string) => void) | undefined;
 }) {
+  const { t } = useI18n();
   const nextCursor = res.nextCursor;
   const visibleEntries = res.entries.filter(
     (entry) => entry.kind !== "ModelOutput",
@@ -42,7 +38,7 @@ export function TranscriptView({
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
       {visibleEntries.length === 0 ? (
-        <Empty>无会话记录</Empty>
+        <Empty>{t("views.transcript.empty")}</Empty>
       ) : (
         <ul
           className={cn(
@@ -70,7 +66,7 @@ export function TranscriptView({
                       "text-primary text-caption font-bold tracking-[0.02em]",
                     )}
                   >
-                    你
+                    {t("views.transcript.you")}
                   </span>
                   <span
                     className={cn(
@@ -100,7 +96,7 @@ export function TranscriptView({
                       "text-primary text-caption font-bold tracking-[0.02em]",
                     )}
                   >
-                    Arbor
+                    {t("views.transcript.arbor")}
                   </span>
                   <span
                     className={cn(
@@ -114,6 +110,11 @@ export function TranscriptView({
                 </li>
               );
             }
+            const resolved = resolveEnumLabel(
+              TRANSCRIPT_EVENT_KIND_MAP,
+              entry.kind,
+              t,
+            );
             return (
               <li
                 key={`${entry.at}:${String(index)}`}
@@ -122,8 +123,13 @@ export function TranscriptView({
                   "flex max-w-[min(84%,_48rem)] flex-col gap-ui-1 p-[var(--arbor-space-3)_var(--arbor-space-4)] border border-solid border-border rounded-lg text-foreground [&_.arbor-time]:text-subtle [&_.arbor-time]:text-caption max-[47.99rem]:max-w-[100%] self-start rounded-bl-[var(--arbor-space-1)] bg-card [box-shadow:0_3px_12px_color-mix(in_srgb,_var(--arbor-ink)_5%,_transparent)]",
                 )}
               >
-                <EnumBadge label={eventKindLabel(entry.kind)} />
-                <span>{summaryLabel(entry.summaryRef)}</span>
+                <EnumBadge
+                  label={resolved.label}
+                  raw={resolved.raw}
+                  known={resolved.known}
+                  tone={resolved.known ? statusTone(resolved.raw) : "muted"}
+                />
+                <span>{summaryLabel(entry.summaryRef, t)}</span>
                 <TimeText at={entry.at} />
               </li>
             );
@@ -132,7 +138,7 @@ export function TranscriptView({
       )}
       {nextCursor == null || onLoadMore === undefined ? null : (
         <Button variant="quiet" onClick={() => onLoadMore?.(nextCursor)}>
-          加载更多记录
+          {t("views.transcript.loadMore")}
         </Button>
       )}
     </div>

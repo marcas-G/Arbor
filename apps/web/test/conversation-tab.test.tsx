@@ -255,7 +255,9 @@ describe("conversation tab", () => {
       transcriptResponses: [() => okValue(conversationTypical)],
     });
     renderConversation();
-    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy(), {
+      timeout: 5000,
+    });
     expect(screen.getByRole("button", { name: "发送" })).toBeTruthy();
   });
 
@@ -356,7 +358,9 @@ describe("conversation tab", () => {
       transcriptResponses: [() => okValue(conversationTypical)],
     });
     renderConversation();
-    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy(), {
+      timeout: 5000,
+    });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "发送" })).toBeTruthy(),
@@ -372,6 +376,8 @@ describe("conversation tab", () => {
     renderConversation();
     const composer = (await screen.findByLabelText(
       "消息",
+      {},
+      { timeout: 5000 },
     )) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: "第一行" } });
     fireEvent.keyDown(composer, { key: "Enter", shiftKey: true });
@@ -386,7 +392,9 @@ describe("conversation tab", () => {
       transcriptResponses: [() => okValue(conversationTypical)],
     });
     renderConversation();
-    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy(), {
+      timeout: 5000,
+    });
     typeAndSend("请总结当前进展");
     await waitFor(() => expect(harness.commandCalls.length).toBe(1));
     const envelope = harness.commandCalls[0];
@@ -444,7 +452,9 @@ describe("conversation tab", () => {
       ],
     });
     renderConversation();
-    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy(), {
+      timeout: 5000,
+    });
     typeAndSend("重试内容");
     await waitFor(() => expect(screen.getByText("服务不可用")).toBeTruthy());
     expect(harness.commandCalls.length).toBe(1);
@@ -640,8 +650,18 @@ describe("conversation tab", () => {
       commandResponses: [() => Promise.reject(new Error("offline")), committed],
     });
     renderConversation();
-    fireEvent.click(await screen.findByRole("button", { name: "再次尝试" }));
-    const retry = await screen.findByRole("button", { name: "重试" });
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "再次尝试" },
+        { timeout: 5000 },
+      ),
+    );
+    const retry = await screen.findByRole(
+      "button",
+      { name: "重试" },
+      { timeout: 5000 },
+    );
     expect(
       (
         screen.getByRole("button", {

@@ -18,6 +18,8 @@ import { cx } from "../../components/cx.js";
 import { Empty } from "../../components/Empty.js";
 import { KeyValue, type KeyValuePair } from "../../components/KeyValue.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
+import type { TranslateFn } from "../../i18n/types.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { formatCost } from "../../views/shared.js";
 import styles from "./tree.styles.js";
@@ -32,12 +34,20 @@ function openWorkspace(projectId: string, workspaceId: string): void {
 
 function usageText(
   usageSummary: NonNullable<TreeViewNode["usageSummary"]>,
+  t: TranslateFn,
 ): string {
-  return `处理量 ${String(usageSummary.tokens)} · 费用 ${formatCost(usageSummary.cost)} · 运行次数 ${String(usageSummary.turns)}`;
+  return t("views.tree.usageSummary", {
+    tokens: usageSummary.tokens,
+    cost: formatCost(usageSummary.cost, t),
+    turns: usageSummary.turns,
+  });
 }
 
-function attentionText(node: TreeViewNode): string {
-  return `需关注 ${String(node.subtreeAttention.attention)} · 需要处理 ${String(node.subtreeAttention.actionRequired)}`;
+function attentionText(node: TreeViewNode, t: TranslateFn): string {
+  return t("views.tree.attentionSummary", {
+    attention: node.subtreeAttention.attention,
+    actionRequired: node.subtreeAttention.actionRequired,
+  });
 }
 
 function TreeNodeCard({
@@ -51,6 +61,7 @@ function TreeNodeCard({
   readonly depth: number;
   readonly onActivate: (node: TreeViewNode) => void;
 }) {
+  const { t } = useI18n();
   return (
     <li>
       <button
@@ -66,10 +77,18 @@ function TreeNodeCard({
           <span className={styles.nodeName}>{node.name}</span>
           <StatusBadge label={node.status} />
           {node.subtreeAttention.attention > 0 ? (
-            <Badge tone="attention">{`需关注 ${String(node.subtreeAttention.attention)}`}</Badge>
+            <Badge tone="attention">
+              {t("views.workspace.attentionBadge", {
+                count: node.subtreeAttention.attention,
+              })}
+            </Badge>
           ) : null}
           {node.subtreeAttention.actionRequired > 0 ? (
-            <Badge tone="danger">{`需要处理 ${String(node.subtreeAttention.actionRequired)}`}</Badge>
+            <Badge tone="danger">
+              {t("views.workspace.actionRequiredBadge", {
+                count: node.subtreeAttention.actionRequired,
+              })}
+            </Badge>
           ) : null}
         </span>
         {node.currentWork == null ? null : (
@@ -79,7 +98,7 @@ function TreeNodeCard({
         )}
         {node.usageSummary == null ? null : (
           <span className={styles.nodeUsage}>
-            {usageText(node.usageSummary)}
+            {usageText(node.usageSummary, t)}
           </span>
         )}
       </button>
@@ -94,22 +113,32 @@ function MiniDetail({
   readonly node: TreeViewNode;
   readonly projectId: string;
 }) {
+  const { t } = useI18n();
   const pairs: ReadonlyArray<KeyValuePair> = [
-    { label: "名称", value: node.name },
-    { label: "类型", value: "项目分工" },
-    { label: "状态", value: <StatusBadge label={node.status} /> },
+    { label: t("views.tree.nameLabel"), value: node.name },
+    { label: t("views.tree.typeLabel"), value: t("views.tree.typeValue") },
     {
-      label: "当前工作",
-      value: node.currentWork == null ? "—" : node.currentWork.objective,
+      label: t("views.tree.statusLabel"),
+      value: <StatusBadge label={node.status} />,
     },
-    { label: "相关提醒", value: attentionText(node) },
     {
-      label: "用量",
-      value: node.usageSummary == null ? "—" : usageText(node.usageSummary),
+      label: t("views.tree.currentWorkLabel"),
+      value:
+        node.currentWork == null
+          ? t("views.dependency.noneDash")
+          : node.currentWork.objective,
+    },
+    { label: t("views.tree.attentionLabel"), value: attentionText(node, t) },
+    {
+      label: t("views.tree.usageLabel"),
+      value:
+        node.usageSummary == null
+          ? t("views.dependency.noneDash")
+          : usageText(node.usageSummary, t),
     },
   ];
   return (
-    <Card title="分工详情">
+    <Card title={t("views.tree.detailTitle")}>
       <div className={styles.detailBody}>
         <KeyValue pairs={pairs} />
         <Button
@@ -118,7 +147,7 @@ function MiniDetail({
             openWorkspace(projectId, node.workspaceId);
           }}
         >
-          查看工作
+          {t("views.tree.viewWorkspace")}
         </Button>
       </div>
     </Card>
@@ -130,6 +159,7 @@ export function TreePage({
 }: {
   readonly route: Extract<Route, { name: "tree" }>;
 }) {
+  const { t } = useI18n();
   const [depth, setDepth] = useState<number>(DEFAULT_DEPTH);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const query = useViewQuery("responsibility-tree", {
@@ -146,14 +176,14 @@ export function TreePage({
     <div className={styles.page}>
       <header className={styles.header}>
         {/* W-02 shell smoke（不可改）锁定页面标记为单一文本节点。 */}
-        <h1 className={styles.title} aria-label="项目结构">
-          项目结构
+        <h1 className={styles.title} aria-label={t("views.tree.title")}>
+          {t("views.tree.title")}
         </h1>
         <label className={styles.depthLabel}>
-          显示层级
+          {t("views.tree.depthLabel")}
           <select
             className={styles.depthSelect}
-            aria-label="显示层级"
+            aria-label={t("views.tree.depthLabel")}
             value={depth}
             onChange={(event) => {
               setDepth(Number(event.target.value));
@@ -168,9 +198,12 @@ export function TreePage({
         </label>
       </header>
       <div className={styles.layout}>
-        <section className={styles.listSection} aria-label="工作分工列表">
+        <section
+          className={styles.listSection}
+          aria-label={t("views.tree.listAriaLabel")}
+        >
           {query.isPending ? (
-            <Empty>加载中</Empty>
+            <Empty>{t("views.loading")}</Empty>
           ) : query.isError ? (
             <ProblemCard
               problem={problemFromUnknown(query.error)}
@@ -179,7 +212,7 @@ export function TreePage({
               }}
             />
           ) : presented === null || presented === undefined ? (
-            <Empty>项目结构暂不可用，请刷新后重试</Empty>
+            <Empty>{t("views.tree.unavailable")}</Empty>
           ) : (
             <ul className={styles.list}>
               {nodes.map((node) => (
@@ -196,10 +229,13 @@ export function TreePage({
             </ul>
           )}
         </section>
-        <aside className={styles.detail} aria-label="分工详情">
+        <aside
+          className={styles.detail}
+          aria-label={t("views.tree.detailAriaLabel")}
+        >
           {selected === null ? (
-            <Card title="分工详情">
-              <Empty>选择一项分工查看详情</Empty>
+            <Card title={t("views.tree.detailTitle")}>
+              <Empty>{t("views.tree.selectHint")}</Empty>
             </Card>
           ) : (
             <MiniDetail node={selected} projectId={route.projectId} />

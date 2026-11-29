@@ -2,6 +2,9 @@ import { useState } from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { formatMessage, useI18n } from "../../i18n/I18nProvider.js";
+import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
+import type { TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
@@ -22,11 +25,17 @@ function assignmentSummary(summary: string): Record<string, unknown> | null {
   }
 }
 
-export function approvalTitle(summary: string): string {
+export function approvalTitle(
+  summary: string,
+  translate?: TranslateFn,
+): string {
   const assignment = assignmentSummary(summary);
-  return assignment === null
-    ? summary
-    : `安排工作：${assignment.objective as string}`;
+  if (assignment === null) return summary;
+  const t: TranslateFn =
+    translate ?? ((key, params) => formatMessage(zhCNMessages, key, params));
+  return t("governance.forms.controlAssignTitle", {
+    objective: assignment.objective as string,
+  });
 }
 
 function ApprovalSummary({
@@ -38,6 +47,7 @@ function ApprovalSummary({
   readonly workspaceId?: string | undefined;
   readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
 }) {
+  const { t } = useI18n();
   const assignment = assignmentSummary(summary);
   if (assignment === null) return <p>{summary}</p>;
   const target = assignment.targetWorkspaceId;
@@ -51,14 +61,17 @@ function ApprovalSummary({
       ? (mission as Record<string, unknown>)
       : null;
   const fields = [
-    ["工作目标", assignment.objective],
-    ["原因", assignment.why],
-    ["约束", assignment.constraints],
-    ["完成标准", assignment.completionExpectation],
+    [t("governance.forms.controlObjective"), assignment.objective],
+    [t("governance.forms.controlReason"), assignment.why],
+    [t("governance.forms.controlConstraints"), assignment.constraints],
+    [t("governance.forms.controlCriteria"), assignment.completionExpectation],
   ] as const;
   return (
     <>
-      <p>工作交给：{targetName ?? "目标名称暂不可确认，请查看完整请求详情"}</p>
+      <p>
+        {t("governance.forms.controlTarget")}
+        {targetName ?? t("governance.forms.controlTargetUnknown")}
+      </p>
       <dl>
         {fields
           .filter(([, value]) => value !== undefined && value !== null)
@@ -69,7 +82,7 @@ function ApprovalSummary({
                 {Array.isArray(value) &&
                 value.every((entry) => typeof entry === "string") ? (
                   value.length === 0 ? (
-                    "无"
+                    t("governance.common.none")
                   ) : (
                     <ul>
                       {value.map((entry) => (
@@ -87,8 +100,8 @@ function ApprovalSummary({
           ))}
       </dl>
       {missionRecord !== null && typeof missionRecord.goal === "string" ? (
-        <section aria-label="验证要求">
-          <h3>验证要求</h3>
+        <section aria-label={t("governance.forms.controlVerification")}>
+          <h3>{t("governance.forms.controlVerification")}</h3>
           <p>{missionRecord.goal}</p>
           {Array.isArray(missionRecord.criteria) ? (
             <ul>
@@ -111,7 +124,7 @@ function ApprovalSummary({
                   >
                     {criterion.requirement}
                     {"required" in criterion && criterion.required === true
-                      ? "（必须）"
+                      ? t("governance.forms.controlRequiredMark")
                       : ""}
                   </li>
                 );
@@ -124,7 +137,7 @@ function ApprovalSummary({
           ) &&
           missionRecord.riskRequirements.length > 0 ? (
             <>
-              <p>风险要求</p>
+              <p>{t("governance.forms.controlRisk")}</p>
               <ul>
                 {missionRecord.riskRequirements.map((risk: string) => (
                   <li key={risk}>{risk}</li>
@@ -134,10 +147,12 @@ function ApprovalSummary({
           ) : null}
         </section>
       ) : mission == null ? null : (
-        <p>验证要求：{JSON.stringify(mission)}</p>
+        <p>
+          {t("governance.forms.controlVerification")}：{JSON.stringify(mission)}
+        </p>
       )}
       <details>
-        <summary>完整请求详情</summary>
+        <summary>{t("governance.forms.controlFullDetails")}</summary>
         <pre>{summary}</pre>
       </details>
     </>
@@ -165,6 +180,7 @@ export function ResolveControlApprovalForm({
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
   const [decision, setDecision] = useState<"Approve" | "Reject">("Approve");
   const [reason, setReason] = useState("");
   const { state, submit } = useCommandSubmission({
@@ -181,7 +197,7 @@ export function ResolveControlApprovalForm({
     });
   };
   return (
-    <Card title="操作审批">
+    <Card title={t("governance.forms.controlTitle")}>
       <div className={cn("arbor-command-form", "flex flex-col gap-ui-3")}>
         <ApprovalSummary
           summary={summary}
@@ -190,18 +206,18 @@ export function ResolveControlApprovalForm({
         />
         <Field
           control="select"
-          label="审批决定"
+          label={t("governance.forms.approvalDecision")}
           disabled={state.phase === "submitting"}
           value={decision}
           onChange={(next) => setDecision(next as "Approve" | "Reject")}
           options={[
-            { value: "Approve", label: "批准本次操作" },
-            { value: "Reject", label: "拒绝" },
+            { value: "Approve", label: t("governance.forms.approvalApprove") },
+            { value: "Reject", label: t("governance.forms.approvalReject") },
           ]}
         />
         <Field
           control="textarea"
-          label="原因（可选）"
+          label={t("governance.common.optionalReason")}
           disabled={
             state.phase === "submitting" || state.phase === "transport-failed"
           }
@@ -217,7 +233,9 @@ export function ResolveControlApprovalForm({
           }
           onClick={doSubmit}
         >
-          {decision === "Approve" ? "批准并继续" : "拒绝动作"}
+          {decision === "Approve"
+            ? t("governance.forms.approvalSubmit")
+            : t("governance.forms.approvalRejectAction")}
         </Button>
       </div>
     </Card>

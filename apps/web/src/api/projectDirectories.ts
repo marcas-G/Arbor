@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { formatMessage } from "../i18n/I18nProvider.js";
+import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
+import type { MessageKey } from "../i18n/types.js";
 
 const listing = z.object({
   path: z.string(),
@@ -28,16 +31,25 @@ const prepared = z.object({
 export type ProjectDirectoryListing = z.infer<typeof listing>;
 export type PreparedProjectDirectory = z.infer<typeof prepared>;
 
-const messages: Record<string, string> = {
-  "invalid-path": "请输入运行 Arbor 服务的机器上的完整目录路径。",
-  "not-found": "目录不存在。需要创建时，请勾选“新建此文件夹”。",
-  "not-directory": "该路径指向文件，请选择文件夹。",
-  "permission-denied": "Arbor 无法访问此目录，请检查权限或选择其他目录。",
-  "parent-not-found": "父目录不存在，请先选择已有的存放位置。",
-  "registry-unavailable": "无法保存目录选择，请检查 Arbor 数据目录的写入权限。",
-  forbidden: "当前用户无权选择此服务的项目目录。",
-  unauthenticated: "连接已失效，请重新连接 Arbor。",
+const messageKeys: Readonly<Record<string, MessageKey>> = {
+  "invalid-path": "problems.directoryErrors.invalidPath",
+  "not-found": "problems.directoryErrors.notFound",
+  "not-directory": "problems.directoryErrors.notDirectory",
+  "permission-denied": "problems.directoryErrors.permissionDenied",
+  "parent-not-found": "problems.directoryErrors.parentNotFound",
+  "registry-unavailable": "problems.directoryErrors.registryUnavailable",
+  forbidden: "problems.directoryErrors.forbidden",
+  unauthenticated: "problems.directoryErrors.unauthenticated",
 };
+
+export class ProjectDirectoryError extends Error {
+  readonly messageKey: MessageKey;
+  constructor(messageKey: MessageKey) {
+    super(formatMessage(zhCNMessages, messageKey));
+    this.name = "ProjectDirectoryError";
+    this.messageKey = messageKey;
+  }
+}
 
 const request = async <Value>(
   url: string,
@@ -56,7 +68,7 @@ const request = async <Value>(
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
-    throw new Error("无法连接 Arbor，请检查连接后重试。");
+    throw new ProjectDirectoryError("problems.directoryErrors.connectFailed");
   }
   const envelope = z
     .object({
@@ -69,10 +81,16 @@ const request = async <Value>(
     const code = envelope.success
       ? (envelope.data.problem?.code.split("/").at(-1) ?? "")
       : "";
-    throw new Error(messages[code] ?? "无法读取或选择项目目录，请重试。");
+    throw new ProjectDirectoryError(
+      messageKeys[code] ?? "problems.directoryErrors.genericFailed",
+    );
   }
   const value = schema.safeParse(envelope.data.body);
-  if (!value.success) throw new Error("Arbor 返回的目录信息不完整，请重试。");
+  if (!value.success) {
+    throw new ProjectDirectoryError(
+      "problems.directoryErrors.incompleteResponse",
+    );
+  }
   return value.data;
 };
 

@@ -1,12 +1,12 @@
 import type { WorkspaceDetailRes } from "@arbor/api-contracts";
-import type { FormEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { decideSandboxPolicyPayloadFromCandidate } from "../sandbox-policy-selection.js";
-import { sandboxPolicySelectionSchema } from "../schemas.js";
+import { makeSandboxPolicySelectionSchema } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -14,16 +14,6 @@ import { FormFeedback } from "./FormFeedback.js";
 type CandidateRead = NonNullable<
   WorkspaceDetailRes["sandboxPolicyCandidateRead"]
 >;
-
-const profileLabel = (profile: "ReadOnly" | "WorkspaceWrite"): string =>
-  profile === "ReadOnly" ? "只读隔离" : "工作区写入隔离";
-
-const networkLabel = (mode: "Disabled" | "Restricted" | "Enabled"): string =>
-  mode === "Disabled"
-    ? "禁止网络"
-    : mode === "Restricted"
-      ? "指定网络目的地"
-      : "允许网络（按策略约束）";
 
 export function DecideSandboxPolicyForm({
   projectId,
@@ -46,6 +36,21 @@ export function DecideSandboxPolicyForm({
   readonly onStaleReceipt: () => void;
   readonly onCandidateSelected: () => void;
 }) {
+  const { t } = useI18n();
+  const selectionSchema = useMemo(
+    () => makeSandboxPolicySelectionSchema(t),
+    [t],
+  );
+  const profileLabel = (profile: "ReadOnly" | "WorkspaceWrite"): string =>
+    profile === "ReadOnly"
+      ? t("governance.forms.sandboxProfileReadOnly")
+      : t("governance.forms.sandboxProfileWorkspaceWrite");
+  const networkLabel = (mode: "Disabled" | "Restricted" | "Enabled"): string =>
+    mode === "Disabled"
+      ? t("governance.forms.sandboxNetworkDisabled")
+      : mode === "Restricted"
+        ? t("governance.forms.sandboxNetworkRestricted")
+        : t("governance.forms.sandboxNetworkEnabled");
   const { state, submit } = useCommandSubmission({
     actor,
     token,
@@ -79,17 +84,20 @@ export function DecideSandboxPolicyForm({
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
     if (candidate === undefined) {
-      setValidationError("请先明确选择一个策略");
+      setValidationError(t("governance.forms.sandboxErrSelect"));
       return;
     }
-    const selection = sandboxPolicySelectionSchema.safeParse({
+    const selection = selectionSchema.safeParse({
       candidateId,
       decisionExpiresAt: expiresAt,
       networkDestinations: destinations,
       trustedLocalConfirmed,
     });
     if (!selection.success) {
-      setValidationError(selection.error.issues[0]?.message ?? "策略选择无效");
+      setValidationError(
+        selection.error.issues[0]?.message ??
+          t("governance.forms.sandboxErrInvalid"),
+      );
       return;
     }
     const mapped = decideSandboxPolicyPayloadFromCandidate({
@@ -105,10 +113,10 @@ export function DecideSandboxPolicyForm({
     if (mapped._tag !== "Ready") {
       setValidationError(
         mapped.reason === "TrustedLocalNeedsExplicitConfirmation"
-          ? "TrustedLocal 是不受 OS 隔离的高风险选择，请先单独确认"
+          ? t("governance.forms.sandboxErrTrustedLocal")
           : mapped.reason === "NetworkDestinationsInvalid"
-            ? "Restricted 网络策略至少需要一个目的地；其他模式不接受目的地"
-            : "候选已不属于当前读取结果，请刷新后重新选择",
+            ? t("governance.forms.sandboxErrDestinations")
+            : t("governance.forms.sandboxErrNotInRead"),
       );
       return;
     }
@@ -117,21 +125,19 @@ export function DecideSandboxPolicyForm({
   };
 
   return (
-    <Card title="选择执行沙箱策略">
+    <Card title={t("governance.forms.sandboxCardTitle")}>
       <form
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
       >
-        <p>
-          请选择一个候选。选择只提交现有策略命令，不会启动执行或探测提供方。
-        </p>
+        <p>{t("governance.forms.sandboxIntro")}</p>
         <fieldset className="arbor-sandbox-candidate-list">
-          <legend>可用策略</legend>
+          <legend>{t("governance.forms.sandboxLegend")}</legend>
           {candidateRead.candidates.map((item) => {
             const label =
               item.kind === "TrustedLocalUnconfinedV1"
-                ? "TrustedLocal：FullAccess，不受 OS 隔离"
-                : `${profileLabel(item.profile)} · ${item.providerId} ${item.providerVersion} · capability ${item.capabilityRevision} · ${networkLabel(item.networkMode)}`;
+                ? t("governance.forms.sandboxTrustedLocalOption")
+                : `${profileLabel(item.profile)} · ${item.providerId} ${item.providerVersion} · ${t("governance.forms.sandboxCapabilityRevision", { revision: item.capabilityRevision })} · ${networkLabel(item.networkMode)}`;
             return (
               <label
                 className={cn(
@@ -172,25 +178,24 @@ export function DecideSandboxPolicyForm({
                 setTrustedLocalConfirmed(event.currentTarget.checked)
               }
             />
-            我了解 TrustedLocal 不提供 OS 隔离、按 FullAccess
-            运行，并明确选择此高风险策略
+            {t("governance.forms.sandboxTrustedLocalConfirm")}
           </label>
         ) : null}
         {requiresRestrictedDestinations ? (
           <Field
             control="textarea"
-            label="Restricted 网络目的地（每行一个 HTTPS origin）"
+            label={t("governance.forms.sandboxDestinationsLabel")}
             value={networkDestinationsText}
             onChange={setNetworkDestinationsText}
             placeholder="https://service.example"
           />
         ) : candidate?.kind === "OsEnforced" &&
           candidate.networkMode === "Enabled" ? (
-          <p>此候选启用网络访问；具体访问仍受已绑定的网络边界策略约束。</p>
+          <p>{t("governance.forms.sandboxEnabledNotice")}</p>
         ) : null}
         <Field
           control="input"
-          label="策略过期时间（ISO 8601，需包含时区）"
+          label={t("governance.forms.sandboxExpiresLabel")}
           value={expiresAt}
           onChange={setExpiresAt}
           placeholder="2030-01-01T00:00:00Z"
@@ -202,7 +207,7 @@ export function DecideSandboxPolicyForm({
         )}
         <FormFeedback state={state} onRetry={() => doSubmit()} />
         {state.rejection === "StaleSandboxPolicyInputs" ? (
-          <p role="status">策略输入已变化，正在重新读取；请重新选择候选。</p>
+          <p role="status">{t("governance.forms.sandboxStaleNotice")}</p>
         ) : null}
         <div className="arbor-command-actions">
           <Button
@@ -216,7 +221,7 @@ export function DecideSandboxPolicyForm({
               state.phase === "submitting"
             }
           >
-            明确提交此策略
+            {t("governance.forms.sandboxSubmit")}
           </Button>
         </div>
       </form>

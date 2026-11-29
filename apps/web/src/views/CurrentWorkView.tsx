@@ -1,5 +1,5 @@
 /**
- * current-work view: single card, or the "无当前工作" empty state. The empty
+ * current-work view: single card, or empty state. The empty
  * state carries no "go select" action — selection is not a view concern (`02`).
  */
 import type { CurrentWorkRes } from "@arbor/api-contracts";
@@ -7,13 +7,11 @@ import { navigate } from "../api/router.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
+import { resolveEnumLabel, WORK_LIFECYCLE_MAP } from "../i18n/enumMaps.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
-import {
-  EnumBadge,
-  SandboxPolicySummary,
-  TimeText,
-  workLifecycleLabel,
-} from "./shared.js";
+import { statusTone } from "../tokens.js";
+import { EnumBadge, SandboxPolicySummary, TimeText } from "./shared.js";
 
 export function CurrentWorkView({
   work,
@@ -24,17 +22,24 @@ export function CurrentWorkView({
   readonly projectId?: string;
   readonly workspaceId?: string;
 }) {
+  const { t } = useI18n();
   if (work === null) {
-    return <Empty>无当前工作</Empty>;
+    return <Empty>{t("views.currentWork.empty")}</Empty>;
   }
+  const lifecycle = resolveEnumLabel(WORK_LIFECYCLE_MAP, work.status, t);
   return (
-    <Card title="当前工作">
+    <Card title={t("views.currentWork.cardTitle")}>
       <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
         <span>{work.objective}</span>
         <div className={cn("arbor-badge-row", "flex flex-wrap gap-ui-2")}>
-          <EnumBadge label={workLifecycleLabel(work.status)} />
+          <EnumBadge
+            label={lifecycle.label}
+            raw={lifecycle.raw}
+            known={lifecycle.known}
+            tone={lifecycle.known ? statusTone(lifecycle.raw) : "muted"}
+          />
           <span className={cn("arbor-command-static", "text-subtle")}>
-            状态会随推进自动更新
+            {t("views.currentWork.autoUpdateHint")}
           </span>
         </div>
         {work.workId === undefined ||
@@ -51,7 +56,7 @@ export function CurrentWorkView({
               });
             }}
           >
-            查看工作详情
+            {t("views.currentWork.viewDetail")}
           </Button>
         )}
         {work.activeExecution == null ? null : (
@@ -62,10 +67,11 @@ export function CurrentWorkView({
                 "text-muted-foreground font-sans text-caption",
               )}
             >
-              正在运行
+              {t("views.currentWork.running")}
             </span>
             <span>
-              自 <TimeText at={work.activeExecution.admittedAt} />
+              {t("views.currentWork.sincePrefix")}{" "}
+              <TimeText at={work.activeExecution.admittedAt} />
             </span>
             {work.activeExecution.sandboxPolicy === undefined ? null : (
               <SandboxPolicySummary

@@ -4,13 +4,14 @@
  * provenance:{source:"HumanInput"}}; Critical requires the explicit second
  * confirmation (P6 `04`).
  */
-import type { FormEvent } from "react";
+import { type FormEvent, useMemo } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
-import { steerWorkSchema, zodResolver } from "../schemas.js";
+import { makeSteerWorkSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -43,13 +44,15 @@ export function SteerWorkForm({
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeSteerWorkSchema(t), [t]);
   const { state, submit } = useCommandSubmission({
     actor,
     token,
     onSubmitted,
   });
   const { handleSubmit, setValue, watch, formState } = useForm<SteerValues>({
-    resolver: zodResolver(steerWorkSchema) as Resolver<SteerValues>,
+    resolver: zodResolver(schema) as Resolver<SteerValues>,
     defaultValues: {
       workId,
       workspaceId,
@@ -83,7 +86,7 @@ export function SteerWorkForm({
     state.phase === "submitting" ||
     (severity === "Critical" && !criticalConfirmed);
   return (
-    <Card title="调整工作方向">
+    <Card title={t("governance.forms.steerTitle")}>
       <form
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
@@ -91,10 +94,10 @@ export function SteerWorkForm({
         <p className={cn("arbor-command-static", "text-subtle")}>{objective}</p>
         <Field
           control="textarea"
-          label="调整说明"
+          label={t("governance.forms.steerField")}
           disabled={submissionLocked}
           rows={3}
-          placeholder="说明希望 Arbor 如何调整接下来的工作"
+          placeholder={t("governance.forms.steerPlaceholder")}
           value={guidance}
           onChange={(next) => {
             setValue("guidance", next);
@@ -112,7 +115,7 @@ export function SteerWorkForm({
         ) : null}
         <Field
           control="select"
-          label="紧急程度"
+          label={t("governance.forms.steerUrgency")}
           disabled={submissionLocked}
           value={severity}
           onChange={(next) => {
@@ -120,8 +123,8 @@ export function SteerWorkForm({
             setValue("criticalConfirmed", false);
           }}
           options={[
-            { value: "Normal", label: "常规调整" },
-            { value: "Critical", label: "紧急调整" },
+            { value: "Normal", label: t("governance.forms.steerNormal") },
+            { value: "Critical", label: t("governance.forms.steerUrgent") },
           ]}
         />
         {severity === "Critical" ? (
@@ -139,12 +142,12 @@ export function SteerWorkForm({
                 setValue("criticalConfirmed", event.target.checked);
               }}
             />
-            我确认这项调整需要立即生效
+            {t("governance.forms.steerCriticalConfirm")}
           </label>
         ) : null}
         <FormFeedback state={state} onRetry={() => doSubmit()} />
         <Button variant="primary" type="submit" disabled={blocked}>
-          发送调整
+          {t("governance.forms.steerSubmit")}
         </Button>
       </form>
     </Card>

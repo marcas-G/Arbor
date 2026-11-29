@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { navigate, type Route } from "../api/router.js";
 import { fetchProjectDirectory } from "../api/transport.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { useSession } from "../session/SessionContext.js";
 import { Button } from "./Button.js";
 import { Empty } from "./Empty.js";
@@ -17,9 +18,10 @@ export function ProjectDirectoryList({
   readonly currentProjectId?: string | undefined;
   readonly onNavigate?: (() => void) | undefined;
 }) {
+  const { t } = useI18n();
   const session = useSession();
-  const searchId = useId();
-  const [search, setSearch] = useState("");
+  const filterInputId = useId();
+  const [filterText, setFilterText] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const directory = useQuery({
@@ -38,7 +40,7 @@ export function ProjectDirectoryList({
       (showArchived || project.lifecycle === "Open") &&
       `${project.name} ${project.directoryPath ?? ""}`
         .toLocaleLowerCase()
-        .includes(search.trim().toLocaleLowerCase()),
+        .includes(filterText.trim().toLocaleLowerCase()),
   );
   const openRoute = (route: Route): void => {
     session.setProjectId(route.projectId);
@@ -47,45 +49,48 @@ export function ProjectDirectoryList({
   };
 
   return (
-    <section className="grid min-w-0 gap-ui-2" aria-label="项目列表">
+    <section
+      className="grid min-w-0 gap-ui-2"
+      aria-label={t("shell.projectDirectory.ariaLabel")}
+    >
       <div className="flex flex-wrap items-end gap-ui-3 text-caption text-muted-foreground">
-        <label htmlFor={searchId} className="grid min-w-0 flex-1 gap-ui-1">
-          搜索项目
+        <label htmlFor={filterInputId} className="grid min-w-0 flex-1 gap-ui-1">
+          {t("shell.projectDirectory.filterLabel")}
           <Input
-            id={searchId}
+            id={filterInputId}
             type="search"
-            value={search}
-            placeholder="输入项目名称或路径"
-            onChange={(event) => setSearch(event.target.value)}
+            value={filterText}
+            placeholder={t("shell.projectDirectory.filterPlaceholder")}
+            onChange={(event) => setFilterText(event.target.value)}
             className="box-border min-w-0 w-full rounded-sm border border-solid border-border bg-card p-ui-2 text-foreground"
           />
         </label>
         <Checkbox
-          label="显示已归档项目"
+          label={t("shell.projectDirectory.showArchived")}
           checked={showArchived}
           onCheckedChange={setShowArchived}
         />
       </div>
       {copyStatus !== null ? <p role="status">{copyStatus}</p> : null}
       {directory.isPending ? (
-        <Empty>正在加载项目…</Empty>
+        <Empty>{t("shell.projectDirectory.loading")}</Empty>
       ) : directory.isError || directory.data?.ok !== true ? (
         <div role="alert" className="m-0 text-small text-destructive">
-          <p>无法加载已有项目，请重试。</p>
+          <p>{t("shell.projectDirectory.loadError")}</p>
           <Button
             loading={directory.isFetching}
             onClick={() => void directory.refetch()}
           >
-            重新加载项目
+            {t("shell.projectDirectory.reload")}
           </Button>
         </div>
       ) : projects.length === 0 ? (
         <Empty>
-          {search.trim().length > 0
-            ? "没有匹配的项目，请尝试其他名称。"
+          {filterText.trim().length > 0
+            ? t("shell.projectDirectory.emptyFiltered")
             : allProjects.length > 0
-              ? "没有进行中的项目，可勾选“显示已归档项目”查看历史。"
-              : "还没有项目，可以先创建一个项目。"}
+              ? t("shell.projectDirectory.emptyActiveOnly")
+              : t("shell.projectDirectory.emptyAll")}
         </Empty>
       ) : (
         <div className="grid min-w-0 gap-ui-2">
@@ -102,7 +107,11 @@ export function ProjectDirectoryList({
                 aria-current={
                   project.projectId === currentProjectId ? "true" : undefined
                 }
-                title={project.lifecycle === "Open" ? "打开项目" : "查看历史"}
+                title={
+                  project.lifecycle === "Open"
+                    ? t("shell.projectDirectory.openProject")
+                    : t("shell.projectDirectory.viewHistory")
+                }
                 onClick={() =>
                   openRoute({
                     name: "workbench",
@@ -121,25 +130,26 @@ export function ProjectDirectoryList({
                     </span>
                   ) : project.directoryPath === null ? (
                     <span className="font-mono text-caption text-muted-foreground">
-                      未绑定文件夹
+                      {t("shell.projectDirectory.noFolder")}
                     </span>
                   ) : null}
                   <span className="flex flex-wrap gap-ui-2 text-caption text-muted-foreground">
                     <span>
                       {project.lifecycle === "Open"
-                        ? "进行中"
-                        : "已归档 · 查看历史"}
+                        ? t("shell.projectDirectory.lifecycleOpen")
+                        : t("shell.projectDirectory.lifecycleArchived")}
                     </span>
                     {project.updatedAt ? (
                       <span>
-                        更新于 <TimeText iso={project.updatedAt} />
+                        {t("shell.projectDirectory.updatedAt")}{" "}
+                        <TimeText iso={project.updatedAt} />
                       </span>
                     ) : null}
                   </span>
                 </span>
                 {project.projectId === currentProjectId ? (
                   <span className="shrink-0 whitespace-nowrap text-caption font-semibold text-accent-foreground">
-                    当前
+                    {t("shell.projectDirectory.currentBadge")}
                   </span>
                 ) : (
                   <Icon name="chevron" size={15} />
@@ -154,16 +164,14 @@ export function ProjectDirectoryList({
                           await navigator.clipboard.writeText(
                             project.directoryPath ?? "",
                           );
-                          setCopyStatus("已复制项目路径。");
+                          setCopyStatus(t("shell.projectDirectory.copiedPath"));
                         } catch {
-                          setCopyStatus(
-                            "无法自动复制，请选择上方目录文字进行复制。",
-                          );
+                          setCopyStatus(t("shell.projectDirectory.copyFailed"));
                         }
                       })();
                     }}
                   >
-                    复制路径
+                    {t("shell.projectDirectory.copyPath")}
                   </Button>
                 </div>
               ) : null}
@@ -179,7 +187,7 @@ export function ProjectDirectoryList({
                       })
                     }
                   >
-                    继续对话
+                    {t("shell.projectDirectory.continueConversation")}
                   </Button>
                   <Button
                     onClick={() =>
@@ -189,7 +197,7 @@ export function ProjectDirectoryList({
                       })
                     }
                   >
-                    项目管理
+                    {t("shell.projectDirectory.manageProject")}
                   </Button>
                 </div>
               ) : null}
