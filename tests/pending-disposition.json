@@ -2,31 +2,12 @@
   "schemaVersion": 1,
   "entries": [
     {
-      "path": "tests/functional/pending/ambiguous-legacy-attention.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/agent-runtime",
-      "replacementPaths": [
-        "tests/functional/process/agent-loop-legacy-attention-crash.functional.test.ts",
-        "tests/functional/process/agent-loop-legacy-adoption-crash.functional.test.ts"
-      ],
-      "rationale": "Initial AH14-DG-01 pre-fix red reproduction for ambiguous legacy ProviderTurn action evidence; superseded by the active process crash-recovery suites covering both pre/post-commit Attention and resolution boundaries."
-    },
-    {
       "path": "tests/functional/pending/approval-settlement-atomicity.functional.test.ts",
       "disposition": "DesignGap",
       "owner": "area/tool-runtime",
       "designGapId": "AH7-DG-03",
       "referencePath": "planning/proposals/AH7-approval-settlement-atomicity-governance-draft.md",
       "rationale": "Intentionally unleased single-transaction diagnostic retained pending manual governance disposition on whether unleased P4 invocation atomicity should be re-specified or retired in favor of the leased P38 claim/fencing suites."
-    },
-    {
-      "path": "tests/functional/pending/completed-work-visibility.spec.ts",
-      "disposition": "Superseded",
-      "owner": "area/web",
-      "replacementPaths": [
-        "tests/functional/ui/completed-work-visibility.spec.ts"
-      ],
-      "rationale": "Historical pre-FT-DG-02 Playwright red reproduction explicitly marked test.skip; active browser qualification runs in the default functionalUi manifest suite."
     },
     {
       "path": "tests/functional/pending/conversation-admission-restart.functional.test.ts",
@@ -44,94 +25,6 @@
       "designGapId": "P37-DEPLOYMENT-PROFILE-CAPACITY",
       "referencePath": "docs/design/03-detailed-implementation-design.md",
       "rationale": "Contains four unimplemented it.todo deployment-profile capacity gates awaiting manual deployment-profile numeric envelope selection; core outbox fairness and recovery are covered by active persistence and single-workspace tests."
-    },
-    {
-      "path": "tests/functional/pending/deliver-stale-generation-replay.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/application",
-      "replacementPaths": [
-        "tests/functional/process/delivermessage-process-crash.functional.test.ts",
-        "apps/single-workspace/test/deliver-replay-recovery.test.ts"
-      ],
-      "rationale": "Pre-P37 red reproduction invoking legacy direct-write deliverHandler without CommandGateway fencing; superseded by the DeliverMessage CommandGateway route and active two-daemon crash/replay suites."
-    },
-    {
-      "path": "tests/functional/pending/executable-approval-issuance.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/application",
-      "replacementPaths": [
-        "packages/application/test/executable-approval-issuance.test.ts",
-        "tests/functional/process/scenario-38/approve-resume.functional.test.ts",
-        "tests/functional/process/scenario-38/claim-crash-recovery.functional.test.ts"
-      ],
-      "rationale": "Early EA-DG-01 in-memory stub test for makeExecutableToolHandler pending approval issuance; superseded by active application unit tests and full P38 public-API/crash-recovery functional suites."
-    },
-    {
-      "path": "tests/functional/pending/executable-approval-store.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/persistence",
-      "replacementPaths": [
-        "adapters/persistence-sqlite/test/executable-approval-expiry.test.ts",
-        "adapters/persistence-sqlite/test/action-approval-migration.test.ts",
-        "tests/functional/process/scenario-38/claim-crash-recovery.functional.test.ts"
-      ],
-      "rationale": "Single-assertion EA-DG-01 in-memory SQLite smoke test checking empty lookup on P38_MIGRATIONS; superseded by comprehensive SQLite approval migration/arbitration unit suites and active P38 process recovery suites."
-    },
-    {
-      "path": "tests/functional/pending/f21-create-project-profile-process.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/application",
-      "replacementPaths": [
-        "tests/functional/process/f21/activation-restart.functional.test.ts",
-        "tests/functional/process/f21/exclusive-profile-ownership.functional.test.ts",
-        "tests/functional/process/production-fixture-port-handshake.functional.test.ts",
-        "tests/functional/ui/f21-project-resource.spec.ts"
-      ],
-      "rationale": "Pre-consolidation F21 daemon-restart Profile receipt check; superseded in active functionalVitest and functionalUi suites by the F21 activation-restart, exclusive-ownership, port-handshake, and browser suites."
-    },
-    {
-      "path": "tests/functional/pending/resource-admission.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/application",
-      "replacementPaths": [
-        "tests/f21-create-project-resource-admission.test.ts",
-        "tests/functional/process/command-input-validation.functional.test.ts",
-        "tests/functional/ui/f21-project-resource.spec.ts"
-      ],
-      "rationale": "Pre-F21 FT-DG-01 reproduction rejecting client-supplied resourceBoundary paths alongside a Profile selector; superseded across core unit, process command-validation, and UI browser suites."
-    },
-    {
-      "path": "tests/functional/pending/settled-expected-failure-reentry.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/tool-runtime",
-      "replacementPaths": [
-        "tests/functional/process/agent-action-pending-intent.functional.test.ts",
-        "packages/tool-runtime/test/scenario-4/terminal-receipts.test.ts",
-        "adapters/persistence-sqlite/test/observation-evidence.test.ts"
-      ],
-      "rationale": "Initial AH7-DG-01 stubbed-runtime fallback check before P40 observation evidence store wiring; superseded by active process crash replay of ExpectedFailure observations and P40 unit suites."
-    },
-    {
-      "path": "tests/functional/pending/stop-cancellation.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/execution-runtime",
-      "replacementPaths": [
-        "tests/functional/process/scenario-38/stop-interrupt.functional.test.ts",
-        "adapters/persistence-sqlite/test/executable-approval-expiry.test.ts",
-        "tests/stop-execution.test.ts"
-      ],
-      "rationale": "Early EA-DG-01 handler-stub test for StopExecution and CloseProject approval cancellation; superseded by the active P38 real-process stop-interruption matrix and SQLite arbitration tests."
-    },
-    {
-      "path": "tests/functional/pending/submitted-decision-binding-integrity.functional.test.ts",
-      "disposition": "Superseded",
-      "owner": "area/agent-runtime",
-      "replacementPaths": [
-        "tests/functional/process/agent-loop-submitted-decision-binding-takeover.functional.test.ts",
-        "adapters/persistence-sqlite/test/submitted-decision-binding-storage.test.ts",
-        "packages/agent-runtime/test/submitted-decision-stop-close-plan.test.ts"
-      ],
-      "rationale": "Pre-P41 governance red reproduction for corrupted Submitted DecisionEpisode workspace/manifest bindings; superseded by the active P41 process takeover suite and storage/plan unit tests."
     },
     {
       "path": "tests/functional/pending/view-read-auth-boundary.functional.test.ts",

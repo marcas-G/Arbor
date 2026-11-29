@@ -70,6 +70,7 @@
     "tests/functional/process/rai-readmission-hold.functional.test.ts": 17.73,
     "tests/functional/process/rai-terminal-provider-crash-matrix.functional.test.ts": 86.49,
     "tests/functional/process/recovery-verdicts.functional.test.ts": 119.11,
+    "tests/functional/process/resource-admission.functional.test.ts": 10.0,
     "tests/functional/process/s2-steer-work-revision.functional.test.ts": 8.72,
     "tests/functional/process/s3-any-producer-wait-recovery.functional.test.ts": 5.32,
     "tests/functional/process/sandbox-policy-v3-source-adoption.functional.test.ts": 0.0,

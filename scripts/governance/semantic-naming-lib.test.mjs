@@ -90,6 +90,9 @@ test("symbol rule matches planning-coded declarations only", () => {
 
 test("number exemption accepts protocol, algorithm and version numerals", () => {
   assert.equal(NUMBER_EXEMPT_PATTERN.test("sha256"), true);
+  assert.equal(NUMBER_EXEMPT_PATTERN.test("sha-256"), true);
+  assert.equal(NUMBER_EXEMPT_PATTERN.test("sha_256_hmac"), true);
+  assert.equal(NUMBER_EXEMPT_PATTERN.test("sha3_256"), true);
   assert.equal(NUMBER_EXEMPT_PATTERN.test("sha1Hmac"), true);
   assert.equal(NUMBER_EXEMPT_PATTERN.test("xxHash64"), true);
   assert.equal(NUMBER_EXEMPT_PATTERN.test("md5"), true);
@@ -102,6 +105,7 @@ test("number exemption accepts protocol, algorithm and version numerals", () => 
     NUMBER_EXEMPT_PATTERN.test("ConversationCheckpointSourceManifestV1"),
     true,
   );
+  assert.equal(NUMBER_EXEMPT_PATTERN.test("xxHash"), false);
   assert.equal(NUMBER_EXEMPT_PATTERN.test("P39WriterLockClient"), false);
   assert.equal(NUMBER_EXEMPT_PATTERN.test("AH7RecoveryProbe"), false);
   // The planning code wins over a trailing version suffix.
@@ -112,6 +116,24 @@ test("number exemption accepts protocol, algorithm and version numerals", () => 
   assert.equal(
     symbolViolation(versioned)?.symbol,
     "P4SandboxUnavailableObservationV1",
+  );
+});
+
+test("number exemption evaluates adversarial 80-char non-matching inputs in linear time", () => {
+  const adversarialInputs = [
+    `xx${"0".repeat(80)}!`,
+    `sha${"a".repeat(80)}!`,
+    `base${"-a".repeat(40)}!`,
+    `${"a_".repeat(40)}!`,
+  ];
+  const startedAt = performance.now();
+  for (const candidate of adversarialInputs) {
+    assert.equal(NUMBER_EXEMPT_PATTERN.test(candidate), false, candidate);
+  }
+  const elapsedMs = performance.now() - startedAt;
+  assert.ok(
+    elapsedMs < 25,
+    `expected NUMBER_EXEMPT_PATTERN adversarial check in < 25ms, took ${elapsedMs.toFixed(2)}ms`,
   );
 });
 

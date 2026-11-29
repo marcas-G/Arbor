@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  discoverScriptTestFiles,
   findCoreFunctionalOverlap,
   globToRegExp,
   validateManifest,
   validatePendingDispositions,
   validateRepoRelativePath,
+  validateScriptTests,
 } from "./check-manifest.mjs";
 import { planTestImpact } from "./plan-test-impact.mjs";
 
@@ -32,7 +34,20 @@ test("checked-in profile inventory matches the configured functional suites", ()
     result.pendingDispositionFiles,
     pendingDisposition.entries.length,
   );
-  assert.equal(result.pendingDispositionFiles, 14);
+  assert.equal(result.pendingDispositionFiles, 4);
+  assert.ok(result.scriptTestFiles >= 18);
+  for (const expectedGlob of [
+    "scripts/*.test.mjs",
+    "scripts/ci/*.test.mjs",
+    "scripts/governance/*.test.mjs",
+    "scripts/release/*.test.mjs",
+    "scripts/testing/*.test.mjs",
+  ]) {
+    assert.ok(
+      result.scriptTestDirectoryGlobs.includes(expectedGlob),
+      expectedGlob,
+    );
+  }
 });
 
 test("validator rejects missing files and duplicates within a profile group", () => {
@@ -297,5 +312,49 @@ test("pending disposition validator enforces Superseded, BlockedByKnownProblem, 
   );
   assert.ok(
     result.errors.some((error) => error.includes("invalid referencePath")),
+  );
+});
+
+test("script test validator discovers scripts/**/*.test.mjs dynamically and enforces CI static directory globs", () => {
+  const discovered = discoverScriptTestFiles();
+  assert.ok(discovered.includes("scripts/user-runtime.test.mjs"));
+  assert.ok(
+    discovered.includes("scripts/governance/semantic-naming-lib.test.mjs"),
+  );
+  assert.ok(discovered.includes("scripts/testing/manifest.test.mjs"));
+
+  // Adding a sibling file inside an already-wired directory passes with zero config churn.
+  const additiveResult = validateScriptTests({
+    scriptTestFiles: [
+      ...discovered,
+      "scripts/governance/check-planning-archive.test.mjs",
+    ],
+  });
+  assert.equal(additiveResult.ok, true, additiveResult.errors.join("\n"));
+
+  // Adding a file in an unwired directory or using a hardcoded filename fails closed.
+  const missingDirResult = validateScriptTests({
+    scriptTestFiles: [
+      "scripts/governance/a.test.mjs",
+      "scripts/newdir/b.test.mjs",
+    ],
+    ciWorkflowText: [
+      "jobs:",
+      "  static:",
+      "    steps:",
+      "      - name: Hardcoded file instead of directory glob",
+      "        run: node --test scripts/governance/a.test.mjs",
+    ].join("\n"),
+  });
+  assert.equal(missingDirResult.ok, false);
+  assert.ok(
+    missingDirResult.errors.some((error) =>
+      error.includes("scripts/governance/*.test.mjs"),
+    ),
+  );
+  assert.ok(
+    missingDirResult.errors.some((error) =>
+      error.includes("scripts/newdir/*.test.mjs"),
+    ),
   );
 });
