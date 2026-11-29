@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -36,6 +36,106 @@ import {
 const repoRoot = join(import.meta.dirname, "..");
 const readRepoFile = (relative: string): string =>
   readFileSync(join(repoRoot, relative), "utf8");
+
+interface WalkEntry {
+  readonly name: string;
+  isDirectory(): boolean;
+  isFile(): boolean;
+}
+
+interface WalkFileSystem {
+  readonly readDirectory: (dir: string) => ReadonlyArray<WalkEntry>;
+  readonly readTextFile: (path: string) => string;
+}
+
+const IGNORED_WALK_DIRECTORIES = new Set([
+  "node_modules",
+  "dist",
+  ".git",
+  ".ci-tmp",
+  ".test-results",
+  ".functional-test-results",
+  ".vitest",
+  ".pnpm-store",
+  ".worktrees",
+  "coverage",
+  "playwright-report",
+  ".arbor-artifacts",
+  ".dev-data",
+  ".claude",
+]);
+
+const EPHEMERAL_ARBOR_MARKERS = [
+  "-clone-",
+  "-template-",
+  "-preview-",
+  "-linux-",
+] as const;
+
+const shouldSkipWalkDirectory = (name: string): boolean =>
+  IGNORED_WALK_DIRECTORIES.has(name) ||
+  name.startsWith(".arbor-functional-") ||
+  name.includes("-template-") ||
+  (name.startsWith("arbor-") &&
+    EPHEMERAL_ARBOR_MARKERS.some((marker) =>
+      name.slice("arbor".length).includes(marker),
+    ));
+
+const isMissingEntryError = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  error.code === "ENOENT";
+
+const defaultWalkFileSystem: WalkFileSystem = {
+  readDirectory: (dir) => readdirSync(dir, { withFileTypes: true }),
+  readTextFile: (path) => readFileSync(path, "utf8"),
+};
+
+const walkTypeScriptSources = (
+  rootDir: string,
+  visitFile: (relativePath: string, source: string) => void,
+  fs: WalkFileSystem = defaultWalkFileSystem,
+): void => {
+  const walk = (dir: string): void => {
+    let entries: ReadonlyArray<WalkEntry>;
+    try {
+      entries = fs.readDirectory(dir);
+    } catch (error) {
+      if (isMissingEntryError(error)) {
+        return;
+      }
+      throw error;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (!shouldSkipWalkDirectory(entry.name)) {
+          walk(join(dir, entry.name));
+        }
+        continue;
+      }
+      if (
+        !entry.isFile() ||
+        !entry.name.endsWith(".ts") ||
+        entry.name.endsWith(".d.ts")
+      ) {
+        continue;
+      }
+      const path = join(dir, entry.name);
+      let source: string;
+      try {
+        source = fs.readTextFile(path);
+      } catch (error) {
+        if (isMissingEntryError(error)) {
+          continue;
+        }
+        throw error;
+      }
+      visitFile(path.slice(rootDir.length + 1).replaceAll("\\", "/"), source);
+    }
+  };
+  walk(rootDir);
+};
 
 // ---------------------------------------------------------------------------
 // §2 Information Trust Plane enforcement at the context boundary
@@ -144,41 +244,109 @@ describe("§2 Information Trust Plane at the context boundary", () => {
     // packages/model-context/src/context.ts is the single site that may
     // construct one, and it assigns `provenance`.
     const fieldShape = ["retention:", "cacheClass:", "tokens:"];
-    const offenders: string[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir)) {
-        if (entry === "node_modules" || entry === "dist") {
-          continue;
-        }
-        const path = join(dir, entry);
-        if (statSync(path).isDirectory()) {
-          walk(path);
-          continue;
-        }
-        if (!path.endsWith(".ts") || path.endsWith(".d.ts")) {
-          continue;
-        }
-        const source = readFileSync(path, "utf8");
-        if (fieldShape.every((token) => source.includes(token))) {
-          offenders.push(path.slice(repoRoot.length + 1).replaceAll("\\", "/"));
-        }
+    const offenders: Array<{ readonly file: string; readonly source: string }> =
+      [];
+    walkTypeScriptSources(repoRoot, (file, source) => {
+      if (fieldShape.every((token) => source.includes(token))) {
+        offenders.push({ file, source });
       }
-    };
-    walk(repoRoot);
+    });
 
     const isProduction = (file: string): boolean =>
       /^(packages|adapters|apps)\/[^/]+\/src\//.test(file);
-    expect(offenders.filter(isProduction)).toEqual([
+    expect(offenders.map(({ file }) => file).filter(isProduction)).toEqual([
       "packages/model-context/src/context.ts",
     ]);
     // Every construction path (including test fixtures) supplies provenance.
-    for (const file of offenders) {
-      expect(readRepoFile(file), file).toContain("provenance");
+    for (const { file, source } of offenders) {
+      expect(source, file).toContain("provenance");
     }
 
     const factorySource = readRepoFile("packages/model-context/src/context.ts");
     expect(factorySource).toContain("export const contextFragment");
     expect(factorySource).toContain("provenance");
+  });
+
+  it("skips ephemeral test directories and ignores concurrent ENOENT disappearances during repository walk", () => {
+    for (const skipped of [
+      "node_modules",
+      "dist",
+      ".git",
+      ".ci-tmp",
+      ".test-results",
+      "coverage",
+      "arbor-schema57-clone-123",
+      "arbor-schema44-template-456",
+      "arbor-release-preview-789",
+    ]) {
+      expect(shouldSkipWalkDirectory(skipped), skipped).toBe(true);
+    }
+    for (const kept of ["packages", "adapters", "apps", "tests"]) {
+      expect(shouldSkipWalkDirectory(kept), kept).toBe(false);
+    }
+
+    const enoent = (): never => {
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    };
+    const dirEntry = (name: string): WalkEntry => ({
+      name,
+      isDirectory: () => true,
+      isFile: () => false,
+    });
+    const fileEntry = (name: string): WalkEntry => ({
+      name,
+      isDirectory: () => false,
+      isFile: () => true,
+    });
+
+    const visited: string[] = [];
+    walkTypeScriptSources(
+      "/repo",
+      (relativePath, source) => {
+        visited.push(`${relativePath}:${source}`);
+      },
+      {
+        readDirectory: (dir) => {
+          if (dir === "/repo") {
+            return [
+              dirEntry("packages"),
+              dirEntry("vanished-dir"),
+              dirEntry("arbor-schema57-clone-ephemeral"),
+            ];
+          }
+          if (dir === join("/repo", "packages")) {
+            return [
+              fileEntry("kept.ts"),
+              fileEntry("vanished.ts"),
+              fileEntry("types.d.ts"),
+            ];
+          }
+          if (dir === join("/repo", "vanished-dir")) {
+            return enoent();
+          }
+          throw new Error(`unexpected directory read: ${dir}`);
+        },
+        readTextFile: (path) => {
+          if (path === join("/repo", "packages", "kept.ts")) {
+            return "ok";
+          }
+          if (path === join("/repo", "packages", "vanished.ts")) {
+            return enoent();
+          }
+          throw new Error(`unexpected file read: ${path}`);
+        },
+      },
+    );
+    expect(visited).toEqual(["packages/kept.ts:ok"]);
+
+    expect(() =>
+      walkTypeScriptSources("/repo", () => {}, {
+        readDirectory: () => {
+          throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+        },
+        readTextFile: () => "",
+      }),
+    ).toThrow("EACCES");
   });
 });
 
