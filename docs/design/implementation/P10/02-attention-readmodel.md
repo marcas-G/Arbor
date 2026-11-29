@@ -752,3 +752,17 @@ Implementation is conditionally authorized under
 required independent post-landing review; migration execution, database
 upgrade, deployment, Native support claims, and release remain separately
 gated.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 8.1 P10 Attention 字典与只读封存/对账视图（归属 P10/02）
+
+1. **消除对外 `AttentionSource` 内部工单代号**：
+   - 将公开 `AttentionSource` 枚举字面量 `F18VerificationSignalReconciliation` 规范化为 `VerificationSignalReconciliation`（共享于 `@arbor/api-contracts` 与 `@arbor/projection-runtime`），并在 SQLite 历史行反序列化边界保留只读兼容映射（历史存储值 `F18VerificationSignalReconciliation` 读取时无损归一为 `VerificationSignalReconciliation`）。
+2. **新增 `OutcomeUnknown` 与封存只读投影语义**：
+   - 新增 `OutcomeUnknown` 动作对账 Attention（关联精确 `workId`、`executionId`、`invocationId` 与安全命令摘要），仅允许经 `ResolveOutcomeUnknownAction` 人工确认后解除，严禁后台自动清理或重放。
+   - `WorkDetail` 与 `Project` 读模型支持投影 `sealedRecord?: SealedRecordInfo`（标识损坏历史 Work 的 `SealedReadOnly` 状态及替代 Work 引用，或 `LegacyUnknown` Project 的只读等待重绑状态）。

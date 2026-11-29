@@ -491,3 +491,17 @@ Add the following release story to the P12 matrix:
 This story must run against one clean release artifact and fresh acceptance
 database. Fake providers, direct internal routes, pre-created grants and
 host execution are not evidence.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 9.8 P12 发布验收矩阵（归属 P12/14）
+
+在既有验收故事基础上，补充 `v1.0.0` 完整发布验收判据（全部须在同一候选发布 commit 上实证）：
+1. **双架构自包含安装与环境就绪**：`Linux x64` 与 `arm64` 自包含 `tar.gz` 在无全局 Node/pnpm 的干净环境下经 `install.sh` + `arbor install-environment` 开箱进入 `NativeOsSupportedOnly` + `WorkspaceWrite × Enabled` 就绪态，支持 `zh-CN` / `en` CLI。
+2. **四大原生 Provider L3 实证**：4 个原生协议族分别至少 1 个旗舰真实模型在候选 commit 上通过 L1/L2/Conformance 与完整 L3 实证（若本地测试机缺少在线凭据须如实记录 `NOT_RUN` 并在候选发布环境补齐），生产包零 `provider-fake`/`provider-testecho` 残留。
+3. **双 Workspace 联网、预览、权限与恢复**：两个 Workspace 各自独立联网（IPv4/IPv6/`:80`/私有 `AF_UNIX`）且互不串扰；`Ask` 下常规构建测试直通而 `git push` 等外发写被可读审批卡拦截；受控本机预览支持 HTTP 与 HMR WebSocket 且停止即关闭；`OutcomeUnknown` 崩溃/断网后不静默重放；独立验证器在 `${ARBOR_DATA_DIR}/verification-runs` 运行（含活跃 Child 排除项）并完成人工验收。
+4. **升级备份与历史封存**：`v1.0.0 -> v1.0.1` 模拟升级自动备份 SQLite + `.blobs`、保留 5 份 / 30 天并能在迁移注入失败时无损保留原库；`SealedReadOnly`、`CreateReplacementWork` 与 `RebindProjectDirectory` 端到端闭环。

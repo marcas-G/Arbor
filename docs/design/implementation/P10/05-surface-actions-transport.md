@@ -654,3 +654,20 @@ Accepted under `ACCEPT_LINUX_WORKSPACE_NETWORK_V2`; proposal SHA-256 `9801a907a5
 This supplement owns only the Linux V2 changes assigned to this document. For V2 it supersedes the conflicting first-release Windows-only, blanket loopback-denial, V1 broker and discovery clauses; V1/Windows/historical evidence retain their original meaning. It creates no Supported result, migration execution, preserved-database upgrade or release claim. Service registration, cross-command service reuse and preview still require their separate exact contract and acceptance; the full product goal is not reduced. DID 1.66 owns the closed technical definitions.
 
 New Linux V2 candidates explicitly carry policySchemaVersion=2; schema 1 candidates retain their existing representation. The candidate is derived from the current verified exact registry tuple and qualification, not from providerId alone. It does not grant authority or report an Experimental host as Supported. The chosen version reaches the existing Command boundary and strict response decoder. No service/preview API is introduced.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 8.2 P10 审批去脱敏（KP-018）、预览与运维操作契约（归属 P10/05）
+
+1. **安全可读的审批动作详情投影（闭环 `KP-018`）**：
+   - 废止对 `PATH_NAME` 及所有非枚举字符串一律返回 `"[redacted]"` 的过度脱敏策略；针对本地已认证人类用户，引入 `ExecutableApprovalInspectionDto`：
+     - 保留真实且受长度保护（`MAX_PREVIEW_CHARS`）的 `command`、`cwd`、文件路径、外发网络目标与风险分类标签；
+     - 对内联密钥、Bearer Token、密码参数及声明为敏感的字段执行精确掩码；
+     - 当动作参数 JSON 损坏或不可解析时，显式设置 `inspectable: false` 并阻断盲目批准。
+2. **增量用户操作与表面投影**：
+   - 在人类认证操作表面增加：`SetWorkspacePermissionMode`（含可选 Workspace 记住规则撤销）、`ResolveOutcomeUnknownAction`、`CreateReplacementWork`、`RebindProjectDirectory`、`WorkDiff`（文件变更状态树与结构化 Unified Diff），以及 `SealedRecordInfo` 只读投影。
+   - **正式撤销 `2026-11-15` P10/05 L656 `"No service/preview API is introduced"` 临时限制**：授权暴露 `/api/v1/preview/*` 状态查询、指定内部端口预览开启与显式停止接口，严格限定于宿主 `127.0.0.1` 隔离 Origin，不向浏览器泄露沙箱或模型密钥。

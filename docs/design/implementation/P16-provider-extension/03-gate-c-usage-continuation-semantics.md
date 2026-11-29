@@ -124,3 +124,15 @@ INV-C2-0  ProviderContinuation 与 ReasoningRoundTripState 永不合并为单一
 INV-C2-1  continuation payload 对 Model Context 完全不透明；reasoning 附件对 Model Context 是 turn 级 opaque（可丢弃不可解析）
 INV-C2-2  SafeResume 仅由传输面条件决定（checkpoint+resumeGuaranteed+deliveredPosition 幂等）；语义附件不参与判定
 ```
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 10.3 P16 Gate C 用量与推理续传语义（归属 P16/03）
+
+- 正式授权 Gate C 推理续传与用量语义在 4 大原生生产适配器落地：
+  - `CanonicalUsage` 完整采集 `reasoningTokens`（及 Anthropic `cacheRead`/`cacheCreation` 等可验证用量字段）；
+  - `ReasoningRoundTripState` 与 `ProviderContinuation` 无损保存并回传 Anthropic `thinking`+`signature` / `redacted_thinking`、OpenAI Responses `reasoning` items，以及 Gemini `thought` / `thoughtSignature`；残缺或签名不完整块严格 fail-closed，不静默丢弃或篡改推理凭据。

@@ -520,3 +520,26 @@ fake execution. Initialization exposes the repair state before new executable
 Work admission; a Work blocked solely for this reason is resumed only through
 the explicit same-Work retry contract. Sensitive action approval remains a
 separate gate and cannot be supplied by the baseline capability.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 6.3 P4 Linux 沙箱、Network V2 补强、预览网关与 KP-017（归属 P4/04）
+
+1. **沙箱内通信与挂载校验修订（B2）**：
+   - 在共享只读挂载验证阶段严格拦截并禁止宿主机 `S_IFSOCK` 节点进入沙箱可见目录；同时结合 `--unshare-net`（隔离抽象命名空间 socket）与私有 tmpfs `/tmp`、`/run`，更新 `libseccomp` 过滤器放行沙箱进程自身在其私有受控目录内创建和连接路径型 `AF_UNIX` domain socket，以保障本地测试运行器与构建工具正常 IPC。
+2. **Network V2 公网出站与 Git 凭据扩展（B2）**：
+   - 扩展 `network-proxy-broker-v2` 在保留防跨工作区串扰与端到端 TLS 原则的前提下支持：
+     - **IPv4 与 IPv6 公网 HTTPS（`:443`）**（每次连接重新解析全部 A/AAAA 并校验特殊/私网地址 deny-set，按已验证数值 IP 拨号）；
+     - **公开软件源与镜像所需的 HTTP `:80`** 下载；
+     - 宿主受信 broker 层接入用户配置的**上游 HTTP/HTTPS 代理**（上游代理凭据绝不暴露给沙箱内子进程，且禁止借代理探测宿主机任意端口）；
+     - **按 Project 显式配置的受控 HTTPS Git 凭据辅助注入**（`GIT_ASKPASS` / helper，限定域名与用途，绝不向沙箱透传宿主机 `$HOME`、`~/.ssh`、SSH Agent 或全局凭据库）。
+   - 原始 Git SSH（`:22`）及宿主机/公司内网服务按项目白名单穿透明确延后至 `v1.1`。
+3. **受控本机开发预览网关（`Q-012` 用户侧）**：
+   - 闭合 `2026-11-15` 遗留的预览未闭合项：当授权用户在工作台显式开启当前 Workspace 的指定内部服务端口时，宿主预览网关仅将其单向代理至 `127.0.0.1` 上与 Arbor 控制面端口隔离的独立 Origin（绝不绑定 `0.0.0.0`），转发 HTTP 与前端 HMR WebSocket，不转发 Arbor 控制面凭据，并在任务停止、Workspace 撤权或守护进程退出时立即销毁映射。
+4. **环境默认模式解锁与 `KP-017` 独立验证器闭环（B5）**：
+   - 合格 Linux 环境生产默认启用 `NativeOsSupportedOnly` + `WorkspaceWrite × Enabled`；移除首次保存配置将 `"Disabled"` 永久写死的行为，仅当配置显式设定 `overrideMode: "Disabled"` 或环境不合格时停用，且支持 `/api/v1/environment/recheck` 动态恢复。
+   - 独立验证器 `verificationRuntimeDirectory` 迁至 `${ARBOR_DATA_DIR}/verification-runs`（严禁使用 `/tmp`）；删除验证环境准备路径的静默吞异常逻辑（显式持久化阻塞原因与审计）；对包含活跃 Child 排除目录的 Parent Workspace 执行排除感知的分段快照拷贝。

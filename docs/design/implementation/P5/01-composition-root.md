@@ -631,3 +631,20 @@ manifest 的全部元组必须逐项相同。每次 capability 和 effect admiss
 source/high-water、主机及实际产物字节；请求限制不得超过经过测试的 validatedLimits。
 独立离线资格/安装流程可生成并明确安装材料，daemon/provider 自己不能签发 row，
 不能把运行中的 probe success 自动写成 Supported。Windows 信任/签名源保持不变。
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+#### 7. P5 生产组合根与单一运行时上下文契约（归属 P5/01）
+
+1. **闭环 `KP-019`：生产组合根剥离测试替身**：
+   - `apps/single-workspace` 生产依赖、`provider-registry.table.ts` 与默认模型目录彻底移除 `@arbor/provider-fake`、`@arbor/provider-testecho`、`TrustedLocalProcessPortLive` 及 `"model-fake"` 默认回退；测试替身仅允许存在于 `@arbor/testkit` 与测试专用组装入口，防止进入生产 `pnpm deploy --prod` 或发行包。
+2. **单一运行时上下文强制绑定与模式解锁（B5）**：
+   - 启动器（`start-user.mjs` / `start-local.mjs`）与组合根将 `ARBOR_DATA_DIR`、`ARBOR_DB`、`ARBOR_CONFIG`、`ARBOR_SANDBOX_AUTHORITY_DIR`、`ARBOR_BLOB_DIR` 作为同一运行时上下文联合派生并校验；当显式指定数据库或配置上下文时，`sandbox-authority-default` 与 `provider-config` 严禁静默回退至宿主机 `~/.local/share` 或 `./arbor.config.json`（缺失即 fail-closed 报错）。
+   - 移除 `model-setup` 将 `"Disabled"` 永久写入 `arbor.config.json` 的缺陷；生产默认在环境合格时自动进入 `NativeOsSupportedOnly` + `WorkspaceWrite × Enabled`，支持 `/api/v1/environment/recheck` 动态恢复。
+   - `BlobStorePort` 锚定 `${ARBOR_BLOB_DIR}`（严禁 `/tmp/arbor-blobs`），独立验证器临时目录锚定 `${ARBOR_DATA_DIR}/verification-runs`（闭环 `KP-017`）。
+3. **Linux Network V2 资格测试项增量更新（B2）**：
+   - 在既有 V2 资格测试集合基础上，补齐 `v1.0.0` 新增行为的真实受控验证用例：沙箱私有目录路径型 `AF_UNIX` 互通放行、共享只读挂载 `S_IFSOCK` 拦截、IPv4 与 IPv6 公网 `:443`、公开软件源 HTTP `:80`、宿主受信上游代理拨号、按项目 HTTPS Git 凭据注入（且 `$HOME/.ssh` 不可见），以及受控本机预览网关 HTTP + HMR WebSocket 生命周期与停止销毁验证。

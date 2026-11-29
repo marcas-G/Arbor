@@ -1324,3 +1324,20 @@ human-grant rows remain historical and are never rewritten into the new system
 baseline. Any schema change must update the offline upgrader, manifest and
 clean-checkout qualification together; preserved user databases remain outside
 the supported upgrade claim.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 5.3 P1 SQLite Schema 与升级基线修订（归属 P1/04）
+
+1. **`v1.0.0` 唯一公开升级起点与 `arbor_release_lineage`**：
+   - 明确修订原“runtime stays schema56 / preserved user databases remain outside supported upgrade claim”临时约束：在 `v1.0.0` 正式版落地其最终公开基线 Schema（基于 Schema 57 追加本节所需的稳定列/表，并在同一发布 commit 锁定迁移序号、签名、测试夹具与离线升级器），并写入 `arbor_release_lineage` 元数据表标明该库属于 `v1.0.0+` 公开用户谱系。
+   - 对于此前从未公开发布的内部开发期 Schema（如一次性测试库 `36–38`、`44–56` 且缺乏有效公开谱系），继续拒绝自动迁移并输出清晰诊断错误；对于具备有效 `v1.0.0+` 谱系的公开用户库，支持后续版本自动备份后前向迁移。
+2. **核心增量 DDL 契约**：
+   - `works` 表（或关联 1:1 不可变封存表）新增 `sealed_reason_code`、`sealed_at`、`replaced_sealed_work_id` 等封存元数据列/约束，支持 `SealedReadOnly` 只读封存态及替代 Work 溯源而不篡改既有事件日志。
+   - `workspaces` 表新增持久化 `permission_mode TEXT NOT NULL DEFAULT 'Ask' CHECK (permission_mode IN ('Plan', 'Ask', 'Bypass'))`。
+   - 新增 `workspace_permission_rules` 表（按 `workspace_id`、`rule_id`、规范化命令/动作模式指纹、授权范围、创建时间与撤销时间索引），用于保存 `Ask` 模式下“本 Workspace 记住此类操作”的确定性规则。
+   - `projects` 与资源边界修订表支持从 `LegacyUnknown` 经 `RebindProjectDirectory` 追加新授权修订版本，旧修订及其关联 Work 保持不可变只读审计。

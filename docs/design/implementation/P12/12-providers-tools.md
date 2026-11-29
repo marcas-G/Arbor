@@ -222,3 +222,14 @@ This supplement owns only the Linux V2 changes assigned to this document. For V2
   安装，不自动提权、不退回 TrustedLocal，也不把仅文件功能称为交付完成。
 - 配置仍是启动快照；更新、主机/产物漂移、过期或缺失证据导致不可用，不能通过
   CLI/环境变量/模型输出强制宣称 Supported。既有安装不被后台静默切换。
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 9.6 P12 Provider 与工具矩阵（归属 P12/12）
+
+- 生产级原生 Provider 适配器矩阵正式扩展为 `adapters/provider-openai`、`adapters/provider-openai-responses`、`adapters/provider-anthropic` 与 `adapters/provider-gemini`；`provider-fake`、`provider-testecho` 与 `TrustedLocalProcessPortLive` 严格限定于测试套件（`KP-019`），严禁作为生产缺省或回退。
+- 生产内置工具矩阵对齐为 `P4/08` 定义的 12 个内置工具（10 本地 + `fetch@1` + 已配置时可见的 `websearch@1`），关闭未接通授权存储的动态自定义项目工具暴露（`GAP-TOOL-01`）。

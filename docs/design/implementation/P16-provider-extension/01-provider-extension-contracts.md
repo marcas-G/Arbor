@@ -343,3 +343,20 @@ INV-P16-10 qualification evidence 不修改 ModelProfile/Registry/Catalog；资�
 6. 多 deployment 同时在线/路由策略（单 deployment per process，v1 语义不变）。
 
 —— Gate A 文档止于此。实现授权见 `02-extensibility-proof-plan.md`（Gate B 清单）。
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 10.1 P16 协议家族与多部署管理修订（归属 P16/01）
+
+为落实 `B4`（`KP-005`、`Q-004`、`KP-019`），对 `P16/01` 的 Gate A/B 临时范围限制执行以下精确增补：
+1. **解除“不接入真实新 provider 家族”临时限制**：正式将生产 `ProtocolAdapterId` 与 `ProviderProtocolFamily` 矩阵确立为 4 个独立适配器：
+   - `"provider-openai"`（`"openai-chat-completions-sse"`，兼容 OpenAI / DeepSeek / Qwen / OpenRouter 等兼容端点）；
+   - `"provider-openai-responses"`（`"openai-responses"`，原生 Responses API）；
+   - `"provider-anthropic"`（`"anthropic-messages"`，原生 Messages API）；
+   - `"provider-gemini"`（`"gemini-generate-content"`，原生 Gemini API）。
+2. **闭环 `KP-019`（移除生产 `provider-fake` 回退）**：撤销 `§4.1` 环境变量缺失回落 `provider-fake` 的表述；`"provider-fake"` / `"in-process-deterministic"` 与 `"provider-testecho"` 仅归属 `@arbor/testkit` 与离线测试套件，生产环境未配置真实模型部署时必须 fail-closed 返回 `model/configuration-required`。
+3. **解除“单 deployment per process”限制与资格分级**：撤销 `§10.6` 单部署限制，支持运行期多 `ModelDeployment` 增删改查、默认部署切换、密钥轮换与跨回合热生效（保留 `INV-P16-1..10` 与单一 Composition Root 注册表约束）。在 `CapabilityQualification` 上补充输出 `qualificationStatus: "Verified" | "Experimental"`：命中官方发布 `qualified-models.manifest.json` 对应 L3 `bindingFingerprint` 标记为 `Verified`，仅通过实时连接检查的自定义/新模型标记为 `Experimental`（任何协议或 wire model 变更重算指纹）。

@@ -318,3 +318,17 @@ snapshot pruning/retention (5.3): pruned-but-referenced snapshot refused (typed)
   unreferenced snapshots pruned; canonical records untouched
 PostgreSQL adapter absent unless verdict = PostgreSQLRequired
 ```
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 9.4 P12 存储耐久与自动备份契约（归属 P12/05）
+
+1. **`v1.0.0` 升级基线与自动一致性备份**：
+   - 以 `v1.0.0` 最终 SQLite Schema（`arbor_release_lineage` 标记）作为公开用户数据库的唯一升级起点。
+   - 守护进程启动检测到较低公开版本用户库或运行 `arbor upgrade` 时，必须在执行迁移前于 `${ARBOR_DATA_DIR}/backups/auto-<timestamp>-from-v<old>/` 创建一致性快照（SQLite 主库 + `.blobs` 目录 + 每文件 SHA-256 校验清单）。
+   - 默认自动备份保留策略：**最近 5 份且不超过 30 天**，超期自动备份按 FIFO 清理；用户手动触发的命名备份永不纳入自动轮转删除。
+   - 迁移执行或完整性校验失败时无损中止：保留原数据库与备份目录完整不动，阻断守护进程就绪状态并暴露恢复指引。

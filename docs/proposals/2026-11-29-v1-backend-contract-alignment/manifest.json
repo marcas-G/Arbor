@@ -1,0 +1,176 @@
+{
+  "status": "ACCEPTED_AND_APPLIED",
+  "proposal": "docs/proposals/2026-11-29-v1-backend-contract-alignment.md",
+  "proposalSha256": "9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0",
+  "preparerSha256": "e4ef6aa3fae92802b93cc8494fd7837a0921181ab3fe19dc72f8b0517d43f038",
+  "patchSha256": "ec88f8073f1624c7a240a3f3fc9b813cd42f93843f1185c2276da54652a38678",
+  "files": [
+    {
+      "path": "docs/design/01-scenarios.md",
+      "beforeSha256": "6ce4ee71900cfab6c25ad1e71ecef8a05d73644dc6e32f3d5976c579d8b3e173",
+      "afterSha256": "29c2fa42d967bab93c742997307c8d17544fef306489b42d7c044602d06301d4"
+    },
+    {
+      "path": "docs/design/02-system-design.md",
+      "beforeSha256": "833b53b9398f142a2a9fcc91b9f66850fe17993ef89ead29fccc4fab6e07a120",
+      "afterSha256": "193468f4d09f2d8743b85aedaaf8a01d15dacae25aa860391b158a649fde35cf"
+    },
+    {
+      "path": "docs/design/03-detailed-implementation-design.md",
+      "beforeSha256": "108b534c390d11fb3ffa16de2a10f7fb708c2a313c1894d8da23634fe3b2c1ed",
+      "afterSha256": "af3ac45d1756899a8b1edc50d1233ad5238fe8bf4df9204458fd6b8dcb5b40a5"
+    },
+    {
+      "path": "docs/design/implementation/P1/00-contract-index.md",
+      "beforeSha256": "3b5cbd05a0c6e8881d98af8ff2fe8a893ebd1c5c6b310beb7820aa5afd8f5a0a",
+      "afterSha256": "b2d16d0bdc55f0f68b1af8d14ca9b7fb466185bfc3a4e7109b03351b3cd2e16c"
+    },
+    {
+      "path": "docs/design/implementation/P1/01-command-contracts.md",
+      "beforeSha256": "d0e4f667227ec6841efb3f175e7af1ef2d4b8f9f290eeca015de52fa82bd14a0",
+      "afterSha256": "7999f9bff13e4c92b94557e1345be4f383c5176cdf32891abdc3ea0da46fbadb"
+    },
+    {
+      "path": "docs/design/implementation/P1/02-port-contracts.md",
+      "beforeSha256": "3304e968ee983ec8f52c685899d1e3218024fe2ab5eda96eb9894801e8afd87f",
+      "afterSha256": "79793e33cd983b1677430ce384f81fab07a5b5b5316e3d2cbee43f2e0573c5a4"
+    },
+    {
+      "path": "docs/design/implementation/P1/04-sqlite-schema.md",
+      "beforeSha256": "ad98c2b9c0709ce2732314a50b125a90c5427c8660beac93f45afb7f7119de7f",
+      "afterSha256": "8eaf93ff08d3cb622392d50e49441ea8512c42c5cda2c9f563b5e3d2e9f8f66d"
+    },
+    {
+      "path": "docs/design/implementation/P1/06-recovery-matrix.md",
+      "beforeSha256": "a229aa3d6b994b441e575f42d45dbdcfb68041aacd02f84773585bdb45641069",
+      "afterSha256": "c67570e159e03a57e58405d8f77ad665a1caccabe6b900c68db64f2cc3c01868"
+    },
+    {
+      "path": "docs/design/implementation/P4/00-contract-index.md",
+      "beforeSha256": "b914b1558b7c7d715e886eb99bfdf7eff0d948d7abe877e9b6da020d2159dcd1",
+      "afterSha256": "4f393530705b21e336019f0a465e8d909c435abfe5c57a4b310c9ada7607585e"
+    },
+    {
+      "path": "docs/design/implementation/P4/01-tool-contracts.md",
+      "beforeSha256": "8ef252a5058de35e7e650f691575000761452daba3a784e899e81cdd8fc49be3",
+      "afterSha256": "4f3bd9c7cc510c84b598277effddf77942aedbae79f6f7048225f89d86661215"
+    },
+    {
+      "path": "docs/design/implementation/P4/02-tool-runtime-pipeline.md",
+      "beforeSha256": "9397f488f828e544d946cbba87079d72ec4ebda7c8dff5485e2a98753f42b4d6",
+      "afterSha256": "6aa9f897f5544e43c032dfeee21d43ae997276b46ba35a3ce4e94ebf4998a1d8"
+    },
+    {
+      "path": "docs/design/implementation/P4/03-authority-permission-approval.md",
+      "beforeSha256": "75b1cb542aa8877c1afe6281090a52acc6283d82a5914af85c9756ad348a20b1",
+      "afterSha256": "f595daebdcb31e07f17d21704cf412b638e83ab0a9fc3f189fc11d5041c74e51"
+    },
+    {
+      "path": "docs/design/implementation/P4/04-sandbox.md",
+      "beforeSha256": "2ee776e4d5c26a3a7ec1202315b8bd5c585f3e79ba94e45437fc072ed2d64696",
+      "afterSha256": "470229bc1087b862c7b074295d44d55a2ed5fb83ac3974850338aad2d30373ee"
+    },
+    {
+      "path": "docs/design/implementation/P4/06-invocation-persistence-reconciliation.md",
+      "beforeSha256": "eee42e42b6ab8180b847a9919c4c3bc216c9d0d8d01ec29aa2b8c99dca6929c1",
+      "afterSha256": "f4ca352981b7a8d704a899e1655366c3e2e4bb2140582533a6004d9d0a7d5288"
+    },
+    {
+      "path": "docs/design/implementation/P4/07-blob-artifact.md",
+      "beforeSha256": "f81d0f804a6c0eb71339ec621b2fbb1e53ab6131a320a2dfa9e412a80f7deb39",
+      "afterSha256": "52ef056d8fa7429aed313821000e6ddaad316f028e6f3629e010b9aa4d7d16ac"
+    },
+    {
+      "path": "docs/design/implementation/P4/08-minimal-tools.md",
+      "beforeSha256": "399acd22e3dad0cfdb456ae3e891aa2d2276a97498994434523dab0518b622a7",
+      "afterSha256": "b527337c12cfac4a7f3ba215c6fe5f4ba44d9dc4bee97e37275498b1ae37b452"
+    },
+    {
+      "path": "docs/design/implementation/P5/01-composition-root.md",
+      "beforeSha256": "6f0111b972d82c23fe8673e56aa492ec6f809d65617e2160b225591a26f3996a",
+      "afterSha256": "99671a0cf7231543e4a7a0c64d61d555b60b3e1bb22d377c5e714a16169aaec1"
+    },
+    {
+      "path": "docs/design/implementation/P10/02-attention-readmodel.md",
+      "beforeSha256": "9a114e15b6475130329c9ff865c4064451b5b6462acaa1f74ce7a55a3c37e329",
+      "afterSha256": "b8da1bdee9e344c14695cc9d4f39881ac9275853253d619b54a59f94ce5a98ea"
+    },
+    {
+      "path": "docs/design/implementation/P10/05-surface-actions-transport.md",
+      "beforeSha256": "8a831beb09d5b5947823f3f84371341a11201aac36cc7e1de00a3835e11d0346",
+      "afterSha256": "a4a4ea5090bdad76159060c14e57110e09f8f7fb9e6e49140dc3d28f59b10f33"
+    },
+    {
+      "path": "docs/design/implementation/P12/00-contract-index.md",
+      "beforeSha256": "92c45d8d982f4ec4f6dca348e2c5d7dcd4ec47e36ea9094287ad1b93a5151c82",
+      "afterSha256": "863cee5e3ea0314c4e3fe2888bc72d63faa95c2e76caaccb313d0d69c88bdbd2"
+    },
+    {
+      "path": "docs/design/implementation/P12/01-plugin-sdk-spi.md",
+      "beforeSha256": "d9081dc9d896b7d350d568c175b7a67018e188a816b1177c5f8e9acf83ea6923",
+      "afterSha256": "03bd4d8b7414ab42402d1b35b0dc9457f5234aed202104831c17841ff0cfb064"
+    },
+    {
+      "path": "docs/design/implementation/P12/02-authority-resolver.md",
+      "beforeSha256": "49e9d294773c2af6b18f4cf53288a626b1f50c2dcb76aeac61efdf623758c0d8",
+      "afterSha256": "a06bc5ae84ce0d2a54c01842cfb872454f9b62bafa8d8a52e88bd145a53b736e"
+    },
+    {
+      "path": "docs/design/implementation/P12/04-observability-health-usage.md",
+      "beforeSha256": "48be4b0bf99272c057d02d9beda3064662027fe495d7e7d6e4042014bb568e53",
+      "afterSha256": "634e162e892920ee72599ec0c1cf12ec3ba4e20289625dfdd173e4956d00f8e8"
+    },
+    {
+      "path": "docs/design/implementation/P12/05-storage-scale-durability.md",
+      "beforeSha256": "5dad5c032e0ec2e9ad0fb394709705a18ad36a4244b6d048252406d7e6fbfcbc",
+      "afterSha256": "2304ecf7c14e1df00a7208046ecbb475f02e1996922542da02aaaec88d871e31"
+    },
+    {
+      "path": "docs/design/implementation/P12/07-toolcatalog-model-facing.md",
+      "beforeSha256": "617ef0a39b73883708259d5b7ae56da0099043edbd3e5a6743e3b01c1dc0d62d",
+      "afterSha256": "59b81f2168d2c01770b85355e83ed964f88ec60bd3728b94574496dfb94858d2"
+    },
+    {
+      "path": "docs/design/implementation/P12/10-transport-shells.md",
+      "beforeSha256": "5e08f6e28aece460c0c4ed7132fab041f26e2d200b4d33adf7ee204931f316cd",
+      "afterSha256": "bf5f282e39909e81df700c51b6eaacbb220d8870fb9e20df6f82f2026251916f"
+    },
+    {
+      "path": "docs/design/implementation/P12/12-providers-tools.md",
+      "beforeSha256": "29449d3d79ffa677c0e2d6df5bee890b22f7917f1551391f69594b327f1356cb",
+      "afterSha256": "a5945534dbea688a6c966fa1d24decaecb3643e4df50807708967703166d8971"
+    },
+    {
+      "path": "docs/design/implementation/P12/13-security-performance.md",
+      "beforeSha256": "71bea7af54d13713b6ba533692d24a0fe2265d55042afd4e27fb887b19caebb7",
+      "afterSha256": "f9be67cb5fa62d3f6fc352a55a1773e03b49641f76caa95c6bf30979ff0c1717"
+    },
+    {
+      "path": "docs/design/implementation/P12/14-acceptance.md",
+      "beforeSha256": "14e100f175bb0448bf6420f62e98d3933b4c8bc3f09f9cbc4c8ec589190f04ff",
+      "afterSha256": "80edac862996cb3ffdd9d9cd385246d4afd597a8e89e5ffc28dcac2335afb0b8"
+    },
+    {
+      "path": "docs/design/implementation/P16-provider-extension/01-provider-extension-contracts.md",
+      "beforeSha256": "660e9774caddababf060b8e7758da3d9cb502523c5a39c3f6838fbf86204368f",
+      "afterSha256": "76599cb3bf3cd884ccee73753aaa59126a1cad5b09bb0da69d3231a159d1ca55"
+    },
+    {
+      "path": "docs/design/implementation/P16-provider-extension/02-extensibility-proof-plan.md",
+      "beforeSha256": "1b6124f217df5e127ae8e22ad216fdee89fbfa04dfaa9d662d188b1d423f749d",
+      "afterSha256": "1ebd734762c3153c812b58d76592d9bb6b30ee6ecdc2ceab2cc43bb6e261afca"
+    },
+    {
+      "path": "docs/design/implementation/P16-provider-extension/03-gate-c-usage-continuation-semantics.md",
+      "beforeSha256": "9b49a3a271a2ecbee7be0162cd8bea193e78f192c89f108a8d78d2895b7be63e",
+      "afterSha256": "35dc73114fe706c31f8a45ca7f29d9b5fee732a5879a405b6538f36bf4b94bb8"
+    },
+    {
+      "path": "docs/design/implementation/P16-provider-extension/04-gate-c-qualification-and-test-plan.md",
+      "beforeSha256": "6fd4ffde70ac055683cda922084b1ed339d1cff750bb044cee35999ff244aead",
+      "afterSha256": "f570733c7c66e4372b839e990f0d3a71077afc9cae75c90d1b8fa8961fc6fb90"
+    }
+  ],
+  "designFilesModifiedByPreparation": false,
+  "acceptedAt": "2026-11-29"
+}

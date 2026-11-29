@@ -387,3 +387,19 @@ The authority/approval boundary still rereads the current Workspace fact,
 ResourceBoundary, ownership, provider qualification and revocation state before
 binding an Execution. Exact sensitive-action approval remains independent and
 cannot be satisfied by the baseline fact.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 6.2 P4 双轴权限、3 档模式与 Shell 风险分类（归属 P4/03）
+
+1. **Axis 2：Workspace 3 档持久权限模式（`Plan | Ask | Bypass`）**：
+   - **`Plan`（只读规划档）**：仅允许只读文件工具（`read@2`、`list@2`、`glob@1`、`grep@1`）与只读联网工具（公开 `fetch@1`、已配置 `websearch@1`）；拒绝一切文件写/删/改（`write@1`、`edit@1`、`patch@2`、`delete@1`、`move@1`）与 `shell@3` 执行。
+   - **`Ask`（默认推荐档）**：自动放行当前 Workspace `ResourceBoundary` 内的文件增删改工具、公开只读 `fetch@1`、已配置 `websearch@1`，以及经 `shell-risk-classifier` 判定为常规本地读取/构建/测试的 `shell@3` 命令；凡识别为向外写副作用（如 `git push`、包发布 `npm/pnpm/yarn/cargo/twine/gem publish`、`gh pr create/merge`、`scp/rsync`、含写方法或上传标志的 `curl/wget` 等）或跨边界高危操作，自动挂起进入 `ask` 审批（支持“仅批准本次”或“本 Workspace 记住同类规则”）。
+   - **`Bypass`（沙箱内免弹窗全自治档）**：在当前 Workspace 的 Linux `bwrap` 物理沙箱边界内跳过常规工具与命令审批弹窗；**绝不**放宽或禁用 Axis 1 OS 沙箱、**绝不**跳过独立验证（Independent Verification）、**绝不**跳过 `AcceptWorkOutcome`、且**绝不**解除 `OutcomeUnknown` 禁止自动重放约束。
+2. **层级约束与权限解耦（`Q-015`）**：
+   - Child Workspace 有效权限模式不得高于其 Parent 当前上限；用户显式撤权后 Parent 不得代为重新授予。
+   - `fetch@1`/`websearch@1` 的网络读取权限与 `shell@3` 的外发写入权限严格解耦：允许读取某外部域名绝不隐式授权 `shell@3` 向该域名免审推送、发布或上传任何内容；不以重型内容 DLP 承诺替代清晰的行为审批边界。

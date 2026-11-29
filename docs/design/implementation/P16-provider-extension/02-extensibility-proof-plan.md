@@ -173,3 +173,14 @@ B-10 Scope guards 复核：无真实新家族接入；无 cache/continuation 实
 - **不做** conformance 对真实网络的依赖（A 系全部离线；真实端点行为归 E5/capability）。
 - **风险 R1**: WL 文件被塞入逻辑代码 → E2/E1 的扫描同时覆盖 WL（WL 中禁止出现除数据字面量外的可执行语句，lint 级检查并入 p16 architecture 测试）。
 - **风险 R2**: 新家族绕过 registry 直接被 composition 引用 → E2 封闭集合不含新家族路径即红。
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 10.2 P16 一致性证明与热更新边界（归属 P16/02）
+
+- 将 `E3` Conformance 套件与 `E5` 证明边界扩展至全部 4 个原生生产适配器（`provider-openai`、`provider-openai-responses`、`provider-anthropic`、`provider-gemini`），全面验证流式 SSE 解析、工具调用严格配对、截断 JSON/未知终止态 fail-closed（`ProtocolViolation`）、取消信号响应与无密钥凭证拒绝。
+- 将 `provider-fake` / `provider-testecho` 明确归位为离线 Conformance 与测试夹具底座；解除 `§7`“不做多 deployment 切换”限制，确保多模型切换在下一轮 Turn/Execution 生效的同时不破坏 `ProviderPort` 单点构造（`E2`）与零自动发现（`INV-P16-3`）。

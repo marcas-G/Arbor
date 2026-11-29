@@ -189,3 +189,26 @@ existing full-bundle/registry/boundary CAS and schema-50 storage remain
 unchanged. No new result version, SQL object, migration, event, rejection
 tag, or implementation authorization is introduced. Accepted proposal SHA-256
 `02D2687AA87D6E2B08D06090F293961CCBCFDFF884B6348872D42AFAA59B3013`.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+#### 1. 提案目的、版本基线与严格职责边界
+
+本提案将项目负责人最终确认的 `v1.0.0` 后端产品决策 `B1`–`B6`（闭合 `Q-001`–`Q-003`、`Q-005`、`Q-009`–`Q-015` 及 `KP-000`、`KP-002`、`KP-003`、`KP-005`、`KP-013`、`KP-014`、`KP-017`、`KP-018`、`KP-019`、`GAP-TOOL-01`），按 `GOVERNANCE.md` 精确落地到冻结设计链（`01-scenarios.md` v1.13、`02-system-design.md` v1.28、`03-detailed-implementation-design.md` v1.69）及其所属实现子合同。
+
+本提案严格遵守以下边界：
+- **前后端并行解耦**：不修改 `P13/**`、`P14/**` 与 `apps/web/**` 组件实现；`@arbor/api-contracts` 在保持既有前端类型与测试锚点兼容的前提下，以 `effect/Schema` 增量导出后端新契约。
+- **不直接宣称实现或资格完成**：本提案仅授权并固定 `v1.0.0` 后端目标合同；实际代码实现、单元测试、架构检查与同 commit Linux 发布资格仍须逐项通过门禁验证。
+- **历史提案与设计链对齐**：同步将 `docs/proposals/2026-11-15-linux-workspace-network-v2/manifest.json` 的治理状态从历史遗留的 `PREPARED_NOT_ACCEPTED` 对账为 `ACCEPTED_AND_APPLIED`（保留原 `9801a907...` 提案文件与全部历史 SHA-256 记录不变），消除设计文档引用与提案清单之间的状态矛盾。
+
+##### 5.0 P1 合同索引增补（归属 P1/00）
+
+本补充将 `v1.0.0` 后端对齐包（`B1`、`B5`）索引至 P1 子合同：
+- `P1/01-command-contracts.md`：增补 `CreateReplacementWork`、`RebindProjectDirectory`、`SetWorkspacePermissionMode`、`ResolveOutcomeUnknownAction` 及 `SealedReadOnly` / 未重绑只读旧 Project 拒止规则；
+- `P1/02-port-contracts.md`：增补封存态、目录重绑、Workspace 权限模式与记住规则、`arbor_release_lineage` 存储端口语义；
+- `P1/04-sqlite-schema.md`：确定 `v1.0.0` 最终公开 Schema 基线、`arbor_release_lineage`、Work 封存字段、Workspace `permission_mode` 与记住规则表；
+- `P1/06-recovery-matrix.md`：补充 `v1.0.0+` 升级前一致性备份、SHA-256 校验与迁移失败无损中止矩阵。

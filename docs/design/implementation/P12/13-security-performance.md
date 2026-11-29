@@ -558,3 +558,17 @@ manifest 的全部元组必须逐项相同。每次 capability 和 effect admiss
 source/high-water、主机及实际产物字节；请求限制不得超过经过测试的 validatedLimits。
 独立离线资格/安装流程可生成并明确安装材料，daemon/provider 自己不能签发 row，
 不能把运行中的 probe success 自动写成 Supported。Windows 信任/签名源保持不变。
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 9.7 P12 安全与性能规则演进（归属 P12/13）
+
+1. **Network V2/V2.1 规则与控制字节演进（B2）**：
+   - 在保留 V1 与历史 `2026-11-15` V2 编码只读可审计解码的前提下，为 `v1.0.0` 定义演进后的沙箱网络规则与控制字节（版本化 closed codec），正式放行：IPv4 + IPv6 已验证公网 `:443`、公开软件源 HTTP `:80`、沙箱私有目录路径型 `AF_UNIX` socket、宿主受信上游 HTTP/HTTPS 代理，以及按 Project 限域的 Git HTTPS 凭据通道（继续阻断共享挂载 `S_IFSOCK`、宿主机 `$HOME/.ssh`、私网/回环/链路本地与宿主机接口）。
+   - 受控本机预览网关强制绑定 `127.0.0.1` 独立 Origin、禁止 `0.0.0.0`、剥离 Arbor 控制面认证头，并在停止/撤权/退出时强制关闭连接与监听。
+2. **权限、外发防护与工具安全基线（B5）**：
+   - 强制落实 `Plan / Ask / Bypass` 3 档状态机、`shell-risk-classifier` 外发写拦截、`fetch`/`websearch` 与 `shell` 权限解耦、`OutcomeUnknown` 非自动重放，以及 `KP-017`（受控数据目录临时副本）与 `KP-018`（掩码密钥同时保留真实 `command`/`cwd`/目标，畸形 JSON 禁批）。

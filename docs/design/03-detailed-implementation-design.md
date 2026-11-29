@@ -1,10 +1,10 @@
 # Arbor Detailed Implementation Design
 
-**Version:** 1.68\
+**Version:** 1.69\
 **Status:** TOP-LEVEL ARCHITECTURE FROZEN — Minimal Architecture Convergence accepted; Workspace default execution capability accepted; MAC-P1 authorized\
-**Supersedes:** v1.67\
-**Date:** 2026-11-20\
-**Depends on:** `Arbor System Design Specification v1.27`
+**Supersedes:** v1.68\
+**Date:** 2026-11-29\
+**Depends on:** `Arbor System Design Specification v1.28`
 
 **Governance changes (v1.64 → v1.65): accepted Native durable pre-effect denial supplement V2**
 
@@ -8715,3 +8715,34 @@ For a qualified Linux release, the composition's startup snapshot defaults to
 `NativeOsSupportedOnly`; `Disabled` is used only for explicit stop/rollback or
 an unavailable qualified environment. The historical Windows
 `ReadOnly × Disabled` candidate does not constrain the Linux qualified tuple.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+#### 1. 提案目的、版本基线与严格职责边界
+
+本提案将项目负责人最终确认的 `v1.0.0` 后端产品决策 `B1`–`B6`（闭合 `Q-001`–`Q-003`、`Q-005`、`Q-009`–`Q-015` 及 `KP-000`、`KP-002`、`KP-003`、`KP-005`、`KP-013`、`KP-014`、`KP-017`、`KP-018`、`KP-019`、`GAP-TOOL-01`），按 `GOVERNANCE.md` 精确落地到冻结设计链（`01-scenarios.md` v1.13、`02-system-design.md` v1.28、`03-detailed-implementation-design.md` v1.69）及其所属实现子合同。
+
+本提案严格遵守以下边界：
+- **前后端并行解耦**：不修改 `P13/**`、`P14/**` 与 `apps/web/**` 组件实现；`@arbor/api-contracts` 在保持既有前端类型与测试锚点兼容的前提下，以 `effect/Schema` 增量导出后端新契约。
+- **不直接宣称实现或资格完成**：本提案仅授权并固定 `v1.0.0` 后端目标合同；实际代码实现、单元测试、架构检查与同 commit Linux 发布资格仍须逐项通过门禁验证。
+- **历史提案与设计链对齐**：同步将 `docs/proposals/2026-11-15-linux-workspace-network-v2/manifest.json` 的治理状态从历史遗留的 `PREPARED_NOT_ACCEPTED` 对账为 `ACCEPTED_AND_APPLIED`（保留原 `9801a907...` 提案文件与全部历史 SHA-256 记录不变），消除设计文档引用与提案清单之间的状态矛盾。
+
+#### 4. 详细设计总纲与包依赖矩阵修订（归属 03-detailed-implementation-design.md）
+
+在 DID `v1.69` 中固定以下可执行边界与包依赖增补：
+
+1. **持久化 Schema 与升级起点（DID §9）**：
+   - 将 `v1.0.0` 发布时的最终 SQLite Schema（在 Schema 57 基础上按 `P1/04` 追加 `v1.0.0` 基线扩展）确立为公开用户数据库升级起点，写入 `arbor_release_lineage` 元数据表标识公开版本谱系；未公开发布的开发期测试数据库（如一次性夹具 `36–38`、`44–56`）继续不纳入公开自动升级支持。
+   - 持久化模型新增：Work 级 `SealedReadOnly` 封存元数据、Workspace 级 `permission_mode`（`'Plan' | 'Ask' | 'Bypass'`，默认 `'Ask'`）与 `workspace_permission_rules` 记住规则表，以及 `OutcomeUnknown` 人工处置状态追踪。
+2. **包依赖矩阵修订（DID §10.4.1 `ALLOWED_EDGES`）**：
+   - 新增 3 个生产 Provider 适配器包，保持严格 `adapters/* -> ["domain", "ports"]` 约束：`provider-openai-responses`、`provider-openai`、`provider-anthropic`、`provider-gemini`。
+   - 移除全仓零生产引用的 3 个孤立适配器包：`environment-local`、`sandbox-worktree`、`worker-transport`。
+   - `@arbor/api-contracts` 在保持 `["domain"]` 内部依赖的前提下使用仓库已锁定的 `effect`（`effect/Schema` + `StandardSchemaV1`）导出前后端共享运行时校验 Schema、4 协议族配置契约、3 档权限模式、`ExecutableApprovalInspectionDto`、`SealedRecordInfo` 及双语 `zh-CN`/`en` 结构化错误码目录（替换 `F18VerificationSignalReconciliation` 裸暴露并在反序列化边界保留只读历史兼容）。
+   - 生产组合根 `apps/single-workspace` 彻底移除 `@arbor/provider-fake`、`@arbor/provider-testecho` 与 `TrustedLocalProcessPortLive` 生产依赖（闭环 `KP-019`）。
+3. **跨模块技术合同索引（DID §11 / §14 / Appendix C）**：
+   - 新增核心命令与服务边界：`SetWorkspacePermissionMode`、`ResolveOutcomeUnknownAction`、`CreateReplacementWork`、`RebindProjectDirectory`、`shell-risk-classifier`、`work-diff-service`、`workspace-preview-gateway`、`network-proxy-broker-v2`（IPv4/IPv6/`:80`/上游代理/Git HTTPS 凭据）、`external-service-settings`、`user-db-migrator` 与 `backup-manager`。
+   - 各详细字段、DDL、HTTP 路由、沙箱 seccomp 规则及 L1/L2/L3 资格判据分别由 `P1`、`P4`、`P5`、`P10`、`P12` 与 `P16-provider-extension` 子合同精确拥有。

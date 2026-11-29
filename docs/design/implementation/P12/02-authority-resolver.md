@@ -628,3 +628,16 @@ remain separate. Missing qualification is an environment/installation
 condition, not a reason to manufacture a grant or silently fall back to an
 unisolated provider. User Revoked state remains durable and can be reversed
 only by an explicit user action.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 9.2 P12 纯解析器扩展（归属 P12/02）
+
+保持 `AuthorityResolver` 纯无副作用边界（`R = never`）：
+- **`SetWorkspacePermissionMode`**：校验目标模式 `Plan | Ask | Bypass` 不超出 Parent Workspace 当前有效权限上限，且不存在用户显式撤权锁；任何越权请求返回确定性拒绝。
+- **`ResolveOutcomeUnknownAction`**：校验当前动作确实处于未结算 `OutcomeUnknown` 状态及调用主体合法性，禁止重放已终结或非本 Work/Workspace 归属的动作。
+- **`CreateReplacementWork` / `RebindProjectDirectory`**：校验目标 Work 确为 `SealedReadOnly`（或目标 Project 确为 `LegacyUnknown`），由本地授权人类主体发起，并生成独立审计修订。

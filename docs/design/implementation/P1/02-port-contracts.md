@@ -484,3 +484,17 @@ The port contract must expose enough typed state for the composition to
 distinguish `NotInitialized`, `Granted`, `Revoked`, `Expired` and
 `Unavailable` before admitting an executable Work. Existing exact
 per-Execution policy binding remains downstream of this persistent fact.
+
+## v1.0.0 backend contract alignment supplement (B1–B6)
+
+Accepted under `ACCEPT_V1_BACKEND_CONTRACT_ALIGNMENT`; proposal SHA-256 `9d1e225fb06d585622efb8be45e3ed8d0d84282d1141605993515b66d9ad53c0`.
+
+This supplement owns only the `v1.0.0` backend contract clauses (B1–B6) assigned to this document. It aligns upgrade baselines, Linux Workspace Network V2 + local preview, 12 built-in tools, 4 native provider adapters, dual-axis 3-tier permissions + `OutcomeUnknown` non-replay, and Linux release deliverables without modifying `P13/**`, `P14/**`, or `apps/web/**`.
+
+##### 5.2 P1 端口契约增补（归属 P1/02）
+
+1. **Repository / Store 端口增补**：
+   - `WorkRepository` 支持持久化读取与写入 `sealedReadOnly` 封存元数据及 `replacedSealedWorkId` 溯源引用，并在写入/派发路径强制校验非封存态不变量。
+   - `ProjectRepository` / `WorkspaceRepository` 支持 `RebindProjectDirectory` 事务性追加新资源边界修订（保留历史只读记录不变）以及读取当前有效绑定状态。
+   - `WorkspaceAuthorityStore` / `PermissionRuleStore` 支持持久化读写 Workspace `permissionMode`（默认 `Ask`）、Parent 上限校验所需快照以及 Workspace 级记住命令规则（支持单条撤销与清空）。
+   - `ReleaseLineageStore` 提供读取与初始化 `arbor_release_lineage`（记录公开基线版本与最终 Schema 编号）的只读/迁移门禁接口。
