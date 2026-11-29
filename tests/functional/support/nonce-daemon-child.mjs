@@ -14,6 +14,7 @@ import { parse, WorkspaceId } from "../../../packages/domain/dist/index.js";
 import {
   createAh19StartupDiagnosticProbe,
   createFunctionalDaemonListenReporter,
+  createFunctionalModelSetup,
 } from "./functional-daemon-lifecycle.mjs";
 
 const onWebTransportListening = createFunctionalDaemonListenReporter();
@@ -105,7 +106,9 @@ const webTransport = {
   port,
   host,
 };
+const modelSetup = createFunctionalModelSetup();
 const config = {
+  ...(modelSetup === undefined ? {} : { modelSetup }),
   projectResourceProfiles,
   ...(projectDirectories === undefined ? {} : { projectDirectories }),
   webTransport,

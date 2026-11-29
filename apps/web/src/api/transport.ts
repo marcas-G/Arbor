@@ -13,6 +13,10 @@ import type {
   ViewRequestMap,
   ViewResponseMap,
 } from "@arbor/api-contracts";
+import {
+  detectConfigurationRequiredReason,
+  notifyConfigurationRequired,
+} from "./modelConfigurationEvents.js";
 
 export type ViewOutcome<Res> =
   | { readonly ok: true; readonly dto: Res }
@@ -123,6 +127,17 @@ export const fetchProjectResources = async (
     };
   }
   const envelope = parsed as Record<string, unknown>;
+  const configReason = detectConfigurationRequiredReason(
+    response.status,
+    envelope,
+  );
+  if (configReason !== null) {
+    notifyConfigurationRequired(configReason);
+    return {
+      ok: false,
+      problem: localProblem(configReason),
+    };
+  }
   const body = envelope.body;
   if (envelope.ok !== true || typeof body !== "object" || body === null) {
     return {
@@ -196,6 +211,14 @@ export const fetchProjectDirectory = async (
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     const parsed: unknown = await response.json();
+    const configReason = detectConfigurationRequiredReason(
+      response.status,
+      parsed,
+    );
+    if (configReason !== null) {
+      notifyConfigurationRequired(configReason);
+      return { ok: false, problem: localProblem(configReason) };
+    }
     if (typeof parsed === "object" && parsed !== null) {
       const record = parsed as Record<string, unknown>;
       if (
@@ -251,6 +274,14 @@ export const fetchView = async <View extends keyof ViewRequestMap & string>(
     return { ok: false, problem: localProblem("view/non-json-body") };
   }
   if (typeof parsed === "object" && parsed !== null) {
+    const configReason = detectConfigurationRequiredReason(
+      response.status,
+      parsed,
+    );
+    if (configReason !== null) {
+      notifyConfigurationRequired(configReason);
+      return { ok: false, problem: localProblem(configReason) };
+    }
     const record = parsed as Record<string, unknown>;
     if (record.ok === true && "body" in record) {
       const body = record.body;

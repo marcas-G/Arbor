@@ -1,4 +1,5 @@
 import type { SettingsMessages } from "../../types.js";
+import { modelServicesZhCN } from "./modelServices.js";
 
 export const settingsZhCN: SettingsMessages = {
   eyebrow: "项目配置",
@@ -58,4 +59,5 @@ export const settingsZhCN: SettingsMessages = {
     refreshHint: "刷新页面后可能需要重新连接。",
     disconnectButton: "断开连接",
   },
+  modelServices: modelServicesZhCN,
 };
