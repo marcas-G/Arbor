@@ -10,6 +10,7 @@ import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
+import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
 import {
   type ConversationMessage,
   useConversation,
@@ -531,6 +532,7 @@ export function ConversationTab({
           ) : null}
         </div>
       )}
+      <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
       {isRoot ? (
         <div className="flex flex-col gap-2 rounded-lg border border-solid border-border-strong bg-card px-3 pt-2 pb-3 shadow-card transition focus-within:border-accent-foreground focus-within:shadow-float [&_.arbor-field-label]:text-primary [&_.arbor-button-primary]:min-w-[76px]">
           <SubmitHumanMessageForm

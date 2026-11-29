@@ -32,6 +32,7 @@ import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { MonoText } from "../../components/MonoText.js";
+import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { Sheet } from "../../components/Sheet.js";
 import { Tabs } from "../../components/Tabs.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
@@ -45,6 +46,10 @@ import { useI18n } from "../../i18n/I18nProvider.js";
 import type { TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import {
+  deriveWorkspaceSelfHealingScenario,
+  SelfHealingBlockCard,
+} from "../../problems/SelfHealingBlockCard.js";
 import { useSession } from "../../session/SessionContext.js";
 import { statusTone } from "../../tokens.js";
 import { CurrentWorkView } from "../../views/CurrentWorkView.js";
@@ -201,6 +206,11 @@ function WorkspaceHeader({
                   }
                 />
               )}
+              <PermissionModeSwitch
+                projectId={projectId}
+                workspaceId={workspaceId}
+                detail={detail.data}
+              />
             </div>
             <p className={styles.purpose}>
               {detail.data.responsibility.purpose}
@@ -271,8 +281,16 @@ function OverviewTab({
   const activeExecutionId =
     detail.data?.currentWork?.activeExecution?.executionId ??
     detail.data?.executionSummary?.executionId;
+  const selfHealScenario = deriveWorkspaceSelfHealingScenario(detail.data);
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
+      {selfHealScenario === null ? null : (
+        <SelfHealingBlockCard
+          scenario={selfHealScenario}
+          projectId={projectId}
+          workspaceId={workspaceId}
+        />
+      )}
       {currentWork.isPending ? (
         <Empty>{t("views.loading")}</Empty>
       ) : currentWork.isError ? (

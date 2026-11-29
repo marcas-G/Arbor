@@ -15,12 +15,26 @@ import {
 } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
+import {
+  deriveWorkSelfHealingScenario,
+  SelfHealingBlockCard,
+  type SelfHealingWorkBinding,
+} from "../problems/SelfHealingBlockCard.js";
 import { statusTone } from "../tokens.js";
 import { EnumBadge, TimeText } from "./shared.js";
 
 /** Read-only rendering of the canonical Work Detail projection. */
-export function WorkDetailView({ view }: { readonly view: WorkDetailRes }) {
+export function WorkDetailView({
+  view,
+  workBinding,
+  rootWorkspaceId,
+}: {
+  readonly view: WorkDetailRes;
+  readonly workBinding?: SelfHealingWorkBinding | undefined;
+  readonly rootWorkspaceId?: string | undefined;
+}) {
   const { t } = useI18n();
+  const selfHealScenario = deriveWorkSelfHealingScenario(view);
   const accepted = view.acceptedResult;
   const blocked = view.blockedEpisode;
   const terminalProviderFailure = view.terminalProviderFailure;
@@ -242,6 +256,16 @@ export function WorkDetailView({ view }: { readonly view: WorkDetailRes }) {
               <TimeText at={accepted.acceptedAt} />
             </div>
           </section>
+        )}
+        {selfHealScenario === null ? null : (
+          <SelfHealingBlockCard
+            scenario={selfHealScenario}
+            projectId={view.projectId}
+            workspaceId={view.workspaceId}
+            rootWorkspaceId={rootWorkspaceId}
+            workBinding={workBinding}
+            showFailureBadge={false}
+          />
         )}
       </div>
     </Card>

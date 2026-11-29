@@ -25,6 +25,10 @@ import {
 } from "../../i18n/enumMaps.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import {
+  deriveAttentionSelfHealingScenario,
+  SelfHealingBlockCard,
+} from "../../problems/SelfHealingBlockCard.js";
 import { useSession } from "../../session/SessionContext.js";
 import { statusTone } from "../../tokens.js";
 import { EnumBadge, TimeText } from "../../views/shared.js";
@@ -248,6 +252,17 @@ function AttentionInspection({
       >
         {t("views.attentionPage.openTargetWorkspace")}
       </Button>
+      {(() => {
+        const selfHealScenario = deriveAttentionSelfHealingScenario(row);
+        return selfHealScenario === null ? null : (
+          <SelfHealingBlockCard
+            scenario={selfHealScenario}
+            projectId={projectId}
+            workspaceId={row.targetWorkspaceId}
+            showFailureBadge={false}
+          />
+        );
+      })()}
       {row.source === "VerifierOrphan" &&
       row.availableActions?.includes("RetryVerification") === true &&
       row.workId !== undefined &&

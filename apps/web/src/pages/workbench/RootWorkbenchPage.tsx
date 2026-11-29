@@ -14,6 +14,7 @@ import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
+import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
@@ -217,9 +218,17 @@ function ConversationPane({
             </h2>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-solid border-primary/20 bg-accent px-2 py-1 text-caption font-semibold text-primary before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
-          {t("views.workbench.mainConversation")}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {presented === null || presented === undefined ? null : (
+            <PermissionModeSwitch
+              projectId={projectId}
+              workspaceId={presented.root.workspaceId}
+            />
+          )}
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-solid border-primary/20 bg-accent px-2 py-1 text-caption font-semibold text-primary before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
+            {t("views.workbench.mainConversation")}
+          </span>
+        </div>
       </header>
       {tree.isPending ? (
         <Empty>{t("views.workbench.preparingChat")}</Empty>

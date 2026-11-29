@@ -20,6 +20,7 @@ import {
   useWorkbenchLayoutPreference,
 } from "../workbench/layoutPreference.js";
 import { ModelServicesPanel } from "./ModelServicesPanel.js";
+import { RememberedRulesPanel } from "./RememberedRulesPanel.js";
 import styles from "./settings.styles.js";
 
 function PermissionsSection({
@@ -41,20 +42,24 @@ function PermissionsSection({
       {actor === null || token === null ? (
         <Empty>{t("settings.permissions.disconnected")}</Empty>
       ) : (
-        <details>
-          <summary>{t("settings.permissions.summary")}</summary>
-          <div className={styles.stack}>
-            <GrantPermissionForm
-              actor={actor}
-              projectId={projectId}
-              token={token}
-              onSubmitted={() => undefined}
-            />
-            <p className={styles.note}>
-              {t("settings.permissions.cannotRevokeNote")}
-            </p>
-          </div>
-        </details>
+        <div className={styles.stack}>
+          <RememberedRulesPanel
+            actor={actor}
+            projectId={projectId}
+            token={token}
+          />
+          <details>
+            <summary>{t("settings.permissions.summary")}</summary>
+            <div className={styles.stack}>
+              <GrantPermissionForm
+                actor={actor}
+                projectId={projectId}
+                token={token}
+                onSubmitted={() => undefined}
+              />
+            </div>
+          </details>
+        </div>
       )}
     </section>
   );

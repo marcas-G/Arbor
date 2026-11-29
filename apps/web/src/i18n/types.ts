@@ -1,4 +1,5 @@
 import type { ModelServicesMessages } from "./modelServicesTypes.js";
+import type { PermissionsSelfHealMessages } from "./permissionsSelfHealTypes.js";
 import type { ViewsMessages } from "./viewsTypes.js";
 
 export type { ModelServicesMessages, ViewsMessages };
@@ -151,6 +152,7 @@ export interface ShellMessages {
 }
 
 export interface GovernanceMessages {
+  readonly permissionsSelfHeal: PermissionsSelfHealMessages;
   readonly capabilities: {
     readonly CreateProject: string;
     readonly RenameProject: string;
