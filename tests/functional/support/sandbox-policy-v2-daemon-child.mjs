@@ -13,6 +13,7 @@ import {
 import {
   createAh19StartupDiagnosticProbe,
   createFunctionalDaemonListenReporter,
+  createFunctionalModelSetup,
 } from "./functional-daemon-lifecycle.mjs";
 import { functionalTestMain } from "./functional-test-composition.mjs";
 
@@ -101,7 +102,9 @@ const webTransport = {
   port,
   host,
 };
+const modelSetup = createFunctionalModelSetup();
 const config = {
+  ...(modelSetup === undefined ? {} : { modelSetup }),
   projectResourceProfiles,
   trustedHostConfigurationSource,
   webTransport,

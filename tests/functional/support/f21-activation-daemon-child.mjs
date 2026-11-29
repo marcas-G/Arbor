@@ -8,7 +8,10 @@ import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
 } from "../../../apps/single-workspace/dist/project-resource-profiles.js";
-import { createFunctionalDaemonListenReporter } from "./functional-daemon-lifecycle.mjs";
+import {
+  createFunctionalDaemonListenReporter,
+  createFunctionalModelSetup,
+} from "./functional-daemon-lifecycle.mjs";
 
 const onWebTransportListening = createFunctionalDaemonListenReporter();
 
@@ -28,7 +31,9 @@ if (
 const profiles = makeProjectResourceProfilePort(
   projectResourceProfilesFromEnvironment(),
 );
+const modelSetup = createFunctionalModelSetup();
 const daemonConfig = {
+  ...(modelSetup === undefined ? {} : { modelSetup }),
   projectResourceProfiles: profiles,
   onWebTransportListening,
   ...(process.env.ARBOR_HTTP_PORT !== undefined

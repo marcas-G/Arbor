@@ -1,4 +1,22 @@
 import { randomUUID } from "node:crypto";
+import {
+  hasConfiguredModel,
+  makeModelSetup,
+} from "../../../apps/single-workspace/dist/model-setup.js";
+import { findArborConfigFile } from "../../../apps/single-workspace/dist/provider-config.js";
+
+/** Exposes real host model-setup status for configured web-serving functional
+ * daemons so fail-closed ModelSetupGate can verify real startup configuration. */
+export const createFunctionalModelSetup = () => {
+  if (process.env.ARBOR_WEB_DIST === undefined) return undefined;
+  const loaded = findArborConfigFile();
+  if (!hasConfiguredModel(loaded)) return undefined;
+  return makeModelSetup({
+    loaded,
+    configured: true,
+    requestRestart: () => {},
+  });
+};
 
 /** Test-child lifecycle reporting. Production receives only the generic
  * onWebTransportListening(port) observer; the run nonce stays in this helper. */
