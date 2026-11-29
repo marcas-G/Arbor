@@ -1,6 +1,7 @@
+import type { ModelServicesMessages } from "./modelServicesTypes.js";
 import type { ViewsMessages } from "./viewsTypes.js";
 
-export type { ViewsMessages };
+export type { ModelServicesMessages, ViewsMessages };
 export type Locale = "zh-CN" | "en";
 
 export const LOCALE_STORAGE_KEY = "arbor.locale.v1";
@@ -493,6 +494,7 @@ export interface SettingsMessages {
     readonly refreshHint: string;
     readonly disconnectButton: string;
   };
+  readonly modelServices: ModelServicesMessages;
 }
 
 export interface Messages {

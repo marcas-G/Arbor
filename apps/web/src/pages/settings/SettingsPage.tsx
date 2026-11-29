@@ -18,6 +18,7 @@ import {
   DEFAULT_WORKBENCH_LAYOUT,
   useWorkbenchLayoutPreference,
 } from "../workbench/layoutPreference.js";
+import { ModelServicesPanel } from "./ModelServicesPanel.js";
 import styles from "./settings.styles.js";
 
 function PermissionsSection({
@@ -345,6 +346,7 @@ export function SettingsPage({
       </header>
       <div className={styles.settingsGrid}>
         <div className={styles.primaryColumn}>
+          <ModelServicesPanel projectId={route.projectId} token={token} />
           <PermissionsSection
             actor={actor}
             projectId={route.projectId}

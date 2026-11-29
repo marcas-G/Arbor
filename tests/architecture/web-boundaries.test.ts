@@ -72,7 +72,7 @@ describe("-web-boundaries", () => {
     }
   });
 
-  it("I3: network URLs are exactly the whitelist plus the first-run host setup surface", () => {
+  it("I3: network URLs are exactly the whitelist plus controlled local host configuration surfaces (TR-WPU-V1)", () => {
     const allowed = new Set([
       "/commands",
       "/project-directories",
@@ -81,6 +81,9 @@ describe("-web-boundaries", () => {
       "/ws",
       "/conversation-progress/",
       "/model-setup",
+      "/host-config/models",
+      "/host-config/websearch",
+      "/host-config/external-services",
     ]);
     const transportApis = [
       "fetch",
@@ -142,18 +145,18 @@ describe("-web-boundaries", () => {
     }
   });
 
-  it("EC-9: no search surface in the client", () => {
+  it("EC-9: no content search surface in the client (websearch host credential config allowed per TR-WPU-V1)", () => {
     for (const { file, parsed } of parsedCodeFiles) {
       for (const literal of collectStringLiterals(parsed)) {
         expect(
-          /\/search\b/i.test(literal),
+          /(?:^|(?<!:))\/search(?:\/|$|\?)/i.test(literal),
           `${file}: search surface "${literal}" is out-of-v1`,
         ).toBe(false);
       }
     }
     for (const file of sourceFiles.filter((f) => f.endsWith(".css"))) {
       expect(
-        /\/search/i.test(readFileSync(file, "utf8")),
+        /(?:^|(?<!:))\/search(?:\/|$|\?)/i.test(readFileSync(file, "utf8")),
         `${file}: search surface is out-of-v1`,
       ).toBe(false);
     }

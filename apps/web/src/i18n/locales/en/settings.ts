@@ -1,4 +1,5 @@
 import type { SettingsMessages } from "../../types.js";
+import { modelServicesEn } from "./modelServices.js";
 
 export const settingsEn: SettingsMessages = {
   eyebrow: "Project Configuration",
@@ -59,4 +60,5 @@ export const settingsEn: SettingsMessages = {
     refreshHint: "Refreshing the page may require reconnecting.",
     disconnectButton: "Disconnect",
   },
+  modelServices: modelServicesEn,
 };

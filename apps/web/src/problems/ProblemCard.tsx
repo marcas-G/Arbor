@@ -5,6 +5,7 @@
  * Retry affordances follow `retryDisposition`, never guess it client-side.
  */
 import type { Problem } from "@arbor/api-contracts";
+import { notifyConfigurationRequired } from "../api/modelConfigurationEvents.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
@@ -68,6 +69,9 @@ function UnauthenticatedTreatment({ problem }: { readonly problem: Problem }) {
 
 function ForbiddenTreatment({ problem }: { readonly problem: Problem }) {
   const { t } = useI18n();
+  const isLocalConfigRequired =
+    problem.code === "local-configuration-required" ||
+    problem.code === "model-setup/local-configuration-required";
   return (
     <div
       className={cn(
@@ -80,7 +84,11 @@ function ForbiddenTreatment({ problem }: { readonly problem: Problem }) {
         {t("problems.forbidden.title")}
       </h2>
       <Badge tone="danger">{t("problems.forbidden.badge")}</Badge>
-      <p>{t("problems.forbidden.description")}</p>
+      <p>
+        {isLocalConfigRequired
+          ? t("settings.modelServices.gate.localConfigurationRequired")
+          : t("problems.forbidden.description")}
+      </p>
       <ProblemDetail problem={problem} />
     </div>
   );
@@ -176,6 +184,8 @@ function UnavailableTreatment({
     problem.code === "projection/unavailable" &&
     problem.safeDetails.sourceTag ===
       "SandboxPolicyCandidateAuthorityUnavailable";
+  const modelConfigurationRequired =
+    problem.code === "model/configuration-required";
   return (
     <div
       className={cn(
@@ -196,6 +206,19 @@ function UnavailableTreatment({
       </Badge>
       {sandboxPolicyAuthorityUnavailable ? (
         <p>{t("problems.unavailable.sandboxAuthorityDescription")}</p>
+      ) : null}
+      {modelConfigurationRequired ? (
+        <>
+          <p>{t("settings.modelServices.gate.configurationRequiredBanner")}</p>
+          <Button
+            variant="primary"
+            onClick={() =>
+              notifyConfigurationRequired("model/configuration-required")
+            }
+          >
+            {t("settings.modelServices.gate.openModelSetupAction")}
+          </Button>
+        </>
       ) : null}
       <p>
         {retryable

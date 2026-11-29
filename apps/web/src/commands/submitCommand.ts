@@ -6,6 +6,10 @@
  * MUST reuse the same commandId, owned by the form state, not this module).
  */
 import type { Problem } from "@arbor/api-contracts";
+import {
+  detectConfigurationRequiredReason,
+  notifyConfigurationRequired,
+} from "../api/modelConfigurationEvents.js";
 import { enMessages } from "../i18n/locales/en/index.js";
 import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
 import type { ExternalCommandEnvelope } from "./envelope.js";
@@ -98,6 +102,28 @@ export async function submitCommand(
     };
   }
   if (typeof parsed === "object" && parsed !== null) {
+    const configReason = detectConfigurationRequiredReason(
+      response.status,
+      parsed,
+    );
+    if (configReason !== null) {
+      notifyConfigurationRequired(configReason);
+      return {
+        ok: false,
+        status: response.status,
+        problem: {
+          code: configReason,
+          category:
+            configReason === "local-configuration-required"
+              ? "forbidden"
+              : "unavailable",
+          message: configReason,
+          correlationId: null,
+          retryDisposition: "non-retryable",
+          safeDetails: {},
+        },
+      };
+    }
     const record = parsed as Record<string, unknown>;
     if (record.ok === true && isReceipt(record.body)) {
       return { ok: true, status: response.status, body: record.body };
