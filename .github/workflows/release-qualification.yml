@@ -30,6 +30,7 @@ env:
   NODE_USE_ENV_PROXY: "1"
   PNPM_STORE_DIR: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
   pnpm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+  pnpm_config_cache_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
 
 jobs:
   release-qualification:
@@ -37,6 +38,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
       pnpm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+      pnpm_config_cache_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
@@ -72,6 +74,13 @@ jobs:
           set -euo pipefail
           pnpm build
           pnpm --filter @arbor/web build
+
+      - name: Warm deployed supply-chain metadata cache
+        run: |
+          set -euo pipefail
+          warm_dir="$TMPDIR/pnpm-deploy-warm-$$"
+          pnpm --filter @arbor/single-workspace deploy --prod --frozen-lockfile --prefer-offline --ignore-scripts "$warm_dir"
+          rm -rf "$warm_dir"
 
       - name: Package standalone Linux artifact and verify checksum
         run: |

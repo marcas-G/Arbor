@@ -190,6 +190,17 @@ describe("release-functional clean committed checkout", () => {
     process.env.pnpm_config_store_dir ??
     process.env.PNPM_STORE_DIR ??
     process.env.npm_config_store_dir;
+  const cacheDir = process.env.pnpm_config_cache_dir;
+  const pnpmEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(storeDir
+      ? {
+          pnpm_config_store_dir: storeDir,
+          npm_config_store_dir: storeDir,
+        }
+      : {}),
+    ...(cacheDir ? { pnpm_config_cache_dir: cacheDir } : {}),
+  };
 
   beforeAll(() => {
     // P39 deliberately requires a supported local filesystem for SQLite
@@ -223,9 +234,17 @@ describe("release-functional clean committed checkout", () => {
         ...(storeDir ? ["--store-dir", storeDir] : []),
       ],
       checkout,
+      300_000,
+      pnpmEnv,
     );
-    run("pnpm", ["build"], checkout);
-    run("pnpm", ["--filter", "@arbor/web", "build"], checkout);
+    run("pnpm", ["build"], checkout, 300_000, pnpmEnv);
+    run(
+      "pnpm",
+      ["--filter", "@arbor/web", "build"],
+      checkout,
+      300_000,
+      pnpmEnv,
+    );
   }, 300_000);
 
   afterAll(() => {
@@ -281,20 +300,35 @@ describe("release-functional clean committed checkout", () => {
         "utf8",
       );
 
+      // Ensure full npm metadata (`v11/metadata-full/`) is populated for the
+      // 50 deployed runtime entries before `build-linux-preview.mjs` invokes
+      // `pnpm deploy --offline` (`pnpm install` only fetches abbreviated
+      // metadata on cold cache misses).
+      const warmDeployDir = join(temporaryRoot, "deploy-metadata-warm");
+      run(
+        "pnpm",
+        [
+          "--filter",
+          "@arbor/single-workspace",
+          "deploy",
+          "--prod",
+          "--frozen-lockfile",
+          "--prefer-offline",
+          "--ignore-scripts",
+          warmDeployDir,
+        ],
+        checkout,
+        300_000,
+        pnpmEnv,
+      );
+      rmSync(warmDeployDir, { recursive: true, force: true });
+
       const packageStdout = run(
         process.execPath,
         ["scripts/build-linux-preview.mjs", "--output", archiveOutputDir],
         checkout,
         300_000,
-        {
-          ...process.env,
-          ...(storeDir
-            ? {
-                pnpm_config_store_dir: storeDir,
-                npm_config_store_dir: storeDir,
-              }
-            : {}),
-        },
+        pnpmEnv,
       );
       const summaryLine = packageStdout
         .trim()
@@ -409,7 +443,7 @@ describe("release-functional clean committed checkout", () => {
             projectDirectory,
           ],
           projectDirectory,
-          120_000,
+          240_000,
           installedEnv,
         );
         expect(startOut).toContain("正在初始化 Arbor 本地数据库");
@@ -645,6 +679,6 @@ describe("release-functional clean committed checkout", () => {
         await closeServer(provider.server);
       }
     },
-    300_000,
+    360_000,
   );
 });

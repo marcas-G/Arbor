@@ -21,3 +21,40 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Effect RC upgrades are tracked deliberately as a coordinated migration (#93).
+      - dependency-name: "effect"
+      - dependency-name: "@effect/*"
+      # Linter, compiler, test-runner, and Playwright container versions are coupled to CI toolchains.
+      - dependency-name: "@biomejs/biome"
+      - dependency-name: "typescript"
+      - dependency-name: "vitest"
+      - dependency-name: "@vitest/*"
+      - dependency-name: "@playwright/test"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      # Node 24 LTS baseline (`engines.node: 24.21.0`).
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
+      # Exact-pinned frontend dependencies enforced by `apps/web/test/dependency-pins.test.ts` (EC-12).
+      - dependency-name: "@radix-ui/*"
+      - dependency-name: "@tanstack/react-query"
+      - dependency-name: "@tailwindcss/vite"
+      - dependency-name: "@testing-library/*"
+      - dependency-name: "@types/react"
+      - dependency-name: "@types/react-dom"
+      - dependency-name: "@vitejs/plugin-react"
+      - dependency-name: "class-variance-authority"
+      - dependency-name: "clsx"
+      - dependency-name: "jsdom"
+      - dependency-name: "lucide-react"
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "react-hook-form"
+      - dependency-name: "react-virtuoso"
+      - dependency-name: "tailwind-merge"
+      - dependency-name: "tailwindcss"
+      - dependency-name: "vite"
+      - dependency-name: "zod"

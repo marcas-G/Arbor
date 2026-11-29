@@ -1,5 +1,5 @@
 name: Setup Arbor CI Environment
-description: Configure git safe directory, pnpm, optional hosted pnpm store cache, isolated TMPDIR, and dependencies.
+description: Configure git safe directory, pnpm, optional hosted pnpm store and metadata cache, isolated TMPDIR, and dependencies.
 
 inputs:
   is-hosted:
@@ -38,26 +38,38 @@ runs:
       shell: bash
       run: node scripts/ci/verify-runner-storage.mjs
 
-    - name: Prepare isolated local temp directory
+    - name: Prepare isolated local temp and pnpm cache directories
       shell: bash
       env:
+        IS_HOSTED: ${{ inputs.is-hosted }}
+        STORE_DIR: ${{ inputs.pnpm-store-dir }}
         TMP_SUBDIR: ${{ inputs.tmp-subdir }}
       run: |
         ci_tmp="$GITHUB_WORKSPACE/.ci-tmp${TMP_SUBDIR:+/$TMP_SUBDIR}"
         mkdir -p "$ci_tmp"
         chmod 700 "$ci_tmp"
+        if [ "$IS_HOSTED" = "true" ]; then
+          pnpm_cache="/github/home/.local/share/pnpm/cache"
+        else
+          pnpm_cache="/pnpm-store/.pnpm-cache"
+        fi
+        mkdir -p "$pnpm_cache"
         echo "TMPDIR=$ci_tmp" >> "$GITHUB_ENV"
         echo "TMP=$ci_tmp" >> "$GITHUB_ENV"
         echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
+        echo "pnpm_config_store_dir=$STORE_DIR" >> "$GITHUB_ENV"
+        echo "pnpm_config_cache_dir=$pnpm_cache" >> "$GITHUB_ENV"
 
-    - name: Restore hosted pnpm store cache
+    - name: Restore hosted pnpm store and metadata cache
       if: ${{ inputs.is-hosted == 'true' && inputs.install-deps == 'true' }}
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
-        path: ${{ inputs.pnpm-store-dir }}
-        key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+        path: |
+          ${{ inputs.pnpm-store-dir }}
+          /github/home/.local/share/pnpm/cache
+        key: pnpm-store-v2-linux-${{ hashFiles('pnpm-lock.yaml') }}
         restore-keys: |
-          pnpm-store-linux-
+          pnpm-store-v2-linux-
 
     - name: Install dependencies
       if: ${{ inputs.install-deps == 'true' }}
