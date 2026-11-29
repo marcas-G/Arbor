@@ -13,7 +13,7 @@ import {
   UpsertModelDeploymentInputSchema,
   UpsertWebSearchSettingsInputSchema,
 } from "@arbor/api-contracts";
-import type { Principal } from "@arbor/domain";
+import { Principal, parse } from "@arbor/domain";
 import { Effect, Exit, Schema } from "effect";
 import type { ModelSetup } from "../model-setup.js";
 import {
@@ -142,7 +142,7 @@ const authorizeV1 = async (
   }
   const token = bearerToken(request.headers.authorization);
   const principal = !config.authenticatorConfigured
-    ? (LOCAL_PRINCIPAL as unknown as Principal)
+    ? parse(Principal)(LOCAL_PRINCIPAL)
     : config.authenticator === undefined
       ? null
       : await Effect.runPromise(
