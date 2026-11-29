@@ -161,14 +161,17 @@ const flattenTreeNodes = (
   return [current, ...children.flatMap((child) => flattenTreeNodes(child))];
 };
 
-/** Derive-input label mapping (derive vocabulary → P10 `05` §1 wire
- * vocabulary; no re-derivation, a rename). */
+/** Derive-input label mapping (derive vocabulary → legacy `/views/attention`
+ * P10 `05` §1 wire vocabulary; no re-derivation, a rename). */
 const wireAttentionSource = (source: string): string =>
   source === "WaitingOnVacantProducer"
     ? "VacantProducer"
     : source === "ReconciliationEscalated"
       ? "RecoveryEscalation"
-      : source;
+      : source === "VerificationSignalReconciliation" ||
+          source === "F18VerificationSignalReconciliation"
+        ? "F18VerificationSignalReconciliation"
+        : source;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;

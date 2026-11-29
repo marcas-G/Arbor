@@ -544,8 +544,8 @@ test("browser approval resumes the same action under explicitly configured Trust
   const effectLog = `p38-browser-${marker}.log`;
   const command =
     process.platform === "win32"
-      ? `if (Test-Path -LiteralPath 'proof.txt') { Add-Content -LiteralPath '${effectLog}' -Value '${secretCanary}'; mv -LiteralPath 'proof.txt' -Destination '${destination}'; Write-Output '${marker}' }`
-      : `if [ -f proof.txt ]; then printf '%s\\n' '${secretCanary}' >> '${effectLog}' && mv proof.txt '${destination}' && printf '%s\\n' '${marker}'; fi`;
+      ? `$env:ARBOR_CANARY_TOKEN='${secretCanary}'; if (Test-Path -LiteralPath 'proof.txt') { Add-Content -LiteralPath '${effectLog}' -Value $env:ARBOR_CANARY_TOKEN; mv -LiteralPath 'proof.txt' -Destination '${destination}'; Write-Output '${marker}' }`
+      : `ARBOR_CANARY_TOKEN='${secretCanary}'; if [ -f proof.txt ]; then printf '%s\\n' "$ARBOR_CANARY_TOKEN" >> '${effectLog}' && mv proof.txt '${destination}' && printf '%s\\n' '${marker}'; fi`;
   const providerRoutes: Array<Readonly<Record<string, unknown>>> = [];
   const daemonStdout: string[] = [];
   const trustedLocalP11 = createTrustedLocalP11FixtureEnvironment();
@@ -830,17 +830,16 @@ test("browser approval resumes the same action under explicitly configured Trust
   ]);
 
   expect(JSON.stringify(executableTarget)).not.toContain(secretCanary);
-  expect(executableTarget.validatedArgumentsPreview).not.toContain(
-    secretCanary,
-  );
+  const argsPreview = executableTarget.validatedArgumentsPreview;
+  expect(argsPreview).not.toContain(secretCanary);
+  expect(argsPreview).toContain("mv proof.txt");
   expect(approvalEntry.summary).toBe("Executable approval requires review");
 
   await page.goto(`${fixture.baseUrl}/p/${project.projectId}`);
   await page.getByRole("link", { name: /^待处理/u }).click();
   await expect(page.locator("h1", { hasText: "待处理" })).toBeVisible();
   const approvalDetails = page.getByLabel("待处理详情");
-  // The unique canary exists only in a free-form shell argument; locate the
-  // review card by its safe target metadata and check the entire details DOM.
+  // Inline secret canary is masked while real command stays visible.
   await expect(
     page.getByRole("heading", { name: executableTarget.toolName, exact: true }),
   ).toBeVisible({ timeout: 30_000 });
@@ -853,6 +852,7 @@ test("browser approval resumes the same action under explicitly configured Trust
   await expect(approvalDetails).toContainText(
     executableTarget.sideEffectSemantics,
   );
+  await expect(approvalDetails).toContainText("mv proof.txt");
   await expect(approvalDetails).not.toContainText(secretCanary);
   const approveResponsePromise = page.waitForResponse((response) => {
     const request = response.request();

@@ -41,7 +41,7 @@ export interface ToolObservationReplayAttentionProjectionRow {
 export interface VerificationSignalReconciliationAttentionProjectionRow {
   readonly projectId: ProjectId;
   readonly dedupKey: string;
-  readonly source: "F18VerificationSignalReconciliation";
+  readonly source: "VerificationSignalReconciliation";
   readonly severity: "ActionRequired";
   readonly targetWorkspaceId: WorkspaceId;
   readonly summary: "A verified result delivery could not be reconciled; recovery is paused.";

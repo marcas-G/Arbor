@@ -12,14 +12,23 @@ import {
   ATTENTION_SOURCES,
   type AttentionReq,
   type AttentionRes,
+  type AttentionSource,
+  AttentionSourceSchema,
+  CANONICAL_ATTENTION_CODES,
+  CANONICAL_ATTENTION_SOURCES,
+  type CanonicalAttentionCode,
+  CanonicalAttentionCodeSchema,
+  type CanonicalAttentionSource,
   type CurrentWorkReq,
   type CurrentWorkRes,
+  canonicalizeAttentionSource,
   type DependencyReq,
   type DependencyRes,
   type ExecutableApprovalInboxTarget,
   type InboxUnconsumedEntry,
   type InboxViewReq,
   type InboxViewRes,
+  normalizeAttentionSource,
   type TranscriptReq,
   type TranscriptRes,
   type TreeViewReq,
@@ -184,6 +193,21 @@ describe("Executable approval Inbox DTO", () => {
         "validatedArgumentsPreview",
       ].sort(),
     );
+
+    const inspected: ExecutableApprovalInboxTarget = {
+      ...target,
+      inspectable: true,
+      command: "mv proof.txt out.txt",
+      cwd: "workspace:.",
+      outboundTargets: ["https://registry.npmjs.org/pkg"],
+      riskTags: ["shell-exec"],
+      maskedSummary: "Move proof.txt",
+    };
+    expect(inspected.inspectable).toBe(true);
+    expect(inspected.command).toBe("mv proof.txt out.txt");
+    expect(inspected.outboundTargets).toEqual([
+      "https://registry.npmjs.org/pkg",
+    ]);
   });
 });
 
@@ -311,7 +335,7 @@ describe("Problem DTO vocabulary (DID 10.5)", () => {
 });
 
 describe("per-view DTO cores (05 §1 frozen shapes)", () => {
-  it("attention fact sources include the accepted recovery sources (02 §1)", () => {
+  it("attention fact sources preserve legacy ATTENTION_SOURCES UI compatibility while exporting 20 canonical sources", () => {
     expect([...ATTENTION_SOURCES]).toEqual([
       "DependencyUnfulfillable",
       "Deadlock",
@@ -331,6 +355,55 @@ describe("per-view DTO cores (05 §1 frozen shapes)", () => {
       "VerifierOrphan",
       "VacantProducer",
     ]);
+    const legacyActivation: AttentionSource =
+      "WorkspaceResourceActivationPending";
+    const legacyReconciliation: AttentionSource =
+      "F18VerificationSignalReconciliation";
+    expect(legacyActivation).toBe("WorkspaceResourceActivationPending");
+    expect(legacyReconciliation).toBe("F18VerificationSignalReconciliation");
+
+    expect(CANONICAL_ATTENTION_SOURCES).toHaveLength(20);
+    expect([...CANONICAL_ATTENTION_SOURCES]).toEqual([
+      ...CANONICAL_ATTENTION_CODES,
+    ]);
+    expect([...CANONICAL_ATTENTION_SOURCES]).toEqual([
+      "DependencyUnfulfillable",
+      "Deadlock",
+      "RuntimeSafetyEnvelope",
+      "RecoveryEscalation",
+      "AssignWorkTargetBindingFailure",
+      "DeliverReplayFailure",
+      "ToolObservationReplayEvidenceFailure",
+      "LegacyAdoptionEvidenceInsufficient",
+      "WorkspaceResourceActivationPending",
+      "SandboxProviderUnavailable",
+      "SandboxRecoveryBindingFailure",
+      "SandboxPolicyDecisionRequired",
+      "ProcessExecutionUnavailable",
+      "VerificationSignalReconciliation",
+      "SubmittedDecisionBindingFailure",
+      "TerminalProviderFailure",
+      "TerminalProviderFailureIntegrity",
+      "WorkEpisodeBlocked",
+      "VerifierOrphan",
+      "VacantProducer",
+    ]);
+    expect(
+      CANONICAL_ATTENTION_SOURCES.includes(
+        "F18VerificationSignalReconciliation" as never,
+      ),
+    ).toBe(false);
+    const canonical: CanonicalAttentionSource =
+      "VerificationSignalReconciliation";
+    const canonicalCode: CanonicalAttentionCode = canonical;
+    expect(canonicalCode).toBe("VerificationSignalReconciliation");
+    expect(AttentionSourceSchema).toBe(CanonicalAttentionCodeSchema);
+    expect(
+      canonicalizeAttentionSource("F18VerificationSignalReconciliation"),
+    ).toBe("VerificationSignalReconciliation");
+    expect(
+      normalizeAttentionSource("F18VerificationSignalReconciliation"),
+    ).toBe("VerificationSignalReconciliation");
   });
 
   it("TreeView request/response cores", () => {

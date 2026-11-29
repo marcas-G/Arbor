@@ -45,10 +45,12 @@ import {
   deriveAttentionRows,
   type EscalationEventFact,
   type ExecutionSettlementFact,
+  isVerificationSignalReconciliationSource,
   type LegacyAdoptionEvidenceFailureEventFact,
   type OpenVerificationFact,
   type SafetyStopFact,
   type SubmittedDecisionBindingFailureEventFact,
+  toReconciliationAttentionRow,
   type UnfulfillableEventFact,
   type VacantProducerCandidateFact,
   type WorkOwnerFact,
@@ -1440,17 +1442,9 @@ export const deriveProjectAttention = (
         );
       rows = [
         ...rows.filter(
-          (row) => row.source !== "F18VerificationSignalReconciliation",
+          (row) => !isVerificationSignalReconciliationSource(row.source),
         ),
-        ...reconciliation.map((row) => ({
-          source: row.source,
-          severity: row.severity,
-          targetWorkspaceId: row.targetWorkspaceId,
-          dedupKey: row.dedupKey,
-          summary: row.summary,
-          occurredAt: row.occurredAt,
-          failureCode: row.failureCode,
-        })),
+        ...reconciliation.map(toReconciliationAttentionRow),
       ];
     }
     if (deps.listProjectedSandboxProviderUnavailableFailures !== undefined) {

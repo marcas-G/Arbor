@@ -79,6 +79,7 @@ import {
   RetryVerificationOriginRepository,
   SandboxPolicyDecisionStore,
   SessionRepository,
+  ToolDefinitionStore,
   VerificationRepository,
   type VerificationRepositoryService,
   WorkBlockerStore,
@@ -167,6 +168,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
       const works = yield* WorkRepository;
       const workContractRevisions = yield* WorkContractRevisionRepository;
       const clock = yield* Effect.serviceOption(Clock);
+      const toolDefinitions = yield* Effect.serviceOption(ToolDefinitionStore);
       const executions = yield* ExecutionRepository;
       const executableApprovalsService = yield* Effect.serviceOption(
         ExecutableApprovalStore,
@@ -461,6 +463,9 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           now: Option.isSome(clock)
             ? clock.value.now
             : () => Effect.sync(() => new Date().toISOString()),
+          ...(Option.isSome(toolDefinitions)
+            ? { toolDefinitions: toolDefinitions.value }
+            : {}),
         }) as unknown as CommandHandler<unknown, unknown>,
         criticalSteerHandler,
         makeAcceptWorkOutcomeHandler({

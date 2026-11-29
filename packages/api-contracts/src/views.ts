@@ -60,7 +60,13 @@ export interface UsageSummary {
   readonly turns: number;
 }
 
-/** The frozen attention fact sources (P10 `02` §1). */
+/**
+ * Legacy UI-compatible attention fact sources (P10 `02` §1).
+ * @deprecated Prefer `CanonicalAttentionCode` / `CANONICAL_ATTENTION_CODES`
+ * (or `CanonicalAttentionSource` / `CANONICAL_ATTENTION_SOURCES`) for
+ * canonical backend and `/api/v1/*` contracts. Retained for existing `/views/*`
+ * and `apps/web` compatibility.
+ */
 export type AttentionSource =
   | "DependencyUnfulfillable"
   | "Deadlock"
@@ -81,6 +87,10 @@ export type AttentionSource =
   | "VerifierOrphan"
   | "VacantProducer";
 
+/**
+ * Legacy UI-compatible attention source list.
+ * @deprecated Prefer `CANONICAL_ATTENTION_CODES` / `CANONICAL_ATTENTION_SOURCES`.
+ */
 export const ATTENTION_SOURCES: ReadonlyArray<AttentionSource> = [
   "DependencyUnfulfillable",
   "Deadlock",
@@ -100,6 +110,12 @@ export const ATTENTION_SOURCES: ReadonlyArray<AttentionSource> = [
   "VerifierOrphan",
   "VacantProducer",
 ];
+
+/** Normalizes legacy persisted/emitted AttentionSource identifiers at read boundaries. */
+export const normalizeAttentionSource = (source: string): string =>
+  source === "F18VerificationSignalReconciliation"
+    ? "VerificationSignalReconciliation"
+    : source;
 
 /** SD §12.3 severities; Normal is the absence of facts, never a row. */
 export type AttentionSeverity = "Attention" | "ActionRequired";
@@ -516,6 +532,12 @@ export interface ExecutableApprovalInboxTarget {
     | "NonIdempotent";
   readonly expiresAt: string;
   readonly actionDigest: string;
+  readonly inspectable?: boolean | undefined;
+  readonly command?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly outboundTargets?: ReadonlyArray<string> | undefined;
+  readonly riskTags?: ReadonlyArray<string> | undefined;
+  readonly maskedSummary?: string | undefined;
 }
 
 export interface InboxViewRes {
