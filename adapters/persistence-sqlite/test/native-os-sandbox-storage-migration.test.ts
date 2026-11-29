@@ -56,9 +56,9 @@ describe("Native OS Sandbox schema 0049/0050 storage", () => {
         offlineOnly: true,
       },
     );
-    expect(CURRENT_SCHEMA_VERSION).toBe(57);
-    expect(CURRENT_MIGRATIONS.map(({ id }) => id).slice(-10)).toEqual([
-      48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+    expect(CURRENT_SCHEMA_VERSION).toBe(58);
+    expect(CURRENT_MIGRATIONS.map(({ id }) => id).slice(-11)).toEqual([
+      48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
     ]);
     const fingerprint = (requires: number, name: string, sql: string) =>
       createHash("sha256")
@@ -130,8 +130,8 @@ describe("Native OS Sandbox schema 0049/0050 storage", () => {
       ).toBe(1);
       expect(
         CURRENT_MIGRATIONS.filter(({ id }) => id > 50).map(({ id }) => id),
-      ).toEqual([51, 52, 53, 54, 55, 56, 57]);
-      expect(await run(fixture.databaseFilename)).toBe(7);
+      ).toEqual([51, 52, 53, 54, 55, 56, 57, 58]);
+      expect(await run(fixture.databaseFilename)).toBe(8);
       const db = new DatabaseSync(fixture.databaseFilename, { readOnly: true });
       try {
         expect(
@@ -140,7 +140,7 @@ describe("Native OS Sandbox schema 0049/0050 storage", () => {
               user_version: number;
             }
           ).user_version,
-        ).toBe(57);
+        ).toBe(58);
         expect(
           db
             .prepare(

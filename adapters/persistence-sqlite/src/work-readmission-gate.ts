@@ -20,6 +20,10 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
 import { repositoryFailure } from "./repository-error.js";
+import {
+  hasValidOutcomeUnknownSettlement,
+  listResolvedOutcomeUnknownExecutionIds,
+} from "./work-readmission-gate/outcome-unknown.js";
 
 interface TargetRow {
   readonly work_id: string;
@@ -220,47 +224,27 @@ const runtimeSafetyStop = (row: ExecutionRow): boolean => {
   } catch {
     throw new Error("SettlementMalformed");
   }
-  if (value === null || value._tag !== "Interrupted") {
+  if (value === null || value._tag !== "Interrupted")
     throw new Error("SettlementMalformed");
-  }
   const result = record(value.result);
   if (result?._tag === "StopRequested") {
-    if (row.stop_requested_at === null) {
-      throw new Error("SettlementMalformed");
-    }
+    if (row.stop_requested_at === null) throw new Error("SettlementMalformed");
     return false;
   }
   if (
     result?._tag !== "ControlledInterruption" ||
     typeof result.reason !== "string"
-  ) {
+  )
     throw new Error("SettlementMalformed");
-  }
   return result.reason === "RuntimeSafetyStop";
 };
 
-const outcomeUnknown = (row: ExecutionRow): boolean => {
-  if (row.settled_at === null || row.settlement_kind !== "OutcomeUnknown") {
-    return false;
-  }
-  let value: Record<string, unknown> | null;
-  try {
-    value = record(decodeJson(row.settlement_json ?? ""));
-  } catch {
-    throw new Error("SettlementMalformed");
-  }
-  const reconciliation = record(value?.reconciliation);
-  const valid =
-    value?._tag === "OutcomeUnknown" &&
-    reconciliation?._tag === "ReconciliationRequired" &&
-    Array.isArray(reconciliation.invocationRefs) &&
-    reconciliation.invocationRefs.length > 0 &&
-    reconciliation.invocationRefs.every(
-      (ref) => typeof ref === "string" && ref.length > 0,
-    );
-  if (!valid) throw new Error("SettlementMalformed");
-  return true;
-};
+const outcomeUnknown = (row: ExecutionRow): boolean =>
+  hasValidOutcomeUnknownSettlement(
+    row.settlement_kind,
+    row.settlement_json,
+    row.settled_at,
+  );
 
 const terminalProviderFailureKind = (
   row: ExecutionRow,
@@ -1246,8 +1230,22 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
             });
           }
 
+          const resolvedOutcomeUnknownIds = yield* run(
+            listResolvedOutcomeUnknownExecutionIds(
+              sql,
+              input.projectId,
+              input.workspaceId,
+            ),
+          );
           const seen = new Set<string>();
           for (const candidate of candidates) {
+            if (
+              (candidate.kind === "OutcomeUnknownSettlement" ||
+                candidate.kind === "ReconciliationEscalationEvent") &&
+              resolvedOutcomeUnknownIds.has(candidate.executionId)
+            ) {
+              continue;
+            }
             const candidateKey = `${candidate.executionId}:${candidate.kind}:${candidate.event?.event_id ?? candidate.fact?.attention_fact_id ?? "settlement"}`;
             if (seen.has(candidateKey)) continue;
             seen.add(candidateKey);

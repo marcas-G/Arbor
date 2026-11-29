@@ -118,11 +118,13 @@ export const runP39SqliteMaintenanceWithPermit = (
         | "manifest-validation"
         | "p39-reservation-and-gate"
         | "p40-p57-continuation"
+        | "p40-p58-continuation"
         | "version45-closed-readonly-no-op"
         | "version46-closed-readonly-no-op"
         | "version47-closed-readonly-no-op"
         | "version48-closed-readonly-no-op"
-        | "version57-closed-readonly-no-op",
+        | "version57-closed-readonly-no-op"
+        | "version58-closed-readonly-no-op",
     ) => void;
     readonly p39AlreadyCommitted?: boolean;
     readonly reportMustAlreadyExist?: boolean;
@@ -393,7 +395,7 @@ export const runP39SqliteMaintenanceWithPermit = (
                 ) {
                   return true;
                 }
-                settings.onPhase?.("p40-p57-continuation");
+                settings.onPhase?.("p40-p58-continuation");
                 yield* continuation(primary, permit);
                 const completedVersion = yield* primary.unsafe<UserVersionRow>(
                   "PRAGMA user_version",
@@ -411,7 +413,7 @@ export const runP39SqliteMaintenanceWithPermit = (
             ),
           );
           if (verifyLatestSchemaAfterClose) {
-            settings.onPhase?.("version57-closed-readonly-no-op");
+            settings.onPhase?.("version58-closed-readonly-no-op");
             if (settings.afterPrimaryClosedNoOp === undefined) {
               return yield* Effect.fail(
                 failure("P39_MIGRATION_PREFIX_INVALID"),
