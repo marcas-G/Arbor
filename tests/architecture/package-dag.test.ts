@@ -1,43 +1,59 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  parseSourceFile,
+  tryReadTextFile,
+  walkSourceFiles,
+} from "./ast-utils.js";
 import {
   checkDomainImports,
   checkEdges,
   checkForbiddenPatterns,
+  checkPackageSourceImports,
+  countEffectCatchCalls,
   LEGACY_EFFECT_CATCH_CEILINGS,
   type PackageManifest,
 } from "./package-dag.js";
 
 const repoRoot = join(import.meta.dirname, "..", "..");
 
-const readManifests = (dirName: string): ReadonlyArray<PackageManifest> => {
-  const dir = join(repoRoot, dirName);
-  if (!existsSync(dir)) {
+const toPosix = (filePath: string): string => filePath.split(sep).join("/");
+
+const listSubdirectories = (dir: string): ReadonlyArray<string> => {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
     return [];
   }
-  return readdirSync(dir)
-    .sort()
-    .filter((entry) => existsSync(join(dir, entry, "package.json")))
-    .map((entry) => {
-      const manifest = JSON.parse(
-        readFileSync(join(dir, entry, "package.json"), "utf8"),
-      ) as {
-        name: string;
-        dependencies?: Record<string, string>;
-        peerDependencies?: Record<string, string>;
-      };
-      const allDeps = {
-        ...manifest.dependencies,
-        ...manifest.peerDependencies,
-      };
-      return {
-        name: manifest.name.replace("@arbor/", ""),
-        internalDependencies: Object.keys(allDeps)
-          .filter((dep) => dep.startsWith("@arbor/"))
-          .map((dep) => dep.replace("@arbor/", "")),
-      };
+};
+
+const readManifests = (dirName: string): ReadonlyArray<PackageManifest> => {
+  const dir = join(repoRoot, dirName);
+  const manifests: PackageManifest[] = [];
+  for (const entry of listSubdirectories(dir)) {
+    const raw = tryReadTextFile(join(dir, entry, "package.json"));
+    if (raw === undefined) continue;
+    const manifest = JSON.parse(raw) as {
+      name: string;
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+    };
+    const allDeps = {
+      ...manifest.dependencies,
+      ...manifest.peerDependencies,
+    };
+    manifests.push({
+      name: manifest.name.replace("@arbor/", ""),
+      internalDependencies: Object.keys(allDeps)
+        .filter((dep) => dep.startsWith("@arbor/"))
+        .map((dep) => dep.replace("@arbor/", "")),
     });
+  }
+  return manifests;
 };
 
 const readPackages = (): ReadonlyArray<PackageManifest> => [
@@ -47,27 +63,34 @@ const readPackages = (): ReadonlyArray<PackageManifest> => [
 
 const readSources = (
   dirName: string,
-): ReadonlyArray<{ readonly path: string; readonly source: string }> => {
+): ReadonlyArray<{
+  readonly packageName: string;
+  readonly path: string;
+  readonly source: string;
+}> => {
   const dir = join(repoRoot, dirName);
-  if (!existsSync(dir)) {
-    return [];
-  }
-  const files: Array<{ readonly path: string; readonly source: string }> = [];
-  for (const entry of readdirSync(dir).sort()) {
+  const files: Array<{
+    readonly packageName: string;
+    readonly path: string;
+    readonly source: string;
+  }> = [];
+  for (const entry of listSubdirectories(dir)) {
+    const manifestText = tryReadTextFile(join(dir, entry, "package.json"));
+    const packageName =
+      manifestText !== undefined
+        ? (JSON.parse(manifestText) as { name: string }).name.replace(
+            "@arbor/",
+            "",
+          )
+        : entry;
     const srcDir = join(dir, entry, "src");
-    if (!existsSync(srcDir)) {
-      continue;
-    }
-    for (const file of readdirSync(srcDir, {
-      recursive: true,
-      encoding: "utf8",
-    }).sort()) {
-      if (!file.endsWith(".ts") && !file.endsWith(".tsx")) {
-        continue;
-      }
+    for (const fullPath of walkSourceFiles(srcDir, [".ts", ".tsx"])) {
+      const source = tryReadTextFile(fullPath);
+      if (source === undefined) continue;
       files.push({
-        path: `${dirName}/${entry}/src/${file}`,
-        source: readFileSync(join(srcDir, file), "utf8"),
+        packageName,
+        path: toPosix(relative(repoRoot, fullPath)),
+        source,
       });
     }
   }
@@ -79,13 +102,12 @@ const readDomainSources = (): ReadonlyArray<{
   readonly source: string;
 }> => {
   const srcDir = join(repoRoot, "packages", "domain", "src");
-  return readdirSync(srcDir, { recursive: true, encoding: "utf8" })
-    .sort()
-    .filter((entry) => entry.endsWith(".ts"))
-    .map((entry) => ({
-      path: `packages/domain/src/${entry}`,
-      source: readFileSync(join(srcDir, entry), "utf8"),
-    }));
+  return walkSourceFiles(srcDir, [".ts"]).flatMap((fullPath) => {
+    const source = tryReadTextFile(fullPath);
+    return source === undefined
+      ? []
+      : [{ path: toPosix(relative(repoRoot, fullPath)), source }];
+  });
 };
 
 const dependenciesOf = (name: string): ReadonlyArray<string> =>
@@ -94,6 +116,33 @@ const dependenciesOf = (name: string): ReadonlyArray<string> =>
 describe("package DAG architecture", () => {
   it("all packages declare only allowed internal edges", () => {
     expect(checkEdges(readPackages())).toEqual([]);
+  });
+
+  it("all package and adapter source files import only allowed @arbor/* edges without deep imports", () => {
+    const sources = [...readSources("packages"), ...readSources("adapters")];
+    expect(sources.length).toBeGreaterThan(0);
+    expect(checkPackageSourceImports(sources)).toEqual([]);
+  });
+
+  it("package source import checker rejects forbidden and deep @arbor/* specifiers while ignoring comments and strings", () => {
+    expect(
+      checkPackageSourceImports([
+        {
+          packageName: "ports",
+          path: "packages/ports/src/bad.ts",
+          source: [
+            '// import { x } from "@arbor/application";',
+            "const msg = 'import \"@arbor/persistence-sqlite\"';",
+            'import { a } from "@arbor/domain";',
+            'import type { b } from "@arbor/application";',
+            'const deep = await import("@arbor/domain/internal");',
+          ].join("\n"),
+        },
+      ]),
+    ).toEqual([
+      'packages/ports/src/bad.ts:4: forbidden import "@arbor/application" from "ports"',
+      'packages/ports/src/bad.ts:5: deep import "@arbor/domain/internal"',
+    ]);
   });
 
   it("ports depends on domain only", () => {
@@ -135,10 +184,44 @@ describe("package DAG architecture", () => {
     expect(checkForbiddenPatterns(sources)).toEqual([]);
   });
 
-  it("checker fails on synthetic Effect v4 catch, catchCause, ceiling growth, and service locator patterns", () => {
+  it("checker fails on synthetic Effect v4 catch, multiline Effect.\\ncatch, catchCause, ceiling growth, and service locator patterns while ignoring comments and strings", () => {
+    expect(
+      countEffectCatchCalls(
+        parseSourceFile(
+          "multiline.ts",
+          [
+            "/* Effect.catch(() => fallback) */",
+            'const text = "Effect.catchCause(() => fallback)";',
+            "program.pipe(",
+            "  Effect",
+            "    .catch(() => fallback),",
+            "  Effect",
+            "    .catchAllCause(() => Effect.void),",
+            ");",
+          ].join("\n"),
+        ),
+      ),
+    ).toEqual({ catch: 1, catchCause: 1 });
+
     expect(
       checkForbiddenPatterns([
-        { path: "x.ts", source: "program.pipe(Effect.catch(() => fallback))" },
+        {
+          path: "comments-only.ts",
+          source: [
+            "// Effect.catch(() => fallback)",
+            "/* Context.unsafeGet(ctx, Service) */",
+            'const s = "Effect.catchCause(() => Effect.void)";',
+          ].join("\n"),
+        },
+      ]),
+    ).toEqual([]);
+
+    expect(
+      checkForbiddenPatterns([
+        {
+          path: "x.ts",
+          source: "program.pipe(Effect\n  .catch(() => fallback))",
+        },
       ]),
     ).toEqual(["x.ts: forbidden catch-all error handling"]);
 
@@ -146,7 +229,7 @@ describe("package DAG architecture", () => {
       checkForbiddenPatterns([
         {
           path: "y.ts",
-          source: "program.pipe(Effect.catchCause(() => Effect.void))",
+          source: "program.pipe(Effect\n  .catchCause(() => Effect.void))",
         },
       ]),
     ).toEqual(["y.ts: forbidden catch-all cause handling"]);
@@ -201,7 +284,7 @@ describe("package DAG architecture", () => {
     ).toEqual(["deep import: application -> domain/src/internal"]);
   });
 
-  it("domain import checker rejects node:, single/double-quoted, side-effect, and dynamic imports", () => {
+  it("domain import checker rejects node:, single/double-quoted, export-from, import-equals, side-effect, and dynamic imports while ignoring comments and strings", () => {
     expect(
       checkDomainImports([
         { path: "a.ts", source: 'import { db } from "sqlite";' },
@@ -211,10 +294,13 @@ describe("package DAG architecture", () => {
         { path: "e.ts", source: "import 'node:path';" },
         { path: "f.ts", source: 'const m = await import("node:crypto");' },
         { path: "g.ts", source: "type T = typeof import('node:os');" },
+        { path: "h.ts", source: "export * from 'node:url';" },
+        { path: "i.ts", source: 'import net = require("node:net");' },
         {
           path: "clean.ts",
           source: [
             '// Mentioning import "node:crypto" in a comment is allowed',
+            "const note = 'from \"node:fs\"';",
             'import { Schema } from "effect";',
             "import { WorkId } from './ids.js';",
             'type S = typeof import("./environment.js").EnvironmentSnapshot;',
@@ -229,6 +315,8 @@ describe("package DAG architecture", () => {
       'e.ts: forbidden import "node:path"',
       'f.ts: forbidden import "node:crypto"',
       'g.ts: forbidden import "node:os"',
+      'h.ts: forbidden import "node:url"',
+      'i.ts: forbidden import "node:net"',
     ]);
   });
 });

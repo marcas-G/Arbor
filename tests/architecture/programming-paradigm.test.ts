@@ -1,10 +1,15 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  collectModuleSpecifiers,
+  collectTypeAssertions,
+  parseSourceFile,
+  walkSourceFiles,
+} from "./ast-utils.js";
 
 const root = join(import.meta.dirname, "..", "..");
 const productionRoots = ["packages", "apps", "adapters"];
-const sourceExtensions = /\.(ts|tsx)$/;
 const excludedSegments = [
   "\\test\\",
   "\\tests\\",
@@ -12,41 +17,43 @@ const excludedSegments = [
   "/tests/",
   "fixtures",
 ];
-const baselineTypeEscapeCount = 110;
-
-const walk = (directory: string): string[] => {
-  const entries = readdirSync(directory, {
-    withFileTypes: true,
-  }) as Array<{ name: string; isDirectory: () => boolean }>;
-  return entries.flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return walk(path);
-    return sourceExtensions.test(entry.name) ? [path] : [];
-  });
-};
+const baselineTypeEscapeCount = 108;
 
 describe("programming paradigm regression guards", () => {
-  it("does not increase production unknown-to-unknown type escapes", () => {
-    const matches = productionRoots
-      .flatMap((directory) => walk(join(root, directory)))
+  it("does not increase production unknown-to-unknown type escapes or introduce as-any assertions", () => {
+    const files = productionRoots
+      .flatMap((directory) =>
+        walkSourceFiles(join(root, directory), [".ts", ".tsx"]),
+      )
       .filter(
         (path) => !excludedSegments.some((segment) => path.includes(segment)),
-      )
-      .flatMap((path) =>
-        readFileSync(path, "utf8")
-          .split("\n")
-          .filter(
-            (line) =>
-              line.includes("as unknown as") &&
-              !line.trimStart().startsWith("//") &&
-              !line.trimStart().startsWith("*"),
-          ),
       );
-    expect(matches.length).toBeLessThanOrEqual(baselineTypeEscapeCount);
+
+    const doubleAssertions: string[] = [];
+    const asAnyAssertions: string[] = [];
+    for (const path of files) {
+      const rel = relative(root, path).replaceAll("\\", "/");
+      const parsed = parseSourceFile(path, readFileSync(path, "utf8"));
+      for (const site of collectTypeAssertions(parsed)) {
+        if (site.kind === "double-assertion") {
+          doubleAssertions.push(`${rel}:${site.line}`);
+        } else if (site.kind === "as-any") {
+          asAnyAssertions.push(`${rel}:${site.line}`);
+        }
+      }
+    }
+
+    expect(asAnyAssertions).toEqual([]);
+    expect(doubleAssertions.length).toBeLessThanOrEqual(
+      baselineTypeEscapeCount,
+    );
   });
 
   it("keeps the Domain package free of infrastructure imports", () => {
-    const domainFiles = walk(join(root, "packages", "domain")).filter(
+    const domainFiles = walkSourceFiles(join(root, "packages", "domain"), [
+      ".ts",
+      ".tsx",
+    ]).filter(
       (path) =>
         !path.includes("/test/") &&
         !path.includes("/tests/") &&
@@ -54,13 +61,13 @@ describe("programming paradigm regression guards", () => {
         !path.includes("\\tests\\"),
     );
     const forbidden =
-      /from\s+["'](?:node:|effect\/unstable\/sql|@arbor\/(?:ports|application|provider|tool-runtime|persistence))/;
-    const violations = domainFiles.flatMap((path) =>
-      readFileSync(path, "utf8")
-        .split("\n")
-        .filter((line) => forbidden.test(line))
-        .map((line) => `${path}: ${line.trim()}`),
-    );
+      /^(?:node:|effect\/unstable\/sql|@arbor\/(?:ports|application|provider|tool-runtime|persistence))/;
+    const violations = domainFiles.flatMap((path) => {
+      const parsed = parseSourceFile(path, readFileSync(path, "utf8"));
+      return collectModuleSpecifiers(parsed)
+        .filter((site) => forbidden.test(site.specifier))
+        .map((site) => `${path}:${site.line}: ${site.specifier}`);
+    });
     expect(violations).toEqual([]);
   });
 

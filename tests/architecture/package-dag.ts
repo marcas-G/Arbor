@@ -1,3 +1,10 @@
+import {
+  collectModuleSpecifiers,
+  collectPropertyCallSites,
+  type ParsedSourceFile,
+  parseSourceFile,
+} from "./ast-utils.js";
+
 export const ALLOWED_EDGES: Record<string, ReadonlyArray<string>> = {
   domain: [],
   ports: ["domain"],
@@ -70,23 +77,52 @@ export const checkEdges = (
   return violations;
 };
 
-const ALLOWED_DOMAIN_SPECIFIERS = /^(\.\/|\.\.\/|effect$)/;
+export const checkPackageSourceImports = (
+  files: ReadonlyArray<{
+    readonly packageName: string;
+    readonly path: string;
+    readonly source: string;
+  }>,
+  allowed: Record<string, ReadonlyArray<string>> = ALLOWED_EDGES,
+): ReadonlyArray<string> => {
+  const violations: string[] = [];
+  for (const file of files) {
+    const allowedDeps = allowed[file.packageName];
+    if (allowedDeps === undefined) {
+      violations.push(`${file.path}: unknown package "${file.packageName}"`);
+      continue;
+    }
+    const parsed = parseSourceFile(file.path, file.source);
+    for (const site of collectModuleSpecifiers(parsed)) {
+      if (!site.specifier.startsWith("@arbor/")) {
+        continue;
+      }
+      const target = site.specifier.slice("@arbor/".length);
+      if (target.includes("/")) {
+        violations.push(
+          `${file.path}:${site.line}: deep import "${site.specifier}"`,
+        );
+      } else if (target !== file.packageName && !allowedDeps.includes(target)) {
+        violations.push(
+          `${file.path}:${site.line}: forbidden import "${site.specifier}" from "${file.packageName}"`,
+        );
+      }
+    }
+  }
+  return violations;
+};
 
-const DOMAIN_IMPORT_TOKEN_RE =
-  /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|\bfrom\s+["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+const ALLOWED_DOMAIN_SPECIFIERS = /^(\.\/|\.\.\/|effect$)/;
 
 export const checkDomainImports = (
   files: ReadonlyArray<{ readonly path: string; readonly source: string }>,
 ): ReadonlyArray<string> => {
   const violations: string[] = [];
   for (const file of files) {
-    for (const match of file.source.matchAll(DOMAIN_IMPORT_TOKEN_RE)) {
-      const specifier = match[1] ?? match[2] ?? match[3];
-      if (specifier === undefined) {
-        continue;
-      }
-      if (!ALLOWED_DOMAIN_SPECIFIERS.test(specifier)) {
-        violations.push(`${file.path}: forbidden import "${specifier}"`);
+    const parsed = parseSourceFile(file.path, file.source);
+    for (const site of collectModuleSpecifiers(parsed)) {
+      if (!ALLOWED_DOMAIN_SPECIFIERS.test(site.specifier)) {
+        violations.push(`${file.path}: forbidden import "${site.specifier}"`);
       }
     }
   }
@@ -129,14 +165,31 @@ export const LEGACY_EFFECT_CATCH_CEILINGS: Readonly<
     { catchCause: 1 },
 };
 
-const stripComments = (source: string): string =>
-  source.replace(
-    /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|(["'`])(?:\\.|(?!\1)[\s\S])*\1/g,
-    (token, quote: string | undefined) => (quote !== undefined ? token : ""),
-  );
+const EFFECT_CATCH_METHODS = [
+  "catch",
+  "catchAll",
+  "catchCause",
+  "catchAllCause",
+] as const;
 
-const countMatches = (source: string, pattern: RegExp): number =>
-  Array.from(source.matchAll(pattern)).length;
+export const countEffectCatchCalls = (
+  sourceFile: ParsedSourceFile,
+): { readonly catch: number; readonly catchCause: number } => {
+  let catchCount = 0;
+  let catchCauseCount = 0;
+  for (const site of collectPropertyCallSites(
+    sourceFile,
+    "Effect",
+    EFFECT_CATCH_METHODS,
+  )) {
+    if (site.methodName === "catch" || site.methodName === "catchAll") {
+      catchCount += 1;
+    } else {
+      catchCauseCount += 1;
+    }
+  }
+  return { catch: catchCount, catchCause: catchCauseCount };
+};
 
 export const checkForbiddenPatterns = (
   files: ReadonlyArray<{ readonly path: string; readonly source: string }>,
@@ -146,34 +199,33 @@ export const checkForbiddenPatterns = (
 ): ReadonlyArray<string> => {
   const violations: string[] = [];
   for (const file of files) {
-    const code = stripComments(file.source);
+    const parsed = parseSourceFile(file.path, file.source);
     const ceiling = ceilings[file.path];
     const maxCatch = ceiling?.catch ?? 0;
     const maxCatchCause = ceiling?.catchCause ?? 0;
+    const counts = countEffectCatchCalls(parsed);
 
-    const catchCount =
-      countMatches(code, /\bEffect\.catch\s*\(/g) +
-      countMatches(code, /\bEffect\.catchAll\s*\(/g);
-    if (catchCount > maxCatch) {
+    if (counts.catch > maxCatch) {
       violations.push(
-        maxCatch === 0 && catchCount === 1
+        maxCatch === 0 && counts.catch === 1
           ? `${file.path}: forbidden catch-all error handling`
-          : `${file.path}: forbidden catch-all error handling (${catchCount} > ${maxCatch} allowed)`,
+          : `${file.path}: forbidden catch-all error handling (${counts.catch} > ${maxCatch} allowed)`,
       );
     }
 
-    const catchCauseCount =
-      countMatches(code, /\bEffect\.catchCause\s*\(/g) +
-      countMatches(code, /\bEffect\.catchAllCause\s*\(/g);
-    if (catchCauseCount > maxCatchCause) {
+    if (counts.catchCause > maxCatchCause) {
       violations.push(
-        maxCatchCause === 0 && catchCauseCount === 1
+        maxCatchCause === 0 && counts.catchCause === 1
           ? `${file.path}: forbidden catch-all cause handling`
-          : `${file.path}: forbidden catch-all cause handling (${catchCauseCount} > ${maxCatchCause} allowed)`,
+          : `${file.path}: forbidden catch-all cause handling (${counts.catchCause} > ${maxCatchCause} allowed)`,
       );
     }
 
-    if (/\bContext\.unsafeGet\b/.test(code)) {
+    if (
+      collectPropertyCallSites(parsed, "Context", ["unsafeGet"], {
+        includeReferences: true,
+      }).length > 0
+    ) {
       violations.push(`${file.path}: forbidden service locator`);
     }
   }
