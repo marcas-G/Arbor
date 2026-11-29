@@ -91,12 +91,32 @@ export const readJsonBody = (
 export const bearerToken = (
   authorization: string | undefined,
 ): string | null => {
-  const basic = /^Basic\s+(.+)$/.exec(authorization ?? "");
-  if (basic !== null) {
-    return authorization ?? null;
+  if (authorization === undefined) return null;
+
+  const separatorIndex = authorization.search(/[ \t]/u);
+  if (separatorIndex < 0) return null;
+  const scheme = authorization.slice(0, separatorIndex);
+  if (scheme !== "Basic" && scheme !== "Bearer") return null;
+
+  let credentialStart = separatorIndex;
+  while (
+    credentialStart < authorization.length &&
+    (authorization[credentialStart] === " " ||
+      authorization[credentialStart] === "\t")
+  ) {
+    credentialStart += 1;
   }
-  const match = /^Bearer\s+(.+)$/.exec(authorization ?? "");
-  return match?.[1] ?? null;
+  if (credentialStart === authorization.length) return null;
+
+  const credential = authorization.slice(credentialStart);
+  if (
+    credential.includes("\r") ||
+    credential.includes("\n") ||
+    credential.trim().length === 0
+  ) {
+    return null;
+  }
+  return scheme === "Basic" ? authorization : credential;
 };
 
 export const isLoopbackListenerHost = (host: string | undefined): boolean => {
