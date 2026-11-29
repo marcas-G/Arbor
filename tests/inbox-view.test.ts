@@ -455,7 +455,7 @@ describe("Inbox view (01 §1 InboxViewReq/Res; P9 05 §3.2)", () => {
     }
   });
 
-  it("keeps __proto__ inert while projecting a prototype-safe validated preview", async () => {
+  it("keeps __proto__ inert and marks dangerous own keys as inspectable: false", async () => {
     const argumentsJson = '{"__proto__":{"polluted":"safe"},"mode":"dry-run"}';
     const schemaJson =
       '{"type":"object","required":["__proto__","mode"],"properties":{"__proto__":{"type":"object","required":["polluted"],"properties":{"polluted":{"type":"string","enum":["safe"]}}},"mode":{"type":"string","enum":["dry-run"]}}}';
@@ -470,8 +470,9 @@ describe("Inbox view (01 §1 InboxViewReq/Res; P9 05 §3.2)", () => {
 
     const view = await Effect.runPromise(deriveInboxView(p10Root, deps));
     expect(view.unconsumed[0]?.target).toMatchObject({
+      inspectable: false,
       validatedArgumentsPreview:
-        '{"__proto__":{"polluted":"safe"},"mode":"dry-run"}',
+        "[uninspectable: arguments contain disallowed keys or exceed maximum nesting depth]",
     });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });

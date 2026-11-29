@@ -37,6 +37,32 @@ const QUOTED_OR_TOKEN_VALUE =
   '(?:\\\\"(?:\\\\\\\\|\\\\[^"\\\\]|[^"\\\\])*\\\\"|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s\'"`,;]+)';
 const CLI_VALUE_PATTERN =
   '(?:\\\\"(?:\\\\\\\\|\\\\[^"\\\\]|[^"\\\\])*\\\\"|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|\\S+)';
+const ENV_SECRET_KEY_PATTERN =
+  /(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_KEY|AUTH_KEY|CREDENTIAL|PRIVATE_KEY)/iu;
+const DANGEROUS_OWN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const hasDangerousOwnKeys = (value: unknown, depth = 0): boolean => {
+  if (depth > 16) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => hasDangerousOwnKeys(item, depth + 1));
+  }
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_OWN_KEYS.has(key)) {
+      return true;
+    }
+    if (
+      hasDangerousOwnKeys((value as Record<string, unknown>)[key], depth + 1)
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export const maskInlineSecrets = (text: string): string => {
   let masked = text;
@@ -76,11 +102,9 @@ export const maskInlineSecrets = (text: string): string => {
   );
   // Env var secret assignments (case-insensitive, excluding URL query params)
   masked = masked.replace(
-    new RegExp(
-      `(?<=^|[\\s;(])([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_KEY|AUTH_KEY|CREDENTIAL|PRIVATE_KEY)[A-Za-z0-9_]*)=${CLI_VALUE_PATTERN}`,
-      "giu",
-    ),
-    `$1=${REDACTED}`,
+    new RegExp(`(?<=^|[\\s;(])([A-Za-z0-9_]+)=${CLI_VALUE_PATTERN}`, "gu"),
+    (fullMatch, name: string) =>
+      ENV_SECRET_KEY_PATTERN.test(name) ? `${name}=${REDACTED}` : fullMatch,
   );
   // URL embedded credentials and sensitive query parameters
   masked = masked.replace(
@@ -390,6 +414,16 @@ export const inspectApprovalArguments = (
   }
 
   const argumentsObject = value as Record<string, unknown>;
+  if (hasDangerousOwnKeys(argumentsObject)) {
+    return {
+      inspectable: false,
+      validatedArgumentsPreview:
+        "[uninspectable: arguments contain disallowed keys or exceed maximum nesting depth]",
+      outboundTargets: [],
+      riskTags: ["uninspectable-arguments"],
+      maskedSummary: `${metadata.toolName}@${metadata.toolVersion}: uninspectable arguments`,
+    };
+  }
   if (!matchesReviewSchema(argumentsObject, schema)) {
     return {
       inspectable: false,

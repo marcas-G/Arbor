@@ -212,4 +212,66 @@ describe("approval-inspection KP-018 secret masking and schema validation", () =
     );
     expect(depth18?.inspectable).toBe(false);
   });
+
+  it("masks env vars in linear time without ReDoS on repeated secret keywords while preserving non-secret env vars and URL query structure", () => {
+    const start = performance.now();
+    const repeated = maskInlineSecrets("TOKEN".repeat(5000));
+    const elapsedMs = performance.now() - start;
+    expect(repeated).toBe("TOKEN".repeat(5000));
+    expect(elapsedMs).toBeLessThan(50);
+
+    const mixed = maskInlineSecrets(
+      "OPENAI_API_KEY=sk-123 openai_api_key=my_lower_secret_123 GITHUB_TOKEN=ghp_123 NODE_ENV=production https://api.example.com/v1?page=1&token=secret",
+    );
+    expect(mixed).toBe(
+      "OPENAI_API_KEY=[redacted] openai_api_key=[redacted] GITHUB_TOKEN=[redacted] NODE_ENV=production https://api.example.com/v1?page=1&token=[redacted]",
+    );
+  });
+
+  it("rejects dangerous own keys and >16 nesting depth across additionalProperties and schemaless object nodes", () => {
+    const openSchema = JSON.stringify({
+      type: "object",
+      additionalProperties: true,
+      required: ["command"],
+      properties: {
+        command: { type: "string" },
+      },
+    });
+    const metaObjectSchema = JSON.stringify({
+      type: "object",
+      required: ["meta"],
+      properties: {
+        meta: { type: "object" },
+      },
+    });
+    const makeNestedValue = (levels: number): Record<string, unknown> => {
+      let node: unknown = "leaf";
+      for (let i = 0; i < levels; i += 1) {
+        node = { next: node };
+      }
+      return node as Record<string, unknown>;
+    };
+
+    for (const rawJson of [
+      '{"command":"ls","__proto__":{"x":1}}',
+      '{"command":"ls","constructor":{"x":1}}',
+      '{"command":"ls","prototype":{"x":1}}',
+      JSON.stringify({ command: "ls", extra: makeNestedValue(18) }),
+    ]) {
+      const result = inspectApprovalArguments(rawJson, openSchema, SHELL_META);
+      expect(result?.inspectable).toBe(false);
+    }
+
+    for (const rawJson of [
+      '{"meta":{"__proto__":{"x":1}}}',
+      JSON.stringify({ meta: makeNestedValue(18) }),
+    ]) {
+      const result = inspectApprovalArguments(
+        rawJson,
+        metaObjectSchema,
+        SHELL_META,
+      );
+      expect(result?.inspectable).toBe(false);
+    }
+  });
 });
