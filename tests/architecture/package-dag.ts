@@ -70,16 +70,21 @@ export const checkEdges = (
   return violations;
 };
 
-const ALLOWED_DOMAIN_SPECIFIERS = /^(\.\/|\.\.\/|effect$|node:)/;
+const ALLOWED_DOMAIN_SPECIFIERS = /^(\.\/|\.\.\/|effect$)/;
+
+const DOMAIN_IMPORT_TOKEN_RE =
+  /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|\bfrom\s+["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
 
 export const checkDomainImports = (
   files: ReadonlyArray<{ readonly path: string; readonly source: string }>,
 ): ReadonlyArray<string> => {
   const violations: string[] = [];
-  const importRe = /from\s+"([^"]+)"/g;
   for (const file of files) {
-    for (const match of file.source.matchAll(importRe)) {
-      const specifier = match[1] ?? "";
+    for (const match of file.source.matchAll(DOMAIN_IMPORT_TOKEN_RE)) {
+      const specifier = match[1] ?? match[2] ?? match[3];
+      if (specifier === undefined) {
+        continue;
+      }
       if (!ALLOWED_DOMAIN_SPECIFIERS.test(specifier)) {
         violations.push(`${file.path}: forbidden import "${specifier}"`);
       }
@@ -88,27 +93,88 @@ export const checkDomainImports = (
   return violations;
 };
 
-const FORBIDDEN_PATTERNS: ReadonlyArray<{
-  readonly pattern: RegExp;
-  readonly label: string;
-}> = [
-  { pattern: /\bEffect\.catchAll\s*\(/, label: "catch-all error handling" },
-  {
-    pattern: /\bEffect\.catchAllCause\s*\(/,
-    label: "catch-all cause handling",
+export interface LegacyCatchCeiling {
+  readonly catch?: number;
+  readonly catchCause?: number;
+}
+
+/**
+ * Monotonic Effect v4 catch-all ratchet across production sources.
+ * Counts may only shrink toward zero; no new file or additional site may use
+ * untyped `Effect.catch(` or `Effect.catchCause(`.
+ */
+export const LEGACY_EFFECT_CATCH_CEILINGS: Readonly<
+  Record<string, LegacyCatchCeiling>
+> = {
+  "adapters/persistence-sqlite/src/transaction.ts": { catch: 1 },
+  "adapters/sandbox-local/src/trusted-local-process.ts": { catch: 1 },
+  "apps/single-workspace/src/control-actions/command-receipts.ts": {
+    catch: 1,
   },
-  { pattern: /\bContext\.unsafeGet\b/, label: "service locator" },
-];
+  "apps/single-workspace/src/control-actions/delivery.ts": { catch: 1 },
+  "apps/single-workspace/src/executable-tool-handler.ts": { catch: 2 },
+  "apps/single-workspace/src/main.ts": { catch: 1 },
+  "apps/single-workspace/src/projection-query.ts": { catch: 2 },
+  "apps/single-workspace/src/sandbox-process-policy-materializer.ts": {
+    catch: 1,
+  },
+  "apps/single-workspace/src/verification-command-environment.ts": {
+    catch: 1,
+  },
+  "packages/application/src/commands/conclude-verification.ts": { catch: 1 },
+  "packages/application/src/commands/produce-deliverable.ts": { catch: 1 },
+  "packages/application/src/commands/start-verification.ts": { catch: 1 },
+  "packages/tool-runtime/src/runtime.ts": { catch: 1 },
+  "packages/tool-runtime/src/runtime/recovery/reconcile-admitted-invocation.ts":
+    { catchCause: 1 },
+};
+
+const stripComments = (source: string): string =>
+  source.replace(
+    /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|(["'`])(?:\\.|(?!\1)[\s\S])*\1/g,
+    (token, quote: string | undefined) => (quote !== undefined ? token : ""),
+  );
+
+const countMatches = (source: string, pattern: RegExp): number =>
+  Array.from(source.matchAll(pattern)).length;
 
 export const checkForbiddenPatterns = (
   files: ReadonlyArray<{ readonly path: string; readonly source: string }>,
+  ceilings: Readonly<
+    Record<string, LegacyCatchCeiling>
+  > = LEGACY_EFFECT_CATCH_CEILINGS,
 ): ReadonlyArray<string> => {
   const violations: string[] = [];
   for (const file of files) {
-    for (const { pattern, label } of FORBIDDEN_PATTERNS) {
-      if (pattern.test(file.source)) {
-        violations.push(`${file.path}: forbidden ${label}`);
-      }
+    const code = stripComments(file.source);
+    const ceiling = ceilings[file.path];
+    const maxCatch = ceiling?.catch ?? 0;
+    const maxCatchCause = ceiling?.catchCause ?? 0;
+
+    const catchCount =
+      countMatches(code, /\bEffect\.catch\s*\(/g) +
+      countMatches(code, /\bEffect\.catchAll\s*\(/g);
+    if (catchCount > maxCatch) {
+      violations.push(
+        maxCatch === 0 && catchCount === 1
+          ? `${file.path}: forbidden catch-all error handling`
+          : `${file.path}: forbidden catch-all error handling (${catchCount} > ${maxCatch} allowed)`,
+      );
+    }
+
+    const catchCauseCount =
+      countMatches(code, /\bEffect\.catchCause\s*\(/g) +
+      countMatches(code, /\bEffect\.catchAllCause\s*\(/g);
+    if (catchCauseCount > maxCatchCause) {
+      violations.push(
+        maxCatchCause === 0 && catchCauseCount === 1
+          ? `${file.path}: forbidden catch-all cause handling`
+          : `${file.path}: forbidden catch-all cause handling (${catchCauseCount} > ${maxCatchCause} allowed)`,
+      );
+    }
+
+    if (/\bContext\.unsafeGet\b/.test(code)) {
+      violations.push(`${file.path}: forbidden service locator`);
     }
   }
   return violations;

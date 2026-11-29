@@ -1,52 +1,64 @@
 // One-shot generator for scripts/governance/naming-baseline.json.
-// Usage: node scripts/governance/build-naming-baseline.mjs > naming-baseline.json
+// Usage: node scripts/governance/build-naming-baseline.mjs [--base <commit>] > naming-baseline.json
 // Run at the adoption commit; the result is frozen inventory.
 import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   isOutOfScope,
   isSourcePath,
-  PATH_PATTERN,
-  SYMBOL_PATTERN,
-  TEST_NAME_PATTERN,
+  pathViolation,
+  symbolViolation,
+  testNameViolation,
 } from "./semantic-naming-lib.mjs";
 
+const root = fileURLToPath(new URL("../../", import.meta.url));
 const git = (args) =>
   execFileSync("git", args, {
+    cwd: root,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   }).trim();
 
-const paths = git(["ls-files", "-z"]).split("\0").filter(Boolean);
+const args = process.argv.slice(2);
+if (args.length !== 0 && (args.length !== 2 || args[0] !== "--base")) {
+  throw new Error("Usage: build-naming-baseline.mjs [--base <commit>]");
+}
+const inventoryBase =
+  args.length === 2
+    ? git(["rev-parse", "--verify", `${args[1]}^{commit}`])
+    : git(["rev-parse", "HEAD"]);
+
+const paths = git(["ls-files", "-z"]).split("\0").filter(Boolean).sort();
 const pathEntries = [];
 const symbolEntries = [];
 const testEntries = [];
 for (const path of paths) {
-  if (isOutOfScope(path)) continue;
-  if (isSourcePath(path) && PATH_PATTERN.test(path)) {
+  if (isOutOfScope(path) || !isSourcePath(path)) continue;
+  if (!existsSync(join(root, path))) continue;
+  if (pathViolation(path)) {
     pathEntries.push({ path, evidence: path });
   }
-  if (!isSourcePath(path)) continue;
-  const lines = git(["show", `HEAD:${path}`]).split(/\r\n|\n|\r/u);
+  const lines = readFileSync(join(root, path), "utf8").split(/\r\n|\n|\r/u);
   const seenSymbols = new Set();
   const seenNames = new Set();
   lines.forEach((line, index) => {
-    const symbolMatch = SYMBOL_PATTERN.exec(line);
-    if (symbolMatch) {
-      const symbol = symbolMatch[0].trim().split(/\s+/u).pop();
-      if (!seenSymbols.has(symbol)) {
-        seenSymbols.add(symbol);
-        symbolEntries.push({
-          path,
-          line: index + 1,
-          evidence: line.trim(),
-          symbol,
-        });
-      }
+    const code = line.replace(/\/\*.*?\*\//gu, "").replace(/\/\/.*$/u, "");
+    const symbol = symbolViolation(code);
+    if (symbol && !seenSymbols.has(symbol.symbol)) {
+      seenSymbols.add(symbol.symbol);
+      symbolEntries.push({
+        path,
+        line: index + 1,
+        evidence: symbol.line,
+        symbol: symbol.symbol,
+      });
     }
-    const nameMatch = TEST_NAME_PATTERN.exec(line);
-    if (nameMatch && !seenNames.has(nameMatch[1])) {
-      seenNames.add(nameMatch[1]);
-      testEntries.push({ path, line: index + 1, evidence: line.trim() });
+    const testName = testNameViolation(code);
+    if (testName && !seenNames.has(testName.name)) {
+      seenNames.add(testName.name);
+      testEntries.push({ path, line: index + 1, evidence: testName.line });
     }
   });
 }
@@ -58,7 +70,7 @@ const baseline = {
     "tracked tree; entries are grandfathered and shrink monotonically. A path " +
     "here is exempt from the path category only; the symbol and test-name " +
     "categories still apply to lines added after the baseline commit.",
-  inventoryBase: git(["rev-parse", "HEAD"]),
+  inventoryBase,
   categories: {
     path: pathEntries,
     symbol: symbolEntries,

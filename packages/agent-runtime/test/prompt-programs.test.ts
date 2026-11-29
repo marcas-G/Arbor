@@ -165,7 +165,7 @@ describe("-prompt-programs", () => {
     expect(result.passed).toBe(false);
   });
 
-  describe("P6 content contracts", () => {
+  describe("agent coordination and steering content contracts", () => {
     it("forbids the invented Deliver kind and preemption wording in communication", async () => {
       const program = await Effect.runPromise(loadProgram("p6-communication"));
       expect(program.text).not.toContain("Deliver");
@@ -194,7 +194,7 @@ describe("-prompt-programs", () => {
     });
   });
 
-  describe("P8 content contracts", () => {
+  describe("verification and query-inspection content contracts", () => {
     it("verification states the honest three-value duty in plain words", async () => {
       const program = await Effect.runPromise(loadProgram("p8-verification"));
       const flat = program.text.replace(/\s+/g, " ");
