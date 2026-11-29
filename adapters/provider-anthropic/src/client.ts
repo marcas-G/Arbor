@@ -10,7 +10,11 @@ import {
 import { anthropicSdkErrorFromPayload, readAnthropicSse } from "./sse.js";
 
 const endpointOf = (baseUrl: string): string => {
-  const trimmed = baseUrl.replace(/\/+$/, "");
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  const trimmed = baseUrl.slice(0, end);
   if (trimmed.endsWith("/messages")) {
     return trimmed;
   }

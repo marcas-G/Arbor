@@ -40,7 +40,11 @@ export const geminiEndpointOf = (
   baseUrl: string,
   wireModel: string,
 ): string => {
-  const trimmed = baseUrl.replace(/\/+$/, "");
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  const trimmed = baseUrl.slice(0, end);
   const normalizedModel = wireModel.startsWith("models/")
     ? wireModel.slice("models/".length)
     : wireModel;
