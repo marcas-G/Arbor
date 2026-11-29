@@ -58,6 +58,7 @@ export * from "./work-contract-revision.js";
 export * from "./work-plan.js";
 export * from "./worker-transport.js";
 export * from "./workspace-knowledge.js";
+export * from "./workspace-permission.js";
 export * from "./workspace-placement.js";
 export * from "./workspace-resource-activation.js";
 export * from "./workspace-sandbox-authorization.js";

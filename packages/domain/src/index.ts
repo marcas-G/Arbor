@@ -39,4 +39,5 @@ export * from "./verification-sandbox-binding.js";
 export * from "./windows-operator-trust-v1.js";
 export * from "./work.js";
 export * from "./workspace.js";
+export * from "./workspace-permission-mode.js";
 export * from "./workspace-sandbox-authorization.js";
