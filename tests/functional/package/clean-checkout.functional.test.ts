@@ -14,9 +14,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const repositoryRoot = resolve(import.meta.dirname, "..", "..", "..");
 
-const quoteForCmd = (value: string): string =>
-  /[\s&|<>^]/u.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
-
 const run = (
   command: string,
   args: ReadonlyArray<string>,
@@ -24,27 +21,15 @@ const run = (
   timeout = 300_000,
   environment: NodeJS.ProcessEnv = process.env,
 ) => {
-  const result =
-    process.platform === "win32"
-      ? spawnSync(
-          environment.ComSpec ?? "cmd.exe",
-          ["/d", "/s", "/c", [command, ...args].map(quoteForCmd).join(" ")],
-          {
-            cwd,
-            env: environment,
-            encoding: "utf8",
-            timeout,
-            maxBuffer: 20 * 1024 * 1024,
-            windowsHide: true,
-          },
-        )
-      : spawnSync(command, args, {
-          cwd,
-          env: environment,
-          encoding: "utf8",
-          timeout,
-          maxBuffer: 20 * 1024 * 1024,
-        });
+  const result = spawnSync(command, args, {
+    cwd,
+    env: environment,
+    encoding: "utf8",
+    timeout,
+    maxBuffer: 20 * 1024 * 1024,
+    shell: false,
+    windowsHide: true,
+  });
   if (result.status !== 0) {
     const stdout = result.stdout?.slice(-8_000) ?? "";
     const stderr = result.stderr?.slice(-8_000) ?? "";
@@ -654,6 +639,7 @@ describe("release-functional clean committed checkout", () => {
             env: installedEnv,
             encoding: "utf8",
             timeout: 30_000,
+            shell: false,
           },
         );
         await closeServer(provider.server);
