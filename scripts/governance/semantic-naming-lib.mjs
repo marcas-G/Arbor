@@ -32,7 +32,7 @@ export const PATH_PATTERN = /(^|[-_/.])(p|ah)[0-9]{1,3}([-_/.]|$)/iu;
  * `EXE_DF1` are never matched.
  */
 export const SYMBOL_PATTERN =
-  /\b(?:class|interface|type|const|function|enum)\s+((?:(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:_|[A-Z])|(?:[A-Za-z0-9_$]*_)(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:_|[A-Z]|$)|(?:[A-Za-z0-9_$]*[a-z])(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:[A-Z]|$))[A-Za-z0-9_$]*)(?=\s*(?:[=:{(<|]|\bextends\b|\bimplements\b|$))/u;
+  /\b(?:class|interface|type|const|function|enum)\s+((?:(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:_|[A-Z]|(?![A-Za-z0-9_$]))|(?:[A-Za-z0-9_$]*_)(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:_|[A-Z]|(?![A-Za-z0-9_$]))|(?:[A-Za-z0-9_$]*[a-z])(?:P[0-9]{1,3}|AH[0-9]{1,2}|F[0-9]{1,3})(?:_|[A-Z]|(?![A-Za-z0-9_$])))[A-Za-z0-9_$]*)(?=\s*(?:[=:{(<|]|\bextends\b|\bimplements\b|$))/u;
 
 /** describe / it / test name literals opening with a planning code. */
 export const TEST_NAME_PATTERN =

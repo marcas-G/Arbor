@@ -4,7 +4,7 @@
 set -u
 ARBOR_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ARBOR_ROOT"
-OUT=/tmp/funct-sweep
+OUT="${TMPDIR:-/tmp}/arbor-funct-sweep-${USER:-user}"
 rm -rf "$OUT"; mkdir -p "$OUT"
 mapfile -t FILES < <(find tests/functional -name "*.functional.test.ts" | sort)
 N=${1:-8}

@@ -7,7 +7,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:tls";
 import { promisify } from "node:util";
@@ -275,7 +275,7 @@ describe("T2 TLS Unix-socket broker, real clients and fixture upstream", () => {
           "-c",
           [
             `test ! -e '${privateRoot}/secret'`,
-            "test ! -e /home/lgao/.codex/auth.json",
+            `test ! -e '${join(homedir(), ".codex", "auth.json")}'`,
             "if curl -kfsS --noproxy '*' --max-time 2 https://1.1.1.1/ >/dev/null 2>&1; then exit 91; fi",
             "curl -fSs --noproxy '*' --max-time 10 --unix-socket /arbor/egress.sock --cacert /arbor/authority.pem https://registry.npmjs.org/package -o /project/package",
           ].join("\n"),

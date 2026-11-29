@@ -69,7 +69,7 @@
       "status": "OPEN",
       "evidenceClass": ["process", "deterministic"],
       "exactSha": null,
-      "evidence": ["tests/manifest.json", "tests/functional/process/ah10-verification-recorded-at-fingerprint.functional.test.ts", "tests/functional/process/p8-conclusion-criteria-snapshot.functional.test.ts", "tests/functional/process/f23-retry-verification-permanent-replay.functional.test.ts", "tests/functional/process/f23-exact-tuple-receipt-integrity.functional.test.ts"],
+      "evidence": ["tests/manifest.json", "tests/functional/process/verification-recorded-at-fingerprint.functional.test.ts", "tests/functional/process/conclusion-criteria-snapshot.functional.test.ts", "tests/functional/process/f23-retry-verification-permanent-replay.functional.test.ts", "tests/functional/process/f23-exact-tuple-receipt-integrity.functional.test.ts"],
       "closureCondition": "四案已在 96df63929c4250efa06ceafaf3b95b0bcf563b16 晋升到默认 release manifest；仍须在最终候选 SHA 上无 retry 全部通过，并由完整覆盖报告列出四案。晋升提交不等于资格运行。"
     },
     {
@@ -127,7 +127,7 @@
       "status": "PASS",
       "evidenceClass": ["deterministic", "process", "browser"],
       "exactSha": "772ba5d713032fbccd7623264f5b664bee22f4a9",
-      "evidence": ["planning/results/release-candidate-convergence-772ba5d7.result.md", ".test-results/2026-10-24T12-31-19-483Z-29480/summary.md"],
+      "evidence": ["planning/results/release-candidate-convergence-772ba5d7.result.md", "package.json", ".github/workflows/ci.yml"],
       "closureCondition": "每个最终候选 SHA 均运行 pnpm check 与完整 release functional profile，completeCoverage=true，UI/browser 全通过且零 retry；兼容续跑的 inherited files 必须被报告保留并核对来源 SHA。"
     },
     {
