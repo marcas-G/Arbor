@@ -1,5 +1,13 @@
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -7,20 +15,26 @@ const realRoot = realpathSync(root);
 const manifestPath = join(root, "tests/manifest.json");
 const pendingDispositionPath = join(root, "tests/pending-disposition.json");
 const knownProblemsPath = join(root, "docs/KNOWN_PROBLEMS.md");
+const ciWorkflowPath = join(root, ".github/workflows/ci.yml");
 
 function fail(message) {
   throw new Error(`test manifest: ${message}`);
 }
 
 function walk(directory) {
+  let entries;
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return [];
+  }
   const paths = [];
-  for (const entry of readdirSync(directory)) {
-    if ([".git", "node_modules", "dist", ".test-results"].includes(entry))
+  for (const entry of entries) {
+    if ([".git", "node_modules", "dist", ".test-results"].includes(entry.name))
       continue;
-    const absolute = join(directory, entry);
-    const stats = statSync(absolute);
-    if (stats.isDirectory()) paths.push(...walk(absolute));
-    else if (stats.isFile())
+    const absolute = join(directory, entry.name);
+    if (entry.isDirectory()) paths.push(...walk(absolute));
+    else if (entry.isFile())
       paths.push(relative(root, absolute).split(sep).join("/"));
   }
   return paths;
@@ -63,32 +77,58 @@ function isWithinRoot(candidate) {
   );
 }
 
-function resolveRepoPath(path) {
+function resolveCheckedRealPath(path) {
   const validationError = validateRepoRelativePath(path);
   if (validationError) return { error: validationError };
   const absolutePath = resolve(root, ...path.split("/"));
-  const stats = statSync(absolutePath, { throwIfNoEntry: false });
-  if (!stats) return { error: "path does not exist" };
-  const realPath = realpathSync(absolutePath);
+  let realPath;
+  try {
+    realPath = realpathSync(absolutePath);
+  } catch {
+    return { error: "path does not exist" };
+  }
   if (!isWithinRoot(realPath))
     return { error: "path resolves outside the repository root" };
-  return { absolutePath, stats };
+  return { absolutePath, realPath };
 }
 
 function resolveRepoFile(path) {
-  const resolved = resolveRepoPath(path);
+  const resolved = resolveCheckedRealPath(path);
   if (resolved.error) return resolved;
-  if (!resolved.stats.isFile())
+  try {
+    const entries = readdirSync(dirname(resolved.realPath), {
+      withFileTypes: true,
+    });
+    const entry = entries.find(
+      (candidate) => candidate.name === basename(resolved.realPath),
+    );
+    if (!entry?.isFile()) return { error: "path does not exist as a file" };
+  } catch {
     return { error: "path does not exist as a file" };
+  }
   return { absolutePath: resolved.absolutePath };
 }
 
 function resolveRepoDirectory(path) {
-  const resolved = resolveRepoPath(path);
+  const resolved = resolveCheckedRealPath(path);
   if (resolved.error) return resolved;
-  if (!resolved.stats.isDirectory())
+  try {
+    readdirSync(resolved.realPath, { withFileTypes: true });
+  } catch {
     return { error: "path does not exist as a directory" };
+  }
   return { absolutePath: resolved.absolutePath };
+}
+
+function readRepoTextFile(path) {
+  const validationError = validateRepoRelativePath(path);
+  if (validationError) return { error: validationError };
+  const absolutePath = resolve(root, ...path.split("/"));
+  try {
+    return { absolutePath, text: readFileSync(absolutePath, "utf8") };
+  } catch {
+    return { error: "path does not exist as a file" };
+  }
 }
 
 export function globToRegExp(glob) {
@@ -170,10 +210,117 @@ export const ALLOWED_PENDING_DISPOSITIONS = new Set([
 
 function collectKnownProblemIds(knownProblemsText) {
   return new Set(
-    [...knownProblemsText.matchAll(/^##\s+(KP-\d{3})\b/gmu)].map(
+    [...knownProblemsText.matchAll(/\b(KP-\d{3})\b/gu)].map(
       (match) => match[1],
     ),
   );
+}
+
+export function discoverScriptTestFiles(
+  scriptsDirectory = join(root, "scripts"),
+) {
+  return sorted(
+    walk(scriptsDirectory).filter((path) => path.endsWith(".test.mjs")),
+  );
+}
+
+function extractStaticJobRunBlocks(ciWorkflowText) {
+  let inStaticJob = false;
+  let blockIndent = null;
+  let currentBlock = [];
+  const runCommands = [];
+  const flush = () => {
+    if (currentBlock.length > 0) runCommands.push(currentBlock.join("\n"));
+    currentBlock = [];
+    blockIndent = null;
+  };
+  for (const line of ciWorkflowText.split(/\r?\n/u)) {
+    if (/^ {2}[A-Za-z0-9_-]+:\s*(?:#.*)?$/u.test(line)) {
+      flush();
+      inStaticJob = /^ {2}static:\s*(?:#.*)?$/u.test(line);
+      continue;
+    }
+    if (!inStaticJob || /^\s*#/u.test(line)) continue;
+    if (blockIndent !== null) {
+      const indent = line.match(/^ */u)?.[0].length ?? 0;
+      if (line.trim().length === 0 || indent > blockIndent) {
+        currentBlock.push(line.trim());
+        continue;
+      }
+      flush();
+    }
+    const runMatch = line.match(/^( *)(?:-\s*)?run:\s*(.*)$/u);
+    if (!runMatch) continue;
+    const rest = runMatch[2].trim();
+    if (/^[|>][-+]?$/u.test(rest)) blockIndent = runMatch[1].length;
+    else if (rest.length > 0) runCommands.push(rest);
+  }
+  flush();
+  return runCommands;
+}
+
+export function validateScriptTests({
+  scriptTestFiles = discoverScriptTestFiles(),
+  ciWorkflowText,
+} = {}) {
+  let workflowText = ciWorkflowText;
+  if (workflowText === undefined) {
+    try {
+      workflowText = readFileSync(ciWorkflowPath, "utf8");
+    } catch {
+      return {
+        ok: false,
+        errors: ["CI workflow .github/workflows/ci.yml is missing"],
+        scriptTestFiles: 0,
+        scriptTestDirectoryGlobs: [],
+      };
+    }
+  }
+  const normalized = sorted(
+    scriptTestFiles.filter(
+      (path) => path.startsWith("scripts/") && path.endsWith(".test.mjs"),
+    ),
+  );
+  const requiredGlobs = sorted(
+    new Set(
+      normalized.map(
+        (path) => `${path.slice(0, path.lastIndexOf("/"))}/*.test.mjs`,
+      ),
+    ),
+  );
+  const runCommands = extractStaticJobRunBlocks(workflowText);
+  const errors = [];
+  if (normalized.length === 0)
+    errors.push("no scripts/**/*.test.mjs files were discovered");
+  if (runCommands.length === 0)
+    errors.push("CI workflow .github/workflows/ci.yml is missing static steps");
+  const executedGlobs = new Set();
+  for (const commandBlock of runCommands) {
+    for (const stmt of commandBlock
+      .replace(/\\\s*\n/gu, " ")
+      .split(/&&|;|\n/u)) {
+      const tokens = stmt.trim().split(/\s+/u).filter(Boolean);
+      const idx = tokens.indexOf("node");
+      if (idx === -1 || tokens[idx + 1] !== "--test") continue;
+      for (const raw of tokens.slice(idx + 2)) {
+        const arg = raw.replace(/^["']|["']$/gu, "");
+        if (/^scripts(?:\/[A-Za-z0-9_.-]+)*\/\*\.test\.mjs$/u.test(arg))
+          executedGlobs.add(arg);
+      }
+    }
+  }
+  for (const glob of requiredGlobs) {
+    if (!executedGlobs.has(glob))
+      errors.push(
+        `script test directory glob is not executed via node --test in .github/workflows/ci.yml static job: ${glob}`,
+      );
+  }
+  return {
+    ok: errors.length === 0,
+    errors,
+    scriptTestFiles: normalized.length,
+    scriptTestDirectoryGlobs: requiredGlobs,
+  };
 }
 
 export function validatePendingDispositions({
@@ -430,14 +577,11 @@ export function validateManifest(
       );
   }
 
-  const functionalConfig = resolveRepoFile(functional?.config);
+  const functionalConfig = readRepoTextFile(functional?.config);
   if (!functional?.config || functionalConfig.error) {
     report("functional Vitest config is missing");
   } else {
-    const actualPatterns = readConfigStrings(
-      readFileSync(functionalConfig.absolutePath, "utf8"),
-      "include",
-    );
+    const actualPatterns = readConfigStrings(functionalConfig.text, "include");
     if (!sameSet(sorted(actualPatterns), sorted(functional.include ?? []))) {
       report(
         "manifest functional include patterns differ from tests/configs/vitest.functional.config.ts",
@@ -464,12 +608,12 @@ export function validateManifest(
   }
 
   const ui = manifest.configuredSuites?.functionalUi;
-  const uiConfig = resolveRepoFile(ui?.config);
+  const uiConfig = readRepoTextFile(ui?.config);
   const uiDirectory = resolveRepoDirectory(ui?.testDir);
   if (!ui?.config || !ui?.testDir || uiConfig.error || uiDirectory.error) {
     report("functional Playwright config is missing");
   } else {
-    const configText = readFileSync(uiConfig.absolutePath, "utf8");
+    const configText = uiConfig.text;
     const actualTestDir = configText
       .match(/testDir:\s*["']([^"']+)["']/)?.[1]
       ?.replaceAll("\\", "/");
@@ -580,9 +724,23 @@ export function validateManifest(
       : {}),
     activeSuiteFiles,
   });
-  for (const error of pendingResult.errors) {
-    report(error);
-  }
+  for (const error of pendingResult.errors) report(error);
+  const scriptResult = validateScriptTests({
+    ...(options.scriptTestFiles !== undefined
+      ? { scriptTestFiles: options.scriptTestFiles }
+      : options.repositoryFiles !== undefined
+        ? {
+            scriptTestFiles: options.repositoryFiles.filter(
+              (path) =>
+                path.startsWith("scripts/") && path.endsWith(".test.mjs"),
+            ),
+          }
+        : {}),
+    ...(options.ciWorkflowText !== undefined
+      ? { ciWorkflowText: options.ciWorkflowText }
+      : {}),
+  });
+  for (const error of scriptResult.errors) report(error);
 
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -590,6 +748,8 @@ export function validateManifest(
     functionalVitestFiles: groups.functionalVitest.length,
     functionalUiFiles: groups.functionalUi.length,
     pendingDispositionFiles: pendingResult.pendingDispositionFiles,
+    scriptTestFiles: scriptResult.scriptTestFiles,
+    scriptTestDirectoryGlobs: scriptResult.scriptTestDirectoryGlobs,
     manifestPaths: allPaths.size,
     profiles: Object.keys(profiles),
   };

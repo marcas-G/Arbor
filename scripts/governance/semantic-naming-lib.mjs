@@ -46,7 +46,7 @@ export const TEST_NAME_PATTERN =
  * inventory, ConversationCheckpoint…V1 is a versioned contract name.
  */
 export const NUMBER_EXEMPT_PATTERN =
-  /^(?:(?:sha|xx|crc|md|base)(?:[-_ ]?[A-Za-z0-9]+)*[0-9]{1,3}[A-Za-z0-9]*|(?:.*[-_ ])?v[0-9]{1,3}$|.*V[0-9]{1,3}$)/iu;
+  /^(?:(?:sha|xx|crc|md|base)[A-Za-z]*(?:[-_ ][A-Za-z]+)*[-_ ]?[0-9]{1,3}(?:[A-Za-z][A-Za-z0-9$]*)?(?:[-_ ][A-Za-z0-9$]+)*|[-_ ]?(?:[A-Za-z0-9$]+[-_ ])*[A-Za-z0-9$]*v[0-9]{1,3})$/iu;
 
 const SOURCE_PATTERN = /\.(?:[cm]?[jt]sx?|[cm]?js|py|sh|bash|rs|go)$/u;
 

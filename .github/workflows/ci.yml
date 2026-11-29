@@ -185,11 +185,14 @@ jobs:
       - name: CI and health script unit tests
         run: node --test scripts/ci/*.test.mjs
 
-      - name: Naming rule unit tests
-        run: pnpm test:naming
+      - name: Governance script unit tests
+        run: node --test scripts/governance/*.test.mjs
 
-      - name: RC contract and report checks
-        run: node --test scripts/release/report-rc.test.mjs
+      - name: Release script unit tests
+        run: node --test scripts/release/*.test.mjs
+
+      - name: Testing and runtime script unit tests
+        run: node --test scripts/*.test.mjs scripts/testing/*.test.mjs
 
       - name: Design-chain integrity check
         run: node scripts/governance/check-design-chain.mjs
