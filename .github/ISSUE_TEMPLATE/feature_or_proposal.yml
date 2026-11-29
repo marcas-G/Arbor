@@ -1,0 +1,99 @@
+name: Feature or Design Proposal
+description: Propose a new capability, behavioral enhancement, or governed Design Gap resolution.
+title: "[Proposal]: "
+labels:
+  - "type/proposal"
+  - "triage/needs-info"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `docs/design/**` is the manually governed source of truth for product semantics (`GOVERNANCE.md`).
+        Any change that alters domain semantics, authority boundaries, or persistence invariants must be reviewed as a proposal before implementation.
+  - type: dropdown
+    id: proposal_kind
+    attributes:
+      label: Request Kind
+      description: Distinguish decided capability work from open design proposals.
+      options:
+        - Undecided design proposal or Design Gap (type/proposal)
+        - New capability within existing frozen contracts (type/feature)
+        - Improvement to existing shipped behavior (type/enhancement)
+        - Multi-issue milestone or epic (type/epic)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary Area
+      description: Primary subsystem boundary touched by this capability or proposal.
+      options:
+        - area/domain
+        - area/application
+        - area/agent-runtime
+        - area/execution-runtime
+        - area/provider
+        - area/model-context
+        - area/tool-runtime
+        - area/persistence
+        - area/sandbox
+        - area/projection
+        - area/web
+        - area/ci
+        - area/release
+        - area/testing
+        - area/governance
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user scenario, release blocker, or semantic gap motivates this change?
+    validations:
+      required: true
+  - type: textarea
+    id: current_behavior
+    attributes:
+      label: Current Behavior
+      description: How the system behaves today and why existing contracts or capabilities are insufficient.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_behavior
+    attributes:
+      label: Expected Behavior & Contract Alignment
+      description: Desired observable behavior, invariants, failure/recovery semantics, and whether `docs/design/**` requires a governed supplement.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Concrete references (`KP-*`, `docs/OPEN_QUESTIONS.md`, scenario IDs, benchmark data, or Design Gap counterexamples).
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Affected packages in the DAG, schema/migration implications, security/sandbox boundaries, and compatibility impact.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Verifiable exit conditions (design landing digest if applicable, unit/functional/real-provider qualification gates).
+      placeholder: |
+        - [ ] Design contract alignment verified (`check-design-chain.mjs` passes).
+        - [ ] End-to-end observable tests added and passing.
+    validations:
+      required: true
+  - type: textarea
+    id: non_goals
+    attributes:
+      label: Non-Goals
+      description: Explicit scope boundaries and deferred follow-up items.
+    validations:
+      required: true

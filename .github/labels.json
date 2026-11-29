@@ -1,0 +1,323 @@
+{
+  "schemaVersion": 1,
+  "labels": [
+    {
+      "name": "type/bug",
+      "color": "d73a4a",
+      "description": "Confirmed defect in shipped behavior",
+      "namespace": "type"
+    },
+    {
+      "name": "type/regression",
+      "color": "e99695",
+      "description": "Previously working behavior broke again",
+      "namespace": "type"
+    },
+    {
+      "name": "type/feature",
+      "color": "a2eeef",
+      "description": "New capability",
+      "namespace": "type"
+    },
+    {
+      "name": "type/enhancement",
+      "color": "71d10c",
+      "description": "Improvement to existing behavior",
+      "namespace": "type"
+    },
+    {
+      "name": "type/refactor",
+      "color": "c2e0c6",
+      "description": "Behavior-preserving code restructuring",
+      "namespace": "type"
+    },
+    {
+      "name": "type/technical-debt",
+      "color": "fbefa3",
+      "description": "Repaying accumulated debt",
+      "namespace": "type"
+    },
+    {
+      "name": "type/performance",
+      "color": "fe9a00",
+      "description": "Performance problem or optimization",
+      "namespace": "type"
+    },
+    {
+      "name": "type/security",
+      "color": "9c0000",
+      "description": "Non-sensitive security issue",
+      "namespace": "type"
+    },
+    {
+      "name": "type/documentation",
+      "color": "0075ca",
+      "description": "Documentation issue",
+      "namespace": "type"
+    },
+    {
+      "name": "type/testing",
+      "color": "bfd4f2",
+      "description": "Test infrastructure issue",
+      "namespace": "type"
+    },
+    {
+      "name": "type/build",
+      "color": "e4e669",
+      "description": "Build or dependency issue",
+      "namespace": "type"
+    },
+    {
+      "name": "type/ci",
+      "color": "2652a8",
+      "description": "CI/CD issue",
+      "namespace": "type"
+    },
+    {
+      "name": "type/proposal",
+      "color": "d4c5f9",
+      "description": "Undecided design proposal",
+      "namespace": "type"
+    },
+    {
+      "name": "type/epic",
+      "color": "3e4b9e",
+      "description": "Large task tracked via sub-issues",
+      "namespace": "type"
+    },
+    {
+      "name": "priority/p0",
+      "color": "b60205",
+      "description": "Act now or blocks release",
+      "namespace": "priority"
+    },
+    {
+      "name": "priority/p1",
+      "color": "d93f0b",
+      "description": "High, must address soon",
+      "namespace": "priority"
+    },
+    {
+      "name": "priority/p2",
+      "color": "fbca04",
+      "description": "Normal scheduling",
+      "namespace": "priority"
+    },
+    {
+      "name": "priority/p3",
+      "color": "cccccc",
+      "description": "Low, on demand",
+      "namespace": "priority"
+    },
+    {
+      "name": "area/domain",
+      "color": "0e8a16",
+      "description": "Domain layer",
+      "namespace": "area"
+    },
+    {
+      "name": "area/application",
+      "color": "0e8a16",
+      "description": "Application layer",
+      "namespace": "area"
+    },
+    {
+      "name": "area/agent-runtime",
+      "color": "0e8a16",
+      "description": "Agent runtime",
+      "namespace": "area"
+    },
+    {
+      "name": "area/execution-runtime",
+      "color": "0e8a16",
+      "description": "Execution runtime",
+      "namespace": "area"
+    },
+    {
+      "name": "area/provider",
+      "color": "0e8a16",
+      "description": "Provider abstraction and adapters",
+      "namespace": "area"
+    },
+    {
+      "name": "area/model-context",
+      "color": "0e8a16",
+      "description": "Model context",
+      "namespace": "area"
+    },
+    {
+      "name": "area/tool-runtime",
+      "color": "0e8a16",
+      "description": "Tool runtime",
+      "namespace": "area"
+    },
+    {
+      "name": "area/persistence",
+      "color": "0e8a16",
+      "description": "Persistence and journal",
+      "namespace": "area"
+    },
+    {
+      "name": "area/sandbox",
+      "color": "0e8a16",
+      "description": "Sandbox",
+      "namespace": "area"
+    },
+    {
+      "name": "area/projection",
+      "color": "0e8a16",
+      "description": "Projection",
+      "namespace": "area"
+    },
+    {
+      "name": "area/web",
+      "color": "0e8a16",
+      "description": "Web app and UI",
+      "namespace": "area"
+    },
+    {
+      "name": "area/ci",
+      "color": "0e8a16",
+      "description": "CI/CD pipeline",
+      "namespace": "area"
+    },
+    {
+      "name": "area/release",
+      "color": "0e8a16",
+      "description": "Release and distribution",
+      "namespace": "area"
+    },
+    {
+      "name": "area/testing",
+      "color": "0e8a16",
+      "description": "Test suite and harnesses",
+      "namespace": "area"
+    },
+    {
+      "name": "area/governance",
+      "color": "0e8a16",
+      "description": "Repo governance and process",
+      "namespace": "area"
+    },
+    {
+      "name": "severity/critical",
+      "color": "b60205",
+      "description": "Data loss, security bypass, core unusable",
+      "namespace": "severity"
+    },
+    {
+      "name": "severity/major",
+      "color": "d93f0b",
+      "description": "Major damage with workaround",
+      "namespace": "severity"
+    },
+    {
+      "name": "severity/minor",
+      "color": "fef2c0",
+      "description": "Minor damage",
+      "namespace": "severity"
+    },
+    {
+      "name": "triage/confirmed",
+      "color": "5319e7",
+      "description": "Reproduced and accepted",
+      "namespace": "triage"
+    },
+    {
+      "name": "triage/needs-info",
+      "color": "5319e7",
+      "description": "Needs more information",
+      "namespace": "triage"
+    },
+    {
+      "name": "triage/accepted",
+      "color": "5319e7",
+      "description": "Accepted into planning",
+      "namespace": "triage"
+    },
+    {
+      "name": "triage/rejected",
+      "color": "5319e7",
+      "description": "Rejected after triage",
+      "namespace": "triage"
+    },
+    {
+      "name": "blocked",
+      "color": "c5def5",
+      "description": "Blocked on another issue or decision",
+      "namespace": "workflow"
+    },
+    {
+      "name": "breaking-change",
+      "color": "b60205",
+      "description": "Breaks public compatibility",
+      "namespace": "workflow"
+    },
+    {
+      "name": "full-qualification",
+      "color": "0e8a16",
+      "description": "Run the full functional journey on this PR push",
+      "namespace": "workflow"
+    },
+    {
+      "name": "accessibility",
+      "color": "f143ab",
+      "description": "Barrier affecting people with disabilities",
+      "namespace": "github-default"
+    },
+    {
+      "name": "bug",
+      "color": "d73a4a",
+      "description": "Something isn't working",
+      "namespace": "github-default"
+    },
+    {
+      "name": "documentation",
+      "color": "0075ca",
+      "description": "Improvements or additions to documentation",
+      "namespace": "github-default"
+    },
+    {
+      "name": "duplicate",
+      "color": "cfd3d7",
+      "description": "This issue or pull request already exists",
+      "namespace": "github-default"
+    },
+    {
+      "name": "enhancement",
+      "color": "a2eeef",
+      "description": "New feature or request",
+      "namespace": "github-default"
+    },
+    {
+      "name": "good first issue",
+      "color": "7057ff",
+      "description": "Good for newcomers",
+      "namespace": "github-default"
+    },
+    {
+      "name": "help wanted",
+      "color": "008672",
+      "description": "Extra attention is needed",
+      "namespace": "github-default"
+    },
+    {
+      "name": "invalid",
+      "color": "e4e669",
+      "description": "This doesn't seem right",
+      "namespace": "github-default"
+    },
+    {
+      "name": "question",
+      "color": "d876e3",
+      "description": "Further information is requested",
+      "namespace": "github-default"
+    },
+    {
+      "name": "wontfix",
+      "color": "ffffff",
+      "description": "This will not be worked on",
+      "namespace": "github-default"
+    }
+  ]
+}

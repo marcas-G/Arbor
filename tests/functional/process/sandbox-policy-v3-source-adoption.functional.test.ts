@@ -68,10 +68,9 @@ describe("V6 V3 synthetic artifact setup", () => {
     },
   );
 
-  it.each(["source", "binary"] as const)(
+  it.skipIf(process.platform !== "win32").each(["source", "binary"] as const)(
     "refuses an existing %s whose bytes differ from the signed pair",
     (artifact) => {
-      if (process.platform !== "win32") return;
       const fixedPaths = fixedWindowsNativeProductionArtifactPaths();
       const pair = sandboxPolicyV3TestPair();
       const root = mkdtempSync(join(tmpdir(), "arbor-sandbox-v3-mismatch-"));

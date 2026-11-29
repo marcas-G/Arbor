@@ -1,0 +1,100 @@
+name: Technical Debt or Refactor
+description: Track behavior-preserving code restructuring, test/CI hardening, or accumulated debt repayment.
+title: "[Debt]: "
+labels:
+  - "type/technical-debt"
+  - "triage/needs-info"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Behavior-preserving refactors and debt repayments must preserve public contracts, transaction boundaries, side-effect ordering, and replay semantics (`docs/engineering/README.md`).
+  - type: dropdown
+    id: debt_kind
+    attributes:
+      label: Work Classification
+      description: Select the specific engineering maintenance category.
+      options:
+        - Accumulated debt repayment (type/technical-debt)
+        - Behavior-preserving code restructuring (type/refactor)
+        - Test suite determinism, manifest, or harness quality (type/testing)
+        - CI/CD pipeline or merge-gate hardening (type/ci)
+        - Build, packaging, or dependency hygiene (type/build)
+        - Engineering or governance documentation alignment (type/documentation)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary Area
+      description: Primary package or operational boundary where debt resides.
+      options:
+        - area/domain
+        - area/application
+        - area/agent-runtime
+        - area/execution-runtime
+        - area/provider
+        - area/model-context
+        - area/tool-runtime
+        - area/persistence
+        - area/sandbox
+        - area/projection
+        - area/web
+        - area/ci
+        - area/release
+        - area/testing
+        - area/governance
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What structural hazard, complexity hotspot, baseline exemption, or operational fragility exists?
+    validations:
+      required: true
+  - type: textarea
+    id: current_behavior
+    attributes:
+      label: Current Behavior
+      description: Current file structure, baseline count, complexity/line measurement, or CI behavior at a named commit SHA.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_behavior
+    attributes:
+      label: Expected Behavior
+      description: Target module structure, monotonic ratchet enforcement, or test/CI invariant after remediation.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Exact file paths, line counts, health-metrics output, `naming-baseline.json` / `source-governance-backlog.md` entries, or audit citations.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Effect on defect surface, reviewability, CI wall time/determinism, or package DAG cleanliness.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Measurable before/after checks confirming debt reduction without semantic regression.
+      placeholder: |
+        - [ ] Zero product/runtime semantic changes.
+        - [ ] Governance ratchets (`check-source-lines`, `check-semantic-naming`, `architecture`) pass cleanly.
+    validations:
+      required: true
+  - type: textarea
+    id: non_goals
+    attributes:
+      label: Non-Goals
+      description: Unrelated refactors, dependency upgrades, or semantic changes excluded from this slice.
+    validations:
+      required: true

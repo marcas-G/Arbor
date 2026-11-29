@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Disclosure
+    url: https://github.com/marcas-G/Arbor/security/advisories/new
+    about: Report sensitive security vulnerabilities privately instead of opening a public issue.
+  - name: Governance & Frozen Design Contracts
+    url: https://github.com/marcas-G/Arbor/blob/master/GOVERNANCE.md
+    about: Review normative design ownership and stop-work rules before proposing product semantic changes.
+  - name: Issue Triage & Label Lifecycle Guide
+    url: https://github.com/marcas-G/Arbor/blob/master/docs/engineering/issue-triage.md
+    about: Understand Arbor's label taxonomy, Definition of Ready, and Definition of Done.

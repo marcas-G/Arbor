@@ -479,8 +479,8 @@ describe("migration module boundary", () => {
     120_000,
   );
 
-  it("fails closed when a lock or sidecar parent is world-writable", () => {
-    if (process.platform === "win32") return;
+  it("fails closed when a lock or sidecar parent is world-writable", (ctx) => {
+    if (process.platform === "win32") ctx.skip();
     const directory = mkdtempSync(
       join(process.cwd(), ".p39-unprotected-parent-test-"),
     );
@@ -616,8 +616,8 @@ describe("migration module boundary", () => {
     120_000,
   );
 
-  it("checks a primary parent before creating a missing database file", () => {
-    if (process.platform === "win32") return;
+  it("checks a primary parent before creating a missing database file", (c) => {
+    if (process.platform === "win32") c.skip();
     const directory = mkdtempSync(
       join(process.cwd(), ".p39-primary-parent-preflight-test-"),
     );
