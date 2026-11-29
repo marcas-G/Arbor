@@ -10,7 +10,7 @@ import {
   readSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 const digestFiles = (root, files) => {
   const hash = createHash("sha256");
@@ -246,4 +246,108 @@ export const matchesManagedProcess = (
     record.pid === info.pid &&
     record.instanceId === info.instanceId
   );
+};
+
+const flagValue = (argv, flag) => {
+  const index = argv.indexOf(flag);
+  if (index >= 0 && index + 1 < argv.length) return argv[index + 1];
+  const prefix = `${flag}=`;
+  const inline = argv.find((value) => value.startsWith(prefix));
+  return inline?.slice(prefix.length);
+};
+
+const nonEmpty = (value) =>
+  typeof value === "string" && value.length > 0 ? value : undefined;
+
+export const resolveUserRuntimeContext = ({
+  root,
+  argv = [],
+  env = process.env,
+  platform = process.platform,
+}) => {
+  const cliDataDir = nonEmpty(flagValue(argv, "--data-dir"));
+  const envDataDir = nonEmpty(env.ARBOR_DATA_DIR);
+  const envDatabaseFile = nonEmpty(env.ARBOR_DB);
+  if (
+    cliDataDir === undefined &&
+    envDataDir !== undefined &&
+    envDatabaseFile !== undefined &&
+    dirname(resolve(envDatabaseFile)) !== resolve(envDataDir)
+  ) {
+    throw new Error(
+      `Runtime context mismatch: ARBOR_DATA_DIR (${resolve(envDataDir)}) does not match dirname(ARBOR_DB) (${dirname(resolve(envDatabaseFile))})`,
+    );
+  }
+  const dataDirectory = cliDataDir ?? envDataDir;
+  const homeDirectory = nonEmpty(env.HOME) ?? nonEmpty(env.USERPROFILE);
+  const defaultUserDataRoot =
+    platform === "win32"
+      ? (nonEmpty(env.LOCALAPPDATA) ??
+        nonEmpty(env.APPDATA) ??
+        (homeDirectory === undefined
+          ? resolve(root, ".arbor-user")
+          : resolve(homeDirectory, "AppData", "Local")))
+      : platform === "darwin"
+        ? resolve(
+            homeDirectory ?? resolve(root, ".arbor-user"),
+            "Library",
+            "Application Support",
+          )
+        : (nonEmpty(env.XDG_DATA_HOME) ??
+          resolve(
+            homeDirectory ?? resolve(root, ".arbor-user"),
+            ".local",
+            "share",
+          ));
+  const explicitDatabase =
+    cliDataDir === undefined && envDatabaseFile !== undefined
+      ? resolve(envDatabaseFile)
+      : undefined;
+  const explicitContext =
+    dataDirectory !== undefined || explicitDatabase !== undefined;
+  const databaseFile =
+    dataDirectory !== undefined
+      ? resolve(dataDirectory, "arbor.db")
+      : (explicitDatabase ??
+        resolve(defaultUserDataRoot, "Arbor", "data", "arbor.db"));
+  const dataDir = dirname(databaseFile);
+  const xdgDataHome = explicitContext ? dataDir : resolve(defaultUserDataRoot);
+  const explicitBlobDir = nonEmpty(env.ARBOR_BLOB_DIR);
+  const blobDir =
+    explicitBlobDir !== undefined
+      ? resolve(explicitBlobDir)
+      : `${databaseFile}.blobs`;
+  const explicitAuthorityDir = nonEmpty(env.ARBOR_SANDBOX_AUTHORITY_DIR);
+  const sandboxAuthorityDir =
+    explicitAuthorityDir !== undefined
+      ? resolve(explicitAuthorityDir)
+      : explicitContext
+        ? resolve(dataDir, "sandbox-authority")
+        : resolve(xdgDataHome, "Arbor", "sandbox-authority");
+  const defaultConfigRoot =
+    nonEmpty(env.XDG_CONFIG_HOME) ??
+    resolve(homeDirectory ?? resolve(root, ".arbor-user"), ".config");
+  const explicitConfigFile = nonEmpty(env.ARBOR_CONFIG);
+  const configFile =
+    explicitConfigFile !== undefined
+      ? resolve(explicitConfigFile)
+      : explicitContext
+        ? resolve(dataDir, "arbor.config.json")
+        : resolve(defaultConfigRoot, "arbor", "arbor.config.json");
+  return {
+    databaseFile,
+    dataDir,
+    xdgDataHome,
+    blobDir,
+    sandboxAuthorityDir,
+    configFile,
+    envBindings: {
+      ARBOR_DATA_DIR: dataDir,
+      XDG_DATA_HOME: xdgDataHome,
+      ARBOR_DB: databaseFile,
+      ARBOR_BLOB_DIR: blobDir,
+      ARBOR_SANDBOX_AUTHORITY_DIR: sandboxAuthorityDir,
+      ARBOR_CONFIG: configFile,
+    },
+  };
 };

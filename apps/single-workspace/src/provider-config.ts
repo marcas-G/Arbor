@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
   ModelDeployment,
   ProviderExecutionPolicyOverrides,
@@ -35,6 +36,7 @@ export interface ArborProviderSecretConfig {
 
 export interface ArborProviderConfigFile {
   readonly runtime?: {
+    readonly overrideMode?: "Disabled";
     readonly processExecutionMode?: {
       readonly version: 1;
       readonly processExecutionMode: ProcessExecutionMode;
@@ -103,6 +105,67 @@ export const bindProcessExecutionModeSnapshot = <A extends object>(
   processExecutionMode: processExecutionModeOfConfig(config),
 });
 
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const hasValidRuntimeShape = (value: unknown): boolean => {
+  if (value === undefined) return true;
+  if (!isPlainRecord(value)) return false;
+  if (!("runtime" in value) || value.runtime === undefined) return true;
+  const runtime = value.runtime;
+  if (!isPlainRecord(runtime)) return false;
+  for (const key of Object.keys(runtime)) {
+    if (key !== "processExecutionMode" && key !== "overrideMode") {
+      return false;
+    }
+  }
+  if (
+    "overrideMode" in runtime &&
+    runtime.overrideMode !== undefined &&
+    runtime.overrideMode !== "Disabled"
+  ) {
+    return false;
+  }
+  if (
+    "processExecutionMode" in runtime &&
+    runtime.processExecutionMode !== undefined
+  ) {
+    const setting = runtime.processExecutionMode;
+    if (!isPlainRecord(setting)) return false;
+    if (
+      Object.keys(setting).length !== 2 ||
+      setting.version !== 1 ||
+      (setting.processExecutionMode !== "Disabled" &&
+        setting.processExecutionMode !== "NativeOsSupportedOnly")
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
+export const isExplicitlyDisabledOverride = (value: unknown): boolean => {
+  if (!isPlainRecord(value)) return false;
+  const runtime = value.runtime;
+  return isPlainRecord(runtime) && runtime.overrideMode === "Disabled";
+};
+
+export const resolveProcessExecutionMode = (input: {
+  readonly config: unknown;
+  readonly linuxWorkspaceWriteEnabledQualified: boolean;
+}): ProcessExecutionMode => {
+  if (input.config !== undefined && !hasValidRuntimeShape(input.config)) {
+    return "Disabled";
+  }
+  if (isExplicitlyDisabledOverride(input.config)) {
+    return "Disabled";
+  }
+  if (input.linuxWorkspaceWriteEnabledQualified) {
+    return "NativeOsSupportedOnly";
+  }
+  return "Disabled";
+};
+
 /** Sentinel SecretRef for inline credentials (value never enters the
  * deployment object — INV-P16-8 shape preserved). */
 export const INLINE_SECRET_REF = "arbor:inline-secret";
@@ -124,16 +187,54 @@ export type ProviderConfigError = {
 
 const DEFAULT_CONFIG_FILENAME = "arbor.config.json";
 
+const nonEmptyEnv = (value: string | undefined): string | undefined =>
+  value !== undefined && value.length > 0 ? value : undefined;
+
+const isFileDatabaseEnv = (value: string | undefined): value is string =>
+  value !== undefined &&
+  value.length > 0 &&
+  value !== ":memory:" &&
+  !value.startsWith("file::memory:");
+
+export const defaultArborConfigPath = (): string => {
+  const explicit = nonEmptyEnv(process.env.ARBOR_CONFIG);
+  if (explicit !== undefined) {
+    return resolve(explicit);
+  }
+  const dataDir = nonEmptyEnv(process.env.ARBOR_DATA_DIR);
+  if (dataDir !== undefined) {
+    return resolve(dataDir, DEFAULT_CONFIG_FILENAME);
+  }
+  const dbPath = process.env.ARBOR_DB;
+  if (isFileDatabaseEnv(dbPath)) {
+    return resolve(dirname(resolve(dbPath)), DEFAULT_CONFIG_FILENAME);
+  }
+  const xdgConfigHome = nonEmptyEnv(process.env.XDG_CONFIG_HOME);
+  const home = nonEmptyEnv(process.env.HOME) ?? homedir();
+  return resolve(
+    xdgConfigHome ?? join(home, ".config"),
+    "arbor",
+    DEFAULT_CONFIG_FILENAME,
+  );
+};
+
 const candidatePaths = (): ReadonlyArray<string> => {
-  const paths: string[] = [];
-  const explicit = process.env.ARBOR_CONFIG;
-  if (explicit !== undefined && explicit.length > 0) {
+  const explicit = nonEmptyEnv(process.env.ARBOR_CONFIG);
+  if (explicit !== undefined) {
     // An explicit installation/configuration location must not borrow a model
     // or runtime mode from an unrelated user's default configuration.
-    return [explicit];
+    return [resolve(explicit)];
   }
-  paths.push(resolve(process.cwd(), DEFAULT_CONFIG_FILENAME));
-  const home = process.env.HOME;
+  const dataDir = nonEmptyEnv(process.env.ARBOR_DATA_DIR);
+  if (dataDir !== undefined) {
+    return [resolve(dataDir, DEFAULT_CONFIG_FILENAME)];
+  }
+  const dbPath = process.env.ARBOR_DB;
+  if (isFileDatabaseEnv(dbPath)) {
+    return [resolve(dirname(resolve(dbPath)), DEFAULT_CONFIG_FILENAME)];
+  }
+  const paths: string[] = [resolve(process.cwd(), DEFAULT_CONFIG_FILENAME)];
+  const home = nonEmptyEnv(process.env.HOME);
   if (home !== undefined) {
     paths.push(resolve(home, ".config", "arbor", DEFAULT_CONFIG_FILENAME));
   }

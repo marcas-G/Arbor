@@ -14,6 +14,7 @@ import {
   findArborConfigFile,
   processExecutionModeOfConfig,
   providerDeploymentOfConfig,
+  resolveProcessExecutionMode,
 } from "../src/provider-config.js";
 
 /**
@@ -375,5 +376,64 @@ describe("arbor.config.json — standard provider configuration", () => {
     const { deployment, secretStore } = providerDeploymentOfConfig(config);
     expect(deployment.secretRef).toBeUndefined();
     expect(secretStore._tag).toBe("Env");
+  });
+
+  it("unlocks NativeOsSupportedOnly dynamically when qualified unless overrideMode is Disabled", () => {
+    expect(
+      resolveProcessExecutionMode({
+        config: undefined,
+        linuxWorkspaceWriteEnabledQualified: true,
+      }),
+    ).toBe("NativeOsSupportedOnly");
+
+    expect(
+      resolveProcessExecutionMode({
+        config: {
+          runtime: {
+            processExecutionMode: {
+              version: 1,
+              processExecutionMode: "Disabled",
+            },
+          },
+          provider: { deploymentId: "dep", modelRef: "model-openai" },
+        },
+        linuxWorkspaceWriteEnabledQualified: true,
+      }),
+    ).toBe("NativeOsSupportedOnly");
+
+    expect(
+      resolveProcessExecutionMode({
+        config: {
+          runtime: { overrideMode: "Disabled" },
+          provider: { deploymentId: "dep", modelRef: "model-openai" },
+        },
+        linuxWorkspaceWriteEnabledQualified: true,
+      }),
+    ).toBe("Disabled");
+
+    expect(
+      resolveProcessExecutionMode({
+        config: {
+          runtime: null,
+          provider: { deploymentId: "dep", modelRef: "model-openai" },
+        },
+        linuxWorkspaceWriteEnabledQualified: true,
+      }),
+    ).toBe("Disabled");
+
+    expect(
+      resolveProcessExecutionMode({
+        config: {
+          runtime: {
+            processExecutionMode: {
+              version: 1,
+              processExecutionMode: "NativeOsSupportedOnly",
+            },
+          },
+          provider: { deploymentId: "dep", modelRef: "model-openai" },
+        },
+        linuxWorkspaceWriteEnabledQualified: false,
+      }),
+    ).toBe("Disabled");
   });
 });
