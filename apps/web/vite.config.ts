@@ -45,6 +45,18 @@ export default defineConfig({
         target: "http://127.0.0.1:8787",
         changeOrigin: false,
       },
+      "/host-config": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: false,
+      },
+      "/host-preview": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: false,
+      },
+      "/host-maintenance": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: false,
+      },
       "/ws": {
         target: "ws://127.0.0.1:8787",
         ws: true,

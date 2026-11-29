@@ -6,6 +6,7 @@ import type {
   CurrentWorkSummary,
   Problem,
   VerificationRes,
+  WorkDetailRes,
 } from "@arbor/api-contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -20,7 +21,6 @@ import {
 } from "../../commands/forms/WorkspaceFilePermissionForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Button } from "../../components/Button.js";
-import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
@@ -28,8 +28,8 @@ import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
-import { VerificationView } from "../../views/VerificationView.js";
 import { WorkDetailView } from "../../views/WorkDetailView.js";
+import { WorkDiffReviewPanel } from "../../views/WorkDiffReviewPanel.js";
 import { WorkProgressView } from "../../views/WorkProgressView.js";
 import styles from "./work.styles.js";
 
@@ -163,6 +163,8 @@ export function WorkPage({
             steer={governance.steer}
             accept={governance.accept}
             blocked={workDetail.data?.blockedEpisode !== undefined}
+            work={workDetail.data}
+            verification={verification.data}
           />
         ) : null}
       </header>
@@ -194,15 +196,14 @@ export function WorkPage({
             current={current}
             verification={verification.data}
           />
-          <Card title={t("views.work.verificationDetail")}>
-            {verification.isPending ? (
-              <Empty>{t("views.loading")}</Empty>
-            ) : verification.isError ? (
-              <ProblemCard problem={asProblem(verification.error)} />
-            ) : (
-              <VerificationView view={verification.data} />
-            )}
-          </Card>
+          <WorkDiffReviewPanel
+            work={workDetail.data}
+            verification={verification.data}
+            verificationPending={verification.isPending}
+            verificationError={
+              verification.isError ? asProblem(verification.error) : null
+            }
+          />
         </>
       )}
     </div>
@@ -216,12 +217,16 @@ function WorkGovernance({
   steer,
   accept,
   blocked,
+  work,
+  verification,
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
   readonly steer: SteerBinding | null;
   readonly accept: AcceptanceBinding | null;
   readonly blocked: boolean;
+  readonly work?: WorkDetailRes | undefined;
+  readonly verification?: VerificationRes | undefined;
 }) {
   const { t } = useI18n();
   const session = useSession();
@@ -326,6 +331,8 @@ function WorkGovernance({
             targetWorkRevision={accept.targetWorkRevision}
             verificationId={accept.verificationId}
             token={session.token ?? undefined}
+            work={work}
+            verification={verification}
             onAbandonRefetch={invalidateWorkViews}
             onSubmitted={onSubmitted}
           />

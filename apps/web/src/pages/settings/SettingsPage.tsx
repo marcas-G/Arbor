@@ -19,9 +19,11 @@ import {
   DEFAULT_WORKBENCH_LAYOUT,
   useWorkbenchLayoutPreference,
 } from "../workbench/layoutPreference.js";
+import { BackupRestorePanel } from "./BackupRestorePanel.js";
 import { ModelServicesPanel } from "./ModelServicesPanel.js";
 import { RememberedRulesPanel } from "./RememberedRulesPanel.js";
 import styles from "./settings.styles.js";
+import { VersionCheckPanel } from "./VersionCheckPanel.js";
 
 function PermissionsSection({
   actor,
@@ -383,9 +385,11 @@ export function SettingsPage({
             token={token}
             projectId={route.projectId}
           />
+          <BackupRestorePanel />
           <WorkbenchPreferences />
         </div>
         <aside className={styles.secondaryColumn}>
+          <VersionCheckPanel />
           <SessionSection />
         </aside>
       </div>

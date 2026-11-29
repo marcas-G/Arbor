@@ -72,7 +72,7 @@ describe("-web-boundaries", () => {
     }
   });
 
-  it("I3: network URLs are exactly the whitelist plus controlled local host configuration surfaces (TR-WPU-V1)", () => {
+  it("I3: network URLs are exactly the whitelist plus the governed local host surfaces (TR-WPU-V1)", () => {
     const allowed = new Set([
       "/commands",
       "/project-directories",
@@ -84,6 +84,9 @@ describe("-web-boundaries", () => {
       "/host-config/models",
       "/host-config/websearch",
       "/host-config/external-services",
+      "/host-preview",
+      "/host-maintenance/backups",
+      "/host-maintenance/version-check",
     ]);
     const transportApis = [
       "fetch",
@@ -100,6 +103,8 @@ describe("-web-boundaries", () => {
         const isAllowed =
           literal.startsWith("/views/") ||
           literal.startsWith("/conversation-progress/") ||
+          literal.startsWith("/host-preview") ||
+          literal.startsWith("/host-maintenance/") ||
           allowed.has(literal);
         expect(
           isAllowed,

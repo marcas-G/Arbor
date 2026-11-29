@@ -98,6 +98,7 @@ describe("PR-2 i18n dictionary completeness & terminology", () => {
       "governance",
       "problems",
       "settings",
+      "devtoolsOps",
     ] as const;
     expect(Object.keys(zhCNMessages).sort()).toEqual([...modules].sort());
     expect(Object.keys(enMessages).sort()).toEqual([...modules].sort());
