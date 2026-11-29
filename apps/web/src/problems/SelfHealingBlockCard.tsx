@@ -362,7 +362,14 @@ export function SelfHealingBlockCard({
               </div>
               <FormFeedback
                 state={reconcileSubmission.state}
-                onRetry={submitReconciliation}
+                onRetry={() => {
+                  void reconcileSubmission.retryPending();
+                }}
+                onAbandon={() => {
+                  reconcileSubmission.abandonAndUnlock(() => {
+                    void queryClient?.invalidateQueries({ queryKey: ["view"] });
+                  });
+                }}
               />
             </>
           ) : (
@@ -646,7 +653,15 @@ export function SelfHealingBlockCard({
               </Button>
               <FormFeedback
                 state={replacementSubmission.state}
-                onRetry={sendReplacement}
+                onRetry={() => {
+                  void replacementSubmission.retryPending();
+                }}
+                onAbandon={() => {
+                  replacementMsgIdRef.current = null;
+                  replacementSubmission.abandonAndUnlock(() => {
+                    void queryClient?.invalidateQueries({ queryKey: ["view"] });
+                  });
+                }}
               />
             </div>
           </Sheet>

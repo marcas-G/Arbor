@@ -48,22 +48,22 @@ export function Sheet({
           }}
           data-mobile-fullscreen={mobileFullscreen ? "true" : undefined}
         >
-          <header className="flex items-center justify-between gap-3 border-0 border-b border-solid border-border bg-surface-subtle px-5 py-3">
-            <DialogTitle className="m-0 text-title text-foreground">
+          <header className="flex items-center justify-between gap-3 border-0 border-b border-solid border-border bg-card px-ui-4 py-2">
+            <DialogTitle className="m-0 text-title font-semibold text-foreground">
               {title}
             </DialogTitle>
             <DialogClose asChild>
               <button
                 ref={closeRef}
                 type="button"
-                className="grid min-h-[var(--arbor-row-height)] min-w-[var(--arbor-row-height)] cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className="grid h-8 w-8 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 aria-label={t("shell.sheet.close")}
               >
-                <Icon name="close" size={18} />
+                <Icon name="close" size={16} />
               </button>
             </DialogClose>
           </header>
-          <div className="p-5">{children}</div>
+          <div className="p-ui-4">{children}</div>
         </DialogContent>
       </DialogPortal>
     </Dialog>

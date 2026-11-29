@@ -293,11 +293,12 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
   return (
     <GateShell maxWidthClass="max-w-xl">
       <div className="flex items-center justify-between gap-ui-3">
-        <p className="m-0 font-sans text-caption font-semibold text-primary">
+        <p className="m-0 font-sans text-caption font-medium text-muted-foreground">
           {t("settings.modelServices.gate.brandEyebrow")}
         </p>
         <Button
           variant="quiet"
+          className="min-h-7 h-7 px-2 py-0 text-caption"
           aria-label={t("shell.topbar.switchLocale")}
           onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
         >

@@ -320,10 +320,19 @@ describe("W-01 design system", () => {
     expect(screen.getByText("ws_root").className).toContain("arbor-mono");
   });
 
-  it("Badge 保留大小写原貌（不强制全大写挤压驼峰枚举）", () => {
-    render(<Badge tone="attention">WorkspaceResourceActivationPending</Badge>);
+  it("Badge 保留大小写原貌（不强制全大写挤压驼峰枚举）且采用微锐角方标而非胶囊药丸", () => {
+    const { container } = render(
+      <>
+        <Badge tone="attention">WorkspaceResourceActivationPending</Badge>
+        <Card title="平面卡片">内容</Card>
+      </>,
+    );
     const el = screen.getByText("WorkspaceResourceActivationPending");
     expect(el.className).not.toContain("uppercase");
+    expect(el.className).toContain("rounded-sm");
+    expect(el.className).not.toContain("rounded-full");
+    const card = container.querySelector("[data-slot='card']");
+    expect(card?.className).not.toContain("shadow-card");
   });
 
   it("Checkbox / RadioOption / Select 具备 >= 24px 交互热区与可访问性状态", async () => {

@@ -83,8 +83,11 @@ export function Topbar({
           aria-label={t("shell.brand.openProjectCenter")}
         >
           {projectName ?? "Arbor"}
-          <Icon name="chevron" size={13} />
+          <Icon name="chevron" size={12} />
         </button>
+        <span aria-hidden="true" className={styles.breadcrumbSeparator}>
+          /
+        </span>
         <strong>{breadcrumbText}</strong>
       </div>
       <div className={styles.topbarStatus}>
@@ -95,11 +98,11 @@ export function Topbar({
         <Button
           variant="quiet"
           type="button"
-          className="min-h-8 px-2 py-0 text-caption"
+          className="min-h-7 h-7 px-2 py-0 text-caption"
           aria-label={t("shell.topbar.switchLocale")}
           onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
         >
-          <Icon name="globe" size={15} />
+          <Icon name="globe" size={14} />
           <span>{t("shell.topbar.localeButtonLabel")}</span>
         </Button>
       </div>

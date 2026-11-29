@@ -98,7 +98,15 @@ export function AppShell({
           onOpenProjects={() => setProjectPanelOpen(true)}
         />
         <DisconnectedBanner />
-        <main className={styles.content}>
+        <main
+          className={
+            connected &&
+            route?.name === "workbench" &&
+            session.unauthenticatedProblem === null
+              ? styles.contentFlush
+              : styles.content
+          }
+        >
           {!connected ? null : route === null ? (
             connected && (path === "/" || path === "") ? (
               <BootstrapPage

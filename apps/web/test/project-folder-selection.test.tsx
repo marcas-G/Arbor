@@ -233,4 +233,65 @@ describe("project folder selection", () => {
       false,
     );
   });
+
+  it("supports Enter-to-browse, clickable path breadcrumbs, one-click subfolder quick-select, and live basename sync", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/project-resources") return catalog();
+      if (url.endsWith("path=%2Fhome")) {
+        return json({
+          path: "/home",
+          parent: "/",
+          entries: [{ name: "dev", path: "/home/dev" }],
+          truncated: false,
+        });
+      }
+      return json({
+        path: "/home/dev/workspaces",
+        parent: "/home/dev",
+        entries: [
+          { name: "alpha-repo", path: "/home/dev/workspaces/alpha-repo" },
+          { name: "beta-repo", path: "/home/dev/workspaces/beta-repo" },
+        ],
+        truncated: false,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <CreateProjectForm
+        actor="user:local"
+        token="local"
+        onSubmitted={vi.fn()}
+        quickStart
+      />,
+    );
+    const pathInput = (await screen.findByLabelText(
+      "项目目录",
+    )) as HTMLInputElement;
+    const nameInput = screen.getByLabelText("项目名称") as HTMLInputElement;
+
+    fireEvent.change(pathInput, { target: { value: "/home/dev/workspaces" } });
+    expect(nameInput.value).toBe("workspaces");
+
+    fireEvent.keyDown(pathInput, { key: "Enter" });
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: "alpha-repo /" },
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "选定 alpha-repo" }));
+    expect(pathInput.value).toBe("/home/dev/workspaces/alpha-repo");
+    expect(nameInput.value).toBe("alpha-repo");
+    expect(screen.queryByRole("button", { name: "alpha-repo /" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "浏览文件夹" }));
+    await screen.findByRole("button", { name: "alpha-repo /" });
+    fireEvent.click(screen.getByRole("button", { name: "home" }));
+    expect(
+      await screen.findByRole("button", { name: "dev /" }, { timeout: 5000 }),
+    ).toBeTruthy();
+  });
 });

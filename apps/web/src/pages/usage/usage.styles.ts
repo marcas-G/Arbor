@@ -1,6 +1,7 @@
 const styles = {
-  page: "w-full min-w-0 flex flex-col gap-ui-4",
-  title: "m-0 font-sans text-display font-semibold text-foreground",
+  page: "w-full min-w-0 flex flex-col gap-ui-3",
+  title:
+    "m-0 border-b border-solid border-border pb-ui-2 font-sans text-display font-semibold tracking-tight text-foreground",
   mobileRows: "flex flex-col gap-ui-2 m-0 p-0 list-none",
   mobileRow:
     "min-w-0 p-ui-3 border border-solid border-border rounded-md bg-card",

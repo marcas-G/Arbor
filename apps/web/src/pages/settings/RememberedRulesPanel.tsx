@@ -175,12 +175,17 @@ export function RememberedRulesPanel({
     state,
     isLocked: submissionLocked,
     submit,
+    retryPending,
+    abandonAndUnlock,
   } = useCommandSubmission({
     actor,
     token: token ?? undefined,
     onSubmitted: () => {
       pendingActionRef.current = null;
       void queryClient.invalidateQueries({ queryKey: ["view"] });
+    },
+    onReleasePending: () => {
+      pendingActionRef.current = null;
     },
   });
 
@@ -478,10 +483,12 @@ export function RememberedRulesPanel({
         <FormFeedback
           state={state}
           onRetry={() => {
-            const pending = pendingActionRef.current;
-            if (pending !== null) {
-              void submit(pending.commandType, projectId, pending.payload);
-            }
+            void retryPending();
+          }}
+          onAbandon={() => {
+            abandonAndUnlock(() => {
+              void queryClient.invalidateQueries({ queryKey: ["view"] });
+            });
           }}
         />
       </div>

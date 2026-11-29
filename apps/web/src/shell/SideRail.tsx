@@ -40,7 +40,7 @@ function ProjectSwitcher({
       onClick={onOpen}
     >
       <span className={styles.projectGlyph}>
-        <Icon name="spark" size={17} />
+        <Icon name="spark" size={14} />
       </span>
       <span className={styles.projectCopy}>
         <span className={styles.projectLabel}>
@@ -50,7 +50,7 @@ function ProjectSwitcher({
           {current?.name ?? t("shell.projectSwitcher.selectProject")}
         </span>
       </span>
-      <Icon name="chevron" size={15} className={styles.projectChevron} />
+      <Icon name="chevron" size={13} className={styles.projectChevron} />
     </button>
   );
 }
@@ -85,7 +85,7 @@ export function SideRail({
     <nav className={styles.rail} aria-label={t("shell.brand.navAriaLabel")}>
       <div className={styles.brandBlock}>
         <span className={styles.brandMark}>
-          <Icon name="leaf" size={20} />
+          <Icon name="leaf" size={13} />
         </span>
         <span className={styles.brandCopy}>
           <span className={styles.brand}>Arbor</span>
@@ -124,13 +124,13 @@ export function SideRail({
                 aria-current={active ? "page" : undefined}
                 onClick={(event) => handleNavLinkClick(event, targetRoute)}
               >
-                <Icon name={item.icon} size={18} />
+                <Icon name={item.icon} size={15} />
                 <span className={styles.navItemCopy}>
                   <span>{t(item.labelKey)}</span>
                   <small>{t(item.descKey)}</small>
                 </span>
                 {badgeCount !== null ? (
-                  <span className="ml-auto rounded-full border border-solid border-rail-line bg-rail-raised px-1.5 py-0.5 text-caption font-semibold text-rail-ink tabular-nums">
+                  <span className="ml-auto rounded-sm border border-solid border-rail-line bg-card px-1.5 py-0 font-mono text-caption font-medium text-rail-ink tabular-nums">
                     {badgeCount}
                   </span>
                 ) : null}
@@ -140,9 +140,7 @@ export function SideRail({
         </div>
       </div>
       <div className={styles.sessionBlock}>
-        <span className={styles.avatar} aria-hidden="true">
-          <Icon name="leaf" size={16} />
-        </span>
+        <span className={styles.avatar} aria-hidden="true" />
         <span className={styles.sessionCopy}>
           <span className={styles.sessionLabel}>
             {t("shell.session.connected")}
@@ -158,7 +156,7 @@ export function SideRail({
           title={t("shell.session.disconnect")}
           aria-label={t("shell.session.disconnect")}
         >
-          <Icon name="disconnect" size={17} />
+          <Icon name="disconnect" size={15} />
         </button>
       </div>
     </nav>

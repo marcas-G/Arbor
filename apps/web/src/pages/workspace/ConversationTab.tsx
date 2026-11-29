@@ -35,9 +35,9 @@ function ConversationListHeader({
   readonly context?: ConversationVirtuosoContext | undefined;
 }) {
   return (
-    <div className="pt-2">
+    <div className="pt-1">
       {context?.olderFetching ? (
-        <p className="m-0 pb-2 text-center text-caption text-muted-foreground">
+        <p className="m-0 py-1.5 text-center font-mono text-caption text-muted-foreground">
           {context.loadingOlderLabel}
         </p>
       ) : null}
@@ -46,7 +46,7 @@ function ConversationListHeader({
 }
 
 function ConversationListFooter() {
-  return <div className="pb-2" aria-hidden="true" />;
+  return <div className="pb-1" aria-hidden="true" />;
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -81,33 +81,50 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-/** The browser displays one server-authoritative conversation timeline. */
+/** The browser displays one server-authoritative longitudinal engineering timeline. */
 function MessageRow({ message }: { readonly message: ConversationMessage }) {
   const { t } = useI18n();
+  const isHuman = message.role === "human";
   return (
-    <div
+    <article
       className={cn(
-        "flex max-w-[min(84%,48rem)] flex-col gap-1 rounded-lg border border-solid border-border px-5 py-3 text-foreground max-[48rem]:max-w-full",
-        message.role === "human"
-          ? "ml-auto rounded-br-sm border-primary/20 bg-accent"
-          : "mr-auto rounded-bl-sm bg-card shadow-card",
+        "flex w-full min-w-0 flex-col gap-1.5 py-ui-3 text-foreground",
+        isHuman
+          ? "border-0 border-l-2 border-solid border-l-border-strong pl-ui-3"
+          : "pl-0",
       )}
       data-phase="authoritative"
     >
-      <span className="text-caption font-bold tracking-wide text-primary">
-        {message.role === "human"
-          ? t("views.transcript.you")
-          : t("views.transcript.arbor")}
-      </span>
-      <div className="min-w-0 leading-[1.65] wrap-anywhere">
+      <header className="flex flex-wrap items-center gap-2 font-mono text-caption">
+        {isHuman ? (
+          <span className="font-semibold text-foreground">
+            {t("views.transcript.you")}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+            <span
+              className="size-1.5 shrink-0 rounded-full bg-accent-foreground"
+              aria-hidden="true"
+            />
+            {t("views.transcript.arbor")}
+          </span>
+        )}
+        <span className="text-border-strong" aria-hidden="true">
+          ·
+        </span>
+        <TimeText
+          at={message.occurredAt}
+          className="font-mono text-caption text-subtle tabular-nums"
+        />
+      </header>
+      <div className="min-w-0 text-body leading-[1.6] wrap-anywhere">
         {message.role === "assistant" ? (
           <MarkdownContent content={message.body} />
         ) : (
           <span className="whitespace-pre-wrap">{message.body}</span>
         )}
       </div>
-      <TimeText at={message.occurredAt} className="text-caption text-subtle" />
-    </div>
+    </article>
   );
 }
 
@@ -157,26 +174,29 @@ function ResponseStatusPanel({
                     : t("views.conversationTab.stageAnalyzing");
     return (
       <div
-        className="my-1 mb-3 grid gap-1 rounded-r-md border-0 border-l-[3px] border-solid border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_8%,transparent)] px-3 py-2 text-caption text-muted-foreground [&_strong]:text-foreground"
+        className="mb-2 grid gap-1.5 border-0 border-l-2 border-solid border-l-attention bg-[color-mix(in_srgb,var(--arbor-attention)_6%,transparent)] px-ui-3 py-ui-2 text-caption text-muted-foreground [&_strong]:text-foreground"
         role="status"
       >
-        <strong>
-          {t("views.conversationTab.attemptStatus", {
-            attempt: status.attemptNo + 1,
-          })}
-        </strong>
-        <span
-          className={
-            progress?.stage === "error"
-              ? "text-destructive"
-              : "text-muted-foreground"
-          }
-        >
-          {stageLabel}
-        </span>
+        <div className="flex flex-wrap items-center gap-2 font-mono">
+          <strong>
+            {t("views.conversationTab.attemptStatus", {
+              attempt: status.attemptNo + 1,
+            })}
+          </strong>
+          <span aria-hidden="true">·</span>
+          <span
+            className={
+              progress?.stage === "error"
+                ? "text-destructive"
+                : "text-muted-foreground"
+            }
+          >
+            {stageLabel}
+          </span>
+        </div>
         {progress?.toolNames.map((toolName) => (
           <span
-            className="inline-flex items-center gap-1.5 text-muted-foreground"
+            className="inline-flex items-center gap-1.5 font-mono text-muted-foreground"
             key={toolName}
           >
             <span
@@ -188,7 +208,7 @@ function ResponseStatusPanel({
         ))}
         {progress?.text ? (
           <span
-            className="max-h-40 overflow-auto whitespace-pre-wrap border-0 border-l-2 border-solid border-accent-foreground bg-background/70 p-2 text-foreground"
+            className="max-h-40 overflow-auto whitespace-pre-wrap border-0 border-l-2 border-solid border-accent-foreground bg-background px-2.5 py-1.5 font-mono text-caption text-foreground"
             aria-live="polite"
           >
             {progress.text}
@@ -227,7 +247,7 @@ function ResponseStatusPanel({
       : null;
   return (
     <div
-      className="my-1 mb-3 grid gap-1 rounded-r-md border-0 border-l-[3px] border-solid border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_8%,transparent)] px-3 py-2 text-caption text-muted-foreground [&_strong]:text-foreground"
+      className="mb-2 grid gap-1.5 border-0 border-l-2 border-solid border-l-attention bg-[color-mix(in_srgb,var(--arbor-attention)_6%,transparent)] px-ui-3 py-ui-2 text-caption text-muted-foreground [&_strong]:text-foreground"
       role="status"
     >
       <strong>
@@ -268,25 +288,27 @@ function ResponseStatusPanel({
           )}
         </>
       )}
-      {status.state === "NeedsAttention" ? (
-        <Button
-          disabled={locked}
-          onClick={() => chooseAction("ResumeConversationResponse")}
-        >
-          {t("views.conversationTab.resume")}
-        </Button>
-      ) : null}
-      {status.state === "Queued" ||
-      status.state === "RetryScheduled" ||
-      status.state === "NeedsAttention" ? (
-        <Button
-          variant="quiet"
-          disabled={locked}
-          onClick={() => chooseAction("CancelConversationResponse")}
-        >
-          {t("views.conversationTab.cancel")}
-        </Button>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {status.state === "NeedsAttention" ? (
+          <Button
+            disabled={locked}
+            onClick={() => chooseAction("ResumeConversationResponse")}
+          >
+            {t("views.conversationTab.resume")}
+          </Button>
+        ) : null}
+        {status.state === "Queued" ||
+        status.state === "RetryScheduled" ||
+        status.state === "NeedsAttention" ? (
+          <Button
+            variant="quiet"
+            disabled={locked}
+            onClick={() => chooseAction("CancelConversationResponse")}
+          >
+            {t("views.conversationTab.cancel")}
+          </Button>
+        ) : null}
+      </div>
       <FormFeedback
         state={state}
         onRetry={() => {
@@ -389,10 +411,12 @@ export function ConversationTab({
   projectId,
   workspaceId,
   onOpenSteer,
+  flush = false,
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
   readonly onOpenSteer?: (() => void) | undefined;
+  readonly flush?: boolean | undefined;
 }) {
   const { t } = useI18n();
   const { actor, token } = useSession();
@@ -459,20 +483,33 @@ export function ConversationTab({
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+    <div
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col",
+        flush
+          ? ""
+          : "rounded-md border border-solid border-border bg-card overflow-hidden",
+      )}
+    >
       {isRoot ? (
         <p className="sr-only">{t("views.conversationTab.mainLabel")}</p>
       ) : null}
       {conversation.loadingHistory && conversation.messages.length === 0 ? (
-        <Empty>{t("views.loading")}</Empty>
+        <div className="flex-1 p-ui-4">
+          <Empty>{t("views.loading")}</Empty>
+        </div>
       ) : conversation.historyError !== null &&
         conversation.messages.length === 0 ? (
-        <ProblemCard
-          problem={conversation.historyError as never}
-          onRetry={conversation.retryHistory}
-        />
+        <div className="flex-1 p-ui-4">
+          <ProblemCard
+            problem={conversation.historyError as never}
+            onRetry={conversation.retryHistory}
+          />
+        </div>
       ) : conversation.messages.length === 0 ? (
-        <Empty>{t("views.conversationTab.empty")}</Empty>
+        <div className="flex-1 p-ui-4">
+          <Empty>{t("views.conversationTab.empty")}</Empty>
+        </div>
       ) : (
         <div className="relative flex min-h-60 flex-1 flex-col max-[48rem]:min-h-48">
           <Virtuoso
@@ -496,7 +533,7 @@ export function ConversationTab({
             }}
             components={virtuosoComponents}
             itemContent={(_, message) => (
-              <div className="px-1 pb-3">
+              <div className="border-0 border-b border-solid border-border/70 px-ui-4 last:border-b-0">
                 <MessageRow message={message} />
                 {message.role === "human" &&
                 message.messageId !== undefined &&
@@ -516,7 +553,7 @@ export function ConversationTab({
             <Button
               variant="quiet"
               type="button"
-              className="absolute right-3 bottom-3 z-10 min-h-9 min-w-9 rounded-full border border-solid border-border bg-card/95 p-0 text-foreground shadow-float backdrop-blur-xs hover:bg-accent"
+              className="absolute right-3 bottom-3 z-10 min-h-8 min-w-8 rounded-sm border border-solid border-border bg-card/95 p-0 text-foreground shadow-float backdrop-blur-xs hover:bg-accent"
               aria-label={t("views.conversationTab.scrollToBottom")}
               title={t("views.conversationTab.scrollToBottom")}
               onClick={() => {
@@ -527,14 +564,16 @@ export function ConversationTab({
                 });
               }}
             >
-              <Icon name="arrow-down" size={16} />
+              <Icon name="arrow-down" size={15} />
             </Button>
           ) : null}
         </div>
       )}
-      <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
+      <div className="px-ui-4 empty:hidden">
+        <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
+      </div>
       {isRoot ? (
-        <div className="flex flex-col gap-2 rounded-lg border border-solid border-border-strong bg-card px-3 pt-2 pb-3 shadow-card transition focus-within:border-accent-foreground focus-within:shadow-float [&_.arbor-field-label]:text-primary [&_.arbor-button-primary]:min-w-[76px]">
+        <div className="mt-auto border-0 border-t border-solid border-border bg-surface-subtle px-ui-4 py-ui-3 transition-colors focus-within:bg-card [&_.arbor-field-label]:text-caption [&_.arbor-field-label]:font-semibold [&_.arbor-field-label]:text-muted-foreground [&_.arbor-button-primary]:min-w-[72px]">
           <SubmitHumanMessageForm
             actor={actor ?? ""}
             token={token ?? undefined}
@@ -545,7 +584,7 @@ export function ConversationTab({
       ) : presented !== undefined ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-solid border-border bg-surface-subtle px-3 py-2 text-small text-muted-foreground"
+          className="mt-auto flex flex-wrap items-center justify-between gap-2 border-0 border-t border-solid border-border bg-surface-subtle px-ui-4 py-ui-2 text-small text-muted-foreground"
         >
           <span>{t("views.conversationTab.childReadOnlyBanner")}</span>
           {onOpenSteer === undefined ? null : (

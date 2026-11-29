@@ -367,7 +367,6 @@ export function SettingsPage({
     <div className={styles.page}>
       <header className={styles.pageHeader}>
         <div>
-          <p className={styles.eyebrow}>{t("settings.eyebrow")}</p>
           <h1 className={styles.title}>{t("settings.title")}</h1>
           <p className={styles.pageIntro}>{t("settings.intro")}</p>
         </div>

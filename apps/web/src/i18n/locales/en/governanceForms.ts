@@ -5,8 +5,8 @@ export const governanceFormsEn: GovernanceExtraForms = {
   createDefaultName: "New Project",
   createNameOptional: "Project Name (optional)",
   createName: "Project Name",
-  createNamePlaceholderQuick: 'Keep "New Project" or enter a name',
-  createNamePlaceholder: "e.g. Research Writing Platform",
+  createNamePlaceholderQuick: "Auto-filled from folder, or enter a custom name",
+  createNamePlaceholder: "Auto-filled from folder, or enter project name",
   createLocationLegend: "Project Location",
   createUnboundNotice:
     "No folder is bound to this project; file tools will be unavailable.",
@@ -47,6 +47,9 @@ export const governanceFormsEn: GovernanceExtraForms = {
   folderCollapse: "Collapse",
   folderLoading: "Reading directory…",
   folderUseCurrent: "Use This Folder",
+  folderSelectEntry: "Select",
+  folderFilterLabel: "Filter subdirectories",
+  folderFilterPlaceholder: "Filter subdirectories…",
   folderEmpty: "No subfolders; you can use the current folder.",
   folderTruncated:
     "Too many folders to display all; enter a more specific path directly.",
