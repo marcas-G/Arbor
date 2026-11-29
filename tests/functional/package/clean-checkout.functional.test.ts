@@ -202,7 +202,9 @@ describe("release-functional clean committed checkout", () => {
   let temporaryRoot = "";
   let checkout = "";
   const storeDir =
-    process.env.npm_config_store_dir ?? process.env.PNPM_STORE_DIR;
+    process.env.pnpm_config_store_dir ??
+    process.env.PNPM_STORE_DIR ??
+    process.env.npm_config_store_dir;
 
   beforeAll(() => {
     // P39 deliberately requires a supported local filesystem for SQLite
@@ -301,7 +303,12 @@ describe("release-functional clean committed checkout", () => {
         300_000,
         {
           ...process.env,
-          ...(storeDir ? { npm_config_store_dir: storeDir } : {}),
+          ...(storeDir
+            ? {
+                pnpm_config_store_dir: storeDir,
+                npm_config_store_dir: storeDir,
+              }
+            : {}),
         },
       );
       const summaryLine = packageStdout

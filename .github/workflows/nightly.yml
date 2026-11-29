@@ -29,11 +29,13 @@ defaults:
 env:
   NODE_USE_ENV_PROXY: "1"
   PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+  pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
 
 jobs:
   plan:
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
@@ -111,6 +113,7 @@ jobs:
   static:
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
@@ -190,6 +193,7 @@ jobs:
     if: ${{ needs.plan.outputs.run_build == 'true' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
@@ -248,6 +252,7 @@ jobs:
     if: ${{ needs.plan.outputs.run_unit == 'true' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
@@ -336,6 +341,7 @@ jobs:
     if: ${{ needs.plan.outputs.run_functional == 'true' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
@@ -401,6 +407,7 @@ jobs:
     if: ${{ needs.plan.outputs.run_functional_ui == 'true' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'mcr.microsoft.com/playwright:v1.63.0-noble' || 'localhost:5000/arbor-ci/playwright:1.63.0' }}
@@ -479,6 +486,7 @@ jobs:
     needs: [plan]
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
@@ -526,6 +534,7 @@ jobs:
     if: always()
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm

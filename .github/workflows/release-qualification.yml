@@ -29,12 +29,14 @@ defaults:
 env:
   NODE_USE_ENV_PROXY: "1"
   PNPM_STORE_DIR: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+  pnpm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
 
 jobs:
   release-qualification:
     name: Release Qualification Gate
     runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      pnpm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       npm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
