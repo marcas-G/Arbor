@@ -12,6 +12,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   buildCoverageSummary,
+  isProductionCoveragePath,
   mergeCoverageMaps,
   normalizeCoverageFilePath,
 } from "./merge-coverage.mjs";
@@ -199,4 +200,99 @@ test("CLI merges shards and fails closed when expected shard count is missing", 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("buildCoverageSummary excludes scripts, tests, and packages/testkit from production totals", () => {
+  assert.equal(
+    isProductionCoveragePath(
+      "/tmp/test-runner/packages/domain/src/work.ts",
+      null,
+    ),
+    true,
+  );
+  assert.equal(
+    isProductionCoveragePath("adapters/persistence-sqlite/src/client.ts", null),
+    true,
+  );
+  assert.equal(
+    isProductionCoveragePath("apps/web/src/components/App.tsx", null),
+    true,
+  );
+  assert.equal(isProductionCoveragePath("scripts/ci/plan.mjs", null), false);
+  assert.equal(
+    isProductionCoveragePath("tests/support/windows-test-setup.ts", null),
+    false,
+  );
+  assert.equal(
+    isProductionCoveragePath("packages/testkit/src/driver-layer.ts", null),
+    false,
+  );
+  assert.equal(
+    isProductionCoveragePath("packages/domain/test/work.test.ts", null),
+    false,
+  );
+  assert.equal(
+    isProductionCoveragePath("adapters/sandbox-windows/scripts/probe.ts", null),
+    false,
+  );
+
+  const merged = mergeCoverageMaps([
+    {
+      "/runner/_work/Arbor/packages/domain/src/prod.ts": {
+        path: "/runner/_work/Arbor/packages/domain/src/prod.ts",
+        statementMap: {
+          0: { start: { line: 1, column: 0 }, end: { line: 1, column: 10 } },
+          1: { start: { line: 2, column: 0 }, end: { line: 2, column: 10 } },
+        },
+        fnMap: {},
+        branchMap: {},
+        s: { 0: 1, 1: 0 },
+        f: {},
+        b: {},
+      },
+      "/runner/_work/Arbor/packages/testkit/src/harness.ts": {
+        path: "/runner/_work/Arbor/packages/testkit/src/harness.ts",
+        statementMap: {
+          0: { start: { line: 1, column: 0 }, end: { line: 1, column: 10 } },
+          1: { start: { line: 2, column: 0 }, end: { line: 2, column: 10 } },
+        },
+        fnMap: {},
+        branchMap: {},
+        s: { 0: 5, 1: 5 },
+        f: {},
+        b: {},
+      },
+      "/runner/_work/Arbor/scripts/testing/helper.mjs": {
+        path: "/runner/_work/Arbor/scripts/testing/helper.mjs",
+        statementMap: {
+          0: { start: { line: 1, column: 0 }, end: { line: 1, column: 10 } },
+        },
+        fnMap: {},
+        branchMap: {},
+        s: { 0: 3 },
+        f: {},
+        b: {},
+      },
+      "/runner/_work/Arbor/tests/support/setup.ts": {
+        path: "/runner/_work/Arbor/tests/support/setup.ts",
+        statementMap: {
+          0: { start: { line: 1, column: 0 }, end: { line: 1, column: 10 } },
+        },
+        fnMap: {},
+        branchMap: {},
+        s: { 0: 3 },
+        f: {},
+        b: {},
+      },
+    },
+  ]);
+
+  const summary = buildCoverageSummary(merged, null);
+  assert.deepEqual(
+    Object.keys(summary).filter((key) => key !== "total"),
+    ["packages/domain/src/prod.ts"],
+  );
+  assert.equal(summary.total.statements.total, 2);
+  assert.equal(summary.total.statements.covered, 1);
+  assert.equal(summary.total.statements.pct, 50);
 });

@@ -29,6 +29,23 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary"],
+      // Workspace `@arbor/*` imports resolve to `dist/*.js` before V8 remaps
+      // source maps back to `src/*.{ts,tsx}`; include both so cross-package
+      // execution hits remap cleanly while excluding tests and `testkit`.
+      include: [
+        "packages/*/src/**/*.{ts,tsx}",
+        "adapters/*/src/**/*.{ts,tsx}",
+        "apps/*/src/**/*.{ts,tsx}",
+        "packages/*/dist/**/*.js",
+        "adapters/*/dist/**/*.js",
+        "apps/*/dist/**/*.js",
+      ],
+      exclude: [
+        "**/*.d.ts",
+        "**/test/**",
+        "**/tests/**",
+        "packages/testkit/**",
+      ],
     },
   },
 });
