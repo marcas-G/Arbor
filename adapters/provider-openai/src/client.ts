@@ -31,6 +31,8 @@ export interface OpenAICompatibleFetchResponse {
   readonly ok: boolean;
   readonly status: number;
   readonly body: ReadableStream<Uint8Array> | null;
+  readonly json?: () => Promise<unknown>;
+  readonly text?: () => Promise<string>;
 }
 
 export type OpenAICompatibleFetch = (
@@ -78,6 +80,83 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 const stringField = (value: unknown, key: string): string | undefined => {
   const field = asRecord(value)?.[key];
   return typeof field === "string" ? field : undefined;
+};
+
+const nonEmptyStringField = (
+  value: unknown,
+  key: string,
+): string | undefined => {
+  const field = stringField(value, key);
+  return field !== undefined && field.length > 0 ? field : undefined;
+};
+
+const defaultErrorCodeForStatus = (status: number): string =>
+  status === 401
+    ? "invalid_api_key"
+    : status === 403
+      ? "permission_denied"
+      : status === 429
+        ? "rate_limit_exceeded"
+        : status === 529
+          ? "overloaded"
+          : status >= 500
+            ? "server_error"
+            : "invalid_request_error";
+
+const readErrorBody = async (
+  response: OpenAICompatibleFetchResponse,
+): Promise<unknown> => {
+  if (typeof response.json === "function") {
+    try {
+      return await response.json();
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof response.text === "function") {
+    try {
+      const raw = await response.text();
+      if (raw.length === 0) return undefined;
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+  if (response.body === null || response.body === undefined) {
+    return undefined;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let raw = "";
+  try {
+    while (true) {
+      const read = await reader.read();
+      raw += decoder.decode(read.value, { stream: !read.done });
+      if (read.done) break;
+    }
+  } catch {
+    return undefined;
+  } finally {
+    reader.releaseLock();
+  }
+  if (raw.length === 0) return undefined;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+};
+
+const extractErrorCode = (body: unknown, status: number): string => {
+  const root = asRecord(body);
+  const error = asRecord(root?.error);
+  return (
+    nonEmptyStringField(error, "code") ??
+    nonEmptyStringField(error, "type") ??
+    nonEmptyStringField(root, "code") ??
+    nonEmptyStringField(root, "type") ??
+    defaultErrorCodeForStatus(status)
+  );
 };
 
 const OPENAI_CHAT_COMPATIBILITY = {
@@ -364,11 +443,15 @@ const readSse = async function* (
     if (typeof delta?.content === "string" && delta.content.length > 0) {
       chunks.push({ type: "text", text: delta.content });
     }
-    if (
+    const reasoningText =
       typeof delta?.reasoning_content === "string" &&
       delta.reasoning_content.length > 0
-    ) {
-      chunks.push({ type: "reasoning", text: delta.reasoning_content });
+        ? delta.reasoning_content
+        : typeof delta?.reasoning === "string" && delta.reasoning.length > 0
+          ? delta.reasoning
+          : undefined;
+    if (reasoningText !== undefined) {
+      chunks.push({ type: "reasoning", text: reasoningText });
     }
 
     const toolCalls = delta?.tool_calls;
@@ -595,17 +678,10 @@ export const OpenAICompatibleFetchClient = (
       }
       yield { type: "response_started" };
       if (!response.ok) {
+        const errorBody = await readErrorBody(response);
         throw new OpenAISdkError(
           response.status,
-          response.status === 401
-            ? "invalid_api_key"
-            : response.status === 403
-              ? "permission_denied"
-              : response.status === 429
-                ? "rate_limit_exceeded"
-                : response.status >= 500
-                  ? "server_error"
-                  : "invalid_request_error",
+          extractErrorCode(errorBody, response.status),
         );
       }
       yield* readSse(response);

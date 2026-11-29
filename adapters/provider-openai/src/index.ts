@@ -56,10 +56,14 @@ const KIND_BY_CODE: Readonly<Record<string, ProviderFailureKind>> = {
   invalid_api_key: "AuthenticationFailed",
   authentication_error: "AuthenticationFailed",
   permission_denied: "AuthorizationFailed",
+  permission_error: "AuthorizationFailed",
   invalid_request_error: "RequestRejected",
   context_length_exceeded: "ContextLimitExceeded",
+  context_window_exceeded: "ContextLimitExceeded",
   server_error: "ProviderUnavailable",
+  api_error: "ProviderUnavailable",
   overloaded: "ProviderUnavailable",
+  overloaded_error: "ProviderUnavailable",
   stream_interrupted: "StreamInterrupted",
 };
 
