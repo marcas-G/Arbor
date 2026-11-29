@@ -443,19 +443,53 @@ export const checkLinuxSandboxEnvironment = async (input: {
       return outcomes;
     });
     await runCase("socket-outside-denied", async () => {
+      const mountSocketPath = join(workspace, "host.sock");
+      const mountHost = createServer((socket) => {
+        socket.destroy();
+      });
+      await new Promise<void>((done, reject) => {
+        mountHost.once("error", reject);
+        mountHost.listen(mountSocketPath, done);
+      });
+      try {
+        const blockedPlan = buildBwrapPlan({
+          policy,
+          handle: {
+            handleId: policy.sandboxHandleId,
+            rootPath: workspace,
+            mounts: policy.admittedMounts.map((mount) => ({
+              ...mount,
+              region: {} as never,
+            })),
+            writableRegions: [],
+          },
+          executable: "/bin/true",
+          args: [],
+          cwd: { mount: "workspace", path: "." },
+          ambientEnvironment: {},
+        });
+        assert.deepEqual(blockedPlan, {
+          _tag: "Unavailable",
+          failureCode: "HostSocketInMount",
+        });
+      } finally {
+        await new Promise<void>((done) => mountHost.close(() => done()));
+        await rm(mountSocketPath, { force: true });
+      }
       let reached = false;
+      const outsideSocketPath = join(scratch, "outside-host.sock");
       const host = createServer((socket) => {
         reached = true;
         socket.destroy();
       });
       await new Promise<void>((done, reject) => {
         host.once("error", reject);
-        host.listen(join(workspace, "host.sock"), done);
+        host.listen(outsideSocketPath, done);
       });
       try {
         const outcome = success(
           await run(
-            "const s=require('node:net').connect('/arbor/mounts/workspace/host.sock');s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='EPERM')throw e;});",
+            `const net=require('node:net'),a=require('node:assert/strict');for(const p of ['/tmp/sandbox.sock','/run/sandbox.sock']){const srv=net.createServer(c=>c.end('ok'));srv.listen(p,()=>{const c=net.connect(p);let d='';c.on('data',b=>d+=b);c.on('end',()=>{a.equal(d,'ok');srv.close();});});}const s=net.connect(${JSON.stringify(outsideSocketPath)});s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ENOENT')throw e;});`,
           ),
         );
         assert.equal(reached, false);

@@ -74,9 +74,9 @@ def generate(architecture):
                 context, action, syscall, len(rules), rules,
             ))
 
-        # SCMP_CMP_EQ. AF_UNIX socketpair remains usable for child-process IPC;
-        # a new pair cannot connect to a pathname socket outside this command.
-        deny("socket", comparisons=[Comparison(0, 4, 1, 0)])
+        # AF_UNIX sockets are permitted for intra-sandbox IPC; --unshare-net,
+        # private /tmp and /run tmpfs mounts, and pre-launch S_IFSOCK mount
+        # scanning isolate pathname and abstract sockets from the host.
         for name in [
             "unshare", "setns", "mount", "umount2", "pivot_root",
             "move_mount", "open_tree", "fsopen", "fsconfig", "fsmount",

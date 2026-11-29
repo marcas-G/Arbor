@@ -11,7 +11,8 @@
   },
   "files": [
     "dist",
-    "src/index.ts"
+    "src/index.ts",
+    "src/host-mount-socket-guard.ts"
   ],
   "dependencies": {
     "@arbor/domain": "workspace:*",
