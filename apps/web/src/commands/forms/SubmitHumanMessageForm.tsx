@@ -8,13 +8,13 @@
  * turn only arrives through a `/views` refetch — never inserted locally).
  */
 import { useQueryClient } from "@tanstack/react-query";
-import type { FormEvent } from "react";
-import { useRef } from "react";
+import { type FormEvent, useMemo, useRef } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
-import { submitHumanMessageSchema, zodResolver } from "../schemas.js";
+import { makeSubmitHumanMessageSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { uuidv7 } from "../uuid7.js";
@@ -39,6 +39,8 @@ export function SubmitHumanMessageForm({
     | ((messageId: string, body: string) => void)
     | undefined;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeSubmitHumanMessageSchema(t), [t]);
   const queryClient = useQueryClient();
   const idsRef = useRef<{
     readonly messageId: string;
@@ -46,9 +48,7 @@ export function SubmitHumanMessageForm({
   } | null>(null);
   const { handleSubmit, setValue, watch, reset, formState } =
     useForm<MessageValues>({
-      resolver: zodResolver(
-        submitHumanMessageSchema,
-      ) as Resolver<MessageValues>,
+      resolver: zodResolver(schema) as Resolver<MessageValues>,
       defaultValues: { bodyRef: "" },
     });
   const bodyRef = watch("bodyRef");
@@ -93,10 +93,10 @@ export function SubmitHumanMessageForm({
     >
       <Field
         control="textarea"
-        label="消息"
+        label={t("governance.forms.messageLabel")}
         disabled={submissionLocked}
         rows={3}
-        placeholder="向 Arbor 描述你想让它做的事"
+        placeholder={t("governance.forms.messagePlaceholder")}
         value={bodyRef}
         onChange={(next) => {
           setValue("bodyRef", next);
@@ -131,14 +131,14 @@ export function SubmitHumanMessageForm({
         )}
       >
         <span className={cn("arbor-composer-hint", "text-subtle text-caption")}>
-          Enter 发送 · Shift + Enter 换行
+          {t("governance.forms.messageHint")}
         </span>
         <Button
           variant="primary"
           type="submit"
           disabled={state.phase === "submitting"}
         >
-          发送
+          {t("governance.forms.messageSubmit")}
         </Button>
       </div>
     </form>

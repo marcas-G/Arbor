@@ -4,11 +4,14 @@
  * absent optionals leave blank slots (no zero-values), unknown enum values
  * render verbatim with muted badge tone.
  */
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../src/i18n/I18nProvider.js";
+import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { CurrentWorkView } from "../src/views/CurrentWorkView.js";
-import { DependencyView } from "../src/views/DependencyView.js";
+import { DependencyView, formatBinding } from "../src/views/DependencyView.js";
 import { InboxView } from "../src/views/InboxView.js";
+import { SandboxPolicySummary } from "../src/views/shared.js";
 import { TranscriptView } from "../src/views/TranscriptView.js";
 import { UsageView } from "../src/views/UsageView.js";
 import { VerificationView } from "../src/views/VerificationView.js";
@@ -46,6 +49,11 @@ const expectMutedBadge = (text: string): void => {
   expect(el.className).toContain("arbor-badge-muted");
 };
 
+afterEach(() => {
+  localStorage.clear();
+  document.documentElement.lang = "zh";
+});
+
 describe("current-work", () => {
   it("typical renders objective, status, and a readable running state", () => {
     render(<CurrentWorkView work={currentWorkTypical} />);
@@ -67,10 +75,10 @@ describe("current-work", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("unknown status renders verbatim with muted badge", () => {
+  it("unknown status falls back to localized unknown label with muted badge and preserves raw value in technical details", () => {
     render(<CurrentWorkView work={currentWorkUnknownEnum} />);
+    expectMutedBadge("未知状态");
     expect(screen.getByText("weird-state")).toBeTruthy();
-    expectMutedBadge("weird-state");
   });
 });
 
@@ -92,10 +100,10 @@ describe("verification", () => {
     expect(screen.getByText("尚未记录依据")).toBeTruthy();
   });
 
-  it("unknown verdict renders verbatim with muted badge", () => {
+  it("unknown verdict falls back to localized unknown label with muted badge and preserves raw value in technical details", () => {
     render(<VerificationView view={verificationUnknownEnum} />);
+    expectMutedBadge("未知状态");
     expect(screen.getByText("Banana")).toBeTruthy();
-    expectMutedBadge("Banana");
   });
 
   it("does not present unpersisted criterion verdicts as an aggregate unknown result", () => {
@@ -149,13 +157,13 @@ describe("work-detail", () => {
     expect(screen.queryByText("已完成")).toBeNull();
   });
 
-  it("minimal shows missing acceptance, unknown lifecycle is verbatim", () => {
+  it("minimal shows missing acceptance, unknown lifecycle falls back cleanly", () => {
     const { rerender } = render(<WorkDetailView view={workDetailMinimal} />);
     expect(screen.getByText("进行中")).toBeTruthy();
     expect(screen.getByText("这项工作尚未验收")).toBeTruthy();
     rerender(<WorkDetailView view={workDetailUnknownEnum} />);
+    expectMutedBadge("未知状态");
     expect(screen.getByText("Paused")).toBeTruthy();
-    expectMutedBadge("Paused");
   });
 
   it("renders a safe blocked explanation without presenting it as Complete or Accepted", () => {
@@ -163,7 +171,7 @@ describe("work-detail", () => {
     expect(screen.getByRole("status", { name: "工作受阻" })).toBeTruthy();
     expect(screen.getByText("本轮执行已阻断")).toBeTruthy();
     expect(screen.getByRole("listitem").textContent).toContain(
-      "HandlerRejected",
+      "处理器拒绝执行",
     );
     expect(
       screen.getByText("检查所需权限后，提供新指导以继续本工作。"),
@@ -175,11 +183,105 @@ describe("work-detail", () => {
   it("renders terminal Provider failure code, exact occurrence time and Work revision without retry", () => {
     render(<WorkDetailView view={workDetailTerminalProviderFailure} />);
     expect(screen.getByRole("status", { name: "模型提供方失败" })).toBeTruthy();
-    expect(screen.getByText("RequestRejected")).toBeTruthy();
+    expect(screen.getByText("模型拒绝请求")).toBeTruthy();
     expect(screen.getAllByText("修订版本 2").length).toBeGreaterThan(0);
     expect(
       screen.queryByRole("button", { name: /重新验证|Retry Verification/iu }),
     ).toBeNull();
+  });
+
+  it("preserves unknown actionKind and denialCategory in technical details and localizes failedActionPair", () => {
+    const unknownBlockedView = {
+      ...workDetailBlocked,
+      blockedEpisode: {
+        sourceExecutionId: "exe_blocked" as never,
+        blockers: [
+          {
+            blockerId: "blk_1" as never,
+            disposition: "Blocked" as const,
+            recoveryGuidance: "Review permissions.",
+            failedActions: [
+              {
+                actionId: "act_1" as never,
+                actionKind: "MysteryActionKind" as never,
+                status: "Denied" as const,
+                denialCategory: "MysteryDenial" as never,
+                observationRef: "obs_1",
+                request: "run tool",
+              },
+            ],
+          },
+        ],
+      },
+    };
+    render(
+      <I18nProvider>
+        <WorkDetailView view={unknownBlockedView} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("未知状态：未知状态")).toBeTruthy();
+    const actionKindRaw = screen.getByText("MysteryActionKind");
+    const denialRaw = screen.getByText("MysteryDenial");
+    expect(actionKindRaw.closest("details")).not.toBeNull();
+    expect(denialRaw.closest("details")).not.toBeNull();
+
+    cleanup();
+    localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+    render(
+      <I18nProvider>
+        <WorkDetailView view={unknownBlockedView} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Unknown Status: Unknown Status")).toBeTruthy();
+    expect(screen.queryByText(/：/)).toBeNull();
+    expect(
+      screen.getByText("MysteryActionKind").closest("details"),
+    ).not.toBeNull();
+    expect(screen.getByText("MysteryDenial").closest("details")).not.toBeNull();
+  });
+});
+
+describe("sandbox-policy-summary", () => {
+  it("renders unknown policy.kind safely without falsely claiming TrustedLocal", () => {
+    const unknownPolicy = {
+      kind: "NonStandardMode",
+      profile: "MysteryProfile",
+      status: "MysteryStatus",
+      policyRevision: 1,
+      expiresAt: "2026-10-19T12:00:00.000Z",
+    } as never;
+    render(
+      <I18nProvider>
+        <SandboxPolicySummary policy={unknownPolicy} />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText("本机可信运行")).toBeNull();
+    expect(screen.getAllByText("未知状态").length).toBeGreaterThanOrEqual(3);
+    for (const badge of screen.getAllByText("未知状态")) {
+      expect(badge.className).toContain("arbor-badge-muted");
+    }
+    expect(
+      screen
+        .getAllByText("NonStandardMode")
+        .every((el) => el.closest("details") !== null),
+    ).toBe(true);
+
+    cleanup();
+    localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+    render(
+      <I18nProvider>
+        <SandboxPolicySummary policy={unknownPolicy} />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText("Trusted local")).toBeNull();
+    expect(screen.getAllByText("Unknown Status").length).toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(
+      screen
+        .getAllByText("NonStandardMode")
+        .every((el) => el.closest("details") !== null),
+    ).toBe(true);
   });
 });
 
@@ -199,10 +301,52 @@ describe("dependency-view", () => {
     expect(screen.getByText("无依赖")).toBeTruthy();
   });
 
-  it("unknown state renders verbatim with muted badge", () => {
+  it("unknown state falls back cleanly with muted badge and technical details", () => {
     render(<DependencyView res={dependencyUnknownEnum} />);
+    expectMutedBadge("未知状态");
     expect(screen.getByText("Teleported")).toBeTruthy();
-    expectMutedBadge("Teleported");
+  });
+
+  it("unknown binding._tag hides raw JSON inside EnumBadge technical details and formatBinding returns localized unknown status", () => {
+    const unknownBinding = {
+      _tag: "FutureBinding",
+      secretId: "x",
+    } as never;
+    expect(formatBinding(unknownBinding)).toBe("未知状态");
+    const row = {
+      dependencyId: "dep_future" as never,
+      consumerWorkId: "wrk_1" as never,
+      binding: unknownBinding,
+      state: "Unsatisfied" as const,
+    };
+    const { container } = render(
+      <I18nProvider>
+        <DependencyView res={{ rows: [row] }} />
+      </I18nProvider>,
+    );
+    const cells = container.querySelectorAll("tbody td");
+    const targetCell = cells[1];
+    expect(targetCell).toBeTruthy();
+    const badge = screen.getByText("未知状态");
+    expect(badge.className).toContain("arbor-badge-muted");
+    const rawJson = screen.getByText('{"_tag":"FutureBinding","secretId":"x"}');
+    expect(rawJson.closest("details")).not.toBeNull();
+
+    cleanup();
+    localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+    render(
+      <I18nProvider>
+        <DependencyView res={{ rows: [row] }} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Unknown Status").className).toContain(
+      "arbor-badge-muted",
+    );
+    expect(
+      screen
+        .getByText('{"_tag":"FutureBinding","secretId":"x"}')
+        .closest("details"),
+    ).not.toBeNull();
   });
 
   it("distinguishes withdrawn and unfulfillable dependencies from waiting", () => {
@@ -256,10 +400,10 @@ describe("transcript", () => {
     expect(screen.queryByRole("button", { name: "更早" })).toBeNull();
   });
 
-  it("unknown kind renders verbatim with muted badge", () => {
+  it("unknown kind falls back cleanly with muted badge and technical details", () => {
     render(<TranscriptView res={transcriptUnknownEnum} />);
+    expectMutedBadge("未知状态");
     expect(screen.getByText("CosmicRay")).toBeTruthy();
-    expectMutedBadge("CosmicRay");
   });
 
   it("hides internal ModelOutput entries while keeping conversation and other events", () => {
@@ -335,7 +479,7 @@ describe("usage", () => {
     expect(screen.getByText("0.42 USD")).toBeTruthy();
     expect(screen.getByText("暂不可用")).toBeTruthy();
     expect(screen.queryByText(/合计/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "含下级责任" }));
+    fireEvent.click(screen.getByRole("button", { name: "含子工作区" }));
     expect(onGroupByChange).toHaveBeenCalledWith("subtree");
   });
 
@@ -344,10 +488,11 @@ describe("usage", () => {
     expect(screen.getByText("无用量数据")).toBeTruthy();
   });
 
-  it("unknown groupBy value renders verbatim without a matching option", () => {
+  it("unknown groupBy value falls back cleanly without a matching option", () => {
     const { container } = render(
       <UsageView res={usageUnknownEnum} groupBy={usageUnknownGroupBy} />,
     );
+    expectMutedBadge("未知状态");
     expect(screen.getByText("galaxy")).toBeTruthy();
     expect(container.querySelector("button.arbor-button-primary")).toBeNull();
   });
@@ -368,9 +513,9 @@ describe("inbox-view", () => {
     expect(screen.getByText("暂无待处理消息")).toBeTruthy();
   });
 
-  it("unknown kind renders verbatim with muted badge", () => {
+  it("unknown kind falls back cleanly with muted badge and technical details", () => {
     render(<InboxView res={inboxUnknownEnum} />);
+    expectMutedBadge("未知状态");
     expect(screen.getByText("MysteryKind")).toBeTruthy();
-    expectMutedBadge("MysteryKind");
   });
 });

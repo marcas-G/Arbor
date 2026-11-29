@@ -1,36 +1,82 @@
 /**
  * P13-004 shared rendering helpers. Views receive ONLY api-contracts DTOs
- * (`03` §1.1); unknown enum labels render verbatim through `statusTone`
- * (unmapped → muted). Optional-absent fields are blank slots, never zeros.
+ * (`03` §1.1); closed enums map via `enumMaps.ts` while tone stays bound to
+ * the canonical raw value (`statusTone`). Optional-absent fields are blank slots.
  */
 
 import type { ExecutionSummary, UsageRow } from "@arbor/api-contracts";
 import { Badge } from "../components/Badge.js";
 import { MonoText } from "../components/MonoText.js";
 import { TimeText } from "../components/TimeText.js";
+import {
+  resolveEnumLabel,
+  SANDBOX_NETWORK_MODE_MAP,
+  SANDBOX_POLICY_KIND_MAP,
+  SANDBOX_POLICY_PROFILE_MAP,
+  SANDBOX_POLICY_STATUS_MAP,
+  WORK_LIFECYCLE_MAP,
+} from "../i18n/enumMaps.js";
+import { formatMessage, useI18n } from "../i18n/I18nProvider.js";
+import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
+import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
-import { statusTone } from "../tokens.js";
+import { statusTone, type Tone } from "../tokens.js";
 
 export { MonoText as Mono, TimeText };
 
-/** Enum-ish label badge: text verbatim, tone via the frozen statusTone map. */
-export function EnumBadge({ label }: { readonly label: string }) {
-  return <Badge tone={statusTone(label)}>{label}</Badge>;
+/** Enum badge: displays translated text (or unknown-status fallback with raw
+ * value in `<details>`), while resolving tone from the canonical raw value. */
+export function EnumBadge({
+  label,
+  raw,
+  known = true,
+  tone,
+}: {
+  readonly label: string;
+  readonly raw?: string | undefined;
+  readonly known?: boolean | undefined;
+  readonly tone?: Tone | undefined;
+}) {
+  const { t } = useI18n();
+  if (!known) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <Badge tone="muted">{t("views.unknownStatus")}</Badge>
+        <details
+          className="text-caption text-muted-foreground [&_summary]:cursor-pointer"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <summary>{t("views.technicalDetails")}</summary>
+          <MonoText>{raw ?? label}</MonoText>
+        </details>
+      </span>
+    );
+  }
+  return <Badge tone={tone ?? statusTone(raw ?? label)}>{label}</Badge>;
 }
 
-export function workLifecycleLabel(lifecycle: string): string {
-  return (
-    { Open: "进行中", Completed: "已完成", Cancelled: "已取消" }[lifecycle] ??
-    lifecycle
-  );
+export function workLifecycleLabel(
+  lifecycle: string,
+  translate?: TranslateFn,
+): string {
+  const t: TranslateFn =
+    translate ?? ((key, params) => formatMessage(zhCNMessages, key, params));
+  return resolveEnumLabel(WORK_LIFECYCLE_MAP, lifecycle, t).label;
 }
 
 /** P12 `04` TR-5: `UsageCost` ADT — `_tag` discriminant; Unknown renders
  * non-zero unavailable text, never 0. Known renders `amount currency`. */
-export function formatCost(cost: UsageRow["cost"]): string {
-  return cost._tag === "Known"
-    ? `${String(cost.amount)} ${cost.currency}`
-    : "暂不可用";
+export function formatCost(
+  cost: UsageRow["cost"],
+  translate?: TranslateFn,
+): string {
+  if (cost._tag === "Known") {
+    return `${String(cost.amount)} ${cost.currency}`;
+  }
+  const t: TranslateFn =
+    translate ?? ((key, params) => formatMessage(zhCNMessages, key, params));
+  return t("views.usage.costUnavailable");
 }
 
 export function SandboxPolicySummary({
@@ -38,49 +84,95 @@ export function SandboxPolicySummary({
 }: {
   readonly policy: NonNullable<ExecutionSummary["sandboxPolicy"]>;
 }) {
+  const { t } = useI18n();
+  const status = resolveEnumLabel(SANDBOX_POLICY_STATUS_MAP, policy.status, t);
+  const profile = resolveEnumLabel(
+    SANDBOX_POLICY_PROFILE_MAP,
+    policy.profile,
+    t,
+  );
+  const kind = resolveEnumLabel(SANDBOX_POLICY_KIND_MAP, policy.kind, t);
+  const networkMode =
+    policy.kind === "OsEnforced"
+      ? resolveEnumLabel(SANDBOX_NETWORK_MODE_MAP, policy.networkMode, t)
+      : null;
+
   return (
     <dl
       className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}
-      aria-label="Sandbox policy"
+      aria-label={t("views.sandboxPolicy.ariaLabel")}
     >
       <div>
-        <dt>Sandbox status</dt>
+        <dt>{t("views.sandboxPolicy.statusLabel")}</dt>
         <dd>
-          <EnumBadge label={policy.status} />
+          <EnumBadge
+            label={status.label}
+            raw={status.raw}
+            known={status.known}
+            tone={status.known ? statusTone(status.raw) : "muted"}
+          />
         </dd>
       </div>
       <div>
-        <dt>Profile</dt>
-        <dd>{policy.profile}</dd>
-      </div>
-      <div>
-        <dt>Boundary</dt>
+        <dt>{t("views.sandboxPolicy.profileLabel")}</dt>
         <dd>
-          {policy.kind === "OsEnforced"
-            ? "OS enforced"
-            : "Trusted local / unconfined"}
+          {profile.known ? (
+            profile.label
+          ) : (
+            <EnumBadge label={profile.label} raw={profile.raw} known={false} />
+          )}
         </dd>
       </div>
       <div>
-        <dt>Provider</dt>
+        <dt>{t("views.sandboxPolicy.boundaryLabel")}</dt>
         <dd>
-          {policy.kind === "OsEnforced" ? policy.providerId : "Trusted local"}
+          {kind.known ? (
+            kind.label
+          ) : (
+            <EnumBadge label={kind.label} raw={kind.raw} known={false} />
+          )}
         </dd>
       </div>
-      {policy.kind === "OsEnforced" ? (
+      <div>
+        <dt>{t("views.sandboxPolicy.providerLabel")}</dt>
+        <dd>
+          {policy.kind === "OsEnforced" ? (
+            policy.providerId
+          ) : policy.kind === "TrustedLocalUnconfinedV1" ? (
+            t("views.sandboxPolicy.trustedLocalProvider")
+          ) : (
+            <EnumBadge
+              label={t("views.unknownStatus")}
+              raw={kind.raw}
+              known={false}
+            />
+          )}
+        </dd>
+      </div>
+      {networkMode !== null ? (
         <div>
-          <dt>Network mode</dt>
-          <dd>{policy.networkMode}</dd>
+          <dt>{t("views.sandboxPolicy.networkModeLabel")}</dt>
+          <dd>
+            {networkMode.known ? (
+              networkMode.label
+            ) : (
+              <EnumBadge
+                label={networkMode.label}
+                raw={networkMode.raw}
+                known={false}
+              />
+            )}
+          </dd>
         </div>
       ) : null}
       <div>
-        <dt>Policy revision</dt>
+        <dt>{t("views.sandboxPolicy.policyRevisionLabel")}</dt>
         <dd>
           <MonoText>{String(policy.policyRevision)}</MonoText>
         </dd>
       </div>
       <div>
-        <dt>Expires at</dt>
+        <dt>{t("views.sandboxPolicy.expiresAtLabel")}</dt>
         <dd>
           <TimeText at={policy.expiresAt} />
         </dd>

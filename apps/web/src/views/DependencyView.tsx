@@ -4,39 +4,26 @@
  * Human-actionable command, `02` §4).
  */
 import type { DependencyRes, DependencyRow } from "@arbor/api-contracts";
-import { Badge } from "../components/Badge.js";
 import { Empty } from "../components/Empty.js";
+import {
+  DEPENDENCY_LIFECYCLE_MAP,
+  PRODUCER_BINDING_MAP,
+  resolveEnumLabel,
+} from "../i18n/enumMaps.js";
+import { formatMessage, useI18n } from "../i18n/I18nProvider.js";
+import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
+import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
+import { statusTone } from "../tokens.js";
+import { EnumBadge } from "./shared.js";
 
-export function formatBinding(binding: DependencyRow["binding"]): string {
-  switch (binding._tag) {
-    case "AnyProducer":
-      return "任意工作";
-    case "WorkspaceBound":
-      return "指定分工";
-    case "WorkBound":
-      return "指定工作";
-    default:
-      return JSON.stringify(binding) ?? "unknown-binding";
-  }
-}
-
-function dependencyState(state: DependencyRow["state"]): {
-  readonly label: string;
-  readonly tone: "leaf" | "attention" | "danger" | "muted";
-} {
-  switch (state) {
-    case "Satisfied":
-      return { label: "已满足", tone: "leaf" };
-    case "Unsatisfied":
-      return { label: "等待中", tone: "attention" };
-    case "Withdrawn":
-      return { label: "已撤回", tone: "muted" };
-    case "Unfulfillable":
-      return { label: "无法满足", tone: "danger" };
-    default:
-      return { label: state, tone: "muted" };
-  }
+export function formatBinding(
+  binding: DependencyRow["binding"],
+  translate?: TranslateFn,
+): string {
+  const t: TranslateFn =
+    translate ?? ((key, params) => formatMessage(zhCNMessages, key, params));
+  return resolveEnumLabel(PRODUCER_BINDING_MAP, binding._tag, t).label;
 }
 
 export function DependencyTable({
@@ -44,6 +31,7 @@ export function DependencyTable({
 }: {
   readonly rows: ReadonlyArray<DependencyRow>;
 }) {
+  const { t } = useI18n();
   return (
     <div className="w-full overflow-x-auto [overscroll-behavior-inline:contain]">
       <table
@@ -54,23 +42,51 @@ export function DependencyTable({
       >
         <thead>
           <tr>
-            <th scope="col">事项</th>
-            <th scope="col">等待对象</th>
-            <th scope="col">状态</th>
-            <th scope="col">进展</th>
+            <th scope="col">{t("views.dependency.colItem")}</th>
+            <th scope="col">{t("views.dependency.colTarget")}</th>
+            <th scope="col">{t("views.dependency.colState")}</th>
+            <th scope="col">{t("views.dependency.colProgress")}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => {
-            const state = dependencyState(row.state);
+            const bindingResolved = resolveEnumLabel(
+              PRODUCER_BINDING_MAP,
+              row.binding._tag,
+              t,
+            );
+            const state = resolveEnumLabel(
+              DEPENDENCY_LIFECYCLE_MAP,
+              row.state,
+              t,
+            );
             return (
               <tr key={row.dependencyId}>
-                <td>{`依赖 ${String(index + 1)}`}</td>
-                <td>{formatBinding(row.binding)}</td>
+                <td>{t("views.dependency.itemIndex", { index: index + 1 })}</td>
                 <td>
-                  <Badge tone={state.tone}>{state.label}</Badge>
+                  {bindingResolved.known ? (
+                    bindingResolved.label
+                  ) : (
+                    <EnumBadge
+                      label={bindingResolved.label}
+                      raw={JSON.stringify(row.binding) ?? bindingResolved.raw}
+                      known={false}
+                    />
+                  )}
                 </td>
-                <td>{row.satisfiedBy == null ? "—" : "已收到结果"}</td>
+                <td>
+                  <EnumBadge
+                    label={state.label}
+                    raw={state.raw}
+                    known={state.known}
+                    tone={state.known ? statusTone(state.raw) : "muted"}
+                  />
+                </td>
+                <td>
+                  {row.satisfiedBy == null
+                    ? t("views.dependency.noneDash")
+                    : t("views.dependency.satisfiedResult")}
+                </td>
               </tr>
             );
           })}
@@ -81,8 +97,9 @@ export function DependencyTable({
 }
 
 export function DependencyView({ res }: { readonly res: DependencyRes }) {
+  const { t } = useI18n();
   if (res.rows.length === 0) {
-    return <Empty>无依赖</Empty>;
+    return <Empty>{t("views.dependency.empty")}</Empty>;
   }
   return <DependencyTable rows={res.rows} />;
 }

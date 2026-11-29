@@ -10,21 +10,16 @@ import type { Route } from "../../api/router.js";
 import { navigate } from "../../api/router.js";
 import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
-import { AcceptWorkOutcomeForm } from "../../commands/forms/AcceptWorkOutcomeForm.js";
-import { RecordDecisionForm } from "../../commands/forms/RecordDecisionForm.js";
-import {
-  approvalTitle,
-  ResolveControlApprovalForm,
-} from "../../commands/forms/ResolveControlApprovalForm.js";
-import { ResolveExecutableApprovalForm } from "../../commands/forms/ResolveExecutableApprovalForm.js";
+import { approvalTitle } from "../../commands/forms/ResolveControlApprovalForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
-import { MonoText } from "../../components/MonoText.js";
 import { Sheet } from "../../components/Sheet.js";
+import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useCompactLayout } from "../../components/useCompactLayout.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import {
@@ -36,75 +31,13 @@ import {
   parseGovernanceEntryKey,
 } from "../../queue/governance-target.js";
 import { useSession } from "../../session/SessionContext.js";
+import {
+  type ApprovedExecutableApprovalReceipt,
+  decisionSummary,
+  QueueDetail,
+  type QueueItem,
+} from "./QueueDetail.js";
 import styles from "./queue.styles.js";
-
-type DecisionItem = {
-  readonly type: "decision";
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly workspaceName: string;
-  readonly entryKey: string;
-  readonly summary: string;
-  readonly watermark: number;
-  readonly target: GovernanceTarget;
-};
-
-type AcceptanceItem = {
-  readonly type: "acceptance";
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly workspaceName: string;
-  readonly workId: string;
-  readonly objective: string;
-  readonly targetWorkRevision: number;
-  readonly verificationId: string;
-};
-
-type ControlApprovalItem = {
-  readonly type: "control-approval";
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly workspaceName: string;
-  readonly entryKey: string;
-  readonly summary: string;
-  readonly watermark: number;
-  readonly target: ControlApprovalTarget;
-};
-
-type ExecutableApprovalItem = {
-  readonly type: "executable-approval";
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly workspaceName: string;
-  readonly entryKey: string;
-  readonly summary: string;
-  readonly watermark: number;
-  readonly target: ExecutableApprovalTarget;
-};
-
-type QueueItem =
-  | DecisionItem
-  | AcceptanceItem
-  | ControlApprovalItem
-  | ExecutableApprovalItem;
-
-type ApprovedExecutableApprovalReceipt = {
-  readonly approvalId: string;
-  readonly executionId: string;
-  readonly projectId: string;
-  readonly workspaceId: string;
-  readonly commandId: string;
-};
-
-const decisionSummary = (summary: string): string => {
-  const match =
-    /^formation proposal "(.+)" revision \d+ awaiting human decision$/.exec(
-      summary,
-    );
-  return match?.[1] === undefined
-    ? summary
-    : `创建分工“${match[1]}”需要你的决定`;
-};
 
 const asProblem = (error: unknown): Problem => error as Problem;
 
@@ -150,6 +83,7 @@ export function QueuePage({
 }: {
   readonly route: Extract<Route, { name: "queue" }>;
 }) {
+  const { t } = useI18n();
   const { projectId } = route;
   const { token, actor, reportUnauthenticated } = useSession();
   const queryClient = useQueryClient();
@@ -373,8 +307,8 @@ export function QueuePage({
     return (
       <div className={styles.page}>
         <QueueHeader />
-        <Card title="待处理">
-          <Empty>正在加载项目工作区</Empty>
+        <Card title={t("views.queuePage.title")}>
+          <Empty>{t("views.queuePage.loadingWorkspaces")}</Empty>
         </Card>
       </div>
     );
@@ -396,7 +330,7 @@ export function QueuePage({
     return (
       <div className={styles.page}>
         <QueueHeader />
-        <Empty>没有等你处理的事项</Empty>
+        <Empty>{t("views.queuePage.empty")}</Empty>
       </div>
     );
   }
@@ -405,16 +339,13 @@ export function QueuePage({
     <div className={styles.page}>
       <QueueHeader />
       {projectApprovedExecutableApproval === null ? null : (
-        <Card title="工具动作审批已通过">
+        <Card title={t("views.queuePage.approvedCardTitle")}>
           <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
-            <p role="status">
-              审批回执仅表示这个精确工具动作获准继续；它不证明动作已执行、产生效果或工作已完成。
-            </p>
-            <span>
-              <MonoText>
-                {projectApprovedExecutableApproval.executionId}
-              </MonoText>
-            </span>
+            <p role="status">{t("views.queuePage.approvedNotice")}</p>
+            <TechnicalIdChip
+              id={projectApprovedExecutableApproval.executionId}
+              label={t("views.technicalId.execution")}
+            />
             <Button
               variant="quiet"
               onClick={() =>
@@ -426,23 +357,23 @@ export function QueuePage({
                 })
               }
             >
-              查看对应工作区详情
+              {t("views.queuePage.approvedWorkspaceLink")}
             </Button>
           </div>
         </Card>
       )}
       {tree.isRefetching ? (
         <p className={styles.refreshing} role="status">
-          正在刷新待处理事项
+          {t("views.queuePage.refreshing")}
         </p>
       ) : null}
       {inboxProblems.map(({ workspaceId, problem }) => (
         <section
           key={`inbox-problem:${workspaceId}`}
           className={styles.sourceProblem}
-          aria-label="相关消息加载问题"
+          aria-label={t("views.queuePage.inboxProblemAria")}
         >
-          <h2>一项分工暂时不可用</h2>
+          <h2>{t("views.queuePage.inboxProblemHeading")}</h2>
           <ProblemCard problem={problem} />
         </section>
       ))}
@@ -450,39 +381,43 @@ export function QueuePage({
         <section
           key={`verification-problem:${workId}`}
           className={styles.sourceProblem}
-          aria-label="分工验收问题"
+          aria-label={t("views.queuePage.verificationProblemAria")}
         >
-          <h2>一项工作的验收条件暂不可用</h2>
+          <h2>{t("views.queuePage.verificationProblemHeading")}</h2>
           <ProblemCard problem={problem} />
         </section>
       ))}
       {items.length === 0 ? (
-        <Card title="待处理事项">
+        <Card title={t("views.queuePage.pendingCardTitle")}>
           {anyPending ? (
-            <Empty>正在核对可精确绑定的待处理事项</Empty>
+            <Empty>{t("views.queuePage.checkingBindable")}</Empty>
           ) : inboxProblems.length > 0 || verificationProblems.length > 0 ? (
-            <Empty>部分分工无法加载，暂时不能确认是否还有待处理事项</Empty>
+            <Empty>{t("views.queuePage.partialUnavailable")}</Empty>
           ) : (
-            <Empty>没有等你处理的事项</Empty>
+            <Empty>{t("views.queuePage.empty")}</Empty>
           )}
         </Card>
       ) : (
         <div className={styles.masterDetail}>
           <section
             className={styles.listPanel}
-            aria-label="可处理事项列表"
+            aria-label={t("views.queuePage.listAriaLabel")}
             aria-busy={anyPending}
           >
             <header className={styles.listHeader}>
               <div>
-                <p className={styles.eyebrow}>需要你处理</p>
-                <h2>可处理事项</h2>
+                <p className={styles.eyebrow}>
+                  {t("views.queuePage.listEyebrow")}
+                </p>
+                <h2>{t("views.queuePage.listTitle")}</h2>
               </div>
-              <Badge tone="attention">{items.length} 条</Badge>
+              <Badge tone="attention">
+                {t("views.queuePage.countBadge", { count: items.length })}
+              </Badge>
             </header>
             {anyPending ? (
               <p className={styles.pendingNote} role="status">
-                正在加载其余分工事项
+                {t("views.queuePage.loadingMore")}
               </p>
             ) : null}
             <ul className={styles.list}>
@@ -502,12 +437,12 @@ export function QueuePage({
                         tone={item.type === "acceptance" ? "leaf" : "attention"}
                       >
                         {item.type === "decision"
-                          ? "待决策"
+                          ? t("views.queuePage.badgeDecision")
                           : item.type === "control-approval"
-                            ? "待授权"
+                            ? t("views.queuePage.badgeControlApproval")
                             : item.type === "executable-approval"
-                              ? "工具审批"
-                              : "等待验收"}
+                              ? t("views.queuePage.badgeExecutableApproval")
+                              : t("views.queuePage.badgeAcceptance")}
                       </Badge>
                       <span>{item.workspaceName}</span>
                     </span>
@@ -515,22 +450,29 @@ export function QueuePage({
                       {item.type === "acceptance"
                         ? item.objective
                         : item.type === "decision"
-                          ? decisionSummary(item.summary)
+                          ? decisionSummary(item.summary, t)
                           : item.type === "control-approval"
-                            ? approvalTitle(item.summary)
+                            ? approvalTitle(item.summary, t)
                             : item.summary}
                     </span>
                     {item.type === "decision" ? (
-                      <span className={styles.itemTarget}>等待你的决定</span>
+                      <span className={styles.itemTarget}>
+                        {t("views.queuePage.targetDecision")}
+                      </span>
                     ) : item.type === "control-approval" ? (
-                      <span className={styles.itemTarget}>敏感操作待审批</span>
+                      <span className={styles.itemTarget}>
+                        {t("views.queuePage.targetControlApproval")}
+                      </span>
                     ) : item.type === "executable-approval" ? (
                       <span className={styles.itemTarget}>
-                        {item.target.toolName} · revision {item.target.revision}
+                        {t("views.queuePage.targetExecutable", {
+                          toolName: item.target.toolName,
+                          revision: item.target.revision,
+                        })}
                       </span>
                     ) : (
                       <span className={styles.itemTarget}>
-                        验证通过，等待验收
+                        {t("views.queuePage.targetAcceptance")}
                       </span>
                     )}
                   </button>
@@ -539,7 +481,10 @@ export function QueuePage({
             </ul>
           </section>
           {!compact ? (
-            <aside className={styles.detailPanel} aria-label="待处理详情">
+            <aside
+              className={styles.detailPanel}
+              aria-label={t("views.queuePage.detailAriaLabel")}
+            >
               <QueueDetail
                 key={selectedItem?.id ?? "empty"}
                 item={selectedItem}
@@ -562,7 +507,7 @@ export function QueuePage({
           ) : null}
           <Sheet
             open={mobileSheetOpen}
-            title="待处理详情"
+            title={t("views.queuePage.detailSheetTitle")}
             mobileFullscreen
             onClose={() => {
               setSelectedId(null);
@@ -593,234 +538,14 @@ export function QueuePage({
 }
 
 function QueueHeader() {
+  const { t } = useI18n();
   return (
     <header className={styles.header}>
       <div>
-        <p className={styles.eyebrow}>需要你处理</p>
-        <h1 className={styles.heading}>待处理</h1>
+        <p className={styles.eyebrow}>{t("views.queuePage.eyebrow")}</p>
+        <h1 className={styles.heading}>{t("views.queuePage.title")}</h1>
       </div>
-      <p className={styles.intro}>这里集中显示需要你确认、授权或验收的事项。</p>
+      <p className={styles.intro}>{t("views.queuePage.intro")}</p>
     </header>
-  );
-}
-
-function QueueDetail({
-  item,
-  workspaceNames,
-  projectId,
-  actor,
-  token,
-  acceptanceOpen,
-  lastReceipt,
-  onOpenAcceptance,
-  onSubmitted,
-}: {
-  readonly item: QueueItem | null;
-  readonly workspaceNames: ReadonlyMap<string, string>;
-  readonly projectId: string;
-  readonly actor: string;
-  readonly token?: string | undefined;
-  readonly acceptanceOpen: boolean;
-  readonly lastReceipt: CommandReceiptView | null;
-  readonly onOpenAcceptance: () => void;
-  readonly onSubmitted: (receipt: CommandReceiptView) => void;
-}) {
-  if (item === null) {
-    return <Empty>选择一条待处理事项查看详情和可用操作。</Empty>;
-  }
-  const openTarget = (): void => {
-    if (item.type === "executable-approval") {
-      navigate({
-        name: "workspace",
-        projectId,
-        workspaceId: item.workspaceId,
-        tab: "overview",
-      });
-    } else if (item.type !== "acceptance") {
-      navigate({
-        name: "workspace",
-        projectId,
-        workspaceId: item.workspaceId,
-        tab: "inbox",
-      });
-    } else {
-      navigate({
-        name: "work",
-        projectId,
-        workspaceId: item.workspaceId,
-        workId: item.workId,
-      });
-    }
-  };
-  return (
-    <div className={styles.detailContent}>
-      <div className={styles.detailTopline}>
-        <Badge tone={item.type === "acceptance" ? "leaf" : "attention"}>
-          {item.type === "decision"
-            ? "治理决策"
-            : item.type === "control-approval"
-              ? "控制动作审批"
-              : item.type === "executable-approval"
-                ? "工具动作审批"
-                : "工作验收"}
-        </Badge>
-        <span className={styles.detailWorkspace}>{item.workspaceName}</span>
-      </div>
-      {item.type === "decision" ? (
-        <>
-          <h2>{decisionSummary(item.summary)}</h2>
-          <RecordDecisionForm
-            actor={actor}
-            projectId={projectId}
-            target={{
-              proposalId: item.target.proposalId,
-              proposalRevision: item.target.proposalRevision,
-              summary: decisionSummary(item.summary),
-            }}
-            token={token}
-            onSubmitted={onSubmitted}
-          />
-        </>
-      ) : item.type === "control-approval" ? (
-        <>
-          <h2>{approvalTitle(item.summary)}</h2>
-          <ResolveControlApprovalForm
-            actor={actor}
-            projectId={projectId}
-            approvalId={item.target.approvalId}
-            approvalRevision={item.target.approvalRevision}
-            summary={item.summary}
-            workspaceId={item.workspaceId}
-            workspaceNames={workspaceNames}
-            token={token}
-            onSubmitted={onSubmitted}
-          />
-        </>
-      ) : item.type === "executable-approval" ? (
-        <>
-          <h2>{item.target.toolName}</h2>
-          <dl className={styles.targetList}>
-            <div>
-              <dt>工具版本</dt>
-              <dd>
-                <MonoText>{item.target.toolVersion}</MonoText>
-              </dd>
-            </div>
-            <div>
-              <dt>执行</dt>
-              <dd>
-                <MonoText>{item.target.executionId}</MonoText>
-              </dd>
-            </div>
-            <div>
-              <dt>目标资源</dt>
-              <dd>{item.target.targetResourceSpaceIds.join("、") || "无"}</dd>
-            </div>
-            <div>
-              <dt>能力</dt>
-              <dd>{item.target.capabilities.join("、") || "无"}</dd>
-            </div>
-            <div>
-              <dt>副作用</dt>
-              <dd>{item.target.sideEffectSemantics}</dd>
-            </div>
-            <div>
-              <dt>过期时间</dt>
-              <dd>
-                <time dateTime={item.target.expiresAt}>
-                  {new Date(item.target.expiresAt).toLocaleString()}
-                </time>
-              </dd>
-            </div>
-            <div>
-              <dt>动作摘要</dt>
-              <dd>
-                <MonoText>{item.target.actionDigest}</MonoText>
-              </dd>
-            </div>
-          </dl>
-          <section aria-label="已验证参数预览">
-            <pre className={styles.approvalPreview}>
-              {item.target.validatedArgumentsPreview}
-            </pre>
-          </section>
-          {Date.parse(item.target.expiresAt) <= Date.now() ? (
-            <p className={styles.expiredApproval} role="status">
-              此工具动作审批已过期，不能再批准或拒绝。
-            </p>
-          ) : (
-            <ResolveExecutableApprovalForm
-              actor={actor}
-              projectId={projectId}
-              approvalId={item.target.approvalId}
-              approvalRevision={item.target.revision}
-              summary={item.summary}
-              token={token}
-              onSubmitted={onSubmitted}
-            />
-          )}
-        </>
-      ) : (
-        <>
-          <h2>{item.objective}</h2>
-          <dl className={styles.targetList}>
-            <div>
-              <dt>工作</dt>
-              <dd>
-                <MonoText>{item.workId}</MonoText>
-              </dd>
-            </div>
-            <div>
-              <dt>目标版本</dt>
-              <dd>
-                <MonoText>{item.targetWorkRevision}</MonoText>
-              </dd>
-            </div>
-            <div>
-              <dt>验证</dt>
-              <dd>
-                <MonoText>{item.verificationId}</MonoText>
-              </dd>
-            </div>
-          </dl>
-          {acceptanceOpen ? (
-            <AcceptWorkOutcomeForm
-              actor={actor}
-              projectId={projectId}
-              workId={item.workId}
-              targetWorkRevision={item.targetWorkRevision}
-              verificationId={item.verificationId}
-              token={token}
-              onSubmitted={onSubmitted}
-            />
-          ) : (
-            <Button variant="primary" onClick={onOpenAcceptance}>
-              验收成果
-            </Button>
-          )}
-        </>
-      )}
-      <Button variant="quiet" onClick={openTarget}>
-        {item.type === "acceptance"
-          ? "查看工作与验证"
-          : item.type === "executable-approval"
-            ? "查看工作区策略与当前工作"
-            : "打开工作区收件箱"}
-      </Button>
-      {lastReceipt === null ? null : (
-        <p
-          className={
-            lastReceipt.resolution === "Committed"
-              ? styles.receiptCommitted
-              : styles.receiptRejected
-          }
-          role="status"
-        >
-          {lastReceipt.resolution === "Committed"
-            ? "已完成处理"
-            : "这项操作未能完成，请检查后重试"}
-        </p>
-      )}
-    </div>
   );
 }

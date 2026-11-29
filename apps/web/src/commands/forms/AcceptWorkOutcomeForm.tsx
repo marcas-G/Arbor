@@ -5,12 +5,13 @@
  * transport retries like the commandId.
  */
 import type { FormEvent } from "react";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
-import { acceptWorkOutcomeSchema, zodResolver } from "../schemas.js";
+import { makeAcceptWorkOutcomeSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { uuidv7 } from "../uuid7.js";
@@ -39,6 +40,8 @@ export function AcceptWorkOutcomeForm({
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeAcceptWorkOutcomeSchema(t), [t]);
   const acceptanceIdRef = useRef<string | null>(null);
   const handleSubmitted = (receipt: CommandReceiptView): void => {
     acceptanceIdRef.current = null;
@@ -50,7 +53,7 @@ export function AcceptWorkOutcomeForm({
     onSubmitted: handleSubmitted,
   });
   const { handleSubmit } = useForm<AcceptValues>({
-    resolver: zodResolver(acceptWorkOutcomeSchema) as Resolver<AcceptValues>,
+    resolver: zodResolver(schema) as Resolver<AcceptValues>,
     defaultValues: { workId, targetWorkRevision, verificationId },
   });
   const doSubmit = (event?: FormEvent): void => {
@@ -67,19 +70,19 @@ export function AcceptWorkOutcomeForm({
     })();
   };
   return (
-    <Card title="验收工作成果">
+    <Card title={t("governance.forms.acceptTitle")}>
       <form
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
       >
-        <p>确认后，这项工作的当前成果将被标记为已验收。</p>
+        <p>{t("governance.forms.acceptConfirm")}</p>
         <FormFeedback state={state} onRetry={() => doSubmit()} />
         <Button
           variant="primary"
           type="submit"
           disabled={state.phase === "submitting"}
         >
-          记录验收
+          {t("governance.forms.acceptSubmit")}
         </Button>
       </form>
     </Card>

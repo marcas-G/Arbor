@@ -22,6 +22,7 @@ import { StopExecutionForm } from "../src/commands/forms/StopExecutionForm.js";
 import { currentWorkTypical, verificationTypical } from "./fixtures/views.js";
 
 type Envelope = Record<string, unknown>;
+const WAIT_5S = { timeout: 5000 } as const;
 
 interface FetchMock {
   readonly mock: {
@@ -143,11 +144,11 @@ describe("CreateProjectForm", () => {
         onSubmitted={onSubmitted}
       />,
     );
-    await screen.findByRole("radio", { name: /Project files.*可用/u });
+    await screen.findByRole("radio", { name: /Project files.*可用/u }, WAIT_5S);
     fireEvent.change(screen.getByLabelText("项目名称"), {
       target: { value: "论文写作平台" },
     });
-    expect(screen.queryByLabelText("根责任目标")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /目标/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "创建项目" }));
     await waitFor(() =>
       expect(
@@ -402,7 +403,7 @@ describe("CreateProjectForm", () => {
         : Promise.resolve(committed());
     });
     render(<CreateProjectForm actor="human:root" onSubmitted={onSubmitted} />);
-    await screen.findByRole("radio", { name: /Project files.*可用/u });
+    await screen.findByRole("radio", { name: /Project files.*可用/u }, WAIT_5S);
     fireEvent.change(screen.getByLabelText("项目名称"), {
       target: { value: "p1" },
     });
@@ -768,10 +769,8 @@ describe("GrantPermissionForm", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "开放操作" }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBe(0));
-    expect(screen.getByText("授权目标必填；请填写精确的资源 ID")).toBeTruthy();
-    expect(
-      screen.getByText("过期时间必填；GrantPermission 必须有有效期"),
-    ).toBeTruthy();
+    expect(screen.getByText("授权目标必填；请填写精确的资源标识")).toBeTruthy();
+    expect(screen.getByText("过期时间必填；授予权限必须有有效期")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("适用范围"), {
       target: { value: "ws_9" },
@@ -937,11 +936,11 @@ describe("DecideSandboxPolicyForm", () => {
     );
     fireEvent.click(
       screen.getByRole("radio", {
-        name: /工作区写入隔离.*linux-bwrap.*capability 7/u,
+        name: /工作区写入隔离.*linux-bwrap.*能力版本 7/u,
       }),
     );
     fireEvent.change(
-      screen.getByLabelText("Restricted 网络目的地（每行一个 HTTPS origin）"),
+      screen.getByLabelText("受限网络目的地（每行一个 HTTPS 地址）"),
       { target: { value: "https://b.example\nhttps://a.example" } },
     );
     expect((submit as HTMLButtonElement).disabled).toBe(false);
@@ -988,13 +987,13 @@ describe("DecideSandboxPolicyForm", () => {
       },
     );
     fireEvent.click(
-      screen.getByRole("radio", { name: /TrustedLocal：FullAccess/u }),
+      screen.getByRole("radio", { name: /本机可信运行：完全访问/u }),
     );
     const submit = screen.getByRole("button", { name: "明确提交此策略" });
     expect((submit as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(
       screen.getByRole("checkbox", {
-        name: /我了解 TrustedLocal 不提供 OS 隔离/u,
+        name: /我了解本机可信运行不提供 OS 隔离/u,
       }),
     );
     fireEvent.click(submit);
@@ -1033,7 +1032,7 @@ describe("DecideSandboxPolicyForm", () => {
         screen.getByRole("radio", { name: /工作区写入隔离.*linux-bwrap/u }),
       );
       fireEvent.change(
-        screen.getByLabelText("Restricted 网络目的地（每行一个 HTTPS origin）"),
+        screen.getByLabelText("受限网络目的地（每行一个 HTTPS 地址）"),
         { target: { value: "https://a.example" } },
       );
       fireEvent.click(screen.getByRole("button", { name: "明确提交此策略" }));

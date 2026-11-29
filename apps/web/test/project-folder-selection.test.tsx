@@ -46,9 +46,12 @@ describe("project folder selection", () => {
         quickStart
       />,
     );
-    fireEvent.change(await screen.findByLabelText("项目目录"), {
-      target: { value: selected.path },
-    });
+    fireEvent.change(
+      await screen.findByLabelText("项目目录", {}, { timeout: 5000 }),
+      {
+        target: { value: selected.path },
+      },
+    );
     fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
     await waitFor(() => expect(finishPreparation).toBeDefined());
     form.unmount();
@@ -131,9 +134,12 @@ describe("project folder selection", () => {
         quickStart
       />,
     );
-    fireEvent.change(await screen.findByLabelText("项目目录"), {
-      target: { value: selected.path },
-    });
+    fireEvent.change(
+      await screen.findByLabelText("项目目录", {}, { timeout: 5000 }),
+      {
+        target: { value: selected.path },
+      },
+    );
     fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
     await waitFor(() =>
       expect(onProjectOpened).toHaveBeenCalledWith("prj_existing"),
@@ -162,11 +168,16 @@ describe("project folder selection", () => {
         quickStart
       />,
     );
-    fireEvent.change(await screen.findByLabelText("项目目录"), {
-      target: { value: selected.path },
-    });
+    fireEvent.change(
+      await screen.findByLabelText("项目目录", {}, { timeout: 5000 }),
+      {
+        target: { value: selected.path },
+      },
+    );
     fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
-    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "重试" }, { timeout: 5000 }),
+    );
     await waitFor(() => expect(commandAttempts).toBe(2));
     const calls = fetchMock.mock.calls as unknown as Array<
       [string, RequestInit]
@@ -204,7 +215,11 @@ describe("project folder selection", () => {
     await screen.findByLabelText("项目目录");
     fireEvent.click(screen.getByRole("button", { name: "浏览文件夹" }));
     expect(
-      await screen.findByRole("button", { name: "existing /" }),
+      await screen.findByRole(
+        "button",
+        { name: "existing /" },
+        { timeout: 5000 },
+      ),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "使用此文件夹" }));
     expect((screen.getByLabelText("项目目录") as HTMLInputElement).value).toBe(

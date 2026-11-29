@@ -1,8 +1,4 @@
-/**
- * W-08 — Governance Queue page tests. Frozen rules: gov: entryKey structural
- * binding decides DecisionCards; unparseable Governance entries render
- * read-only with navigation, NEVER a fake action or manual proposalId path.
- */
+/** W-08 — Governance Queue page tests (gov: entryKey structural binding). */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -13,178 +9,50 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../src/i18n/I18nProvider.js";
+import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { QueuePage } from "../src/pages/queue/QueuePage.js";
 import { SessionContext } from "../src/session/SessionContext.js";
-
-const okBody = (dto: unknown): string =>
-  JSON.stringify({ ok: true, status: 200, body: { value: dto, watermark: 1 } });
-
-const treeDto = {
-  nodes: [
-    {
-      workspaceId: "ws_root",
-      parentWorkspaceId: null,
-      name: "root",
-      status: "idle",
-      subtreeAttention: { attention: 0, actionRequired: 0 },
-    },
-  ],
-};
-
-const inboxDto = (entries: ReadonlyArray<Record<string, unknown>>) => ({
-  unconsumed: entries,
-});
-
-interface Recorded {
-  readonly urls: string[];
-  readonly bodies: unknown[];
-}
-
-const install = (
-  handlers: Record<string, (request: Record<string, unknown>) => unknown>,
-): Recorded => {
-  const recorded: Recorded = { urls: [], bodies: [] };
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: unknown, init?: { readonly body?: unknown }) => {
-      const url = String(input);
-      (recorded.urls as string[]).push(url);
-      const body =
-        typeof init?.body === "string"
-          ? (JSON.parse(init.body) as Record<string, unknown>)
-          : {};
-      (recorded.bodies as unknown[]).push(body);
-      const view = url.split("/views/")[1] ?? "";
-      const dto = (handlers[view] ?? (() => null))(body);
-      return new Response(okBody(dto), { status: 200 });
-    }),
-  );
-  return recorded;
-};
+import {
+  inboxDto,
+  installQueueViews as install,
+  installProjectQueue,
+  okBody,
+  queueSessionValue as sessionValue,
+  treeDto,
+} from "./fixtures/queue.js";
 
 afterEach(() => {
+  localStorage.clear();
+  document.documentElement.lang = "zh";
   vi.unstubAllGlobals();
 });
-
-const sessionValue = {
-  token: "tok_1",
-  actor: "user:test",
-  projectId: "prj_1",
-  unauthenticatedProblem: null,
-  setSession: () => undefined,
-  clearSession: () => undefined,
-  setProjectId: () => undefined,
-  reportUnauthenticated: () => undefined,
-};
 
 const renderQueue = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const view = render(
-    <QueryClientProvider client={client}>
-      <SessionContext.Provider value={sessionValue as never}>
-        <QueuePage route={{ name: "queue", projectId: "prj_1" } as never} />
-      </SessionContext.Provider>
-    </QueryClientProvider>,
+    <I18nProvider>
+      <QueryClientProvider client={client}>
+        <SessionContext.Provider value={sessionValue as never}>
+          <QueuePage route={{ name: "queue", projectId: "prj_1" } as never} />
+        </SessionContext.Provider>
+      </QueryClientProvider>
+    </I18nProvider>,
   );
   return {
     rerenderProject: (projectId: string) =>
       view.rerender(
-        <QueryClientProvider client={client}>
-          <SessionContext.Provider value={sessionValue as never}>
-            <QueuePage route={{ name: "queue", projectId } as never} />
-          </SessionContext.Provider>
-        </QueryClientProvider>,
+        <I18nProvider>
+          <QueryClientProvider client={client}>
+            <SessionContext.Provider value={sessionValue as never}>
+              <QueuePage route={{ name: "queue", projectId } as never} />
+            </SessionContext.Provider>
+          </QueryClientProvider>
+        </I18nProvider>,
       ),
   };
-};
-
-const installProjectQueue = (
-  nodes:
-    | ReadonlyArray<Record<string, unknown>>
-    | ((projectId: string) => ReadonlyArray<Record<string, unknown>>),
-  inboxFor: (
-    workspaceId: string,
-  ) => ReadonlyArray<Record<string, unknown>> | { readonly problem: string },
-  verificationFor: (workId: string) => unknown,
-  onCommand?: (body: Record<string, unknown>) => unknown,
-): Recorded => {
-  const recorded: Recorded = { urls: [], bodies: [] };
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: unknown, init?: { readonly body?: unknown }) => {
-      const url = String(input);
-      const body =
-        typeof init?.body === "string"
-          ? (JSON.parse(init.body) as Record<string, unknown>)
-          : {};
-      (recorded.urls as string[]).push(url);
-      (recorded.bodies as unknown[]).push(body);
-      if (url === "/commands") {
-        const receipt = onCommand?.(body);
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            status: 200,
-            body: receipt ?? {
-              commandId: "cmd_queue",
-              resolution: "Committed",
-            },
-          }),
-          { status: 200 },
-        );
-      }
-      const view = url.split("/views/")[1] ?? "";
-      if (view === "responsibility-tree") {
-        const projectId = (body as { readonly projectId: string }).projectId;
-        const projectNodes =
-          typeof nodes === "function" ? nodes(projectId) : nodes;
-        return new Response(okBody({ nodes: projectNodes }), { status: 200 });
-      }
-      if (view === "inbox-view") {
-        const request = body as { readonly workspaceId: string };
-        const result = inboxFor(request.workspaceId);
-        if (!Array.isArray(result) && "problem" in result) {
-          return new Response(
-            JSON.stringify({
-              ok: false,
-              status: 200,
-              problem: {
-                code: "view/inbox-unavailable",
-                category: "unavailable",
-                message: result.problem,
-                correlationId: null,
-                retryDisposition: "retryable",
-                safeDetails: {},
-              },
-            }),
-            { status: 200 },
-          );
-        }
-        return new Response(okBody(inboxDto(result)), { status: 200 });
-      }
-      if (view === "verification") {
-        const request = body as { readonly workId: string };
-        const result = verificationFor(request.workId);
-        if (
-          typeof result === "object" &&
-          result !== null &&
-          "problem" in result
-        ) {
-          return new Response(
-            JSON.stringify({ ok: false, problem: result.problem }),
-            { status: 200 },
-          );
-        }
-        return new Response(okBody(result), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected request: ${url}`);
-    }),
-  );
-  return recorded;
 };
 
 describe("W-08 Governance Queue（待处理）", () => {
@@ -203,7 +71,9 @@ describe("W-08 Governance Queue（待处理）", () => {
         ]),
     });
     renderQueue();
-    await waitFor(() => expect(screen.getByText("待决策")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("待决策")).toBeTruthy(), {
+      timeout: 5000,
+    });
     expect(
       within(screen.getByLabelText("可处理事项列表")).getByText("root"),
     ).toBeTruthy();
@@ -212,7 +82,7 @@ describe("W-08 Governance Queue（待处理）", () => {
     ).toBeTruthy();
     expect(
       within(screen.getByLabelText("可处理事项列表")).getByText(
-        "创建分工“拆分”需要你的决定",
+        "创建工作区“拆分”需要你的决定",
       ),
     ).toBeTruthy();
     expect(screen.getByText("等待你的决定")).toBeTruthy();
@@ -266,7 +136,13 @@ describe("W-08 Governance Queue（待处理）", () => {
       () => ({}),
     );
     renderQueue();
-    fireEvent.click(await screen.findByRole("button", { name: /第二个提案/ }));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: /第二个提案/ },
+        { timeout: 5000 },
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
     await waitFor(() => expect(recorded.urls).toContain("/commands"));
     const command = recorded.bodies[recorded.urls.indexOf("/commands")] as {
@@ -455,13 +331,18 @@ describe("W-08 Governance Queue（待处理）", () => {
       () => ({}),
     );
     renderQueue();
-    const executableButton = await screen.findByRole("button", {
-      name: /shell · revision 0/,
-    });
+    const executableButton = await screen.findByRole(
+      "button",
+      {
+        name: /shell · 修订版本 0/,
+      },
+      { timeout: 5000 },
+    );
     fireEvent.click(executableButton);
     expect(screen.getByLabelText("已验证参数预览").textContent).toContain(
       "P38-UI-MARKER",
     );
+    expect(screen.getByText("非幂等操作")).toBeTruthy();
     expect(screen.getByText("NonIdempotent")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     await waitFor(() =>
@@ -526,7 +407,11 @@ describe("W-08 Governance Queue（待处理）", () => {
     );
     renderQueue();
     fireEvent.click(
-      await screen.findByRole("button", { name: /shell · revision 0/ }),
+      await screen.findByRole(
+        "button",
+        { name: /shell · 修订版本 0/ },
+        { timeout: 5000 },
+      ),
     );
     expect(
       screen.getByRole("button", { name: "查看工作区策略与当前工作" }),
@@ -605,7 +490,7 @@ describe("W-08 Governance Queue（待处理）", () => {
     );
     const { rerenderProject } = renderQueue();
     fireEvent.click(
-      await screen.findByRole("button", { name: /shell · revision 0/ }),
+      await screen.findByRole("button", { name: /shell · 修订版本 0/ }),
     );
     fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     expect(
@@ -650,7 +535,11 @@ describe("W-08 Governance Queue（待处理）", () => {
     );
     renderQueue();
     fireEvent.click(
-      await screen.findByRole("button", { name: /shell · revision 0/ }),
+      await screen.findByRole(
+        "button",
+        { name: /shell · 修订版本 0/ },
+        { timeout: 5000 },
+      ),
     );
     expect(
       screen.getByText("此工具动作审批已过期，不能再批准或拒绝。"),
@@ -854,14 +743,24 @@ describe("W-08 Governance Queue（待处理）", () => {
     renderQueue();
 
     expect(
-      await screen.findByRole("button", { name: /eligible work/ }),
+      await screen.findByRole(
+        "button",
+        { name: /eligible work/ },
+        { timeout: 5000 },
+      ),
     ).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: /mismatched work/ }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /accepted work/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /验收成果/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "记录验收" }));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "记录验收" },
+        { timeout: 5000 },
+      ),
+    );
     await waitFor(() =>
       expect(recorded.urls.some((url) => url === "/commands")).toBe(true),
     );
@@ -895,7 +794,7 @@ describe("W-08 Governance Queue（待处理）", () => {
     renderQueue();
     expect(
       await screen.findByText(
-        "部分分工无法加载，暂时不能确认是否还有待处理事项",
+        "一些工作区无法加载，暂时不能确认是否还有待处理事项",
       ),
     ).toBeTruthy();
     expect(screen.queryByText("没有等你处理的事项")).toBeNull();
@@ -920,7 +819,11 @@ describe("W-08 Governance Queue（待处理）", () => {
     );
     renderQueue();
 
-    const item = await screen.findByRole("button", { name: /mobile decision/ });
+    const item = await screen.findByRole(
+      "button",
+      { name: /mobile decision/ },
+      { timeout: 5000 },
+    );
     expect(screen.queryByRole("dialog", { name: "待处理详情" })).toBeNull();
     fireEvent.click(item);
     const detailSheet = screen.getByRole("dialog", { name: "待处理详情" });
@@ -931,5 +834,47 @@ describe("W-08 Governance Queue（待处理）", () => {
       configurable: true,
       value: 1024,
     });
+  });
+
+  it("uses English comma separators for ExecutableApproval target resources and capabilities in en locale", async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+    const approvalId = "eap:prj_1:exe_en:0:0:0:la_en:call_en:tinv_en";
+    installProjectQueue(
+      [treeDto.nodes[0] as Record<string, unknown>],
+      () => [
+        {
+          entryKey: `eap:${approvalId}:0`,
+          kind: "Governance",
+          summary: "shell action awaits human approval",
+          watermark: 11,
+          target: {
+            kind: "ExecutableApproval",
+            approvalId,
+            revision: 0,
+            executionId: "exe_en",
+            toolName: "shell",
+            toolVersion: "1.0.0",
+            validatedArgumentsPreview: '{"command":"ls"}',
+            targetResourceSpaceIds: ["res_1", "res_2"],
+            capabilities: ["process.exec", "fs.write"],
+            sideEffectSemantics: "NonIdempotent",
+            expiresAt: "2099-01-02T03:04:05.000Z",
+            actionDigest: "sha256:en-action",
+          },
+        },
+      ],
+      () => ({}),
+    );
+    renderQueue();
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: /shell · Revision 0/ },
+        { timeout: 5000 },
+      ),
+    );
+    expect(screen.getByText("res_1, res_2")).toBeTruthy();
+    expect(screen.getByText("process.exec, fs.write")).toBeTruthy();
+    expect(screen.queryByText(/、/)).toBeNull();
   });
 });

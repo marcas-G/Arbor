@@ -12,6 +12,7 @@
 
 import type { Problem } from "@arbor/api-contracts";
 import { useCallback, useRef, useState } from "react";
+import { useI18n } from "../i18n/I18nProvider.js";
 import type { HumanActionableCommand } from "./catalog.js";
 import { isHumanActionableCommand } from "./catalog.js";
 import { buildEnvelope, newCommandId } from "./envelope.js";
@@ -40,10 +41,13 @@ export interface UseCommandSubmissionArgs {
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }
 
-const forbiddenCommandProblem = (commandType: string): Problem => ({
+const forbiddenCommandProblem = (
+  commandType: string,
+  message: string,
+): Problem => ({
   code: "ui/forbidden-command",
   category: "invalid-request",
-  message: `commandType 不在 Human-actionable 暴露集合内：${commandType}`,
+  message,
   correlationId: null,
   retryDisposition: "non-retryable",
   safeDetails: { commandType },
@@ -68,6 +72,7 @@ export function useCommandSubmission({
     payload: unknown,
   ) => Promise<void>;
 } {
+  const { t } = useI18n();
   const pendingCommandIdRef = useRef<string | null>(null);
   const pendingRequestRef = useRef<{
     readonly commandType: HumanActionableCommand;
@@ -89,7 +94,10 @@ export function useCommandSubmission({
       if (!isHumanActionableCommand(commandType)) {
         setState({
           phase: "idle",
-          problem: forbiddenCommandProblem(commandType),
+          problem: forbiddenCommandProblem(
+            commandType,
+            t("problems.forbiddenCommand", { commandType }),
+          ),
           rejection: null,
           receipt: null,
         });
@@ -149,7 +157,7 @@ export function useCommandSubmission({
         receipt: null,
       });
     },
-    [actor, token, onSubmitted],
+    [actor, token, onSubmitted, t],
   );
 
   return { state, submit };

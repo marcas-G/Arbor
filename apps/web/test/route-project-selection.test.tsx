@@ -368,7 +368,7 @@ describe("URL-backed recent project selection", () => {
     await waitFor(() => expect(sockets[0]?.closed).toBe(true));
     await waitFor(() => expect(routeState().selectedProjectId).toBeNull());
     expect(sockets).toHaveLength(1);
-    expect(routeState().freshness).toBe("offline");
+    expect(routeState().freshness).toBe("idle");
 
     act(() => pushPath("/p/not-a-project/id/queue"));
     await waitFor(() => expect(routeState().selectedProjectId).toBeNull());

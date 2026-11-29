@@ -6,6 +6,8 @@
  * MUST reuse the same commandId, owned by the form state, not this module).
  */
 import type { Problem } from "@arbor/api-contracts";
+import { enMessages } from "../i18n/locales/en/index.js";
+import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
 import type { ExternalCommandEnvelope } from "./envelope.js";
 
 export interface CommandReceiptView {
@@ -19,10 +21,15 @@ export type TransportResponse<A> =
   | { readonly ok: true; readonly status: number; readonly body: A }
   | { readonly ok: false; readonly status: number; readonly problem: Problem };
 
+const activeUnavailableMessage = (): string =>
+  typeof document !== "undefined" && document.documentElement.lang === "en"
+    ? enMessages.problems.unavailableMessage
+    : zhCNMessages.problems.unavailableMessage;
+
 const unavailableProblem = (detail: string): Problem => ({
   code: "transport/unavailable",
   category: "unavailable",
-  message: "命令提交通道不可用",
+  message: activeUnavailableMessage(),
   correlationId: null,
   retryDisposition: "retryable",
   safeDetails: { detail },

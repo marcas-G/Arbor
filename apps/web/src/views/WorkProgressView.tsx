@@ -4,66 +4,80 @@ import type {
   WorkDetailRes,
 } from "@arbor/api-contracts";
 import { Card } from "../components/Card.js";
+import { TechnicalIdChip } from "../components/TechnicalIdChip.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
-import { EnumBadge, Mono, TimeText } from "./shared.js";
+import type { Tone } from "../tokens.js";
+import { EnumBadge, TimeText } from "./shared.js";
 
 type ProgressState = {
   readonly label: string;
   readonly explanation: string;
   readonly next: string;
+  readonly tone: Tone;
 };
 
 function progressState(
   work: WorkDetailRes,
   current: CurrentWorkSummary | undefined,
   verification: VerificationRes | undefined,
+  t: TranslateFn,
 ): ProgressState {
   if (work.lifecycle === "Completed")
     return {
-      label: "流程：已完成",
-      explanation: "成果已经通过用户验收，工作已结束。",
-      next: "无需继续操作。",
+      label: t("views.workProgress.completed.label"),
+      explanation: t("views.workProgress.completed.explanation"),
+      next: t("views.workProgress.completed.next"),
+      tone: "leaf",
     };
   if (work.lifecycle === "Cancelled")
     return {
-      label: "流程：已取消",
-      explanation: "这项工作已被取消，不会继续产生新的运行。",
-      next: "如需继续，请重新安排一项工作。",
+      label: t("views.workProgress.cancelled.label"),
+      explanation: t("views.workProgress.cancelled.explanation"),
+      next: t("views.workProgress.cancelled.next"),
+      tone: "danger",
     };
   if (work.acceptedResult !== undefined)
     return {
-      label: "流程：已验收，待完成",
-      explanation: "你已确认成果，系统正在完成最后的收尾。",
-      next: "等待系统完成收尾；如果长时间没有变化，请查看运行记录。",
+      label: t("views.workProgress.acceptedPending.label"),
+      explanation: t("views.workProgress.acceptedPending.explanation"),
+      next: t("views.workProgress.acceptedPending.next"),
+      tone: "attention",
     };
   if (verification?.verdict === "Pass")
     return {
-      label: "流程：等待验收",
-      explanation: "独立验证已通过，成果现在等待你的确认。",
-      next: "检查验证明细后，确认验收或调整方向。",
+      label: t("views.workProgress.waitAcceptance.label"),
+      explanation: t("views.workProgress.waitAcceptance.explanation"),
+      next: t("views.workProgress.waitAcceptance.next"),
+      tone: "leaf",
     };
   if (verification?.verdict === "Fail")
     return {
-      label: "流程：验证未通过",
-      explanation: "独立验证发现了未满足的标准。",
-      next: "查看验证明细并调整方向，然后等待下一次运行。",
+      label: t("views.workProgress.verifyFailed.label"),
+      explanation: t("views.workProgress.verifyFailed.explanation"),
+      next: t("views.workProgress.verifyFailed.next"),
+      tone: "danger",
     };
   if (current?.activeExecution !== undefined)
     return {
-      label: "流程：正在执行",
-      explanation: "当前工作正在运行，进度会在运行记录和实时流中更新。",
-      next: "等待本轮运行完成；需要介入时可停止当前运行。",
+      label: t("views.workProgress.executing.label"),
+      explanation: t("views.workProgress.executing.explanation"),
+      next: t("views.workProgress.executing.next"),
+      tone: "attention",
     };
   if (current?.workId === work.workId)
     return {
-      label: "流程：等待执行",
-      explanation: "这项工作仍是当前工作，但现在没有活动运行。",
-      next: "等待调度唤醒；如果长时间没有变化，请查看关注事项。",
+      label: t("views.workProgress.waitingRunnable.label"),
+      explanation: t("views.workProgress.waitingRunnable.explanation"),
+      next: t("views.workProgress.waitingRunnable.next"),
+      tone: "attention",
     };
   return {
-    label: "流程：待安排",
-    explanation: "这项工作已创建，但目前不是该工作区的当前工作。",
-    next: "完成当前工作或调整安排后，系统才会继续处理它。",
+    label: t("views.workProgress.pendingSchedule.label"),
+    explanation: t("views.workProgress.pendingSchedule.explanation"),
+    next: t("views.workProgress.pendingSchedule.next"),
+    tone: "muted",
   };
 }
 
@@ -76,14 +90,17 @@ export function WorkProgressView({
   readonly current: CurrentWorkSummary | undefined;
   readonly verification: VerificationRes | undefined;
 }) {
-  const state = progressState(work, current, verification);
+  const { t } = useI18n();
+  const state = progressState(work, current, verification, t);
   const execution = current?.activeExecution;
   return (
-    <Card title="进度与下一步">
+    <Card title={t("views.workProgress.cardTitle")}>
       <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
         <div className={cn("arbor-badge-row", "flex flex-wrap gap-ui-2")}>
-          <EnumBadge label={state.label} />
-          {execution === undefined ? null : <span>运行中</span>}
+          <EnumBadge label={state.label} tone={state.tone} />
+          {execution === undefined ? null : (
+            <span>{t("views.workProgress.runningBadge")}</span>
+          )}
         </div>
         <div className={cn("arbor-kv", "flex flex-col gap-ui-1")}>
           <span
@@ -92,7 +109,7 @@ export function WorkProgressView({
               "text-muted-foreground font-sans text-caption",
             )}
           >
-            当前说明
+            {t("views.workProgress.explanationLabel")}
           </span>
           <span>{state.explanation}</span>
         </div>
@@ -103,7 +120,7 @@ export function WorkProgressView({
               "text-muted-foreground font-sans text-caption",
             )}
           >
-            下一步
+            {t("views.workProgress.nextLabel")}
           </span>
           <span>{state.next}</span>
         </div>
@@ -115,11 +132,17 @@ export function WorkProgressView({
                 "text-muted-foreground font-sans text-caption",
               )}
             >
-              本轮运行
+              {t("views.workProgress.currentRunLabel")}
             </span>
-            <span>
-              自 <TimeText at={execution.admittedAt} /> 开始 ·{" "}
-              <Mono>{execution.executionId}</Mono>
+            <span className="flex flex-wrap items-center gap-2">
+              <span>
+                {t("views.workProgress.startedAtPrefix")}{" "}
+                <TimeText at={execution.admittedAt} />
+              </span>
+              <TechnicalIdChip
+                id={execution.executionId}
+                label={t("views.technicalId.execution")}
+              />
             </span>
           </div>
         )}

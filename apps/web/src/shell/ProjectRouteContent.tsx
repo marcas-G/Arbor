@@ -7,6 +7,7 @@ import {
   problemFromUnknown,
 } from "../api/transport.js";
 import { Empty } from "../components/Empty.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
 import { useSession } from "../session/SessionContext.js";
 
@@ -17,6 +18,7 @@ export function ProjectRouteContent({
   readonly route: Route;
   readonly pageFor: (route: Route) => ReactNode;
 }) {
+  const { t } = useI18n();
   const session = useSession();
   const directory = useQuery({
     queryKey: ["project-directory"],
@@ -67,7 +69,7 @@ export function ProjectRouteContent({
     directory.isPending ||
     (directory.isFetching && directory.data === undefined)
   ) {
-    return <Empty>正在确认项目</Empty>;
+    return <Empty>{t("shell.route.confirmingProject")}</Empty>;
   }
   if (directory.isError) {
     return <ProblemCard problem={problemFromUnknown(directory.error)} />;
@@ -76,20 +78,20 @@ export function ProjectRouteContent({
     return <ProblemCard problem={directory.data.problem} />;
   }
   if (directory.data === undefined) {
-    return <Empty>项目目录不可用</Empty>;
+    return <Empty>{t("shell.route.directoryUnavailable")}</Empty>;
   }
   if (!projectExists) {
-    return <Empty>对象不存在</Empty>;
+    return <Empty>{t("shell.route.objectNotFound")}</Empty>;
   }
   if (workspaceId !== null) {
     if (tree.isPending || (tree.isFetching && tree.data === undefined)) {
-      return <Empty>正在确认项目分工</Empty>;
+      return <Empty>{t("shell.route.confirmingWorkspace")}</Empty>;
     }
     if (tree.isError) {
       return <ProblemCard problem={problemFromUnknown(tree.error)} />;
     }
     if (!tree.data.nodes.some((node) => node.workspaceId === workspaceId)) {
-      return <Empty>对象不存在</Empty>;
+      return <Empty>{t("shell.route.objectNotFound")}</Empty>;
     }
   }
   return pageFor(route);

@@ -1,10 +1,12 @@
 import { useRef, useState } from "react";
 import {
   browseProjectDirectories,
+  ProjectDirectoryError,
   type ProjectDirectoryListing,
 } from "../../api/projectDirectories.js";
 import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 
 export function ProjectFolderPicker({
   token,
@@ -21,6 +23,7 @@ export function ProjectFolderPicker({
   readonly onPathChange: (path: string) => void;
   readonly onCreateChange: (create: boolean) => void;
 }) {
+  const { t } = useI18n();
   const [listing, setListing] = useState<ProjectDirectoryListing | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -37,7 +40,13 @@ export function ProjectFolderPicker({
       setListing(next);
     } catch (failure) {
       if (requestGeneration !== generation.current) return;
-      setError(failure instanceof Error ? failure.message : "无法读取目录。");
+      setError(
+        failure instanceof ProjectDirectoryError
+          ? t(failure.messageKey)
+          : failure instanceof Error
+            ? failure.message
+            : t("governance.forms.folderReadFailed"),
+      );
     } finally {
       if (requestGeneration === generation.current) setLoading(false);
     }
@@ -46,10 +55,10 @@ export function ProjectFolderPicker({
     <div className="grid min-w-0 gap-ui-2">
       <Field
         control="input"
-        label="项目目录"
+        label={t("governance.forms.folderLabel")}
         value={path}
         disabled={disabled}
-        placeholder="输入完整路径，或点击浏览选择文件夹"
+        placeholder={t("governance.forms.folderPlaceholder")}
         onChange={onPathChange}
       />
       <div className="flex flex-wrap gap-ui-2">
@@ -57,7 +66,7 @@ export function ProjectFolderPicker({
           disabled={disabled}
           onClick={() => void browse(path || undefined)}
         >
-          浏览文件夹
+          {t("governance.forms.folderBrowse")}
         </Button>
         <label>
           <input
@@ -66,15 +75,15 @@ export function ProjectFolderPicker({
             disabled={disabled}
             onChange={(event) => onCreateChange(event.target.checked)}
           />
-          新建此文件夹
+          {t("governance.forms.folderCreateCheckbox")}
         </label>
       </div>
       <p className="m-0 text-caption text-muted-foreground">
-        路径位于运行 Arbor 服务的机器上。已有文件会保留。
+        {t("governance.forms.folderHostHint")}
       </p>
       {create ? (
         <p className="m-0 text-caption text-muted-foreground">
-          将在上述位置新建文件夹；父目录需要已经存在。
+          {t("governance.forms.folderCreateHint")}
         </p>
       ) : null}
       {browsing ? (
@@ -82,10 +91,10 @@ export function ProjectFolderPicker({
           disabled={disabled}
           className="grid min-w-0 gap-ui-2 rounded-sm border border-solid border-border p-ui-3"
         >
-          <legend>选择文件夹</legend>
+          <legend>{t("governance.forms.folderDialogLegend")}</legend>
           <div className="flex flex-wrap gap-ui-2">
             <Button disabled={loading} onClick={() => void browse()}>
-              主目录
+              {t("governance.forms.folderHome")}
             </Button>
             <Button
               disabled={
@@ -93,7 +102,7 @@ export function ProjectFolderPicker({
               }
               onClick={() => void browse(listing?.parent)}
             >
-              上级目录
+              {t("governance.forms.folderParent")}
             </Button>
             <Button
               onClick={() => {
@@ -102,12 +111,12 @@ export function ProjectFolderPicker({
                 setLoading(false);
               }}
             >
-              收起
+              {t("governance.forms.folderCollapse")}
             </Button>
           </div>
           {loading ? (
             <p role="status" className="m-0 text-muted-foreground">
-              正在读取目录…
+              {t("governance.forms.folderLoading")}
             </p>
           ) : null}
           {error ? (
@@ -127,7 +136,7 @@ export function ProjectFolderPicker({
                   setBrowsing(false);
                 }}
               >
-                使用此文件夹
+                {t("governance.forms.folderUseCurrent")}
               </Button>
               <ul className="m-0 grid max-h-72 list-none overflow-y-auto p-0">
                 {listing.entries.map((entry) => (
@@ -144,12 +153,12 @@ export function ProjectFolderPicker({
               </ul>
               {listing.entries.length === 0 ? (
                 <p className="m-0 text-muted-foreground">
-                  没有子文件夹，可使用当前文件夹。
+                  {t("governance.forms.folderEmpty")}
                 </p>
               ) : null}
               {listing.truncated ? (
                 <p className="m-0 text-muted-foreground">
-                  目录较多，仅显示部分结果；可直接输入更具体的路径。
+                  {t("governance.forms.folderTruncated")}
                 </p>
               ) : null}
             </>

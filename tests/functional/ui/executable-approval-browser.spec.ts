@@ -26,6 +26,8 @@ import {
   initializeTrustedLocalP11Worktree,
 } from "../support/trusted-local-fixture.js";
 
+test.use({ locale: "zh-CN" });
+
 let fixture: ProductionFixture | undefined;
 let fixtureFailureEvidence: (() => unknown) | undefined;
 let preserveFixtureForFailure = false;
@@ -834,7 +836,7 @@ test("browser approval resumes the same action under explicitly configured Trust
   expect(approvalEntry.summary).toBe("Executable approval requires review");
 
   await page.goto(`${fixture.baseUrl}/p/${project.projectId}`);
-  await page.getByRole("button", { name: "待处理" }).click();
+  await page.getByRole("link", { name: /^待处理/u }).click();
   await expect(page.locator("h1", { hasText: "待处理" })).toBeVisible();
   const approvalDetails = page.getByLabel("待处理详情");
   // The unique canary exists only in a free-form shell argument; locate the
@@ -1050,7 +1052,7 @@ test("Queue Reject resumes the same action without an effect", async ({
   const marker = `P38-BROWSER-REJECT-${crypto.randomUUID().slice(0, 8)}`;
   const run = await startQueueApproval(marker);
   await page.goto(`${fixture?.baseUrl}/p/${run.project.projectId}`);
-  await page.getByRole("button", { name: "待处理" }).click();
+  await page.getByRole("link", { name: /^待处理/u }).click();
   const approvalDetails = page.getByLabel("待处理详情");
   await expect(approvalDetails).toContainText(run.target.executionId);
   const decision = page.getByLabel("审批决定");
@@ -1212,7 +1214,7 @@ test("Queue renders an expired approval and recovers without an effect", async (
   );
 
   await page.goto(`${fixture?.baseUrl}/p/${run.project.projectId}`);
-  await page.getByRole("button", { name: "待处理" }).click();
+  await page.getByRole("link", { name: /^待处理/u }).click();
   const approvalDetails = page.getByLabel("待处理详情");
   await expect(approvalDetails).toContainText(run.target.executionId);
   await expect(approvalDetails).toContainText(
@@ -1306,7 +1308,5 @@ test("Queue renders an expired approval and recovers without an effect", async (
   await expect.poll(() => fixture?.daemonErrors ?? []).toEqual([]);
 });
 
-const requireEffectCount = (workspaceDirectory: string, effectLog: string) =>
-  readFileSync(join(workspaceDirectory, effectLog), "utf8")
-    .split(/\r?\n/u)
-    .filter((line) => line.length > 0).length;
+const requireEffectCount = (dir: string, log: string) =>
+  readFileSync(join(dir, log), "utf8").split(/\r?\n/u).filter(Boolean).length;

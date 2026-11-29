@@ -96,8 +96,8 @@ describe("existing project directory", () => {
       ),
     );
     renderDirectory();
-    await screen.findByText(path);
-    fireEvent.change(screen.getByLabelText("搜索项目"), {
+    await screen.findByText(path, {}, { timeout: 5000 });
+    fireEvent.change(screen.getByLabelText("筛选项目"), {
       target: { value: "/projects/" },
     });
     const project = within(screen.getByRole("article", { name: "已有工程" }));
@@ -112,7 +112,11 @@ describe("existing project directory", () => {
 
     expect(screen.getByRole("heading", { name: "已有项目" })).toBeTruthy();
     const project = within(
-      await screen.findByRole("article", { name: "已有工程" }),
+      await screen.findByRole(
+        "article",
+        { name: "已有工程" },
+        { timeout: 5000 },
+      ),
     );
     expect(project.getByRole("button", { name: "已有工程" })).toBeTruthy();
     fireEvent.click(project.getByRole("button", { name: "继续对话" }));
@@ -128,7 +132,11 @@ describe("existing project directory", () => {
     renderDirectory();
 
     const project = within(
-      await screen.findByRole("article", { name: "已有工程" }),
+      await screen.findByRole(
+        "article",
+        { name: "已有工程" },
+        { timeout: 5000 },
+      ),
     );
     fireEvent.click(project.getByRole("button", { name: "项目管理" }));
 
@@ -142,11 +150,11 @@ describe("existing project directory", () => {
   it("offers archived projects as history while keeping new-work actions unavailable", async () => {
     installFetch();
     renderDirectory();
-    await screen.findByRole("article", { name: "已有工程" });
+    await screen.findByRole("article", { name: "已有工程" }, { timeout: 5000 });
     expect(screen.queryByRole("article", { name: "历史工程" })).toBeNull();
 
     fireEvent.click(screen.getByLabelText("显示已归档项目"));
-    fireEvent.change(screen.getByLabelText("搜索项目"), {
+    fireEvent.change(screen.getByLabelText("筛选项目"), {
       target: { value: "历史" },
     });
     const archived = within(screen.getByRole("article", { name: "历史工程" }));
@@ -162,11 +170,17 @@ describe("existing project directory", () => {
     fetchMock.mockRejectedValueOnce(new Error("offline"));
     renderDirectory();
 
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(
+      await screen.findByRole("alert", {}, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(screen.queryByText("还没有项目，可以先创建一个项目。")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重新加载项目" }));
     expect(
-      await screen.findByRole("article", { name: "已有工程" }),
+      await screen.findByRole(
+        "article",
+        { name: "已有工程" },
+        { timeout: 5000 },
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });

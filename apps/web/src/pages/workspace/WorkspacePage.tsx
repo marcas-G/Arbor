@@ -31,15 +31,28 @@ import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { MonoText } from "../../components/MonoText.js";
-import { StatusBadge } from "../../components/StatusBadge.js";
 import { Tabs } from "../../components/Tabs.js";
+import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
+import {
+  RESOURCE_ADDRESS_TAG_MAP,
+  resolveEnumLabel,
+  WORK_LIFECYCLE_MAP,
+  WORKSPACE_TAB_MAP,
+} from "../../i18n/enumMaps.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
+import type { TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
+import { statusTone } from "../../tokens.js";
 import { CurrentWorkView } from "../../views/CurrentWorkView.js";
 import { DependencyView } from "../../views/DependencyView.js";
 import { InboxView } from "../../views/InboxView.js";
-import { SandboxPolicySummary, TimeText } from "../../views/shared.js";
+import {
+  EnumBadge,
+  SandboxPolicySummary,
+  TimeText,
+} from "../../views/shared.js";
 import { TranscriptView } from "../../views/TranscriptView.js";
 import { VerificationView } from "../../views/VerificationView.js";
 import { ConversationTab } from "./ConversationTab.js";
@@ -49,18 +62,6 @@ type WorkspaceId = ViewRequestMap["workspace-detail"]["workspaceId"];
 type ProjectId = ViewRequestMap["responsibility-tree"]["projectId"];
 type Boundary = WorkspaceDetailRes["boundary"];
 type Address = Boundary["addresses"][number];
-
-const TAB_ITEMS: ReadonlyArray<{
-  readonly key: WorkspaceTab;
-  readonly label: string;
-}> = [
-  { key: "overview", label: "概要" },
-  { key: "dependencies", label: "依赖" },
-  { key: "verification", label: "验证" },
-  { key: "transcript", label: "运行记录" },
-  { key: "inbox", label: "收件箱" },
-  { key: "conversation", label: "对话" },
-];
 
 const isWorkspaceTab = (value: string): value is WorkspaceTab =>
   (WORKSPACE_TABS as ReadonlyArray<string>).includes(value);
@@ -75,30 +76,37 @@ const EMPTY_VERIFICATION: VerificationRes = {
 /** transport 层抛出的就是 frozen Problem（useViewQuery queryFn 约定）。 */
 const asProblem = (error: unknown): Problem => error as Problem;
 
-const addressText = (address: Address): string => {
+const addressText = (address: Address, t: TranslateFn): string => {
+  const tagInfo = resolveEnumLabel(RESOURCE_ADDRESS_TAG_MAP, address._tag, t);
+  const tagLabel = tagInfo.known
+    ? tagInfo.label
+    : t("views.resourceAddress.unknown");
   switch (address._tag) {
     case "FileTree":
-      return `FileTree ${address.path}`;
+      return `${tagLabel} · ${address.path}`;
     case "GitWorktree":
-      return `GitWorktree ${address.path}${
+      return `${tagLabel} · ${address.path}${
         address.branch === undefined ? "" : ` @${address.branch}`
       }`;
     case "DatabaseNamespace":
-      return `DatabaseNamespace ${address.namespace}`;
+      return `${tagLabel} · ${address.namespace}`;
     case "ExternalResource":
-      return `ExternalResource ${address.address}`;
+      return `${tagLabel} · ${address.address}`;
     default:
-      return JSON.stringify(address) ?? "unknown-address";
+      return tagLabel;
   }
 };
 
-const boundaryBrief = (boundary: Boundary): string => {
+const boundaryBrief = (boundary: Boundary, t: TranslateFn): string => {
   const first = boundary.addresses[0];
   if (first === undefined) {
-    return "无资源地址";
+    return t("views.workspace.noResourceAddress");
   }
+  const firstText = addressText(first, t);
   const total = boundary.addresses.length;
-  return `${addressText(first)}${total > 1 ? ` 等 ${String(total)} 个地址` : ""}`;
+  return total > 1
+    ? t("views.workspace.moreAddresses", { first: firstText, total })
+    : firstText;
 };
 
 function WorkspaceHeader({
@@ -108,44 +116,96 @@ function WorkspaceHeader({
   readonly projectId: ProjectId;
   readonly workspaceId: WorkspaceId;
 }) {
+  const { locale, t } = useI18n();
   const detail = useViewQuery("workspace-detail", { workspaceId });
   const tree = useViewQuery("responsibility-tree", { projectId });
-  const attention = tree.data?.nodes.find(
-    (node) => node.workspaceId === workspaceId,
-  )?.subtreeAttention;
+  const treeNode = Array.isArray(tree.data?.nodes)
+    ? tree.data.nodes.find((node) => node.workspaceId === workspaceId)
+    : undefined;
+  const attention = treeNode?.subtreeAttention;
+  const workStatus = detail.data?.currentWork?.status;
+  const resolvedWorkStatus =
+    workStatus === undefined
+      ? null
+      : resolveEnumLabel(WORK_LIFECYCLE_MAP, workStatus, t);
+  const unknownAddresses =
+    detail.data?.boundary.addresses.filter(
+      (address) =>
+        !resolveEnumLabel(RESOURCE_ADDRESS_TAG_MAP, address._tag, t).known,
+    ) ?? [];
   return (
     <header className={styles.header}>
       <div className={styles.headerMain}>
         <div className={styles.idLine}>
-          <MonoText>{workspaceId}</MonoText>
+          <h1 className="m-0 font-sans text-title font-bold text-foreground">
+            {treeNode?.name ?? t("views.workspace.titleFallback")}
+          </h1>
+          <TechnicalIdChip
+            id={workspaceId}
+            label={t("views.technicalId.workspace")}
+          />
           {attention === undefined ? null : (
             <span className={styles.attentionRow}>
               {attention.attention > 0 ? (
-                <Badge tone="attention">{`attention ${String(attention.attention)}`}</Badge>
+                <Badge tone="attention">
+                  {t("views.workspace.attentionBadge", {
+                    count: attention.attention,
+                  })}
+                </Badge>
               ) : null}
               {attention.actionRequired > 0 ? (
-                <Badge tone="danger">{`actionRequired ${String(attention.actionRequired)}`}</Badge>
+                <Badge tone="danger">
+                  {t("views.workspace.actionRequiredBadge", {
+                    count: attention.actionRequired,
+                  })}
+                </Badge>
               ) : null}
             </span>
           )}
         </div>
         {detail.isPending ? (
-          <Empty>加载中</Empty>
+          <Empty>{t("views.loading")}</Empty>
         ) : detail.isError ? (
           <ProblemCard problem={asProblem(detail.error)} />
         ) : (
           <>
             <div className={styles.metaLine}>
-              <StatusBadge
-                label={detail.data.currentWork?.status ?? "无当前工作"}
-              />
+              {resolvedWorkStatus === null ? (
+                <Badge tone="muted">{t("views.currentWork.empty")}</Badge>
+              ) : (
+                <EnumBadge
+                  label={resolvedWorkStatus.label}
+                  raw={resolvedWorkStatus.raw}
+                  known={resolvedWorkStatus.known}
+                  tone={
+                    resolvedWorkStatus.known
+                      ? statusTone(resolvedWorkStatus.raw)
+                      : "muted"
+                  }
+                />
+              )}
             </div>
             <p className={styles.purpose}>
               {detail.data.responsibility.purpose}
             </p>
-            <p className={styles.boundary}>
-              {boundaryBrief(detail.data.boundary)}
-            </p>
+            <div
+              className={cn(
+                styles.boundary,
+                "flex flex-wrap items-center gap-1.5",
+              )}
+            >
+              <span>{boundaryBrief(detail.data.boundary, t)}</span>
+              {unknownAddresses.length > 0 ? (
+                <details className="text-caption text-muted-foreground [&_summary]:cursor-pointer">
+                  <summary>{t("views.technicalDetails")}</summary>
+                  <MonoText>
+                    {unknownAddresses
+                      .map((address) => JSON.stringify(address))
+                      .join(locale === "zh-CN" ? "；" : "; ")}
+                  </MonoText>
+                </details>
+              ) : null}
+            </div>
           </>
         )}
       </div>
@@ -165,6 +225,7 @@ function OverviewTab({
   readonly projectId: string;
   readonly workspaceId: WorkspaceId;
 }) {
+  const { t } = useI18n();
   const detail = useViewQuery("workspace-detail", { workspaceId });
   const currentWork = useViewQuery("current-work", { workspaceId });
   const session = useSession();
@@ -192,7 +253,7 @@ function OverviewTab({
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
       {currentWork.isPending ? (
-        <Empty>加载中</Empty>
+        <Empty>{t("views.loading")}</Empty>
       ) : currentWork.isError ? (
         <ProblemCard problem={asProblem(currentWork.error)} />
       ) : (
@@ -203,18 +264,21 @@ function OverviewTab({
         />
       )}
       {detail.isPending ? (
-        <Empty>加载中</Empty>
+        <Empty>{t("views.loading")}</Empty>
       ) : detail.isError ? (
         <ProblemCard problem={asProblem(detail.error)} />
       ) : (
         <>
-          <Card title="Pending Works">
+          <Card title={t("views.workspace.pendingWorks")}>
             {detail.data.pendingWorks.length === 0 ? (
-              <Empty>无待办工作</Empty>
+              <Empty>{t("views.workspace.noPendingWorks")}</Empty>
             ) : (
               <ul className={styles.pendingList}>
                 {detail.data.pendingWorks.map((work) => (
-                  <li key={work.workId}>
+                  <li
+                    key={work.workId}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
                     <button
                       type="button"
                       className={styles.pendingRow}
@@ -227,18 +291,24 @@ function OverviewTab({
                         });
                       }}
                     >
-                      <MonoText>{work.workId}</MonoText>
                       <span>{work.objective}</span>
                     </button>
+                    <TechnicalIdChip
+                      id={work.workId}
+                      label={t("views.technicalId.work")}
+                    />
                   </li>
                 ))}
               </ul>
             )}
           </Card>
           {detail.data.executionSummary == null ? null : (
-            <Card title="执行摘要">
-              <span>
-                <MonoText>{detail.data.executionSummary.executionId}</MonoText>{" "}
+            <Card title={t("views.workspace.executionSummary")}>
+              <span className="flex flex-wrap items-center gap-2">
+                <TechnicalIdChip
+                  id={detail.data.executionSummary.executionId}
+                  label={t("views.technicalId.execution")}
+                />
                 <TimeText at={detail.data.executionSummary.admittedAt} />
               </span>
               {detail.data.executionSummary.sandboxPolicy ===
@@ -258,16 +328,20 @@ function OverviewTab({
               role="status"
             >
               {candidateReadInvalidatedAt !== null && !candidateReadIsFresh
-                ? `${candidateReadNotice} 正在刷新候选。`
+                ? t("views.workspace.candidateRefreshNotice", {
+                    notice: candidateReadNotice,
+                  })
                 : candidateReadNotice}
               {candidateReadInvalidatedAt !== null && !candidateReadIsFresh ? (
                 <Button
                   variant="quiet"
                   onClick={() =>
-                    refreshCandidateRead("请从最新读取结果重新选择策略。")
+                    refreshCandidateRead(
+                      t("views.workspace.reselectPolicyNotice"),
+                    )
                   }
                 >
-                  重新读取候选
+                  {t("views.workspace.rereadCandidates")}
                 </Button>
               ) : null}
             </p>
@@ -281,14 +355,14 @@ function OverviewTab({
               authorization={detail.data.workspaceSandboxAuthorization}
               candidateRead={candidateReadIsFresh ? candidateRead : undefined}
               onSubmitted={() =>
-                refreshCandidateRead("工作区执行环境授权已提交。")
+                refreshCandidateRead(t("views.workspace.authSubmitted"))
               }
             />
           )}
           {detail.data.workspaceSandboxAuthorization !== undefined ||
           candidateRead === undefined ||
           !candidateReadIsFresh ? null : activeExecutionId === undefined ? (
-            <p role="alert">无法确定候选所绑定的当前执行；未提交策略。</p>
+            <p role="alert">{t("views.workspace.missingActiveExecution")}</p>
           ) : (
             <DecideSandboxPolicyForm
               key={detail.dataUpdatedAt}
@@ -298,9 +372,11 @@ function OverviewTab({
               actor={session.actor ?? ""}
               token={session.token ?? undefined}
               candidateRead={candidateRead}
-              onSubmitted={() => refreshCandidateRead("策略选择已提交。")}
+              onSubmitted={() =>
+                refreshCandidateRead(t("views.workspace.policySubmitted"))
+              }
               onStaleReceipt={() =>
-                refreshCandidateRead("策略输入已变化，旧选择已清除。")
+                refreshCandidateRead(t("views.workspace.policyStaleReset"))
               }
               onCandidateSelected={() => setCandidateReadNotice(null)}
             />
@@ -312,9 +388,10 @@ function OverviewTab({
 }
 
 function DependencyTab({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
+  const { t } = useI18n();
   const query = useViewQuery("dependency-view", { workspaceId });
   if (query.isPending) {
-    return <Empty>加载中</Empty>;
+    return <Empty>{t("views.loading")}</Empty>;
   }
   if (query.isError) {
     return <ProblemCard problem={asProblem(query.error)} />;
@@ -327,12 +404,37 @@ function VerificationTab({
 }: {
   readonly workspaceId: WorkspaceId;
 }) {
+  const { t } = useI18n();
   const detail = useViewQuery("workspace-detail", { workspaceId });
+  const workId = detail.data?.currentWork?.workId;
+  const verification = useViewQuery("verification", workId ? { workId } : null);
   if (detail.isPending) {
-    return <Empty>加载中</Empty>;
+    return <Empty>{t("views.loading")}</Empty>;
   }
   if (detail.isError) {
     return <ProblemCard problem={asProblem(detail.error)} />;
+  }
+  if (workId !== undefined) {
+    if (verification.isPending) {
+      return <Empty>{t("views.loading")}</Empty>;
+    }
+    if (verification.isError) {
+      return (
+        <ProblemCard
+          problem={asProblem(verification.error)}
+          onRetry={() => {
+            void verification.refetch();
+          }}
+        />
+      );
+    }
+    return (
+      <VerificationView
+        view={
+          verification.data ?? detail.data.verification ?? EMPTY_VERIFICATION
+        }
+      />
+    );
   }
   return (
     <VerificationView view={detail.data.verification ?? EMPTY_VERIFICATION} />
@@ -340,6 +442,7 @@ function VerificationTab({
 }
 
 function TranscriptTab({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
+  const { t } = useI18n();
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const request: TranscriptReq =
     cursor === undefined
@@ -347,7 +450,7 @@ function TranscriptTab({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
       : { workspaceId, cursor, limit: TRANSCRIPT_PAGE_SIZE };
   const query = useViewQuery("transcript", request);
   if (query.isPending) {
-    return <Empty>加载中</Empty>;
+    return <Empty>{t("views.loading")}</Empty>;
   }
   if (query.isError) {
     return <ProblemCard problem={asProblem(query.error)} />;
@@ -363,9 +466,10 @@ function TranscriptTab({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
 }
 
 function InboxTab({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
+  const { t } = useI18n();
   const query = useViewQuery("inbox-view", { workspaceId });
   if (query.isPending) {
-    return <Empty>加载中</Empty>;
+    return <Empty>{t("views.loading")}</Empty>;
   }
   if (query.isError) {
     return <ProblemCard problem={asProblem(query.error)} />;
@@ -378,8 +482,13 @@ export function WorkspacePage({
 }: {
   readonly route: Extract<Route, { name: "workspace" }>;
 }) {
+  const { t } = useI18n();
   const { projectId, workspaceId, tab } = route;
   const workspaceIdTyped = workspaceId as WorkspaceId;
+  const tabItems = WORKSPACE_TABS.map((key) => ({
+    key,
+    label: t(WORKSPACE_TAB_MAP[key]),
+  }));
   const handleTabChange = (key: string): void => {
     if (!isWorkspaceTab(key)) {
       return;
@@ -392,7 +501,7 @@ export function WorkspacePage({
         projectId={projectId as ProjectId}
         workspaceId={workspaceIdTyped}
       />
-      <Tabs items={TAB_ITEMS} active={tab} onChange={handleTabChange}>
+      <Tabs items={tabItems} active={tab} onChange={handleTabChange}>
         <div className={styles.tabPanel} key={workspaceId}>
           {tab === "overview" ? (
             <OverviewTab projectId={projectId} workspaceId={workspaceIdTyped} />
@@ -424,6 +533,7 @@ function ContextualGovernance({
   readonly workspaceId: string;
   readonly currentWork: CurrentWorkSummary | null;
 }) {
+  const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<"steer" | "stop" | null>(null);
@@ -435,7 +545,9 @@ function ContextualGovernance({
   const canSteer = currentWork?.workId !== undefined;
   return (
     <div className={styles.governance}>
-      <span className={styles.governanceCaption}>上下文治理</span>
+      <span className={styles.governanceCaption}>
+        {t("views.workspace.contextGovernance")}
+      </span>
       <div className={styles.governanceActions}>
         <Button
           variant="quiet"
@@ -444,7 +556,7 @@ function ContextualGovernance({
             setMode("steer");
           }}
         >
-          纠偏
+          {t("views.workspace.steer")}
         </Button>
         <Button
           variant="danger"
@@ -453,7 +565,7 @@ function ContextualGovernance({
             setMode("stop");
           }}
         >
-          紧急停止
+          {t("views.workspace.stop")}
         </Button>
       </div>
       {mode === "steer" && currentWork?.workId !== undefined ? (

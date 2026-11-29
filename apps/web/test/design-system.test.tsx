@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Badge } from "../src/components/Badge.js";
 import { Button } from "../src/components/Button.js";
 import { Card } from "../src/components/Card.js";
@@ -17,6 +17,8 @@ import { TimeText } from "../src/components/TimeText.js";
 import { Checkbox } from "../src/components/ui/checkbox.js";
 import { RadioOption } from "../src/components/ui/radio-group.js";
 import { Select } from "../src/components/ui/select.js";
+import { I18nProvider } from "../src/i18n/I18nProvider.js";
+import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import type { Tone } from "../src/tokens.js";
 import { DependencyView } from "../src/views/DependencyView.js";
 import { UsageView } from "../src/views/UsageView.js";
@@ -32,6 +34,11 @@ const TONES: ReadonlyArray<Tone> = [
   "branch",
   "sky",
 ];
+
+afterEach(() => {
+  localStorage.clear();
+  document.documentElement.lang = "zh";
+});
 
 describe("W-01 design system", () => {
   it("Button loading 状态禁点且 aria-busy", async () => {
@@ -172,32 +179,64 @@ describe("W-01 design system", () => {
     expect(opener).toBe(document.activeElement);
   });
 
-  it("FreshnessChip 三态文案与 tone", () => {
+  it("FreshnessChip 四态文案与 tone", () => {
     render(
       <>
         <FreshnessChip state="fresh" />
         <FreshnessChip state="stale" />
+        <FreshnessChip state="idle" />
         <FreshnessChip state="offline" />
       </>,
     );
     const fresh = screen.getByText("实时");
     const stale = screen.getByText("滞后");
+    const idle = screen.getByText("待选项目");
     const offline = screen.getByText("离线");
     expect(fresh.className).toContain("arbor-badge-leaf");
     expect(stale.className).toContain("arbor-badge-attention");
+    expect(idle.className).toContain("arbor-badge-muted");
     expect(offline.className).toContain("arbor-badge-muted");
   });
 
-  it("StatusBadge 未知词映射 muted 且文本原样", () => {
+  it("StatusBadge 未知词映射 muted 且保留原始字面量于技术详情", () => {
     render(<StatusBadge label="some-future-label" />);
-    const el = screen.getByText("some-future-label");
+    const el = screen.getByText("未知状态");
     expect(el.className).toContain("arbor-badge-muted");
+    expect(screen.getByText("some-future-label")).toBeTruthy();
+
+    cleanup();
+    localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+    render(
+      <I18nProvider>
+        <StatusBadge label="some-future-label" />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Unknown Status").className).toContain(
+      "arbor-badge-muted",
+    );
+    expect(screen.getByText("Technical Details")).toBeTruthy();
+    expect(screen.getByText("some-future-label")).toBeTruthy();
   });
 
   it("StatusBadge 已知词映射对应 tone", () => {
-    render(<StatusBadge label="Completed" />);
+    render(<StatusBadge label="Completed" displayLabel="Completed" />);
     expect(screen.getByText("Completed").className).toContain(
       "arbor-badge-leaf",
+    );
+  });
+
+  it("StatusBadge 根据原始状态词保持 tone 不随语言切换而丢失", () => {
+    render(
+      <>
+        <StatusBadge label="waiting-blocked" />
+        <StatusBadge label="executing" displayLabel="Executing" />
+      </>,
+    );
+    expect(screen.getByText("等待条件").className).toContain(
+      "arbor-badge-danger",
+    );
+    expect(screen.getByText("Executing").className).toContain(
+      "arbor-badge-attention",
     );
   });
 
@@ -241,11 +280,11 @@ describe("W-01 design system", () => {
 
   it("Card actions 渲染在标题行", () => {
     render(
-      <Card title="责任树" actions={<Button variant="quiet">刷新</Button>}>
+      <Card title="工作区树" actions={<Button variant="quiet">刷新</Button>}>
         正文
       </Card>,
     );
-    expect(screen.getByRole("heading", { name: "责任树" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "工作区树" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "刷新" })).toBeTruthy();
   });
 

@@ -4,6 +4,8 @@ import {
   startProductionFixture,
 } from "../support/production-fixture.js";
 
+test.use({ locale: "zh-CN" });
+
 let fixture: ProductionFixture;
 
 test.beforeAll(async () => {
@@ -61,7 +63,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
   // Verify rendered utilities at real breakpoints; jsdom cannot measure layout.
   const layout = page.getByTestId("workbench-layout");
   const separator = page.getByRole("separator", {
-    name: "调整工作分工与对话比例",
+    name: "调整工作区与对话比例",
   });
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -83,10 +85,10 @@ test("a user creates a project, chats, and sees the answer after restart", async
     ).toBe(true);
     if (width < 768) {
       const tabs = page.getByRole("group", { name: "工作台面板" });
-      await tabs.getByRole("button", { name: "工作分工", exact: true }).click();
+      await tabs.getByRole("button", { name: "工作区", exact: true }).click();
       await expect(page.getByLabel("消息")).toBeHidden();
       await expect(
-        page.getByRole("heading", { name: "工作分工", exact: true }),
+        page.getByRole("heading", { name: "工作区", exact: true }),
       ).toBeVisible();
       await tabs.getByRole("button", { name: "对话", exact: true }).click();
       await expect(page.getByLabel("消息")).toBeVisible();
@@ -142,7 +144,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
     .first()
     .getAttribute("aria-labelledby");
   await page
-    .getByRole("button", { name: "交换分工与对话位置", exact: true })
+    .getByRole("button", { name: "交换工作区与对话位置", exact: true })
     .click();
   await expect(layout.locator(":scope > section").first()).not.toHaveAttribute(
     "aria-labelledby",
@@ -219,7 +221,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
     }
     await page.goto(`${projectUrl}/tree`);
     await page
-      .getByRole("region", { name: "工作分工列表", exact: true })
+      .getByRole("region", { name: "工作区列表", exact: true })
       .getByRole("button")
       .first()
       .click();
@@ -259,5 +261,54 @@ test("a user creates a project, chats, and sees the answer after restart", async
       ).toBeVisible();
     }
   }
+
+  // Verify PR-2 Workspace header / VerificationTab / theme & locale switching across breakpoints
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${projectUrl}/tree`);
+  await page
+    .getByRole("region", { name: "工作区列表", exact: true })
+    .getByRole("button")
+    .first()
+    .click();
+  await page.getByRole("button", { name: "查看工作", exact: true }).click();
+  await expect(page.locator("h1").first()).not.toHaveText(/^ws_/u);
+  await expect(page.getByText("工作区标识").first()).toBeVisible();
+  const verificationTab = page.getByRole("tab", { name: "验证", exact: true });
+  await verificationTab.click();
+  await expect(verificationTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel")).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "主导航", exact: true })
+      .getByRole("link", { name: /^设置/u }),
+  ).toBeVisible();
+
+  await page.goto(`${projectUrl}/settings`);
+  await page.getByRole("radio", { name: /深林暗调/u }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    expect(
+      await page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+    ).toBe(true);
+  }
+  await page.getByRole("radio", { name: /English/u }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(
+    page.getByRole("heading", { name: "Settings", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Mobile navigation", exact: true })
+      .getByRole("link", { name: /^Queue/u }),
+  ).toBeVisible();
+  await page.getByRole("radio", { name: /简体中文/u }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await page.getByRole("radio", { name: /纸感浅色/u }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
   expect(fixture.daemonErrors).toEqual([]);
 });

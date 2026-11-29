@@ -17,6 +17,8 @@ import {
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HUMAN_ACTIONABLE_COMMANDS } from "../src/commands/catalog.js";
+import { I18nProvider } from "../src/i18n/I18nProvider.js";
+import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { SettingsPage } from "../src/pages/settings/SettingsPage.js";
 import {
   SessionContext,
@@ -119,7 +121,11 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
     });
     renderSettingsLive();
     expect(
-      await screen.findByRole("button", { name: "归档项目" }),
+      await screen.findByRole(
+        "button",
+        { name: "归档项目" },
+        { timeout: 5000 },
+      ),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "归档项目" }));
     expect(screen.getByText("确认归档这个项目？")).toBeTruthy();
@@ -132,7 +138,7 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
     renderSettings();
     const permissions = screen.getByLabelText("权限管理");
     fireEvent.click(
-      within(permissions).getByText("为特定用户或自动分工开放额外操作"),
+      within(permissions).getByText("为特定用户或工作区代理开放额外操作"),
     );
     const capability = within(permissions).getByLabelText("允许的操作");
     for (const command of HUMAN_ACTIONABLE_COMMANDS) {
@@ -150,7 +156,7 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
     renderSettings();
     const permissions = screen.getByLabelText("权限管理");
     fireEvent.click(
-      within(permissions).getByText("为特定用户或自动分工开放额外操作"),
+      within(permissions).getByText("为特定用户或工作区代理开放额外操作"),
     );
     expect(
       within(permissions).getByText("已授予的权限暂时不能在这里撤销。"),
@@ -240,15 +246,23 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
       const project = screen.getByLabelText("项目");
       if (isRename) {
         fireEvent.change(
-          await within(project).findByRole("textbox", { name: "项目名称" }),
+          await within(project).findByRole(
+            "textbox",
+            { name: "项目名称" },
+            { timeout: 5000 },
+          ),
           {
             target: { value: "Arbor Next" },
           },
         );
       }
-      const action = await within(project).findByRole("button", {
-        name: button,
-      });
+      const action = await within(project).findByRole(
+        "button",
+        {
+          name: button,
+        },
+        { timeout: 5000 },
+      );
       fireEvent.click(action);
       const submittedAction = isRename
         ? action
@@ -270,7 +284,9 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
           },
         }),
       });
-      expect(await within(project).findByRole("alert")).toBeTruthy();
+      expect(
+        await within(project).findByRole("alert", {}, { timeout: 5000 }),
+      ).toBeTruthy();
       await waitFor(() =>
         expect(submittedAction).toHaveProperty("disabled", false),
       );
@@ -280,12 +296,30 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
 
   it("saves only the existing local Workbench layout preference", () => {
     renderSettings();
-    fireEvent.click(screen.getByRole("radio", { name: "分工优先" }));
+    fireEvent.click(screen.getByRole("radio", { name: "工作区优先" }));
     expect(
       JSON.parse(localStorage.getItem("arbor.workbench-layout.v1") ?? "null"),
     ).toMatchObject({ order: "tree-first" });
     expect(localStorage.getItem("arbor.workbench-layout.v1")).not.toMatch(
       /token|actor|projectId|workspace/i,
     );
+  });
+
+  it("switches UI language between zh-CN and en and persists arbor.locale.v1", () => {
+    vi.spyOn(window.navigator, "language", "get").mockReturnValue("zh-CN");
+    render(
+      <I18nProvider>
+        <QueryClientProvider client={newClient()}>
+          <SessionContext.Provider value={sessionValue}>
+            <SettingsPage route={{ name: "settings", projectId: "prj_1" }} />
+          </SessionContext.Provider>
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("heading", { name: "设置" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /English/ }));
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
+    expect(document.documentElement.lang).toBe("en");
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
   });
 });

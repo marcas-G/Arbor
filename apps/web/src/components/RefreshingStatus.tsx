@@ -1,8 +1,10 @@
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useI18n } from "../i18n/I18nProvider.js";
 
 /** Announces server refetches while cached data remains available. */
 export function RefreshingStatus() {
+  const { t } = useI18n();
   const fetching = useIsFetching();
   const queryClient = useQueryClient();
   const refreshingCachedData =
@@ -33,7 +35,7 @@ export function RefreshingStatus() {
       role="status"
       aria-live="polite"
     >
-      正在更新
+      {t("shell.refreshing.updating")}
     </span>
   );
 }

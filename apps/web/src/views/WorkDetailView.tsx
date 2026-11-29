@@ -1,31 +1,76 @@
 import type { WorkDetailRes } from "@arbor/api-contracts";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
+import {
+  type TechnicalDetailItem,
+  TechnicalIdChip,
+} from "../components/TechnicalIdChip.js";
+import {
+  BLOCKED_ACTION_DENIAL_MAP,
+  BLOCKED_ACTION_KIND_MAP,
+  PROVIDER_FAILURE_CODE_MAP,
+  resolveEnumLabel,
+  VERIFICATION_VERDICT_MAP,
+  WORK_LIFECYCLE_MAP,
+} from "../i18n/enumMaps.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
-import { EnumBadge, Mono, TimeText } from "./shared.js";
-
-const verdictLabel = (verdict: string): string =>
-  ({ Pass: "通过", Fail: "未通过", Unknown: "无法判断" })[verdict] ?? verdict;
-
-const lifecycleLabel = (view: WorkDetailRes): string => {
-  if (view.lifecycle === "Completed") return "已完成";
-  if (view.lifecycle === "Cancelled") return "已取消";
-  if (view.lifecycle === "Open") {
-    return view.acceptedResult === undefined ? "进行中" : "已验收、待完成";
-  }
-  return view.lifecycle;
-};
+import { statusTone } from "../tokens.js";
+import { EnumBadge, TimeText } from "./shared.js";
 
 /** Read-only rendering of the canonical Work Detail projection. */
 export function WorkDetailView({ view }: { readonly view: WorkDetailRes }) {
+  const { t } = useI18n();
   const accepted = view.acceptedResult;
   const blocked = view.blockedEpisode;
   const terminalProviderFailure = view.terminalProviderFailure;
+
+  const lifecycle =
+    view.lifecycle === "Open" && accepted !== undefined
+      ? {
+          known: true,
+          label: t("views.workDetail.acceptedPendingCompletion"),
+          raw: "Open",
+          tone: "attention" as const,
+        }
+      : (() => {
+          const resolved = resolveEnumLabel(
+            WORK_LIFECYCLE_MAP,
+            view.lifecycle,
+            t,
+          );
+          return {
+            ...resolved,
+            tone: resolved.known
+              ? statusTone(resolved.raw)
+              : ("muted" as const),
+          };
+        })();
+
+  const providerFailure =
+    terminalProviderFailure === undefined
+      ? null
+      : resolveEnumLabel(
+          PROVIDER_FAILURE_CODE_MAP,
+          terminalProviderFailure.failureCode,
+          t,
+        );
+
+  const verdict =
+    accepted === undefined
+      ? null
+      : resolveEnumLabel(VERIFICATION_VERDICT_MAP, accepted.verdict, t);
+
   return (
-    <Card title="工作目标">
+    <Card title={t("views.workDetail.cardTitle")}>
       <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
         <div className={cn("arbor-badge-row", "flex flex-wrap gap-ui-2")}>
-          <EnumBadge label={lifecycleLabel(view)} />
+          <EnumBadge
+            label={lifecycle.label}
+            raw={lifecycle.raw}
+            known={lifecycle.known}
+            tone={lifecycle.tone}
+          />
         </div>
         <h2>{view.objective}</h2>
         <div className={cn("arbor-kv", "flex flex-col gap-ui-1")}>
@@ -35,9 +80,11 @@ export function WorkDetailView({ view }: { readonly view: WorkDetailRes }) {
               "text-muted-foreground font-sans text-caption",
             )}
           >
-            背景
+            {t("views.workDetail.why")}
           </span>
-          <span>{view.why || <Empty>未提供背景</Empty>}</span>
+          <span>
+            {view.why || <Empty>{t("views.workDetail.whyEmpty")}</Empty>}
+          </span>
         </div>
         <div className={cn("arbor-kv", "flex flex-col gap-ui-1")}>
           <span
@@ -46,31 +93,51 @@ export function WorkDetailView({ view }: { readonly view: WorkDetailRes }) {
               "text-muted-foreground font-sans text-caption",
             )}
           >
-            完成标准
+            {t("views.workDetail.completionExpectation")}
           </span>
           <span>
-            {view.completionExpectation || <Empty>未提供完成标准</Empty>}
+            {view.completionExpectation || (
+              <Empty>{t("views.workDetail.completionExpectationEmpty")}</Empty>
+            )}
           </span>
         </div>
-        {terminalProviderFailure === undefined ? null : (
-          <section aria-label="模型提供方失败" role="status">
-            <h3>模型提供方拒绝了本修订版本</h3>
-            <p>
-              工作仍保持进行中，系统不会自动重试。检查提供方配置或请求兼容性后，请显式纠正工作以推进新修订版本。
-            </p>
+        {terminalProviderFailure === undefined ||
+        providerFailure === null ? null : (
+          <section
+            aria-label={t("views.workDetail.providerFailureLabel")}
+            role="status"
+          >
+            <h3>{t("views.workDetail.providerFailureHeading")}</h3>
+            <p>{t("views.workDetail.providerFailureHint")}</p>
             <div className={cn("arbor-badge-row", "flex flex-wrap gap-ui-2")}>
-              <EnumBadge label={terminalProviderFailure.failureCode} />
-              <span>修订版本 {terminalProviderFailure.workRevision}</span>
+              <EnumBadge
+                label={providerFailure.label}
+                raw={providerFailure.raw}
+                known={providerFailure.known}
+                tone={
+                  providerFailure.known
+                    ? statusTone(providerFailure.raw)
+                    : "muted"
+                }
+              />
+              {terminalProviderFailure.workRevision === undefined ? null : (
+                <span>
+                  {t("views.revisionLabel", {
+                    revision: terminalProviderFailure.workRevision,
+                  })}
+                </span>
+              )}
               <TimeText at={terminalProviderFailure.occurredAt} />
             </div>
           </section>
         )}
         {blocked === undefined ? null : (
-          <section aria-label="工作受阻" role="status">
-            <h3>本轮执行已阻断</h3>
-            <p>
-              工作仍保持进行中；系统不会自动重试、完成或验收。可以在上方治理动作中提供新指导。
-            </p>
+          <section
+            aria-label={t("views.workDetail.blockedLabel")}
+            role="status"
+          >
+            <h3>{t("views.workDetail.blockedHeading")}</h3>
+            <p>{t("views.workDetail.blockedHint")}</p>
             <div className={cn("arbor-kv", "flex flex-col gap-ui-1")}>
               <span
                 className={cn(
@@ -78,51 +145,100 @@ export function WorkDetailView({ view }: { readonly view: WorkDetailRes }) {
                   "text-muted-foreground font-sans text-caption",
                 )}
               >
-                执行记录
+                {t("views.workDetail.executionRecord")}
               </span>
-              <Mono>{blocked.sourceExecutionId}</Mono>
+              <TechnicalIdChip
+                id={blocked.sourceExecutionId}
+                label={t("views.technicalId.execution")}
+              />
             </div>
             {blocked.blockers.map((blocker) => (
               <article key={blocker.blockerId}>
                 <div
                   className={cn("arbor-badge-row", "flex flex-wrap gap-ui-2")}
                 >
-                  <EnumBadge label="需要处理" />
-                  <Mono>{blocker.blockerId}</Mono>
+                  <EnumBadge
+                    label={t("views.workDetail.needsAction")}
+                    tone="danger"
+                  />
+                  <TechnicalIdChip
+                    id={blocker.blockerId}
+                    label={t("views.technicalId.blocker")}
+                  />
                 </div>
                 <p>{blocker.recoveryGuidance}</p>
-                <h4>未解决的拒绝动作</h4>
+                <h4>{t("views.workDetail.unresolvedDenials")}</h4>
                 <ul>
-                  {blocker.failedActions.map((action) => (
-                    <li key={action.actionId}>
-                      <span>
-                        {action.actionKind === "Executable"
-                          ? "可执行工具"
-                          : "权限/资源准入"}
-                        ：{action.denialCategory}
-                      </span>
-                      <div>
-                        <span>动作 </span>
-                        <Mono>{action.actionId}</Mono>
-                        <span> · 观察 </span>
-                        <Mono>{action.observationRef}</Mono>
-                      </div>
-                      <p>{action.request}</p>
-                    </li>
-                  ))}
+                  {blocker.failedActions.map((action) => {
+                    const actionKind = resolveEnumLabel(
+                      BLOCKED_ACTION_KIND_MAP,
+                      action.actionKind,
+                      t,
+                    );
+                    const denial = resolveEnumLabel(
+                      BLOCKED_ACTION_DENIAL_MAP,
+                      action.denialCategory,
+                      t,
+                    );
+                    const details: TechnicalDetailItem[] = [
+                      {
+                        label: t("views.technicalId.observation"),
+                        value: action.observationRef,
+                      },
+                    ];
+                    if (!actionKind.known) {
+                      details.push({
+                        label: t("views.technicalId.actionKind"),
+                        value: actionKind.raw,
+                      });
+                    }
+                    if (!denial.known) {
+                      details.push({
+                        label: t("views.technicalId.denialCategory"),
+                        value: denial.raw,
+                      });
+                    }
+                    return (
+                      <li key={action.actionId}>
+                        <span>
+                          {t("views.workDetail.failedActionPair", {
+                            actionKind: actionKind.label,
+                            denial: denial.label,
+                          })}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <TechnicalIdChip
+                            id={action.actionId}
+                            label={t("views.technicalId.action")}
+                            details={details}
+                          />
+                        </div>
+                        <p>{action.request}</p>
+                      </li>
+                    );
+                  })}
                 </ul>
               </article>
             ))}
           </section>
         )}
-        {accepted === undefined ? (
-          <Empty>这项工作尚未验收</Empty>
+        {accepted === undefined || verdict === null ? (
+          <Empty>{t("views.workDetail.unaccepted")}</Empty>
         ) : (
-          <section aria-label="验收结果">
-            <h3>{view.lifecycle === "Cancelled" ? "历史验收" : "验收结果"}</h3>
+          <section aria-label={t("views.workDetail.acceptanceResult")}>
+            <h3>
+              {view.lifecycle === "Cancelled"
+                ? t("views.workDetail.acceptanceHistory")
+                : t("views.workDetail.acceptanceResult")}
+            </h3>
             <div className={cn("arbor-badge-row", "flex flex-wrap gap-ui-2")}>
-              <EnumBadge label={verdictLabel(accepted.verdict)} />
-              <span>用户确认</span>
+              <EnumBadge
+                label={verdict.label}
+                raw={verdict.raw}
+                known={verdict.known}
+                tone={verdict.known ? statusTone(verdict.raw) : "muted"}
+              />
+              <span>{t("views.workDetail.userConfirmed")}</span>
               <TimeText at={accepted.acceptedAt} />
             </div>
           </section>

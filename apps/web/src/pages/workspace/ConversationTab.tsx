@@ -13,6 +13,8 @@ import {
   useConversation,
 } from "../../conversation/useConversation.js";
 import { useConversationProgress } from "../../conversation/useConversationProgress.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
+import type { TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
@@ -21,6 +23,7 @@ import { presentResponsibilityTree } from "../tree/treePresentation.js";
 
 /** The browser displays one server-authoritative conversation timeline. */
 function MessageRow({ message }: { readonly message: ConversationMessage }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -32,7 +35,9 @@ function MessageRow({ message }: { readonly message: ConversationMessage }) {
       data-phase="authoritative"
     >
       <span className="text-caption font-bold tracking-wide text-primary">
-        {message.role === "human" ? "你" : "Arbor"}
+        {message.role === "human"
+          ? t("views.transcript.you")
+          : t("views.transcript.arbor")}
       </span>
       <span className="wrap-anywhere whitespace-pre-wrap leading-[1.65]">
         {message.body}
@@ -54,6 +59,7 @@ function ResponseStatusPanel({
   readonly token?: string | undefined;
   readonly onChanged: () => void;
 }) {
+  const { t } = useI18n();
   const { state, submit } = useCommandSubmission({
     actor,
     token,
@@ -79,17 +85,21 @@ function ResponseStatusPanel({
         className="my-1 mb-3 grid gap-1 rounded-r-md border-0 border-l-[3px] border-solid border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_8%,transparent)] px-3 py-2 text-caption text-muted-foreground [&_strong]:text-foreground"
         role="status"
       >
-        <strong>正在处理（第 {status.attemptNo + 1} 次尝试）</strong>
+        <strong>
+          {t("views.conversationTab.attemptStatus", {
+            attempt: status.attemptNo + 1,
+          })}
+        </strong>
         <span className="text-muted-foreground">
           {progress === null
-            ? "正在连接模型"
+            ? t("views.conversationTab.stageConnecting")
             : progress.stage === "tool"
-              ? "正在调用工具"
+              ? t("views.conversationTab.stageTool")
               : progress.stage === "retrying"
-                ? "正在重试模型请求"
+                ? t("views.conversationTab.stageRetrying")
                 : progress.stage === "answering"
-                  ? "正在生成回复"
-                  : "正在分析请求"}
+                  ? t("views.conversationTab.stageAnswering")
+                  : t("views.conversationTab.stageAnalyzing")}
         </span>
         {progress?.toolNames.map((toolName) => (
           <span
@@ -100,7 +110,7 @@ function ResponseStatusPanel({
               className="size-1.5 rounded-full bg-accent-foreground motion-safe:animate-pulse"
               aria-hidden="true"
             />
-            工具调用：{toolName}
+            {t("views.conversationTab.toolCallPrefix", { toolName })}
           </span>
         ))}
         {progress?.text ? (
@@ -146,9 +156,11 @@ function ResponseStatusPanel({
   const attentionCopy =
     attentionReason === undefined
       ? undefined
-      : presentAttentionReason(attentionReason);
+      : presentAttentionReason(attentionReason, t);
   const cancelledCopy =
-    status.state === "Cancelled" ? presentCancelledReason(status.reason) : null;
+    status.state === "Cancelled"
+      ? presentCancelledReason(status.reason, t)
+      : null;
   return (
     <div
       className="my-1 mb-3 grid gap-1 rounded-r-md border-0 border-l-[3px] border-solid border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_8%,transparent)] px-3 py-2 text-caption text-muted-foreground [&_strong]:text-foreground"
@@ -156,23 +168,24 @@ function ResponseStatusPanel({
     >
       <strong>
         {status.state === "Queued"
-          ? "已排队"
+          ? t("views.conversationTab.queued")
           : status.state === "RetryScheduled"
-            ? "等待自动重试"
+            ? t("views.conversationTab.retryScheduled")
             : status.state === "NeedsAttention"
               ? attentionCopy?.title
               : cancelledCopy?.title}
       </strong>
       {status.state === "RetryScheduled" ? (
         <span>
-          预计于 <TimeText at={status.nextEligibleAt} /> 再次尝试
+          {t("views.conversationTab.retryAtPrefix")}{" "}
+          <TimeText at={status.nextEligibleAt} />
         </span>
       ) : null}
       {attentionCopy === undefined ? null : (
         <>
           <span>{attentionCopy.description}</span>
           <details className="text-muted-foreground [&_summary]:cursor-pointer [&_code]:mt-1 [&_code]:block [&_code]:font-mono">
-            <summary>技术详情</summary>
+            <summary>{t("views.technicalDetails")}</summary>
             <code>{attentionReason}</code>
           </details>
         </>
@@ -185,7 +198,7 @@ function ResponseStatusPanel({
           <span>{cancelledCopy.description}</span>
           {cancelledCopy.known ? null : (
             <details className="text-muted-foreground [&_summary]:cursor-pointer [&_code]:mt-1 [&_code]:block [&_code]:font-mono">
-              <summary>技术详情</summary>
+              <summary>{t("views.technicalDetails")}</summary>
               <code>{status.state === "Cancelled" ? status.reason : ""}</code>
             </details>
           )}
@@ -198,7 +211,7 @@ function ResponseStatusPanel({
           }
           onClick={() => chooseAction("ResumeConversationResponse")}
         >
-          再次尝试
+          {t("views.conversationTab.resume")}
         </Button>
       ) : null}
       {status.state === "Queued" ||
@@ -211,7 +224,7 @@ function ResponseStatusPanel({
           }
           onClick={() => chooseAction("CancelConversationResponse")}
         >
-          停止本次回复
+          {t("views.conversationTab.cancel")}
         </Button>
       ) : null}
       <FormFeedback state={state} onRetry={sendPending} />
@@ -221,48 +234,56 @@ function ResponseStatusPanel({
 
 const presentAttentionReason = (
   reason: string,
+  t: TranslateFn,
 ): { readonly title: string; readonly description: string } => {
   switch (reason) {
     case "DeterministicModelFailure":
       return {
-        title: "模型没有返回可用回复",
-        description: "系统已暂停自动重试。你可以再次尝试，或停止本次回复。",
+        title: t("views.conversationTab.reasons.deterministicFailure"),
+        description: t(
+          "views.conversationTab.reasons.deterministicFailureDesc",
+        ),
       };
     case "AuthenticationFailed":
       return {
-        title: "模型服务认证失败",
-        description: "请检查模型服务的访问凭据，修复后再试。",
+        title: t("views.conversationTab.reasons.authFailed"),
+        description: t("views.conversationTab.reasons.authFailedDesc"),
       };
     case "RequestRejected":
       return {
-        title: "模型服务拒绝了请求",
-        description: "当前请求与模型服务不兼容，请检查模型或上下文配置。",
+        title: t("views.conversationTab.reasons.requestRejected"),
+        description: t("views.conversationTab.reasons.requestRejectedDesc"),
       };
     case "ContextBlocked":
       return {
-        title: "对话上下文尚未准备好",
-        description: "系统已停止继续调用模型，以免使用不完整的上下文。",
+        title: t("views.conversationTab.reasons.contextBlocked"),
+        description: t("views.conversationTab.reasons.contextBlockedDesc"),
       };
     case "ReconciliationRequired":
       return {
-        title: "上一次调用结果尚未确认",
-        description: "系统需要先确认外部调用结果，避免产生重复回复。",
+        title: t("views.conversationTab.reasons.reconciliationRequired"),
+        description: t(
+          "views.conversationTab.reasons.reconciliationRequiredDesc",
+        ),
       };
     case "RetryBudgetExhausted":
       return {
-        title: "模型服务连续不可用",
-        description: "自动重试已经停止。服务恢复后可以再次尝试。",
+        title: t("views.conversationTab.reasons.retryBudgetExhausted"),
+        description: t(
+          "views.conversationTab.reasons.retryBudgetExhaustedDesc",
+        ),
       };
     default:
       return {
-        title: "这次回复未能完成",
-        description: "系统已暂停自动重试。你可以再次尝试或停止本次回复。",
+        title: t("views.conversationTab.reasons.defaultTitle"),
+        description: t("views.conversationTab.reasons.defaultDesc"),
       };
   }
 };
 
 const presentCancelledReason = (
   reason: string,
+  t: TranslateFn,
 ): {
   readonly title: string;
   readonly description: string;
@@ -271,26 +292,26 @@ const presentCancelledReason = (
   switch (reason) {
     case "HumanCancelled":
       return {
-        title: "已按你的要求停止",
-        description: "Arbor 不会继续生成这次回复。",
+        title: t("views.conversationTab.cancelled.humanCancelledTitle"),
+        description: t("views.conversationTab.cancelled.humanCancelledDesc"),
         known: true,
       };
     case "ProjectClosed":
       return {
-        title: "项目已归档，回复已停止",
-        description: "重新打开项目后可以发送新的消息。",
+        title: t("views.conversationTab.cancelled.projectClosedTitle"),
+        description: t("views.conversationTab.cancelled.projectClosedDesc"),
         known: true,
       };
     case "ControlledStop":
       return {
-        title: "回复已停止",
-        description: "Arbor 已安全停止这次回复。",
+        title: t("views.conversationTab.cancelled.controlledStopTitle"),
+        description: t("views.conversationTab.cancelled.controlledStopDesc"),
         known: true,
       };
     default:
       return {
-        title: "回复已停止",
-        description: "这次回复没有继续生成。",
+        title: t("views.conversationTab.cancelled.defaultTitle"),
+        description: t("views.conversationTab.cancelled.defaultDesc"),
         known: false,
       };
   }
@@ -303,6 +324,7 @@ export function ConversationTab({
   readonly projectId: string;
   readonly workspaceId: string;
 }) {
+  const { t } = useI18n();
   const { actor, token } = useSession();
   const tree = useViewQuery("responsibility-tree", {
     projectId: projectId as never,
@@ -342,9 +364,13 @@ export function ConversationTab({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <p className="sr-only">{isRoot ? "项目主对话" : "对话记录（只读）"}</p>
+      <p className="sr-only">
+        {isRoot
+          ? t("views.conversationTab.mainLabel")
+          : t("views.conversationTab.readOnlyLabel")}
+      </p>
       {conversation.loadingHistory && conversation.messages.length === 0 ? (
-        <Empty>加载中</Empty>
+        <Empty>{t("views.loading")}</Empty>
       ) : conversation.historyError !== null &&
         conversation.messages.length === 0 ? (
         <ProblemCard
@@ -352,7 +378,7 @@ export function ConversationTab({
           onRetry={conversation.retryHistory}
         />
       ) : conversation.messages.length === 0 ? (
-        <Empty>无会话记录</Empty>
+        <Empty>{t("views.conversationTab.empty")}</Empty>
       ) : (
         <Virtuoso
           ref={virtuosoRef}
@@ -373,7 +399,7 @@ export function ConversationTab({
             Header: () =>
               conversation.olderFetching ? (
                 <p className="m-0 self-center text-caption text-muted-foreground">
-                  正在加载更早的消息…
+                  {t("views.conversationTab.loadingOlder")}
                 </p>
               ) : null,
           }}

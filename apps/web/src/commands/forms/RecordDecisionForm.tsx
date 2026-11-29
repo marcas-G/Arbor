@@ -4,13 +4,14 @@
  * structured contexts only (W-00 proof: gov: entryKey binding) — no manual
  * proposalId entry path in the product surface.
  */
-import type { FormEvent } from "react";
+import { type FormEvent, useMemo } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
-import { recordDecisionSchema, zodResolver } from "../schemas.js";
+import { makeRecordDecisionSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -40,13 +41,15 @@ export function RecordDecisionForm({
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
+  const schema = useMemo(() => makeRecordDecisionSchema(t), [t]);
   const { state, submit } = useCommandSubmission({
     actor,
     token,
     onSubmitted,
   });
   const { handleSubmit, setValue, watch } = useForm<DecisionValues>({
-    resolver: zodResolver(recordDecisionSchema) as Resolver<DecisionValues>,
+    resolver: zodResolver(schema) as Resolver<DecisionValues>,
     defaultValues: {
       proposalId: target.proposalId,
       expectedProposalRevision: target.proposalRevision,
@@ -65,7 +68,7 @@ export function RecordDecisionForm({
     )();
   };
   return (
-    <Card title="处理待决事项">
+    <Card title={t("governance.forms.decisionTitle")}>
       <form
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
@@ -73,7 +76,7 @@ export function RecordDecisionForm({
         <p>{target.summary}</p>
         <Field
           control="select"
-          label="决策"
+          label={t("governance.forms.decisionField")}
           disabled={
             state.phase === "submitting" || state.phase === "transport-failed"
           }
@@ -82,8 +85,8 @@ export function RecordDecisionForm({
             setValue("outcome", next as DecisionValues["outcome"]);
           }}
           options={[
-            { value: "Approve", label: "批准" },
-            { value: "Reject", label: "驳回" },
+            { value: "Approve", label: t("governance.forms.decisionApprove") },
+            { value: "Reject", label: t("governance.forms.decisionReject") },
           ]}
         />
         <FormFeedback state={state} onRetry={() => doSubmit()} />
@@ -92,7 +95,7 @@ export function RecordDecisionForm({
           type="submit"
           disabled={state.phase === "submitting"}
         >
-          提交决策
+          {t("governance.forms.decisionSubmit")}
         </Button>
       </form>
     </Card>

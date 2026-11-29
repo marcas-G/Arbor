@@ -9,6 +9,8 @@ import {
 } from "../support/public-client.js";
 import { makeWorkProvider } from "../support/work-provider.js";
 
+test.use({ locale: "zh-CN" });
+
 let fixture: ProductionFixture;
 let projectId: string;
 const marker = `UI-APPROVAL-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
@@ -42,7 +44,7 @@ test("F14/F15 user approves without IDs and accepts a verified Work", async ({
     .fill(`请创建并完成目标 ${marker}，完成前必须独立验证。`);
   await page.getByRole("button", { name: "发送" }).click();
 
-  await page.getByRole("button", { name: "待处理" }).click();
+  await page.getByRole("link", { name: /^待处理/u }).click();
   await expect(
     page.getByRole("heading", { name: "待处理", exact: true }),
   ).toBeVisible();

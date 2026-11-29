@@ -10,6 +10,8 @@ import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { RadioOption } from "../../components/ui/radio-group.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
+import type { Locale } from "../../i18n/types.js";
 import { useSession } from "../../session/SessionContext.js";
 import { type ThemePreference, useTheme } from "../../theme/ThemeProvider.js";
 import {
@@ -27,14 +29,18 @@ function PermissionsSection({
   readonly projectId: string;
   readonly token: string | null;
 }) {
+  const { t } = useI18n();
   return (
-    <section className={styles.section} aria-label="权限管理">
-      <h2 className={styles.sectionTitle}>高级权限设置</h2>
+    <section
+      className={styles.section}
+      aria-label={t("settings.permissions.ariaLabel")}
+    >
+      <h2 className={styles.sectionTitle}>{t("settings.permissions.title")}</h2>
       {actor === null || token === null ? (
-        <Empty>未连接——连接后可管理权限</Empty>
+        <Empty>{t("settings.permissions.disconnected")}</Empty>
       ) : (
         <details>
-          <summary>为特定用户或自动分工开放额外操作</summary>
+          <summary>{t("settings.permissions.summary")}</summary>
           <div className={styles.stack}>
             <GrantPermissionForm
               actor={actor}
@@ -42,7 +48,9 @@ function PermissionsSection({
               token={token}
               onSubmitted={() => undefined}
             />
-            <p className={styles.note}>已授予的权限暂时不能在这里撤销。</p>
+            <p className={styles.note}>
+              {t("settings.permissions.cannotRevokeNote")}
+            </p>
           </div>
         </details>
       )}
@@ -59,6 +67,7 @@ function ProjectSection({
   readonly token: string | null;
   readonly projectId: string;
 }) {
+  const { t } = useI18n();
   const session = useSession();
   const directory = useQuery({
     queryKey: ["project-directory"],
@@ -114,20 +123,24 @@ function ProjectSection({
     });
   };
   return (
-    <section className={styles.section} aria-label="项目">
-      <h2 className={styles.sectionTitle}>项目</h2>
+    <section
+      className={styles.section}
+      aria-label={t("settings.project.ariaLabel")}
+    >
+      <h2 className={styles.sectionTitle}>{t("settings.project.title")}</h2>
       <p className={styles.note}>
-        当前项目：{current?.name ?? "正在获取项目名称"}
-        。切换与新建项目统一使用全局项目中心。
+        {t("settings.project.currentProjectNote", {
+          name: current?.name ?? t("settings.project.fetchingName"),
+        })}
       </p>
       {actor !== null &&
       token !== null &&
       current !== undefined &&
       current.lifecycle === "Open" ? (
-        <Card title="项目管理">
+        <Card title={t("settings.project.manageCardTitle")}>
           <div className={styles.stack}>
             <label className={styles.renameLabel}>
-              项目名称
+              {t("settings.project.nameLabel")}
               <input
                 value={name}
                 disabled={renameLocked}
@@ -142,26 +155,22 @@ function ProjectSection({
               }
               onClick={submitRename}
             >
-              重命名项目
+              {t("settings.project.renameButton")}
             </Button>
             {renameLocked && rename.state.phase === "submitting" ? (
               <p className={styles.note} role="status">
-                正在提交项目更名…
+                {t("settings.project.renamingStatus")}
               </p>
             ) : null}
             <FormFeedback state={rename.state} onRetry={submitRename} />
-            <p className={styles.note}>
-              归档后不会删除历史，但不再接收新任务或新对话。
-            </p>
+            <p className={styles.note}>{t("settings.project.archiveNote")}</p>
             {closeConfirming ? (
               <div className={styles.confirmPanel}>
-                <strong>确认归档这个项目？</strong>
-                <span>
-                  归档后仍可查看历史，但所有分工都不能再接收新工作或新对话。
-                </span>
+                <strong>{t("settings.project.confirmArchiveTitle")}</strong>
+                <span>{t("settings.project.confirmArchiveDesc")}</span>
                 {close.state.phase === "submitting" ? (
                   <p className={styles.note} role="status">
-                    正在提交项目归档…
+                    {t("settings.project.archivingStatus")}
                   </p>
                 ) : null}
                 <FormFeedback state={close.state} onRetry={submitClose} />
@@ -171,20 +180,20 @@ function ProjectSection({
                     disabled={close.state.phase === "submitting"}
                     onClick={submitClose}
                   >
-                    确认归档
+                    {t("settings.project.confirmArchiveButton")}
                   </Button>
                   <Button
                     variant="quiet"
                     disabled={closeLocked}
                     onClick={() => setCloseConfirming(false)}
                   >
-                    取消
+                    {t("settings.project.cancelArchiveButton")}
                   </Button>
                 </div>
               </div>
             ) : (
               <Button variant="danger" onClick={() => setCloseConfirming(true)}>
-                归档项目
+                {t("settings.project.archiveButton")}
               </Button>
             )}
           </div>
@@ -195,60 +204,80 @@ function ProjectSection({
 }
 
 function WorkbenchPreferences() {
+  const { locale, setLocale, t } = useI18n();
   const [layout, setLayout] = useWorkbenchLayoutPreference();
   const { preference, setPreference } = useTheme();
   const setOrder = (order: "tree-first" | "conversation-first"): void => {
     setLayout((previous) => ({ ...previous, order }));
   };
   return (
-    <Card title="工作台偏好">
+    <Card title={t("settings.preferences.cardTitle")}>
       <div className={styles.preferences}>
         <fieldset className={styles.preferenceGroup}>
-          <legend>外观主题</legend>
+          <legend>{t("settings.preferences.languageLegend")}</legend>
+          <RadioOption<Locale>
+            name="arbor-locale"
+            value="zh-CN"
+            checked={locale === "zh-CN"}
+            label={t("settings.preferences.languageZhCN")}
+            description={t("settings.preferences.languageZhCNDesc")}
+            onSelect={setLocale}
+          />
+          <RadioOption<Locale>
+            name="arbor-locale"
+            value="en"
+            checked={locale === "en"}
+            label={t("settings.preferences.languageEn")}
+            description={t("settings.preferences.languageEnDesc")}
+            onSelect={setLocale}
+          />
+        </fieldset>
+        <fieldset className={styles.preferenceGroup}>
+          <legend>{t("settings.preferences.themeLegend")}</legend>
           <RadioOption<ThemePreference>
             name="arbor-theme"
             value="system"
             checked={preference === "system"}
-            label="跟随系统"
-            description="自动匹配系统浅色或暗色外观"
+            label={t("settings.preferences.themeSystem")}
+            description={t("settings.preferences.themeSystemDesc")}
             onSelect={setPreference}
           />
           <RadioOption<ThemePreference>
             name="arbor-theme"
             value="light"
             checked={preference === "light"}
-            label="纸感浅色"
-            description="温润灰绿纸底配深林绿强调"
+            label={t("settings.preferences.themeLight")}
+            description={t("settings.preferences.themeLightDesc")}
             onSelect={setPreference}
           />
           <RadioOption<ThemePreference>
             name="arbor-theme"
             value="dark"
             checked={preference === "dark"}
-            label="深林暗调"
-            description="深松墨绿底面配微亮苔绿分层"
+            label={t("settings.preferences.themeDark")}
+            description={t("settings.preferences.themeDarkDesc")}
             onSelect={setPreference}
           />
         </fieldset>
         <fieldset className={styles.preferenceGroup}>
-          <legend>面板顺序</legend>
+          <legend>{t("settings.preferences.orderLegend")}</legend>
           <RadioOption
             name="workbench-order"
             value="tree-first"
             checked={layout.order === "tree-first"}
-            label="分工优先"
+            label={t("settings.preferences.orderWorkspaceFirst")}
             onSelect={setOrder}
           />
           <RadioOption
             name="workbench-order"
             value="conversation-first"
             checked={layout.order === "conversation-first"}
-            label="对话优先"
+            label={t("settings.preferences.orderConversationFirst")}
             onSelect={setOrder}
           />
         </fieldset>
         <label className={styles.rangePreference}>
-          工作分工宽度（桌面）
+          {t("settings.preferences.workspaceWidthLabel")}
           <input
             type="range"
             min="30"
@@ -268,7 +297,7 @@ function WorkbenchPreferences() {
           variant="quiet"
           onClick={() => setLayout(DEFAULT_WORKBENCH_LAYOUT)}
         >
-          恢复默认布局
+          {t("settings.preferences.resetLayout")}
         </Button>
       </div>
     </Card>
@@ -276,21 +305,22 @@ function WorkbenchPreferences() {
 }
 
 function SessionSection() {
+  const { t } = useI18n();
   const { token, clearSession } = useSession();
   if (token === null) {
     return (
-      <Card title="会话">
-        <Empty>已断开——请通过登录卡片重新连接</Empty>
+      <Card title={t("settings.session.disconnectedTitle")}>
+        <Empty>{t("settings.session.disconnectedBody")}</Empty>
       </Card>
     );
   }
   return (
-    <Card title="连接">
+    <Card title={t("settings.session.connectedTitle")}>
       <div className={styles.stack}>
-        <p className={styles.note}>Arbor 已连接到当前工作环境。</p>
-        <p className={styles.note}>刷新页面后可能需要重新连接。</p>
+        <p className={styles.note}>{t("settings.session.connectedBody")}</p>
+        <p className={styles.note}>{t("settings.session.refreshHint")}</p>
         <Button variant="danger" onClick={clearSession}>
-          断开连接
+          {t("settings.session.disconnectButton")}
         </Button>
       </div>
     </Card>
@@ -302,16 +332,15 @@ export function SettingsPage({
 }: {
   readonly route: Extract<Route, { name: "settings" }>;
 }) {
+  const { t } = useI18n();
   const { actor, token } = useSession();
   return (
     <div className={styles.page}>
       <header className={styles.pageHeader}>
         <div>
-          <p className={styles.eyebrow}>项目配置</p>
-          <h1 className={styles.title}>设置</h1>
-          <p className={styles.pageIntro}>
-            管理项目、权限、工作台偏好与当前会话。
-          </p>
+          <p className={styles.eyebrow}>{t("settings.eyebrow")}</p>
+          <h1 className={styles.title}>{t("settings.title")}</h1>
+          <p className={styles.pageIntro}>{t("settings.intro")}</p>
         </div>
       </header>
       <div className={styles.settingsGrid}>

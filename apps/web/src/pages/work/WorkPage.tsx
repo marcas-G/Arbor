@@ -22,6 +22,8 @@ import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
+import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
 import { VerificationView } from "../../views/VerificationView.js";
@@ -88,6 +90,7 @@ export function WorkPage({
 }: {
   readonly route: Extract<Route, { name: "work" }>;
 }) {
+  const { t } = useI18n();
   const { projectId, workspaceId, workId } = route;
   const workDetail = useViewQuery("work-detail", {
     projectId: projectId as never,
@@ -126,9 +129,30 @@ export function WorkPage({
               });
             }}
           >
-            返回分工详情
+            {t("views.work.backToWorkspace")}
           </Button>
-          <span className={styles.idLine}>工作详情</span>
+          <span className={styles.idLine}>{t("views.work.title")}</span>
+          <h1 className="m-0 font-sans text-title font-bold text-foreground">
+            {workDetail.data?.objective ?? t("views.work.title")}
+          </h1>
+          <TechnicalIdChip
+            id={workId}
+            label={t("views.technicalId.work")}
+            details={[
+              {
+                label: t("views.technicalId.workspace"),
+                value: workspaceId,
+              },
+              ...(workDetail.data?.revision === undefined
+                ? []
+                : [
+                    {
+                      label: t("views.attentionPage.fields.workRevision"),
+                      value: workDetail.data.revision,
+                    },
+                  ]),
+            ]}
+          />
         </div>
         {mayGovern ? (
           <WorkGovernance
@@ -141,7 +165,7 @@ export function WorkPage({
         ) : null}
       </header>
       {workDetail.isPending ? (
-        <Empty>加载中</Empty>
+        <Empty>{t("views.loading")}</Empty>
       ) : workDetail.isError ? (
         <ProblemCard problem={asProblem(workDetail.error)} />
       ) : (
@@ -152,9 +176,9 @@ export function WorkPage({
             current={current}
             verification={verification.data}
           />
-          <Card title="验证明细">
+          <Card title={t("views.work.verificationDetail")}>
             {verification.isPending ? (
-              <Empty>加载中</Empty>
+              <Empty>{t("views.loading")}</Empty>
             ) : verification.isError ? (
               <ProblemCard problem={asProblem(verification.error)} />
             ) : (
@@ -181,6 +205,7 @@ function WorkGovernance({
   readonly accept: AcceptanceBinding | null;
   readonly blocked: boolean;
 }) {
+  const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<
@@ -192,7 +217,9 @@ function WorkGovernance({
   };
   return (
     <div className={styles.governance}>
-      <span className={styles.governanceCaption}>工作操作</span>
+      <span className={styles.governanceCaption}>
+        {t("views.work.workActions")}
+      </span>
       <div className={styles.governanceActions}>
         <Button
           variant="primary"
@@ -201,22 +228,22 @@ function WorkGovernance({
             setMode("accept");
           }}
         >
-          验收工作成果
+          {t("views.work.acceptOutcome")}
         </Button>
         <Button
           variant="quiet"
           disabled={steer === null}
           onClick={() => setMode("steer")}
         >
-          调整方向
+          {t("views.work.steerDirection")}
         </Button>
         {blocked && steer !== null ? (
           <>
             <Button variant="quiet" onClick={() => setMode("permission")}>
-              文件权限
+              {t("views.work.filePermission")}
             </Button>
             <Button variant="quiet" onClick={() => setMode("commands")}>
-              命令权限
+              {t("views.work.commandPermission")}
             </Button>
           </>
         ) : null}

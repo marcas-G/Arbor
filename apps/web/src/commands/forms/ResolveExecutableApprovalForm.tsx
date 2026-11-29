@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
@@ -24,6 +25,7 @@ export function ResolveExecutableApprovalForm({
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
 }) {
+  const { t } = useI18n();
   const [decision, setDecision] = useState<"Approve" | "Reject">("Approve");
   const [reason, setReason] = useState("");
   const { state, submit } = useCommandSubmission({
@@ -41,28 +43,28 @@ export function ResolveExecutableApprovalForm({
   };
 
   return (
-    <Card title="工具动作审批">
+    <Card title={t("governance.forms.execTitle")}>
       <div className={cn("arbor-command-form", "flex flex-col gap-ui-3")}>
         <p>{summary}</p>
         <Field
           control="select"
-          label="审批决定"
+          label={t("governance.forms.approvalDecision")}
           value={decision}
           onChange={(next) => setDecision(next as "Approve" | "Reject")}
           options={[
-            { value: "Approve", label: "批准本次精确动作" },
-            { value: "Reject", label: "拒绝" },
+            { value: "Approve", label: t("governance.forms.execApprove") },
+            { value: "Reject", label: t("governance.forms.approvalReject") },
           ]}
         />
         <Field
           control="textarea"
-          label="原因（可选）"
+          label={t("governance.common.optionalReason")}
           value={reason}
           onChange={setReason}
         />
         <FormFeedback state={state} onRetry={doSubmit} />
         {state.phase === "committed" && isExpiredReceipt(state.receipt) ? (
-          <p role="status">此工具动作审批已过期，未批准该动作。</p>
+          <p role="status">{t("governance.forms.execExpired")}</p>
         ) : null}
         <Button
           variant={decision === "Approve" ? "primary" : "danger"}
@@ -70,7 +72,9 @@ export function ResolveExecutableApprovalForm({
           disabled={state.phase === "submitting"}
           onClick={doSubmit}
         >
-          {decision === "Approve" ? "批准并继续" : "拒绝动作"}
+          {decision === "Approve"
+            ? t("governance.forms.approvalSubmit")
+            : t("governance.forms.approvalRejectAction")}
         </Button>
       </div>
     </Card>

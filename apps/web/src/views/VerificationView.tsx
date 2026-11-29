@@ -6,17 +6,45 @@ import type { VerificationRes } from "@arbor/api-contracts";
 import { Badge } from "../components/Badge.js";
 import { Empty } from "../components/Empty.js";
 import { useCompactLayout } from "../components/useCompactLayout.js";
+import {
+  resolveEnumLabel,
+  VERIFICATION_VERDICT_MAP,
+} from "../i18n/enumMaps.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
+import { statusTone } from "../tokens.js";
 import { EnumBadge, Mono, TimeText } from "./shared.js";
 
-const verdictLabel = (verdict: string): string =>
-  ({ Pass: "通过", Fail: "未通过", Unknown: "无法判断" })[verdict] ?? verdict;
-
-const criterionVerdictLabel = (verdict: string): string =>
-  verdict === "Unknown" ? "未单独记录" : verdictLabel(verdict);
-
 export function VerificationView({ view }: { readonly view: VerificationRes }) {
+  const { t } = useI18n();
   const compact = useCompactLayout();
+  const overall =
+    view.verdict == null
+      ? null
+      : resolveEnumLabel(VERIFICATION_VERDICT_MAP, view.verdict, t);
+
+  const renderCriterionVerdict = (verdict: string) => {
+    if (verdict === "Unknown") {
+      return (
+        <EnumBadge
+          label={t("views.verification.notIndividuallyRecorded")}
+          raw="Unknown"
+          known
+          tone={statusTone("Unknown")}
+        />
+      );
+    }
+    const resolved = resolveEnumLabel(VERIFICATION_VERDICT_MAP, verdict, t);
+    return (
+      <EnumBadge
+        label={resolved.label}
+        raw={resolved.raw}
+        known={resolved.known}
+        tone={resolved.known ? statusTone(resolved.raw) : "muted"}
+      />
+    );
+  };
+
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
       <div
@@ -25,22 +53,27 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
           "flex flex-wrap items-center gap-ui-2",
         )}
       >
-        <span>总体结果</span>
-        {view.verdict == null ? (
-          <Badge tone="attention">尚无结论</Badge>
+        <span>{t("views.verification.overallResult")}</span>
+        {overall === null ? (
+          <Badge tone="attention">{t("views.verification.noConclusion")}</Badge>
         ) : (
-          <EnumBadge label={verdictLabel(view.verdict)} />
+          <EnumBadge
+            label={overall.label}
+            raw={overall.raw}
+            known={overall.known}
+            tone={overall.known ? statusTone(overall.raw) : "muted"}
+          />
         )}
       </div>
       {view.criteriaResults.length === 0 ? (
-        <Empty>尚未设置验证条件</Empty>
+        <Empty>{t("views.verification.noCriteria")}</Empty>
       ) : compact ? (
         <ul
           className={cn(
             "arbor-verification-cards",
             "flex flex-col gap-ui-2 m-0 p-0 list-none",
           )}
-          aria-label="验证条件"
+          aria-label={t("views.verification.criteriaAriaLabel")}
         >
           {view.criteriaResults.map((result) => (
             <li
@@ -52,22 +85,22 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
             >
               <dl>
                 <div>
-                  <dt>要求</dt>
+                  <dt>{t("views.verification.requirement")}</dt>
                   <dd>{result.requirement}</dd>
                 </div>
                 <div>
-                  <dt>是否必须</dt>
+                  <dt>{t("views.verification.required")}</dt>
                   <dd>
                     <Badge tone={result.required ? "branch" : "muted"}>
-                      {result.required ? "必须" : "可选"}
+                      {result.required
+                        ? t("views.verification.requiredYes")
+                        : t("views.verification.requiredOptional")}
                     </Badge>
                   </dd>
                 </div>
                 <div>
-                  <dt>单项记录</dt>
-                  <dd>
-                    <EnumBadge label={criterionVerdictLabel(result.verdict)} />
-                  </dd>
+                  <dt>{t("views.verification.itemResult")}</dt>
+                  <dd>{renderCriterionVerdict(result.verdict)}</dd>
                 </div>
               </dl>
             </li>
@@ -83,9 +116,9 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
           >
             <thead>
               <tr>
-                <th scope="col">要求</th>
-                <th scope="col">是否必须</th>
-                <th scope="col">单项记录</th>
+                <th scope="col">{t("views.verification.requirement")}</th>
+                <th scope="col">{t("views.verification.required")}</th>
+                <th scope="col">{t("views.verification.itemResult")}</th>
               </tr>
             </thead>
             <tbody>
@@ -94,12 +127,12 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
                   <td>{result.requirement}</td>
                   <td>
                     <Badge tone={result.required ? "branch" : "muted"}>
-                      {result.required ? "必须" : "可选"}
+                      {result.required
+                        ? t("views.verification.requiredYes")
+                        : t("views.verification.requiredOptional")}
                     </Badge>
                   </td>
-                  <td>
-                    <EnumBadge label={criterionVerdictLabel(result.verdict)} />
-                  </td>
+                  <td>{renderCriterionVerdict(result.verdict)}</td>
                 </tr>
               ))}
             </tbody>
@@ -113,14 +146,16 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
             "text-muted-foreground font-sans text-caption",
           )}
         >
-          依据
+          {t("views.verification.evidence")}
         </span>
         {view.evidenceRefs.length === 0 ? (
-          <Empty>尚未记录依据</Empty>
+          <Empty>{t("views.verification.noEvidence")}</Empty>
         ) : (
           <details className="flex flex-col gap-ui-1">
             <summary className="min-h-6 cursor-pointer py-1 text-small text-foreground">
-              已记录 {view.evidenceRefs.length} 条依据
+              {t("views.verification.evidenceCount", {
+                count: view.evidenceRefs.length,
+              })}
             </summary>
             <ul className="m-0 flex list-none flex-col gap-ui-1 p-0 pt-ui-1">
               {view.evidenceRefs.map((ref) => (
@@ -140,10 +175,11 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
               "text-muted-foreground font-sans text-caption",
             )}
           >
-            验收
+            {t("views.verification.acceptance")}
           </span>
           <span>
-            已由用户确认于 <TimeText at={view.acceptance.acceptedAt} />
+            {t("views.verification.acceptedAtPrefix")}{" "}
+            <TimeText at={view.acceptance.acceptedAt} />
           </span>
         </div>
       )}

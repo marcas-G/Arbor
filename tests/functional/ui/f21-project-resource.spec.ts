@@ -8,6 +8,8 @@ import {
 import { functionalId, makePublicClient } from "../support/public-client.js";
 import { makeWorkProvider } from "../support/work-provider.js";
 
+test.use({ locale: "zh-CN" });
+
 let fixture: ProductionFixture;
 const marker = `F21-UI-RESOURCE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
@@ -55,7 +57,7 @@ test("a user selects different project paths, reopens existing directories, and 
       .getByLabel("消息")
       .fill(`请完成目标 ${localMarker}，读取 proof.txt 并独立验证。`);
     await page.getByRole("button", { name: "发送", exact: true }).click();
-    await page.getByRole("button", { name: /^待处理/u }).click();
+    await page.getByRole("link", { name: /^待处理/u }).click();
     await expect(
       page.getByRole("button", { name: "批准并继续", exact: true }),
     ).toBeVisible({ timeout: 30_000 });
@@ -138,7 +140,7 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
     .getByLabel("消息")
     .fill(`请完成目标 ${marker}，读取 proof.txt 并独立验证。`);
   await page.getByRole("button", { name: "发送" }).click();
-  await page.getByRole("button", { name: "待处理" }).click();
+  await page.getByRole("link", { name: /^待处理/u }).click();
   await expect(page.getByRole("button", { name: "批准并继续" })).toBeVisible({
     timeout: 30_000,
   });
