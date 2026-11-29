@@ -18,6 +18,6 @@
   "dependencies": {
     "@arbor/domain": "workspace:*",
     "@arbor/ports": "workspace:*",
-    "effect": "4.0.0-rc.115"
+    "effect": "4.1.6"
   }
 }
