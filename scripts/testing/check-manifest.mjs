@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const realRoot = realpathSync(root);
 const manifestPath = join(root, "tests/manifest.json");
+const pendingDispositionPath = join(root, "tests/pending-disposition.json");
+const knownProblemsPath = join(root, "docs/KNOWN_PROBLEMS.md");
 
 function fail(message) {
   throw new Error(`test manifest: ${message}`);
@@ -160,8 +162,201 @@ export function findCoreFunctionalOverlap({
   return functionalFiles.filter((path) => coreFiles.has(path));
 }
 
+export const ALLOWED_PENDING_DISPOSITIONS = new Set([
+  "Superseded",
+  "BlockedByKnownProblem",
+  "DesignGap",
+]);
+
+function collectKnownProblemIds(knownProblemsText) {
+  return new Set(
+    [...knownProblemsText.matchAll(/^##\s+(KP-\d{3})\b/gmu)].map(
+      (match) => match[1],
+    ),
+  );
+}
+
+export function validatePendingDispositions({
+  pendingDisposition = JSON.parse(readFileSync(pendingDispositionPath, "utf8")),
+  files = repositoryFiles,
+  activeSuiteFiles = new Set(),
+  knownProblemIds = collectKnownProblemIds(
+    readFileSync(knownProblemsPath, "utf8"),
+  ),
+} = {}) {
+  const errors = [];
+  const report = (message) => errors.push(message);
+
+  if (!pendingDisposition || typeof pendingDisposition !== "object") {
+    return {
+      ok: false,
+      errors: ["pending disposition ledger must be a JSON object"],
+    };
+  }
+  if (pendingDisposition.schemaVersion !== 1) {
+    report(
+      `unsupported pending-disposition schemaVersion ${String(pendingDisposition.schemaVersion)}`,
+    );
+  }
+  if (!Array.isArray(pendingDisposition.entries)) {
+    report("pending disposition ledger must contain an entries array");
+    return { ok: false, errors };
+  }
+
+  const expectedPendingFiles = sorted(
+    files.filter(
+      (path) =>
+        path.startsWith("tests/functional/pending/") ||
+        (path.startsWith("tests/functional/") &&
+          !path.startsWith("tests/functional/support/") &&
+          (path.endsWith(".test.ts") || path.endsWith(".spec.ts")) &&
+          !activeSuiteFiles.has(path)),
+    ),
+  );
+
+  const seenPaths = new Set();
+  for (const [index, entry] of pendingDisposition.entries.entries()) {
+    const label = entry?.path ?? `entries[${index}]`;
+    if (!entry || typeof entry !== "object") {
+      report(`pending disposition ${label} must be an object`);
+      continue;
+    }
+    if (typeof entry.path !== "string" || entry.path.length === 0) {
+      report(`pending disposition ${label} must declare a non-empty path`);
+      continue;
+    }
+    if (!entry.path.startsWith("tests/functional/pending/")) {
+      report(
+        `pending disposition ${entry.path} must reside under tests/functional/pending/`,
+      );
+    }
+    const resolvedEntry = resolveRepoFile(entry.path);
+    if (resolvedEntry.error) {
+      report(
+        `stale pending disposition entry ${entry.path}: ${resolvedEntry.error}`,
+      );
+    }
+    if (seenPaths.has(entry.path)) {
+      report(`duplicate pending disposition entry: ${entry.path}`);
+    }
+    seenPaths.add(entry.path);
+
+    if (activeSuiteFiles.has(entry.path)) {
+      report(
+        `pending disposition entry ${entry.path} is already in an active test suite`,
+      );
+    }
+    if (
+      typeof entry.owner !== "string" ||
+      !/^area\/[a-z-]+$/u.test(entry.owner)
+    ) {
+      report(
+        `pending disposition ${entry.path} must declare an area/* owner (got ${String(entry.owner)})`,
+      );
+    }
+    if (
+      typeof entry.rationale !== "string" ||
+      entry.rationale.trim().length < 20
+    ) {
+      report(
+        `pending disposition ${entry.path} must record a substantive rationale`,
+      );
+    }
+    if (!ALLOWED_PENDING_DISPOSITIONS.has(entry.disposition)) {
+      report(
+        `pending disposition ${entry.path} has unsupported disposition ${String(entry.disposition)}`,
+      );
+      continue;
+    }
+
+    if (entry.disposition === "Superseded") {
+      if (
+        !Array.isArray(entry.replacementPaths) ||
+        entry.replacementPaths.length === 0
+      ) {
+        report(
+          `Superseded pending test ${entry.path} must list at least one replacementPath`,
+        );
+      } else {
+        const seenReplacements = new Set();
+        for (const replacement of entry.replacementPaths) {
+          if (seenReplacements.has(replacement)) {
+            report(
+              `Superseded pending test ${entry.path} lists duplicate replacementPath ${replacement}`,
+            );
+          }
+          seenReplacements.add(replacement);
+          const resolvedReplacement = resolveRepoFile(replacement);
+          if (resolvedReplacement.error) {
+            report(
+              `Superseded pending test ${entry.path} references missing replacementPath ${replacement}: ${resolvedReplacement.error}`,
+            );
+          } else if (replacement.startsWith("tests/functional/pending/")) {
+            report(
+              `Superseded pending test ${entry.path} cannot point replacementPath to another pending file: ${replacement}`,
+            );
+          } else if (
+            activeSuiteFiles.size > 0 &&
+            !activeSuiteFiles.has(replacement)
+          ) {
+            report(
+              `Superseded pending test ${entry.path} replacementPath is not in an active suite: ${replacement}`,
+            );
+          }
+        }
+      }
+    } else if (entry.disposition === "BlockedByKnownProblem") {
+      if (
+        typeof entry.knownProblemId !== "string" ||
+        !/^KP-\d{3}$/u.test(entry.knownProblemId)
+      ) {
+        report(
+          `BlockedByKnownProblem pending test ${entry.path} must cite a KP-NNN knownProblemId`,
+        );
+      } else if (!knownProblemIds.has(entry.knownProblemId)) {
+        report(
+          `BlockedByKnownProblem pending test ${entry.path} cites unknown ${entry.knownProblemId} (not in docs/KNOWN_PROBLEMS.md)`,
+        );
+      }
+      if (!Number.isInteger(entry.issueNumber) || entry.issueNumber <= 0) {
+        report(
+          `BlockedByKnownProblem pending test ${entry.path} must cite a positive integer issueNumber`,
+        );
+      }
+    } else if (entry.disposition === "DesignGap") {
+      if (
+        typeof entry.designGapId !== "string" ||
+        entry.designGapId.trim().length === 0
+      ) {
+        report(
+          `DesignGap pending test ${entry.path} must declare a non-empty designGapId`,
+        );
+      }
+      const resolvedRef = resolveRepoFile(entry.referencePath);
+      if (resolvedRef.error) {
+        report(
+          `DesignGap pending test ${entry.path} has invalid referencePath ${String(entry.referencePath)}: ${resolvedRef.error}`,
+        );
+      }
+    }
+  }
+
+  for (const pendingFile of expectedPendingFiles) {
+    if (!seenPaths.has(pendingFile)) {
+      report(`undispositioned pending test file: ${pendingFile}`);
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    pendingDispositionFiles: pendingDisposition.entries.length,
+  };
+}
+
 export function validateManifest(
   manifest = JSON.parse(readFileSync(manifestPath, "utf8")),
+  options = {},
 ) {
   const errors = [];
   const report = (message) => errors.push(message);
@@ -204,12 +399,22 @@ export function validateManifest(
 
   const functional = manifest.configuredSuites?.functionalVitest;
   const coreConfigPath = resolve(root, "vitest.config.ts");
+  let coreActiveFiles = [];
   if (!statSync(coreConfigPath, { throwIfNoEntry: false })?.isFile()) {
     report("core Vitest config is missing");
   } else {
     const coreConfigText = readFileSync(coreConfigPath, "utf8");
     const coreIncludes = readConfigStrings(coreConfigText, "include");
     const coreExcludes = readConfigStrings(coreConfigText, "exclude");
+    const exclusionMatchers = coreExcludes.map(globToRegExp);
+    coreActiveFiles = coreIncludes.flatMap((pattern) => {
+      const expression = globToRegExp(pattern);
+      return repositoryFiles.filter(
+        (path) =>
+          expression.test(path) &&
+          !exclusionMatchers.some((excluded) => excluded.test(path)),
+      );
+    });
     const overlap = findCoreFunctionalOverlap({
       repositoryFiles,
       coreIncludes,
@@ -351,11 +556,37 @@ export function validateManifest(
     }
   }
 
+  const activeSuiteFiles = new Set([
+    ...coreActiveFiles,
+    ...(groups?.functionalVitest ?? []),
+    ...(groups?.functionalUi ?? []),
+    ...repositoryFiles.filter(
+      (path) =>
+        path.startsWith("tests/architecture/") && path.endsWith(".test.ts"),
+    ),
+  ]);
+  const pendingResult = validatePendingDispositions({
+    ...(options.pendingDisposition !== undefined
+      ? { pendingDisposition: options.pendingDisposition }
+      : {}),
+    ...(options.repositoryFiles !== undefined
+      ? { files: options.repositoryFiles }
+      : {}),
+    ...(options.knownProblemIds !== undefined
+      ? { knownProblemIds: options.knownProblemIds }
+      : {}),
+    activeSuiteFiles,
+  });
+  for (const error of pendingResult.errors) {
+    report(error);
+  }
+
   if (errors.length > 0) return { ok: false, errors };
   return {
     ok: true,
     functionalVitestFiles: groups.functionalVitest.length,
     functionalUiFiles: groups.functionalUi.length,
+    pendingDispositionFiles: pendingResult.pendingDispositionFiles,
     manifestPaths: allPaths.size,
     profiles: Object.keys(profiles),
   };

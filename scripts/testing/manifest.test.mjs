@@ -5,12 +5,19 @@ import {
   findCoreFunctionalOverlap,
   globToRegExp,
   validateManifest,
+  validatePendingDispositions,
   validateRepoRelativePath,
 } from "./check-manifest.mjs";
 import { planTestImpact } from "./plan-test-impact.mjs";
 
 const manifest = JSON.parse(
   readFileSync(new URL("../../tests/manifest.json", import.meta.url), "utf8"),
+);
+const pendingDisposition = JSON.parse(
+  readFileSync(
+    new URL("../../tests/pending-disposition.json", import.meta.url),
+    "utf8",
+  ),
 );
 
 test("checked-in profile inventory matches the configured functional suites", () => {
@@ -21,6 +28,11 @@ test("checked-in profile inventory matches the configured functional suites", ()
     manifest.groups.functionalVitest.length,
   );
   assert.equal(result.functionalUiFiles, manifest.groups.functionalUi.length);
+  assert.equal(
+    result.pendingDispositionFiles,
+    pendingDisposition.entries.length,
+  );
+  assert.equal(result.pendingDispositionFiles, 14);
 });
 
 test("validator rejects missing files and duplicates within a profile group", () => {
@@ -187,4 +199,103 @@ test("schema and permission labels escalate their owning lanes", () => {
   ]);
   assert.ok(permission.highRiskTags.includes("permissions"));
   assert.equal(permission.lanes.ui.scope, "full-lane");
+});
+
+test("pending disposition validator rejects undispositioned files and stale entries", () => {
+  const missingOne = structuredClone(pendingDisposition);
+  const dropped = missingOne.entries.pop();
+  const missingResult = validateManifest(manifest, {
+    pendingDisposition: missingOne,
+  });
+  assert.equal(missingResult.ok, false);
+  assert.ok(
+    missingResult.errors.some((error) =>
+      error.includes(`undispositioned pending test file: ${dropped.path}`),
+    ),
+  );
+
+  const withStale = structuredClone(pendingDisposition);
+  withStale.entries.push({
+    path: "tests/functional/pending/deleted-legacy.functional.test.ts",
+    disposition: "Superseded",
+    owner: "area/testing",
+    replacementPaths: ["tests/functional/ui/completed-work-visibility.spec.ts"],
+    rationale: "Synthetic stale entry pointing to a removed pending file.",
+  });
+  const staleResult = validateManifest(manifest, {
+    pendingDisposition: withStale,
+  });
+  assert.equal(staleResult.ok, false);
+  assert.ok(
+    staleResult.errors.some((error) =>
+      error.includes("stale pending disposition entry"),
+    ),
+  );
+});
+
+test("pending disposition validator enforces Superseded, BlockedByKnownProblem, and DesignGap references", () => {
+  const activeSuiteFiles = new Set([
+    "tests/functional/ui/completed-work-visibility.spec.ts",
+  ]);
+  const baseFiles = pendingDisposition.entries
+    .slice(0, 3)
+    .map((entry) => entry.path);
+  const invalid = {
+    schemaVersion: 1,
+    entries: [
+      {
+        path: baseFiles[0],
+        disposition: "Superseded",
+        owner: "area/agent-runtime",
+        replacementPaths: [baseFiles[1]],
+        rationale:
+          "Invalid replacement pointing to another pending file instead of active suite.",
+      },
+      {
+        path: baseFiles[1],
+        disposition: "BlockedByKnownProblem",
+        owner: "area/tool-runtime",
+        knownProblemId: "KP-999",
+        issueNumber: 0,
+        rationale:
+          "Invalid Known Problem ID and non-positive issue reference number.",
+      },
+      {
+        path: baseFiles[2],
+        disposition: "DesignGap",
+        owner: "area/web",
+        designGapId: "",
+        referencePath: "docs/design/missing-contract.md",
+        rationale:
+          "Invalid DesignGap entry with empty ID and missing reference file.",
+      },
+    ],
+  };
+
+  const result = validatePendingDispositions({
+    pendingDisposition: invalid,
+    files: baseFiles,
+    activeSuiteFiles,
+    knownProblemIds: new Set(["KP-004"]),
+  });
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.errors.some((error) =>
+      error.includes("cannot point replacementPath to another pending file"),
+    ),
+  );
+  assert.ok(
+    result.errors.some((error) => error.includes("cites unknown KP-999")),
+  );
+  assert.ok(
+    result.errors.some((error) =>
+      error.includes("positive integer issueNumber"),
+    ),
+  );
+  assert.ok(
+    result.errors.some((error) => error.includes("non-empty designGapId")),
+  );
+  assert.ok(
+    result.errors.some((error) => error.includes("invalid referencePath")),
+  );
 });
