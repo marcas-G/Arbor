@@ -1,42 +1,73 @@
 import {
   Activity,
+  ArrowDown,
   ChartNoAxesColumn,
+  Check,
   ChevronRight,
+  Copy,
+  Globe,
   LayoutDashboard,
   Leaf,
   ListTodo,
   LogOut,
   type LucideProps,
   MessageCircle,
+  Monitor,
+  Moon,
+  MoreHorizontal,
   Network,
+  RefreshCw,
   Settings,
   Sparkles,
+  Sun,
   TriangleAlert,
+  X,
 } from "lucide-react";
+
 export type IconName =
   | "activity"
+  | "arrow-down"
   | "attention"
+  | "check"
   | "chevron"
+  | "close"
   | "conversation"
+  | "copy"
   | "disconnect"
+  | "globe"
   | "leaf"
+  | "monitor"
+  | "moon"
+  | "more"
   | "queue"
+  | "refresh"
   | "settings"
   | "spark"
+  | "sun"
   | "tree"
   | "usage"
   | "workbench";
 
 const icons = {
   activity: Activity,
+  "arrow-down": ArrowDown,
   attention: TriangleAlert,
+  check: Check,
   chevron: ChevronRight,
+  close: X,
   conversation: MessageCircle,
+  copy: Copy,
   disconnect: LogOut,
+  globe: Globe,
   leaf: Leaf,
+  monitor: Monitor,
+  moon: Moon,
+  more: MoreHorizontal,
   queue: ListTodo,
+  refresh: RefreshCw,
   settings: Settings,
   spark: Sparkles,
+  sun: Sun,
   tree: Network,
   usage: ChartNoAxesColumn,
   workbench: LayoutDashboard,

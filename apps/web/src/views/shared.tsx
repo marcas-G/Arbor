@@ -1,4 +1,3 @@
-import { cn } from "../lib/utils.js";
 /**
  * P13-004 shared rendering helpers. Views receive ONLY api-contracts DTOs
  * (`03` §1.1); unknown enum labels render verbatim through `statusTone`
@@ -6,16 +5,13 @@ import { cn } from "../lib/utils.js";
  */
 
 import type { ExecutionSummary, UsageRow } from "@arbor/api-contracts";
-import type { ReactNode } from "react";
 import { Badge } from "../components/Badge.js";
+import { MonoText } from "../components/MonoText.js";
+import { TimeText } from "../components/TimeText.js";
+import { cn } from "../lib/utils.js";
 import { statusTone } from "../tokens.js";
 
-/** Monospace run for IDs / timestamps / event / binding vocabulary. */
-export function Mono({ children }: { readonly children: ReactNode }) {
-  return (
-    <span className={cn("arbor-mono", "font-mono text-small")}>{children}</span>
-  );
-}
+export { MonoText as Mono, TimeText };
 
 /** Enum-ish label badge: text verbatim, tone via the frozen statusTone map. */
 export function EnumBadge({ label }: { readonly label: string }) {
@@ -30,26 +26,11 @@ export function workLifecycleLabel(lifecycle: string): string {
 }
 
 /** P12 `04` TR-5: `UsageCost` ADT — `_tag` discriminant; Unknown renders
- * "unknown", never 0. Known renders `amount currency`. */
+ * non-zero unavailable text, never 0. Known renders `amount currency`. */
 export function formatCost(cost: UsageRow["cost"]): string {
   return cost._tag === "Known"
     ? `${String(cost.amount)} ${cost.currency}`
     : "暂不可用";
-}
-
-/** ISO timestamp: localized text, raw value always inspectable via title. */
-export function TimeText({ at }: { readonly at: string }) {
-  const parsed = new Date(at);
-  const text = Number.isNaN(parsed.getTime()) ? at : parsed.toLocaleString();
-  return (
-    <time
-      className={cn("arbor-mono", "font-mono text-small")}
-      dateTime={at}
-      title={at}
-    >
-      {text}
-    </time>
-  );
 }
 
 export function SandboxPolicySummary({
@@ -94,7 +75,9 @@ export function SandboxPolicySummary({
       ) : null}
       <div>
         <dt>Policy revision</dt>
-        <dd>{policy.policyRevision}</dd>
+        <dd>
+          <MonoText>{String(policy.policyRevision)}</MonoText>
+        </dd>
       </div>
       <div>
         <dt>Expires at</dt>

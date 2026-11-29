@@ -96,3 +96,18 @@ receipt fields share the existing generic stale/refetch display; no Action,
 approval, source digest or timestamp is shown and no command is auto-resubmitted.
 See P13/02/03/06 and the bootstrap/stale-binding manifest.
 ```
+
+## v1.0.0 frontend experience and contract supplement (TR-WPU-V1)
+
+Accepted under `ACCEPT_V1_FRONTEND_EXPERIENCE_AND_CONTRACTS`; proposal SHA-256 `f38d3db121fd0b5859b8c80ea244c3f71890a116cbdbdf71c32fe0dd9a03626b`.
+
+This supplement owns only the frontend presentation, client-boundary, token, dependency-pin, i18n, and browser-acceptance clauses assigned to this document. It adds no browser authority, domain interpreter, optimistic turn fabrication, or backend runtime change.
+
+#### 1. 提案目的与严格职责边界
+
+本提案将项目负责人针对 `v1.0.0` 拍板定案的全部前端产品、视觉美学与交互体验要求，转化为 `P13`（Product Web Client）与 `P14`（Chat-First Web Surface）的精确契约增补（代号 `TR-WPU-V1`），用于在保持冻结架构纪律的前提下解锁前端代码落地。
+
+本提案**严格限定在前端职责边界内**：
+- 只修订前端拥有的表现层、客户端边界、设计令牌、前端构建依赖与浏览器验收契约（`P13/00`、`P13/01`、`P13/03`、`P13/04`、`P13/05`、`P13/06`、`P14/04`）；
+- 不修改任何后端领域模型、命令语义、权限裁决器、SQLite Schema、沙箱隔离原语或 Provider 运行时契约（相关服务端能力归属 `2026-11-29-v1-backend-product-decisions.md` 及其后端提案独立治理）；
+- 继续坚守 `Projection Renderer + Command Initiator` 角色冻结：浏览器绝不自行推断领域生命周期状态机、绝不硬编码裁决权限或沙箱 Provider 资格、绝不乐观伪造消息回合或用 WebSocket 帧直接改写缓存。

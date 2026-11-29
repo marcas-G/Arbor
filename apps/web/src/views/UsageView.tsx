@@ -1,7 +1,7 @@
 /**
  * usage view: groupBy switch (value + change forwarded by the parent layer)
  * and the server-provided rows. No browser-side aggregation (`03` §2 I2);
- * cost Unknown renders "unknown", never 0 (P12 `04` TR-5).
+ * cost Unknown renders non-zero unavailable text, never 0 (P12 `04` TR-5).
  */
 import type { UsageReq, UsageRes } from "@arbor/api-contracts";
 import { Button } from "../components/Button.js";
@@ -23,6 +23,13 @@ const GROUP_BY_LABELS: Readonly<Record<UsageReq["groupBy"], string>> = {
   project: "整个项目",
 };
 
+const renderCost = (cost: UsageRes["rows"][number]["cost"]) =>
+  cost._tag === "Known" ? (
+    <Mono>{formatCost(cost)}</Mono>
+  ) : (
+    <span className="font-sans text-muted-foreground">{formatCost(cost)}</span>
+  );
+
 export function UsageView({
   res,
   groupBy,
@@ -41,7 +48,7 @@ export function UsageView({
       <fieldset
         className={cn(
           "arbor-segmented",
-          "flex flex-wrap items-center gap-ui-2",
+          "flex flex-wrap items-center gap-ui-2 border-0 p-0 m-0",
         )}
         aria-label="统计范围"
       >
@@ -49,6 +56,7 @@ export function UsageView({
           <Button
             key={option}
             variant={option === groupBy ? "primary" : "quiet"}
+            aria-pressed={option === groupBy}
             onClick={() => onGroupByChange?.(option)}
           >
             {GROUP_BY_LABELS[option]}
@@ -72,53 +80,69 @@ export function UsageView({
                 </div>
                 <div>
                   <dt>处理量</dt>
-                  <dd>{String(row.tokens)}</dd>
-                </div>
-                <div>
-                  <dt>费用</dt>
-                  <dd>
-                    <Mono>{formatCost(row.cost)}</Mono>
+                  <dd className="font-mono tabular-nums">
+                    {String(row.tokens)}
                   </dd>
                 </div>
                 <div>
+                  <dt>费用</dt>
+                  <dd className="tabular-nums">{renderCost(row.cost)}</dd>
+                </div>
+                <div>
                   <dt>运行次数</dt>
-                  <dd>{String(row.turns)}</dd>
+                  <dd className="font-mono tabular-nums">
+                    {String(row.turns)}
+                  </dd>
                 </div>
               </dl>
             </li>
           ))}
         </ul>
       ) : (
-        <table
-          className={cn(
-            "arbor-table",
-            "w-full border-collapse text-small block overflow-x-auto [overscroll-behavior-inline:contain] [&_th]:wrap-anywhere [&_td]:wrap-anywhere [&_th]:p-[var(--arbor-space-1)_var(--arbor-space-2)] [&_th]:border-b [&_th]:border-solid [&_th]:border-border [&_th]:text-muted-foreground [&_th]:font-sans [&_th]:text-caption [&_th]:font-semibold [&_th]:text-left [&_td]:p-ui-2 [&_td]:border-b [&_td]:border-solid [&_td]:border-border [&_td]:text-left [&_td]:[vertical-align:top]",
-          )}
-        >
-          <thead>
-            <tr>
-              <th scope="col">分工</th>
-              <th scope="col">处理量</th>
-              <th scope="col">费用</th>
-              <th scope="col">运行次数</th>
-            </tr>
-          </thead>
-          <tbody>
-            {res.rows.map((row, index) => (
-              <tr key={row.workspaceId}>
-                <td>
-                  {workspaceNames?.get(row.workspaceId) ??
-                    `责任 ${String(index + 1)}`}
-                </td>
-                <td>{String(row.tokens)}</td>
-                <td>
-                  <Mono>{formatCost(row.cost)}</Mono>
-                </td>
-                <td>{String(row.turns)}</td>
+        <div className="w-full overflow-x-auto [overscroll-behavior-inline:contain]">
+          <table
+            className={cn(
+              "arbor-table",
+              "w-full border-collapse text-small [&_th]:whitespace-nowrap [&_td]:wrap-anywhere [&_th]:px-ui-3 [&_th]:py-ui-2 [&_th]:border-b [&_th]:border-solid [&_th]:border-border [&_th]:text-muted-foreground [&_th]:font-sans [&_th]:text-caption [&_th]:font-semibold [&_td]:px-ui-3 [&_td]:py-ui-2 [&_td]:border-b [&_td]:border-solid [&_td]:border-border [&_td]:align-top",
+            )}
+          >
+            <thead>
+              <tr>
+                <th scope="col" className="text-left">
+                  分工
+                </th>
+                <th scope="col" className="text-right">
+                  处理量
+                </th>
+                <th scope="col" className="text-right">
+                  费用
+                </th>
+                <th scope="col" className="text-right">
+                  运行次数
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {res.rows.map((row, index) => (
+                <tr key={row.workspaceId}>
+                  <td className="text-left font-medium">
+                    {workspaceNames?.get(row.workspaceId) ??
+                      `责任 ${String(index + 1)}`}
+                  </td>
+                  <td className="text-right font-mono tabular-nums">
+                    {String(row.tokens)}
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {renderCost(row.cost)}
+                  </td>
+                  <td className="text-right font-mono tabular-nums">
+                    {String(row.turns)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

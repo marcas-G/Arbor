@@ -17,13 +17,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Route } from "../src/api/router.js";
 import { AttentionPage } from "../src/pages/attention/AttentionPage.js";
 import {
-  attentionPageEmpty,
-  attentionPageTypical,
-} from "../src/pages/attention/fixtures.js";
-import {
   SessionContext,
   type SessionContextValue,
 } from "../src/session/SessionContext.js";
+import {
+  attentionPageEmpty,
+  attentionPageTypical,
+} from "./fixtures/attention.js";
 
 type MockOutcome = { readonly dto: unknown } | { readonly problem: Problem };
 

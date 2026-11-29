@@ -125,3 +125,30 @@ successful response only says that restart is in progress; the browser waits
 for the ordinary runtime readiness/reload path and then refetches the normal
 views. A failed check leaves the form available and does not enter the
 Workbench. Once `configured` is true, the route cannot replace the provider.
+
+## v1.0.0 frontend experience and contract supplement (TR-WPU-V1)
+
+Accepted under `ACCEPT_V1_FRONTEND_EXPERIENCE_AND_CONTRACTS`; proposal SHA-256 `f38d3db121fd0b5859b8c80ea244c3f71890a116cbdbdf71c32fe0dd9a03626b`.
+
+This supplement owns only the frontend presentation, client-boundary, token, dependency-pin, i18n, and browser-acceptance clauses assigned to this document. It adds no browser authority, domain interpreter, optimistic turn fabrication, or backend runtime change.
+
+#### 1. 提案目的与严格职责边界
+
+本提案将项目负责人针对 `v1.0.0` 拍板定案的全部前端产品、视觉美学与交互体验要求，转化为 `P13`（Product Web Client）与 `P14`（Chat-First Web Surface）的精确契约增补（代号 `TR-WPU-V1`），用于在保持冻结架构纪律的前提下解锁前端代码落地。
+
+本提案**严格限定在前端职责边界内**：
+- 只修订前端拥有的表现层、客户端边界、设计令牌、前端构建依赖与浏览器验收契约（`P13/00`、`P13/01`、`P13/03`、`P13/04`、`P13/05`、`P13/06`、`P14/04`）；
+- 不修改任何后端领域模型、命令语义、权限裁决器、SQLite Schema、沙箱隔离原语或 Provider 运行时契约（相关服务端能力归属 `2026-11-29-v1-backend-product-decisions.md` 及其后端提案独立治理）；
+- 继续坚守 `Projection Renderer + Command Initiator` 角色冻结：浏览器绝不自行推断领域生命周期状态机、绝不硬编码裁决权限或沙箱 Provider 资格、绝不乐观伪造消息回合或用 WebSocket 帧直接改写缓存。
+
+##### 2.1 `@arbor/api-contracts` 共享运行时 Schema 导入（修订 `I1` / `EC-2`）
+
+- `apps/web` 唯一允许导入的仓库内部包保持为 `@arbor/api-contracts`；`packages/domain`、`packages/application`、`packages/projection-runtime`、`packages/adapters/*`、`packages/ports` 及 `apps/*` 源码继续 100% 编译期禁止导入，浏览器端继续禁止 `node:*` 内置模块。
+- 当 `@arbor/api-contracts` 导出无副作用的共享运行时校验 Schema 与闭集枚举常量时，允许 `apps/web` 从 `@arbor/api-contracts` 执行值导入（不再强制要求仅 `import type`），以消除前端 `commands/schemas.ts` 中重复手写的宽松正则与类型强转。
+
+##### 2.2 本机受控宿主表面白名单与 `EC-9` 精确范围（修订 `I3` / `EC-9`）
+
+- 所有领域状态变更继续唯一经由 `POST /commands` 提交。
+- `I3` 客户端网络白名单在既有 `/views/*`、`/commands`、`/ws`、`/projects`、`/project-resources`、`/conversation-progress/*`、`/model-setup` 基础上，仅允许对接 `v1.0.0` 后端契约显式定义的本机已认证宿主配置与维护表面（4 协议模型部署热管理与连通性检查、可选 `websearch` 服务商凭据配置、工作区受控开发预览映射开关、数据库+`.blobs` 备份恢复与手动版本检查）；配置与凭据更新成功后支持进程内热切换（对下一轮新对话/执行生效），旧密钥明文绝不回显或写入浏览器存储。
+- `ModelSetupGate` 保持 fail-closed：当首启配置查询返回 `404`、网络错误、非预期结构，或业务请求返回 `503 model/configuration-required`、`403 local-configuration-required` 时，必须阻断进入工作台并引导至模型配置界面。
+- `EC-9` 保持禁止在客户端提供未授权的项目全文/领域检索表面（`/search`）；设置页针对模型工具 `websearch` 的服务商凭据配置字段属于本机宿主外部服务配置（`Q-011`/`Q-015`），不视为违反 `EC-9`。

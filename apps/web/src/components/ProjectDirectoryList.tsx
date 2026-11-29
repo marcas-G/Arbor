@@ -7,6 +7,7 @@ import { Button } from "./Button.js";
 import { Empty } from "./Empty.js";
 import { Icon } from "./Icon.js";
 import { TimeText } from "./TimeText.js";
+import { Checkbox } from "./ui/checkbox.js";
 import { Input } from "./ui/input.js";
 
 export function ProjectDirectoryList({
@@ -59,14 +60,11 @@ export function ProjectDirectoryList({
             className="box-border min-w-0 w-full rounded-sm border border-solid border-border bg-card p-ui-2 text-foreground"
           />
         </label>
-        <label className="flex items-center gap-ui-1 py-ui-2">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(event) => setShowArchived(event.target.checked)}
-          />
-          显示已归档项目
-        </label>
+        <Checkbox
+          label="显示已归档项目"
+          checked={showArchived}
+          onCheckedChange={setShowArchived}
+        />
       </div>
       {copyStatus !== null ? <p role="status">{copyStatus}</p> : null}
       {directory.isPending ? (
@@ -140,7 +138,9 @@ export function ProjectDirectoryList({
                   </span>
                 </span>
                 {project.projectId === currentProjectId ? (
-                  <span className="text-caption text-primary">当前</span>
+                  <span className="shrink-0 whitespace-nowrap text-caption font-semibold text-accent-foreground">
+                    当前
+                  </span>
                 ) : (
                   <Icon name="chevron" size={15} />
                 )}

@@ -18,6 +18,6 @@ const styles = {
   nodeHead: "flex items-center flex-wrap gap-ui-2",
   nodeName: "font-sans text-body font-semibold text-foreground",
   nodeObjective: "text-small text-muted-foreground",
-  nodeUsage: "font-mono text-caption text-subtle wrap-anywhere",
+  nodeUsage: "font-sans text-caption text-subtle tabular-nums wrap-anywhere",
 } as const;
 export default styles;

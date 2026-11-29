@@ -229,3 +229,24 @@ results are typed failures. Evidence IDs remain on the existing evidence
 surface; the read model does not synthesize them. Workspace-detail Open
 Verification remains Pending/Unknown. The rendered criterion verdict grants
 no authority and does not change Acceptance.
+
+## v1.0.0 frontend experience and contract supplement (TR-WPU-V1)
+
+Accepted under `ACCEPT_V1_FRONTEND_EXPERIENCE_AND_CONTRACTS`; proposal SHA-256 `f38d3db121fd0b5859b8c80ea244c3f71890a116cbdbdf71c32fe0dd9a03626b`.
+
+This supplement owns only the frontend presentation, client-boundary, token, dependency-pin, i18n, and browser-acceptance clauses assigned to this document. It adds no browser authority, domain interpreter, optimistic turn fabrication, or backend runtime change.
+
+#### 4. 视图呈现、双语国际化与治理交互契约（归属 P13 `03` & `06`）
+
+1. **中/英双语国际化（`zh-CN` / `en`）与术语/ID 降噪**：
+   - 客户端原生内置完整的简体中文（`zh-CN`）与英文（`en`）类型安全字典，首次打开匹配浏览器语言，支持顶栏与设置页即时无刷新切换。
+   - 中文词典内 `Workspace` 实体名称**全站统一为“工作区”**（主工作区、子工作区、工作区详情、按工作区统计用量），淘汰“责任”与名词化的“分工”。
+   - 所有已知闭集枚举（状态、生命周期、验证结论、`AttentionSource`、沙盒策略与权限能力）必须 100% 经类型安全字典映射呈现，严禁内部工单代号或已知英文枚举直接裸露于主视觉；未来未知扩展枚举值遵循安全兜底展示（muted 样式 + 在可展开“技术详情 / Technical Details”中保留原始字面量以满足未知值可查性）。`ws_` / `wrk_` / `exe_` / `ver_` 等机器长 ID 默认收进一键复制短标识胶囊或可展开技术详情，工作区与工作详情页以人类可读名称作为主标题。
+2. **权威阶段渲染、3 档权限、流内透明审批与自愈卡片**：
+   - `WorkProgressView` 直接渲染服务端 `WorkDetail` 投影提供的权威流程阶段（含 `blockedEpisode` 与 `terminalProviderFailure`），前端不再跨多视图拼装推断；`WorkspacePage` 验证标签页按当前 `workId` 查询精确 `verification` 视图；移除沙盒授权表单对 `providerId === "linux-bwrap"` 的客户端硬编码过滤。
+   - 呈现工作区 `Plan / Ask（默认）/ Bypass` 3 档权限胶囊切换器（切入 `Bypass` 需二次确认弹窗，超上级上限档位显示锁定原因）及可读授权规则列表 + 一键撤销；需要有限到期时间的表单统一采用快捷时长（`1h / 8h［默认］/ 24h / 7d` + 自定义日历时间）。
+   - 当前活跃任务触发 `Ask` 审批时，在对话/执行流底部内联渲染未脱敏的透明审批卡（真实 `command`、`cwd`、外部目标，提供“批准本次 / 本工作区记住此类操作 / 拒绝并附修改意见”三键），与全局 `QueuePage` 汇总保持一致；针对 Linux 沙箱缺失、`OutcomeUnknown`、Provider 阻塞、只读封存历史 Work/Project 四类阻断态渲染就地恢复动作卡。
+   - 呈现工作区沙箱 Web 服务受控本机预览控制卡（标明归属工作区、独立隔离 Origin 打开与停止同步关闭）、Work 详情与验收面板内的多文件树 + Unified/Split 语法高亮 Diff 查看器（同屏并列独立验证器命令、退出码与日志摘要），以及设置页备份恢复与手动版本检查面板（零静默后台轮询）。
+3. **命令提交安全状态机与分层治理容器**：
+   - `useCommandSubmission` 严格区分两类失败：`non-retryable` Problem 立即释放 `commandId` 与挂起载荷，保持表单可改可重提（`failed-editable`）；`retryable` 或网络未确认失败进入 `retry-locked`，锁死全部表单输入防止修改后静默重发旧载荷，仅提供“重试原请求”（同 `commandId`）与“放弃并重新填写”（先刷新视图并提示原请求未确认，再释放旧 `commandId`）。
+   - 轻量高敏确认（紧急停止、`Bypass` 开启确认、项目归档）采用居中 `Dialog`（2 步完成）；带输入或审阅内容的治理面板（纠偏、成果验收、授权设置）采用右侧滑出 `Sheet`（移动端全屏），不在页面 `<header>` 内联挂载大表单。

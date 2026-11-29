@@ -78,3 +78,17 @@ deep-link mirror。只改变 product IA/presentation placement；root-only compo
 read-only、SubmitHumanMessage semantics、WS invalidation、server single source of truth、
 route 不新增 `/chat`/`/workbench` 均不变。D-1 只采纳该合同，未授权 Web route/component
 implementation。
+
+## v1.0.0 frontend experience and contract supplement (TR-WPU-V1)
+
+Accepted under `ACCEPT_V1_FRONTEND_EXPERIENCE_AND_CONTRACTS`; proposal SHA-256 `f38d3db121fd0b5859b8c80ea244c3f71890a116cbdbdf71c32fe0dd9a03626b`.
+
+This supplement owns only the frontend presentation, client-boundary, token, dependency-pin, i18n, and browser-acceptance clauses assigned to this document. It adds no browser authority, domain interpreter, optimistic turn fabrication, or backend runtime change.
+
+#### 5. 工作台落地页与对话/运行记录双视图契约（归属 P14 `04`）
+
+1. **新建项目直达主工作台**：`CreateProject` 提交成功后一律可取消地导航至 `/p/:projectId`（Root Workbench）；若根工作区存在资源准备中或关注事项，在工作台顶部展示清晰提示横幅并提供查看入口，不再把新创建项目强制重定向至只读 `AttentionPage`。
+2. **“对话（Conversation）”与“运行记录（Transcript）”职责分化**：
+   - 保持主工作区唯一可输入、子工作区对话只读的 `P14` 核心不变量；子工作区“对话”标签底部必须展示可见的只读说明及打开右上角“纠偏”抽屉的指引（不再仅藏于 `.sr-only`）。
+   - **对话视图**专注展示干净的人机问答回合（采用 GFM Markdown + 代码语法高亮安全渲染，不解析原始 HTML；修复 `Virtuoso` 弹性视口高度、气泡间距、顶部截断、回到底部按钮及重置后残留的提交成功条）。
+   - **运行记录视图**先按 `executionId` / `kind` 精确区分助手回合与人类消息，完整按序呈现人机回合、工具调用与控制动作审计轨迹，并采用增量分页追加更早记录（当单页因过滤无可见项但仍有 `nextCursor` 时保持分页入口可用）。

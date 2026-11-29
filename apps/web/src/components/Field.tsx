@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useId } from "react";
-import { cn } from "../lib/utils.js";
-import { Input, inputClassName } from "./ui/input.js";
+import { Input } from "./ui/input.js";
+import { Select } from "./ui/select.js";
 import { Textarea } from "./ui/textarea.js";
 
 type FieldBase = {
@@ -22,6 +22,12 @@ export type FieldOption = {
 export type FieldProps =
   | (FieldBase & {
       readonly control: "input";
+      readonly type?:
+        | "text"
+        | "password"
+        | "url"
+        | "datetime-local"
+        | undefined;
       readonly placeholder?: string | undefined;
     })
   | (FieldBase & {
@@ -51,6 +57,7 @@ export function Field(props: FieldProps) {
       control = (
         <Input
           id={controlId}
+          type={props.type ?? "text"}
           className="arbor-field-control"
           value={value}
           disabled={disabled}
@@ -66,23 +73,16 @@ export function Field(props: FieldProps) {
       break;
     case "select":
       control = (
-        <select
+        <Select
           id={controlId}
-          className={cn(inputClassName, "arbor-field-control")}
+          className="arbor-field-control"
           value={value}
           disabled={disabled}
+          options={props.options}
           aria-invalid={invalid}
           aria-describedby={describedBy}
-          onChange={(event) => {
-            onChange(event.target.value);
-          }}
-        >
-          {props.options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          onValueChange={onChange}
+        />
       );
       break;
     case "textarea":
@@ -115,6 +115,7 @@ export function Field(props: FieldProps) {
       {control}
       {error === undefined ? null : (
         <p
+          role="alert"
           className="arbor-field-error m-0 text-small text-destructive"
           id={errorId}
         >

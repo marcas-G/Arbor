@@ -11,7 +11,7 @@ import type {
   TreeViewRes,
   WorkspaceDetailRes,
 } from "@arbor/api-contracts";
-import { detailTypical } from "../../views/fixtures.js";
+import { detailTypical } from "./views.js";
 
 const id = (value: string): never => value as never;
 

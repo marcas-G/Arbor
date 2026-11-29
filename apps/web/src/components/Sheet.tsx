@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useRef } from "react";
+import { Icon } from "./Icon.js";
 import {
   Dialog,
   DialogClose,
@@ -24,12 +25,6 @@ export function Sheet({
 }) {
   const openerRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    return () => {
-      openerRef.current?.focus();
-    };
-  }, [open]);
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
@@ -38,7 +33,7 @@ export function Sheet({
         <DialogContent
           aria-label={title}
           aria-describedby={undefined}
-          className="fixed inset-y-0 right-0 z-[1001] h-full w-[min(28rem,100%)] overflow-y-auto border-0 border-l border-solid border-border bg-card shadow-float max-[40rem]:top-auto max-[40rem]:h-auto max-[40rem]:max-h-[75dvh] max-[40rem]:w-full max-[40rem]:rounded-t-md max-[40rem]:border-l-0 max-[40rem]:border-t max-[40rem]:data-[mobile-fullscreen=true]:top-0 max-[40rem]:data-[mobile-fullscreen=true]:h-full max-[40rem]:data-[mobile-fullscreen=true]:max-h-none max-[40rem]:data-[mobile-fullscreen=true]:rounded-none max-[40rem]:data-[mobile-fullscreen=true]:border-t-0"
+          className="fixed inset-y-0 right-0 z-[1001] h-full w-[min(28rem,100%)] overflow-y-auto border-0 border-l border-solid border-border bg-popover text-popover-foreground shadow-float max-[48rem]:top-auto max-[48rem]:h-auto max-[48rem]:max-h-[75dvh] max-[48rem]:w-full max-[48rem]:rounded-t-md max-[48rem]:border-l-0 max-[48rem]:border-t max-[48rem]:data-[mobile-fullscreen=true]:top-0 max-[48rem]:data-[mobile-fullscreen=true]:h-full max-[48rem]:data-[mobile-fullscreen=true]:max-h-none max-[48rem]:data-[mobile-fullscreen=true]:rounded-none max-[48rem]:data-[mobile-fullscreen=true]:border-t-0"
           onOpenAutoFocus={(event) => {
             const active = document.activeElement;
             openerRef.current = active instanceof HTMLElement ? active : null;
@@ -51,7 +46,7 @@ export function Sheet({
           }}
           data-mobile-fullscreen={mobileFullscreen ? "true" : undefined}
         >
-          <header className="flex items-center justify-between gap-3 border-0 border-b border-solid border-border px-5 py-3">
+          <header className="flex items-center justify-between gap-3 border-0 border-b border-solid border-border bg-surface-subtle px-5 py-3">
             <DialogTitle className="m-0 text-title text-foreground">
               {title}
             </DialogTitle>
@@ -59,10 +54,10 @@ export function Sheet({
               <button
                 ref={closeRef}
                 type="button"
-                className="grid min-h-[var(--arbor-row-height)] min-w-[var(--arbor-row-height)] cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className="grid min-h-[var(--arbor-row-height)] min-w-[var(--arbor-row-height)] cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 aria-label="关闭"
               >
-                ×
+                <Icon name="close" size={18} />
               </button>
             </DialogClose>
           </header>

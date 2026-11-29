@@ -1,34 +1,39 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils.js";
+import type { Tone } from "../../tokens.js";
 
 const badgeVariants = cva(
-  "inline-flex items-center p-[0_var(--arbor-space-2)] border border-solid border-[transparent] rounded-full font-sans text-caption [font-weight:650] leading-[1.7] whitespace-nowrap tracking-[0.04em] uppercase",
+  "arbor-badge inline-flex items-center p-[0_var(--arbor-space-2)] border border-solid border-transparent rounded-full font-sans text-caption font-semibold leading-[1.7] whitespace-nowrap tracking-[0.01em]",
   {
     variants: {
       tone: {
-        leaf: "text-primary border-primary bg-accent",
+        leaf: "arbor-badge-leaf text-accent-foreground border-primary bg-accent",
         attention:
-          "text-attention border-[color-mix(in_srgb,_var(--arbor-attention)_30%,_transparent)] bg-[color-mix(in_srgb,_var(--arbor-attention)_9%,_transparent)]",
+          "arbor-badge-attention text-attention border-[color-mix(in_srgb,_var(--arbor-attention)_34%,_transparent)] bg-[color-mix(in_srgb,_var(--arbor-attention)_11%,_transparent)]",
         danger:
-          "text-destructive border-[color-mix(in_srgb,_var(--arbor-danger)_28%,_transparent)] bg-[color-mix(in_srgb,_var(--arbor-danger)_8%,_transparent)]",
-        muted: "text-subtle border-border",
-        branch: "text-branch border-branch",
-        sky: "text-sky border-sky",
+          "arbor-badge-danger text-destructive border-[color-mix(in_srgb,_var(--arbor-danger-ink)_34%,_transparent)] bg-[color-mix(in_srgb,_var(--arbor-danger-ink)_10%,_transparent)]",
+        muted: "arbor-badge-muted text-subtle border-border bg-surface-subtle",
+        branch: "arbor-badge-branch text-branch border-branch",
+        sky: "arbor-badge-sky text-sky border-sky",
       },
     },
     defaultVariants: { tone: "muted" },
   },
 );
+
 export function Badge({
   className,
-  tone,
+  tone = "muted",
   ...props
-}: ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+}: ComponentProps<"span"> &
+  VariantProps<typeof badgeVariants> & { readonly tone?: Tone }) {
+  const resolvedTone = tone ?? "muted";
   return (
     <span
       data-slot="badge"
-      className={cn(badgeVariants({ tone }), className)}
+      data-tone={resolvedTone}
+      className={cn(badgeVariants({ tone: resolvedTone }), className)}
       {...props}
     />
   );

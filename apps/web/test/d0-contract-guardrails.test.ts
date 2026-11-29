@@ -4,10 +4,7 @@
  */
 import type { Problem, ViewResponseMap } from "@arbor/api-contracts";
 import { describe, expect, it } from "vitest";
-import {
-  D0_PROBLEM_FIXTURES,
-  D0_VIEW_FIXTURES,
-} from "../src/views/fixtures.js";
+import { D0_PROBLEM_FIXTURES, D0_VIEW_FIXTURES } from "./fixtures/views.js";
 
 const VIEW_IDS = [
   "responsibility-tree",

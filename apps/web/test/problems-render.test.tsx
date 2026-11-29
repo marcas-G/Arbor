@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "../src/ErrorBoundary.js";
 import { CommandInlineError } from "../src/problems/CommandInlineError.js";
 import { ProblemCard } from "../src/problems/ProblemCard.js";
-import { D0_PROBLEM_FIXTURES } from "../src/views/fixtures.js";
+import { D0_PROBLEM_FIXTURES } from "./fixtures/views.js";
 
 const problem = (overrides: Partial<Problem>): Problem => ({
   code: "test/problem",

@@ -45,36 +45,38 @@ export function DependencyTable({
   readonly rows: ReadonlyArray<DependencyRow>;
 }) {
   return (
-    <table
-      className={cn(
-        "arbor-table",
-        "w-full border-collapse text-small block overflow-x-auto [overscroll-behavior-inline:contain] [&_th]:wrap-anywhere [&_td]:wrap-anywhere [&_th]:p-[var(--arbor-space-1)_var(--arbor-space-2)] [&_th]:border-b [&_th]:border-solid [&_th]:border-border [&_th]:text-muted-foreground [&_th]:font-sans [&_th]:text-caption [&_th]:font-semibold [&_th]:text-left [&_td]:p-ui-2 [&_td]:border-b [&_td]:border-solid [&_td]:border-border [&_td]:text-left [&_td]:[vertical-align:top]",
-      )}
-    >
-      <thead>
-        <tr>
-          <th scope="col">事项</th>
-          <th scope="col">等待对象</th>
-          <th scope="col">状态</th>
-          <th scope="col">进展</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, index) => {
-          const state = dependencyState(row.state);
-          return (
-            <tr key={row.dependencyId}>
-              <td>{`依赖 ${String(index + 1)}`}</td>
-              <td>{formatBinding(row.binding)}</td>
-              <td>
-                <Badge tone={state.tone}>{state.label}</Badge>
-              </td>
-              <td>{row.satisfiedBy == null ? "—" : "已收到结果"}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <div className="w-full overflow-x-auto [overscroll-behavior-inline:contain]">
+      <table
+        className={cn(
+          "arbor-table",
+          "w-full border-collapse text-small [&_th]:whitespace-nowrap [&_td]:wrap-anywhere [&_th]:px-ui-3 [&_th]:py-ui-2 [&_th]:border-b [&_th]:border-solid [&_th]:border-border [&_th]:text-muted-foreground [&_th]:font-sans [&_th]:text-caption [&_th]:font-semibold [&_th]:text-left [&_td]:px-ui-3 [&_td]:py-ui-2 [&_td]:border-b [&_td]:border-solid [&_td]:border-border [&_td]:text-left [&_td]:align-top",
+        )}
+      >
+        <thead>
+          <tr>
+            <th scope="col">事项</th>
+            <th scope="col">等待对象</th>
+            <th scope="col">状态</th>
+            <th scope="col">进展</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => {
+            const state = dependencyState(row.state);
+            return (
+              <tr key={row.dependencyId}>
+                <td>{`依赖 ${String(index + 1)}`}</td>
+                <td>{formatBinding(row.binding)}</td>
+                <td>
+                  <Badge tone={state.tone}>{state.label}</Badge>
+                </td>
+                <td>{row.satisfiedBy == null ? "—" : "已收到结果"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
