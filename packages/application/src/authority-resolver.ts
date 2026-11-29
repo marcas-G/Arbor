@@ -17,6 +17,7 @@ import type {
   VerificationId,
   WorkId,
   WorkspaceId,
+  WorkspacePermissionMode,
   WorkspacePolicy,
   WorkspaceSandboxAuthorizationSnapshot,
 } from "@arbor/domain";
@@ -33,6 +34,10 @@ import type {
 } from "@arbor/ports";
 import { Context, Effect, Layer } from "effect";
 import type { CommandAuthorityFact } from "./authority.js";
+import {
+  checkWorkspacePermissionModeInvocation,
+  resolveWorkspacePermissionModeCommandFact,
+} from "./authority-resolver-workspace-modes.js";
 import type { GatewayEnvelope } from "./gateway.js";
 
 /**
@@ -114,6 +119,13 @@ export interface CanonicalAuthorityFacts {
     readonly state: string;
     readonly revision: number;
   };
+  readonly workspacePermission?: {
+    readonly workspaceId: WorkspaceId;
+    readonly effectiveMode: WorkspacePermissionMode;
+    readonly parentEffectiveCeiling: WorkspacePermissionMode;
+    readonly humanLocked: boolean;
+    readonly sandboxRevoked: boolean;
+  };
 }
 
 /** P12 `02` §2: parent/child/user override facts (SD §8.1 authority model).
@@ -188,6 +200,7 @@ export interface InvocationDecisionInput {
    * This is standing capability, not a synthetic PermissionGrant and not an
    * exact-action approval. */
   readonly workspaceAuthorizationCapabilities?: ReadonlyArray<string>;
+  readonly workspacePermissionMode?: WorkspacePermissionMode;
   readonly governance: ParentUserGovernanceFacts;
   readonly policy: ProjectPolicy | WorkspacePolicy;
   readonly delegationDepth: number;
@@ -1313,6 +1326,14 @@ const governanceCommandFact = (
         permissionGrantId,
       });
     }
+    case "SetWorkspacePermissionMode":
+    case "RevokeWorkspacePermissionRule":
+    case "ResolveOutcomeUnknownAction":
+      return resolveWorkspacePermissionModeCommandFact(input, {
+        isAuthenticatedHuman,
+        governanceAuthorizes,
+        denyCommand,
+      });
     default:
       return Effect.fail({
         _tag: "UnsupportedOrigin",
@@ -1341,69 +1362,63 @@ const resolve = (
 
 const authorizeInvocation = (
   input: InvocationDecisionInput,
-): Effect.Effect<ReadonlyArray<string>, InvocationResolutionError, never> => {
-  const requested = input.intent.requestedCapabilities;
-  const ceiling = readPolicyNumber(input.policy, "delegationCeiling", 0);
-  if (input.executionRole !== "Verifier" && input.delegationDepth > ceiling) {
-    return Effect.fail({
-      _tag: "DelegationCeilingExceeded",
-      delegationDepth: input.delegationDepth,
-      ceiling,
-    });
-  }
-  if (input.executionRole === "Verifier") {
-    const verifierCapabilities = new Set(["fs:read", "shell:exec"]);
-    const allowed = requested.filter((capability) =>
-      verifierCapabilities.has(capability),
-    );
+): Effect.Effect<ReadonlyArray<string>, InvocationResolutionError, never> =>
+  Effect.gen(function* () {
+    yield* checkWorkspacePermissionModeInvocation(input);
+    const requested = input.intent.requestedCapabilities;
+    const ceiling = readPolicyNumber(input.policy, "delegationCeiling", 0);
+    if (input.executionRole !== "Verifier" && input.delegationDepth > ceiling) {
+      return yield* Effect.fail<InvocationResolutionError>({
+        _tag: "DelegationCeilingExceeded",
+        delegationDepth: input.delegationDepth,
+        ceiling,
+      });
+    }
+    if (input.executionRole === "Verifier") {
+      const verifierCapabilities = new Set(["fs:read", "shell:exec"]);
+      const allowed = requested.filter((c) => verifierCapabilities.has(c));
+      if (allowed.length !== requested.length) {
+        return yield* Effect.fail<InvocationResolutionError>({
+          _tag: "CapabilityCeilingExceeded",
+          requested,
+          allowed,
+        });
+      }
+      return allowed;
+    }
+    if (isAuthenticatedHuman(input)) return [...requested];
+    if (requested.every((c) => c === "fs:read")) return [...requested];
+    const covered = new Set(input.workspaceAuthorizationCapabilities ?? []);
+    if (requested.every((c) => covered.has(c))) return [...requested];
+    if (input.grants.length === 0) {
+      return yield* Effect.fail<InvocationResolutionError>({
+        _tag: "NoApplicableGrant",
+        principal: input.principal,
+        toolName: input.intent.toolName,
+      });
+    }
+    for (const requestedCapability of requested) {
+      if (
+        matchGrant(input.grants, requestedCapability, input.workspaceId, {
+          principal: input.principal,
+          workspaceId: input.workspaceId,
+          executionId: input.executionId,
+          now: input.now,
+        }) === "Match"
+      ) {
+        covered.add(requestedCapability);
+      }
+    }
+    const allowed = requested.filter((c) => covered.has(c));
     if (allowed.length !== requested.length) {
-      return Effect.fail({
+      return yield* Effect.fail<InvocationResolutionError>({
         _tag: "CapabilityCeilingExceeded",
         requested,
         allowed,
       });
     }
-    return Effect.succeed(allowed);
-  }
-  if (isAuthenticatedHuman(input)) {
-    return Effect.succeed([...requested]);
-  }
-  if (requested.every((capability) => capability === "fs:read")) {
-    return Effect.succeed([...requested]);
-  }
-  const covered = new Set(input.workspaceAuthorizationCapabilities ?? []);
-  if (requested.every((capability) => covered.has(capability))) {
-    return Effect.succeed([...requested]);
-  }
-  if (input.grants.length === 0) {
-    return Effect.fail({
-      _tag: "NoApplicableGrant",
-      principal: input.principal,
-      toolName: input.intent.toolName,
-    });
-  }
-  for (const requestedCapability of requested) {
-    if (
-      matchGrant(input.grants, requestedCapability, input.workspaceId, {
-        principal: input.principal,
-        workspaceId: input.workspaceId,
-        executionId: input.executionId,
-        now: input.now,
-      }) === "Match"
-    ) {
-      covered.add(requestedCapability);
-    }
-  }
-  const allowed = requested.filter((capability) => covered.has(capability));
-  if (allowed.length !== requested.length) {
-    return Effect.fail({
-      _tag: "CapabilityCeilingExceeded",
-      requested,
-      allowed,
-    });
-  }
-  return Effect.succeed(allowed);
-};
+    return allowed;
+  });
 
 const resolveInvocation = (
   input: InvocationDecisionInput,

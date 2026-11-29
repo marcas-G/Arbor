@@ -1,8 +1,10 @@
-import type { Principal } from "@arbor/domain";
+import { normalizeShellRememberPattern, type Principal } from "@arbor/domain";
 import type {
   ExecutableApprovalStoreService,
   ExecutionRepositoryService,
+  PendingDomainEvent,
   ToolDefinitionStoreService,
+  WorkspacePermissionStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
@@ -13,6 +15,7 @@ export interface ResolveExecutableApprovalPayload {
   readonly expectedRevision: number;
   readonly decision: "Approve" | "Reject";
   readonly reason: string | null;
+  readonly rememberForWorkspace?: boolean;
 }
 
 export interface ResolveExecutableApprovalResult {
@@ -29,6 +32,10 @@ export interface ResolveExecutableApprovalDependencies {
   >;
   readonly executions: Pick<ExecutionRepositoryService, "findById">;
   readonly now: () => Effect.Effect<string>;
+  readonly workspacePermissions?: Pick<
+    WorkspacePermissionStoreService,
+    "putRule"
+  >;
   readonly toolDefinitions?: Pick<ToolDefinitionStoreService, "definition">;
 }
 
@@ -44,12 +51,8 @@ interface ApprovalSchemaNode {
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const hasDangerousOwnKeys = (value: unknown, depth = 0): boolean => {
-  if (depth > 16) {
-    return true;
-  }
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
+  if (depth > 16) return true;
+  if (typeof value !== "object" || value === null) return false;
   if (Array.isArray(value)) {
     return value.some((item) => hasDangerousOwnKeys(item, depth + 1));
   }
@@ -79,9 +82,7 @@ const matchesJsonType = (value: unknown, expected: string): boolean => {
     case "array":
       return Array.isArray(value);
     case "object":
-      return (
-        typeof value === "object" && value !== null && !Array.isArray(value)
-      );
+      return typeof value === "object" && value !== null && !Array.isArray(value);
     default:
       return false;
   }
@@ -99,13 +100,10 @@ const matchesApprovalSchema = (
       return false;
     }
   }
-  if (schema.enum !== undefined && !schema.enum.includes(value)) {
-    return false;
-  }
+  if (schema.enum !== undefined && !schema.enum.includes(value)) return false;
   if (Array.isArray(value) && schema.items !== undefined) {
-    const itemSchema = schema.items;
     return value.every((item) =>
-      matchesApprovalSchema(item, itemSchema, depth + 1),
+      matchesApprovalSchema(item, schema.items as ApprovalSchemaNode, depth + 1),
     );
   }
   if (
@@ -115,7 +113,6 @@ const matchesApprovalSchema = (
     schema.properties !== undefined
   ) {
     const record = value as Record<string, unknown>;
-    const properties = schema.properties;
     if (
       (schema.required ?? []).some(
         (key) => !Object.hasOwn(record, key) || record[key] === undefined,
@@ -124,11 +121,11 @@ const matchesApprovalSchema = (
       return false;
     }
     for (const [key, item] of Object.entries(record)) {
-      if (!Object.hasOwn(properties, key)) {
+      if (!Object.hasOwn(schema.properties, key)) {
         if (schema.additionalProperties === true) continue;
         return false;
       }
-      const childSchema = properties[key];
+      const childSchema = schema.properties[key];
       if (
         childSchema === undefined ||
         !matchesApprovalSchema(item, childSchema, depth + 1)
@@ -158,19 +155,18 @@ const validateInspectableArguments = (
   ) {
     return false;
   }
-  if (inputSchemaJson !== undefined) {
-    let schema: ApprovalSchemaNode;
-    try {
-      schema = JSON.parse(inputSchemaJson) as ApprovalSchemaNode;
-    } catch {
-      return false;
-    }
-    if (schema.type !== "object" || schema.properties === undefined) {
-      return false;
-    }
-    return matchesApprovalSchema(parsedArgs, schema);
+  if (inputSchemaJson === undefined) return Object.keys(parsedArgs).length > 0;
+  let schema: ApprovalSchemaNode;
+  try {
+    schema = JSON.parse(inputSchemaJson) as ApprovalSchemaNode;
+  } catch {
+    return false;
   }
-  return Object.keys(parsedArgs).length > 0;
+  return (
+    schema.type === "object" &&
+    schema.properties !== undefined &&
+    matchesApprovalSchema(parsedArgs, schema)
+  );
 };
 
 /** P1/P12 human decision route for proven Executable ActionApproval rows.
@@ -226,13 +222,12 @@ export const makeResolveExecutableApprovalHandler = (
                 existing.value.toolName,
                 existing.value.toolVersion,
               );
-        const schemaJson = Option.isSome(definitionOption)
-          ? definitionOption.value.inputSchemaJson
-          : undefined;
         if (
           !validateInspectableArguments(
             existing.value.argumentsJson,
-            schemaJson,
+            Option.isSome(definitionOption)
+              ? definitionOption.value.inputSchemaJson
+              : undefined,
           )
         ) {
           return commandErr({
@@ -272,8 +267,55 @@ export const makeResolveExecutableApprovalHandler = (
           actual: existing.value.revision,
         });
       }
+      const events: PendingDomainEvent[] = [];
+      if (
+        payload.decision === "Approve" &&
+        payload.rememberForWorkspace === true &&
+        existing.value.toolName === "shell" &&
+        dependencies.workspacePermissions !== undefined
+      ) {
+        let commandText: string | null = null;
+        try {
+          const parsed = JSON.parse(existing.value.argumentsJson) as {
+            readonly command?: unknown;
+          };
+          if (typeof parsed.command === "string") {
+            commandText = normalizeShellRememberPattern(parsed.command);
+          }
+        } catch {
+          commandText = null;
+        }
+        if (commandText !== null) {
+          const rule = yield* dependencies.workspacePermissions.putRule({
+            ruleId: `wpr_${envelope.commandId}`,
+            workspaceId: existing.value.workspaceId,
+            projectId: existing.value.projectId,
+            toolName: "shell",
+            commandPattern: commandText,
+            createdAt: decisionAt,
+            createdBy: String(envelope.actor) as Principal,
+            revokedAt: null,
+            revokedBy: null,
+          });
+          events.push({
+            projectId: envelope.projectId,
+            eventType: "WorkspacePermissionRuleRecorded",
+            eventVersion: 1,
+            occurredAt: envelope.issuedAt,
+            aggregateRef: existing.value.workspaceId,
+            actor: envelope.actor,
+            causedByCommandId: envelope.commandId,
+            payload: {
+              ruleId: rule.ruleId,
+              workspaceId: rule.workspaceId,
+              toolName: rule.toolName,
+              commandPattern: rule.commandPattern,
+            },
+          });
+        }
+      }
       return commandOk({
-        events: [],
+        events,
         result: {
           approvalId: decided.value.approvalId,
           executionId: decided.value.executionId,

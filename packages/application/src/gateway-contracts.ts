@@ -30,6 +30,7 @@ import type {
   HumanMessageStoreError,
   InboxProjectionStoreError,
   MessageStoreError,
+  OutcomeUnknownDispositionStoreError,
   PendingDomainEvent,
   PermissionGrantRepositoryError,
   ProjectRepositoryError,
@@ -51,6 +52,7 @@ import type {
   WorkBlockerStoreError,
   WorkReadmissionHeld,
   WorkRepositoryError,
+  WorkspacePermissionStoreError,
   WorkspaceRepositoryError,
   WorkspaceResourceActivationStoreError,
   WorkspaceSandboxAuthorizationStoreError,
@@ -168,7 +170,9 @@ export interface CommandOutcome<R> {
 export type CommandHandlerError =
   | ProjectRepositoryError
   | WorkspaceRepositoryError
+  | WorkspacePermissionStoreError
   | WorkspaceSandboxAuthorizationStoreError
+  | OutcomeUnknownDispositionStoreError
   | WorkRepositoryError
   | WorkBlockerStoreError
   | SessionRepositoryError

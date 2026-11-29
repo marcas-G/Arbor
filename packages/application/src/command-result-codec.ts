@@ -18,6 +18,7 @@ import {
   sha256Hex,
 } from "@arbor/ports";
 import { Effect, Schema } from "effect";
+import { workspaceModeResultDecoders } from "./command-result-codec-workspace-modes.js";
 import type { RegisteredCommandType } from "./external-command-codec.js";
 import type { CommandRejection } from "./rejection.js";
 
@@ -38,10 +39,9 @@ const hasExactKeys = (
   const record = recordOf(value);
   if (record === undefined) return false;
   const allowed = new Set([...required, ...optional]);
-  const keys = Object.keys(record);
   return (
-    required.every((key) => Object.hasOwn(record, key)) &&
-    keys.every((key) => allowed.has(key))
+    required.every((k) => Object.hasOwn(record, k)) &&
+    Object.keys(record).every((k) => allowed.has(k))
   );
 };
 
@@ -745,6 +745,7 @@ const resultDecoders: ResultDecoderRegistry = {
         revision: nonNegativeInteger,
       }),
   },
+  ...workspaceModeResultDecoders,
 };
 
 export interface CommandReceiptDecoderDescriptor {
