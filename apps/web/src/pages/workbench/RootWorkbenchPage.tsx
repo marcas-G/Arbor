@@ -186,7 +186,6 @@ function TreePane({
                 projectedSource={selected}
                 compact
               />
-
             </div>
           )}
         </>
