@@ -1,7 +1,9 @@
 import type { GovernanceMessages } from "../../types.js";
 import { governanceFormsEn } from "./governanceForms.js";
+import { permissionsSelfHealEn } from "./permissionsSelfHeal.js";
 
 export const governanceEn: GovernanceMessages = {
+  permissionsSelfHeal: permissionsSelfHealEn,
   capabilities: {
     CreateProject: "Create Project",
     RenameProject: "Rename Project",

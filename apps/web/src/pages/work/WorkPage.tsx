@@ -24,6 +24,7 @@ import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
+import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
@@ -171,7 +172,23 @@ export function WorkPage({
         <ProblemCard problem={asProblem(workDetail.error)} />
       ) : (
         <>
-          <WorkDetailView view={workDetail.data} />
+          <WorkDetailView
+            view={workDetail.data}
+            workBinding={
+              governance.steer === null
+                ? undefined
+                : {
+                    workId: governance.steer.workId,
+                    objective: governance.steer.objective,
+                    expectedWorkRevision: governance.steer.revision,
+                  }
+            }
+          />
+          <InlineApprovalCard
+            projectId={projectId}
+            workspaceId={workspaceId}
+            enabled={hasExactWorkDetail && workDetail.data.lifecycle === "Open"}
+          />
           <WorkProgressView
             work={workDetail.data}
             current={current}

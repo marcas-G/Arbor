@@ -152,23 +152,30 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
     expect(screen.queryByPlaceholderText(/issuer/i)).toBeNull();
   });
 
-  it("grant inventory unavailable is not presented as an empty grant list or actionable Revoke UI", () => {
+  it("renders RememberedRulesPanel empty state cleanly when no active grants exist while keeping GrantPermissionForm in secondary disclosure", async () => {
     renderSettings();
     const permissions = screen.getByLabelText("权限管理");
-    fireEvent.click(
-      within(permissions).getByText("为特定用户或工作区代理开放额外操作"),
-    );
     expect(
-      within(permissions).getByText("已授予的权限暂时不能在这里撤销。"),
+      await within(permissions).findByText(
+        "当前没有已生效的工作区授权或已记住的权限规则。",
+      ),
     ).toBeTruthy();
     expect(
-      within(permissions).queryByRole("button", { name: "撤销" }),
+      within(permissions).queryByText("已授予的权限暂时不能在这里撤销。"),
+    ).toBeNull();
+    expect(
+      within(permissions).queryByRole("button", { name: /撤销/ }),
     ).toBeNull();
     expect(
       within(permissions).queryByRole("heading", {
         name: /RevokePermission/,
       }),
     ).toBeNull();
+    expect(
+      within(permissions)
+        .getByText("为特定用户或工作区代理开放额外操作")
+        .closest("details"),
+    ).not.toBeNull();
   });
 
   it("项目设置只管理当前项目，不重复提供全局创建入口", () => {

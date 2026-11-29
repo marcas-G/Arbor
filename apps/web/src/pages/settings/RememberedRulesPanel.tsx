@@ -1,0 +1,490 @@
+import type {
+  Problem,
+  TreeViewNode,
+  WorkspaceDetailRes,
+} from "@arbor/api-contracts";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef } from "react";
+import { fetchView } from "../../api/transport.js";
+import { useViewQuery } from "../../api/useViewQuery.js";
+import { FormFeedback } from "../../commands/forms/FormFeedback.js";
+import { capabilityLabel } from "../../commands/forms/GrantPermissionForm.js";
+import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
+import { Badge } from "../../components/Badge.js";
+import { Button } from "../../components/Button.js";
+import { Card } from "../../components/Card.js";
+import { Empty } from "../../components/Empty.js";
+import { MonoText } from "../../components/MonoText.js";
+import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
+import type { TranslateFn } from "../../i18n/types.js";
+import { useSession } from "../../session/SessionContext.js";
+import { TimeText } from "../../views/shared.js";
+
+export interface RememberedGrantItem {
+  readonly permissionGrantId: string;
+  readonly workspaceName?: string | undefined;
+  readonly subjectKind?:
+    | "HumanPrincipal"
+    | "WorkspaceAgent"
+    | "Execution"
+    | undefined;
+  readonly subjectRef: string;
+  readonly capability: string;
+  readonly target: string;
+  readonly expiresAt?: string | null | undefined;
+}
+
+const GRANT_ID_PATTERN = /^pgr_[A-Za-z0-9_-]+$/;
+
+function extractServerGrants(
+  detail: WorkspaceDetailRes | undefined,
+  workspaceName: string,
+): ReadonlyArray<RememberedGrantItem> {
+  if (detail == null || typeof detail !== "object") {
+    return [];
+  }
+  const permissionGrants: unknown = Reflect.get(detail, "permissionGrants");
+  const rememberedGrants: unknown = Reflect.get(detail, "rememberedGrants");
+  const rawList = Array.isArray(permissionGrants)
+    ? permissionGrants
+    : Array.isArray(rememberedGrants)
+      ? rememberedGrants
+      : [];
+  const out: RememberedGrantItem[] = [];
+  for (const item of rawList) {
+    if (typeof item !== "object" || item === null) continue;
+    const entry = item as Record<string, unknown>;
+    const id = entry.permissionGrantId;
+    const capability = entry.capability;
+    const target = entry.target;
+    if (
+      typeof id !== "string" ||
+      !GRANT_ID_PATTERN.test(id) ||
+      typeof capability !== "string" ||
+      typeof target !== "string"
+    ) {
+      continue;
+    }
+    const subject = entry.subject as Record<string, unknown> | undefined;
+    const subjectKind =
+      subject?._tag === "HumanPrincipal" ||
+      subject?._tag === "WorkspaceAgent" ||
+      subject?._tag === "Execution"
+        ? subject._tag
+        : undefined;
+    const subjectRef =
+      typeof entry.subjectRef === "string"
+        ? entry.subjectRef
+        : typeof subject?.workspaceId === "string"
+          ? subject.workspaceId
+          : typeof subject?.executionId === "string"
+            ? subject.executionId
+            : typeof subject?.principal === "string"
+              ? subject.principal
+              : "";
+    out.push({
+      permissionGrantId: id,
+      workspaceName,
+      subjectKind,
+      subjectRef,
+      capability,
+      target,
+      expiresAt:
+        typeof entry.expiresAt === "string" || entry.expiresAt === null
+          ? entry.expiresAt
+          : null,
+    });
+  }
+  return out;
+}
+
+function readableCapability(capability: string, t: TranslateFn): string {
+  if (capability === "fs:write") {
+    return t(
+      "governance.permissionsSelfHeal.rememberedRules.capabilityFsWrite",
+    );
+  }
+  if (capability === "shell:exec") {
+    return t(
+      "governance.permissionsSelfHeal.rememberedRules.capabilityShellExec",
+    );
+  }
+  return capabilityLabel(capability, t);
+}
+
+const fetchWorkspaceDetail = async (
+  workspaceId: TreeViewNode["workspaceId"],
+  token: string | null,
+  signal: AbortSignal,
+  onUnauthenticated: (problem: Problem) => void,
+): Promise<WorkspaceDetailRes> => {
+  const outcome = await fetchView(
+    "workspace-detail",
+    { workspaceId },
+    { token, signal, onUnauthenticated },
+  );
+  if (!outcome.ok) {
+    throw outcome.problem;
+  }
+  return outcome.dto;
+};
+
+export function RememberedRulesPanel({
+  actor,
+  projectId,
+  token,
+  grants: explicitGrants,
+}: {
+  readonly actor: string;
+  readonly projectId: string;
+  readonly token: string | null;
+  readonly grants?: ReadonlyArray<RememberedGrantItem> | undefined;
+}) {
+  const { t } = useI18n();
+  const session = useSession();
+  const queryClient = useQueryClient();
+  const pendingActionRef = useRef<{
+    readonly commandType:
+      | "RevokeWorkspaceSandboxAuthorization"
+      | "RevokePermission";
+    readonly payload: Record<string, unknown>;
+  } | null>(null);
+
+  const tree = useViewQuery(
+    "responsibility-tree",
+    token !== null ? { projectId: projectId as never } : null,
+  );
+  const workspaces = Array.isArray(tree.data?.nodes) ? tree.data.nodes : [];
+
+  const detailQueries = useQueries({
+    queries: workspaces.map((node) => ({
+      queryKey: ["view", "workspace-detail", { workspaceId: node.workspaceId }],
+      enabled: token !== null,
+      queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+        fetchWorkspaceDetail(
+          node.workspaceId,
+          token,
+          signal,
+          session.reportUnauthenticated,
+        ),
+    })),
+  });
+
+  const {
+    state,
+    isLocked: submissionLocked,
+    submit,
+  } = useCommandSubmission({
+    actor,
+    token: token ?? undefined,
+    onSubmitted: () => {
+      pendingActionRef.current = null;
+      void queryClient.invalidateQueries({ queryKey: ["view"] });
+    },
+  });
+
+  const activeSandboxRules = useMemo(() => {
+    const out: Array<{
+      readonly workspaceId: string;
+      readonly workspaceName: string;
+      readonly expectedAuthorizationRevision: number;
+      readonly profile: "ReadOnly" | "WorkspaceWrite";
+      readonly networkMode: "Disabled" | "Restricted" | "Enabled";
+      readonly providerId: string;
+      readonly originKind: "Human" | "SystemInitialization" | "Parent";
+      readonly expiresAt: string | null;
+    }> = [];
+    workspaces.forEach((node, index) => {
+      const detail = detailQueries[index]?.data;
+      const auth = detail?.workspaceSandboxAuthorization;
+      const current = auth?.current;
+      if (
+        auth !== undefined &&
+        current !== null &&
+        current !== undefined &&
+        current.state === "Granted"
+      ) {
+        out.push({
+          workspaceId: node.workspaceId,
+          workspaceName: node.name,
+          expectedAuthorizationRevision: auth.expectedAuthorizationRevision,
+          profile: current.profile,
+          networkMode: current.networkPolicy.mode,
+          providerId: current.providerId,
+          originKind: current.origin.kind,
+          expiresAt: current.expiresAt,
+        });
+      }
+    });
+    return out;
+  }, [detailQueries, workspaces]);
+
+  const allGrants = useMemo(() => {
+    const byId = new Map<string, RememberedGrantItem>();
+    for (const grant of explicitGrants ?? []) {
+      byId.set(grant.permissionGrantId, grant);
+    }
+    workspaces.forEach((node, index) => {
+      const detail = detailQueries[index]?.data;
+      for (const grant of extractServerGrants(detail, node.name)) {
+        if (!byId.has(grant.permissionGrantId)) {
+          byId.set(grant.permissionGrantId, grant);
+        }
+      }
+    });
+    return [...byId.values()];
+  }, [detailQueries, explicitGrants, workspaces]);
+
+  const workspaceNames = useMemo(
+    () => new Map(workspaces.map((node) => [node.workspaceId, node.name])),
+    [workspaces],
+  );
+
+  const sendRevoke = (
+    commandType: "RevokeWorkspaceSandboxAuthorization" | "RevokePermission",
+    payload: Record<string, unknown>,
+  ): void => {
+    pendingActionRef.current = { commandType, payload };
+    void submit(commandType, projectId, payload);
+  };
+
+  const isLoading =
+    tree.isPending ||
+    (workspaces.length > 0 && detailQueries.some((q) => q.isPending));
+
+  return (
+    <Card title={t("governance.permissionsSelfHeal.rememberedRules.cardTitle")}>
+      <div className="flex flex-col gap-3">
+        <p className="m-0 text-small text-muted-foreground">
+          {t("governance.permissionsSelfHeal.rememberedRules.intro")}
+        </p>
+
+        {isLoading &&
+        activeSandboxRules.length === 0 &&
+        allGrants.length === 0 ? (
+          <Empty>
+            {t("governance.permissionsSelfHeal.rememberedRules.loading")}
+          </Empty>
+        ) : activeSandboxRules.length === 0 && allGrants.length === 0 ? (
+          <Empty>
+            {t("governance.permissionsSelfHeal.rememberedRules.empty")}
+          </Empty>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {activeSandboxRules.length > 0 ? (
+              <section
+                aria-label={t(
+                  "governance.permissionsSelfHeal.rememberedRules.sandboxAuthSection",
+                )}
+                className="flex flex-col gap-2"
+              >
+                <h3 className="m-0 font-sans text-caption font-bold text-muted-foreground">
+                  {t(
+                    "governance.permissionsSelfHeal.rememberedRules.sandboxAuthSection",
+                  )}
+                </h3>
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {activeSandboxRules.map((rule) => (
+                    <li
+                      key={`sbx:${rule.workspaceId}`}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-solid border-border bg-surface-subtle p-3"
+                    >
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="text-small text-foreground">
+                            {rule.workspaceName}
+                          </strong>
+                          <Badge tone="leaf">
+                            {rule.profile === "WorkspaceWrite"
+                              ? t(
+                                  "governance.permissionsSelfHeal.rememberedRules.profileReadWrite",
+                                )
+                              : t(
+                                  "governance.permissionsSelfHeal.rememberedRules.profileReadOnly",
+                                )}
+                          </Badge>
+                          <Badge tone="muted">
+                            {rule.networkMode === "Enabled"
+                              ? t(
+                                  "governance.permissionsSelfHeal.rememberedRules.networkEnabled",
+                                )
+                              : rule.networkMode === "Restricted"
+                                ? t(
+                                    "governance.permissionsSelfHeal.rememberedRules.networkRestricted",
+                                  )
+                                : t(
+                                    "governance.permissionsSelfHeal.rememberedRules.networkDisabled",
+                                  )}
+                          </Badge>
+                          <MonoText>{rule.providerId}</MonoText>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                          <span>
+                            {rule.originKind === "Human"
+                              ? t(
+                                  "governance.permissionsSelfHeal.rememberedRules.originHuman",
+                                )
+                              : rule.originKind === "Parent"
+                                ? t(
+                                    "governance.permissionsSelfHeal.rememberedRules.originParent",
+                                  )
+                                : t(
+                                    "governance.permissionsSelfHeal.rememberedRules.originSystem",
+                                  )}
+                          </span>
+                          <span>·</span>
+                          {rule.expiresAt === null ? (
+                            <span>
+                              {t(
+                                "governance.permissionsSelfHeal.rememberedRules.persistentBadge",
+                              )}
+                            </span>
+                          ) : (
+                            <span>
+                              {t(
+                                "governance.permissionsSelfHeal.rememberedRules.expiresAtPrefix",
+                              )}{" "}
+                              <TimeText at={rule.expiresAt} />
+                            </span>
+                          )}
+                          <TechnicalIdChip
+                            id={rule.workspaceId}
+                            label={t("views.technicalId.workspace")}
+                          />
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="quiet"
+                        disabled={submissionLocked}
+                        aria-label={t(
+                          "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuthAria",
+                          { workspaceName: rule.workspaceName },
+                        )}
+                        onClick={() =>
+                          sendRevoke("RevokeWorkspaceSandboxAuthorization", {
+                            workspaceId: rule.workspaceId,
+                            expectedAuthorizationRevision:
+                              rule.expectedAuthorizationRevision,
+                          })
+                        }
+                      >
+                        {t(
+                          "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuth",
+                        )}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            {allGrants.length > 0 ? (
+              <section
+                aria-label={t(
+                  "governance.permissionsSelfHeal.rememberedRules.rememberedGrantsSection",
+                )}
+                className="flex flex-col gap-2"
+              >
+                <h3 className="m-0 font-sans text-caption font-bold text-muted-foreground">
+                  {t(
+                    "governance.permissionsSelfHeal.rememberedRules.rememberedGrantsSection",
+                  )}
+                </h3>
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {allGrants.map((grant) => {
+                    const capText = readableCapability(grant.capability, t);
+                    const wsLabel =
+                      grant.workspaceName ??
+                      workspaceNames.get(grant.subjectRef as never) ??
+                      workspaceNames.get(grant.target as never);
+                    return (
+                      <li
+                        key={grant.permissionGrantId}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-solid border-border bg-surface-subtle p-3"
+                      >
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <strong className="text-small text-foreground">
+                              {capText}
+                            </strong>
+                            {wsLabel === undefined ? null : (
+                              <Badge tone="leaf">{wsLabel}</Badge>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                            <span>
+                              {grant.subjectKind === "WorkspaceAgent"
+                                ? t(
+                                    "governance.permissionsSelfHeal.rememberedRules.subjectWorkspace",
+                                  )
+                                : grant.subjectKind === "Execution"
+                                  ? t(
+                                      "governance.permissionsSelfHeal.rememberedRules.subjectExecution",
+                                    )
+                                  : t(
+                                      "governance.permissionsSelfHeal.rememberedRules.subjectUser",
+                                    )}
+                            </span>
+                            <span>·</span>
+                            {grant.expiresAt == null ? (
+                              <span>
+                                {t(
+                                  "governance.permissionsSelfHeal.rememberedRules.persistentBadge",
+                                )}
+                              </span>
+                            ) : (
+                              <span>
+                                {t(
+                                  "governance.permissionsSelfHeal.rememberedRules.expiresAtPrefix",
+                                )}{" "}
+                                <TimeText at={grant.expiresAt} />
+                              </span>
+                            )}
+                            <TechnicalIdChip
+                              id={grant.permissionGrantId}
+                              label={t("governance.forms.revokeTitle")}
+                            />
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="quiet"
+                          disabled={submissionLocked}
+                          aria-label={t(
+                            "governance.permissionsSelfHeal.rememberedRules.revokeRuleAria",
+                            { capability: capText },
+                          )}
+                          onClick={() =>
+                            sendRevoke("RevokePermission", {
+                              permissionGrantId: grant.permissionGrantId,
+                            })
+                          }
+                        >
+                          {t(
+                            "governance.permissionsSelfHeal.rememberedRules.revokeRule",
+                          )}
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
+          </div>
+        )}
+
+        <FormFeedback
+          state={state}
+          onRetry={() => {
+            const pending = pendingActionRef.current;
+            if (pending !== null) {
+              void submit(pending.commandType, projectId, pending.payload);
+            }
+          }}
+        />
+      </div>
+    </Card>
+  );
+}

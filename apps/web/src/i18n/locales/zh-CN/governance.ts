@@ -1,7 +1,9 @@
 import type { GovernanceMessages } from "../../types.js";
 import { governanceFormsZhCN } from "./governanceForms.js";
+import { permissionsSelfHealZhCN } from "./permissionsSelfHeal.js";
 
 export const governanceZhCN: GovernanceMessages = {
+  permissionsSelfHeal: permissionsSelfHealZhCN,
   capabilities: {
     CreateProject: "创建项目",
     RenameProject: "重命名项目",
