@@ -1,5 +1,8 @@
 # P7-GAP-01 — Vacant-workspace dependency attention channel (DEFERRED to P10)
 
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
 **Raised:** 2026-09-21, P7 contract targeted review (round 2, B-2 zero-candidate branch).
 **Disposition:** 2026-09-21, DEFERRED to P10 → **CLOSED 2026-09-22 at P10 completion**: implemented as the `WaitingOnVacantProducer` canonical-state-derived Attention view (`packages/projection-runtime/src/attention.ts`; join with the ¬Retired predicate; positive+negative fixtures in p10-attention-readmodel / p10-acceptance Story B; zero runtime mutation — canonical snapshots asserted). See `planning/results/P10.result.md`.
 

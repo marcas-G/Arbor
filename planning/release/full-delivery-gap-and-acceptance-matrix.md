@@ -1,6 +1,9 @@
 # Full Delivery Gap and Acceptance Matrix
 
-Status: **OPEN — planning audit only; not a design contract, implementation authorization, or release declaration.**
+Status: **CLOSED / ARCHIVED — historical 2026-10-12 (`v19` / `24598bb`) planning audit record; superseded for active release tracking by GitHub Milestones and Issues ([#72](https://github.com/marcas-G/Arbor/issues/72)).**
+
+> [!IMPORTANT]
+> **Archival Notice (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72))**: Do not use this historical `v19` matrix for live task or release tracking. All remaining release-acceptance tracks previously listed here as `OPEN` now live in **GitHub Milestones** (`Release Qualification & Packaging`, `Runtime & Product Hardening`) and **GitHub Issues** ([#77](https://github.com/marcas-G/Arbor/issues/77) installable artifact, [#78](https://github.com/marcas-G/Arbor/issues/78) schema v57 user-DB upgrade, [#79](https://github.com/marcas-G/Arbor/issues/79) / [#90](https://github.com/marcas-G/Arbor/issues/90) / [#76](https://github.com/marcas-G/Arbor/issues/76) native-OS sandbox & verifier command binding, [#80](https://github.com/marcas-G/Arbor/issues/80) clean-checkout packaging gate, [#85](https://github.com/marcas-G/Arbor/issues/85) real-provider qualification), alongside [`planning/release/rc-contract.json`](rc-contract.json).
 
 Audit baseline: `24598bbeba0dac6d1901f1f1781f7eb2c59a7f76` (`v19` candidate), audited 2026-10-12. The previously inspected source worktree was at `ed5fba00ee60e169cadf0df12395179862abd1e8`, whose only difference from this baseline was `tests/p9-acceptance.test.ts`; this matrix worktree starts at the exact baseline.
 

@@ -1,5 +1,8 @@
 # DG-05 — `Workspace.agentBinding` typing vs `AgentBinding` union
 
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
 ## Status
 
 RESOLVED — System Design v1.3 / DID v1.4.

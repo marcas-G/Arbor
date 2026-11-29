@@ -1,16 +1,24 @@
-# R5 — Source-size governance backlog
+# R5 — Source-size governance policy and historical decomposition log
 
-Status: partial inventory and ten completed structural slices; **not release qualified**.
+> [!IMPORTANT]
+> **Tracker Cutover (2026-11-29, Issue [#72](https://github.com/marcas-G/Arbor/issues/72))**: Active oversized-file decomposition tracking has moved out of this file into GitHub Epic **[#139](https://github.com/marcas-G/Arbor/issues/139)** under Milestone **Engineering & Governance Convergence**:
+> - **[#136](https://github.com/marcas-G/Arbor/issues/136)** — `apps/single-workspace` & `apps/web` production files (`13` files `> 800` lines on `master@279776ea`)
+> - **[#137](https://github.com/marcas-G/Arbor/issues/137)** — `packages/*` & `adapters/*` production files (`16` files `> 800` lines on `master@279776ea`)
+> - **[#138](https://github.com/marcas-G/Arbor/issues/138)** — Test suites, functional fixtures, and runner scripts (`59` files `> 800` lines on `master@279776ea`)
+>
+> Do not treat the historical `a468eddd` tables below as a live task queue; run `node scripts/governance/check-source-lines.mjs` for the exact live census and track decomposition slices in **#139**.
 
-Inventory base: `a468eddd439cf04a609c4e4b30f9e543084a9313`.
+Status: policy reference and historical record of the initial ten structural slices (`a468eddd` → `2026-11-25`).
+
+Historical inventory base: `a468eddd439cf04a609c4e4b30f9e543084a9313`.
 Implementation head before architecture/doc follow-up: `e3619eccb003a6e16db3bec5d8e34d55b9d09247`.
-Policy: `scripts/governance/source-lines-lib.mjs` defines the source extension set and the 800-line maximum; do not exclude tests or adapters merely to pass the gate. The strict checkout scan is `pnpm check:source-lines` (or `node scripts/governance/check-source-lines.mjs`, no package install needed for that script). Transition mode with an explicit baseline is diagnostic and does not satisfy the final strict gate.
+Policy: `scripts/governance/source-lines-lib.mjs` defines the source extension set and the 800-line maximum; do not exclude tests or adapters merely to pass the gate. The strict checkout scan is `pnpm check:source-lines` (or `node scripts/governance/check-source-lines.mjs`, no package install needed for that script). Transition mode with an explicit baseline (`--baseline`) prevents regressions on `master` PRs, while strict whole-tree compliance (`overLimit: 0`) remains required on the release promotion SHA (`CONTRIBUTING.md`, tracked in [#139](https://github.com/marcas-G/Arbor/issues/139)).
 
-## Inventory scope and limitations
+## Inventory scope and limitations (historical `a468eddd` snapshot)
 
-The complete recursive Git tree was fetched at the inventory base (not truncated): 4,182 entries, 1,563 paths matching the current source policy, including 704 under package/app/adapter src directories. 100 source blobs are at most 800 bytes and therefore cannot contain more than 800 lines under the current newline definition. The other files require content inspection. Byte size was used only to prioritize retrieval, never as a line-count result. The first 34 large production files and 16 large test files were fetched and individually counted; this is a partial inventory, not a complete list of violations. The counts are a snapshot of the inspected versions; subsequent changes must be rechecked on a checkout.
+The complete recursive Git tree was fetched at the inventory base (not truncated): 4,182 entries, 1,563 paths matching the current source policy, including 704 under package/app/adapter src directories. 100 source blobs are at most 800 bytes and therefore cannot contain more than 800 lines under the current newline definition. The other files require content inspection. Byte size was used only to prioritize retrieval, never as a line-count result. The first 34 large production files and 16 large test files were fetched and individually counted; this is a historical snapshot at `a468eddd`, superseded for active tracking by `node scripts/governance/check-source-lines.mjs` and GitHub Epic [#139](https://github.com/marcas-G/Arbor/issues/139).
 
-## Production priority queue
+## Historical production snapshot (`a468eddd` — live queue migrated to [#136](https://github.com/marcas-G/Arbor/issues/136) & [#137](https://github.com/marcas-G/Arbor/issues/137))
 
 | Owner / source path | Inspected lines | R5 disposition |
 |---|---:|---|
@@ -49,7 +57,7 @@ The complete recursive Git tree was fetched at the inventory base (not truncated
 | packages/application/src/commands/conclude-verification.ts | 848 | pending |
 | adapters/persistence-sqlite/src/sandbox-policy-requirement-read-port.ts | 819 | pending |
 
-## Test priority queue
+## Historical test snapshot (`a468eddd` — B5 split completed on listed monoliths; remaining `>800`-line suites tracked in [#138](https://github.com/marcas-G/Arbor/issues/138))
 
 | Test path | Inspected lines |
 |---|---:|

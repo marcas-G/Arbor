@@ -1,8 +1,11 @@
 # FT-DG-01 — UI-created Project has no executable ResourceBoundary
 
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
 ## Status
 
-**OPEN — PRODUCT/DESIGN DECISION REQUIRED**
+**CLOSED / ARCHIVED — Host-admitted directory/profile resource admission landed** (DID v1.35 + §4.1D; `packages/application/src/commands/create-project.ts`, `apps/single-workspace/src/project-directories.ts`, `apps/web/src/commands/forms/CreateProjectForm.tsx`; negative and browser admission suites active in `tests/f21-create-project-resource-admission.test.ts`, `tests/functional/process/command-input-validation.functional.test.ts`, and `tests/functional/ui/f21-project-resource.spec.ts`).
 
 ## User-visible failure
 

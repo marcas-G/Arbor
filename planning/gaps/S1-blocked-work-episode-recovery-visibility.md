@@ -1,6 +1,9 @@
 # S1 Blocked Work Episode Recovery Visibility — Design Gap
 
-**Status:** OPEN — candidate contract only; no `docs/design/**` changes.
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
+**Status:** CLOSED / ARCHIVED — `BlockedWorkEpisodeView` with durable blockers and `reasonCode` landed (`packages/projection-runtime/src/work-detail.ts` and `tests/functional/process/recovery-verdicts.functional.test.ts`).
 
 ## Failure evidence
 

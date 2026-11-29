@@ -1,5 +1,8 @@
 # FT-DG-02 — 完成后的 Work 无法继续查看（已解决）
 
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
 ## 状态
 
 **CLOSED**。治理合同已接受并落地为 System Design v1.10 / DID v1.32；

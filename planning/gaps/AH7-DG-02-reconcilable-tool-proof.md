@@ -1,7 +1,9 @@
 # AH7-DG-02 — Reconcilable shell 缺少可执行的外部现实核对合同
 
-状态：**OPEN / 需人工治理**。影响 AH7 的“外部效果已发生、P4 settlement 未提交”
-崩溃窗口。
+> [!NOTE]
+> **Archived Design Gap (2026-11-29, [#72](https://github.com/marcas-G/Arbor/issues/72) / [#84](https://github.com/marcas-G/Arbor/issues/84))**: Historical pre-closure design gap record retained as audit evidence. All 44 `planning/gaps/` records are verified resolved/closed against `master`; active defects, proposals, and milestones are tracked in [GitHub Issues](https://github.com/marcas-G/Arbor/issues).
+
+状态：**CLOSED / ARCHIVED — ToolReconciliationPort 与现实核对合同已落地**（`packages/ports/src/tool-reconciliation.ts`、migration `user_version 39`；场景验证位于 `tests/functional/process/acceptance-7/`，原单文件已按场景拆分）。下文保留治理前恢复反例作为历史审计记录。
 
 ## 真实恢复反例
 
