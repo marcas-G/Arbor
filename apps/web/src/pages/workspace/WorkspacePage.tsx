@@ -55,6 +55,7 @@ import { statusTone } from "../../tokens.js";
 import { CurrentWorkView } from "../../views/CurrentWorkView.js";
 import { DependencyView } from "../../views/DependencyView.js";
 import { InboxView } from "../../views/InboxView.js";
+import { LocalPreviewCard } from "../../views/LocalPreviewCard.js";
 import {
   EnumBadge,
   SandboxPolicySummary,
@@ -259,6 +260,12 @@ function OverviewTab({
   const { t } = useI18n();
   const detail = useViewQuery("workspace-detail", { workspaceId });
   const currentWork = useViewQuery("current-work", { workspaceId });
+  const tree = useViewQuery("responsibility-tree", {
+    projectId: projectId as ProjectId,
+  });
+  const treeNode = Array.isArray(tree.data?.nodes)
+    ? tree.data.nodes.find((node) => node.workspaceId === workspaceId)
+    : undefined;
   const session = useSession();
   const queryClient = useQueryClient();
   const [candidateReadInvalidatedAt, setCandidateReadInvalidatedAt] = useState<
@@ -308,6 +315,15 @@ function OverviewTab({
         <ProblemCard problem={asProblem(detail.error)} />
       ) : (
         <>
+          <LocalPreviewCard
+            projectId={projectId}
+            workspaceId={workspaceId}
+            workspaceName={treeNode?.name ?? t("views.workspace.titleFallback")}
+            activeExecutionPresent={
+              detail.data.currentWork?.activeExecution != null
+            }
+            projectedSource={detail.data}
+          />
           <Card title={t("views.workspace.pendingWorks")}>
             {detail.data.pendingWorks.length === 0 ? (
               <Empty>{t("views.workspace.noPendingWorks")}</Empty>

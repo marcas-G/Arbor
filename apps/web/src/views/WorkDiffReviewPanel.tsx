@@ -1,0 +1,378 @@
+/**
+ * F3.2 — Multi-File Diff & Independent Verifier Co-Located Review Panel.
+ *
+ * Mounted in `WorkPage.tsx` and `AcceptWorkOutcomeForm.tsx` so human acceptance
+ * reviews both the changed file tree / Unified-Split syntax-highlighted diff
+ * AND what Independent Verification actually executed (criteria, test commands,
+ * exit codes, evidence refs, and log excerpt).
+ */
+import type {
+  Problem,
+  VerificationRes,
+  WorkDetailRes,
+} from "@arbor/api-contracts";
+import { useMemo, useState } from "react";
+import { Badge } from "../components/Badge.js";
+import { Button } from "../components/Button.js";
+import { Card } from "../components/Card.js";
+import { Empty } from "../components/Empty.js";
+import { MonoText } from "../components/MonoText.js";
+import {
+  resolveEnumLabel,
+  VERIFICATION_VERDICT_MAP,
+} from "../i18n/enumMaps.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import type { TranslateFn } from "../i18n/types.js";
+import { cn } from "../lib/utils.js";
+import { ProblemCard } from "../problems/ProblemCard.js";
+import { statusTone, type Tone } from "../tokens.js";
+import { DiffFileViewer } from "./DiffFileViewer.js";
+import {
+  computeDiffFiles,
+  type DiffFileStatus,
+  type DiffViewMode,
+  extractProjectedDiffFiles,
+  extractProjectedVerifierSummary,
+  type ProjectedChangedFile,
+  type ProjectedCommandRun,
+  type ProjectedVerifierSummary,
+} from "./diffModel.js";
+import { EnumBadge } from "./shared.js";
+import { VerificationView } from "./VerificationView.js";
+
+export type {
+  DiffFileStatus,
+  DiffViewMode,
+  ProjectedChangedFile,
+  ProjectedCommandRun,
+  ProjectedVerifierSummary,
+};
+
+const statusBadgeMeta = (
+  status: DiffFileStatus,
+  t: TranslateFn,
+): { readonly label: string; readonly tone: Tone } => {
+  switch (status) {
+    case "Added":
+      return { label: t("devtoolsOps.diffReview.statusAdded"), tone: "leaf" };
+    case "Deleted":
+      return {
+        label: t("devtoolsOps.diffReview.statusDeleted"),
+        tone: "danger",
+      };
+    case "Renamed":
+      return {
+        label: t("devtoolsOps.diffReview.statusRenamed"),
+        tone: "attention",
+      };
+    default:
+      return { label: t("devtoolsOps.diffReview.statusModified"), tone: "sky" };
+  }
+};
+
+function VerifierExecutionDetails({
+  summary,
+}: {
+  readonly summary: ProjectedVerifierSummary | null;
+}) {
+  const { t } = useI18n();
+  if (summary === null) {
+    return (
+      <p className="m-0 text-caption text-muted-foreground">
+        {t("devtoolsOps.diffReview.noExecutedCommands")}
+      </p>
+    );
+  }
+  const combinedLog =
+    summary.logExcerpt ??
+    summary.commands
+      .map((cmd) => cmd.logExcerpt)
+      .filter((item): item is string => typeof item === "string")
+      .join("\n\n");
+
+  return (
+    <div className="flex flex-col gap-ui-2 border-t border-solid border-border pt-ui-2">
+      <span className="font-sans text-caption font-semibold text-muted-foreground">
+        {t("devtoolsOps.diffReview.executedCommandsLabel")}
+      </span>
+      {summary.commands.length === 0 ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {t("devtoolsOps.diffReview.noExecutedCommands")}
+        </p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-ui-2 p-0">
+          {summary.commands.map((cmd, idx) => (
+            <li
+              key={`${String(idx)}-${cmd.command}`}
+              className="flex flex-col gap-ui-1 rounded-sm border border-solid border-border bg-surface-subtle p-ui-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <MonoText>{cmd.command}</MonoText>
+                <div className="flex items-center gap-1.5">
+                  {cmd.durationMs === undefined ? null : (
+                    <span className="font-mono text-caption tabular-nums text-muted-foreground">
+                      {t("devtoolsOps.diffReview.durationMs", {
+                        ms: cmd.durationMs,
+                      })}
+                    </span>
+                  )}
+                  <Badge
+                    tone={
+                      cmd.exitCode === 0
+                        ? "leaf"
+                        : cmd.exitCode === null
+                          ? "muted"
+                          : "danger"
+                    }
+                  >
+                    {cmd.exitCode === null
+                      ? t("devtoolsOps.diffReview.exitCodeUnknown")
+                      : t("devtoolsOps.diffReview.exitCodeBadge", {
+                          code: cmd.exitCode,
+                        })}
+                  </Badge>
+                </div>
+              </div>
+              {cmd.cwd === undefined ? null : (
+                <span className="text-caption text-muted-foreground">
+                  {t("devtoolsOps.diffReview.workingDirLabel", {
+                    cwd: cmd.cwd,
+                  })}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {combinedLog.trim().length > 0 ? (
+        <details className="flex flex-col gap-ui-1">
+          <summary className="min-h-6 cursor-pointer py-1 font-sans text-small font-semibold text-primary">
+            {t("devtoolsOps.diffReview.logExcerptSummary")}
+          </summary>
+          <pre className="m-0 max-h-64 overflow-auto rounded-sm border border-solid border-border bg-surface-subtle p-ui-2 font-mono text-caption text-foreground">
+            {combinedLog}
+          </pre>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+export interface WorkDiffReviewPanelProps {
+  readonly work?: WorkDetailRes | undefined;
+  readonly verification?: VerificationRes | undefined;
+  readonly verificationPending?: boolean | undefined;
+  readonly verificationError?: Problem | null | undefined;
+  readonly diffFiles?: ReadonlyArray<ProjectedChangedFile> | undefined;
+  readonly verifierSummary?: ProjectedVerifierSummary | undefined;
+  readonly compact?: boolean | undefined;
+}
+
+export function WorkDiffReviewPanel({
+  work,
+  verification,
+  verificationPending = false,
+  verificationError = null,
+  diffFiles,
+  verifierSummary,
+  compact = false,
+}: WorkDiffReviewPanelProps) {
+  const { t } = useI18n();
+  const [mode, setMode] = useState<DiffViewMode>("unified");
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+
+  const rawFiles = useMemo(
+    () => diffFiles ?? extractProjectedDiffFiles(work, verification),
+    [diffFiles, work, verification],
+  );
+  const computedFiles = useMemo(() => computeDiffFiles(rawFiles), [rawFiles]);
+  const resolvedVerifierSummary = useMemo(
+    () =>
+      verifierSummary ?? extractProjectedVerifierSummary(verification, work),
+    [verifierSummary, verification, work],
+  );
+
+  const activeFile =
+    computedFiles.find((item) => item.path === selectedPath) ??
+    computedFiles[0] ??
+    null;
+
+  const totalAdded = computedFiles.reduce((sum, f) => sum + f.addedLines, 0);
+  const totalRemoved = computedFiles.reduce(
+    (sum, f) => sum + f.removedLines,
+    0,
+  );
+
+  const compactVerdict =
+    verification?.verdict == null
+      ? null
+      : resolveEnumLabel(VERIFICATION_VERDICT_MAP, verification.verdict, t);
+
+  const diffColumn = (
+    <div className="flex min-w-0 flex-col gap-ui-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="font-sans text-small font-semibold text-foreground">
+            {t("devtoolsOps.diffReview.changedFilesHeading")}
+          </strong>
+          {computedFiles.length > 0 ? (
+            <span className="font-mono text-caption tabular-nums text-muted-foreground">
+              {t("devtoolsOps.diffReview.filesSummary", {
+                count: computedFiles.length,
+                added: totalAdded,
+                removed: totalRemoved,
+              })}
+            </span>
+          ) : null}
+        </div>
+        {computedFiles.length > 0 ? (
+          <fieldset
+            aria-label={t("devtoolsOps.diffReview.modeGroupAria")}
+            className="m-0 inline-flex items-center gap-1 border-0 p-0"
+          >
+            <Button
+              variant={mode === "unified" ? "primary" : "quiet"}
+              aria-pressed={mode === "unified"}
+              onClick={() => setMode("unified")}
+            >
+              {t("devtoolsOps.diffReview.modeUnified")}
+            </Button>
+            <Button
+              variant={mode === "split" ? "primary" : "quiet"}
+              aria-pressed={mode === "split"}
+              onClick={() => setMode("split")}
+            >
+              {t("devtoolsOps.diffReview.modeSplit")}
+            </Button>
+          </fieldset>
+        ) : null}
+      </div>
+
+      {computedFiles.length === 0 ? (
+        <Empty>{t("devtoolsOps.diffReview.noProjectedDiff")}</Empty>
+      ) : (
+        <div className="grid grid-cols-[minmax(13rem,17rem)_minmax(0,1fr)] gap-ui-3 max-[64rem]:grid-cols-1">
+          <nav
+            aria-label={t("devtoolsOps.diffReview.changedFilesNavAria")}
+            className="flex flex-col gap-ui-1 rounded-md border border-solid border-border bg-surface-subtle p-ui-2"
+          >
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              {computedFiles.map((file) => {
+                const badge = statusBadgeMeta(file.status, t);
+                const isSelected = activeFile?.path === file.path;
+                return (
+                  <li key={file.path}>
+                    <button
+                      type="button"
+                      aria-current={isSelected ? "true" : undefined}
+                      onClick={() => setSelectedPath(file.path)}
+                      className={cn(
+                        "flex min-h-[var(--arbor-row-height)] w-full cursor-pointer flex-col gap-1 rounded-sm border border-solid px-ui-2 py-ui-1 text-left transition focus-visible:outline-2 focus-visible:outline-ring",
+                        isSelected
+                          ? "border-primary bg-accent text-foreground"
+                          : "border-transparent bg-transparent text-foreground hover:border-border hover:bg-card",
+                      )}
+                    >
+                      <span className="truncate font-mono text-caption font-medium">
+                        {file.path}
+                      </span>
+                      <span className="flex flex-wrap items-center justify-between gap-1">
+                        <Badge tone={badge.tone}>{badge.label}</Badge>
+                        <span className="inline-flex items-center gap-1.5 font-mono text-caption tabular-nums">
+                          <span className="text-accent-foreground">
+                            +{file.addedLines}
+                          </span>
+                          <span className="text-destructive">
+                            -{file.removedLines}
+                          </span>
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          {activeFile === null ? null : (
+            <DiffFileViewer file={activeFile} mode={mode} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const verifierColumn = (
+    <div className="flex min-w-0 flex-col gap-ui-3 rounded-md border border-solid border-border bg-card p-ui-3">
+      <strong className="font-sans text-small font-semibold text-foreground">
+        {t("devtoolsOps.diffReview.verifierCardTitle")}
+      </strong>
+      {verificationPending ? (
+        <Empty>{t("views.loading")}</Empty>
+      ) : verificationError !== null && verificationError !== undefined ? (
+        <ProblemCard problem={verificationError} />
+      ) : verification === undefined ? (
+        <Empty>{t("devtoolsOps.diffReview.verifierNoData")}</Empty>
+      ) : compact ? (
+        <div className="flex flex-col gap-ui-2">
+          <div className="flex flex-wrap items-center gap-ui-2">
+            <span className="text-caption text-muted-foreground">
+              {t("views.verification.overallResult")}
+            </span>
+            {compactVerdict === null ? (
+              <Badge tone="attention">
+                {t("views.verification.noConclusion")}
+              </Badge>
+            ) : (
+              <EnumBadge
+                label={compactVerdict.label}
+                raw={compactVerdict.raw}
+                known={compactVerdict.known}
+                tone={
+                  compactVerdict.known
+                    ? statusTone(compactVerdict.raw)
+                    : "muted"
+                }
+              />
+            )}
+          </div>
+          <VerifierExecutionDetails summary={resolvedVerifierSummary} />
+        </div>
+      ) : (
+        <>
+          <VerificationView view={verification} />
+          <VerifierExecutionDetails summary={resolvedVerifierSummary} />
+        </>
+      )}
+    </div>
+  );
+
+  const gridContent = (
+    <div
+      className={cn(
+        "grid gap-ui-4",
+        compact
+          ? "grid-cols-1"
+          : "grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)] max-[80rem]:grid-cols-1",
+      )}
+    >
+      {diffColumn}
+      {verifierColumn}
+    </div>
+  );
+
+  if (compact) {
+    return (
+      <section
+        aria-label={t("devtoolsOps.diffReview.sectionTitle")}
+        className="flex flex-col gap-ui-3 rounded-md border border-solid border-border bg-surface-subtle p-ui-3"
+      >
+        {gridContent}
+      </section>
+    );
+  }
+
+  return (
+    <Card title={t("devtoolsOps.diffReview.sectionTitle")}>{gridContent}</Card>
+  );
+}

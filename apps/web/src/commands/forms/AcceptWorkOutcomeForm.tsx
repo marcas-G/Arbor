@@ -5,6 +5,7 @@
  * retry-locked transport retries like the commandId, cleared on settlement or
  * explicit abandon.
  */
+import type { VerificationRes, WorkDetailRes } from "@arbor/api-contracts";
 import type { FormEvent } from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { type Resolver, useForm } from "react-hook-form";
@@ -12,6 +13,11 @@ import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
+import {
+  type ProjectedChangedFile,
+  type ProjectedVerifierSummary,
+  WorkDiffReviewPanel,
+} from "../../views/WorkDiffReviewPanel.js";
 import { makeAcceptWorkOutcomeSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
@@ -31,6 +37,10 @@ export function AcceptWorkOutcomeForm({
   targetWorkRevision,
   verificationId,
   token,
+  work,
+  verification,
+  diffFiles,
+  verifierSummary,
   onSubmitted,
   onAbandonRefetch,
 }: {
@@ -40,6 +50,10 @@ export function AcceptWorkOutcomeForm({
   readonly targetWorkRevision: number;
   readonly verificationId: string;
   readonly token?: string | undefined;
+  readonly work?: WorkDetailRes | undefined;
+  readonly verification?: VerificationRes | undefined;
+  readonly diffFiles?: ReadonlyArray<ProjectedChangedFile> | undefined;
+  readonly verifierSummary?: ProjectedVerifierSummary | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
@@ -89,6 +103,18 @@ export function AcceptWorkOutcomeForm({
         className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
         onSubmit={doSubmit}
       >
+        {work !== undefined ||
+        verification !== undefined ||
+        diffFiles !== undefined ||
+        verifierSummary !== undefined ? (
+          <WorkDiffReviewPanel
+            work={work}
+            verification={verification}
+            diffFiles={diffFiles}
+            verifierSummary={verifierSummary}
+            compact
+          />
+        ) : null}
         <p>{t("governance.forms.acceptConfirm")}</p>
         <FormFeedback
           state={state}

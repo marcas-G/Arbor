@@ -1,8 +1,9 @@
+import type { DevtoolsOpsMessages } from "./devtoolsOpsTypes.js";
 import type { ModelServicesMessages } from "./modelServicesTypes.js";
 import type { PermissionsSelfHealMessages } from "./permissionsSelfHealTypes.js";
 import type { ViewsMessages } from "./viewsTypes.js";
 
-export type { ModelServicesMessages, ViewsMessages };
+export type { DevtoolsOpsMessages, ModelServicesMessages, ViewsMessages };
 export type Locale = "zh-CN" | "en";
 
 export const LOCALE_STORAGE_KEY = "arbor.locale.v1";
@@ -534,6 +535,7 @@ export interface Messages {
   readonly governance: GovernanceMessages;
   readonly problems: ProblemsMessages;
   readonly settings: SettingsMessages;
+  readonly devtoolsOps: DevtoolsOpsMessages;
 }
 
 type DotPath<T> = T extends string

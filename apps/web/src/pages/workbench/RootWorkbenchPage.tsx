@@ -18,6 +18,7 @@ import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import { LocalPreviewCard } from "../../views/LocalPreviewCard.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 import { ConversationTab } from "../workspace/ConversationTab.js";
 import {
@@ -163,6 +164,16 @@ function TreePane({
                 {selected.currentWork?.objective ??
                   t("views.workbench.noCurrentWork")}
               </span>
+              <LocalPreviewCard
+                projectId={projectId}
+                workspaceId={selected.workspaceId}
+                workspaceName={selected.name}
+                activeExecutionPresent={
+                  selected.currentWork?.activeExecution != null
+                }
+                projectedSource={selected}
+                compact
+              />
               <Button
                 variant="quiet"
                 onClick={() => {
