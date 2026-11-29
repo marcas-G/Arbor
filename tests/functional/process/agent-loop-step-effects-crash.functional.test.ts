@@ -413,17 +413,29 @@ describe("Observation to StepEffectsCommitted process crash", () => {
       const recovered = await waitForPublic(
         async () => durableSnapshot(fixture.databaseFile),
         (value) =>
-          value.steps.some(
+          targetProviderCalls > 1 ||
+          (value.steps.some(
             (step) =>
               step.execution_id === hit.executionId &&
               step.logical_step_no === 0 &&
               step.state === "NextStepReady",
           ) &&
-          value.steps.some(
-            (step) =>
-              step.execution_id === hit.executionId &&
-              step.logical_step_no === 1,
-          ),
+            value.steps.some(
+              (step) =>
+                step.execution_id === hit.executionId &&
+                step.logical_step_no === 1,
+            ) &&
+            value.actions.some(
+              (action) =>
+                action.execution_id === hit.executionId &&
+                Number(action.logical_step_no ?? -1) === 1 &&
+                action.state !== "Pending",
+            ) &&
+            value.executions.some(
+              (execution) =>
+                execution.execution_id === hit.executionId &&
+                execution.settled_at !== null,
+            )),
         45_000,
       ).catch((error: unknown) => {
         const latest = durableSnapshot(fixture.databaseFile);
@@ -438,6 +450,9 @@ describe("Observation to StepEffectsCommitted process crash", () => {
           `AH11 recovery timed out: ${error instanceof Error ? error.message : String(error)}; diagnostic=${JSON.stringify(
             {
               executionId: hit.executionId,
+              executions: latest.executions.filter(
+                (execution) => execution.execution_id === hit.executionId,
+              ),
               steps: latest.steps.filter(
                 (step) => step.execution_id === hit.executionId,
               ),
@@ -477,15 +492,29 @@ describe("Observation to StepEffectsCommitted process crash", () => {
         killedTargetInvocationIds.has(artifact.invocation_id),
       );
       expect(recoveredCrashedStepActions).toEqual(killedTargetActions);
-      // The resumed successor may already have parked itself in its Manual
-      // wait by the time the poll observes step 1 — that is legitimate
-      // successor progress, never a replay of the crashed step's read.
+      // Wait for the resumed successor step to finish applying its Manual wait
+      // and settle the execution before asserting, rather than racing the
+      // Pending -> Applied action transition on logical_step_no = 1.
+      expect(recoveredSuccessorActions).toEqual([
+        expect.objectContaining({
+          execution_id: hit.executionId,
+          logical_step_no: 1,
+          action_index: 0,
+          action_kind: "wait",
+          state: "Applied",
+        }),
+      ]);
       expect(
-        recoveredSuccessorActions.every(
-          (action) =>
-            action.action_kind === "wait" && action.state === "Applied",
+        recovered.executions.filter(
+          (execution) => execution.execution_id === hit.executionId,
         ),
-      ).toBe(true);
+      ).toEqual([
+        expect.objectContaining({
+          execution_id: hit.executionId,
+          settled_at: expect.any(String),
+          settlement_kind: "Completed",
+        }),
+      ]);
       expect(recoveredTargetInvocations).toEqual(killedTargetInvocations);
       expect(recoveredTargetResults).toEqual(killedTargetResults);
       expect(recoveredTargetArtifacts).toEqual(killedTargetArtifacts);
