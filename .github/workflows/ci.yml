@@ -188,6 +188,9 @@ jobs:
       - name: Naming rule unit tests
         run: pnpm test:naming
 
+      - name: RC contract and report checks
+        run: node --test scripts/release/report-rc.test.mjs
+
       - name: Design-chain integrity check
         run: node scripts/governance/check-design-chain.mjs
 

@@ -13,6 +13,12 @@ import {
   WorkspaceId,
 } from "@arbor/domain";
 import {
+  acquireMaintenanceWriterExclusion,
+  databaseWriterLockLayer,
+  preparePrimaryDatabasePath,
+  releaseDatabaseWriterPermit,
+} from "@arbor/persistence-sqlite";
+import {
   Clock,
   ConversationResponseJobStore,
   ExecutionRepository,
@@ -35,18 +41,18 @@ const TARGET_WORKSPACE_ID = parse(WorkspaceId)(
 const LOCAL_ADMIN = parse(Principal)("user:local-resource-admin");
 const LOCAL_ACTOR = parse(Actor)("user:local-resource-admin");
 
-const usage =
-  "Usage: powershell -ExecutionPolicy Bypass -File .\\scripts\\shrink-acceptance-boundary.ps1 " +
-  "-Mode Preview -WorkspaceId ws_01a12e7b-6329-79bc-960f-d2364b70e683 " +
-  "-ProviderConfig <existing-config> (Apply adds -ExpectedRevision N)";
+export const usage =
+  "Usage: node apps/single-workspace/dist/resource-boundary-shrink-ops.js " +
+  "(--preview | --apply) --workspace ws_01a12e7b-6329-79bc-960f-d2364b70e683 " +
+  "[--expected-revision N]";
 
-interface Options {
+export interface Options {
   readonly mode: "preview" | "apply";
   readonly workspaceId: string;
   readonly expectedRevision?: number;
 }
 
-const parseArgs = (args: ReadonlyArray<string>): Options => {
+export const parseArgs = (args: ReadonlyArray<string>): Options => {
   const values = new Map<string, string>();
   const flags = new Set<string>();
   for (let index = 0; index < args.length; index += 1) {
@@ -294,20 +300,54 @@ const run = (options: Options) =>
     }
   });
 
+export const verifyOfflineWriterExclusion = (
+  databaseFile: string,
+  busyTimeoutMs = 1000,
+): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    const prepared = preparePrimaryDatabasePath(databaseFile);
+    if (!("databaseFilename" in prepared)) {
+      return yield* Effect.fail(
+        new Error(
+          `offline writer lock check failed (${prepared.code}); ensure the database path is valid and stop the daemon before running`,
+        ),
+      );
+    }
+    yield* Effect.scoped(
+      Effect.provide(
+        Effect.acquireUseRelease(
+          acquireMaintenanceWriterExclusion(),
+          () => Effect.void,
+          (permit) => releaseDatabaseWriterPermit(permit).pipe(Effect.orDie),
+        ),
+        databaseWriterLockLayer(prepared.writerLockFilename, busyTimeoutMs),
+      ),
+    ).pipe(
+      Effect.mapError((cause) => {
+        const code =
+          typeof cause === "object" && cause !== null && "code" in cause
+            ? String(cause.code)
+            : "writer-lock-busy";
+        return new Error(
+          `offline writer lock preflight failed (${code}); stop any running Arbor daemon before running`,
+        );
+      }),
+    );
+  });
+
 const entrypoint = process.argv[1];
 if (
   entrypoint !== undefined &&
   import.meta.url === pathToFileURL(entrypoint).href
 ) {
   try {
-    if (process.env.ARBOR_RELEASE_OFFLINE_CHECKED !== "1") {
-      throw new Error(
-        "run through scripts/shrink-acceptance-boundary.ps1 so PID/port state is checked before SQLite opens",
-      );
-    }
     const options = parseArgs(process.argv.slice(2));
+    const databaseFile = process.env.ARBOR_DB ?? "./arbor-slice.db";
     Effect.runPromise(
-      Effect.scoped(Effect.provide(run(options), main())),
+      Effect.gen(function* () {
+        yield* verifyOfflineWriterExclusion(databaseFile);
+        yield* Effect.scoped(Effect.provide(run(options), main()));
+      }),
     ).catch((error: unknown) => {
       process.stderr.write(
         `${error instanceof Error ? error.message : "resource boundary shrink failed"}\n${usage}\n`,

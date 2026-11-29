@@ -2,7 +2,8 @@
 # Local parallel functional-lane sweep: surface ALL failures in one pass.
 # Each shard gets its own TMPDIR (per-test isolation is already fixture-level).
 set -u
-cd /home/lgao/work/web/arbor
+ARBOR_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ARBOR_ROOT"
 OUT=/tmp/funct-sweep
 rm -rf "$OUT"; mkdir -p "$OUT"
 mapfile -t FILES < <(find tests/functional -name "*.functional.test.ts" | sort)
@@ -12,7 +13,7 @@ PER=$(( (TOTAL + N - 1) / N ))
 for ((s=0; s<N; s++)); do
   (
     SH=$((s+1))
-    DIR="$OUT/shard-$SH"; mkdir -p "$DIR"; RWT="/home/lgao/work/web/arbor/.sweep-tmp/shard-$SH"; mkdir -p "$RWT"
+    DIR="$OUT/shard-$SH"; mkdir -p "$DIR"; RWT="$ARBOR_ROOT/.sweep-tmp/shard-$SH"; mkdir -p "$RWT"
     START=$((s*PER)); END=$((START+PER))
     PART=("${FILES[@]:START:PER}")
     [ ${#PART[@]} -eq 0 ] && exit 0

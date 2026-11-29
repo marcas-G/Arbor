@@ -10,6 +10,7 @@ coverage/
 *.db-wal
 *.tar.gz
 arbor-*-preview-*
+arbor-*-linux-*
 .worktrees/
 
 # capability real-provider config (may contain a literal apiKey)

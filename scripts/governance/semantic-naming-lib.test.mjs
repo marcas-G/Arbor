@@ -134,6 +134,54 @@ test("test-name rule matches describe/it/test literals opening with a code", () 
     assert.equal(testNameViolation(line), null, line);
 });
 
+test("symbol rule catches SCREAMING_SNAKE_CASE, mid-word codes, F<N> prefixes, and typed exports without false positives", () => {
+  const c = "export const ";
+  const f = "export function ";
+  const t = "export type ";
+  const cls = "export class ";
+  const cases = [
+    [`${c}P39_WRITER_LOCK_DDL = \`...\`;`, "P39_WRITER_LOCK_DDL"],
+    [
+      `${c}PINNED_P45_BACKFILL_SOURCE_SHA256 = "abc";`,
+      "PINNED_P45_BACKFILL_SOURCE_SHA256",
+    ],
+    [`${c}AH7_SCENARIOS = [];`, "AH7_SCENARIOS"],
+    [`${c}F18_CASE_BUDGET = 10;`, "F18_CASE_BUDGET"],
+    [`${c}NOT_P39_RECEIPT = "no";`, "NOT_P39_RECEIPT"],
+    [`${f}makeP1CommandHandlers() {}`, "makeP1CommandHandlers"],
+    [`${f}runP39SqliteMaintenance<T>() {}`, "runP39SqliteMaintenance"],
+    [
+      `${t}SelectedP39RecoveryEvidence = string;`,
+      "SelectedP39RecoveryEvidence",
+    ],
+    [`${f}canonicalP6InboxJson() {}`, "canonicalP6InboxJson"],
+    [`${f}waitForF18Public() {}`, "waitForF18Public"],
+    [`${t}F18CaseDiagnostics = { ok: boolean };`, "F18CaseDiagnostics"],
+    [`${c}F18StageRecord: Record<string, unknown> = {};`, "F18StageRecord"],
+    [
+      `${c}P1CommandHandlerRegistryLive: Layer.Layer<never> =`,
+      "P1CommandHandlerRegistryLive",
+    ],
+    [`${cls}F18Runner implements Disposable {`, "F18Runner"],
+  ];
+  for (const [line, expected] of cases) {
+    assert.equal(symbolViolation(line)?.symbol, expected, line);
+  }
+
+  for (const line of [
+    "export const sha256 = createHash('sha256');",
+    "export const schemaV57 = 57;",
+    "export const http2Frame = { id: 1 };",
+    "export const p2pTransport = { ready: true };",
+    "export const utf16Units = 2;",
+    "export const UTF16_MAX = 0xffff;",
+    "export const EXE_DF1 = 'ok';",
+    "export type ConversationCheckpointSourceManifestV1 = { v: 1 };",
+  ]) {
+    assert.equal(symbolViolation(line), null, line);
+  }
+});
+
 test("scope helpers exclude frozen inventory trees", () => {
   assert.deepEqual(OUT_OF_SCOPE_PREFIXES, ["docs/", "planning/"]);
   assert.equal(isOutOfScope("planning/history/p3-map.md"), true);
