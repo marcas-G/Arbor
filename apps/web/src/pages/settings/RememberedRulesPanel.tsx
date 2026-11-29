@@ -171,7 +171,11 @@ export function RememberedRulesPanel({
     })),
   });
 
-  const { state, submit } = useCommandSubmission({
+  const {
+    state,
+    isLocked: submissionLocked,
+    submit,
+  } = useCommandSubmission({
     actor,
     token: token ?? undefined,
     onSubmitted: () => {
@@ -179,9 +183,6 @@ export function RememberedRulesPanel({
       void queryClient.invalidateQueries({ queryKey: ["view"] });
     },
   });
-
-  const submissionLocked =
-    state.phase === "submitting" || state.phase === "transport-failed";
 
   const activeSandboxRules = useMemo(() => {
     const out: Array<{

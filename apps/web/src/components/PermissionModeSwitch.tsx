@@ -179,7 +179,7 @@ export function PermissionModeSwitch({
     hasExplicitServerMode,
   ]);
 
-  const { state, submit } = useCommandSubmission({
+  const { state, isLocked, submit } = useCommandSubmission({
     actor: session?.actor ?? "user:local",
     token: session?.token ?? undefined,
     onSubmitted: () => {
@@ -198,8 +198,7 @@ export function PermissionModeSwitch({
     },
   });
 
-  const submissionLocked =
-    state.phase === "submitting" || state.phase === "transport-failed";
+  const submissionLocked = isLocked;
 
   const isLockedByCeiling = (mode: PermissionMode): boolean =>
     effectiveCeiling !== undefined &&
@@ -375,8 +374,9 @@ export function PermissionModeSwitch({
         </p>
       ) : null}
 
-      {state.phase === "transport-failed" ||
-      state.phase === "terminal-rejected" ? (
+      {state.problem !== null ||
+      state.rejection !== null ||
+      state.abandonedNotice !== null ? (
         <FormFeedback
           state={state}
           onRetry={() => {

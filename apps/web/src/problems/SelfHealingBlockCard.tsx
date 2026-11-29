@@ -274,9 +274,7 @@ export function SelfHealingBlockCard({
     ];
     const selectedOption =
       choices.find((c) => c.key === reconcileChoice) ?? choices[0];
-    const locked =
-      reconcileSubmission.state.phase === "submitting" ||
-      reconcileSubmission.state.phase === "transport-failed";
+    const locked = reconcileSubmission.isLocked;
 
     const submitReconciliation = (): void => {
       if (workBinding === undefined || selectedOption === undefined) return;
@@ -502,9 +500,7 @@ export function SelfHealingBlockCard({
   }
 
   const isWorkSealed = scenario.targetType === "work";
-  const replacementLocked =
-    replacementSubmission.state.phase === "submitting" ||
-    replacementSubmission.state.phase === "transport-failed";
+  const replacementLocked = replacementSubmission.isLocked;
   const sendReplacement = (): void => {
     if (rootWorkspaceId === undefined || replacementText.trim().length === 0) {
       return;
