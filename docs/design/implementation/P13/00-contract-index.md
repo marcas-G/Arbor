@@ -99,7 +99,7 @@ See P13/02/03/06 and the bootstrap/stale-binding manifest.
 
 ## v1.0.0 frontend experience and contract supplement (TR-WPU-V1)
 
-Accepted under `ACCEPT_V1_FRONTEND_EXPERIENCE_AND_CONTRACTS`; proposal SHA-256 `1ed99a2174a609f63f3eb24342656e9846224a3717829aece0946091b2a354fe`.
+Accepted under `ACCEPT_V1_FRONTEND_EXPERIENCE_AND_CONTRACTS`; proposal SHA-256 `f38d3db121fd0b5859b8c80ea244c3f71890a116cbdbdf71c32fe0dd9a03626b`.
 
 This supplement owns only the frontend presentation, client-boundary, token, dependency-pin, i18n, and browser-acceptance clauses assigned to this document. It adds no browser authority, domain interpreter, optimistic turn fabrication, or backend runtime change.
 

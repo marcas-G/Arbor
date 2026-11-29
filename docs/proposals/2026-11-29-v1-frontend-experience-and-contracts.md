@@ -1,8 +1,8 @@
 # Arbor v1.0.0 前端体验与表现层契约修订提案（TR-WPU-V1）
 
-日期：2026-11-29  
-状态：PREPARED_NOT_ACCEPTED（待项目负责人审阅签批精确 SHA-256 后落地 `docs/design/**`）  
-范围：仅限 Web 前端表现层与客户端边界契约（`docs/design/implementation/P13/**`、`P14/04-web-surface.md` 及对应前端门禁测试）  
+日期：2026-11-29
+状态：PREPARED_NOT_ACCEPTED（待项目负责人审阅签批精确 SHA-256 后落地 `docs/design/**`）
+范围：仅限 Web 前端表现层与客户端边界契约（`docs/design/implementation/P13/**`、`P14/04-web-surface.md` 及对应前端门禁测试）
 上位决策依据：`docs/decisions/2026-11-29-v1-frontend-product-decisions.md`（配套后端定案：`docs/decisions/2026-11-29-v1-backend-product-decisions.md`）
 
 ## 1. 提案目的与严格职责边界

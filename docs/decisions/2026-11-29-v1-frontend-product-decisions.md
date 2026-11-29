@@ -1,12 +1,12 @@
 # 决策：Arbor v1.0.0 前端产品与体验决策总定案
 
-日期：2026-11-29  
-决策状态：ACCEPTED  
-决策人：项目负责人  
-已接受前端契约提案：`docs/proposals/2026-11-29-v1-frontend-experience-and-contracts.md`  
-提案 SHA-256：`1ed99a2174a609f63f3eb24342656e9846224a3717829aece0946091b2a354fe`  
-契约落地补丁 SHA-256：`a2d32526b9285fa90f7ca72b7f32124d40601082e84946815e6cada4535753d9`  
-职责范围：仅限 Web 前端（`apps/web/**`、前端单测/浏览器验收测试及 `P13`/`P14` 前端表现层设计契约）  
+日期：2026-11-29
+决策状态：ACCEPTED
+决策人：项目负责人
+已接受前端契约提案：`docs/proposals/2026-11-29-v1-frontend-experience-and-contracts.md`
+提案 SHA-256：`f38d3db121fd0b5859b8c80ea244c3f71890a116cbdbdf71c32fe0dd9a03626b`
+契约落地补丁 SHA-256：`9e165b65ced34e74ceee117f260cf01b9e1394c428dfe8e96533afc314ed5198`
+职责范围：仅限 Web 前端（`apps/web/**`、前端单测/浏览器验收测试及 `P13`/`P14` 前端表现层设计契约）
 配套后端文档：`docs/decisions/2026-11-29-v1-backend-product-decisions.md`
 
 ## 治理与职责边界前提
