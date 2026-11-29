@@ -1,12 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,9 +27,14 @@ const ignoredWalkDirs = new Set(
   "dist node_modules public test tests".split(" "),
 );
 const walk = (directory) => {
-  if (!existsSync(directory)) return [];
+  let entries;
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return [];
+  }
   const files = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+  for (const entry of entries) {
     if (ignoredWalkDirs.has(entry.name)) continue;
     const file = join(directory, entry.name);
     if (entry.isDirectory()) files.push(...walk(file));
@@ -364,9 +362,8 @@ const collectPackageCycles = () => {
     const absolute = join(root, directory);
     for (const entry of readdirSync(absolute, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
-      const file = join(absolute, entry.name, "package.json");
-      if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
-      const m = JSON.parse(readFileSync(file, "utf8"));
+      const m = readJsonFile(join(absolute, entry.name, "package.json"));
+      if (typeof m?.name !== "string") continue;
       const deps = Object.keys({
         ...m.dependencies,
         ...m.devDependencies,
