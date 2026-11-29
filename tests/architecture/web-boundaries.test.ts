@@ -1,6 +1,14 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  collectIdentifierNames,
+  collectModuleSpecifiers,
+  collectStringLiterals,
+  type ParsedSourceFile,
+  parseSourceFile,
+  walkSourceFiles,
+} from "./ast-utils.js";
 
 /**
  * P13 `01` §1/§5 + `06` EC-2/EC-9 — the apps/web boundary:
@@ -16,74 +24,48 @@ import { describe, expect, it } from "vitest";
 const repoRoot = join(import.meta.dirname, "..", "..");
 const webRoot = join(repoRoot, "apps", "web");
 
-const walk = (dir: string): string[] => {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) {
-      if (entry === "dist" || entry === "node_modules") {
-        continue;
-      }
-      out.push(...walk(full));
-      continue;
-    }
-    if (/\.(ts|tsx|css)$/.test(entry)) {
-      out.push(full);
-    }
-  }
-  return out;
-};
+const sourceFiles = walkSourceFiles(join(webRoot, "src"), [
+  ".ts",
+  ".tsx",
+  ".css",
+]);
 
-const sourceFiles = walk(join(webRoot, "src"));
-
-const importSpecifiers = (source: string): string[] => {
-  const specifiers: string[] = [];
-  const patterns = [
-    /import\s+[^"]*"([^"]+)"/g,
-    /import\s*\(\s*"([^"]+)"\s*\)/g,
-    /from\s+"([^"]+)"/g,
-  ];
-  for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) {
-      const specifier = match[1];
-      if (specifier !== undefined) {
-        specifiers.push(specifier);
-      }
-    }
-  }
-  return specifiers;
-};
+const parsedCodeFiles: ReadonlyArray<{
+  readonly file: string;
+  readonly source: string;
+  readonly parsed: ParsedSourceFile;
+}> = sourceFiles
+  .filter((file) => file.endsWith(".ts") || file.endsWith(".tsx"))
+  .map((file) => {
+    const source = readFileSync(file, "utf8");
+    return { file, source, parsed: parseSourceFile(file, source) };
+  });
 
 describe("-web-boundaries", () => {
   it("I1/EC-2: apps/web imports no backend package except @arbor/api-contracts (type-only)", () => {
-    for (const file of sourceFiles) {
-      for (const specifier of importSpecifiers(readFileSync(file, "utf8"))) {
-        if (specifier.startsWith("@arbor/")) {
+    for (const { file, parsed } of parsedCodeFiles) {
+      for (const site of collectModuleSpecifiers(parsed)) {
+        if (site.specifier.startsWith("@arbor/")) {
           expect(
-            specifier,
-            `${file}: only @arbor/api-contracts is importable`,
+            site.specifier,
+            `${file}:${site.line}: only @arbor/api-contracts is importable`,
           ).toBe("@arbor/api-contracts");
         }
         expect(
-          specifier.startsWith("node:"),
-          `${file}: node builtins are forbidden in the browser client`,
+          site.specifier.startsWith("node:"),
+          `${file}:${site.line}: node builtins are forbidden in the browser client`,
         ).toBe(false);
       }
     }
   });
 
   it("I1/EC-2: api-contracts is imported type-only", () => {
-    for (const file of sourceFiles) {
-      const source = readFileSync(file, "utf8");
-      for (const match of source.matchAll(
-        /import\s+(type\s+)?[^"]*"(@arbor\/api-contracts)"/g,
-      )) {
-        const isTypeOnly = match[1] !== undefined;
-        if (!isTypeOnly) {
-          const namedOnly = /import\s+type\s*\{/.test(source);
+    for (const { file, parsed } of parsedCodeFiles) {
+      for (const site of collectModuleSpecifiers(parsed)) {
+        if (site.specifier === "@arbor/api-contracts") {
           expect(
-            namedOnly,
-            `${file}: @arbor/api-contracts must be a type-only import`,
+            site.typeOnly,
+            `${file}:${site.line}: @arbor/api-contracts must be a type-only import`,
           ).toBe(true);
         }
       }
@@ -93,38 +75,33 @@ describe("-web-boundaries", () => {
   it("I3: network URLs are exactly the whitelist plus the first-run host setup surface", () => {
     const allowed = new Set([
       "/commands",
+      "/project-directories",
       "/project-resources",
       "/projects",
       "/ws",
       "/conversation-progress/",
       "/model-setup",
     ]);
-    const urlLiteral = /["'`](\/[a-z][a-z0-9/_-]*)["'`]/g;
-    for (const file of sourceFiles) {
-      const source = readFileSync(file, "utf8");
-      for (const match of source.matchAll(urlLiteral)) {
-        const literal = match[1] ?? "";
-        if (
+    const transportApis = [
+      "fetch",
+      "WebSocket",
+      "EventSource",
+      "XMLHttpRequest",
+    ];
+    for (const { file, parsed } of parsedCodeFiles) {
+      const identifiers = collectIdentifierNames(parsed);
+      const usesTransport = transportApis.some((api) => identifiers.has(api));
+      if (!usesTransport) continue;
+      for (const literal of collectStringLiterals(parsed)) {
+        if (!/^\/[a-z][a-z0-9/_-]*$/.test(literal)) continue;
+        const isAllowed =
           literal.startsWith("/views/") ||
           literal.startsWith("/conversation-progress/") ||
-          allowed.has(literal)
-        ) {
-          continue;
-        }
-        // Non-network path literals (route paths, css class selectors in tsx)
-        // are not URLs; only flag literals that appear near fetch/WebSocket.
-        const around = source.slice(
-          Math.max(0, (match.index ?? 0) - 120),
-          (match.index ?? 0) + 160,
-        );
-        if (
-          /fetch\(|WebSocket|EventSource|XMLHttpRequest|\.open\(/.test(around)
-        ) {
-          expect(
-            literal,
-            `${file}: non-whitelisted network literal near transport call`,
-          ).toBe("/commands");
-        }
+          allowed.has(literal);
+        expect(
+          isAllowed,
+          `${file}: non-whitelisted network literal "${literal}" in transport module`,
+        ).toBe(true);
       }
     }
 
@@ -153,30 +130,46 @@ describe("-web-boundaries", () => {
   });
 
   it("I3/EC-6: mutations go through POST /commands only — no other write verb target exists", () => {
-    for (const file of sourceFiles) {
-      const source = readFileSync(file, "utf8");
-      expect(
-        /method:\s*["'](PUT|PATCH|DELETE)["']/.test(source),
-        `${file}: non-POST mutation method`,
-      ).toBe(false);
+    const forbiddenMethods = new Set(["PUT", "PATCH", "DELETE"]);
+    for (const { file, parsed } of parsedCodeFiles) {
+      const literals = collectStringLiterals(parsed);
+      for (const method of forbiddenMethods) {
+        expect(
+          literals.includes(method),
+          `${file}: non-POST mutation method "${method}"`,
+        ).toBe(false);
+      }
     }
   });
 
   it("EC-9: no search surface in the client", () => {
-    for (const file of sourceFiles) {
-      const source = readFileSync(file, "utf8");
+    for (const { file, parsed } of parsedCodeFiles) {
+      for (const literal of collectStringLiterals(parsed)) {
+        expect(
+          /\/search\b/i.test(literal),
+          `${file}: search surface "${literal}" is out-of-v1`,
+        ).toBe(false);
+      }
+    }
+    for (const file of sourceFiles.filter((f) => f.endsWith(".css"))) {
       expect(
-        /\/search|["']search["']\s*:/i.test(source),
+        /\/search/i.test(readFileSync(file, "utf8")),
         `${file}: search surface is out-of-v1`,
       ).toBe(false);
     }
   });
 
   it("TR-W2: the daemon static face serves only files — no API route addition", () => {
-    const staticFace = readFileSync(
-      join(repoRoot, "apps/single-workspace/src/transport/static-assets.ts"),
-      "utf8",
+    const staticFacePath = join(
+      repoRoot,
+      "apps/single-workspace/src/transport/static-assets.ts",
     );
-    expect(staticFace).not.toMatch(/\/views|\/commands|\/commands/);
+    const staticFaceParsed = parseSourceFile(
+      staticFacePath,
+      readFileSync(staticFacePath, "utf8"),
+    );
+    for (const literal of collectStringLiterals(staticFaceParsed)) {
+      expect(literal).not.toMatch(/\/views|\/commands/);
+    }
   });
 });

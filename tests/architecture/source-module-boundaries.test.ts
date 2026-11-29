@@ -1,7 +1,12 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, posix } from "node:path";
-import { parse } from "@babel/parser";
+import { readFileSync } from "node:fs";
+import { join, posix, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  collectModuleSpecifiers,
+  parseSourceFile,
+  tryReadTextFile,
+  walkSourceFiles,
+} from "./ast-utils.js";
 
 const repoRoot = join(import.meta.dirname, "..", "..");
 
@@ -63,25 +68,13 @@ const moduleGroups = [
   },
 ] as const;
 
-const relativeSpecifiers = (source: string): ReadonlyArray<string> => {
-  const ast = parse(source, {
-    sourceType: "module",
-    plugins: ["typescript"],
-  });
-  const specifiers: string[] = [];
-  for (const statement of ast.program.body) {
-    if (
-      statement.type !== "ImportDeclaration" &&
-      statement.type !== "ExportNamedDeclaration" &&
-      statement.type !== "ExportAllDeclaration"
-    ) {
-      continue;
-    }
-    const specifier = statement.source?.value;
-    if (specifier?.startsWith(".")) specifiers.push(specifier);
-  }
-  return specifiers;
-};
+const relativeSpecifiers = (
+  filePath: string,
+  source: string,
+): ReadonlyArray<string> =>
+  collectModuleSpecifiers(parseSourceFile(filePath, source))
+    .map((site) => site.specifier)
+    .filter((specifier) => specifier.startsWith("."));
 
 const findCycles = (
   edges: ReadonlyMap<string, ReadonlyArray<string>>,
@@ -110,14 +103,9 @@ describe("module ownership and local dependency DAG", () => {
     it(`keeps ${group.packageRoot}/${group.directory} below its facade and package barrel`, () => {
       const packageRoot = join(repoRoot, group.packageRoot);
       const directory = join(packageRoot, group.directory);
-      const privateFiles = readdirSync(directory, {
-        recursive: true,
-        encoding: "utf8",
-      })
-        .filter((entry) => entry.endsWith(".ts"))
-        .map((entry) =>
-          posix.join(group.directory, entry.replaceAll("\\", "/")),
-        );
+      const privateFiles = walkSourceFiles(directory, [".ts"]).map((fullPath) =>
+        relative(packageRoot, fullPath).replaceAll("\\", "/"),
+      );
       expect(privateFiles.length).toBeGreaterThan(0);
       const files = [`${group.facade}.ts`, ...privateFiles];
       const localFiles = new Set(
@@ -126,10 +114,11 @@ describe("module ownership and local dependency DAG", () => {
       const violations: string[] = [];
       const edges = new Map<string, string[]>();
       for (const file of files) {
-        const source = readFileSync(join(packageRoot, file), "utf8");
+        const fullPath = join(packageRoot, file);
+        const source = readFileSync(fullPath, "utf8");
         const key = file.replace(/\.ts$/u, "");
         const dependencies: string[] = [];
-        for (const specifier of relativeSpecifiers(source)) {
+        for (const specifier of relativeSpecifiers(fullPath, source)) {
           const resolved = posix.normalize(
             posix.join(posix.dirname(file), specifier),
           );
@@ -142,8 +131,8 @@ describe("module ownership and local dependency DAG", () => {
           }
           if (
             /\.(?:js|ts)$/u.test(resolved) &&
-            !existsSync(join(packageRoot, `${target}.ts`)) &&
-            !existsSync(join(packageRoot, resolved))
+            tryReadTextFile(join(packageRoot, `${target}.ts`)) === undefined &&
+            tryReadTextFile(join(packageRoot, resolved)) === undefined
           ) {
             violations.push(`${file}: missing relative target ${specifier}`);
           }

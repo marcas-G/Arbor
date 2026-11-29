@@ -1,45 +1,16 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  collectIdentifierNames,
+  collectModuleSpecifiers,
+  collectStringLiterals,
+  parseSourceFile,
+  tryReadTextFile,
+  walkSourceFiles,
+} from "./ast-utils.js";
 
 const repoRoot = join(import.meta.dirname, "..", "..");
-
-const walkSourceFiles = (
-  dir: string,
-  sink: Array<string> = [],
-): ReadonlyArray<string> => {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "dist" || entry.name === "node_modules") {
-      continue;
-    }
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walkSourceFiles(path, sink);
-    } else if (entry.name.endsWith(".ts")) {
-      sink.push(path);
-    }
-  }
-  return sink;
-};
-
-const importSpecifiersOf = (source: string): ReadonlyArray<string> => {
-  const out: Array<string> = [];
-  const importRe = /from\s+"([^"]+)"/g;
-  for (const match of source.matchAll(importRe)) {
-    out.push(match[1] ?? "");
-  }
-  return out;
-};
-
-const stringLiteralsOf = (source: string): ReadonlyArray<string> => {
-  const out: Array<string> = [];
-  const literalRe =
-    /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'|`([^`\\]*(?:\\.[^`\\]*)*)`/g;
-  for (const match of source.matchAll(literalRe)) {
-    out.push(match[1] ?? match[2] ?? match[3] ?? "");
-  }
-  return out;
-};
 
 const SQL_WRITE_RE =
   /\b(INSERT\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE\s|DROP\s+TABLE|DROP\s+INDEX|TRUNCATE|ALTER\s+TABLE|CREATE\s+TABLE|CREATE\s+UNIQUE\s+INDEX|CREATE\s+INDEX|CREATE\s+TRIGGER)\b/;
@@ -48,9 +19,10 @@ describe("-boundaries", () => {
   it("projection-runtime owns zero SQL write surface — write statements blacklisted in string literals; rebuild's materialized writes ride injected P1 port faces only (the sole whitelist)", () => {
     for (const file of walkSourceFiles(
       join(repoRoot, "packages/projection-runtime/src"),
+      [".ts"],
     )) {
-      const source = readFileSync(file, "utf8");
-      for (const literal of stringLiteralsOf(source)) {
+      const parsed = parseSourceFile(file, readFileSync(file, "utf8"));
+      for (const literal of collectStringLiterals(parsed)) {
         expect(
           SQL_WRITE_RE.test(literal),
           `${file}: SQL write statement in string literal: "${literal}"`,
@@ -87,25 +59,19 @@ describe("-boundaries", () => {
     expect(Object.keys(manifest.dependencies ?? {})).toEqual(["@arbor/domain"]);
     for (const file of walkSourceFiles(
       join(repoRoot, "packages/api-contracts/src"),
+      [".ts"],
     )) {
-      for (const specifier of importSpecifiersOf(readFileSync(file, "utf8"))) {
+      const parsed = parseSourceFile(file, readFileSync(file, "utf8"));
+      for (const site of collectModuleSpecifiers(parsed)) {
         expect(
-          /^(\.\/|\.\.\/|@arbor\/domain$)/.test(specifier),
-          `${file}: forbidden api-contracts import "${specifier}"`,
+          /^(\.\/|\.\.\/|@arbor\/domain$)/.test(site.specifier),
+          `${file}:${site.line}: forbidden api-contracts import "${site.specifier}"`,
         ).toBe(true);
       }
     }
   });
 
   it("boundary: transport lives only under apps/*/src/transport; packages/adapters/tests stay transport-free", () => {
-    // P10 guard amended at P12-010 (`00` cross-phase table; `10` §1): P12 now
-    // OWNS the HTTP/WS/CLI/web shell plane, but only as composition-root
-    // `apps/*` wiring. Transport-named files and transport imports therefore
-    // remain forbidden everywhere EXCEPT `apps/<app>/src/transport/`.
-    // Amended at P13 (DID v1.15 G1): `apps/web` now exists (product web
-    // client); the "stays unbuilt" assertion is superseded — the boundary
-    // test below still applies to it (no transport imports outside
-    // apps/*/src/transport).
     const TRANSPORT_IMPORT =
       /^(node:http|node:https|node:http2|node:ws|node:net|node:readline|node:repl|ws|express|fastify|socket\.io|@fastify\/.*|commander|yargs|clipanion)$/;
     const TRANSPORT_NAME_SEGMENTS = new Set([
@@ -116,41 +82,28 @@ describe("-boundaries", () => {
       "websocket",
       "cli",
     ]);
-    const isP12TransportOwned = (file: string): boolean => {
+    const isTransportOwned = (file: string): boolean => {
       const normalized = file.replaceAll("\\", "/");
       return (
         /\/apps\/[^/]+\/src\/transport\//.test(normalized) ||
-        // Capability and release-functional harnesses exercise the built
-        // product over real HTTP process boundaries. They are external test
-        // infrastructure, not production transport.
         normalized.includes("/tests/capability/") ||
         normalized.includes("/tests/functional/") ||
-        // Provider-runtime integration tests drive a real local HTTP
-        // server to exercise transport failure modes (429/5xx/timeout);
-        // same external-test-infrastructure character as the two above
-        // (B5 split: the former phase1 monolith moved here and gained
-        // scenario-named files like http-failure).
         normalized.includes("/tests/provider-runtime/") ||
-        // This adapter test creates one real Unix-domain socket solely to
-        // validate the broker binding contract. It does not own production
-        // transport; the exception is intentionally exact and file-scoped
-        // (B5 split: the suite moved into native-posix-policy/).
         normalized.endsWith(
           "/adapters/sandbox-native-posix/test/native-posix-policy/verification-broker.test.ts",
         )
       );
     };
     for (const root of ["packages", "apps", "adapters", "tests"]) {
-      for (const file of walkSourceFiles(join(repoRoot, root))) {
-        if (isP12TransportOwned(file)) {
+      for (const file of walkSourceFiles(join(repoRoot, root), [".ts"])) {
+        if (isTransportOwned(file)) {
           continue;
         }
-        for (const specifier of importSpecifiersOf(
-          readFileSync(file, "utf8"),
-        )) {
+        const parsed = parseSourceFile(file, readFileSync(file, "utf8"));
+        for (const site of collectModuleSpecifiers(parsed)) {
           expect(
-            TRANSPORT_IMPORT.test(specifier),
-            `${file}: transport import "${specifier}" is P12 apps/* territory`,
+            TRANSPORT_IMPORT.test(site.specifier),
+            `${file}:${site.line}: transport import "${site.specifier}" is apps/*/src/transport territory`,
           ).toBe(false);
         }
         const base = file.split("/").pop() ?? "";
@@ -158,38 +111,44 @@ describe("-boundaries", () => {
         const segments = stem.split(/[-.]/);
         expect(
           segments.filter((segment) => TRANSPORT_NAME_SEGMENTS.has(segment)),
-          `${file}: transport-named source file is P12 apps/* territory`,
+          `${file}: transport-named source file is apps/*/src/transport territory`,
         ).toEqual([]);
       }
     }
-    // P13 (DID v1.15 G1): apps/web exists as the product web client. Its own
-    // stricter dependency boundary is enforced by tests/architecture/p13-*.
-    expect(existsSync(join(repoRoot, "apps/web", "package.json"))).toBe(true);
+    expect(
+      tryReadTextFile(join(repoRoot, "apps/web", "package.json")),
+    ).toBeDefined();
   });
 
-  it("HumanInterventionApplied emission is application-package-only (P10 06 §2 — grep-limited); the read side may filter the event type but never emits", () => {
+  it("HumanInterventionApplied emission is application-package-only (P10 06 §2); the read side may filter the event type but never emits", () => {
     const offenders: Array<string> = [];
     const applicationSrc = join(repoRoot, "packages/application/src");
     for (const root of ["packages", "apps", "adapters"]) {
-      for (const file of walkSourceFiles(join(repoRoot, root))) {
-        const source = readFileSync(file, "utf8");
+      for (const file of walkSourceFiles(join(repoRoot, root), [".ts"])) {
+        const parsed = parseSourceFile(file, readFileSync(file, "utf8"));
+        const identifiers = collectIdentifierNames(parsed);
         const emits =
-          source.includes("emitHumanIntervention(") ||
-          source.includes("humanStopInterventionEvent(");
+          identifiers.has("emitHumanIntervention") ||
+          identifiers.has("humanStopInterventionEvent");
         if (emits && !file.startsWith(applicationSrc)) {
           offenders.push(file);
         }
       }
     }
     expect(offenders).toEqual([]);
-    const workspaceDetail = readFileSync(
-      join(
-        repoRoot,
-        "packages/projection-runtime/src/views/workspace-detail.ts",
-      ),
-      "utf8",
+    const detailPath = join(
+      repoRoot,
+      "packages/projection-runtime/src/views/workspace-detail.ts",
     );
-    expect(workspaceDetail.includes("HumanInterventionApplied")).toBe(true);
-    expect(workspaceDetail.includes("emitHumanIntervention")).toBe(false);
+    const detailParsed = parseSourceFile(
+      detailPath,
+      readFileSync(detailPath, "utf8"),
+    );
+    expect(collectStringLiterals(detailParsed)).toContain(
+      "HumanInterventionApplied",
+    );
+    expect(
+      collectIdentifierNames(detailParsed).has("emitHumanIntervention"),
+    ).toBe(false);
   });
 });
