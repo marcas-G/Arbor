@@ -17,7 +17,7 @@
     "@arbor/ports": "workspace:*",
     "@arbor/application": "workspace:*",
     "@arbor/agent-runtime": "workspace:*",
-    "effect": "4.0.0-rc.115"
+    "effect": "4.1.6"
   },
   "scripts": {
     "build": "tsc -b"

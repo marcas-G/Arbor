@@ -59,7 +59,7 @@
     "@playwright/test": "1.63.0",
     "@types/node": "^24.13.5",
     "@vitest/coverage-v8": "5.0.1",
-    "effect": "4.0.0-rc.115",
+    "effect": "4.1.6",
     "jscpd": "5.4.3",
     "typescript": "7.0.2",
     "vitest": "5.0.1"
