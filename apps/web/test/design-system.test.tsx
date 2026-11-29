@@ -14,7 +14,13 @@ import { Sheet } from "../src/components/Sheet.js";
 import { StatusBadge } from "../src/components/StatusBadge.js";
 import { Tabs } from "../src/components/Tabs.js";
 import { TimeText } from "../src/components/TimeText.js";
+import { Checkbox } from "../src/components/ui/checkbox.js";
+import { RadioOption } from "../src/components/ui/radio-group.js";
+import { Select } from "../src/components/ui/select.js";
 import type { Tone } from "../src/tokens.js";
+import { DependencyView } from "../src/views/DependencyView.js";
+import { UsageView } from "../src/views/UsageView.js";
+import { VerificationView } from "../src/views/VerificationView.js";
 
 /** W-01 design-system component contracts (user-event driven). */
 
@@ -273,5 +279,110 @@ describe("W-01 design system", () => {
   it("MonoText 渲染 mono 语义类", () => {
     render(<MonoText>ws_root</MonoText>);
     expect(screen.getByText("ws_root").className).toContain("arbor-mono");
+  });
+
+  it("Badge 保留大小写原貌（不强制全大写挤压驼峰枚举）", () => {
+    render(<Badge tone="attention">WorkspaceResourceActivationPending</Badge>);
+    const el = screen.getByText("WorkspaceResourceActivationPending");
+    expect(el.className).not.toContain("uppercase");
+  });
+
+  it("Checkbox / RadioOption / Select 具备 >= 24px 交互热区与可访问性状态", async () => {
+    const user = userEvent.setup();
+    const onChecked = vi.fn();
+    const onRadio = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <div>
+        <Checkbox
+          label="确认高风险操作"
+          checked={false}
+          onCheckedChange={onChecked}
+        />
+        <RadioOption
+          name="mode"
+          value="dark"
+          checked={false}
+          label="深林暗色"
+          onSelect={onRadio}
+        />
+        <Select
+          aria-label="过期时长"
+          value="8"
+          onValueChange={onSelect}
+          options={[
+            { value: "1", label: "1 小时" },
+            { value: "8", label: "8 小时" },
+          ]}
+        />
+      </div>,
+    );
+    const checkbox = screen.getByRole("checkbox", { name: "确认高风险操作" });
+    expect(checkbox.closest("label")?.className).toContain("min-h-6");
+    await user.click(checkbox);
+    expect(onChecked).toHaveBeenCalledWith(true);
+
+    const radio = screen.getByRole("radio", { name: "深林暗色" });
+    expect(radio.closest("label")?.className).toContain("min-h-6");
+    await user.click(radio);
+    expect(onRadio).toHaveBeenCalledWith("dark");
+
+    const select = screen.getByRole("combobox", { name: "过期时长" });
+    await user.selectOptions(select, "1");
+    expect(onSelect).toHaveBeenCalledWith("1");
+  });
+
+  it("数据视图表格保持原生 table 布局（外层容器横向滚动，不设 display:block）", () => {
+    const { container } = render(
+      <div>
+        <UsageView
+          groupBy="workspace"
+          res={{
+            rows: [
+              {
+                workspaceId: "ws_1" as never,
+                tokens: 1200,
+                turns: 3,
+                cost: { _tag: "Unknown", reason: "PricingUnavailable" },
+              },
+            ],
+          }}
+        />
+        <VerificationView
+          view={{
+            verificationId: "ver_1" as never,
+            targetWorkRevision: 1 as never,
+            verdict: "Pass",
+            criteriaResults: [
+              {
+                criterionId: "c1" as never,
+                requirement: "单测全绿",
+                required: true,
+                verdict: "Pass",
+              },
+            ],
+            evidenceRefs: [],
+          }}
+        />
+        <DependencyView
+          res={{
+            rows: [
+              {
+                dependencyId: "dep_1" as never,
+                consumerWorkId: "wrk_1" as never,
+                binding: { _tag: "AnyProducer" },
+                state: "Unsatisfied",
+              },
+            ],
+          }}
+        />
+      </div>,
+    );
+    const tables = container.querySelectorAll("table");
+    expect(tables.length).toBe(3);
+    for (const table of tables) {
+      expect(table.className.split(/\s+/)).not.toContain("block");
+      expect(table.parentElement?.className).toContain("overflow-x-auto");
+    }
   });
 });

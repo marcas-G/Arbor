@@ -45,9 +45,9 @@ describe("D-1 product UI contract closure", () => {
       "packages/projection-runtime/src/views/current-work.ts",
       "packages/projection-runtime/src/views/workspace-detail.ts",
       "packages/projection-runtime/src/views/verification.ts",
-      "apps/web/src/views/fixtures.ts",
-      "apps/web/src/pages/work/fixtures.ts",
-      "apps/web/src/pages/workspace/fixtures.ts",
+      "apps/web/test/fixtures/views.ts",
+      "apps/web/test/fixtures/work.ts",
+      "apps/web/test/fixtures/workspace.ts",
     ].map(sourceOf);
     const fallback =
       /(?:expectedWorkRevision|targetWorkRevision|revision)\s*(?::|=)\s*0\b/;

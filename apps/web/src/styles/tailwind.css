@@ -2,24 +2,28 @@
 @import "tailwindcss/theme.css";
 @import "tailwindcss/utilities.css";
 
-/* Map utility names to the existing product tokens rather than duplicating
- * color, typography or spacing values in every component. */
+/* Map utility names to the product tokens rather than duplicating color,
+ * typography or spacing values in every component. */
 @theme inline {
   --color-background: var(--arbor-paper);
+  --color-surface-subtle: var(--arbor-paper-2);
   --color-foreground: var(--arbor-ink);
   --color-card: var(--arbor-surface);
   --color-card-foreground: var(--arbor-ink);
   --color-popover: var(--arbor-surface-raised);
   --color-popover-foreground: var(--arbor-ink);
   --color-primary: var(--arbor-leaf);
-  --color-primary-foreground: var(--arbor-paper-2);
+  --color-primary-hover: var(--arbor-leaf-hover);
+  --color-primary-foreground: var(--arbor-on-primary);
   --color-accent: var(--arbor-leaf-pale);
   --color-accent-foreground: var(--arbor-leaf-bright);
   --color-muted: var(--arbor-paper);
   --color-muted-foreground: var(--arbor-ink-soft);
-  --color-destructive: var(--arbor-danger);
+  --color-destructive: var(--arbor-danger-ink);
+  --color-destructive-fill: var(--arbor-danger);
+  --color-destructive-hover: var(--arbor-danger-hover);
   --color-border: var(--arbor-line);
-  --color-input: var(--arbor-line);
+  --color-input: var(--arbor-line-strong);
   --color-ring: var(--arbor-focus);
   --color-border-strong: var(--arbor-line-strong);
   --color-branch: var(--arbor-branch);

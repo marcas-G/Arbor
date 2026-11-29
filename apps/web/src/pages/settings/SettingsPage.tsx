@@ -9,7 +9,9 @@ import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
+import { RadioOption } from "../../components/ui/radio-group.js";
 import { useSession } from "../../session/SessionContext.js";
+import { type ThemePreference, useTheme } from "../../theme/ThemeProvider.js";
 import {
   DEFAULT_WORKBENCH_LAYOUT,
   useWorkbenchLayoutPreference,
@@ -194,6 +196,7 @@ function ProjectSection({
 
 function WorkbenchPreferences() {
   const [layout, setLayout] = useWorkbenchLayoutPreference();
+  const { preference, setPreference } = useTheme();
   const setOrder = (order: "tree-first" | "conversation-first"): void => {
     setLayout((previous) => ({ ...previous, order }));
   };
@@ -201,27 +204,48 @@ function WorkbenchPreferences() {
     <Card title="工作台偏好">
       <div className={styles.preferences}>
         <fieldset className={styles.preferenceGroup}>
+          <legend>外观主题</legend>
+          <RadioOption<ThemePreference>
+            name="arbor-theme"
+            value="system"
+            checked={preference === "system"}
+            label="跟随系统"
+            description="自动匹配系统浅色或暗色外观"
+            onSelect={setPreference}
+          />
+          <RadioOption<ThemePreference>
+            name="arbor-theme"
+            value="light"
+            checked={preference === "light"}
+            label="纸感浅色"
+            description="温润灰绿纸底配深林绿强调"
+            onSelect={setPreference}
+          />
+          <RadioOption<ThemePreference>
+            name="arbor-theme"
+            value="dark"
+            checked={preference === "dark"}
+            label="深林暗调"
+            description="深松墨绿底面配微亮苔绿分层"
+            onSelect={setPreference}
+          />
+        </fieldset>
+        <fieldset className={styles.preferenceGroup}>
           <legend>面板顺序</legend>
-          <label>
-            <input
-              type="radio"
-              name="workbench-order"
-              value="tree-first"
-              checked={layout.order === "tree-first"}
-              onChange={() => setOrder("tree-first")}
-            />
-            分工优先
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="workbench-order"
-              value="conversation-first"
-              checked={layout.order === "conversation-first"}
-              onChange={() => setOrder("conversation-first")}
-            />
-            对话优先
-          </label>
+          <RadioOption
+            name="workbench-order"
+            value="tree-first"
+            checked={layout.order === "tree-first"}
+            label="分工优先"
+            onSelect={setOrder}
+          />
+          <RadioOption
+            name="workbench-order"
+            value="conversation-first"
+            checked={layout.order === "conversation-first"}
+            label="对话优先"
+            onSelect={setOrder}
+          />
         </fieldset>
         <label className={styles.rangePreference}>
           工作分工宽度（桌面）
@@ -230,6 +254,7 @@ function WorkbenchPreferences() {
             min="30"
             max="70"
             step="1"
+            className="min-h-6 cursor-pointer accent-[var(--arbor-leaf)]"
             value={layout.treeBasis}
             aria-valuetext={`${layout.treeBasis}%`}
             onChange={(event) => {
@@ -237,7 +262,7 @@ function WorkbenchPreferences() {
               setLayout((previous) => ({ ...previous, treeBasis }));
             }}
           />
-          <span>{layout.treeBasis}%</span>
+          <span className="font-mono tabular-nums">{layout.treeBasis}%</span>
         </label>
         <Button
           variant="quiet"
@@ -290,7 +315,7 @@ export function SettingsPage({
         </div>
       </header>
       <div className={styles.settingsGrid}>
-        <main className={styles.primaryColumn}>
+        <div className={styles.primaryColumn}>
           <PermissionsSection
             actor={actor}
             projectId={route.projectId}
@@ -302,7 +327,7 @@ export function SettingsPage({
             projectId={route.projectId}
           />
           <WorkbenchPreferences />
-        </main>
+        </div>
         <aside className={styles.secondaryColumn}>
           <SessionSection />
         </aside>

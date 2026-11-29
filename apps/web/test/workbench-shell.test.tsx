@@ -14,7 +14,7 @@ import {
   WORKBENCH_LAYOUT_KEY,
 } from "../src/pages/workbench/RootWorkbenchPage.js";
 import { SessionContext } from "../src/session/SessionContext.js";
-import { transcriptTypical, treeTypical } from "../src/views/fixtures.js";
+import { transcriptTypical, treeTypical } from "./fixtures/views.js";
 
 // jsdom has no layout — Virtuoso renders zero items. Flat-render mock.
 vi.mock("react-virtuoso", () => ({

@@ -5,7 +5,7 @@ const styles = {
     "flex flex-wrap items-end justify-between gap-[var(--arbor-space-2)_var(--arbor-space-3)]",
   title: "m-0 font-sans text-display text-foreground",
   eyebrow:
-    "m-[0_0_var(--arbor-space-1)] text-primary font-mono text-caption tracking-[0.04em] uppercase",
+    "m-[0_0_var(--arbor-space-1)] text-accent-foreground font-sans text-caption font-semibold tracking-[0.02em]",
   caption: "text-caption text-subtle",
   refreshing: "m-0 text-muted-foreground text-small",
   staleProblem:

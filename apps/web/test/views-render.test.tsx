@@ -8,6 +8,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CurrentWorkView } from "../src/views/CurrentWorkView.js";
 import { DependencyView } from "../src/views/DependencyView.js";
+import { InboxView } from "../src/views/InboxView.js";
+import { TranscriptView } from "../src/views/TranscriptView.js";
+import { UsageView } from "../src/views/UsageView.js";
+import { VerificationView } from "../src/views/VerificationView.js";
+import { WorkDetailView } from "../src/views/WorkDetailView.js";
 import {
   currentWorkMinimal,
   currentWorkNull,
@@ -34,12 +39,7 @@ import {
   workDetailTerminalProviderFailure,
   workDetailTypical,
   workDetailUnknownEnum,
-} from "../src/views/fixtures.js";
-import { InboxView } from "../src/views/InboxView.js";
-import { TranscriptView } from "../src/views/TranscriptView.js";
-import { UsageView } from "../src/views/UsageView.js";
-import { VerificationView } from "../src/views/VerificationView.js";
-import { WorkDetailView } from "../src/views/WorkDetailView.js";
+} from "./fixtures/views.js";
 
 const expectMutedBadge = (text: string): void => {
   const el = screen.getByText(text);

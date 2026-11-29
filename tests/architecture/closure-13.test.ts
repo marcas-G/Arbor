@@ -203,7 +203,8 @@ describe("-closure", () => {
   it("chat-first stays deferred: no message input surface in the client", () => {
     for (const file of [
       "apps/web/src/views/TranscriptView.tsx",
-      "apps/web/src/views/WorkspaceDetailView.tsx",
+      "apps/web/src/views/CurrentWorkView.tsx",
+      "apps/web/src/views/WorkDetailView.tsx",
     ]) {
       expect(sourceOf(file)).not.toMatch(/<textarea|type: "text"/i);
     }

@@ -19,10 +19,7 @@ import { RecordDecisionForm } from "../src/commands/forms/RecordDecisionForm.js"
 import { RevokePermissionForm } from "../src/commands/forms/RevokePermissionForm.js";
 import { SteerWorkForm } from "../src/commands/forms/SteerWorkForm.js";
 import { StopExecutionForm } from "../src/commands/forms/StopExecutionForm.js";
-import {
-  currentWorkTypical,
-  verificationTypical,
-} from "../src/views/fixtures.js";
+import { currentWorkTypical, verificationTypical } from "./fixtures/views.js";
 
 type Envelope = Record<string, unknown>;
 

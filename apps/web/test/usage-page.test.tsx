@@ -11,11 +11,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UsagePage } from "../src/pages/usage/UsagePage.js";
 import { SessionContext } from "../src/session/SessionContext.js";
-import {
-  treeTypical,
-  usageMinimal,
-  usageTypical,
-} from "../src/views/fixtures.js";
+import { treeTypical, usageMinimal, usageTypical } from "./fixtures/views.js";
 
 type Thunk = () => unknown | Promise<unknown>;
 

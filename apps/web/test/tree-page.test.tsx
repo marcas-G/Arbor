@@ -13,7 +13,7 @@ import {
   treeExplicitNulls,
   treeTypical,
   treeUnknownEnum,
-} from "../src/views/fixtures.js";
+} from "./fixtures/views.js";
 
 type Thunk = () => unknown | Promise<unknown>;
 
