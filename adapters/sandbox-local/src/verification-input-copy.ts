@@ -91,9 +91,50 @@ const contained = (parent: string, child: string): boolean => {
   return part === "" || (part !== ".." && !part.startsWith(`..${sep}`));
 };
 
+const isExcludedPath = (
+  path: string,
+  exclusions: ReadonlyArray<string>,
+): boolean =>
+  exclusions.some(
+    (exclusion) => path === exclusion || path.startsWith(`${exclusion}/`),
+  );
+
+const normalizeExclusions = (
+  exclusions: ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> => {
+  if (exclusions === undefined || exclusions.length === 0) return [];
+  const normalized = new Set<string>();
+  for (const raw of exclusions) {
+    if (
+      typeof raw !== "string" ||
+      raw.length === 0 ||
+      raw.includes("\0") ||
+      raw.includes("\\") ||
+      raw.startsWith("/") ||
+      raw.endsWith("/")
+    ) {
+      fail("InvalidBinding");
+    }
+    const segments = raw.split("/");
+    if (
+      segments.some(
+        (segment) =>
+          segment.length === 0 || segment === "." || segment === "..",
+      )
+    ) {
+      fail("InvalidBinding");
+    }
+    normalized.add(segments.join("/"));
+  }
+  return [...normalized].sort();
+};
+
 /** Resolve links against the captured tree, not the changing host tree. In
  * particular, lexical normalization alone misses `link/../outside` escapes. */
-const validateLinks = (entries: ReadonlyArray<InputEntry>): void => {
+const validateLinks = (
+  entries: ReadonlyArray<InputEntry>,
+  exclusions: ReadonlyArray<string>,
+): void => {
   const links = new Map(
     entries
       .filter((entry) => entry.kind === "symlink")
@@ -112,7 +153,9 @@ const validateLinks = (entries: ReadonlyArray<InputEntry>): void => {
         continue;
       }
       resolved.push(part);
-      const next = links.get(resolved.join("/"));
+      const resolvedPath = resolved.join("/");
+      if (isExcludedPath(resolvedPath, exclusions)) fail("EscapingSymlink");
+      const next = links.get(resolvedPath);
       if (next !== undefined) {
         if (++traversed > 40) fail("UnsupportedEntry");
         resolved.pop();
@@ -132,6 +175,7 @@ export const createVerificationInputCopy = async (input: {
   readonly sourceDirectory: string;
   readonly runtimeDirectory: string;
   readonly binding: VerificationInputBinding;
+  readonly exclusions?: ReadonlyArray<string>;
   readonly signal?: AbortSignal;
   readonly limits?: {
     readonly maxEntries: number;
@@ -141,6 +185,7 @@ export const createVerificationInputCopy = async (input: {
   };
 }): Promise<VerificationInputCopy> => {
   if (process.platform !== "linux") fail("UnsupportedHost");
+  const exclusions = normalizeExclusions(input.exclusions);
   let binding: VerificationInputBinding;
   try {
     binding = Object.freeze({
@@ -254,8 +299,9 @@ export const createVerificationInputCopy = async (input: {
         names.sort();
         for (const name of names) {
           check();
-          if (entries.length >= limits.maxEntries) fail("InputLimitExceeded");
           const path = prefix === "" ? name : `${prefix}/${name}`;
+          if (isExcludedPath(path, exclusions)) continue;
+          if (entries.length >= limits.maxEntries) fail("InputLimitExceeded");
           const anchored = join(fdPath(directory), name);
           const stat = await lstat(anchored, { bigint: true });
           const identity = statIdentity(stat);
@@ -350,7 +396,7 @@ export const createVerificationInputCopy = async (input: {
         }
       };
       await walk(root, "", 0);
-      validateLinks(entries);
+      validateLinks(entries, exclusions);
       return { entries, identities };
     };
     const captured = await scan(source, true, check);
@@ -378,6 +424,7 @@ export const createVerificationInputCopy = async (input: {
       version: 1,
       kind: "IndependentVerificationInput",
       binding,
+      ...(exclusions.length === 0 ? {} : { exclusions }),
       entries: captured.entries,
     });
     const ownedDirectory = temporaryDirectory;
