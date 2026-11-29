@@ -76,9 +76,9 @@ const reportSink = async (): Promise<ReportSink> => {
         );
         response.writeHead(204);
         response.end();
-      } catch (error) {
+      } catch {
         response.writeHead(400);
-        response.end(error instanceof Error ? error.message : String(error));
+        response.end("invalid-json");
       }
     });
   });

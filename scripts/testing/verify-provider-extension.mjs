@@ -90,7 +90,6 @@ const modeProtocol = (base, head, family) => {
     console.error("--mode protocol requires --family provider-<id>");
     process.exit(1);
   }
-  const newFamily = new RegExp(`^adapters/${family}/`);
   const forbidden = [
     /^packages\/provider-runtime\//,
     /^packages\/model-context\//,
@@ -100,7 +99,7 @@ const modeProtocol = (base, head, family) => {
   ];
   const paths = diffPaths(base, head);
   const violations = paths.filter((path) => {
-    if (newFamily.test(path)) return false;
+    if (path.startsWith(`adapters/${family}/`)) return false;
     if (WL.some((re) => re.test(path))) return false;
     if (ALWAYS_ALLOWED.some((re) => re.test(path))) return false;
     // packages/ports is allowed EXCEPT the frozen provider contract file.

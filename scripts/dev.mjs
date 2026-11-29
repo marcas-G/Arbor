@@ -17,7 +17,20 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+
+const rawPort = process.env.ARBOR_HTTP_PORT ?? "8787";
+const parsedPort = Number.parseInt(rawPort, 10);
+if (
+  !/^[0-9]+$/u.test(rawPort) ||
+  !Number.isInteger(parsedPort) ||
+  parsedPort < 1 ||
+  parsedPort > 65535
+) {
+  throw new Error(
+    `Invalid ARBOR_HTTP_PORT "${rawPort}": expected an integer port in 1..65535`,
+  );
+}
+const port = `${parsedPort}`;
 
 const args = process.argv.slice(2);
 const dbIndex = args.indexOf("--db");
@@ -36,20 +49,16 @@ try {
   // Existing non-owned directory: surfaced by the daemon on startup.
 }
 
-const port = process.env.ARBOR_HTTP_PORT ?? "8787";
-
 const children = [];
 
 const start = (command, commandArgs, env = process.env, cwd = root) => {
-  const options = { cwd, env, stdio: "inherit", detached: true };
-  const child =
-    process.platform === "win32" && command === pnpm
-      ? spawn(
-          process.env.ComSpec ?? "cmd.exe",
-          ["/d", "/s", "/c", [command, ...commandArgs].join(" ")],
-          options,
-        )
-      : spawn(command, commandArgs, options);
+  const child = spawn(command, commandArgs, {
+    cwd,
+    env,
+    stdio: "inherit",
+    detached: true,
+    shell: false,
+  });
   children.push(child);
   return child;
 };
@@ -93,7 +102,10 @@ const run = (command, commandArgs) =>
 // Incremental backend build: reuses the project-reference graph, rebuilds
 // only changed projects. This is the same tsc -b the full build uses, minus
 // the production web bundling.
-await run(pnpm, ["exec", "tsc", "-b"]);
+await run(process.execPath, [
+  resolve(root, "node_modules/typescript/bin/tsc"),
+  "-b",
+]);
 
 // Offline fresh schema initialization: the daemon refuses to open a
 // user_version-0 database online; the schema operator creates schema 57
