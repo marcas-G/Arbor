@@ -55,6 +55,15 @@
       "path": "../../adapters/provider-openai"
     },
     {
+      "path": "../../adapters/provider-openai-responses"
+    },
+    {
+      "path": "../../adapters/provider-anthropic"
+    },
+    {
+      "path": "../../adapters/provider-gemini"
+    },
+    {
       "path": "../../adapters/provider-testecho"
     },
     {
