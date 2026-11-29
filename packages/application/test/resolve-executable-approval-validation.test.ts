@@ -9,6 +9,7 @@ import type {
   ExecutableApprovalRecord,
   ExecutableApprovalStoreService,
   ExecutionRepositoryService,
+  ToolDefinitionStoreService,
 } from "@arbor/ports";
 import { TransactionScope } from "@arbor/ports";
 import { it } from "@effect/vitest";
@@ -56,7 +57,10 @@ const makeApproval = (argumentsJson: string): ExecutableApprovalRecord => ({
   consumedBy: null,
 });
 
-const makeHandler = (argumentsJson: string) => {
+const makeHandler = (
+  argumentsJson: string,
+  toolDefinitions?: Pick<ToolDefinitionStoreService, "definition">,
+) => {
   const approval = makeApproval(argumentsJson);
   const approvals: Pick<ExecutableApprovalStoreService, "findById" | "decide"> =
     {
@@ -94,6 +98,7 @@ const makeHandler = (argumentsJson: string) => {
     approvals,
     executions,
     now: () => Effect.succeed("2026-11-29T00:10:00.000Z"),
+    ...(toolDefinitions === undefined ? {} : { toolDefinitions }),
   });
 };
 
@@ -101,8 +106,9 @@ const runDecision = (
   argumentsJson: string,
   decision: "Approve" | "Reject",
   reason: string | null,
+  toolDefinitions?: Pick<ToolDefinitionStoreService, "definition">,
 ) => {
-  const handler = makeHandler(argumentsJson);
+  const handler = makeHandler(argumentsJson, toolDefinitions);
   return handler
     .execute(
       {
@@ -120,6 +126,41 @@ const runDecision = (
       { _tag: "External", principal: actor } as never,
     )
     .pipe(Effect.provideService(TransactionScope, {} as never));
+};
+
+const shellToolDefinitions: Pick<ToolDefinitionStoreService, "definition"> = {
+  definition: (name, version) =>
+    name === "shell" && version === "2"
+      ? Effect.succeed(
+          Option.some({
+            name: "shell",
+            version: "2",
+            hash: "shell-v2-hash",
+            description: "Run shell",
+            inputSchemaJson: JSON.stringify({
+              type: "object",
+              required: ["command", "cwd"],
+              additionalProperties: false,
+              properties: {
+                command: { type: "string" },
+                cwd: {
+                  type: "object",
+                  required: ["mount", "path"],
+                  additionalProperties: false,
+                  properties: {
+                    mount: { type: "string" },
+                    path: { type: "string" },
+                  },
+                },
+              },
+            }),
+            resultSchemaJson: "{}",
+            capabilityMetadata: ["shell:exec"],
+            sideEffectSemantics: "Reconcilable",
+            source: "Builtin",
+          }),
+        )
+      : Effect.succeed(Option.none()),
 };
 
 describe("ResolveExecutableApproval blind-approval prevention", () => {
@@ -177,5 +218,67 @@ describe("ResolveExecutableApproval blind-approval prevention", () => {
         expect(result.value.result.state).toBe("Approved");
       }
     }),
+  );
+
+  it.effect(
+    "rejects Approve on __proto__/constructor own keys and empty {} payloads",
+    () =>
+      Effect.gen(function* () {
+        for (const badJson of [
+          "{}",
+          '{"command":"ls","__proto__":{"x":1}}',
+          '{"command":"ls","constructor":{"prototype":{"x":1}}}',
+          '{"command":"ls","cwd":{"mount":"workspace","path":".","__proto__":{"x":1}}}',
+        ]) {
+          const result = yield* runDecision(badJson, "Approve", null);
+          expect(result.ok).toBe(false);
+          if (!result.ok) {
+            expect(result.error._tag).toBe("AuthorityDenied");
+          }
+        }
+      }),
+  );
+
+  it.effect(
+    "validates argumentsJson against toolDefinitions schema on Approve while allowing Reject and valid schema Approve",
+    () =>
+      Effect.gen(function* () {
+        for (const mismatchJson of [
+          "{}",
+          '{"command":"ls"}',
+          '{"command":"ls","cwd":{"mount":"workspace","path":"."},"extra":"oops"}',
+          '{"command":123,"cwd":{"mount":"workspace","path":"."}}',
+        ]) {
+          const denied = yield* runDecision(
+            mismatchJson,
+            "Approve",
+            null,
+            shellToolDefinitions,
+          );
+          expect(denied.ok).toBe(false);
+          if (!denied.ok) {
+            expect(denied.error._tag).toBe("AuthorityDenied");
+          }
+
+          const rejected = yield* runDecision(
+            mismatchJson,
+            "Reject",
+            "reject uninspectable mismatch",
+            shellToolDefinitions,
+          );
+          expect(rejected.ok).toBe(true);
+        }
+
+        const approved = yield* runDecision(
+          '{"command":"pnpm test","cwd":{"mount":"workspace","path":"."}}',
+          "Approve",
+          "schema-valid command",
+          shellToolDefinitions,
+        );
+        expect(approved.ok).toBe(true);
+        if (approved.ok) {
+          expect(approved.value.result.state).toBe("Approved");
+        }
+      }),
   );
 });

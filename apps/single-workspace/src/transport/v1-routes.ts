@@ -435,6 +435,14 @@ const STUB_ROUTES: ReadonlyArray<StubSchemaRoute> = [
   },
 ];
 
+const safeDecodePathSegment = (raw: string): string | null => {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+};
+
 export const handleV1Request = async (
   request: IncomingMessage,
   response: ServerResponse,
@@ -444,6 +452,32 @@ export const handleV1Request = async (
 ): Promise<void> => {
   const principal = await authorizeV1(request, response, config);
   if (principal === null) return;
+
+  if (
+    config.modelSetup?.configured === false &&
+    !isPreSetupV1Path(path, method)
+  ) {
+    sendProblem(
+      response,
+      makeProblem("model/configuration-required", "unavailable", "retryable"),
+    );
+    return;
+  }
+
+  for (const segment of path.split("/")) {
+    if (safeDecodePathSegment(segment) === null) {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/invalid-request",
+          "validation",
+          "non-retryable",
+          { detail: "invalid URL percent-encoding" },
+        ),
+      );
+      return;
+    }
+  }
 
   if (
     method === "GET" &&
@@ -461,7 +495,15 @@ export const handleV1Request = async (
   }
 
   if (method === "GET" && path === "/api/v1/environment") {
-    const loaded = findArborConfigFile();
+    const hasExplicitConfig =
+      process.env.ARBOR_CONFIG !== undefined &&
+      process.env.ARBOR_CONFIG.length > 0;
+    const modelStatus = config.modelSetup?.status();
+    const isUnconfigured =
+      config.modelSetup !== undefined &&
+      (!config.modelSetup.configured || modelStatus?.configured === false);
+    const loaded =
+      isUnconfigured && !hasExplicitConfig ? undefined : findArborConfigFile();
     const processExecutionMode =
       loaded?.ok === true
         ? processExecutionModeOfConfig(loaded.config)
@@ -521,8 +563,23 @@ export const handleV1Request = async (
         !Array.isArray(candidate) &&
         !("workspaceId" in candidate)
       ) {
+        const decodedWorkspaceId = safeDecodePathSegment(
+          pathWorkspaceMatch[1] ?? "",
+        );
+        if (decodedWorkspaceId === null) {
+          sendProblem(
+            response,
+            makeProblem(
+              "transport/invalid-request",
+              "validation",
+              "non-retryable",
+              { detail: "invalid URL percent-encoding" },
+            ),
+          );
+          return;
+        }
         candidate = {
-          workspaceId: decodeURIComponent(pathWorkspaceMatch[1] ?? ""),
+          workspaceId: decodedWorkspaceId,
           ...(candidate as Record<string, unknown>),
         };
       }

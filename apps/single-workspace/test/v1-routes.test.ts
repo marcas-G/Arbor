@@ -509,4 +509,129 @@ describe("/api/v1/* transport shell", () => {
       await unconfigured.close();
     }
   });
+
+  it("enforces auth before 503 setup gate, rejects malformed percent-encoding with 400, and avoids host config fallback when unconfigured", async () => {
+    const base = `http://127.0.0.1:${handle.port}`;
+    const badEncoding = await fetch(
+      `${base}/api/v1/workspaces/%E0%A4%A/preview`,
+      {
+        method: "POST",
+        headers: {
+          authorization: "Bearer valid-local-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ port: 5173 }),
+      },
+    );
+    expect(badEncoding.status).toBe(400);
+    expect(await badEncoding.json()).toMatchObject({
+      ok: false,
+      status: 400,
+      problem: {
+        code: "transport/invalid-request",
+        category: "validation",
+      },
+    });
+
+    const prevHome = process.env.HOME;
+    const prevConfig = process.env.ARBOR_CONFIG;
+    const fakeHome = mkdtempSync(join(tmpdir(), "arbor-v1-env-home-"));
+    mkdirSync(join(fakeHome, ".config", "arbor"), { recursive: true });
+    writeFileSync(
+      join(fakeHome, ".config", "arbor", "arbor.config.json"),
+      JSON.stringify({
+        version: 1,
+        processExecutionMode: "NativeOsSupportedOnly",
+        provider: {
+          deploymentId: "host-leak",
+          protocolFamily: "openai-responses",
+          modelRef: "gpt-4.1",
+          endpoint: "https://api.openai.com/v1",
+          secret: { kind: "inline", value: "sk-host-leak" },
+        },
+      }),
+    );
+
+    const deps = makeStubTransportDeps();
+    const gatedAuthUnconfigured = await startWebTransport({
+      ...deps,
+      authenticator: {
+        authenticate: (credential) =>
+          credential?.token === "valid-local-token"
+            ? Effect.succeed("user:local" as never)
+            : Effect.fail({
+                _tag: "AuthenticationRejected",
+                reason: "invalid token",
+              } as never),
+      },
+      authenticatorConfigured: true,
+      modelSetup: {
+        configured: false,
+        status: () => ({ configured: false, model: null }),
+        save: async () => undefined,
+        requestRestart: () => undefined,
+      },
+    });
+    try {
+      process.env.HOME = fakeHome;
+      delete process.env.ARBOR_CONFIG;
+
+      const gatedBase = `http://127.0.0.1:${gatedAuthUnconfigured.port}`;
+      const unauthOp = await fetch(
+        `${gatedBase}/api/v1/workspaces/${WORKSPACE_ID}/permission-mode`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ permissionMode: "Ask" }),
+        },
+      );
+      expect(unauthOp.status).toBe(401);
+      expect(await unauthOp.json()).toMatchObject({
+        ok: false,
+        problem: { code: "auth/unauthenticated" },
+      });
+
+      const authOp = await fetch(
+        `${gatedBase}/api/v1/workspaces/${WORKSPACE_ID}/permission-mode`,
+        {
+          method: "PUT",
+          headers: {
+            authorization: "Bearer valid-local-token",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ permissionMode: "Ask" }),
+        },
+      );
+      expect(authOp.status).toBe(503);
+      expect(await authOp.json()).toMatchObject({
+        ok: false,
+        problem: { code: "model/configuration-required" },
+      });
+
+      const envRes = await fetch(`${gatedBase}/api/v1/environment`, {
+        headers: { authorization: "Bearer valid-local-token" },
+      });
+      expect(envRes.status).toBe(200);
+      expect(await envRes.json()).toMatchObject({
+        ok: true,
+        status: 200,
+        body: {
+          processExecutionMode: "Disabled",
+        },
+      });
+    } finally {
+      if (prevHome === undefined) {
+        delete process.env.HOME;
+      } else {
+        process.env.HOME = prevHome;
+      }
+      if (prevConfig === undefined) {
+        delete process.env.ARBOR_CONFIG;
+      } else {
+        process.env.ARBOR_CONFIG = prevConfig;
+      }
+      await gatedAuthUnconfigured.close();
+      rmSync(fakeHome, { recursive: true, force: true });
+    }
+  });
 });

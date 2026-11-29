@@ -32,31 +32,53 @@ export const truncatePreview = (text: string, maxChars: number): string => {
   return `${text.slice(0, maxChars - TRUNCATED_SUFFIX.length)}${TRUNCATED_SUFFIX}`;
 };
 
+const QUOTED_OR_TOKEN_VALUE =
+  '(?:\\\\"(?:\\\\\\\\|\\\\[^"]|[^"\\\\])*\\\\"|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s\'"`,;]+)';
+const CLI_VALUE_PATTERN =
+  '(?:\\\\"(?:\\\\\\\\|\\\\[^"]|[^"\\\\])*\\\\"|"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|\\S+)';
+
 export const maskInlineSecrets = (text: string): string => {
   let masked = text;
-  // HTTP auth/API headers (stop before closing quote or delimiter)
+  // HTTP auth/API headers (supports quoted and escaped-quote values)
   masked = masked.replace(
-    /(\bAuthorization\s*:\s*(?:Bearer|Basic|Token|ApiKey)\s+)([^\s'"`,;]+)/giu,
+    new RegExp(
+      `(\\bAuthorization\\s*:\\s*(?:Bearer|Basic|Token|ApiKey)\\s+)${QUOTED_OR_TOKEN_VALUE}`,
+      "giu",
+    ),
     `$1${REDACTED}`,
   );
   masked = masked.replace(
-    /(\bX-Api-Key\s*:\s*)([^\s'"`,;]+)/giu,
+    new RegExp(`(\\bX-Api-Key\\s*:\\s*)${QUOTED_OR_TOKEN_VALUE}`, "giu"),
     `$1${REDACTED}`,
   );
-  masked = masked.replace(/(\bCookie\s*:\s*)([^\r\n'"]+)/giu, `$1${REDACTED}`);
+  masked = masked.replace(
+    /(\bCookie:[ \t]*)(?:\\"(?:\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n'"]+)/giu,
+    `$1${REDACTED}`,
+  );
   // Standalone Bearer token
   masked = masked.replace(
-    /\b(Bearer\s+)([A-Za-z0-9._~+/=-]{6,})/giu,
+    /\b(Bearer\s+)(?:\\"(?:\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z0-9._~+/=-]{6,})/giu,
     `$1${REDACTED}`,
   );
-  // CLI secret flags (--flag value / --flag=value)
+  // CLI secret flags (--flag value / --flag=value, including prefixed flags)
   masked = masked.replace(
-    /(--(?:token|api[-_]?key|auth[-_]?key|password|passphrase|secret|client[-_]?secret|access[-_]?token|refresh[-_]?token|private[-_]?key|auth|bearer|credential)(?:\s*=\s*|\s+))("[^"]*"|'[^']*'|\S+)/giu,
+    new RegExp(
+      `((?:^|\\s)--[a-z0-9-]*?(?:token|api[-_]?key|auth[-_]?key|private[-_]?key|client[-_]?secret|access[-_]?token|refresh[-_]?token|passphrase|password|passwd|secret|auth|bearer|credential)(?:\\s*=\\s*|\\s+))${CLI_VALUE_PATTERN}`,
+      "giu",
+    ),
     `$1${REDACTED}`,
   );
-  // Env var secret assignments (e.g., GITHUB_TOKEN=..., API_KEY='...')
+  // Short CLI password flag (-p=secret / -P=secret) without false-positive on mkdir -p
   masked = masked.replace(
-    /\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_KEY|AUTH_KEY|CREDENTIAL|PRIVATE_KEY)[A-Z0-9_]*)=("[^"]*"|'[^']*'|\S+)/gu,
+    new RegExp(`((?:^|\\s)-[pP]=)${CLI_VALUE_PATTERN}`, "gu"),
+    `$1${REDACTED}`,
+  );
+  // Env var secret assignments (case-insensitive, excluding URL query params)
+  masked = masked.replace(
+    new RegExp(
+      `(?<=^|[\\s;(])([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_KEY|AUTH_KEY|CREDENTIAL|PRIVATE_KEY)[A-Za-z0-9_]*)=${CLI_VALUE_PATTERN}`,
+      "giu",
+    ),
     `$1=${REDACTED}`,
   );
   // URL embedded credentials and sensitive query parameters
@@ -184,18 +206,96 @@ const extractOutboundTargets = (
 
 const formatTargetPath = (value: unknown): string | undefined => {
   if (typeof value === "string" && value.length > 0) {
-    return maskInlineSecrets(value);
+    return truncatePreview(maskInlineSecrets(value), 512);
   }
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
     const record = value as Record<string, unknown>;
     if (typeof record.mount === "string" && typeof record.path === "string") {
-      return maskInlineSecrets(`${record.mount}:${record.path}`);
+      return truncatePreview(
+        maskInlineSecrets(`${record.mount}:${record.path}`),
+        512,
+      );
     }
     if (typeof record.path === "string") {
-      return maskInlineSecrets(record.path);
+      return truncatePreview(maskInlineSecrets(record.path), 512);
     }
   }
   return undefined;
+};
+
+const matchesJsonType = (value: unknown, expected: string): boolean => {
+  switch (expected) {
+    case "string":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "null":
+      return value === null;
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return (
+        typeof value === "object" && value !== null && !Array.isArray(value)
+      );
+    default:
+      return false;
+  }
+};
+
+const matchesReviewSchema = (
+  value: unknown,
+  schema: ReviewSchema,
+  depth = 0,
+): boolean => {
+  if (depth > 8) return false;
+  if (schema.type !== undefined) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!allowed.some((expected) => matchesJsonType(value, expected))) {
+      return false;
+    }
+  }
+  if (schema.enum !== undefined && !schema.enum.includes(value)) {
+    return false;
+  }
+  if (Array.isArray(value) && schema.items !== undefined) {
+    const itemSchema = schema.items;
+    return value.every((item) =>
+      matchesReviewSchema(item, itemSchema, depth + 1),
+    );
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    schema.properties !== undefined
+  ) {
+    const record = value as Record<string, unknown>;
+    const properties = schema.properties;
+    if (
+      (schema.required ?? []).some(
+        (key) => !Object.hasOwn(record, key) || record[key] === undefined,
+      )
+    ) {
+      return false;
+    }
+    for (const [key, item] of Object.entries(record)) {
+      if (!Object.hasOwn(properties, key)) {
+        return false;
+      }
+      const childSchema = properties[key];
+      if (
+        childSchema === undefined ||
+        !matchesReviewSchema(item, childSchema, depth + 1)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
 };
 
 const deriveRiskTags = (
@@ -282,11 +382,7 @@ export const inspectApprovalArguments = (
   }
 
   const argumentsObject = value as Record<string, unknown>;
-  const properties = schema.properties;
-  if (
-    (schema.required ?? []).some((key) => argumentsObject[key] === undefined) ||
-    Object.keys(argumentsObject).some((key) => !Object.hasOwn(properties, key))
-  ) {
+  if (!matchesReviewSchema(argumentsObject, schema)) {
     return {
       inspectable: false,
       validatedArgumentsPreview:

@@ -9,6 +9,7 @@ import {
   ExecutableApprovalInspectionDtoSchema,
   ExternalServiceDisclosureDtoSchema,
   formatContractMessage,
+  isSafeServiceEndpoint,
   ModelQualificationBadgeSchema,
   normalizeAttentionSource,
   PROBLEM_MESSAGE_CATALOG,
@@ -385,5 +386,18 @@ describe("@arbor/api-contracts effect/Schema runtime contracts", () => {
     expect(formattedZh).toContain("bad port");
     expect(formattedEn).toContain("bad port");
     expect(formattedZh).not.toBe(formattedEn);
+  });
+
+  it("hardens isSafeServiceEndpoint and formatContractMessage against malformed authority, IPv6, locale, and prototype keys", () => {
+    expect(isSafeServiceEndpoint("https://evil.com\\foo/v1")).toBe(false);
+    expect(isSafeServiceEndpoint("http://localhost\\foo/v1")).toBe(false);
+    expect(isSafeServiceEndpoint("https://[::::]/v1")).toBe(false);
+    expect(isSafeServiceEndpoint("https://[2001:db8::1]/v1")).toBe(true);
+    expect(isSafeServiceEndpoint("http://[::1]:8080/v1")).toBe(true);
+
+    expect(
+      formatContractMessage("auth/unauthenticated", "fr" as never),
+    ).toContain("Missing or invalid local access credentials");
+    expect(formatContractMessage("toString" as never, "en")).toBe("toString");
   });
 });

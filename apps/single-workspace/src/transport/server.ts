@@ -35,7 +35,6 @@ import {
   bearerToken,
   handleV1Request,
   isLoopbackListenerHost,
-  isPreSetupV1Path,
   readJsonBody as readBody,
   sendJson,
 } from "./v1-routes.js";
@@ -576,20 +575,16 @@ export const startWebTransport = async (
         return;
       }
 
-      if (
-        config.modelSetup?.configured === false &&
-        isApiPath(path) &&
-        !isPreSetupV1Path(path, method)
-      ) {
+      if (path === "/api/v1" || path.startsWith("/api/v1/")) {
+        await handleV1Request(request, response, path, method, config);
+        return;
+      }
+
+      if (config.modelSetup?.configured === false && isApiPath(path)) {
         sendJson(response, 503, {
           ok: false,
           problem: { code: "model/configuration-required" },
         });
-        return;
-      }
-
-      if (path === "/api/v1" || path.startsWith("/api/v1/")) {
-        await handleV1Request(request, response, path, method, config);
         return;
       }
 

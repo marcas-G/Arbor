@@ -161,10 +161,18 @@ export const formatContractMessage = (
   locale: Locale,
   params: Readonly<Record<string, string | number | boolean>> = {},
 ): string => {
-  const problemTemplate =
-    PROBLEM_MESSAGE_CATALOG[locale][code as StructuredProblemCode];
-  const cliTemplate = CLI_MESSAGE_CATALOG[locale][code as CliMessageKey];
-  const template = problemTemplate ?? cliTemplate ?? code;
+  const safeLocale: Locale = Object.hasOwn(PROBLEM_MESSAGE_CATALOG, locale)
+    ? locale
+    : "en";
+  const problemCatalog = PROBLEM_MESSAGE_CATALOG[safeLocale];
+  const cliCatalog = CLI_MESSAGE_CATALOG[safeLocale];
+  const problemTemplate = Object.hasOwn(problemCatalog, code)
+    ? problemCatalog[code as StructuredProblemCode]
+    : undefined;
+  const cliTemplate = Object.hasOwn(cliCatalog, code)
+    ? cliCatalog[code as CliMessageKey]
+    : undefined;
+  const template = problemTemplate ?? cliTemplate ?? String(code);
   return template.replace(/\{([A-Za-z0-9_]+)\}/gu, (match, key: string) =>
     Object.hasOwn(params, key) ? String(params[key]) : match,
   );

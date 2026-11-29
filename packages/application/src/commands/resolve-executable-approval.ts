@@ -2,6 +2,7 @@ import type { Principal } from "@arbor/domain";
 import type {
   ExecutableApprovalStoreService,
   ExecutionRepositoryService,
+  ToolDefinitionStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
@@ -28,7 +29,146 @@ export interface ResolveExecutableApprovalDependencies {
   >;
   readonly executions: Pick<ExecutionRepositoryService, "findById">;
   readonly now: () => Effect.Effect<string>;
+  readonly toolDefinitions?: Pick<ToolDefinitionStoreService, "definition">;
 }
+
+interface ApprovalSchemaNode {
+  readonly type?: string | ReadonlyArray<string>;
+  readonly required?: ReadonlyArray<string>;
+  readonly properties?: Readonly<Record<string, ApprovalSchemaNode>>;
+  readonly items?: ApprovalSchemaNode;
+  readonly enum?: ReadonlyArray<unknown>;
+  readonly additionalProperties?: boolean;
+}
+
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const hasDangerousOwnKeys = (value: unknown, depth = 0): boolean => {
+  if (depth > 16 || typeof value !== "object" || value === null) {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => hasDangerousOwnKeys(item, depth + 1));
+  }
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_KEYS.has(key)) return true;
+    if (
+      hasDangerousOwnKeys((value as Record<string, unknown>)[key], depth + 1)
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const matchesJsonType = (value: unknown, expected: string): boolean => {
+  switch (expected) {
+    case "string":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "null":
+      return value === null;
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return (
+        typeof value === "object" && value !== null && !Array.isArray(value)
+      );
+    default:
+      return false;
+  }
+};
+
+const matchesApprovalSchema = (
+  value: unknown,
+  schema: ApprovalSchemaNode,
+  depth = 0,
+): boolean => {
+  if (depth > 16) return false;
+  if (schema.type !== undefined) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!allowed.some((expected) => matchesJsonType(value, expected))) {
+      return false;
+    }
+  }
+  if (schema.enum !== undefined && !schema.enum.includes(value)) {
+    return false;
+  }
+  if (Array.isArray(value) && schema.items !== undefined) {
+    const itemSchema = schema.items;
+    return value.every((item) =>
+      matchesApprovalSchema(item, itemSchema, depth + 1),
+    );
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    schema.properties !== undefined
+  ) {
+    const record = value as Record<string, unknown>;
+    const properties = schema.properties;
+    if (
+      (schema.required ?? []).some(
+        (key) => !Object.hasOwn(record, key) || record[key] === undefined,
+      )
+    ) {
+      return false;
+    }
+    for (const [key, item] of Object.entries(record)) {
+      if (!Object.hasOwn(properties, key)) {
+        if (schema.additionalProperties === true) continue;
+        return false;
+      }
+      const childSchema = properties[key];
+      if (
+        childSchema === undefined ||
+        !matchesApprovalSchema(item, childSchema, depth + 1)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
+const validateInspectableArguments = (
+  argumentsJson: string,
+  inputSchemaJson: string | undefined,
+): boolean => {
+  let parsedArgs: unknown;
+  try {
+    parsedArgs = JSON.parse(argumentsJson);
+  } catch {
+    return false;
+  }
+  if (
+    typeof parsedArgs !== "object" ||
+    parsedArgs === null ||
+    Array.isArray(parsedArgs) ||
+    hasDangerousOwnKeys(parsedArgs)
+  ) {
+    return false;
+  }
+  if (inputSchemaJson !== undefined) {
+    let schema: ApprovalSchemaNode;
+    try {
+      schema = JSON.parse(inputSchemaJson) as ApprovalSchemaNode;
+    } catch {
+      return false;
+    }
+    if (schema.type !== "object" || schema.properties === undefined) {
+      return false;
+    }
+    return matchesApprovalSchema(parsedArgs, schema);
+  }
+  return Object.keys(parsedArgs).length > 0;
+};
 
 /** P1/P12 human decision route for proven Executable ActionApproval rows.
  * The storage CAS consumes the exact revision's Inbox key and journals the
@@ -76,19 +216,21 @@ export const makeResolveExecutableApprovalHandler = (
         });
       }
       if (payload.decision === "Approve") {
-        let parsedArgs: unknown;
-        try {
-          parsedArgs = JSON.parse(existing.value.argumentsJson);
-        } catch {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason: "executable approval arguments are not inspectable",
-          });
-        }
+        const definitionOption =
+          dependencies.toolDefinitions === undefined
+            ? Option.none()
+            : yield* dependencies.toolDefinitions.definition(
+                existing.value.toolName,
+                existing.value.toolVersion,
+              );
+        const schemaJson = Option.isSome(definitionOption)
+          ? definitionOption.value.inputSchemaJson
+          : undefined;
         if (
-          typeof parsedArgs !== "object" ||
-          parsedArgs === null ||
-          Array.isArray(parsedArgs)
+          !validateInspectableArguments(
+            existing.value.argumentsJson,
+            schemaJson,
+          )
         ) {
           return commandErr({
             _tag: "AuthorityDenied",
