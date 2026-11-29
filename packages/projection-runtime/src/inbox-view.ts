@@ -5,6 +5,7 @@ import type {
   RetryVerificationUnboundLegacyInboxProjection,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import { inspectApprovalArguments } from "./approval-inspection.js";
 import type { ProjectionReadError } from "./errors.js";
 import type {
   ExecutableApprovalInboxTargetView,
@@ -93,122 +94,6 @@ const approvalIdentityFromInboxKey = (
   };
 };
 
-interface ReviewSchema {
-  readonly type?: string | ReadonlyArray<string>;
-  readonly required?: ReadonlyArray<string>;
-  readonly properties?: Readonly<Record<string, ReviewSchema>>;
-  readonly items?: ReviewSchema;
-  readonly enum?: ReadonlyArray<unknown>;
-  readonly format?: string;
-  readonly writeOnly?: boolean;
-  readonly secret?: boolean;
-  readonly "x-sensitive"?: boolean;
-}
-
-const SENSITIVE_NAME =
-  /password|secret|token|credential|authorization|private.?key|api.?key|auth.?key|cookie|bearer/i;
-const PATH_NAME = /path|cwd|file|directory|url|uri/i;
-const REDACTED = "[redacted]";
-const MAX_PREVIEW_CHARS = 1024;
-const MAX_PREVIEW_ITEMS = 16;
-
-const schemaIsSensitive = (schema: ReviewSchema): boolean =>
-  schema.writeOnly === true ||
-  schema.secret === true ||
-  schema["x-sensitive"] === true ||
-  schema.format === "password";
-
-const previewValue = (
-  value: unknown,
-  schema: ReviewSchema,
-  propertyName: string,
-  depth = 0,
-): unknown => {
-  if (
-    depth > 8 ||
-    schemaIsSensitive(schema) ||
-    SENSITIVE_NAME.test(propertyName) ||
-    PATH_NAME.test(propertyName)
-  ) {
-    return REDACTED;
-  }
-
-  if (
-    value === null ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    return schema.enum?.includes(value) === true ? value : REDACTED;
-  }
-
-  if (Array.isArray(value)) {
-    if (schema.items === undefined || value.length > MAX_PREVIEW_ITEMS) {
-      return REDACTED;
-    }
-    return value.map((item) =>
-      previewValue(item, schema.items as ReviewSchema, propertyName, depth + 1),
-    );
-  }
-
-  if (typeof value === "object") {
-    const properties = schema.properties;
-    if (properties === undefined) return REDACTED;
-    const result = Object.create(null) as Record<string, unknown>;
-    for (const [key, item] of Object.entries(value)) {
-      const childSchema = Object.hasOwn(properties, key)
-        ? properties[key]
-        : undefined;
-      if (childSchema === undefined) return REDACTED;
-      result[key] = previewValue(item, childSchema, key, depth + 1);
-    }
-    return result;
-  }
-
-  return REDACTED;
-};
-
-const validatedArgumentsPreview = (
-  argumentsJson: string,
-  schemaJson: string,
-): string | null => {
-  try {
-    const schema = JSON.parse(schemaJson) as ReviewSchema;
-    const value = JSON.parse(argumentsJson) as unknown;
-    if (
-      schema.type !== "object" ||
-      schema.properties === undefined ||
-      typeof value !== "object" ||
-      value === null ||
-      Array.isArray(value)
-    ) {
-      return null;
-    }
-    const argumentsObject = value as Record<string, unknown>;
-    if (
-      (schema.required ?? []).some(
-        (key) => argumentsObject[key] === undefined,
-      ) ||
-      Object.keys(argumentsObject).some(
-        (key) =>
-          schema.properties === undefined ||
-          !Object.hasOwn(schema.properties, key),
-      )
-    ) {
-      return null;
-    }
-    const preview = previewValue(argumentsObject, schema, "arguments");
-    if (typeof preview !== "object" || preview === null) return null;
-    const serialized = JSON.stringify(preview);
-    return serialized.length <= MAX_PREVIEW_CHARS ? serialized : null;
-  } catch {
-    return null;
-  }
-};
-
 const executableApprovalTarget = (
   workspaceId: WorkspaceId,
   projectId: ProjectId,
@@ -261,11 +146,16 @@ const executableApprovalTarget = (
       return yield* reviewUnavailable();
     }
 
-    const argumentsPreview = validatedArgumentsPreview(
+    const inspection = inspectApprovalArguments(
       approval.argumentsJson,
       definition.schemaJson,
+      {
+        toolName: approval.toolName,
+        toolVersion: approval.toolVersion,
+        sideEffectSemantics: approval.sideEffectSemantics,
+      },
     );
-    if (argumentsPreview === null) return yield* reviewUnavailable();
+    if (inspection === null) return yield* reviewUnavailable();
 
     return {
       kind: "ExecutableApproval",
@@ -274,12 +164,22 @@ const executableApprovalTarget = (
       executionId: approval.executionId,
       toolName: approval.toolName,
       toolVersion: approval.toolVersion,
-      validatedArgumentsPreview: argumentsPreview,
+      validatedArgumentsPreview: inspection.validatedArgumentsPreview,
       targetResourceSpaceIds: [...approval.targetResourceSpaceIds],
       capabilities: [...definition.capabilityMetadata],
       sideEffectSemantics: approval.sideEffectSemantics,
       expiresAt: approval.expiresAt,
       actionDigest: approval.actionDigest,
+      inspectable: inspection.inspectable,
+      ...(inspection.command !== undefined
+        ? { command: inspection.command }
+        : {}),
+      ...(inspection.cwd !== undefined ? { cwd: inspection.cwd } : {}),
+      outboundTargets: inspection.outboundTargets,
+      riskTags: inspection.riskTags,
+      ...(inspection.maskedSummary !== undefined
+        ? { maskedSummary: inspection.maskedSummary }
+        : {}),
     };
   });
 

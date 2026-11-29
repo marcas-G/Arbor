@@ -75,6 +75,27 @@ export const makeResolveExecutableApprovalHandler = (
           actual: existing.value.revision,
         });
       }
+      if (payload.decision === "Approve") {
+        let parsedArgs: unknown;
+        try {
+          parsedArgs = JSON.parse(existing.value.argumentsJson);
+        } catch {
+          return commandErr({
+            _tag: "AuthorityDenied",
+            reason: "executable approval arguments are not inspectable",
+          });
+        }
+        if (
+          typeof parsedArgs !== "object" ||
+          parsedArgs === null ||
+          Array.isArray(parsedArgs)
+        ) {
+          return commandErr({
+            _tag: "AuthorityDenied",
+            reason: "executable approval arguments are not inspectable",
+          });
+        }
+      }
       const execution = yield* dependencies.executions.findById(
         existing.value.executionId,
       );

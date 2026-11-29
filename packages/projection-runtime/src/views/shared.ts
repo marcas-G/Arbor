@@ -101,6 +101,12 @@ export interface ExecutableApprovalInboxTargetView {
     | "NonIdempotent";
   readonly expiresAt: string;
   readonly actionDigest: string;
+  readonly inspectable?: boolean | undefined;
+  readonly command?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly outboundTargets?: ReadonlyArray<string> | undefined;
+  readonly riskTags?: ReadonlyArray<string> | undefined;
+  readonly maskedSummary?: string | undefined;
 }
 
 /** Mirrors DependencyRow (P10 `05` §1). */

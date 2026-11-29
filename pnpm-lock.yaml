@@ -603,6 +603,9 @@ importers:
       '@arbor/domain':
         specifier: workspace:*
         version: link:../domain
+      effect:
+        specifier: 4.0.0-rc.115
+        version: 4.0.0-rc.115
 
   packages/application:
     dependencies:

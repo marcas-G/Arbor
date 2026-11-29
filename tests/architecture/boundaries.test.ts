@@ -49,14 +49,17 @@ describe("-boundaries", () => {
     ).toBe(true);
   });
 
-  it("api-contracts declares exactly the domain edge (DID §10.4.1) — deps domain only, source imports domain + relative", () => {
+  it("api-contracts declares only the domain edge + effect runtime schemas (DID §10.4.1) — source imports domain, effect, or relative", () => {
     const manifest = JSON.parse(
       readFileSync(
         join(repoRoot, "packages/api-contracts/package.json"),
         "utf8",
       ),
     ) as { dependencies?: Record<string, string> };
-    expect(Object.keys(manifest.dependencies ?? {})).toEqual(["@arbor/domain"]);
+    expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([
+      "@arbor/domain",
+      "effect",
+    ]);
     for (const file of walkSourceFiles(
       join(repoRoot, "packages/api-contracts/src"),
       [".ts"],
@@ -64,7 +67,7 @@ describe("-boundaries", () => {
       const parsed = parseSourceFile(file, readFileSync(file, "utf8"));
       for (const site of collectModuleSpecifiers(parsed)) {
         expect(
-          /^(\.\/|\.\.\/|@arbor\/domain$)/.test(site.specifier),
+          /^(\.\/|\.\.\/|@arbor\/domain$|effect$)/.test(site.specifier),
           `${file}:${site.line}: forbidden api-contracts import "${site.specifier}"`,
         ).toBe(true);
       }

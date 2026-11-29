@@ -31,6 +31,14 @@ import {
   makeInvalidationFanout,
 } from "./invalidation.js";
 import { resolveStatic } from "./static-assets.js";
+import {
+  bearerToken,
+  handleV1Request,
+  isLoopbackListenerHost,
+  isPreSetupV1Path,
+  readJsonBody as readBody,
+  sendJson,
+} from "./v1-routes.js";
 import type { WebSocketFrame, WebSocketShell } from "./websocket.js";
 
 /**
@@ -80,6 +88,8 @@ const isStaticCandidate = (method: string, path: string): boolean =>
   (method === "GET" || method === "HEAD") && !isApiPath(path);
 
 const isApiPath = (path: string): boolean =>
+  path === "/api/v1" ||
+  path.startsWith("/api/v1/") ||
   path === "/model-setup" ||
   path === "/runtime" ||
   path === "/commands" ||
@@ -104,81 +114,6 @@ const sendBytes = (
     "content-length": bytes.byteLength,
   });
   response.end(headOnly ? undefined : bytes);
-};
-
-/** Default body ceiling for command/view/JSON routes. A command payload is
- * bounded typed JSON; anything larger is a client defect or abuse, and the
- * previous unbounded default let a single request buffer without limit. */
-const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
-
-const readBody = (
-  request: IncomingMessage,
-  maxBytes = DEFAULT_MAX_BODY_BYTES,
-): Promise<unknown> =>
-  new Promise((resolveBody) => {
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    request.on("data", (chunk: Buffer) => {
-      bytes += chunk.byteLength;
-      if (bytes <= maxBytes) chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (bytes > maxBytes) {
-        resolveBody(null);
-        return;
-      }
-      if (chunks.length === 0) {
-        resolveBody(undefined);
-        return;
-      }
-      try {
-        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        resolveBody(null);
-      }
-    });
-    request.on("error", () => resolveBody(null));
-  });
-
-const sendJson = (
-  response: ServerResponse,
-  status: number,
-  body: unknown,
-): void => {
-  const bytes = Buffer.from(JSON.stringify(body));
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": bytes.byteLength,
-  });
-  response.end(bytes);
-};
-
-const bearerToken = (authorization: string | undefined): string | null => {
-  const basic = /^Basic\s+(.+)$/.exec(authorization ?? "");
-  if (basic !== null) {
-    return authorization ?? null;
-  }
-  const match = /^Bearer\s+(.+)$/.exec(authorization ?? "");
-  return match?.[1] ?? null;
-};
-
-const isLoopbackListenerHost = (host: string | undefined): boolean => {
-  const normalized = (host ?? "127.0.0.1")
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/gu, "");
-  if (normalized === "localhost" || normalized === "::1") return true;
-  if (normalized.startsWith("::ffff:")) {
-    return isLoopbackListenerHost(normalized.slice("::ffff:".length));
-  }
-  const octets = normalized.split(".");
-  return (
-    octets.length === 4 &&
-    octets.every((octet) => /^(0|[1-9][0-9]{0,2})$/u.test(octet)) &&
-    octets.every((octet) => Number(octet) <= 255) &&
-    Number(octets[0]) === 127
-  );
 };
 
 /** Local-user authority is safe only on the intended loopback origin. Origin
@@ -641,11 +576,20 @@ export const startWebTransport = async (
         return;
       }
 
-      if (config.modelSetup?.configured === false && isApiPath(path)) {
+      if (
+        config.modelSetup?.configured === false &&
+        isApiPath(path) &&
+        !isPreSetupV1Path(path, method)
+      ) {
         sendJson(response, 503, {
           ok: false,
           problem: { code: "model/configuration-required" },
         });
+        return;
+      }
+
+      if (path === "/api/v1" || path.startsWith("/api/v1/")) {
+        await handleV1Request(request, response, path, method, config);
         return;
       }
 

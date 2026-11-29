@@ -101,6 +101,8 @@ export const statusForCategory = (category: string): number => {
       return 404;
     case "stale":
       return 409;
+    case "not-implemented":
+      return 501;
     default:
       return 503;
   }

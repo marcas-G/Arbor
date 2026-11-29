@@ -184,6 +184,21 @@ describe("Executable approval Inbox DTO", () => {
         "validatedArgumentsPreview",
       ].sort(),
     );
+
+    const inspected: ExecutableApprovalInboxTarget = {
+      ...target,
+      inspectable: true,
+      command: "mv proof.txt out.txt",
+      cwd: "workspace:.",
+      outboundTargets: ["https://registry.npmjs.org/pkg"],
+      riskTags: ["shell-exec"],
+      maskedSummary: "Move proof.txt",
+    };
+    expect(inspected.inspectable).toBe(true);
+    expect(inspected.command).toBe("mv proof.txt out.txt");
+    expect(inspected.outboundTargets).toEqual([
+      "https://registry.npmjs.org/pkg",
+    ]);
   });
 });
 
@@ -321,16 +336,24 @@ describe("per-view DTO cores (05 §1 frozen shapes)", () => {
       "DeliverReplayFailure",
       "ToolObservationReplayEvidenceFailure",
       "LegacyAdoptionEvidenceInsufficient",
+      "WorkspaceResourceActivationPending",
       "SandboxProviderUnavailable",
       "SandboxRecoveryBindingFailure",
       "SandboxPolicyDecisionRequired",
       "ProcessExecutionUnavailable",
-      "F18VerificationSignalReconciliation",
+      "VerificationSignalReconciliation",
+      "SubmittedDecisionBindingFailure",
       "TerminalProviderFailure",
       "TerminalProviderFailureIntegrity",
+      "WorkEpisodeBlocked",
       "VerifierOrphan",
       "VacantProducer",
     ]);
+    expect(
+      ATTENTION_SOURCES.includes(
+        "F18VerificationSignalReconciliation" as never,
+      ),
+    ).toBe(false);
   });
 
   it("TreeView request/response cores", () => {

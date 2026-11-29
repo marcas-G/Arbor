@@ -34,12 +34,35 @@ export type AttentionSource =
   | "SandboxRecoveryBindingFailure"
   | "SandboxPolicyDecisionRequired"
   | "ProcessExecutionUnavailable"
-  | "F18VerificationSignalReconciliation"
+  | "VerificationSignalReconciliation"
   | "TerminalProviderFailure"
   | "TerminalProviderFailureIntegrity"
   | "WorkEpisodeBlocked"
   | "VerifierOrphan"
   | "WaitingOnVacantProducer";
+
+export const isVerificationSignalReconciliationSource = (
+  source: string,
+): boolean =>
+  source === "VerificationSignalReconciliation" ||
+  source === "F18VerificationSignalReconciliation";
+
+export const toReconciliationAttentionRow = (row: {
+  readonly severity: AttentionSeverity;
+  readonly targetWorkspaceId: WorkspaceId;
+  readonly dedupKey: string;
+  readonly summary: string;
+  readonly occurredAt: string;
+  readonly failureCode: string;
+}): AttentionRow => ({
+  source: "VerificationSignalReconciliation",
+  severity: row.severity,
+  targetWorkspaceId: row.targetWorkspaceId,
+  dedupKey: row.dedupKey,
+  summary: row.summary,
+  occurredAt: row.occurredAt,
+  failureCode: row.failureCode,
+});
 
 /** Attention read-model row (P10 `05` §1 AttentionReq response core). */
 export interface AttentionRow {

@@ -85,7 +85,7 @@ export const makeObservationActivationRows = (
           result.push({
             projectId: row.project_id as ProjectId,
             dedupKey: `f18-verification-v2-reconciliation:${row.project_id}:${row.event_sequence}`,
-            source: "F18VerificationSignalReconciliation" as const,
+            source: "VerificationSignalReconciliation" as const,
             severity: "ActionRequired" as const,
             targetWorkspaceId: row.target_workspace_id as never,
             summary:

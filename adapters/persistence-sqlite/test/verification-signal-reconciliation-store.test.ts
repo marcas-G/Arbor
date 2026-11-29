@@ -181,7 +181,7 @@ describe("VerificationSignalReconciliationStoreLive", () => {
       expect(result.projected).toBe(true);
       expect(result.rows).toEqual([
         expect.objectContaining({
-          source: "F18VerificationSignalReconciliation",
+          source: "VerificationSignalReconciliation",
           severity: "ActionRequired",
           targetWorkspaceId: "ws_f18_store",
           dedupKey: "f18-verification-v2-reconciliation:prj_f18_store:18",

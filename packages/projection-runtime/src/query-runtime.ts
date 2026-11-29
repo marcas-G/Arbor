@@ -168,7 +168,9 @@ const wireAttentionSource = (source: string): string =>
     ? "VacantProducer"
     : source === "ReconciliationEscalated"
       ? "RecoveryEscalation"
-      : source;
+      : source === "F18VerificationSignalReconciliation"
+        ? "VerificationSignalReconciliation"
+        : source;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;

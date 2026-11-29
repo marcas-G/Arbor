@@ -68,16 +68,18 @@ export type AttentionSource =
   | "RecoveryEscalation"
   | "AssignWorkTargetBindingFailure"
   | "DeliverReplayFailure"
-  | "WorkspaceResourceActivationPending"
   | "ToolObservationReplayEvidenceFailure"
   | "LegacyAdoptionEvidenceInsufficient"
+  | "WorkspaceResourceActivationPending"
   | "SandboxProviderUnavailable"
   | "SandboxRecoveryBindingFailure"
   | "SandboxPolicyDecisionRequired"
   | "ProcessExecutionUnavailable"
-  | "F18VerificationSignalReconciliation"
+  | "VerificationSignalReconciliation"
+  | "SubmittedDecisionBindingFailure"
   | "TerminalProviderFailure"
   | "TerminalProviderFailureIntegrity"
+  | "WorkEpisodeBlocked"
   | "VerifierOrphan"
   | "VacantProducer";
 
@@ -90,16 +92,27 @@ export const ATTENTION_SOURCES: ReadonlyArray<AttentionSource> = [
   "DeliverReplayFailure",
   "ToolObservationReplayEvidenceFailure",
   "LegacyAdoptionEvidenceInsufficient",
+  "WorkspaceResourceActivationPending",
   "SandboxProviderUnavailable",
   "SandboxRecoveryBindingFailure",
   "SandboxPolicyDecisionRequired",
   "ProcessExecutionUnavailable",
-  "F18VerificationSignalReconciliation",
+  "VerificationSignalReconciliation",
+  "SubmittedDecisionBindingFailure",
   "TerminalProviderFailure",
   "TerminalProviderFailureIntegrity",
+  "WorkEpisodeBlocked",
   "VerifierOrphan",
   "VacantProducer",
 ];
+
+/** Normalizes legacy persisted/emitted AttentionSource identifiers at read boundaries. */
+export const normalizeAttentionSource = (
+  source: string,
+): AttentionSource | string =>
+  source === "F18VerificationSignalReconciliation"
+    ? "VerificationSignalReconciliation"
+    : source;
 
 /** SD §12.3 severities; Normal is the absence of facts, never a row. */
 export type AttentionSeverity = "Attention" | "ActionRequired";
@@ -516,6 +529,12 @@ export interface ExecutableApprovalInboxTarget {
     | "NonIdempotent";
   readonly expiresAt: string;
   readonly actionDigest: string;
+  readonly inspectable?: boolean | undefined;
+  readonly command?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly outboundTargets?: ReadonlyArray<string> | undefined;
+  readonly riskTags?: ReadonlyArray<string> | undefined;
+  readonly maskedSummary?: string | undefined;
 }
 
 export interface InboxViewRes {

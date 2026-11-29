@@ -246,7 +246,7 @@ describe("Inbox view (01 §1 InboxViewReq/Res; P9 05 §3.2)", () => {
     );
   });
 
-  it("projects a trusted Executable target from the exact eap key and redacts free-form strings and paths", async () => {
+  it("projects a readable Executable target, preserves paths/commands, and masks inline secrets and sensitive fields", async () => {
     const entryKey = "eap:approval-7:0";
     const deps = {
       ...approvalInboxDeps(entryKey),
@@ -273,17 +273,186 @@ describe("Inbox view (01 §1 InboxViewReq/Res; P9 05 §3.2)", () => {
       toolName: "shell",
       toolVersion: "2",
       validatedArgumentsPreview:
-        '{"target":{"mount":"[redacted]","path":"[redacted]"},"command":"[redacted]","password":"[redacted]","limit":3,"mode":"dry-run"}',
+        '{"target":{"mount":"workspace","path":"C:\\\\private\\\\deploy.ps1"},"command":"deploy --token [redacted]","password":"[redacted]","limit":3,"mode":"dry-run"}',
       targetResourceSpaceIds: ["space_opaque_7"],
       capabilities: ["shell:exec"],
       sideEffectSemantics: "Reconcilable",
       expiresAt: "2026-10-12T03:00:00.000Z",
       actionDigest: "sha256:opaque-digest-7",
+      inspectable: true,
+      command: "deploy --token [redacted]",
+      outboundTargets: [],
+      riskTags: ["shell-exec"],
+      maskedSummary: "shell: deploy --token [redacted]",
     });
-    expect(JSON.stringify(view)).not.toContain("private");
+    const firstTarget = view.unconsumed[0]?.target;
+    expect(firstTarget?.kind).toBe("ExecutableApproval");
+    if (firstTarget?.kind === "ExecutableApproval") {
+      const parsedPreview = JSON.parse(
+        firstTarget.validatedArgumentsPreview,
+      ) as {
+        readonly target: { readonly path: string };
+        readonly command: string;
+      };
+      expect(parsedPreview.target.path).toBe("C:\\private\\deploy.ps1");
+      expect(parsedPreview.command).toBe("deploy --token [redacted]");
+    }
     expect(JSON.stringify(view)).not.toContain("TOP_SECRET");
     expect(JSON.stringify(view)).not.toContain("DO_NOT_LEAK");
-    expect(JSON.stringify(view)).not.toContain("deploy --token");
+  });
+
+  it("masks all inline secret carriers while keeping cwd, target.path, outboundTargets, and riskTags visible", async () => {
+    const skToken = `sk-${"a".repeat(24)}`;
+    const ghpToken = `ghp_${"b".repeat(24)}`;
+    const shellSchema = JSON.stringify({
+      type: "object",
+      required: ["command", "cwd", "apiKey"],
+      properties: {
+        command: { type: "string" },
+        cwd: {
+          type: "object",
+          required: ["mount", "path"],
+          properties: {
+            mount: { type: "string" },
+            path: { type: "string" },
+          },
+        },
+        apiKey: { type: "string" },
+        headers: {
+          type: "object",
+          properties: {
+            authorization: { type: "string" },
+            custom: { type: "string" },
+          },
+        },
+      },
+    });
+    const command = [
+      "curl -H 'Authorization: Bearer SECRET_BEARER_VALUE'",
+      "-H 'X-Api-Key: SECRET_HEADER_KEY'",
+      "-H 'Cookie: session=SECRET_COOKIE_VAL'",
+      "--api-key=FLAG_EQ_SECRET",
+      `GITHUB_TOKEN=${ghpToken}`,
+      `${skToken}`,
+      "https://alice:hunter2@registry.npmjs.org/pkg?token=URL_QUERY_SECRET&page=1",
+      "&& git push origin main",
+    ].join(" ");
+    const record = approvalRecord({
+      argumentsJson: JSON.stringify({
+        command,
+        cwd: { mount: "workspace", path: "packages/core" },
+        apiKey: "SENSITIVE_FIELD_SECRET",
+        headers: {
+          authorization: "Bearer NESTED_BEARER",
+          custom: "safe-header-value",
+        },
+      }),
+    });
+    const deps = {
+      ...approvalInboxDeps("eap:approval-7:0", record),
+      resolveToolDefinition: () =>
+        Effect.succeed(
+          Option.some({ ...toolDefinition, schemaJson: shellSchema }),
+        ),
+    };
+
+    const view = await Effect.runPromise(deriveInboxView(p10Root, deps));
+    const target = view.unconsumed[0]?.target;
+    expect(target?.kind).toBe("ExecutableApproval");
+    if (target?.kind === "ExecutableApproval") {
+      expect(target.inspectable).toBe(true);
+      expect(target.cwd).toBe("workspace:packages/core");
+      expect(target.command).toContain("curl");
+      expect(target.command).toContain("git push origin main");
+      expect(target.command).toContain("[redacted]");
+      expect(target.outboundTargets).toEqual([
+        "https://registry.npmjs.org/pkg?token=[redacted]&page=1",
+      ]);
+      expect(target.riskTags).toContain("shell-exec");
+      expect(target.riskTags).toContain("outbound-network");
+      expect(target.riskTags).toContain("git-push");
+      expect(target.validatedArgumentsPreview).toContain("safe-header-value");
+    }
+    const serialized = JSON.stringify(view);
+    for (const secret of [
+      "SECRET_BEARER_VALUE",
+      "SECRET_HEADER_KEY",
+      "SECRET_COOKIE_VAL",
+      "FLAG_EQ_SECRET",
+      ghpToken,
+      skToken,
+      "hunter2",
+      "URL_QUERY_SECRET",
+      "SENSITIVE_FIELD_SECRET",
+      "NESTED_BEARER",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it("truncates oversized write/patch payloads and arrays without failing 503", async () => {
+    const writeSchema = JSON.stringify({
+      type: "object",
+      required: ["target", "content"],
+      properties: {
+        target: {
+          type: "object",
+          required: ["mount", "path"],
+          properties: {
+            mount: { type: "string" },
+            path: { type: "string" },
+          },
+        },
+        content: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+      },
+    });
+    const record = approvalRecord({
+      toolName: "write",
+      toolVersion: "1",
+      argumentsJson: JSON.stringify({
+        target: { mount: "workspace", path: "src/large-file.ts" },
+        content: `${"A".repeat(4096)} --token SECRET_AT_END`,
+        tags: Array.from({ length: 25 }, (_, i) => `tag-${i}`),
+      }),
+    });
+    const deps = {
+      ...approvalInboxDeps("eap:approval-7:0", record),
+      resolveToolDefinition: () =>
+        Effect.succeed(
+          Option.some({
+            ...toolDefinition,
+            name: "write",
+            version: "1",
+            schemaJson: writeSchema,
+          }),
+        ),
+    };
+
+    const view = await Effect.runPromise(deriveInboxView(p10Root, deps));
+    const target = view.unconsumed[0]?.target;
+    expect(target?.kind).toBe("ExecutableApproval");
+    if (target?.kind === "ExecutableApproval") {
+      expect(target.inspectable).toBe(true);
+      expect(target.validatedArgumentsPreview.length).toBeLessThanOrEqual(1024);
+      expect(target.validatedArgumentsPreview).toContain("src/large-file.ts");
+      expect(target.validatedArgumentsPreview).toContain("[truncated]");
+      expect(target.validatedArgumentsPreview).not.toContain("SECRET_AT_END");
+    }
+  });
+
+  it("marks malformed argumentsJson as inspectable: false instead of crashing with 503", async () => {
+    const deps = approvalInboxDeps(
+      "eap:approval-7:0",
+      approvalRecord({ argumentsJson: "{malformed-json" }),
+    );
+    const view = await Effect.runPromise(deriveInboxView(p10Root, deps));
+    const target = view.unconsumed[0]?.target;
+    expect(target?.kind).toBe("ExecutableApproval");
+    if (target?.kind === "ExecutableApproval") {
+      expect(target.inspectable).toBe(false);
+      expect(target.validatedArgumentsPreview.length).toBeGreaterThan(0);
+    }
   });
 
   it("keeps __proto__ inert while projecting a prototype-safe validated preview", async () => {
