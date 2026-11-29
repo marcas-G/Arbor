@@ -262,7 +262,7 @@ jobs:
       npm_config_store_dir: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
     container:
       image: node:24.21.0-bookworm
-      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2.5 --memory=6g' }}
+      options: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=3 --memory=6g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 20
@@ -311,6 +311,7 @@ jobs:
           UNIT_SCOPE: ${{ needs.plan.outputs.unit_scope }}
           UNIT_SHARD: ${{ matrix.shard }}
           UNIT_SHARD_TOTAL: ${{ needs.plan.outputs.unit_shard_total }}
+          UNIT_MAX_WORKERS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && '4' || '2' }}
         run: |
           set -euo pipefail
           if [ "$COLLECT_COVERAGE" = "true" ]; then
@@ -318,11 +319,11 @@ jobs:
               --shard="${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" \
               --coverage --coverage.reporter=json \
               --coverage.reportsDirectory="coverage-shard-${UNIT_SHARD}" \
-              --maxWorkers=4 --retry=0
+              --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
           elif [ "$UNIT_SCOPE" = "full" ]; then
             pnpm exec vitest run --config vitest.config.ts \
               --shard="${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" \
-              --maxWorkers=4 --retry=0
+              --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
           else
             files_output="$(node -e '
               const plan = require("./ci-plan.json");
@@ -333,7 +334,7 @@ jobs:
               echo "Required selected unit lane resolved zero files; failing closed." >&2
               exit 1
             fi
-            pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts --maxWorkers=4 --retry=0
+            pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
           fi
 
       - name: Cache coverage shard on local runner volume
