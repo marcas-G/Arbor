@@ -6,6 +6,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
+import { Icon } from "../../components/Icon.js";
 import {
   Dialog,
   DialogContent,
@@ -94,6 +95,7 @@ export function StopExecutionForm({
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
+        <Icon name="attention" size={15} />
         {triggerLabel ?? t("governance.forms.stopTitle")}
       </Button>
       <Dialog

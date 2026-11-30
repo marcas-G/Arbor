@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { formatMessage, useI18n } from "../../i18n/I18nProvider.js";
 import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
 import type { TranslateFn } from "../../i18n/types.js";
@@ -251,6 +252,7 @@ export function ResolveControlApprovalForm({
           disabled={isLocked}
           onClick={doSubmit}
         >
+          <Icon name={decision === "Approve" ? "check" : "close"} size={15} />
           {decision === "Approve"
             ? t("governance.forms.approvalSubmit")
             : t("governance.forms.approvalRejectAction")}

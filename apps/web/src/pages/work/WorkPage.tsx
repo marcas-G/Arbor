@@ -22,6 +22,7 @@ import {
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
@@ -122,6 +123,7 @@ export function WorkPage({
         <div className={styles.headerMain}>
           <Button
             variant="quiet"
+            className="gap-1.5 pl-1.5"
             onClick={() => {
               navigate({
                 name: "workspace",
@@ -131,6 +133,7 @@ export function WorkPage({
               });
             }}
           >
+            <Icon name="arrow-left" size={15} />
             {t("views.work.backToWorkspace")}
           </Button>
           <span className={styles.idLine}>{t("views.work.title")}</span>
@@ -271,6 +274,7 @@ function WorkGovernance({
             setMode("accept");
           }}
         >
+          <Icon name="check" size={15} />
           {t("views.work.acceptOutcome")}
         </Button>
         <Button
@@ -278,14 +282,17 @@ function WorkGovernance({
           disabled={steer === null}
           onClick={() => setMode("steer")}
         >
+          <Icon name="edit" size={15} />
           {t("views.work.steerDirection")}
         </Button>
         {blocked && steer !== null ? (
           <>
             <Button variant="quiet" onClick={() => setMode("permission")}>
+              <Icon name="folder-open" size={15} />
               {t("views.work.filePermission")}
             </Button>
             <Button variant="quiet" onClick={() => setMode("commands")}>
+              <Icon name="shield-check" size={15} />
               {t("views.work.commandPermission")}
             </Button>
           </>

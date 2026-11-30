@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
+import { Icon } from "../../components/Icon.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import {
@@ -122,6 +123,7 @@ export function AcceptWorkOutcomeForm({
           onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
         />
         <Button variant="primary" type="submit" disabled={isLocked}>
+          <Icon name="check" size={15} />
           {t("governance.forms.acceptSubmit")}
         </Button>
       </form>

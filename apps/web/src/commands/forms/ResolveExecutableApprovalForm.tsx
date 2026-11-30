@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import type { CommandReceiptView } from "../submitCommand.js";
@@ -96,6 +97,7 @@ export function ResolveExecutableApprovalForm({
           disabled={isLocked}
           onClick={doSubmit}
         >
+          <Icon name={decision === "Approve" ? "check" : "close"} size={15} />
           {decision === "Approve"
             ? t("governance.forms.approvalSubmit")
             : t("governance.forms.approvalRejectAction")}

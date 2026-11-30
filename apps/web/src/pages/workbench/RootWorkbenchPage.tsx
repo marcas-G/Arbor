@@ -72,6 +72,7 @@ function TreePane({
             navigate({ name: "tree", projectId });
           }}
         >
+          <Icon name="arrow-up-right" size={14} />
           {t("views.workbench.viewFullTree")}
         </Button>
       </header>
@@ -183,6 +184,7 @@ function TreePane({
                     });
                   }}
                 >
+                  <Icon name="arrow-up-right" size={14} />
                   {t("views.workbench.viewWork")}
                 </Button>
               </div>
@@ -517,6 +519,7 @@ export function RootWorkbenchPage({
                 navigate({ name: "attention", projectId: route.projectId });
               }}
             >
+              <Icon name="arrow-up-right" size={14} />
               {t("views.workbench.openAttention")}
             </Button>
             <Button
@@ -525,6 +528,7 @@ export function RootWorkbenchPage({
                 void attention.refetch();
               }}
             >
+              <Icon name="refresh" size={14} />
               {t("views.workbench.refreshStatus")}
             </Button>
           </div>
@@ -553,6 +557,7 @@ export function RootWorkbenchPage({
                 navigate({ name: "attention", projectId: route.projectId });
               }}
             >
+              <Icon name="arrow-up-right" size={14} />
               {t("views.workbench.openAttention")}
             </Button>
             <Button
@@ -561,6 +566,7 @@ export function RootWorkbenchPage({
                 void attention.refetch();
               }}
             >
+              <Icon name="refresh" size={14} />
               {t("views.workbench.refreshStatus")}
             </Button>
           </div>

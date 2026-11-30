@@ -10,6 +10,7 @@ import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { MonoText } from "../../components/MonoText.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import {
@@ -333,12 +334,14 @@ export function QueueDetail({
             />
           ) : (
             <Button variant="primary" onClick={onOpenAcceptance}>
+              <Icon name="check" size={15} />
               {t("views.queuePage.acceptButton")}
             </Button>
           )}
         </>
       )}
       <Button variant="quiet" onClick={openTarget}>
+        <Icon name="arrow-up-right" size={15} />
         {item.type === "acceptance"
           ? t("views.queuePage.openWorkVerification")
           : item.type === "executable-approval"

@@ -16,6 +16,7 @@ import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useCompactLayout } from "../../components/useCompactLayout.js";
@@ -406,6 +407,7 @@ export function QueuePage({
                 })
               }
             >
+              <Icon name="arrow-up-right" size={15} />
               {t("views.queuePage.approvedWorkspaceLink")}
             </Button>
           </div>

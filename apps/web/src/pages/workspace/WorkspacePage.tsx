@@ -29,6 +29,7 @@ import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { MonoText } from "../../components/MonoText.js";
 import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { Sheet } from "../../components/Sheet.js";
@@ -666,10 +667,12 @@ function ContextualGovernance({
       </span>
       <div className={styles.governanceActions}>
         <Button variant="quiet" disabled={!canSteer} onClick={onOpenSteer}>
+          <Icon name="edit" size={15} />
           {t("views.workspace.steer")}
         </Button>
         {onOpenAuth === undefined ? null : (
           <Button variant="quiet" onClick={onOpenAuth}>
+            <Icon name="shield-check" size={15} />
             {t("views.sheets.workspaceGovernance")}
           </Button>
         )}

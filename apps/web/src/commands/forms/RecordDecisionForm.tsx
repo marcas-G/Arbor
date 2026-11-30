@@ -9,6 +9,7 @@ import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { makeRecordDecisionSchema, zodResolver } from "../schemas.js";
@@ -132,7 +133,12 @@ export function RecordDecisionForm({
           onRetry={() => void retryPending()}
           onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
         />
-        <Button variant="primary" type="submit" disabled={isLocked}>
+        <Button
+          variant={outcome === "Approve" ? "primary" : "danger"}
+          type="submit"
+          disabled={isLocked}
+        >
+          <Icon name={outcome === "Approve" ? "check" : "close"} size={15} />
           {t("governance.forms.decisionSubmit")}
         </Button>
       </form>
