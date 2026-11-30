@@ -58,6 +58,8 @@ export interface ShellMessages {
   };
   readonly projectDirectory: {
     readonly ariaLabel: string;
+    readonly clearFilter: string;
+    readonly actionsFor: string;
     readonly filterLabel: string;
     readonly filterPlaceholder: string;
     readonly showArchived: string;
@@ -110,13 +112,10 @@ export interface ShellMessages {
     readonly details: string;
     readonly reload: string;
   };
-  readonly bootstrap: {
-    readonly eyebrow: string;
-    readonly title: string;
-    readonly description: string;
-    readonly existingProjects: string;
-    readonly newProject: string;
-    readonly missingActor: string;
+  readonly draft: {
+    readonly label: string;
+    readonly placeholder: string;
+    readonly hint: string;
   };
   readonly disconnectedBanner: {
     readonly title: string;
@@ -294,13 +293,11 @@ export interface GovernanceMessages {
     readonly createCardTitle: string;
     readonly createNameOptional: string;
     readonly createName: string;
-    readonly createNamePlaceholderQuick: string;
     readonly createNamePlaceholder: string;
     readonly createLocationLegend: string;
     readonly createDirFailedFallback: string;
     readonly createFilesLegend: string;
     readonly createLoadingProfiles: string;
-    readonly createProfilesErrorQuick: string;
     readonly createProfilesError: string;
     readonly createProfileAvailable: string;
     readonly createProfileUnavailable: string;
@@ -309,7 +306,6 @@ export interface GovernanceMessages {
     readonly createStaleDirectory: string;
     readonly createStaleProfile: string;
     readonly createReloadCatalog: string;
-    readonly createSubmitQuick: string;
     readonly createSubmit: string;
     readonly folderReadFailed: string;
     readonly folderLabel: string;

@@ -96,50 +96,56 @@ export function SideRail({
         </span>
       </div>
       <ProjectSwitcher route={route} onOpen={onOpenProjects} />
-      <div className={styles.navSection}>
-        <span className={styles.navCaption}>{t("shell.brand.navCaption")}</span>
-        <div className={styles.navList}>
-          {NAV_ITEMS.map((item) => {
-            const targetRoute =
-              route !== null ? item.toRoute(route.projectId) : null;
-            const active = route !== null && item.match(route);
-            const badgeCount =
-              item.key === "attention" && attentionCount > 0
-                ? attentionCount
-                : item.key === "queue" && actionRequiredCount > 0
-                  ? actionRequiredCount
-                  : null;
-            return (
-              <a
-                key={item.key}
-                href={
-                  targetRoute !== null ? formatRoute(targetRoute) : undefined
-                }
-                className={cn(
-                  styles.navItem,
-                  "no-underline",
-                  active ? styles.navItemActive : "",
-                  targetRoute === null ? "pointer-events-none opacity-45" : "",
-                )}
-                aria-disabled={targetRoute === null ? "true" : undefined}
-                aria-current={active ? "page" : undefined}
-                onClick={(event) => handleNavLinkClick(event, targetRoute)}
-              >
-                <Icon name={item.icon} size={17} />
-                <span className={styles.navItemCopy}>
-                  <span>{t(item.labelKey)}</span>
-                  <small>{t(item.descKey)}</small>
-                </span>
-                {badgeCount !== null ? (
-                  <span className="ml-auto rounded-sm border border-solid border-rail-line bg-rail px-1.5 py-0 font-mono text-caption font-medium text-rail-ink tabular-nums">
-                    {badgeCount}
+      {route && (
+        <div className={styles.navSection}>
+          <span className={styles.navCaption}>
+            {t("shell.brand.navCaption")}
+          </span>
+          <div className={styles.navList}>
+            {NAV_ITEMS.map((item) => {
+              const targetRoute =
+                route !== null ? item.toRoute(route.projectId) : null;
+              const active = route !== null && item.match(route);
+              const badgeCount =
+                item.key === "attention" && attentionCount > 0
+                  ? attentionCount
+                  : item.key === "queue" && actionRequiredCount > 0
+                    ? actionRequiredCount
+                    : null;
+              return (
+                <a
+                  key={item.key}
+                  href={
+                    targetRoute !== null ? formatRoute(targetRoute) : undefined
+                  }
+                  className={cn(
+                    styles.navItem,
+                    "no-underline",
+                    active ? styles.navItemActive : "",
+                    targetRoute === null
+                      ? "pointer-events-none opacity-45"
+                      : "",
+                  )}
+                  aria-disabled={targetRoute === null ? "true" : undefined}
+                  aria-current={active ? "page" : undefined}
+                  onClick={(event) => handleNavLinkClick(event, targetRoute)}
+                >
+                  <Icon name={item.icon} size={17} />
+                  <span className={styles.navItemCopy}>
+                    <span>{t(item.labelKey)}</span>
+                    <small>{t(item.descKey)}</small>
                   </span>
-                ) : null}
-              </a>
-            );
-          })}
+                  {badgeCount !== null ? (
+                    <span className="ml-auto rounded-sm border border-solid border-rail-line bg-rail px-1.5 py-0 font-mono text-caption font-medium text-rail-ink tabular-nums">
+                      {badgeCount}
+                    </span>
+                  ) : null}
+                </a>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
       <div className={styles.sessionBlock}>
         <span className={styles.avatar} aria-hidden="true" />
         <span className={styles.sessionCopy}>

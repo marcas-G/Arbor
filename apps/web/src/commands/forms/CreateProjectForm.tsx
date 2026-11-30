@@ -90,7 +90,6 @@ export function CreateProjectForm({
   onSubmitted,
   onAbandonRefetch,
   embedded = false,
-  quickStart = false,
   onProjectOpened,
 }: {
   readonly actor: string;
@@ -99,7 +98,6 @@ export function CreateProjectForm({
   readonly onAbandonRefetch?: (() => void) | undefined;
   readonly embedded?: boolean | undefined;
   /** Homepage mode uses quick-start submit copy. */
-  readonly quickStart?: boolean | undefined;
   readonly onProjectOpened?: ((projectId: string) => void) | undefined;
 }) {
   const { t } = useI18n();
@@ -346,11 +344,7 @@ export function CreateProjectForm({
                 "m-0 flex flex-col items-start gap-ui-2 text-small text-destructive",
               )}
             >
-              <p className="m-0">
-                {quickStart
-                  ? t("governance.forms.createProfilesErrorQuick")
-                  : t("governance.forms.createProfilesError")}
-              </p>
+              <p className="m-0">{t("governance.forms.createProfilesError")}</p>
               <Button type="button" onClick={() => void loadCatalog()}>
                 {t("governance.common.retry")}
               </Button>
@@ -395,11 +389,7 @@ export function CreateProjectForm({
         control="input"
         label={t("governance.forms.createName")}
         disabled={resourceChoiceLocked}
-        placeholder={
-          quickStart
-            ? t("governance.forms.createNamePlaceholderQuick")
-            : t("governance.forms.createNamePlaceholder")
-        }
+        placeholder={t("governance.forms.createNamePlaceholder")}
         error={formState.errors.name?.message}
         value={name}
         onChange={(next) => {
@@ -436,9 +426,7 @@ export function CreateProjectForm({
         type="submit"
         disabled={resourceChoiceLocked || !canCreate}
       >
-        {quickStart
-          ? t("governance.forms.createSubmitQuick")
-          : t("governance.forms.createSubmit")}
+        {t("governance.forms.createSubmit")}
       </Button>
     </form>
   );

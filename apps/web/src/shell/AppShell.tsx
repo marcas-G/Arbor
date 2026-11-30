@@ -14,8 +14,8 @@ import {
 } from "../api/router.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
 import { Empty } from "../components/Empty.js";
+import { SelectedProjectDraft } from "../conversation/SelectedProjectDraft.js";
 import { useI18n } from "../i18n/I18nProvider.js";
-import { BootstrapPage } from "../pages/bootstrap/BootstrapPage.js";
 import { usePath } from "../providers/AppProviders.js";
 import { useSession } from "../session/SessionContext.js";
 import { DisconnectedBanner } from "./DisconnectedBanner.js";
@@ -25,6 +25,7 @@ import { ProjectRouteContent } from "./ProjectRouteContent.js";
 import { SideRail } from "./SideRail.js";
 import styles from "./shell.styles.js";
 import { Topbar } from "./Topbar.js";
+import { WorkbenchDraft } from "./WorkbenchDraft.js";
 
 export interface ShellPageProps {
   readonly route: Route;
@@ -41,6 +42,16 @@ export function AppShell({
   const queryClient = useQueryClient();
   const connected = session.token !== null;
   const [projectPanelOpen, setProjectPanelOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [selectedDraft, setSelectedDraft] = useState<{
+    projectId: string;
+    text: string;
+  } | null>(null);
+  const bindDraft = (projectId: string) => {
+    if (path !== "/" || !draft) return;
+    setSelectedDraft({ projectId, text: draft });
+    setDraft("");
+  };
   const mountedRef = useRef(true);
   const currentPathRef = useRef(path);
   currentPathRef.current = path;
@@ -66,6 +77,7 @@ export function AppShell({
       | undefined;
     const projectId = result?.projectId;
     if (projectId === undefined) return;
+    bindDraft(projectId);
     session.setProjectId(projectId);
     void queryClient.invalidateQueries({ queryKey: ["project-directory"] });
     setProjectPanelOpen(false);
@@ -109,27 +121,38 @@ export function AppShell({
         >
           {!connected ? null : route === null ? (
             connected && (path === "/" || path === "") ? (
-              <BootstrapPage
-                onSubmitted={(receipt) => projectCreated(receipt, path)}
+              <WorkbenchDraft
+                text={draft}
+                onChange={setDraft}
+                onChoose={() => setProjectPanelOpen(true)}
               />
             ) : (
               <RouteNotFound onOpenProjects={() => setProjectPanelOpen(true)} />
             )
           ) : session.unauthenticatedProblem !== null ? null : (
-            <ProjectRouteContent
-              key={routeScopeKey(route)}
-              route={route}
-              pageFor={pageFor}
-            />
+            <SelectedProjectDraft.Provider
+              value={
+                selectedDraft?.projectId === route.projectId
+                  ? { ...selectedDraft, consumed: () => setSelectedDraft(null) }
+                  : null
+              }
+            >
+              <ProjectRouteContent
+                key={routeScopeKey(route)}
+                route={route}
+                pageFor={pageFor}
+              />
+            </SelectedProjectDraft.Provider>
           )}
         </main>
       </div>
-      <MobileTabbar route={route} />
+      {route && <MobileTabbar route={route} />}
       <ProjectPanel
         open={projectPanelOpen}
         route={route}
         onClose={() => setProjectPanelOpen(false)}
-        onProjectCreated={projectCreated}
+        onChooseProject={bindDraft}
+        onProjectCreated={(receipt) => projectCreated(receipt, path)}
       />
     </div>
   );

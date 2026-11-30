@@ -8,10 +8,11 @@
  * turn only arrives through a `/views` refetch — never inserted locally).
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useMemo, useRef } from "react";
+import { type FormEvent, useContext, useEffect, useMemo, useRef } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
+import { SelectedProjectDraft } from "../../conversation/SelectedProjectDraft.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { makeSubmitHumanMessageSchema, zodResolver } from "../schemas.js";
@@ -42,6 +43,8 @@ export function SubmitHumanMessageForm({
   const { t } = useI18n();
   const schema = useMemo(() => makeSubmitHumanMessageSchema(t), [t]);
   const queryClient = useQueryClient();
+  const selected = useContext(SelectedProjectDraft);
+  const draft = selected?.projectId === projectId ? selected : null;
   const idsRef = useRef<{
     readonly messageId: string;
     readonly bodyRef: string;
@@ -49,8 +52,11 @@ export function SubmitHumanMessageForm({
   const { handleSubmit, setValue, watch, reset, formState, clearErrors } =
     useForm<MessageValues>({
       resolver: zodResolver(schema) as Resolver<MessageValues>,
-      defaultValues: { bodyRef: "" },
+      defaultValues: { bodyRef: draft?.text ?? "" },
     });
+  useEffect(() => {
+    draft?.consumed();
+  }, [draft]);
   const bodyRef = watch("bodyRef");
   const {
     state,

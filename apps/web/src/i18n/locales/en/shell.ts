@@ -52,6 +52,8 @@ export const shellEn: ShellMessages = {
   },
   projectDirectory: {
     ariaLabel: "Project list",
+    clearFilter: "Clear search",
+    actionsFor: "Actions for {name}",
     filterLabel: "Filter projects",
     filterPlaceholder: "Enter project name or path",
     showArchived: "Show archived projects",
@@ -110,15 +112,10 @@ export const shellEn: ShellMessages = {
     details: "Problem details",
     reload: "Reload page",
   },
-  bootstrap: {
-    eyebrow: "Get Started with Arbor",
-    title: "Open a project",
-    description:
-      "Choose a project folder to begin, or pick up an existing project.",
-    existingProjects: "Existing Projects",
-    newProject: "New Project",
-    missingActor:
-      "Current session is missing a user ID, so projects cannot be created. Please reconnect with a valid user ID.",
+  draft: {
+    label: "Task draft",
+    placeholder: "What would you like to work on?",
+    hint: "Choose a project before sending.",
   },
   disconnectedBanner: {
     title: "Connection lost",

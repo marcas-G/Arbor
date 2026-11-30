@@ -42,7 +42,6 @@ describe("project folder selection", () => {
         actor="user:local"
         token="local"
         onSubmitted={vi.fn()}
-        quickStart
       />,
     );
     fireEvent.change(
@@ -51,7 +50,7 @@ describe("project folder selection", () => {
         target: { value: selected.path },
       },
     );
-    fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
+    fireEvent.click(screen.getByRole("button", { name: "创建项目" }));
     await waitFor(() => expect(finishPreparation).toBeDefined());
     form.unmount();
     finishPreparation?.(json(selected));
@@ -74,13 +73,12 @@ describe("project folder selection", () => {
         actor="user:local"
         token="local"
         onSubmitted={vi.fn()}
-        quickStart
       />,
     );
     const path = await screen.findByLabelText("项目目录");
     fireEvent.change(path, { target: { value: selected.path } });
     fireEvent.click(screen.getByLabelText("新建此文件夹"));
-    fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
+    fireEvent.click(screen.getByRole("button", { name: "创建项目" }));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([url]) => url === "/commands")).toBe(
         true,
@@ -130,7 +128,6 @@ describe("project folder selection", () => {
         token="local"
         onSubmitted={onSubmitted}
         onProjectOpened={onProjectOpened}
-        quickStart
       />,
     );
     fireEvent.change(
@@ -139,7 +136,7 @@ describe("project folder selection", () => {
         target: { value: selected.path },
       },
     );
-    fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
+    fireEvent.click(screen.getByRole("button", { name: "创建项目" }));
     await waitFor(() =>
       expect(onProjectOpened).toHaveBeenCalledWith("prj_existing"),
     );
@@ -164,7 +161,6 @@ describe("project folder selection", () => {
         actor="user:local"
         token="local"
         onSubmitted={vi.fn()}
-        quickStart
       />,
     );
     fireEvent.change(
@@ -173,7 +169,7 @@ describe("project folder selection", () => {
         target: { value: selected.path },
       },
     );
-    fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
+    fireEvent.click(screen.getByRole("button", { name: "创建项目" }));
     fireEvent.click(
       await screen.findByRole(
         "button",
@@ -212,7 +208,6 @@ describe("project folder selection", () => {
         actor="user:local"
         token="local"
         onSubmitted={vi.fn()}
-        quickStart
       />,
     );
     await screen.findByLabelText("项目目录");
@@ -261,7 +256,6 @@ describe("project folder selection", () => {
         actor="user:local"
         token="local"
         onSubmitted={vi.fn()}
-        quickStart
       />,
     );
     const pathInput = (await screen.findByLabelText(

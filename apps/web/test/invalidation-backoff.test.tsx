@@ -17,7 +17,6 @@ import {
   RECONNECT_DELAYS_MS,
 } from "../src/data/invalidation.js";
 import { I18nProvider } from "../src/i18n/I18nProvider.js";
-import { BootstrapPage } from "../src/pages/bootstrap/BootstrapPage.js";
 import { AppProviders } from "../src/providers/AppProviders.js";
 import { LoginCard } from "../src/session/LoginCard.js";
 import {
@@ -26,6 +25,7 @@ import {
   useSession,
 } from "../src/session/SessionContext.js";
 import { DisconnectedBanner } from "../src/shell/DisconnectedBanner.js";
+import { ProjectPanel } from "../src/shell/ProjectPanel.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -217,7 +217,7 @@ describe("Unified 401 escalation & Gate ergonomics", () => {
     expect(onCmdUnauth).toHaveBeenCalledTimes(1);
   });
 
-  it("renders LoginCard with password input inside centered main shell, and BootstrapPage hides filter on 0 projects without fabricating user:root", async () => {
+  it("renders LoginCard with password input inside centered main shell, and the empty project picker hides filters without fabricating user:root", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) =>
@@ -266,7 +266,13 @@ describe("Unified 401 escalation & Gate ergonomics", () => {
       <I18nProvider>
         <QueryClientProvider client={client}>
           <SessionContext.Provider value={noActorSession}>
-            <BootstrapPage onSubmitted={() => undefined} />
+            <ProjectPanel
+              open
+              route={null}
+              onClose={() => {}}
+              onChooseProject={() => {}}
+              onProjectCreated={() => {}}
+            />
           </SessionContext.Provider>
         </QueryClientProvider>
       </I18nProvider>,
@@ -279,7 +285,8 @@ describe("Unified 401 escalation & Gate ergonomics", () => {
     expect(screen.queryByLabelText("筛选项目")).toBeNull();
     expect(screen.queryByLabelText("显示已归档项目")).toBeNull();
     // Missing actor -> shows explicit missing-actor message instead of fabricating "user:root"
-    expect(screen.getByText(/当前会话缺少用户标识/u)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "开始使用" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
+    expect(screen.getByText("当前会话不可用")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "创建项目" })).toBeNull();
   });
 });

@@ -15,11 +15,13 @@ export function ProjectPanel({
   open,
   route,
   onClose,
+  onChooseProject,
   onProjectCreated,
 }: {
   readonly open: boolean;
   readonly route: Route | null;
   readonly onClose: () => void;
+  readonly onChooseProject: (id: string) => void;
   readonly onProjectCreated: (receipt: CommandReceiptView) => void;
 }) {
   const { t } = useI18n();
@@ -57,12 +59,13 @@ export function ProjectPanel({
           >
             {t("shell.projectSwitcher.backToList")}
           </button>
-          {session.actor !== null && session.token !== null ? (
+          {session.actor?.trim() && session.token !== null ? (
             <CreateProjectForm
               actor={session.actor}
               token={session.token}
               onSubmitted={projectCreated}
               onProjectOpened={(projectId) => {
+                onChooseProject(projectId);
                 session.setProjectId(projectId);
                 close();
                 navigate({ name: "workbench", projectId });
@@ -89,7 +92,14 @@ export function ProjectPanel({
           </button>
           <ProjectDirectoryList
             currentProjectId={route?.projectId}
-            onNavigate={close}
+            onNavigate={(route) => {
+              if (
+                route &&
+                (route.name === "workbench" || route.name === "workspace")
+              )
+                onChooseProject(route.projectId);
+              close();
+            }}
           />
         </div>
       )}

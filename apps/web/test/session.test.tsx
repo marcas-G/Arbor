@@ -120,7 +120,7 @@ async function login(actor = "human:root", token = "tok_1"): Promise<void> {
 
 /** W-02: pick a project via the rail ProjectSwitcher (URL is authority). */
 async function switchProject(projectId: string): Promise<void> {
-  fireEvent.click(screen.getByText("选择项目"));
+  fireEvent.click(screen.getByRole("button", { name: /当前项目.*选择项目/u }));
   const panel = within(screen.getByRole("dialog", { name: "项目中心" }));
   fireEvent.click(
     await panel.findByRole("button", { name: "Demo" }, { timeout: 5000 }),
@@ -333,8 +333,14 @@ describe("Web v1 shell integration smoke (W-02)", () => {
     );
     history.replaceState(null, "", "/");
     render(<App />);
-    await waitFor(() => expect(screen.getByText("选择项目")).toBeTruthy());
-    fireEvent.click(screen.getByText("选择项目"));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /当前项目.*选择项目/u }),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /当前项目.*选择项目/u }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
     const dialog = screen.getByRole("dialog", { name: "新建项目" });
     expect(within(dialog).getByLabelText("项目名称")).toBeTruthy();

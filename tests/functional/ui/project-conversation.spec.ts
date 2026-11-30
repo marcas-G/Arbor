@@ -29,7 +29,15 @@ test("a user creates a project, chats, and sees the answer after restart", async
   const marker = `UI-FUNCTIONAL-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   await page.goto(fixture.baseUrl);
 
-  await expect(page.getByRole("heading", { name: "打开项目" })).toBeVisible();
+  const draft = "先检查仓库结构，再讨论改动。";
+  const input = page.getByRole("textbox", { name: "任务草稿" });
+  await input.fill(draft, { timeout: 5000 });
+  await expect(page.getByLabel("项目目录", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "选择项目", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue(draft);
+  await page.getByRole("button", { name: "选择项目", exact: true }).click();
+  await page.getByRole("button", { name: "新建项目", exact: true }).click();
   await expect(page.getByRole("radio", { name: "仅对话" })).toHaveCount(0);
   await page
     .getByLabel("项目目录", { exact: true })
@@ -39,7 +47,8 @@ test("a user creates a project, chats, and sees the answer after restart", async
 
   await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);
   await expect(page.getByRole("heading", { name: "对话" })).toBeVisible();
-  await expect(page.getByLabel("消息")).toBeEditable();
+  await expect(page.getByLabel("消息")).toHaveValue(draft);
+  expect(fixture.providerCalls).toHaveLength(0);
 
   const buttonStyle = await page
     .getByRole("button", { name: "发送", exact: true })

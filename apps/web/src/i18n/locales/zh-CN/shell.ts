@@ -51,6 +51,8 @@ export const shellZhCN: ShellMessages = {
   },
   projectDirectory: {
     ariaLabel: "项目列表",
+    clearFilter: "清除筛选",
+    actionsFor: "{name}的项目操作",
     filterLabel: "筛选项目",
     filterPlaceholder: "输入项目名称或路径",
     showArchived: "显示已归档项目",
@@ -107,14 +109,10 @@ export const shellZhCN: ShellMessages = {
     details: "问题详情",
     reload: "重新加载页面",
   },
-  bootstrap: {
-    eyebrow: "开始使用 Arbor",
-    title: "打开项目",
-    description: "从项目文件夹开始，或回到已有项目继续工作。",
-    existingProjects: "已有项目",
-    newProject: "新建项目",
-    missingActor:
-      "当前会话缺少用户标识，无法创建项目。请重新连接并提供用户标识。",
+  draft: {
+    label: "任务草稿",
+    placeholder: "想在项目里做什么？",
+    hint: "选定项目后即可发送",
   },
   disconnectedBanner: {
     title: "连接已中断",

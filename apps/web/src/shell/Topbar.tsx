@@ -48,7 +48,7 @@ export function Topbar({
 
   const breadcrumbText = (() => {
     if (route === null) {
-      return t("shell.topbar.fallbackTitle");
+      return t("shell.nav.workbench");
     }
     switch (route.name) {
       case "workbench":

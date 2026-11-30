@@ -39,13 +39,15 @@ test("a user selects different project paths, reopens existing directories, and 
     mkdirSync(existingPath);
     writeFileSync(join(existingPath, "proof.txt"), "FUNCTIONAL_VERIFIED");
     await page.goto(local.baseUrl);
+    await page.getByRole("button", { name: "选择项目", exact: true }).click();
+    await page.getByRole("button", { name: "新建项目", exact: true }).click();
     await page.getByLabel("项目目录", { exact: true }).fill(existingPath);
     await page.getByRole("button", { name: "浏览文件夹", exact: true }).click();
     await expect(page.getByText(existingPath, { exact: true })).toBeVisible();
     await page
       .getByRole("button", { name: "使用此文件夹", exact: true })
       .click();
-    await page.getByLabel("项目名称").fill("已有目录项目");
+    await page.getByLabel("项目名称").fill("目录项目");
     await page.getByRole("button", { name: /^(开始使用|创建项目)$/u }).click();
     await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);
     const firstProjectId = new URL(page.url()).pathname.split("/")[2];
@@ -78,7 +80,7 @@ test("a user selects different project paths, reopens existing directories, and 
     await page.getByRole("button", { name: "新建项目", exact: true }).click();
     await page.getByLabel("项目目录", { exact: true }).fill(newPath);
     await page.getByLabel("新建此文件夹", { exact: true }).check();
-    await page.getByLabel("项目名称", { exact: true }).fill("新建目录项目");
+    await page.getByLabel("项目名称", { exact: true }).fill("目录项目");
     await page.getByRole("button", { name: "创建项目", exact: true }).click();
     await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);
     expect(new URL(page.url()).pathname.split("/")[2]).not.toBe(firstProjectId);
@@ -95,13 +97,23 @@ test("a user selects different project paths, reopens existing directories, and 
 
     await local.restart();
     await page.goto(local.baseUrl);
+    await page.getByRole("button", { name: "选择项目", exact: true }).click();
     const list = page.getByRole("region", { name: "项目列表", exact: true });
     await expect(list.getByRole("article")).toHaveCount(2);
     await expect(list.getByText(existingPath, { exact: true })).toBeVisible();
     await expect(list.getByText(newPath, { exact: true })).toBeVisible();
-    await list
-      .getByRole("button", { name: "已有目录项目", exact: true })
-      .click();
+    const first = list.getByRole("article").filter({ hasText: existingPath });
+    const trigger = first.getByRole("button", { name: "目录项目的项目操作" });
+    await trigger.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      page.getByRole("menuitem", { name: "继续对话" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    const row = first.getByRole("button", { name: "目录项目", exact: true });
+    await expect(row).toHaveAccessibleDescription(existingPath);
+    await row.press("Enter");
     await expect(page).toHaveURL(`${local.baseUrl}/p/${firstProjectId}`);
     expect(local.daemonErrors).toEqual([]);
   } finally {
@@ -122,6 +134,8 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
   }
 
   await page.goto(fixture.baseUrl);
+  await page.getByRole("button", { name: "选择项目", exact: true }).click();
+  await page.getByRole("button", { name: "新建项目", exact: true }).click();
   const profileChoice = page.getByRole("radio", {
     name: /Project files.*可用/u,
   });

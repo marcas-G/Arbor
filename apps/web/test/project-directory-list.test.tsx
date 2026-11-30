@@ -2,11 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectDirectoryList } from "../src/components/ProjectDirectoryList.js";
-import { BootstrapPage } from "../src/pages/bootstrap/BootstrapPage.js";
 import {
   SessionContext,
   type SessionContextValue,
 } from "../src/session/SessionContext.js";
+import { ProjectPanel } from "../src/shell/ProjectPanel.js";
 
 const projects = [
   {
@@ -48,7 +48,7 @@ const session: SessionContextValue = {
 const response = (body: unknown) =>
   new Response(JSON.stringify({ ok: true, body }), { status: 200 });
 
-const renderDirectory = (homepage = false) =>
+const renderDirectory = (inPanel = false) =>
   render(
     <QueryClientProvider
       client={
@@ -58,8 +58,14 @@ const renderDirectory = (homepage = false) =>
       }
     >
       <SessionContext.Provider value={session}>
-        {homepage ? (
-          <BootstrapPage onSubmitted={() => undefined} />
+        {inPanel ? (
+          <ProjectPanel
+            open
+            route={null}
+            onClose={() => {}}
+            onChooseProject={() => {}}
+            onProjectCreated={() => {}}
+          />
         ) : (
           <ProjectDirectoryList />
         )}
@@ -80,6 +86,7 @@ const installFetch = () => {
 afterEach(() => {
   history.replaceState(null, "", "/");
   setProjectId.mockClear();
+  Reflect.deleteProperty(navigator, "clipboard");
   vi.unstubAllGlobals();
 });
 
@@ -87,7 +94,10 @@ describe("existing project directory", () => {
   it("searches by the persisted directory path and copies that path", async () => {
     const path = "/projects/已有 工程";
     const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -105,16 +115,49 @@ describe("existing project directory", () => {
       target: { value: "/projects/" },
     });
     const project = within(screen.getByRole("article", { name: "已有工程" }));
-    fireEvent.click(project.getByRole("button", { name: "复制路径" }));
+    fireEvent.keyDown(
+      project.getByRole("button", { name: "已有工程的项目操作" }),
+      { key: "ArrowDown" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "复制路径" }));
     expect(await screen.findByText("已复制项目路径。")).toBeTruthy();
     expect(writeText).toHaveBeenCalledWith(path);
   });
 
-  it("shows existing projects on the homepage and resumes their own conversation", async () => {
+  it("distinguishes duplicate names by folder and restores focus after clearing a search", async () => {
+    const paths = ["/work/stable/editor", "/work/实验/editor"] as const;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({
+          projects: paths.map((directoryPath, index) => ({
+            ...projects[0],
+            directoryPath,
+            projectId: `prj_${index}`,
+          })),
+        }),
+      ),
+    );
+    renderDirectory();
+    const input = await screen.findByRole("searchbox");
+    fireEvent.change(input, { target: { value: "实验" } });
+    const match = screen.getByRole("button", {
+      name: "已有工程",
+      description: paths[1],
+    });
+    expect(screen.queryByText(paths[0])).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(document.activeElement).toBe(input);
+    expect(screen.getAllByRole("button", { name: "已有工程" })).toHaveLength(2);
+    fireEvent.click(match);
+    expect(location.pathname).toBe("/p/prj_1");
+  });
+
+  it("shows existing projects in the switcher and resumes their own conversation", async () => {
     installFetch();
     renderDirectory(true);
 
-    expect(screen.getByRole("heading", { name: "已有项目" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "项目中心" })).toBeTruthy();
     const project = within(
       await screen.findByRole(
         "article",
@@ -123,7 +166,11 @@ describe("existing project directory", () => {
       ),
     );
     expect(project.getByRole("button", { name: "已有工程" })).toBeTruthy();
-    fireEvent.click(project.getByRole("button", { name: "继续对话" }));
+    fireEvent.keyDown(
+      project.getByRole("button", { name: "已有工程的项目操作" }),
+      { key: "ArrowDown" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "继续对话" }));
 
     expect(location.pathname).toBe(
       "/p/prj_first/workspace/ws_first/conversation",
@@ -142,7 +189,11 @@ describe("existing project directory", () => {
         { timeout: 5000 },
       ),
     );
-    fireEvent.click(project.getByRole("button", { name: "项目管理" }));
+    fireEvent.keyDown(
+      project.getByRole("button", { name: "已有工程的项目操作" }),
+      { key: "ArrowDown" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "项目管理" }));
 
     expect(location.pathname).toBe("/p/prj_first/settings");
     expect(setProjectId).toHaveBeenCalledWith("prj_first");
@@ -163,7 +214,9 @@ describe("existing project directory", () => {
     });
     const archived = within(screen.getByRole("article", { name: "历史工程" }));
     expect(screen.queryByRole("article", { name: "已有工程" })).toBeNull();
-    expect(archived.queryByRole("button", { name: "继续对话" })).toBeNull();
+    expect(
+      archived.queryByRole("button", { name: "历史工程的项目操作" }),
+    ).toBeNull();
     expect(archived.queryByRole("button", { name: "项目管理" })).toBeNull();
     fireEvent.click(archived.getByRole("button", { name: "历史工程" }));
     expect(location.pathname).toBe("/p/prj_archived");
@@ -202,38 +255,31 @@ describe("existing project directory", () => {
           : response({
               profiles: [],
               directorySelectionSupported: true,
-              conversationOnlySupported: true,
             }),
       ),
     );
     renderDirectory(true);
+    fireEvent.click(await screen.findByRole("button", { name: "新建项目" }));
     const path = await screen.findByLabelText<HTMLInputElement>("项目目录");
     path.focus();
     fireEvent.change(path, { target: { value: "/home/me/草稿" } });
     resolveDirectory(response({ projects: [] }));
-    await screen.findByText("还没有项目，可以先创建一个项目。");
+    await pending;
     expect(screen.getByLabelText("项目目录")).toBe(path);
     expect(path.value).toBe("/home/me/草稿");
     expect(document.activeElement).toBe(path);
   });
 
-  it("focuses BootstrapPage on opening/creating a project when zero projects exist", async () => {
+  it("keeps an empty switcher uncluttered and offers project creation", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) =>
-        String(input) === "/projects"
-          ? response({ projects: [] })
-          : response({
-              profiles: [],
-              directorySelectionSupported: true,
-            }),
-      ),
+      vi.fn(async () => response({ projects: [] })),
     );
     renderDirectory(true);
     expect(
-      await screen.findByLabelText("项目目录", {}, { timeout: 5000 }),
+      await screen.findByText("还没有项目，可以先创建一个项目。"),
     ).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "已有项目" })).toBeNull();
+    expect(screen.getByRole("button", { name: "新建项目" })).toBeTruthy();
     expect(screen.queryByLabelText("筛选项目")).toBeNull();
   });
 });

@@ -4,14 +4,11 @@ export const governanceFormsEn: GovernanceExtraForms = {
   createCardTitle: "Create Project",
   createNameOptional: "Project Name (optional)",
   createName: "Project Name",
-  createNamePlaceholderQuick: "Auto-filled from folder, or enter a custom name",
   createNamePlaceholder: "Auto-filled from folder, or enter project name",
   createLocationLegend: "Project Location",
   createDirFailedFallback: "Directory selection failed. Please retry.",
   createFilesLegend: "Project Files",
   createLoadingProfiles: "Loading available file directories…",
-  createProfilesErrorQuick:
-    "Default project folder is temporarily unavailable. Please retry.",
   createProfilesError:
     "Unable to read project directories. Project creation is paused until loaded.",
   createProfileAvailable: "Available",
@@ -24,7 +21,6 @@ export const governanceFormsEn: GovernanceExtraForms = {
   createStaleProfile:
     "The selected directory changed. Reload and select an available directory.",
   createReloadCatalog: "Reload Directories",
-  createSubmitQuick: "Get Started",
   createSubmit: "Create Project",
   folderReadFailed: "Unable to read directory.",
   folderLabel: "Project Directory",
