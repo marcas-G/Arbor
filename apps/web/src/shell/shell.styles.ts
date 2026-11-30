@@ -22,7 +22,7 @@ const styles = {
   projectPanelCreateButton:
     "flex min-h-9 items-center gap-2 rounded-sm border-0 bg-transparent px-2 text-left font-sans text-small font-medium text-foreground hover:bg-accent cursor-pointer [&_small]:sr-only",
   projectPanelBack:
-    "justify-self-start rounded-sm border-0 bg-transparent px-2 py-1 font-sans text-small text-muted-foreground cursor-pointer hover:bg-accent",
+    "inline-flex min-h-8 items-center gap-1.5 justify-self-start rounded-sm border-0 bg-transparent px-2 py-1 font-sans text-small text-muted-foreground cursor-pointer hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
   navSection: "grid gap-ui-2",
   navCaption: "px-2 text-caption font-medium text-rail-muted",
   navList: "flex flex-col gap-0.5 [&>a:nth-last-child(2)]:mt-4",

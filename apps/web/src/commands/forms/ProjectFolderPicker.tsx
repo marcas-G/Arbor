@@ -141,9 +141,14 @@ export function ProjectFolderPicker({
             variant="quiet"
             className="border-border bg-surface-subtle text-foreground hover:border-border-strong hover:bg-rail-raised hover:text-foreground"
             disabled={disabled}
+            aria-label={t("governance.forms.folderBrowse")}
+            title={t("governance.forms.folderBrowse")}
             onClick={() => void browse(path.trim() || undefined)}
           >
-            {t("governance.forms.folderBrowse")}
+            <Icon name="folder-open" size={15} />
+            <span className="max-[28rem]:sr-only">
+              {t("governance.forms.folderBrowse")}
+            </span>
           </Button>
         </div>
         {pathError === undefined ? null : (
@@ -205,36 +210,42 @@ export function ProjectFolderPicker({
             <div className="flex flex-wrap items-center gap-1">
               <Button
                 variant="quiet"
-                className="min-h-7 h-7 px-2 py-0 text-caption text-muted-foreground"
+                className="size-7 min-h-7 p-0 text-muted-foreground"
                 disabled={disabled || loading}
+                aria-label={t("governance.forms.folderHome")}
+                title={t("governance.forms.folderHome")}
                 onClick={() => void browse()}
               >
-                {t("governance.forms.folderHome")}
+                <Icon name="house" size={14} />
               </Button>
               <Button
                 variant="quiet"
-                className="min-h-7 h-7 px-2 py-0 text-caption text-muted-foreground"
+                className="size-7 min-h-7 p-0 text-muted-foreground"
                 disabled={
                   disabled ||
                   loading ||
                   listing === null ||
                   listing.parent === listing.path
                 }
+                aria-label={t("governance.forms.folderParent")}
+                title={t("governance.forms.folderParent")}
                 onClick={() => void browse(listing?.parent)}
               >
-                {t("governance.forms.folderParent")}
+                <Icon name="arrow-up" size={14} />
               </Button>
               <Button
                 variant="quiet"
-                className="min-h-7 h-7 px-2 py-0 text-caption text-muted-foreground"
+                className="size-7 min-h-7 p-0 text-muted-foreground"
                 disabled={disabled}
+                aria-label={t("governance.forms.folderCollapse")}
+                title={t("governance.forms.folderCollapse")}
                 onClick={() => {
                   generation.current += 1;
                   setBrowsing(false);
                   setLoading(false);
                 }}
               >
-                {t("governance.forms.folderCollapse")}
+                <Icon name="close" size={14} />
               </Button>
               {listing !== null && !loading && error === null ? (
                 <Button
@@ -267,22 +278,36 @@ export function ProjectFolderPicker({
             <>
               <div className="flex flex-wrap items-center justify-between gap-ui-2 border-b border-solid border-border px-ui-2 py-1">
                 <p
-                  className="m-0 min-w-0 flex-1 truncate font-mono text-caption text-muted-foreground"
+                  className="m-0 flex min-w-0 flex-1 items-center gap-1.5 truncate font-mono text-caption text-muted-foreground"
                   title={listing.path}
                 >
-                  {listing.path}
+                  <Icon
+                    name="folder-open"
+                    size={13}
+                    className="shrink-0 text-accent-foreground"
+                  />
+                  <span className="truncate">{listing.path}</span>
                 </p>
                 {listing.entries.length > 4 ? (
-                  <input
-                    id={filterInputId}
-                    type="search"
-                    value={subFilter}
-                    disabled={disabled}
-                    aria-label={t("governance.forms.folderFilterLabel")}
-                    placeholder={t("governance.forms.folderFilterPlaceholder")}
-                    onChange={(event) => setSubFilter(event.target.value)}
-                    className="h-6 w-44 rounded-sm border border-solid border-border bg-background px-2 font-sans text-caption text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-1 focus-visible:outline-ring"
-                  />
+                  <label className="relative flex w-44 items-center max-[28rem]:w-full">
+                    <Icon
+                      name="search"
+                      size={13}
+                      className="pointer-events-none absolute left-2 text-muted-foreground"
+                    />
+                    <input
+                      id={filterInputId}
+                      type="search"
+                      value={subFilter}
+                      disabled={disabled}
+                      aria-label={t("governance.forms.folderFilterLabel")}
+                      placeholder={t(
+                        "governance.forms.folderFilterPlaceholder",
+                      )}
+                      onChange={(event) => setSubFilter(event.target.value)}
+                      className="h-7 w-full rounded-sm border border-solid border-border bg-background py-1 pr-2 pl-7 font-sans text-caption text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-1 focus-visible:outline-ring"
+                    />
+                  </label>
                 ) : null}
               </div>
 
@@ -300,7 +325,7 @@ export function ProjectFolderPicker({
                         onClick={() => void browse(entry.path)}
                       >
                         <Icon
-                          name="tree"
+                          name="folder"
                           size={13}
                           className="shrink-0 text-muted-foreground"
                         />

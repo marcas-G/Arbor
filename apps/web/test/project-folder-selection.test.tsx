@@ -212,6 +212,9 @@ describe("project folder selection", () => {
     );
     await screen.findByLabelText("项目目录");
     fireEvent.click(screen.getByRole("button", { name: "浏览文件夹" }));
+    expect(screen.getByRole("button", { name: "主目录" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "上级目录" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "收起" })).toBeTruthy();
     expect(
       await screen.findByRole(
         "button",

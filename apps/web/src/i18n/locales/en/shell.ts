@@ -47,7 +47,7 @@ export const shellEn: ShellMessages = {
     projectCenter: "Project Center",
     newProject: "New Project",
     newProjectSubtitle: "Create a new long-lived project",
-    backToList: "← Back to project list",
+    backToList: "Back to project list",
     sessionUnavailable: "Current session is unavailable",
   },
   projectDirectory: {

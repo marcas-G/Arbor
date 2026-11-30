@@ -46,7 +46,7 @@ export const shellZhCN: ShellMessages = {
     projectCenter: "项目中心",
     newProject: "新建项目",
     newProjectSubtitle: "创建一个可持续推进的新项目",
-    backToList: "← 返回项目列表",
+    backToList: "返回项目列表",
     sessionUnavailable: "当前会话不可用",
   },
   projectDirectory: {

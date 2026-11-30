@@ -1,13 +1,18 @@
 import {
   Activity,
   ArrowDown,
+  ArrowLeft,
   ArrowLeftRight,
+  ArrowUp,
   ChartNoAxesColumn,
   Check,
   ChevronRight,
   Copy,
   Folder,
+  FolderOpen,
+  FolderPlus,
   Globe,
+  House,
   LayoutDashboard,
   Leaf,
   ListTodo,
@@ -31,7 +36,9 @@ import {
 export type IconName =
   | "activity"
   | "arrow-down"
+  | "arrow-left"
   | "arrow-left-right"
+  | "arrow-up"
   | "attention"
   | "check"
   | "chevron"
@@ -40,7 +47,10 @@ export type IconName =
   | "copy"
   | "disconnect"
   | "folder"
+  | "folder-open"
+  | "folder-plus"
   | "globe"
+  | "house"
   | "leaf"
   | "monitor"
   | "moon"
@@ -59,7 +69,9 @@ export type IconName =
 const icons = {
   activity: Activity,
   "arrow-down": ArrowDown,
+  "arrow-left": ArrowLeft,
   "arrow-left-right": ArrowLeftRight,
+  "arrow-up": ArrowUp,
   attention: TriangleAlert,
   check: Check,
   chevron: ChevronRight,
@@ -68,7 +80,10 @@ const icons = {
   copy: Copy,
   disconnect: LogOut,
   folder: Folder,
+  "folder-open": FolderOpen,
+  "folder-plus": FolderPlus,
   globe: Globe,
+  house: House,
   leaf: Leaf,
   monitor: Monitor,
   moon: Moon,
