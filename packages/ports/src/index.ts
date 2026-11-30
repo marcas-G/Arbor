@@ -53,6 +53,7 @@ export * from "./tool-reconciliation.js";
 export * from "./trusted-host-config.js";
 export * from "./verification-signal-reconciliation.js";
 export * from "./verification-store.js";
+export * from "./web-search.js";
 export * from "./work-blocker.js";
 export * from "./work-contract-revision.js";
 export * from "./work-plan.js";

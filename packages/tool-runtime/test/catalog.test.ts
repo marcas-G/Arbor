@@ -8,20 +8,30 @@ import { Effect, Layer, Option } from "effect";
 import { describe, expect } from "vitest";
 import {
   BUILTIN_TOOLS,
+  DELETE_DEFINITION,
+  EDIT_DEFINITION,
+  FETCH_DEFINITION,
   GLOB_DEFINITION,
   GREP_DEFINITION,
   LEGACY_SHELL_DEFINITION,
+  MOVE_DEFINITION,
   SHELL_DEFINITION,
   ToolCatalogPortLive,
   ToolDefinitionStoreLive,
+  WEBSEARCH_DEFINITION,
   WRITE_DEFINITION,
 } from "../src/index.js";
 
-const visibleNames = (shell = false) =>
+const visibleNames = (shell = false, webSearch = false) =>
   [
     "read",
     "list",
     "patch",
+    "edit",
+    "delete",
+    "move",
+    "fetch",
+    ...(webSearch ? ["websearch"] : []),
     ...(shell ? ["shell"] : []),
     ...(process.platform === "linux" ? ["write", "glob", "grep"] : []),
   ].sort();
@@ -102,6 +112,72 @@ describe("tool catalog", () => {
     },
   );
 
+  it.effect("hides websearch until a provider is explicitly configured", () => {
+    const configured = Layer.provide(
+      ToolCatalogPortLive({
+        webSearchConfigured: true,
+        processExecutionMode: "Disabled",
+      }),
+      emptyRegistry,
+    );
+    const unconfigured = Layer.provide(
+      ToolCatalogPortLive({ processExecutionMode: "Disabled" }),
+      emptyRegistry,
+    );
+    return Effect.gen(function* () {
+      expect(visibleNamesFrom(yield* visibleRefs(unconfigured))).not.toContain(
+        "websearch",
+      );
+      expect(visibleNamesFrom(yield* visibleRefs(configured))).toContain(
+        "websearch",
+      );
+    });
+  });
+
+  it.effect(
+    "does not expose registered project tools without executors",
+    () => {
+      const projectTool = {
+        name: "project-echo",
+        version: "1",
+        hash: "project-echo-v1",
+        description: "test project tool",
+        inputSchemaJson: '{"type":"object"}',
+        resultSchemaJson: '{"type":"object"}',
+        capabilityMetadata: ["fs:read"],
+        sideEffectSemantics: "ReadOnly" as const,
+        source: "Project" as const,
+      };
+      const registry = Layer.succeed(ProjectToolRegistry, {
+        register: () => Effect.die("register is not used"),
+        lookup: () => Effect.succeed(Option.none()),
+        listRegisteredToolDefinitions: () => Effect.succeed([projectTool]),
+      });
+      const catalog = Layer.provide(
+        ToolCatalogPortLive({
+          projectId: "prj_test" as never,
+          processExecutionMode: "Disabled",
+        }),
+        registry,
+      );
+      return Effect.gen(function* () {
+        yield* Effect.gen(function* () {
+          const catalogService = yield* ToolCatalogPort;
+          const refs = yield* catalogService.visibleRefs();
+          expect(refs.some((ref) => ref.name === "project-echo")).toBe(false);
+          const result = yield* Effect.result(
+            catalogService.resolveForModel({
+              name: "project-echo",
+              version: "1",
+              hash: "project-echo-v1",
+            }),
+          );
+          expect(result._tag).toBe("Failure");
+        }).pipe(Effect.provide(catalog));
+      });
+    },
+  );
+
   it("exposes the builtin definitions with exact schemas", async () => {
     const result = await Effect.runPromise(
       Effect.provide(
@@ -113,12 +189,17 @@ describe("tool catalog", () => {
       ),
     );
     expect(result.map((tool) => tool.name).sort()).toEqual([
+      "delete",
+      "edit",
+      "fetch",
       "glob",
       "grep",
       "list",
+      "move",
       "patch",
       "read",
       "shell",
+      "websearch",
       "write",
     ]);
     for (const tool of result) {
@@ -188,6 +269,11 @@ describe("tool catalog", () => {
       write: "NonIdempotent",
       glob: "ReadOnly",
       grep: "ReadOnly",
+      edit: "Idempotent",
+      delete: "Idempotent",
+      move: "Idempotent",
+      fetch: "ReadOnly",
+      websearch: "ReadOnly",
     });
     expect(SHELL_DEFINITION.version).toBe("3");
     expect(SHELL_DEFINITION.hash).not.toBe(LEGACY_SHELL_DEFINITION.hash);
@@ -224,5 +310,10 @@ describe("tool catalog", () => {
         hash: "shell-v3-unrestricted-non-idempotent",
       },
     ]);
+    expect(EDIT_DEFINITION.version).toBe("1");
+    expect(DELETE_DEFINITION.version).toBe("1");
+    expect(MOVE_DEFINITION.version).toBe("1");
+    expect(FETCH_DEFINITION.version).toBe("1");
+    expect(WEBSEARCH_DEFINITION.version).toBe("1");
   });
 });

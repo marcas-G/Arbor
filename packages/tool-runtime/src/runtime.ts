@@ -26,6 +26,7 @@ import {
   ToolRuntimePort,
   TransactionPort,
   TrustedLocalProcessPort,
+  WebSearchPort,
   WorkspacePermissionStore,
   WorkspaceRepository,
 } from "@arbor/ports";
@@ -129,6 +130,7 @@ export const ToolRuntimeLive = (
       const clock = yield* Clock;
       const environment = yield* ProjectEnvironmentPort;
       const workspaces = yield* Effect.serviceOption(WorkspaceRepository);
+      const webSearch = yield* Effect.serviceOption(WebSearchPort);
       const workspacePermissions = yield* Effect.serviceOption(
         WorkspacePermissionStore,
       );
@@ -596,6 +598,7 @@ export const ToolRuntimeLive = (
             regions,
             recoveredToolOutcome,
             runProcessFor,
+            Option.isSome(webSearch) ? webSearch.value : undefined,
           );
           return yield* settleToolOutcome(
             intent,

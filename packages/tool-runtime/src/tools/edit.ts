@@ -1,0 +1,165 @@
+import { randomUUID } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { Effect } from "effect";
+import type { ToolExecutionResult } from "../runtime/types.js";
+import { bounded, type ToolExecutor } from "../runtime.js";
+import { executeFilesystemTool } from "./filesystem-result.js";
+import { readRegularText, withSandboxParent } from "./filesystem-walk.js";
+
+const MAX_EDIT_BYTES = 5_000_000;
+
+const replaceText = (
+  content: string,
+  oldString: string,
+  newString: string,
+  replaceAll: boolean,
+): { readonly content: string; readonly count: number } | undefined => {
+  if (oldString.length === 0 || oldString === newString) return undefined;
+  let count = 0;
+  let offset = 0;
+  while (true) {
+    const index = content.indexOf(oldString, offset);
+    if (index < 0) break;
+    count += 1;
+    offset = index + oldString.length;
+  }
+  if (count === 0 || (count > 1 && !replaceAll)) return undefined;
+  return {
+    content: replaceAll
+      ? content.replaceAll(oldString, newString)
+      : content.replace(oldString, newString),
+    count,
+  };
+};
+
+export const editExecutor: ToolExecutor = {
+  name: "edit",
+  write: true,
+  requiresApproval: () => false,
+  execute: ({ intent, sandbox }) =>
+    Effect.sync(() => {
+      let effectPossible = false;
+      return executeFilesystemTool(
+        () => {
+          const args = JSON.parse(intent.argumentsJson) as {
+            target: { mount: string; path: string };
+            oldString: string;
+            newString: string;
+            replaceAll?: boolean;
+          };
+          return withSandboxParent(
+            sandbox,
+            args.target,
+            "ReadWrite",
+            false,
+            (parent, name) => {
+              const target = join(parent, name);
+              const info = lstatSync(target);
+              if (!info.isFile() || info.isSymbolicLink())
+                throw new Error("edit target must be an ordinary file");
+              const content = readRegularText(target, MAX_EDIT_BYTES);
+              if (content === undefined)
+                throw new Error("edit target is not text");
+              const replacement = replaceText(
+                content,
+                args.oldString,
+                args.newString,
+                args.replaceAll === true,
+              );
+              if (replacement === undefined)
+                throw new Error("edit string is missing or ambiguous");
+              const temporary = join(parent, `.arbor-edit-${randomUUID()}`);
+              let fd: number | undefined;
+              let result: ToolExecutionResult | undefined;
+              let cleanupError: unknown;
+              try {
+                fd = openSync(
+                  temporary,
+                  constants.O_WRONLY |
+                    constants.O_CREAT |
+                    constants.O_EXCL |
+                    constants.O_NOFOLLOW,
+                  info.mode & 0o777,
+                );
+                writeFileSync(fd, replacement.content, "utf8");
+                fchmodSync(fd, info.mode & 0o777);
+                fsyncSync(fd);
+                closeSync(fd);
+                fd = undefined;
+                renameSync(temporary, target);
+                effectPossible = true;
+                const directoryFd = openSync(
+                  parent,
+                  constants.O_RDONLY | constants.O_DIRECTORY,
+                );
+                try {
+                  if (!fstatSync(directoryFd).isDirectory())
+                    throw new Error("edit parent changed");
+                  fsyncSync(directoryFd);
+                } finally {
+                  closeSync(directoryFd);
+                }
+                result = {
+                  settlement: { _tag: "Success" as const },
+                  observation: bounded(
+                    JSON.stringify({
+                      replaced: true,
+                      count: replacement.count,
+                      byteSize: Buffer.byteLength(replacement.content),
+                    }),
+                  ),
+                  resultRef: null,
+                };
+              } finally {
+                if (fd !== undefined) {
+                  try {
+                    closeSync(fd);
+                  } catch (error) {
+                    cleanupError = error;
+                    effectPossible = true;
+                  }
+                }
+                try {
+                  unlinkSync(temporary);
+                } catch (error) {
+                  if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+                    cleanupError = error;
+                    effectPossible = true;
+                  }
+                }
+              }
+              if (cleanupError !== undefined) throw cleanupError;
+              if (result === undefined)
+                throw new Error("edit produced no result");
+              return result;
+            },
+          );
+        },
+        () =>
+          effectPossible
+            ? {
+                settlement: {
+                  _tag: "OutcomeUnknown",
+                  reconciliationRefs: [String(intent.invocationId)],
+                },
+                observation: bounded(
+                  "the edit may have been applied; inspect the file before retrying",
+                ),
+                resultRef: null,
+              }
+            : undefined,
+      );
+    }),
+};

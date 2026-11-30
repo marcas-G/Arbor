@@ -12,6 +12,7 @@ import type {
   ToolReconciliationRequest,
   ToolReconciliationResult,
   ToolRuntimeError,
+  WebSearchPortService,
 } from "@arbor/ports";
 import type { Effect } from "effect";
 
@@ -34,6 +35,7 @@ export interface ToolExecutor {
     readonly sandbox: SandboxHandle;
     readonly regions: ReadonlyArray<CanonicalResourceRegion>;
     readonly runProcess?: SandboxProcessRunner;
+    readonly webSearch?: WebSearchPortService;
   }) => Effect.Effect<ToolExecutionResult, ToolRuntimeError>;
 }
 

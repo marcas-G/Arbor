@@ -178,6 +178,131 @@ const GREP_RESULT_SCHEMA = JSON.stringify({
   },
 });
 
+const EDIT_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["target", "oldString", "newString"],
+  additionalProperties: false,
+  properties: {
+    target: TARGET_SCHEMA,
+    oldString: { type: "string", minLength: 1 },
+    newString: { type: "string" },
+    replaceAll: { type: "boolean" },
+  },
+});
+
+const EDIT_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["replaced", "count", "byteSize"],
+  properties: {
+    replaced: { type: "boolean" },
+    count: { type: "integer" },
+    byteSize: { type: "integer" },
+  },
+});
+
+const DELETE_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["target"],
+  additionalProperties: false,
+  properties: {
+    target: TARGET_SCHEMA,
+    recursive: { type: "boolean" },
+  },
+});
+
+const DELETE_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["deleted", "directory"],
+  properties: {
+    deleted: { type: "boolean" },
+    directory: { type: "boolean" },
+  },
+});
+
+const MOVE_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["source", "target"],
+  additionalProperties: false,
+  properties: {
+    source: TARGET_SCHEMA,
+    target: TARGET_SCHEMA,
+    overwrite: { type: "boolean" },
+  },
+});
+
+const MOVE_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["moved", "directory"],
+  properties: {
+    moved: { type: "boolean" },
+    directory: { type: "boolean" },
+  },
+});
+
+const FETCH_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["url"],
+  additionalProperties: false,
+  properties: {
+    url: { type: "string", minLength: 1, maxLength: 4096 },
+    format: { enum: ["text", "markdown", "raw"] },
+    maxChars: { type: "integer", minimum: 1, maximum: 100_000 },
+    timeoutMs: { type: "integer", minimum: 1, maximum: 30_000 },
+  },
+});
+
+const FETCH_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: [
+    "url",
+    "content",
+    "contentType",
+    "untrustedExternalContent",
+    "provenance",
+    "truncated",
+  ],
+  properties: {
+    url: { type: "string" },
+    content: { type: "string" },
+    contentType: { type: "string" },
+    untrustedExternalContent: { type: "boolean" },
+    provenance: { const: "ExternalUntrustedWebContent" },
+    truncated: { type: "boolean" },
+  },
+});
+
+const WEBSEARCH_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["query"],
+  additionalProperties: false,
+  properties: {
+    query: { type: "string", minLength: 1, maxLength: 500 },
+    maxResults: { type: "integer", minimum: 1, maximum: 10 },
+  },
+});
+
+const WEBSEARCH_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: [
+    "providerKind",
+    "querySummary",
+    "sourceUrls",
+    "results",
+    "untrustedExternalContent",
+    "provenance",
+    "truncated",
+  ],
+  properties: {
+    providerKind: { type: "string" },
+    querySummary: { type: "string" },
+    sourceUrls: { type: "array", items: { type: "string" } },
+    results: { type: "array" },
+    untrustedExternalContent: { type: "boolean" },
+    provenance: { const: "ExternalUntrustedWebContent" },
+    truncated: { type: "boolean" },
+  },
+});
+
 export const READ_DEFINITION: ToolDefinition = {
   name: "read",
   version: "2",
@@ -278,14 +403,84 @@ export const GREP_DEFINITION: ToolDefinition = {
   source: "Builtin",
 };
 
+export const EDIT_DEFINITION: ToolDefinition = {
+  name: "edit",
+  version: "1",
+  hash: "edit-v1-mount-relative-unique-replace",
+  description:
+    "Replace an exact string in one workspace-relative text file. Repeated matches require replaceAll.",
+  inputSchemaJson: EDIT_INPUT_SCHEMA,
+  resultSchemaJson: EDIT_RESULT_SCHEMA,
+  capabilityMetadata: ["fs:write"],
+  sideEffectSemantics: "Idempotent",
+  source: "Builtin",
+};
+
+export const DELETE_DEFINITION: ToolDefinition = {
+  name: "delete",
+  version: "1",
+  hash: "delete-v1-mount-relative-protected",
+  description:
+    "Delete a workspace-relative file or explicitly recursive directory, excluding the workspace root and .git.",
+  inputSchemaJson: DELETE_INPUT_SCHEMA,
+  resultSchemaJson: DELETE_RESULT_SCHEMA,
+  capabilityMetadata: ["fs:write"],
+  sideEffectSemantics: "Idempotent",
+  source: "Builtin",
+};
+
+export const MOVE_DEFINITION: ToolDefinition = {
+  name: "move",
+  version: "1",
+  hash: "move-v1-mount-relative-dual-boundary",
+  description:
+    "Move one workspace-relative file or directory with source and destination boundary checks.",
+  inputSchemaJson: MOVE_INPUT_SCHEMA,
+  resultSchemaJson: MOVE_RESULT_SCHEMA,
+  capabilityMetadata: ["fs:write"],
+  sideEffectSemantics: "Idempotent",
+  source: "Builtin",
+};
+
+export const FETCH_DEFINITION: ToolDefinition = {
+  name: "fetch",
+  version: "1",
+  hash: "fetch-v1-public-http-untrusted",
+  description:
+    "Read bounded public HTTP or HTTPS content as untrusted external material.",
+  inputSchemaJson: FETCH_INPUT_SCHEMA,
+  resultSchemaJson: FETCH_RESULT_SCHEMA,
+  capabilityMetadata: [],
+  sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};
+
+export const WEBSEARCH_DEFINITION: ToolDefinition = {
+  name: "websearch",
+  version: "1",
+  hash: "websearch-v1-configured-provider-untrusted",
+  description:
+    "Search through the configured web-search provider and return untrusted source material.",
+  inputSchemaJson: WEBSEARCH_INPUT_SCHEMA,
+  resultSchemaJson: WEBSEARCH_RESULT_SCHEMA,
+  capabilityMetadata: [],
+  sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};
+
 export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   READ_DEFINITION,
-  PATCH_DEFINITION,
-  SHELL_DEFINITION,
-  LIST_DEFINITION,
   WRITE_DEFINITION,
+  EDIT_DEFINITION,
+  PATCH_DEFINITION,
+  DELETE_DEFINITION,
+  MOVE_DEFINITION,
+  LIST_DEFINITION,
   GLOB_DEFINITION,
   GREP_DEFINITION,
+  SHELL_DEFINITION,
+  FETCH_DEFINITION,
+  WEBSEARCH_DEFINITION,
 ];
 
 export const ToolDefinitionStoreLive: Layer.Layer<ToolDefinitionStore> =
@@ -306,6 +501,7 @@ export const ToolDefinitionStoreLive: Layer.Layer<ToolDefinitionStore> =
  * Composition Root; absent means the catalogued set is the builtins only. */
 export interface ToolCatalogConfig {
   readonly projectId?: ProjectId;
+  readonly webSearchConfigured?: boolean;
   readonly processExecutionMode?: "Disabled" | "NativeOsSupportedOnly";
   /** True only when composition verified the exact release-qualified tuple. */
   readonly nativeOsSupportedTupleAvailable?: boolean;
@@ -342,32 +538,26 @@ export const ToolCatalogPortLive = (
   Layer.effect(
     ToolCatalogPort,
     Effect.gen(function* () {
-      const registry = yield* ProjectToolRegistry;
-      const projectId = config.projectId;
+      yield* ProjectToolRegistry;
       const shellAvailable =
         config.testOnlyAllowTrustedLocalProcessExecution === true ||
         (config.processExecutionMode === "NativeOsSupportedOnly" &&
           config.nativeOsSupportedTupleAvailable === true);
+      const webSearchAvailable = config.webSearchConfigured === true;
       const releaseTools = (tools: ReadonlyArray<ToolDefinition>) =>
         tools.filter(
           (tool) =>
             (shellAvailable || tool.name !== "shell") &&
+            (webSearchAvailable || tool.name !== "websearch") &&
             (process.platform === "linux" ||
               tool.source !== "Builtin" ||
-              !["write", "glob", "grep"].includes(tool.name)),
+              !["write", "glob", "grep", "edit", "delete", "move"].includes(
+                tool.name,
+              )),
         );
 
       const catalogued = (): Effect.Effect<ReadonlyArray<ToolDefinition>> => {
-        if (projectId === undefined) {
-          return Effect.succeed(releaseTools(BUILTIN_TOOLS));
-        }
-        return registry.listRegisteredToolDefinitions(projectId).pipe(
-          Effect.map(
-            (registered): ReadonlyArray<ToolDefinition> =>
-              releaseTools([...BUILTIN_TOOLS, ...registered]),
-          ),
-          Effect.orDie,
-        );
+        return Effect.succeed(releaseTools(BUILTIN_TOOLS));
       };
 
       return ToolCatalogPort.of({

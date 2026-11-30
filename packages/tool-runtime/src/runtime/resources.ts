@@ -17,7 +17,7 @@ import {
   type FilesystemAddress,
   legacyResourceArguments,
   primaryFilesystemAddress,
-  requestedFilesystemTarget,
+  requestedFilesystemTargets,
   requestedMountRefs,
 } from "../requested-resources.js";
 import {
@@ -51,7 +51,7 @@ export const resolveInvocationResources = (
   ) => Effect.Effect<CanonicalToolObservation, ToolRuntimeError>,
 ) =>
   Effect.gen(function* () {
-    const mountRefs = requestedMountRefs(intent.argumentsJson);
+    const mountRefs = [...new Set(requestedMountRefs(intent.argumentsJson))];
     let address: FilesystemAddress | undefined;
     let addresses: ReadonlyArray<ResourceAddress>;
     let boundaryWorkspace: Workspace | undefined;
@@ -110,14 +110,22 @@ export const resolveInvocationResources = (
           ),
         };
       }
-      const exactTarget =
+      const exactTargets =
         executor.processCapability !== "SandboxProcess" &&
-        ["read", "list", "patch", "write", "glob", "grep"].includes(
-          intent.toolName,
-        )
-          ? requestedFilesystemTarget(intent.argumentsJson, address)
-          : ({ _tag: "Absent" } as const);
-      if (exactTarget._tag === "Invalid") {
+        [
+          "read",
+          "list",
+          "patch",
+          "write",
+          "glob",
+          "grep",
+          "edit",
+          "delete",
+          "move",
+        ].includes(intent.toolName)
+          ? requestedFilesystemTargets(intent.argumentsJson, address)
+          : [];
+      if (exactTargets.some((target) => target._tag === "Invalid")) {
         return {
           _tag: "Terminal" as const,
           observation: yield* recordNoEffectDenial(
@@ -128,7 +136,13 @@ export const resolveInvocationResources = (
         };
       }
       addresses = [
-        exactTarget._tag === "Address" ? exactTarget.address : address,
+        ...(exactTargets.length === 0
+          ? [address as FilesystemAddress]
+          : exactTargets.map((target) =>
+              target._tag === "Address"
+                ? target.address
+                : (address as FilesystemAddress),
+            )),
       ];
     } else {
       addresses = legacyResourceArguments(intent.argumentsJson);
@@ -292,9 +306,12 @@ export const resolveInvocationResources = (
           ),
         );
     const region = regions[0];
+    const allowsDualFilesystemTargets =
+      intent.toolName === "move" && regions.length === 2;
     if (
       address !== undefined &&
-      (region === undefined || regions.length !== 1) &&
+      (region === undefined ||
+        (regions.length !== 1 && !allowsDualFilesystemTargets)) &&
       !hasVerifiedReplayBinding
     ) {
       return {

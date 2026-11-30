@@ -1,0 +1,89 @@
+import { Effect } from "effect";
+import { bounded, type ToolExecutor } from "../runtime.js";
+import { downloadPublicHttp, type NetworkDownload } from "./network-safety.js";
+
+const stripHtml = (value: string): string =>
+  value
+    .replace(/<!--[\s\S]*?-->/gu, " ")
+    .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, " ")
+    .replace(/<[^>]+>/gu, " ")
+    .replace(/&nbsp;/giu, " ")
+    .replace(/&amp;/giu, "&")
+    .replace(/&lt;/giu, "<")
+    .replace(/&gt;/giu, ">")
+    .replace(/&quot;/giu, '"')
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const decodeText = (bytes: Uint8Array): string =>
+  new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+
+export interface FetchExecutorDependencies {
+  readonly download?: (input: {
+    readonly url: string;
+    readonly maxBytes?: number;
+    readonly timeoutMs?: number;
+  }) => Promise<NetworkDownload>;
+}
+
+export const makeFetchExecutor = (
+  dependencies: FetchExecutorDependencies = {},
+): ToolExecutor => ({
+  name: "fetch",
+  write: false,
+  requiresApproval: () => false,
+  execute: ({ intent }) =>
+    Effect.promise(async () => {
+      try {
+        const args = JSON.parse(intent.argumentsJson) as {
+          url: string;
+          format?: "text" | "markdown" | "raw";
+          maxChars?: number;
+          timeoutMs?: number;
+        };
+        const maxChars = Math.min(args.maxChars ?? 20_000, 100_000);
+        if (!Number.isSafeInteger(maxChars) || maxChars < 1)
+          throw new Error("invalid fetch character limit");
+        const downloadInput = {
+          url: args.url,
+          maxBytes: 2 * 1024 * 1024,
+          ...(args.timeoutMs === undefined
+            ? {}
+            : { timeoutMs: args.timeoutMs }),
+        };
+        const downloaded = await (dependencies.download ?? downloadPublicHttp)(
+          downloadInput,
+        );
+        const raw = decodeText(downloaded.bytes);
+        const content =
+          args.format === "raw" || !downloaded.contentType.includes("html")
+            ? raw
+            : stripHtml(raw);
+        const truncated = content.length > maxChars;
+        return {
+          settlement: { _tag: "Success" as const },
+          observation: bounded(
+            JSON.stringify({
+              url: downloaded.finalUrl,
+              content: content.slice(0, maxChars),
+              contentType: downloaded.contentType,
+              untrustedExternalContent: true,
+              provenance: "ExternalUntrustedWebContent",
+              truncated,
+            }),
+          ),
+          resultRef: null,
+        };
+      } catch (error) {
+        return {
+          settlement: { _tag: "ExpectedFailure" as const },
+          observation: bounded(
+            `fetch failed: ${error instanceof Error ? error.message : "request error"}`,
+          ),
+          resultRef: null,
+        };
+      }
+    }),
+});
+
+export const fetchExecutor = makeFetchExecutor();
