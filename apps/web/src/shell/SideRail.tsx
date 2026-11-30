@@ -51,6 +51,11 @@ function ProjectSwitcher({
         <span className={styles.projectName}>
           {current?.name ?? t("shell.projectSwitcher.selectProject")}
         </span>
+        {current?.directoryPath ? (
+          <span className={styles.projectPath} dir="auto">
+            {current.directoryPath}
+          </span>
+        ) : null}
       </span>
       <Icon name="chevron" size={13} className={styles.projectChevron} />
     </button>

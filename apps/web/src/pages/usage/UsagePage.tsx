@@ -42,7 +42,13 @@ export function UsagePage({
   );
   return (
     <div className={styles.page}>
-      <h1 className={styles.title}>{t("views.usagePage.title")}</h1>
+      <header className="border-0 border-b border-solid border-border pb-ui-3">
+        <p className={styles.eyebrow}>{t("views.usagePage.eyebrow")}</p>
+        <h1 className="m-0 font-sans text-display font-semibold tracking-tight text-foreground">
+          {t("views.usagePage.title")}
+        </h1>
+        <p className={styles.intro}>{t("views.usagePage.intro")}</p>
+      </header>
       <Card title={t("views.usagePage.detailTitle")}>
         {query.isPending ? (
           <Empty>{t("views.loading")}</Empty>

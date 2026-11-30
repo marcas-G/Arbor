@@ -175,10 +175,13 @@ export function TreePage({
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        {/* W-02 shell smoke（不可改）锁定页面标记为单一文本节点。 */}
-        <h1 className={styles.title} aria-label={t("views.tree.title")}>
-          {t("views.tree.title")}
-        </h1>
+        <div>
+          <p className={styles.eyebrow}>{t("views.tree.eyebrow")}</p>
+          {/* W-02 shell smoke（不可改）锁定页面标记为单一文本节点。 */}
+          <h1 className={styles.title} aria-label={t("views.tree.title")}>
+            {t("views.tree.title")}
+          </h1>
+        </div>
         <label className={styles.depthLabel}>
           {t("views.tree.depthLabel")}
           <select

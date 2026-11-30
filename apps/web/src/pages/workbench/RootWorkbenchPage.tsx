@@ -402,6 +402,9 @@ export function RootWorkbenchPage({
     <div className="mx-auto flex min-h-0 w-full max-w-[100rem] min-w-0 flex-1 flex-col gap-2 rounded-md bg-card px-2 pt-3 pb-2 xl:px-3 max-[64rem]:px-ui-3 max-[48rem]:gap-ui-2">
       <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-2">
         <div className="min-w-0">
+          <p className="m-0 text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
+            {t("views.workbench.eyebrow")}
+          </p>
           <h1 className="m-0 text-display font-semibold leading-tight tracking-tight">
             {t("views.workbench.title")}
           </h1>

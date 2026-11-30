@@ -213,6 +213,7 @@ export const viewsZhCN: ViewsMessages = {
     refreshStatus: "刷新状态",
   },
   tree: {
+    eyebrow: "项目脉络",
     title: "项目结构",
     depthLabel: "显示层级",
     listAriaLabel: "工作区列表",
@@ -300,5 +301,10 @@ export const viewsZhCN: ViewsMessages = {
       targetWorkRevision: "目标工作修订版本",
     },
   },
-  usagePage: { title: "用量", detailTitle: "用量明细" },
+  usagePage: {
+    eyebrow: "资源观察",
+    title: "用量",
+    intro: "按工作区、子树或整个项目查看资源消耗。",
+    detailTitle: "用量明细",
+  },
 };

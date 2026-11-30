@@ -221,6 +221,7 @@ export const viewsEn: ViewsMessages = {
     refreshStatus: "Refresh status",
   },
   tree: {
+    eyebrow: "Responsibility tree",
     title: "Structure",
     depthLabel: "Depth",
     listAriaLabel: "Workspace list",
@@ -312,5 +313,10 @@ export const viewsEn: ViewsMessages = {
       targetWorkRevision: "Target work revision",
     },
   },
-  usagePage: { title: "Usage", detailTitle: "Usage Details" },
+  usagePage: {
+    eyebrow: "Resource overview",
+    title: "Usage",
+    intro: "Inspect resource consumption by workspace, subtree, or project.",
+    detailTitle: "Usage Details",
+  },
 };

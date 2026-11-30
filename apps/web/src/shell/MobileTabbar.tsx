@@ -13,7 +13,13 @@ import { useSession } from "../session/SessionContext.js";
 import { handleNavLinkClick, NAV_ITEMS } from "./navItems.js";
 import styles from "./shell.styles.js";
 
-export function MobileTabbar({ route }: { readonly route: Route | null }) {
+export function MobileTabbar({
+  route,
+  onOpenProjects,
+}: {
+  readonly route: Route | null;
+  readonly onOpenProjects: () => void;
+}) {
   const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
@@ -72,6 +78,10 @@ export function MobileTabbar({ route }: { readonly route: Route | null }) {
           align="end"
           aria-label={t("shell.nav.more")}
         >
+          <DropdownMenuItem onSelect={onOpenProjects}>
+            <Icon name="folder" size={16} className="mr-2" />
+            {t("shell.projectSwitcher.projectCenter")}
+          </DropdownMenuItem>
           <DropdownMenuItem
             disabled={route === null}
             onSelect={() => {

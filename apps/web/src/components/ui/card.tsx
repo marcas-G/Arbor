@@ -19,7 +19,7 @@ export function CardHeader({ className, ...props }: ComponentProps<"header">) {
     <header
       data-slot="card-header"
       className={cn(
-        "arbor-card-header flex items-center justify-between gap-3 border-0 bg-transparent px-ui-4 pt-ui-4 pb-0 max-sm:px-ui-3",
+        "arbor-card-header flex items-center justify-between gap-3 border-0 border-b border-solid border-border bg-transparent px-ui-4 pt-ui-4 pb-ui-3 max-sm:px-ui-3",
         className,
       )}
       {...props}

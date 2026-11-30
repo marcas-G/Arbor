@@ -3,7 +3,8 @@ const styles = {
   page: "mx-auto w-full max-w-[984px] min-w-0 flex flex-col gap-ui-5 sm:pt-4",
   pageHeader:
     "flex items-end justify-between gap-ui-3 pb-ui-3 border-b border-solid border-border",
-  eyebrow: "sr-only",
+  eyebrow:
+    "m-0 text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase",
   title:
     "m-0 font-sans text-display font-semibold text-foreground tracking-[-0.02em]",
   pageIntro: "m-[var(--arbor-space-1)_0_0] text-muted-foreground text-small",
@@ -12,6 +13,9 @@ const styles = {
   primaryColumn: "flex min-w-0 flex-col gap-8",
   index:
     "sticky top-16 flex min-w-0 flex-col gap-0.5 pr-ui-3 max-[64rem]:static max-[64rem]:flex-row max-[64rem]:flex-wrap",
+  indexLink:
+    "relative rounded-sm border-l-2 border-solid border-transparent px-ui-2 py-ui-2 text-small text-muted-foreground no-underline transition-colors hover:bg-accent hover:text-accent-foreground",
+  indexLinkActive: "border-l-primary bg-accent font-medium text-foreground",
   section: "flex flex-col gap-ui-3",
   sectionTitle: "m-0 font-sans text-title font-semibold text-foreground",
   stack: "flex flex-col gap-ui-3",

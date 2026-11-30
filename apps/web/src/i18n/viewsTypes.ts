@@ -400,6 +400,7 @@ export interface ViewsMessages {
     readonly refreshStatus: string;
   };
   readonly tree: {
+    readonly eyebrow: string;
     readonly title: string;
     readonly depthLabel: string;
     readonly listAriaLabel: string;
@@ -485,7 +486,12 @@ export interface ViewsMessages {
       readonly targetWorkRevision: string;
     };
   };
-  readonly usagePage: { readonly title: string; readonly detailTitle: string };
+  readonly usagePage: {
+    readonly eyebrow: string;
+    readonly title: string;
+    readonly intro: string;
+    readonly detailTitle: string;
+  };
   readonly queuePage: {
     readonly eyebrow: string;
     readonly title: string;

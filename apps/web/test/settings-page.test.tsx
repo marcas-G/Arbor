@@ -98,6 +98,7 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
     const index = screen.getByRole("navigation", { name: "设置" });
     const links = within(index).getAllByRole("link");
     expect(links).toHaveLength(7);
+    expect(links[0]?.getAttribute("aria-current")).toBe("location");
     for (const link of links) {
       const target = document.getElementById(
         (link.getAttribute("href") ?? "").slice(1),

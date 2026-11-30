@@ -590,6 +590,7 @@ function QueueHeader() {
   return (
     <header className={styles.header}>
       <div>
+        <p className={styles.eyebrow}>{t("views.queuePage.eyebrow")}</p>
         <h1 className={styles.heading}>{t("views.queuePage.title")}</h1>
       </div>
       <p className={styles.intro}>{t("views.queuePage.intro")}</p>

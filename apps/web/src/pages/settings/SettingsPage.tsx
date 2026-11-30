@@ -1,6 +1,6 @@
 /** Frozen Settings capabilities: project/session commands and local layout only. */
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Route } from "../../api/router.js";
 import { fetchProjectDirectory } from "../../api/transport.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
@@ -363,63 +363,94 @@ export function SettingsPage({
 }) {
   const { t } = useI18n();
   const { actor, token } = useSession();
-  const sections = [
-    {
-      id: "models",
-      label: t("settings.modelServices.panel.title"),
-      panel: <ModelServicesPanel projectId={route.projectId} token={token} />,
-    },
-    {
-      id: "permissions",
-      label: t("settings.permissions.title"),
-      panel: (
-        <PermissionsSection
-          actor={actor}
-          projectId={route.projectId}
-          token={token}
-        />
-      ),
-    },
-    {
-      id: "project",
-      label: t("settings.project.title"),
-      panel: (
-        <ProjectSection
-          actor={actor}
-          projectId={route.projectId}
-          token={token}
-        />
-      ),
-    },
-    {
-      id: "backup",
-      label: t("devtoolsOps.backup.sectionTitle"),
-      panel: <BackupRestorePanel />,
-    },
-    {
-      id: "preferences",
-      label: t("settings.preferences.cardTitle"),
-      panel: <WorkbenchPreferences />,
-    },
-    {
-      id: "version",
-      label: t("devtoolsOps.versionCheck.cardTitle"),
-      panel: <VersionCheckPanel />,
-    },
-    {
-      id: "session",
-      label: t(
-        token === null
-          ? "settings.session.disconnectedTitle"
-          : "settings.session.connectedTitle",
-      ),
-      panel: <SessionSection />,
-    },
-  ];
+  const sections = useMemo(
+    () => [
+      {
+        id: "models",
+        label: t("settings.modelServices.panel.title"),
+        panel: <ModelServicesPanel projectId={route.projectId} token={token} />,
+      },
+      {
+        id: "permissions",
+        label: t("settings.permissions.title"),
+        panel: (
+          <PermissionsSection
+            actor={actor}
+            projectId={route.projectId}
+            token={token}
+          />
+        ),
+      },
+      {
+        id: "project",
+        label: t("settings.project.title"),
+        panel: (
+          <ProjectSection
+            actor={actor}
+            projectId={route.projectId}
+            token={token}
+          />
+        ),
+      },
+      {
+        id: "backup",
+        label: t("devtoolsOps.backup.sectionTitle"),
+        panel: <BackupRestorePanel />,
+      },
+      {
+        id: "preferences",
+        label: t("settings.preferences.cardTitle"),
+        panel: <WorkbenchPreferences />,
+      },
+      {
+        id: "version",
+        label: t("devtoolsOps.versionCheck.cardTitle"),
+        panel: <VersionCheckPanel />,
+      },
+      {
+        id: "session",
+        label: t(
+          token === null
+            ? "settings.session.disconnectedTitle"
+            : "settings.session.connectedTitle",
+        ),
+        panel: <SessionSection />,
+      },
+    ],
+    [actor, route.projectId, t, token],
+  );
+  const [activeSection, setActiveSection] = useState(sections[0]?.id ?? "");
+  useEffect(() => {
+    const sectionElements = sections
+      .map(({ id }) => document.getElementById(`settings-${id}`))
+      .filter((element): element is HTMLElement => element !== null);
+    if (
+      sectionElements.length === 0 ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort(
+            (left, right) =>
+              left.boundingClientRect.top - right.boundingClientRect.top,
+          )[0];
+        if (visible?.target.id.startsWith("settings-") !== true) return;
+        setActiveSection(visible.target.id.slice("settings-".length));
+      },
+      { rootMargin: "-12% 0px -68% 0px", threshold: [0, 0.1] },
+    );
+    for (const element of sectionElements) observer.observe(element);
+    return () => observer.disconnect();
+  }, [sections]);
   return (
     <div className={styles.page}>
       <header className={styles.pageHeader}>
         <div>
+          <p className={styles.eyebrow}>{t("settings.eyebrow")}</p>
           <h1 className={styles.title}>{t("settings.title")}</h1>
           <p className={styles.pageIntro}>{t("settings.intro")}</p>
         </div>
@@ -430,7 +461,11 @@ export function SettingsPage({
             <a
               key={id}
               href={`#settings-${id}`}
-              className="rounded-sm px-ui-2 py-ui-2 text-small text-muted-foreground no-underline hover:bg-accent hover:text-accent-foreground"
+              className={`${styles.indexLink} ${
+                activeSection === id ? styles.indexLinkActive : ""
+              }`}
+              aria-current={activeSection === id ? "location" : undefined}
+              onClick={() => setActiveSection(id)}
             >
               {label}
             </a>

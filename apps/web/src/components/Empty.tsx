@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "./Button.js";
+import { Icon } from "./Icon.js";
 
 /** Structured action (W-01 formal API): renders as a quiet Button. */
 export type EmptyAction = {
@@ -37,8 +38,16 @@ export function Empty({
       role={action === undefined ? "status" : undefined}
       aria-live={action === undefined ? "polite" : undefined}
     >
-      <span className="arbor-empty-text text-subtle text-small not-italic">
-        {children}
+      <span className="flex items-start gap-ui-2">
+        <span
+          className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-sm bg-surface-subtle text-branch"
+          aria-hidden="true"
+        >
+          <Icon name="leaf" size={13} />
+        </span>
+        <span className="arbor-empty-text text-subtle text-small not-italic">
+          {children}
+        </span>
       </span>
       {action === undefined ? null : (
         <div className="arbor-empty-action flex justify-start">

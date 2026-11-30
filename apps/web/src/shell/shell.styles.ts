@@ -15,6 +15,7 @@ const styles = {
   projectCopy: "grid min-w-0",
   projectLabel: "sr-only",
   projectName: "truncate text-small font-medium",
+  projectPath: "truncate font-mono text-caption text-rail-muted",
   projectChevron: "text-rail-muted",
   projectPanel: "grid gap-2",
   projectPanelCreate: "grid gap-3 p-1",

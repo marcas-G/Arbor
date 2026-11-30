@@ -177,7 +177,12 @@ export function AppShell({
           </main>
         </div>
       </div>
-      {route && <MobileTabbar route={route} />}
+      {route ? (
+        <MobileTabbar
+          route={route}
+          onOpenProjects={() => setProjectPanelOpen(true)}
+        />
+      ) : null}
       <ProjectPanel
         open={projectPanelOpen}
         route={route}

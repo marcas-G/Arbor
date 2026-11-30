@@ -3,6 +3,8 @@ const styles = {
   page: "mx-auto max-w-[76rem] w-full min-w-0 flex flex-col gap-ui-3",
   header:
     "flex flex-wrap items-baseline justify-between gap-[var(--arbor-space-2)_var(--arbor-space-3)] border-b border-solid border-border pb-ui-2",
+  eyebrow:
+    "m-0 text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase",
   title:
     "m-0 font-sans text-display font-semibold tracking-tight text-foreground",
   caption: "text-caption text-subtle",

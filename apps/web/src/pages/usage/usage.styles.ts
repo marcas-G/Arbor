@@ -1,7 +1,8 @@
 const styles = {
   page: "mx-auto max-w-[76rem] w-full min-w-0 flex flex-col gap-ui-3",
-  title:
-    "m-0 border-b border-solid border-border pb-ui-2 font-sans text-display font-semibold tracking-tight text-foreground",
+  eyebrow:
+    "m-0 text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase",
+  intro: "m-0 text-small text-muted-foreground",
   mobileRows: "flex flex-col gap-ui-2 m-0 p-0 list-none",
   mobileRow:
     "min-w-0 px-ui-2 py-ui-3 border-b border-solid border-border bg-card",
