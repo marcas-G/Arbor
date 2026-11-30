@@ -59,8 +59,19 @@ import {
 
 const filesystemToolNames =
   process.platform === "linux"
-    ? ["glob", "grep", "list", "patch", "read", "write"]
-    : ["list", "patch", "read"];
+    ? [
+        "delete",
+        "edit",
+        "fetch",
+        "glob",
+        "grep",
+        "list",
+        "move",
+        "patch",
+        "read",
+        "write",
+      ]
+    : ["delete", "edit", "fetch", "list", "move", "patch", "read"];
 
 const refOf = (name: string): ToolDefinitionRef => {
   const found = BUILTIN_TOOLS.find((tool) => tool.name === name);
@@ -272,12 +283,17 @@ describe("compiler emits real tool metadata (CI-6)", () => {
       prepared.turn.request.toolDefinitions.map((tool) => [tool.name, tool]),
     );
     expect(Object.keys(byName).sort()).toEqual([
+      "delete",
+      "edit",
+      "fetch",
       "glob",
       "grep",
       "list",
+      "move",
       "patch",
       "read",
       "shell",
+      "websearch",
       "write",
     ]);
     for (const builtin of BUILTIN_TOOLS) {

@@ -1,9 +1,3 @@
-import { Resolver } from "node:dns/promises";
-import type { ClientRequest, IncomingHttpHeaders } from "node:http";
-import { request as httpRequest } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { BlockList, isIP } from "node:net";
-
 const deniedV4 = [
   ["0.0.0.0", 8],
   ["10.0.0.0", 8],
@@ -17,24 +11,70 @@ const deniedV4 = [
   ["224.0.0.0", 4],
   ["240.0.0.0", 4],
 ] as const;
-const deniedV6 = [
-  ["::", 128],
-  ["::1", 128],
-  ["64:ff9b::", 96],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["ff00::", 8],
-] as const;
-const denied = new BlockList();
-for (const [address, prefix] of deniedV4)
-  denied.addSubnet(address, prefix, "ipv4");
-for (const [address, prefix] of deniedV6)
-  denied.addSubnet(address, prefix, "ipv6");
+const ipv4ToNumber = (address: string): number | undefined => {
+  const octets = address.split(".");
+  if (
+    octets.length !== 4 ||
+    octets.some(
+      (octet) =>
+        !/^\d+$/u.test(octet) || Number(octet) < 0 || Number(octet) > 255,
+    )
+  )
+    return undefined;
+  return octets.reduce((value, octet) => value * 256 + Number(octet), 0);
+};
+
+const isIpv4 = (address: string): boolean =>
+  ipv4ToNumber(address) !== undefined;
+
+const isIpv6 = (address: string): boolean =>
+  address.includes(":") && /^[0-9a-f:]+$/iu.test(address);
+
+const ipFamily = (address: string): 0 | 4 | 6 =>
+  isIpv4(address) ? 4 : isIpv6(address) ? 6 : 0;
+
+const inIpv4Subnet = (
+  address: string,
+  subnet: string,
+  prefix: number,
+): boolean => {
+  const value = ipv4ToNumber(address);
+  const network = ipv4ToNumber(subnet);
+  if (value === undefined || network === undefined) return false;
+  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+  return (value & mask) === (network & mask);
+};
+
+const isDeniedIpv6 = (address: string): boolean => {
+  const normalized = address.toLowerCase();
+  return (
+    normalized === "::" ||
+    normalized === "::1" ||
+    normalized.startsWith("64:ff9b:") ||
+    normalized.startsWith("fc") ||
+    normalized.startsWith("fd") ||
+    normalized.startsWith("fe8") ||
+    normalized.startsWith("fe9") ||
+    normalized.startsWith("fea") ||
+    normalized.startsWith("feb") ||
+    normalized.startsWith("ff")
+  );
+};
+
+const isDeniedAddress = (address: string): boolean => {
+  const family = ipFamily(address);
+  if (family === 4)
+    return deniedV4.some(([subnet, prefix]) =>
+      inIpv4Subnet(address, subnet, prefix),
+    );
+  if (family === 6) return isDeniedIpv6(address);
+  return true;
+};
 
 const mappedIpv4 = (address: string): string | undefined => {
   if (!address.toLowerCase().startsWith("::ffff:")) return undefined;
   const suffix = address.slice(address.lastIndexOf(":") + 1);
-  if (isIP(suffix) === 4) return suffix;
+  if (isIpv4(suffix)) return suffix;
   return undefined;
 };
 
@@ -70,7 +110,7 @@ export const validatePublicHttpUrl = (raw: string): URL | undefined => {
     hostname.endsWith(".internal")
   )
     return undefined;
-  if (isIP(hostname) === 4 || isIP(hostname) === 6) {
+  if (ipFamily(hostname) !== 0) {
     return validateResolvedAddresses([hostname]) ? url : undefined;
   }
   if (
@@ -89,12 +129,7 @@ export const validateResolvedAddresses = (
   for (const address of addresses) {
     const mapped = mappedIpv4(address);
     const normalized = mapped ?? address;
-    const family = isIP(normalized);
-    if (
-      family === 0 ||
-      denied.check(normalized, family === 4 ? "ipv4" : "ipv6")
-    )
-      return false;
+    if (isDeniedAddress(normalized)) return false;
   }
   return true;
 };
@@ -107,7 +142,9 @@ export interface NetworkDownload {
 
 export interface NetworkRequestResponse {
   readonly status: number;
-  readonly headers: IncomingHttpHeaders;
+  readonly headers: Readonly<
+    Record<string, string | ReadonlyArray<string> | undefined>
+  >;
   readonly body: AsyncIterable<Uint8Array>;
   readonly close: () => void;
 }
@@ -123,83 +160,6 @@ export interface NetworkSafetyDependencies {
     readonly signal: AbortSignal;
   }) => Promise<NetworkRequestResponse>;
 }
-
-const resolveHost = async (
-  hostname: string,
-  signal: AbortSignal,
-): Promise<ReadonlyArray<string>> => {
-  signal.throwIfAborted();
-  const resolver = new Resolver();
-  const cancel = () => resolver.cancel();
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    const values = await Promise.all([
-      resolver.resolve4(hostname),
-      resolver.resolve6(hostname),
-    ]);
-    signal.throwIfAborted();
-    return [...values[0], ...values[1]];
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
-};
-
-const requestPinned = ({
-  url,
-  address,
-  signal,
-}: {
-  readonly url: URL;
-  readonly address: string;
-  readonly signal: AbortSignal;
-}): Promise<NetworkRequestResponse> =>
-  new Promise((resolve, reject) => {
-    const request = (
-      url.protocol === "https:" ? httpsRequest : httpRequest
-    ) as (
-      options: Record<string, unknown>,
-      callback: (response: {
-        readonly statusCode?: number;
-        readonly headers: IncomingHttpHeaders;
-        readonly [Symbol.asyncIterator]: () => AsyncIterator<Uint8Array>;
-        destroy: () => void;
-      }) => void,
-    ) => ClientRequest;
-    const outgoing = request(
-      {
-        hostname: address,
-        port: url.port || (url.protocol === "https:" ? 443 : 80),
-        path: `${url.pathname}${url.search}`,
-        method: "GET",
-        headers: {
-          Host: url.hostname,
-          Accept: "text/html,text/plain,application/json",
-          "Accept-Encoding": "identity",
-          Connection: "close",
-        },
-        servername: url.hostname,
-        lookup: (
-          _hostname: string,
-          callback: (error: null, address: string, family: number) => void,
-        ) => callback(null, address, isIP(address)),
-        signal,
-        agent: false,
-      },
-      (response) => {
-        resolve({
-          status: response.statusCode ?? 0,
-          headers: response.headers,
-          body: response,
-          close: () => {
-            response.destroy();
-            outgoing.destroy();
-          },
-        });
-      },
-    );
-    outgoing.once("error", reject);
-    outgoing.end();
-  });
 
 const redirectStatus = new Set([301, 302, 303, 307, 308]);
 
@@ -222,17 +182,23 @@ export const downloadPublicHttp = async (
     throw new Error("network limits are invalid");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const resolve = dependencies.resolveHost ?? resolveHost;
-  const request = dependencies.request ?? requestPinned;
+  const resolve = dependencies.resolveHost;
+  const request = dependencies.request;
+  if (request === undefined)
+    throw new Error("public HTTP client is not configured");
   let current = input.url;
   try {
     for (let redirect = 0; redirect <= 5; redirect += 1) {
       const url = validatePublicHttpUrl(current);
       if (url === undefined) throw new Error("public URL denied");
       const addresses =
-        isIP(url.hostname) !== 0
+        ipFamily(url.hostname) !== 0
           ? [url.hostname]
-          : await resolve(url.hostname, controller.signal);
+          : resolve === undefined
+            ? (() => {
+                throw new Error("public DNS resolver is not configured");
+              })()
+            : await resolve(url.hostname, controller.signal);
       if (!validateResolvedAddresses(addresses))
         throw new Error("resolved address denied");
       const response = await request({
@@ -241,10 +207,17 @@ export const downloadPublicHttp = async (
         signal: controller.signal,
       });
       try {
+        const location = response.headers.location;
         if (redirectStatus.has(response.status)) {
-          if (redirect === 5 || typeof response.headers.location !== "string")
+          if (
+            redirect === 5 ||
+            (typeof location !== "string" && !Array.isArray(location))
+          )
             throw new Error("redirect denied");
-          current = new URL(response.headers.location, url).href;
+          current = new URL(
+            Array.isArray(location) ? location[0] : location,
+            url,
+          ).href;
           continue;
         }
         if (response.status < 200 || response.status >= 300)

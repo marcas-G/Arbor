@@ -538,7 +538,7 @@ export const ToolCatalogPortLive = (
   Layer.effect(
     ToolCatalogPort,
     Effect.gen(function* () {
-      yield* ProjectToolRegistry;
+      const registry = yield* ProjectToolRegistry;
       const shellAvailable =
         config.testOnlyAllowTrustedLocalProcessExecution === true ||
         (config.processExecutionMode === "NativeOsSupportedOnly" &&
@@ -556,9 +556,16 @@ export const ToolCatalogPortLive = (
               )),
         );
 
-      const catalogued = (): Effect.Effect<ReadonlyArray<ToolDefinition>> => {
-        return Effect.succeed(releaseTools(BUILTIN_TOOLS));
-      };
+      const catalogued = (): Effect.Effect<ReadonlyArray<ToolDefinition>> =>
+        Effect.gen(function* () {
+          const registered =
+            config.projectId === undefined
+              ? []
+              : yield* registry
+                  .listRegisteredToolDefinitions(config.projectId)
+                  .pipe(Effect.orDie);
+          return releaseTools([...BUILTIN_TOOLS, ...registered]);
+        });
 
       return ToolCatalogPort.of({
         visibleRefs: () =>

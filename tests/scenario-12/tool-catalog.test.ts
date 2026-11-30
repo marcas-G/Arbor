@@ -195,6 +195,7 @@ describe("-acceptance story 8 — model-facing tool catalog in the compiled requ
     for (const builtin of BUILTIN_TOOLS.filter(
       ({ name }) =>
         name !== "shell" &&
+        name !== "websearch" &&
         (process.platform === "linux" ||
           !["write", "glob", "grep"].includes(name)),
     )) {

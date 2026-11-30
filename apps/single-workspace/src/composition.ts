@@ -245,6 +245,7 @@ import { SecretFileLive } from "@arbor/secret-file";
 import {
   ArtifactServiceLive,
   BUILTIN_EXECUTORS,
+  makeFetchExecutor,
   ReconciliationSourceLive,
   ResourceAdmissionLive,
   ToolCatalogPortLive,
@@ -325,6 +326,7 @@ import type { CreateProjectPostCommitBeforeActivationQualificationProbe } from "
 import { publishConversationProgress } from "./transport/conversation-progress-bridge.js";
 import { openNetworkProxyBroker } from "./transport/network-proxy-broker.js";
 import { openNetworkProxyBrokerV2 } from "./transport/network-proxy-broker-v2.js";
+import { downloadPublicHttp } from "./transport/public-http-client.js";
 import { assertNoIncompleteRestore } from "./user-data-restore-guard.js";
 import { WorkspaceKnowledgePortLive } from "./workspace-knowledge.js";
 import {
@@ -1051,9 +1053,14 @@ const buildSingleWorkspaceLayerInternal = (
     ArtifactServiceLive,
     Layer.mergeAll(repos, infra),
   );
+  const productionExecutors = BUILTIN_EXECUTORS.map((executor) =>
+    executor.name === "fetch"
+      ? makeFetchExecutor({ download: downloadPublicHttp })
+      : executor,
+  );
   const toolRuntime = Layer.provide(
     ToolRuntimeLive(
-      config.testOnlyToolReconciliation?.executors ?? BUILTIN_EXECUTORS,
+      config.testOnlyToolReconciliation?.executors ?? productionExecutors,
       {
         processExecutionMode: config.processExecutionMode ?? "Disabled",
         nativeOsSupportedTupleAvailable,

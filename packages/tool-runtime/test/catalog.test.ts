@@ -134,49 +134,44 @@ describe("tool catalog", () => {
     });
   });
 
-  it.effect(
-    "does not expose registered project tools without executors",
-    () => {
-      const projectTool = {
-        name: "project-echo",
-        version: "1",
-        hash: "project-echo-v1",
-        description: "test project tool",
-        inputSchemaJson: '{"type":"object"}',
-        resultSchemaJson: '{"type":"object"}',
-        capabilityMetadata: ["fs:read"],
-        sideEffectSemantics: "ReadOnly" as const,
-        source: "Project" as const,
-      };
-      const registry = Layer.succeed(ProjectToolRegistry, {
-        register: () => Effect.die("register is not used"),
-        lookup: () => Effect.succeed(Option.none()),
-        listRegisteredToolDefinitions: () => Effect.succeed([projectTool]),
-      });
-      const catalog = Layer.provide(
-        ToolCatalogPortLive({
-          projectId: "prj_test" as never,
-          processExecutionMode: "Disabled",
-        }),
-        registry,
-      );
-      return Effect.gen(function* () {
-        yield* Effect.gen(function* () {
-          const catalogService = yield* ToolCatalogPort;
-          const refs = yield* catalogService.visibleRefs();
-          expect(refs.some((ref) => ref.name === "project-echo")).toBe(false);
-          const result = yield* Effect.result(
-            catalogService.resolveForModel({
-              name: "project-echo",
-              version: "1",
-              hash: "project-echo-v1",
-            }),
-          );
-          expect(result._tag).toBe("Failure");
-        }).pipe(Effect.provide(catalog));
-      });
-    },
-  );
+  it.effect("exposes committed registered project tools", () => {
+    const projectTool = {
+      name: "project-echo",
+      version: "1",
+      hash: "project-echo-v1",
+      description: "test project tool",
+      inputSchemaJson: '{"type":"object"}',
+      resultSchemaJson: '{"type":"object"}',
+      capabilityMetadata: ["fs:read"],
+      sideEffectSemantics: "ReadOnly" as const,
+      source: "Project" as const,
+    };
+    const registry = Layer.succeed(ProjectToolRegistry, {
+      register: () => Effect.die("register is not used"),
+      lookup: () => Effect.succeed(Option.none()),
+      listRegisteredToolDefinitions: () => Effect.succeed([projectTool]),
+    });
+    const catalog = Layer.provide(
+      ToolCatalogPortLive({
+        projectId: "prj_test" as never,
+        processExecutionMode: "Disabled",
+      }),
+      registry,
+    );
+    return Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const catalogService = yield* ToolCatalogPort;
+        const refs = yield* catalogService.visibleRefs();
+        expect(refs.some((ref) => ref.name === "project-echo")).toBe(true);
+        const result = yield* catalogService.resolveForModel({
+          name: "project-echo",
+          version: "1",
+          hash: "project-echo-v1",
+        });
+        expect(result.description).toBe("test project tool");
+      }).pipe(Effect.provide(catalog));
+    });
+  });
 
   it("exposes the builtin definitions with exact schemas", async () => {
     const result = await Effect.runPromise(
