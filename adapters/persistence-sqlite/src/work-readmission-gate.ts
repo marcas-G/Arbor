@@ -324,6 +324,14 @@ const isFailureCode = (kind: FactRow["fact_kind"], code: string): boolean =>
         "CommitLifecycleMismatch",
       ].includes(code);
 
+const isResolvedOutcomeUnknownCandidate = (
+  candidate: { readonly executionId: string; readonly kind: string },
+  resolvedIds: ReadonlySet<string>,
+): boolean =>
+  resolvedIds.has(candidate.executionId) &&
+  (candidate.kind === "OutcomeUnknownSettlement" ||
+    candidate.kind === "ReconciliationEscalationEvent");
+
 export const WorkReadmissionGateStoreLive: Layer.Layer<
   WorkReadmissionGateStore,
   never,
@@ -375,7 +383,6 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
               mismatch("ReadmissionTargetRevisionMismatch"),
             );
           }
-
           const makeIntegrity = (
             reasonCode: ReadmissionGateIntegrityFailure["reasonCode"],
             executionId?: ExecutionId,
@@ -390,7 +397,6 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
             ...(sourceKind === undefined ? {} : { sourceKind }),
             reasonCode,
           });
-
           const executions = yield* run(
             sql.unsafe<ExecutionRow>(
               `SELECT e.execution_id, e.project_id, e.binding_kind,
@@ -416,7 +422,6 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
           const executionsById = new Map(
             executions.map((row) => [row.execution_id, row]),
           );
-
           // P50 records an immutable environment blocker for the exact
           // ExecutionEpisode that could not start. It is a readmission hold
           // even if an older recovery path incorrectly settled that
@@ -519,7 +524,6 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
               });
             }
           }
-
           const terminalCandidates: Array<{
             readonly execution: ExecutionRow;
             readonly failureKind: TerminalProviderFailureKind;
@@ -625,7 +629,6 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
                   right.execution.execution_id,
                 );
           });
-
           const terminalSources: Array<TerminalProviderFailureSource> = [];
           for (const candidate of terminalCandidates) {
             const execution = candidate.execution;
@@ -667,7 +670,6 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
                 ),
               );
             }
-
             const stepRows = yield* run(
               sql.unsafe<TerminalStepRow>(
                 `SELECT logical_step_no, repair_attempt, provider_turn_id,
@@ -1238,15 +1240,13 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
             ),
           );
           const seen = new Set<string>();
-          for (const candidate of candidates) {
-            if (
-              resolvedOutcomeUnknownIds.has(candidate.executionId) &&
-              [
-                "OutcomeUnknownSettlement",
-                "ReconciliationEscalationEvent",
-              ].includes(candidate.kind)
-            )
-              continue;
+          for (const candidate of candidates.filter(
+            (candidate) =>
+              !isResolvedOutcomeUnknownCandidate(
+                candidate,
+                resolvedOutcomeUnknownIds,
+              ),
+          )) {
             const candidateKey = `${candidate.executionId}:${candidate.kind}:${candidate.event?.event_id ?? candidate.fact?.attention_fact_id ?? "settlement"}`;
             if (seen.has(candidateKey)) continue;
             seen.add(candidateKey);
