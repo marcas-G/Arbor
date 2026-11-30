@@ -77,7 +77,7 @@ function TreePane({
       </header>
       {tree.isPending ? (
         <Empty
-          variant="panel"
+          variant="loading"
           className="min-h-0 flex-1 rounded-none border-0 bg-transparent"
         >
           {t("views.workbench.loadingWorkspaces")}
@@ -246,7 +246,7 @@ function ConversationPane({
       </header>
       {tree.isPending ? (
         <Empty
-          variant="panel"
+          variant="loading"
           className="min-h-0 flex-1 rounded-none border-0 bg-transparent"
         >
           {t("views.workbench.preparingChat")}

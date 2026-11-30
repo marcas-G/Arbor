@@ -72,7 +72,7 @@ export function AppRouter(): ReactNode {
       pageFor={(route) => (
         <Suspense
           fallback={
-            <Empty variant="panel">{t("shell.route.openingPage")}</Empty>
+            <Empty variant="loading">{t("shell.route.openingPage")}</Empty>
           }
         >
           <ProjectPage route={route} />

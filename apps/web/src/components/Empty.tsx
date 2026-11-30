@@ -34,10 +34,11 @@ export function Empty({
 }: {
   readonly children: ReactNode;
   readonly action?: ReactNode | EmptyAction | undefined;
-  readonly variant?: "quiet" | "panel" | undefined;
+  readonly variant?: "quiet" | "panel" | "loading" | undefined;
   readonly className?: string | undefined;
 }) {
-  const panel = variant === "panel";
+  const loading = variant === "loading";
+  const panel = variant === "panel" || loading;
   return (
     <div
       className={cn(
@@ -63,7 +64,11 @@ export function Empty({
           )}
           aria-hidden="true"
         >
-          <Icon name="leaf" size={panel ? 18 : 13} />
+          <Icon
+            name={loading ? "refresh" : "leaf"}
+            size={panel ? 18 : 13}
+            className={loading ? "motion-safe:animate-spin" : undefined}
+          />
         </span>
         <span
           className={cn(
