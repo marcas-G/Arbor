@@ -43,7 +43,7 @@ export function BootstrapPage({
     directory.data.dto.projects.length === 0;
 
   return (
-    <div className="mx-auto grid w-full max-w-[64rem] gap-ui-5 py-ui-3 md:py-ui-5">
+    <div className="mx-auto grid w-full max-w-[64rem] content-start gap-ui-5 py-ui-3 md:py-ui-5">
       <header className="relative isolate flex min-w-0 items-center justify-between gap-ui-4 overflow-hidden border-y border-solid border-border py-ui-4 sm:py-ui-5">
         <div className="min-w-0">
           <h1 className="m-0 text-display font-semibold leading-tight tracking-tight text-foreground sm:text-[2.5rem]">
