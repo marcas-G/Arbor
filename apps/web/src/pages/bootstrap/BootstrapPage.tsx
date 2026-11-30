@@ -42,63 +42,61 @@ export function BootstrapPage({
     directory.data.ok === true &&
     directory.data.dto.projects.length === 0;
 
-  const createSection = (
-    <section className="flex min-w-0 flex-col gap-ui-3 rounded-lg border border-solid border-border bg-card p-ui-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-ui-2">
-        <h2 className="m-0 text-title font-semibold text-foreground">
-          {t("shell.bootstrap.newProject")}
-        </h2>
-        {confirmedEmpty ? (
-          <span className="text-caption text-muted-foreground">
-            {t("shell.projectDirectory.emptyAll")}
-          </span>
-        ) : null}
-      </div>
-      {actor !== "" ? (
-        <CreateProjectForm
-          actor={actor}
-          token={session.token ?? undefined}
-          onSubmitted={onSubmitted}
-          embedded
-          quickStart
-        />
-      ) : (
-        <Empty>{t("shell.bootstrap.missingActor")}</Empty>
-      )}
-    </section>
-  );
-
   return (
-    <div
-      className={
-        confirmedEmpty
-          ? "mx-auto flex w-full max-w-[54rem] flex-col gap-ui-4 py-ui-3"
-          : "mx-auto flex w-full max-w-[54rem] flex-col gap-ui-4 py-ui-3"
-      }
-    >
-      <header className="relative isolate flex min-h-44 flex-col justify-end gap-2 overflow-hidden rounded-lg bg-rail px-ui-5 py-ui-5 text-rail-ink sm:min-h-52 sm:px-ui-6 sm:py-ui-6">
-        <GrowthPrint className="pointer-events-none absolute -right-16 -top-14 -z-10 size-64 text-growth opacity-20 sm:-right-6 sm:-top-20 sm:size-80 sm:opacity-65" />
-        <h1 className="m-0 max-w-[70%] text-display font-semibold tracking-tight">
-          {t("shell.bootstrap.title")}
-        </h1>
-        <p className="m-0 max-w-[68%] text-small leading-relaxed text-rail-muted">
-          {t("shell.bootstrap.description")}
-        </p>
+    <div className="mx-auto grid w-full max-w-[64rem] gap-ui-5 py-ui-3 md:py-ui-5">
+      <header className="relative isolate flex min-w-0 items-center justify-between gap-ui-4 overflow-hidden border-y border-solid border-border py-ui-4 sm:py-ui-5">
+        <div className="min-w-0">
+          <h1 className="m-0 text-display font-semibold leading-tight tracking-tight text-foreground sm:text-[2.5rem]">
+            {t("shell.bootstrap.title")}
+          </h1>
+          <p className="mt-ui-2 mb-0 max-w-prose text-small leading-relaxed text-muted-foreground">
+            {t("shell.bootstrap.description")}
+          </p>
+        </div>
+        <GrowthPrint className="pointer-events-none size-20 shrink-0 text-primary opacity-65 sm:size-28" />
       </header>
-
-      {confirmedEmpty ? (
-        createSection
-      ) : (
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(22rem,1.08fr)] items-start gap-ui-4 max-[56rem]:grid-cols-1">
-          <section className="flex min-w-0 flex-col gap-ui-2 rounded-md border border-solid border-border bg-card p-ui-3">
-            <h2 className="m-0 border-b border-solid border-border pb-ui-2 text-title font-semibold text-foreground">
+      <div className="grid min-w-0 items-start gap-ui-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        {!confirmedEmpty && (
+          <section className="grid min-w-0 content-start gap-ui-3">
+            <h2 className="m-0 text-title font-semibold text-foreground">
               {t("shell.bootstrap.existingProjects")}
             </h2>
             <ProjectDirectoryList />
           </section>
-          {createSection}
-        </div>
-      )}
+        )}
+        <section
+          key="project-opener"
+          className={
+            confirmedEmpty
+              ? "grid min-w-0 gap-ui-4 lg:col-span-2 lg:grid-cols-[minmax(12rem,0.6fr)_minmax(0,1.4fr)] lg:gap-ui-6"
+              : "grid min-w-0 gap-ui-3"
+          }
+        >
+          <div className="grid content-start justify-items-start gap-ui-2">
+            <h2 className="m-0 text-title font-semibold text-foreground">
+              {t("shell.bootstrap.newProject")}
+            </h2>
+            {confirmedEmpty && (
+              <p className="m-0 max-w-prose text-small leading-relaxed text-muted-foreground">
+                {t("shell.projectDirectory.emptyAll")}
+              </p>
+            )}
+          </div>
+          <div className="min-w-0 rounded-md border border-solid border-border bg-card p-ui-3 sm:p-ui-5">
+            {actor !== "" ? (
+              <CreateProjectForm
+                actor={actor}
+                token={session.token ?? undefined}
+                onSubmitted={onSubmitted}
+                embedded
+                quickStart
+              />
+            ) : (
+              <Empty>{t("shell.bootstrap.missingActor")}</Empty>
+            )}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

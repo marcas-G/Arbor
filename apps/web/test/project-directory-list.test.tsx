@@ -185,6 +185,34 @@ describe("existing project directory", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("keeps the focused folder draft when the first project listing finishes", async () => {
+    let resolveDirectory: (response: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => {
+      resolveDirectory = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) =>
+        String(url) === "/projects"
+          ? pending
+          : response({
+              profiles: [],
+              directorySelectionSupported: true,
+              conversationOnlySupported: true,
+            }),
+      ),
+    );
+    renderDirectory(true);
+    const path = await screen.findByLabelText<HTMLInputElement>("项目目录");
+    path.focus();
+    fireEvent.change(path, { target: { value: "/home/me/草稿" } });
+    resolveDirectory(response({ projects: [] }));
+    await screen.findByText("还没有项目，可以先创建一个项目。");
+    expect(screen.getByLabelText("项目目录")).toBe(path);
+    expect(path.value).toBe("/home/me/草稿");
+    expect(document.activeElement).toBe(path);
+  });
+
   it("focuses BootstrapPage on opening/creating a project when zero projects exist", async () => {
     vi.stubGlobal(
       "fetch",
