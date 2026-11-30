@@ -30,6 +30,7 @@ import {
   PanelsTopLeft,
   Pencil,
   PlugZap,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -37,6 +38,7 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Trash2,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -70,6 +72,7 @@ export type IconName =
   | "more"
   | "panels"
   | "plug"
+  | "plus"
   | "queue"
   | "refresh"
   | "reset"
@@ -78,6 +81,7 @@ export type IconName =
   | "shield-check"
   | "spark"
   | "sun"
+  | "trash"
   | "tree"
   | "usage"
   | "workbench";
@@ -111,6 +115,7 @@ const icons = {
   more: MoreHorizontal,
   panels: PanelsTopLeft,
   plug: PlugZap,
+  plus: Plus,
   queue: ListTodo,
   refresh: RefreshCw,
   reset: RotateCcw,
@@ -119,6 +124,7 @@ const icons = {
   "shield-check": ShieldCheck,
   spark: Sparkles,
   sun: Sun,
+  trash: Trash2,
   tree: Network,
   usage: ChartNoAxesColumn,
   workbench: LayoutDashboard,

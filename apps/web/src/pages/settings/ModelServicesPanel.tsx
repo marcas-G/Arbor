@@ -19,6 +19,7 @@ import {
 } from "../../api/modelCatalog.js";
 import { Badge } from "../../components/Badge.js";
 import { Card } from "../../components/Card.js";
+import { Icon } from "../../components/Icon.js";
 import { MonoText } from "../../components/MonoText.js";
 import { Button } from "../../components/ui/button.js";
 import { Checkbox } from "../../components/ui/checkbox.js";
@@ -422,6 +423,7 @@ export function ModelServicesPanel({
                                   );
                                 }}
                               >
+                                <Icon name="check" size={14} />
                                 {t(
                                   "settings.modelServices.panel.setDefaultButton",
                                 )}
@@ -438,6 +440,7 @@ export function ModelServicesPanel({
                                 );
                               }}
                             >
+                              <Icon name="refresh" size={14} />
                               {t(
                                 "settings.modelServices.panel.checkConnectionButton",
                               )}
@@ -447,6 +450,7 @@ export function ModelServicesPanel({
                               disabled={busyAction !== null}
                               onClick={() => openEditEditor(dep)}
                             >
+                              <Icon name="edit" size={14} />
                               {t(
                                 "settings.modelServices.panel.editDeploymentButton",
                               )}
@@ -462,6 +466,7 @@ export function ModelServicesPanel({
                                   );
                                 }}
                               >
+                                <Icon name="trash" size={14} />
                                 {t(
                                   "settings.modelServices.panel.deleteDeploymentButton",
                                 )}
@@ -484,6 +489,7 @@ export function ModelServicesPanel({
               {editor.kind === "closed" ? (
                 <div>
                   <Button variant="primary" onClick={openAddEditor}>
+                    <Icon name="plus" size={14} />
                     {t("settings.modelServices.panel.addDeploymentButton")}
                   </Button>
                 </div>
@@ -509,6 +515,7 @@ export function ModelServicesPanel({
                         setFormError(null);
                       }}
                     >
+                      <Icon name="close" size={14} />
                       {t("settings.modelServices.panel.cancelEditButton")}
                     </Button>
                   </div>
