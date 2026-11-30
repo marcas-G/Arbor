@@ -121,9 +121,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
     await opener.click();
     const dialog = page.getByRole("dialog", { name: "项目中心", exact: true });
     await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByPlaceholder("输入项目名称或路径"),
-    ).toBeFocused();
+    await expect(dialog.getByPlaceholder("输入项目名称或路径")).toBeFocused();
     const dialogBox = await dialog.boundingBox();
     expect(dialogBox).not.toBeNull();
     expect(dialogBox?.x).toBeGreaterThanOrEqual(0);
