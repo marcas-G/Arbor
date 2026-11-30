@@ -26,3 +26,18 @@ export const collectResolvedOutcomeUnknownExecutionIds = (
   }
   return resolved;
 };
+
+export const filterUnresolvedOutcomeUnknownEvents = <
+  T extends { readonly executionId: string },
+>(
+  events: ReadonlyArray<DomainEvent<unknown>>,
+  projectId: ProjectId,
+  facts: ReadonlyArray<T>,
+  activeExecutions: ReadonlySet<string>,
+): ReadonlyArray<T> => {
+  const resolved = collectResolvedOutcomeUnknownExecutionIds(events, projectId);
+  return facts.filter(
+    (fact) =>
+      activeExecutions.has(fact.executionId) && !resolved.has(fact.executionId),
+  );
+};

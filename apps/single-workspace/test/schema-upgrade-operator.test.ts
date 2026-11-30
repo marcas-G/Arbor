@@ -1035,7 +1035,6 @@ describe("offline –schema-upgrade CLI", () => {
       removeP39PrivateTestDirectory(directory);
     }
   }, 600_000);
-
   // Shared harness for corrupt-source rejection cases: clone a pinned schema,
   // mutate it, and assert the copy fails before creating a target, leaving the
   // source byte-identical.

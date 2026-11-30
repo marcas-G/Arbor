@@ -25,7 +25,6 @@ import type { CommandRejection } from "./rejection.js";
 type Validator = (value: unknown) => boolean;
 type StringKeyedRecord = Readonly<Record<string, unknown>>;
 type OrdinalName = keyof typeof ORDINAL_SCHEMAS;
-
 const recordOf = (value: unknown): StringKeyedRecord | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as StringKeyedRecord)

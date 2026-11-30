@@ -34,10 +34,8 @@ import type {
 } from "@arbor/ports";
 import { Context, Effect, Layer } from "effect";
 import type { CommandAuthorityFact } from "./authority.js";
-import {
-  checkWorkspacePermissionModeInvocation,
-  resolveWorkspacePermissionModeCommandFact,
-} from "./authority-resolver-workspace-modes.js";
+import { authorizeInvocation } from "./authority-resolver-invocation.js";
+import { resolveWorkspacePermissionModeCommandFact } from "./authority-resolver-workspace-modes.js";
 import type { GatewayEnvelope } from "./gateway.js";
 
 /**
@@ -1365,71 +1363,24 @@ const resolve = (
   return governanceCommandFact(input);
 };
 
-const authorizeInvocation = (
-  input: InvocationDecisionInput,
-): Effect.Effect<ReadonlyArray<string>, InvocationResolutionError, never> =>
-  Effect.gen(function* () {
-    yield* checkWorkspacePermissionModeInvocation(input);
-    const requested = input.intent.requestedCapabilities;
-    const ceiling = readPolicyNumber(input.policy, "delegationCeiling", 0);
-    if (input.executionRole !== "Verifier" && input.delegationDepth > ceiling) {
-      return yield* Effect.fail<InvocationResolutionError>({
-        _tag: "DelegationCeilingExceeded",
-        delegationDepth: input.delegationDepth,
-        ceiling,
-      });
-    }
-    if (input.executionRole === "Verifier") {
-      const verifierCapabilities = new Set(["fs:read", "shell:exec"]);
-      const allowed = requested.filter((c) => verifierCapabilities.has(c));
-      if (allowed.length !== requested.length) {
-        return yield* Effect.fail<InvocationResolutionError>({
-          _tag: "CapabilityCeilingExceeded",
-          requested,
-          allowed,
-        });
-      }
-      return allowed;
-    }
-    if (isAuthenticatedHuman(input)) return [...requested];
-    if (requested.every((c) => c === "fs:read")) return [...requested];
-    const covered = new Set(input.workspaceAuthorizationCapabilities ?? []);
-    if (requested.every((c) => covered.has(c))) return [...requested];
-    if (input.grants.length === 0) {
-      return yield* Effect.fail<InvocationResolutionError>({
-        _tag: "NoApplicableGrant",
-        principal: input.principal,
-        toolName: input.intent.toolName,
-      });
-    }
-    for (const requestedCapability of requested) {
-      if (
-        matchGrant(input.grants, requestedCapability, input.workspaceId, {
-          principal: input.principal,
-          workspaceId: input.workspaceId,
-          executionId: input.executionId,
-          now: input.now,
-        }) === "Match"
-      ) {
-        covered.add(requestedCapability);
-      }
-    }
-    const allowed = requested.filter((c) => covered.has(c));
-    if (allowed.length !== requested.length) {
-      return yield* Effect.fail<InvocationResolutionError>({
-        _tag: "CapabilityCeilingExceeded",
-        requested,
-        allowed,
-      });
-    }
-    return allowed;
+const authorizeInvocationForInput = (input: InvocationDecisionInput) =>
+  authorizeInvocation(input, {
+    readPolicyNumber,
+    isAuthenticatedHuman,
+    hasMatchingGrant: (candidate, capability) =>
+      matchGrant(candidate.grants, capability, candidate.workspaceId, {
+        principal: candidate.principal,
+        workspaceId: candidate.workspaceId,
+        executionId: candidate.executionId,
+        now: candidate.now,
+      }) === "Match",
   });
 
 const resolveInvocation = (
   input: InvocationDecisionInput,
 ): Effect.Effect<InvocationAuthority, InvocationResolutionError, never> =>
   Effect.gen(function* () {
-    const allowedCapabilities = yield* authorizeInvocation(input);
+    const allowedCapabilities = yield* authorizeInvocationForInput(input);
     const ttl = readPolicyNumber(input.policy, "authorityTtlSeconds", 900);
     return {
       principal: input.principal,
@@ -1474,7 +1425,7 @@ const resolveApproval = (
   input: InvocationDecisionInput,
 ): Effect.Effect<InvocationApproval, InvocationResolutionError, never> =>
   Effect.gen(function* () {
-    yield* authorizeInvocation(input);
+    yield* authorizeInvocationForInput(input);
     const ttl = readPolicyNumber(input.policy, "authorityTtlSeconds", 900);
     return {
       approvalId: deterministicApprovalId(input),
