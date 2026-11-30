@@ -476,28 +476,30 @@ export function RootWorkbenchPage({
         )}
       </header>
       <div
-        className="flex items-center justify-end gap-1 px-2 max-[48rem]:hidden"
+        className="flex items-center justify-end px-2 max-[48rem]:hidden"
         role="toolbar"
         aria-label={t("views.workbench.layoutLabel")}
       >
-        <Button
-          variant="quiet"
-          onClick={swapPanes}
-          aria-label={t("views.workbench.swapPanes")}
-          title={t("views.workbench.swapPanes")}
-          className="size-8 min-h-8 p-0 text-muted-foreground"
-        >
-          <Icon name="arrow-left-right" size={16} />
-        </Button>
-        <Button
-          variant="quiet"
-          onClick={resetTreeBasis}
-          aria-label={t("views.workbench.resetSplit")}
-          title={t("views.workbench.resetSplit")}
-          className="size-8 min-h-8 p-0 text-muted-foreground"
-        >
-          <Icon name="reset" size={16} />
-        </Button>
+        <div className="inline-flex items-center gap-0.5 rounded-md border border-solid border-border bg-surface-subtle p-0.5">
+          <Button
+            variant="quiet"
+            onClick={swapPanes}
+            aria-label={t("views.workbench.swapPanes")}
+            title={t("views.workbench.swapPanes")}
+            className="size-7 min-h-7 p-0 text-muted-foreground hover:bg-card hover:text-foreground"
+          >
+            <Icon name="arrow-left-right" size={15} />
+          </Button>
+          <Button
+            variant="quiet"
+            onClick={resetTreeBasis}
+            aria-label={t("views.workbench.resetSplit")}
+            title={t("views.workbench.resetSplit")}
+            className="size-7 min-h-7 p-0 text-muted-foreground hover:bg-card hover:text-foreground"
+          >
+            <Icon name="reset" size={15} />
+          </Button>
+        </div>
       </div>
 
       {attention.isError ? (
