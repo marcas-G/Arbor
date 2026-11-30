@@ -7,9 +7,13 @@ import { afterAll } from "vitest";
 import {
   P35_MIGRATIONS,
   splitStatements,
+  WorkspaceResourceActivationStoreLive,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { makeProjectResourceProfilePort } from "../../apps/single-workspace/src/project-resource-profiles.js";
-import { ProjectResourceProfilePort } from "../../packages/ports/src/index.js";
+import {
+  ProjectResourceProfilePort,
+  WorkspaceResourceActivationStore,
+} from "../../packages/ports/src/index.js";
 
 export const fixtureSelection = {
   _tag: "Profile",
@@ -33,6 +37,20 @@ export const fixtureProfiles = (directory = fixtureDirectory()) =>
 export const fixtureProfileLayer = Layer.sync(ProjectResourceProfilePort, () =>
   fixtureProfiles(),
 );
+
+export const projectFixtureLayer = Layer.merge(
+  fixtureProfileLayer,
+  WorkspaceResourceActivationStoreLive,
+);
+export const projectFixtureDependencies = Effect.gen(function* () {
+  return {
+    projectResourceProfiles: yield* ProjectResourceProfilePort,
+    activations: yield* WorkspaceResourceActivationStore,
+  };
+});
+export type ProjectFixtureServices =
+  | ProjectResourceProfilePort
+  | WorkspaceResourceActivationStore;
 
 /** Old schema-prefix tests exercise current commands; install the actual intent table. */
 export const ensureActivationFixture = Effect.gen(function* () {

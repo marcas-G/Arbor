@@ -74,6 +74,11 @@ import {
 } from "../../packages/ports/src/index.js";
 import { NoHoldWorkReadmissionGateStoreService } from "../../packages/testkit/src/index.js";
 import { ReconciliationSourceLive } from "../../packages/tool-runtime/src/index.js";
+import {
+  type ProjectFixtureServices,
+  projectFixtureDependencies,
+  projectFixtureLayer,
+} from "./directory-project-fixture.js";
 import { ensureLegacyProjectResourceSourceFixture } from "./legacy-project-resource-source.js";
 
 /** P9-010/P9-012 fixture: the P7/P8 consumers wired onto the P1 consumer
@@ -90,6 +95,7 @@ export type ConsumerAppServices =
   | ConsumerOffsetStore
   | ConsumerDeadLetterStore
   | ProjectionStore
+  | ProjectFixtureServices
   | ProjectRepository
   | WorkspaceRepository
   | SessionRepository
@@ -186,6 +192,7 @@ export const makeP9ConsumerApp = (options?: {
       : Layer.provide(options.transaction, infra);
   const executionRepo = Layer.provide(ExecutionRepositoryLive, infra);
   const repositories = Layer.mergeAll(
+    Layer.provide(projectFixtureLayer, infra),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),
@@ -220,7 +227,13 @@ export const makeP9ConsumerApp = (options?: {
         const environmentRevisions = yield* EnvironmentRevisionStore;
         const sql = yield* SqlClient;
         const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-          ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+          ...makeP1CommandHandlers({
+            projects,
+            workspaces,
+            sessions,
+            works,
+            ...(yield* projectFixtureDependencies),
+          }),
           ...makeP2CommandHandlers({
             projects,
             workspaces,

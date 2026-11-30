@@ -1,3 +1,5 @@
+import { daemonProjectProfiles } from "./daemon-project-profiles.mjs";
+
 const load = async (specifier) => {
   try {
     return await import(specifier);
@@ -636,6 +638,7 @@ const modelCatalog = {
 };
 
 const config = {
+  projectResourceProfiles: daemonProjectProfiles(),
   tickIntervalMs: 25,
   secretRef: undefined,
   modelCatalog,

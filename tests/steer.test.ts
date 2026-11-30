@@ -53,6 +53,11 @@ import {
   WorkspaceRepository,
 } from "../packages/ports/src/index.js";
 import {
+  type ProjectFixtureServices,
+  projectFixtureDependencies,
+  projectFixtureLayer,
+} from "./support/directory-project-fixture.js";
+import {
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
@@ -93,6 +98,7 @@ const rejectCommandIds = [
 const SteerRegistryLive: Layer.Layer<
   CommandHandlerRegistry,
   never,
+  | ProjectFixtureServices
   | ProjectRepository
   | WorkspaceRepository
   | SessionRepository
@@ -107,7 +113,13 @@ const SteerRegistryLive: Layer.Layer<
     const works = yield* WorkRepository;
     const inbox = yield* InboxProjectionStore;
     const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-      ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+      ...makeP1CommandHandlers({
+        projects,
+        workspaces,
+        sessions,
+        works,
+        ...(yield* projectFixtureDependencies),
+      }),
       makeSteerWorkHandler({ works, inbox }) as unknown as CommandHandler<
         unknown,
         unknown
@@ -141,6 +153,7 @@ const makeSteerApp = (
     SteerRegistryLive,
     Layer.mergeAll(
       Layer.provide(TransactionPortLive, infra),
+      Layer.provide(projectFixtureLayer, infra),
       Layer.provide(ProjectRepositoryLive, infra),
       Layer.provide(WorkspaceRepositoryLive, infra),
       Layer.provide(SessionRepositoryLive, infra),

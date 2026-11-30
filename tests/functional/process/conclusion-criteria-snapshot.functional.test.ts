@@ -49,6 +49,7 @@ import {
   p7SeedWork,
   p7TestPrincipal,
 } from "../../support/consumer-harness.js";
+import { fixtureProfiles } from "../../support/directory-project-fixture.js";
 import { createCurrentSchemaTestDatabase } from "../../support/schema44-database.js";
 
 const sourceWorkId = "wrk_018f2b3c-4d5e-7abc-8def-0123456789d2" as never;
@@ -123,6 +124,7 @@ describe("durable ConcludeVerification criterion snapshot", () => {
     cleanups.push(database.cleanup);
     const directory = database.directory;
     const app = buildSingleWorkspaceLayer({
+      projectResourceProfiles: fixtureProfiles(),
       databaseFile: database.databaseFilename,
       blobRoot: join(directory, "blobs"),
     });

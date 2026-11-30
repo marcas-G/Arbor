@@ -157,6 +157,7 @@ describe("project management commands", () => {
     expect(result.events).toEqual([
       "ProjectCreated",
       "WorkspaceCreated",
+      "WorkspaceResourceActivationChanged",
       "ProjectRenamed",
       "ProjectClosed",
     ]);

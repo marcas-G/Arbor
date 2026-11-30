@@ -68,6 +68,11 @@ import {
   WorkWaitStore,
 } from "../../packages/ports/src/index.js";
 import { NoHoldWorkReadmissionGateStoreService } from "../../packages/testkit/src/index.js";
+import {
+  type ProjectFixtureServices,
+  projectFixtureDependencies,
+  projectFixtureLayer,
+} from "../support/directory-project-fixture.js";
 import { workEpisode } from "../support/execution-episode-fixtures.js";
 import {
   p6Project,
@@ -131,6 +136,7 @@ const makeCriticalSteerRegistryLive = (
 ): Layer.Layer<
   CommandHandlerRegistry,
   never,
+  | ProjectFixtureServices
   | ProjectRepository
   | WorkspaceRepository
   | SessionRepository
@@ -165,7 +171,13 @@ const makeCriticalSteerRegistryLive = (
         stopHandlerOverride?.(defaultStopHandler) ?? defaultStopHandler;
       const steerHandler = makeSteerWorkHandler({ works, inbox });
       const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-        ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+        ...makeP1CommandHandlers({
+          projects,
+          workspaces,
+          sessions,
+          works,
+          ...(yield* projectFixtureDependencies),
+        }),
         ...p2Handlers,
         stopHandler as unknown as CommandHandler<unknown, unknown>,
         makeCriticalSteerCommandHandler({
@@ -204,6 +216,7 @@ const makeCriticalSteerApp = (
   const infra = Layer.mergeAll(base, ClockTest("t"), IdGeneratorLive);
   const storeDeps = Layer.mergeAll(
     Layer.provide(TransactionPortLive, infra),
+    Layer.provide(projectFixtureLayer, infra),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),

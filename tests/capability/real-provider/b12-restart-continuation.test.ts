@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe } from "vitest";
+import { fixtureSelection } from "../../support/directory-project-fixture.js";
 import { defineCapabilityTest, metadataFor } from "../harness.js";
 import { runAndCapture } from "../support/capture.js";
 import {
@@ -153,6 +154,10 @@ const spawnDaemon = (input: DaemonEnv): ChildProcess => {
     env: {
       ...process.env,
       ARBOR_DB: input.databaseFile,
+      XDG_DATA_HOME: join(dirname(input.databaseFile), "data"),
+      ARBOR_PROJECT_ROOT: join(dirname(input.databaseFile), "workspace"),
+      ARBOR_PROJECT_PROFILE_REF: fixtureSelection.resourceProfileRef,
+      ARBOR_PROJECT_PROFILE_VERSION: fixtureSelection.version,
       ARBOR_PROJECT_ID: input.projectId,
       ARBOR_HTTP_PORT: String(input.httpPort),
       ARBOR_AUTH_TOKENS: "tok_b12=user:capability-test",
@@ -290,6 +295,7 @@ describe("B12 L3 — daemon process restart continues cognition without replay",
           );
           const directory = join(tmpdir(), `arbor-b12-real-${randomUUID()}`);
           mkdirSync(directory, { recursive: true });
+          mkdirSync(join(directory, "workspace"));
           temporaryDirectories.push(directory);
           const databaseFile = join(directory, "slice.db");
 

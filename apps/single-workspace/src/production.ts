@@ -36,7 +36,6 @@ import { defaultBlobRoot } from "@arbor/blob-local";
 import {
   conversationResponseEpisode,
   type ExecutionId,
-  isHistoricalUnboundProject,
   type Principal,
   type ProjectId,
   type WakeReason,
@@ -116,6 +115,10 @@ import { reconcileProjectActivationAttention } from "@arbor/projection-runtime";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { T1RecoveryState } from "./health.js";
+import {
+  listProjectsForConsumers,
+  projectCanRun,
+} from "./project-scheduler-scan.js";
 import { makeResponseBodyOf } from "./response-body.js";
 import {
   SandboxAuthoritySnapshot,
@@ -438,19 +441,10 @@ export const ProductionDaemonServiceLive = (
       const waitStore = yield* WorkWaitStore;
       const scheduler = yield* ExecutionScheduler;
       const projectRepository = yield* ProjectRepository;
-      const hasRunnableOwner = (id: ProjectId) =>
-        tx
-          .transact(projectRepository.findById(id))
-          .pipe(
-            Effect.map(
-              (owner) =>
-                Option.isSome(owner) &&
-                !isHistoricalUnboundProject(owner.value),
-            ),
-          );
+      const hasRunnableOwner = projectCanRun(projectRepository, tx);
       const gateway = yield* CommandGateway;
-      const conversationJobs = yield* ConversationResponseJobStore;
-      const conversationAttempts = yield* ConversationAttemptStore;
+      const jobs = yield* ConversationResponseJobStore;
+      const attempts = yield* ConversationAttemptStore;
       const t1 = yield* T1RecoveryState;
       const resolver = yield* EnvironmentResolverPort;
       const changes = yield* RecordEnvironmentChange;
@@ -476,11 +470,7 @@ export const ProductionDaemonServiceLive = (
       const f18ReconciliationLeaseOwner = `f18-reconciliation:${randomUUID()}`;
       const reconcileVerificationSignals = Effect.gen(function* () {
         if (Option.isNone(verificationSignalReconciliation)) return;
-        const configuredProjects = yield* sql.unsafe<{
-          readonly project_id: string;
-        }>(
-          "SELECT project_id FROM projects WHERE json_extract(resource_source_json,'$._tag') <> 'ConversationOnly' ORDER BY project_id",
-        );
+        const configuredProjects = yield* listProjectsForConsumers(sql, false);
         for (const project of configuredProjects) {
           yield* runVerificationSignalReconciliationSweep(
             project.project_id as ProjectId,
@@ -655,11 +645,8 @@ export const ProductionDaemonServiceLive = (
       };
 
       const registerProjectConsumers = Effect.gen(function* () {
-        const consumerSql = yield* SqlClient;
         const openRows = yield* Effect.orDie(
-          consumerSql.unsafe<{ project_id: string }>(
-            "SELECT project_id FROM projects WHERE lifecycle = 'Open' AND json_extract(resource_source_json,'$._tag') <> 'ConversationOnly'",
-          ),
+          listProjectsForConsumers(sql, true),
         );
         if (config.projectId !== undefined) {
           seenConsumerProjects.add(String(config.projectId));
@@ -1041,6 +1028,17 @@ export const ProductionDaemonServiceLive = (
         }
       });
 
+      const recoverConversationAdmissions =
+        recoverConversationResponseAdmission({
+          projects: projectRepository,
+          gateway,
+          jobs,
+          attempts,
+          executions,
+          clock,
+          tx,
+          principal: config.principal,
+        });
       const recovery: RecoveryDaemon<ProductionDaemonServices> = {
         startup: Effect.gen(function* () {
           yield* expireExecutableApprovals;
@@ -1052,16 +1050,7 @@ export const ProductionDaemonServiceLive = (
               // Test-only startup diagnostics are non-authoritative.
             }
           });
-          yield* recoverConversationResponseAdmission({
-            projects: projectRepository,
-            gateway,
-            jobs: conversationJobs,
-            attempts: conversationAttempts,
-            executions,
-            clock,
-            tx,
-            principal: config.principal,
-          });
+          yield* recoverConversationAdmissions;
           yield* startupRecovery(
             config.principal,
             config.submittedDecisionRecoveryQualificationProbe,
@@ -1081,16 +1070,7 @@ export const ProductionDaemonServiceLive = (
           Effect.gen(function* () {
             yield* expireExecutableApprovals;
             yield* reconcileVerificationSignals;
-            yield* recoverConversationResponseAdmission({
-              projects: projectRepository,
-              gateway,
-              jobs: conversationJobs,
-              attempts: conversationAttempts,
-              executions,
-              clock,
-              tx,
-              principal: config.principal,
-            });
+            yield* recoverConversationAdmissions;
             yield* sweepRecovery(
               config.principal,
               config.submittedDecisionRecoveryQualificationProbe,
@@ -1103,14 +1083,7 @@ export const ProductionDaemonServiceLive = (
 
       const conversationTick = Effect.asVoid(
         Effect.gen(function* () {
-          const jobs = yield* ConversationResponseJobStore;
-          const attempts = yield* ConversationAttemptStore;
           const breaker = yield* ProviderDeploymentBreaker;
-          const projects = yield* ProjectRepository;
-          const executions = yield* ExecutionRepository;
-          const gateway = yield* CommandGateway;
-          const clock = yield* Clock;
-          const sql = yield* SqlClient;
           const responseBodyOf = makeResponseBodyOf(sql);
           const runIfDispatchable = (
             executionId: ExecutionId,
@@ -1198,7 +1171,7 @@ export const ProductionDaemonServiceLive = (
                 breaker,
                 bindingFingerprint: config.bindingFingerprint,
                 configurationRevision: config.configurationRevision,
-                projects,
+                projects: projectRepository,
                 executions,
                 clock,
                 tx,

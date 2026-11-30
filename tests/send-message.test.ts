@@ -55,6 +55,11 @@ import {
   WorkspaceRepository,
 } from "../packages/ports/src/index.js";
 import {
+  type ProjectFixtureServices,
+  projectFixtureDependencies,
+  projectFixtureLayer,
+} from "./support/directory-project-fixture.js";
+import {
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
@@ -97,6 +102,7 @@ const rejectCommandIds = ["e1", "e2", "e3", "e4", "e5", "e6"].map((suffix) =>
 const SendRegistryLive: Layer.Layer<
   CommandHandlerRegistry,
   never,
+  | ProjectFixtureServices
   | ProjectRepository
   | WorkspaceRepository
   | SessionRepository
@@ -113,7 +119,13 @@ const SendRegistryLive: Layer.Layer<
     const messages = yield* MessageStore;
     const inbox = yield* InboxProjectionStore;
     const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-      ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+      ...makeP1CommandHandlers({
+        projects,
+        workspaces,
+        sessions,
+        works,
+        ...(yield* projectFixtureDependencies),
+      }),
       makeSendMessageHandler({
         workspaces,
         messages,
@@ -149,6 +161,7 @@ const makeSendApp = (
     SendRegistryLive,
     Layer.mergeAll(
       Layer.provide(TransactionPortLive, infra),
+      Layer.provide(projectFixtureLayer, infra),
       Layer.provide(ProjectRepositoryLive, infra),
       Layer.provide(WorkspaceRepositoryLive, infra),
       Layer.provide(SessionRepositoryLive, infra),
