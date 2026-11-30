@@ -112,6 +112,8 @@ export const shellZhCN: ShellMessages = {
   },
   draft: {
     label: "任务草稿",
+    title: "今天要推进什么？",
+    description: "写下目标，选择一个项目，让 Arbor 从正确的上下文开始工作。",
     placeholder: "想在项目里做什么？",
     hint: "选定项目后即可发送",
   },

@@ -115,6 +115,9 @@ export const shellEn: ShellMessages = {
   },
   draft: {
     label: "Task draft",
+    title: "What are you moving forward today?",
+    description:
+      "Write the goal, choose a project, and let Arbor start with the right context.",
     placeholder: "What would you like to work on?",
     hint: "Choose a project before sending.",
   },

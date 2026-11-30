@@ -115,6 +115,8 @@ export interface ShellMessages {
   };
   readonly draft: {
     readonly label: string;
+    readonly title: string;
+    readonly description: string;
     readonly placeholder: string;
     readonly hint: string;
   };

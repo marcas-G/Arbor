@@ -571,6 +571,8 @@ describe("resilience, command safety, governance sheets, and markdown i18n keys"
       "shell.disconnectedBanner.reconnect",
       "shell.disconnectedBanner.reconnecting",
       "shell.draft.label",
+      "shell.draft.title",
+      "shell.draft.description",
       "shell.draft.placeholder",
       "shell.draft.hint",
       "shell.projectDirectory.actionsFor",

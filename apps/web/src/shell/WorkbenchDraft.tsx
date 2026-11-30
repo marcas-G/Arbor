@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import { ArborWordmark } from "../components/ArborMark.js";
+import { ArborMark } from "../components/ArborMark.js";
 import { Button } from "../components/Button.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
@@ -18,36 +18,39 @@ export function WorkbenchDraft({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   return (
     <section
-      className="relative isolate flex w-full min-w-0 flex-1 flex-col px-6 pt-[max(2rem,calc(25.375dvh-1.5rem))] pb-8"
+      className="relative isolate flex w-full min-w-0 flex-1 flex-col px-4 py-6 sm:px-8 sm:py-10"
       aria-label={t("shell.nav.workbench")}
     >
-      <div className="mx-auto w-full max-w-[900px]">
-        <div className="mb-4 flex items-center justify-center gap-2 text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
-          <span
-            className="size-1.5 rounded-full bg-primary/70"
-            aria-hidden="true"
-          />
-          {t("shell.brand.tagline")}
-        </div>
-        <h1 className="mx-auto mb-7 flex max-w-[720px] justify-center">
-          <span className="sr-only">Arbor</span>
-          <ArborWordmark />
-        </h1>
-        <div className="grid min-w-0 rounded-xl border border-border bg-card px-4 pt-3.5 pb-2.5 shadow-card transition-colors focus-within:border-border-strong focus-within:shadow-float">
+      <div className="mx-auto flex w-full max-w-[920px] flex-1 flex-col justify-center">
+        <header className="mb-7 grid gap-3">
+          <div className="flex items-center gap-2 text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
+            <span className="grid size-6 place-items-center rounded-sm bg-surface-subtle text-branch">
+              <ArborMark className="size-4" />
+            </span>
+            <span>{t("shell.brand.tagline")}</span>
+          </div>
+          <h1 className="m-0 max-w-[720px] text-[clamp(2rem,4.5vw,3.25rem)] font-semibold leading-[1.08] tracking-[-0.045em] text-foreground">
+            {t("shell.draft.title")}
+          </h1>
+          <p className="m-0 max-w-[620px] text-body leading-relaxed text-muted-foreground">
+            {t("shell.draft.description")}
+          </p>
+        </header>
+        <div className="grid min-w-0 rounded-xl border border-border bg-card px-4 pt-3.5 pb-2.5 shadow-card transition-colors focus-within:border-border-strong focus-within:shadow-float sm:px-5">
           <textarea
             ref={textareaRef}
             aria-label={t("shell.draft.label")}
             aria-describedby={hint}
             placeholder={t("shell.draft.placeholder")}
-            rows={2}
+            rows={4}
             value={text}
             onChange={(event) => {
               const textarea = event.currentTarget;
               textarea.style.height = "auto";
-              textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 88), 208)}px`;
+              textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 136), 240)}px`;
               onChange(textarea.value);
             }}
-            className="box-border min-h-[88px] max-h-[208px] w-full resize-none overflow-y-auto rounded-sm border-0 bg-transparent px-1 py-1 font-sans text-body leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
+            className="box-border min-h-[136px] max-h-[240px] w-full resize-none overflow-y-auto rounded-sm border-0 bg-transparent px-1 py-1 font-sans text-body leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
           />
           <div className="flex min-h-8 items-center justify-between gap-3 border-0 border-t border-solid border-border pt-2">
             <Button
