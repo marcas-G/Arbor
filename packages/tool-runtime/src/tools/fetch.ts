@@ -2,16 +2,25 @@ import { Effect } from "effect";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import { downloadPublicHttp, type NetworkDownload } from "./network-safety.js";
 
+const htmlEntities = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+} as const;
+
 const stripHtml = (value: string): string =>
   value
     .replace(/<!--[\s\S]*?-->/gu, " ")
     .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, " ")
     .replace(/<[^>]+>/gu, " ")
-    .replace(/&nbsp;/giu, " ")
-    .replace(/&amp;/giu, "&")
-    .replace(/&lt;/giu, "<")
-    .replace(/&gt;/giu, ">")
-    .replace(/&quot;/giu, '"')
+    .replace(
+      /&(nbsp|amp|lt|gt|quot);/giu,
+      (_, entity: string) =>
+        htmlEntities[entity.toLowerCase() as keyof typeof htmlEntities] ??
+        `&${entity};`,
+    )
     .replace(/\s+/gu, " ")
     .trim();
 

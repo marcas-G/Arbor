@@ -511,6 +511,12 @@ const externalRuntimeFact = (
   });
 };
 
+const workspacePermissionModeCommandTypes = new Set([
+  "SetWorkspacePermissionMode",
+  "RevokeWorkspacePermissionRule",
+  "ResolveOutcomeUnknownAction",
+]);
+
 const governanceCommandFact = (
   input: AuthorityDecisionInput,
 ): Effect.Effect<CommandAuthorityFact, AuthorityResolutionError, never> => {
@@ -1326,14 +1332,6 @@ const governanceCommandFact = (
         permissionGrantId,
       });
     }
-    case "SetWorkspacePermissionMode":
-    case "RevokeWorkspacePermissionRule":
-    case "ResolveOutcomeUnknownAction":
-      return resolveWorkspacePermissionModeCommandFact(input, {
-        isAuthenticatedHuman,
-        governanceAuthorizes,
-        denyCommand,
-      });
     default:
       return Effect.fail({
         _tag: "UnsupportedOrigin",
@@ -1356,6 +1354,13 @@ const resolve = (
       });
     }
     return externalRuntimeFact(input, commandType);
+  }
+  if (workspacePermissionModeCommandTypes.has(commandType)) {
+    return resolveWorkspacePermissionModeCommandFact(input, {
+      isAuthenticatedHuman,
+      governanceAuthorizes,
+      denyCommand,
+    });
   }
   return governanceCommandFact(input);
 };

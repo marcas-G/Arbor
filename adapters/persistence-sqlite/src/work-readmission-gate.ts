@@ -324,6 +324,17 @@ const isFailureCode = (kind: FactRow["fact_kind"], code: string): boolean =>
         "CommitLifecycleMismatch",
       ].includes(code);
 
+const isResolvedOutcomeUnknownCandidate = (
+  candidate: {
+    readonly executionId: ExecutionId;
+    readonly kind: ReadmissionSourceKind;
+  },
+  resolvedOutcomeUnknownIds: ReadonlySet<string>,
+): boolean =>
+  (candidate.kind === "OutcomeUnknownSettlement" ||
+    candidate.kind === "ReconciliationEscalationEvent") &&
+  resolvedOutcomeUnknownIds.has(candidate.executionId);
+
 export const WorkReadmissionGateStoreLive: Layer.Layer<
   WorkReadmissionGateStore,
   never,
@@ -1238,14 +1249,13 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
             ),
           );
           const seen = new Set<string>();
-          for (const candidate of candidates) {
-            if (
-              (candidate.kind === "OutcomeUnknownSettlement" ||
-                candidate.kind === "ReconciliationEscalationEvent") &&
-              resolvedOutcomeUnknownIds.has(candidate.executionId)
-            ) {
-              continue;
-            }
+          for (const candidate of candidates.filter(
+            (candidate) =>
+              !isResolvedOutcomeUnknownCandidate(
+                candidate,
+                resolvedOutcomeUnknownIds,
+              ),
+          )) {
             const candidateKey = `${candidate.executionId}:${candidate.kind}:${candidate.event?.event_id ?? candidate.fact?.attention_fact_id ?? "settlement"}`;
             if (seen.has(candidateKey)) continue;
             seen.add(candidateKey);

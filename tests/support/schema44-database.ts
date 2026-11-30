@@ -234,6 +234,7 @@ export const upgradeSchema44ToCurrentTestDatabase = async (input: {
   await upgradeSchema55Suffix(input.databaseFilename);
   await upgradeSchema56Suffix(input.databaseFilename);
   await upgradeSchema57Suffix(input.databaseFilename);
+  await upgradeSchema58Suffix(input.databaseFilename);
 
   const database = new DatabaseSync(input.databaseFilename, { readOnly: true });
   try {
