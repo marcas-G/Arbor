@@ -393,6 +393,8 @@ export interface ViewsMessages {
     readonly chatUnavailable: string;
     readonly mobilePaneAriaLabel: string;
     readonly layoutLabel: string;
+    readonly orderTreeFirst: string;
+    readonly orderConversationFirst: string;
     readonly swapPanes: string;
     readonly resetSplit: string;
     readonly resizeAriaLabel: string;

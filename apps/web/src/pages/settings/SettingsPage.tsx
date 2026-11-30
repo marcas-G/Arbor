@@ -342,9 +342,10 @@ function WorkbenchPreferences() {
             name="workbench-order"
             value="tree-first"
             checked={layout.order === "tree-first"}
+            className="min-w-[10rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
-                <Icon name="tree" size={15} className="text-branch" />
+                <Icon name="folder-tree" size={15} className="text-branch" />
                 {t("settings.preferences.orderWorkspaceFirst")}
               </span>
             }
@@ -354,6 +355,7 @@ function WorkbenchPreferences() {
             name="workbench-order"
             value="conversation-first"
             checked={layout.order === "conversation-first"}
+            className="min-w-[10rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
                 <Icon
@@ -382,13 +384,18 @@ function WorkbenchPreferences() {
             className="min-h-6 cursor-pointer accent-[var(--arbor-leaf)]"
             value={layout.treeBasis}
             aria-label={t("settings.preferences.workspaceWidthLabel")}
-            aria-valuetext={`${layout.treeBasis}%`}
+            aria-valuetext={`${layout.treeBasis}% / ${100 - layout.treeBasis}%`}
             onChange={(event) => {
               const treeBasis = Number(event.target.value);
               setLayout((previous) => ({ ...previous, treeBasis }));
             }}
           />
-          <span className="font-mono tabular-nums">{layout.treeBasis}%</span>
+          <span
+            className="font-mono tabular-nums"
+            title={`${t("settings.preferences.orderWorkspaceFirst")} ${layout.treeBasis}% · ${t("settings.preferences.orderConversationFirst")} ${100 - layout.treeBasis}%`}
+          >
+            {layout.treeBasis}% / {100 - layout.treeBasis}%
+          </span>
         </label>
         <Button
           variant="quiet"

@@ -15,6 +15,7 @@ import DatabaseBackup from "lucide-react/icons/database-backup";
 import Folder from "lucide-react/icons/folder";
 import FolderOpen from "lucide-react/icons/folder-open";
 import FolderPlus from "lucide-react/icons/folder-plus";
+import FolderTree from "lucide-react/icons/folder-tree";
 import Globe from "lucide-react/icons/globe";
 import House from "lucide-react/icons/house";
 import Languages from "lucide-react/icons/languages";
@@ -26,7 +27,6 @@ import MessageCircle from "lucide-react/icons/message-circle";
 import Monitor from "lucide-react/icons/monitor";
 import Moon from "lucide-react/icons/moon";
 import MoreHorizontal from "lucide-react/icons/more-horizontal";
-import Network from "lucide-react/icons/network";
 import PanelsTopLeft from "lucide-react/icons/panels-top-left";
 import Pencil from "lucide-react/icons/pencil";
 import PlugZap from "lucide-react/icons/plug-zap";
@@ -61,6 +61,7 @@ export type IconName =
   | "folder"
   | "folder-open"
   | "folder-plus"
+  | "folder-tree"
   | "globe"
   | "house"
   | "languages"
@@ -104,6 +105,7 @@ const icons = {
   folder: Folder,
   "folder-open": FolderOpen,
   "folder-plus": FolderPlus,
+  "folder-tree": FolderTree,
   globe: Globe,
   house: House,
   languages: Languages,
@@ -123,7 +125,7 @@ const icons = {
   spark: Sparkles,
   sun: Sun,
   trash: Trash2,
-  tree: Network,
+  tree: FolderTree,
   usage: ChartNoAxesColumn,
   workbench: LayoutDashboard,
 } as const;

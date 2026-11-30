@@ -382,6 +382,15 @@ export function RootWorkbenchPage({
     setTreeBasis(DEFAULT_WORKBENCH_LAYOUT.treeBasis);
   };
 
+  const orderLabel =
+    layout.order === "tree-first"
+      ? t("views.workbench.orderTreeFirst")
+      : t("views.workbench.orderConversationFirst");
+  const leadingPaneIcon =
+    layout.order === "tree-first" ? "folder-tree" : "conversation";
+  const trailingPaneIcon =
+    layout.order === "tree-first" ? "conversation" : "folder-tree";
+
   const panes =
     layout.order === "tree-first"
       ? [
@@ -483,6 +492,16 @@ export function RootWorkbenchPage({
         aria-label={t("views.workbench.layoutLabel")}
       >
         <div className="inline-flex items-center gap-0.5 rounded-md border border-solid border-border bg-surface-subtle p-0.5">
+          <span
+            className="inline-flex h-7 items-center gap-1 rounded-sm px-1.5 text-muted-foreground"
+            role="img"
+            aria-label={orderLabel}
+            title={orderLabel}
+          >
+            <Icon name={leadingPaneIcon} size={14} />
+            <Icon name="chevron" size={10} className="text-border-strong" />
+            <Icon name={trailingPaneIcon} size={14} />
+          </span>
           <Button
             variant="quiet"
             onClick={swapPanes}

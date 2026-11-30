@@ -318,7 +318,7 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
 
   it("saves only the existing local Workbench layout preference", () => {
     renderSettings();
-    const reset = screen.getByRole("button", { name: "恢复默认布局" });
+    const reset = screen.getByRole("button", { name: "重置分栏比例" });
     expect((reset as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: "工作区在左" }));
     expect((reset as HTMLButtonElement).disabled).toBe(true);

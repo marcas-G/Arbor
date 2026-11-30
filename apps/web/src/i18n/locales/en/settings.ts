@@ -49,8 +49,8 @@ export const settingsEn: SettingsMessages = {
     orderLegend: "Pane Order",
     orderWorkspaceFirst: "Workspaces left",
     orderConversationFirst: "Chat left",
-    workspaceWidthLabel: "Workspace width",
-    resetLayout: "Reset default layout",
+    workspaceWidthLabel: "Split ratio",
+    resetLayout: "Reset split ratio",
   },
   session: {
     disconnectedTitle: "Session",
