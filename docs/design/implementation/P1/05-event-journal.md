@@ -100,7 +100,7 @@ The event envelope's `projectId` and `aggregateRef=workspaceId` bind the
 payload to the canonical root Workspace. A non-empty Profile CreateProject
 appends `Pending` after its existing ProjectCreated(v1) → WorkspaceCreated(v1)
 events in the Gateway transaction that also inserts the activation intent and
-Committed receipt. ConversationOnly emits no activation event. P11 appends
+Committed receipt. Historical ConversationOnly Projects have no activation event; do not backfill one. P11 appends
 `Active` only in the same transaction as the exact intent CAS and complete
 ownership claim-set commit. The recovery event uses the fixed runtime actor
 `system:workspace-resource-activation`; it is not a human, Profile, or authority

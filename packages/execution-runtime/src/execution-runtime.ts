@@ -15,7 +15,11 @@ import type {
   Principal,
   WakeReason,
 } from "@arbor/domain";
-import { encodeExecutionEpisodeBinding, executionEpisode } from "@arbor/domain";
+import {
+  encodeExecutionEpisodeBinding,
+  executionEpisode,
+  isHistoricalUnboundProject,
+} from "@arbor/domain";
 import {
   AgentExecutionStateStore,
   AgentLoopStepStore,
@@ -28,6 +32,7 @@ import {
   ExecutionDriverPort,
   ExecutionRepository,
   LeaseService,
+  ProjectRepository,
   ProviderTurnStore,
   ReconciliationSource,
   RecoveryAttentionFactStore,
@@ -155,6 +160,12 @@ export const runExecution = (
     if (Option.isNone(execution)) {
       return yield* Effect.fail({ _tag: "ExecutionNotFound" as const });
     }
+    const projects = yield* ProjectRepository;
+    const owner = yield* tx.transact(
+      projects.findById(execution.value.projectId),
+    );
+    if (Option.isNone(owner) || isHistoricalUnboundProject(owner.value))
+      return { _tag: "RecoveryBlocked" as const };
     const policyBlock = yield* checkExecutionPolicyBeforeDispatch(
       execution.value,
       executionId,

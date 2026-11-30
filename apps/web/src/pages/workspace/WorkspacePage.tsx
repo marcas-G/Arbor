@@ -7,12 +7,11 @@
 import type {
   CurrentWorkSummary,
   Problem,
-  TranscriptRes,
   VerificationRes,
   ViewRequestMap,
   WorkspaceDetailRes,
 } from "@arbor/api-contracts";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   navigate,
@@ -20,7 +19,6 @@ import {
   WORKSPACE_TABS,
   type WorkspaceTab,
 } from "../../api/router.js";
-import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { DecideSandboxPolicyForm } from "../../commands/forms/DecideSandboxPolicyForm.js";
 import { SteerWorkForm } from "../../commands/forms/SteerWorkForm.js";
@@ -61,9 +59,9 @@ import {
   SandboxPolicySummary,
   TimeText,
 } from "../../views/shared.js";
-import { TranscriptView } from "../../views/TranscriptView.js";
 import { VerificationView } from "../../views/VerificationView.js";
 import { ConversationTab } from "./ConversationTab.js";
+import { TranscriptTab } from "./TranscriptTab.js";
 import styles from "./workspace.styles.js";
 
 type WorkspaceId = ViewRequestMap["workspace-detail"]["workspaceId"];
@@ -73,8 +71,6 @@ type Address = Boundary["addresses"][number];
 
 const isWorkspaceTab = (value: string): value is WorkspaceTab =>
   (WORKSPACE_TABS as ReadonlyArray<string>).includes(value);
-
-const TRANSCRIPT_PAGE_SIZE = 20;
 
 const EMPTY_VERIFICATION: VerificationRes = {
   criteriaResults: [],
@@ -503,59 +499,6 @@ function VerificationTab({
   }
   return (
     <VerificationView view={detail.data.verification ?? EMPTY_VERIFICATION} />
-  );
-}
-
-function TranscriptTab({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
-  const { t } = useI18n();
-  const session = useSession();
-  const query = useInfiniteQuery({
-    queryKey: ["view", "transcript", "timeline", workspaceId],
-    enabled: session.token !== null,
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) =>
-      fetchView(
-        "transcript",
-        pageParam === undefined
-          ? { workspaceId, limit: TRANSCRIPT_PAGE_SIZE }
-          : { workspaceId, cursor: pageParam, limit: TRANSCRIPT_PAGE_SIZE },
-        {
-          token: session.token,
-          signal,
-          onUnauthenticated: session.reportUnauthenticated,
-        },
-      ).then((outcome) => {
-        if (!outcome.ok) {
-          throw outcome.problem;
-        }
-        return outcome.dto;
-      }),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-  });
-  if (query.isPending) {
-    return <Empty>{t("views.loading")}</Empty>;
-  }
-  if (query.isError) {
-    return <ProblemCard problem={asProblem(query.error)} />;
-  }
-  const pages = query.data.pages;
-  const lastPage = pages[pages.length - 1];
-  const res: TranscriptRes = {
-    entries: pages.flatMap((page) => page.entries),
-    nextCursor: query.hasNextPage ? lastPage?.nextCursor : undefined,
-  };
-  return (
-    <TranscriptView
-      res={res}
-      isLoadingMore={query.isFetchingNextPage}
-      onLoadMore={
-        query.hasNextPage
-          ? () => {
-              void query.fetchNextPage();
-            }
-          : undefined
-      }
-    />
   );
 }
 

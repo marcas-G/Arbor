@@ -14,6 +14,10 @@ type ProjectResourceSource =
   | { readonly _tag: "LegacyUnknown" };
 ```
 
+`ConversationOnly` is a historical read tag. Such entries link to history,
+not to a live composer, pending commands, or a new execution. Existing
+`LegacyUnknown` recovery governance is separate.
+
 The `/projects` transport serializes this field without reshaping it. It
 contains no ResourceBoundary address or host path. Profile availability is a
 separate P12 catalog fact and does not rewrite the historical source. This is

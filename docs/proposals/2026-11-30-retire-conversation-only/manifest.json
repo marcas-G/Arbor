@@ -1,5 +1,5 @@
 {
-  "status": "PROPOSED_NOT_APPLIED",
+  "status": "ACCEPTED_AND_APPLIED",
   "base": "271c37774b780a18494b382d902fe59e0469f809",
   "proposalSha256": "1cec7ea52a3e7ef2449290ff8ea718ae885dd710db0de052f58ac0d2ecd4c863",
   "patchSha256": "b14482a969c5911982f99c713226e1798dc6aed2b3397265ff1c182b4fb09740",

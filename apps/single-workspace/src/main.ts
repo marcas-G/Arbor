@@ -574,6 +574,12 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
         // The scoped scheduler still owns only this workspace, but must use
         // the Inbox-aware wake boundary so a durable WorkBlocked Parent entry
         // is re-admitted after restart just like it is in global mode.
+        const sql = yield* SqlClient;
+        const owner = yield* sql.unsafe(
+          `SELECT 1 FROM workspaces w JOIN projects p ON p.project_id=w.project_id WHERE w.workspace_id=? AND json_extract(p.resource_source_json,'$._tag') <> 'ConversationOnly'`,
+          [config.workspaceId],
+        );
+        if (owner.length === 0) return;
         yield* consumeWorkspaceWake(
           config.workspaceId,
           { _tag: "Recovery" },
@@ -591,9 +597,10 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
       const rows = yield* sql.unsafe<{ workspace_id: string }>(
         `SELECT DISTINCT w.workspace_id AS workspace_id
            FROM works w JOIN workspaces ws ON ws.workspace_id = w.workspace_id
-          WHERE w.lifecycle = 'Open' AND ws.lifecycle = 'Active'
+          JOIN projects p ON p.project_id = ws.project_id
+          WHERE w.lifecycle = 'Open' AND ws.lifecycle = 'Active' AND json_extract(p.resource_source_json,'$._tag') <> 'ConversationOnly'
           UNION
-         SELECT root_workspace_id AS workspace_id FROM projects WHERE lifecycle = 'Open'`,
+         SELECT root_workspace_id AS workspace_id FROM projects WHERE lifecycle = 'Open' AND json_extract(resource_source_json,'$._tag') <> 'ConversationOnly'`,
       );
       const workspaceIds = schedulerWorkspaceTargets(rows);
       reportSchedulerEvent({

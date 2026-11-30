@@ -31,6 +31,7 @@ import {
   WorkReadmissionGateStoreLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
+  WorkspaceResourceActivationStoreLive,
   WorkWaitStoreLive,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { SingleWorkspaceCommandHandlerRegistryLive } from "../../apps/single-workspace/src/registry.js";
@@ -88,6 +89,10 @@ import type {
   WorkspaceRepository,
   WorkWaitStore,
 } from "../../packages/ports/src/index.js";
+import {
+  fixtureProfileLayer,
+  fixtureSelection,
+} from "../support/directory-project-fixture.js";
 
 /**
  * P12-010 (`10` §1–§5; EC-11). Mechanical evidence:
@@ -202,7 +207,7 @@ export const createProjectPayload = (): CreateProjectPayload => ({
       interfaces: [],
     },
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: fixtureSelection,
     agentBinding: responsibilityBound(WORKSPACE),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -306,6 +311,8 @@ export const makeApp = (databaseFile = ":memory:"): Layer.Layer<DbServices> => {
     Layer.mergeAll(infra, domainEventJournal),
   );
   const deps = Layer.mergeAll(
+    fixtureProfileLayer,
+    Layer.provide(WorkspaceResourceActivationStoreLive, infra),
     Layer.provide(TransactionPortLive, infra),
     Layer.provide(CommandStoreLive, infra),
     domainEventJournal,

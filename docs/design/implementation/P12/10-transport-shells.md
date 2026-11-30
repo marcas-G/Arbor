@@ -354,11 +354,12 @@ The transport body is:
     displayName: string;
     available: boolean;
   }>;
-  conversationOnlySupported: true;
 }
 ~~~
 
-An empty profile array is valid and still advertises ConversationOnly. This is a
+An empty profile array is valid. If directory preparation is supported the
+user may still choose a directory. Otherwise no new Project can be created
+until a directory becomes available. Never advertise an unbound mode. This is a
 bootstrap catalog, not a Project-scoped P10 View and not an authorization fact.
 
 This route is not a P10 view and does not create a new command. CreateProject

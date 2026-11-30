@@ -6,6 +6,10 @@ import type {
   LeaseGeneration,
   ProjectId,
 } from "@arbor/domain";
+import {
+  allowsNewAutonomousExecution,
+  isHistoricalUnboundProject,
+} from "@arbor/domain";
 import type { StoredCommandResolution } from "@arbor/ports";
 import {
   Clock,
@@ -381,13 +385,20 @@ export const makeCommandGatewayLive = (
               // foreign keys); this also keeps isolated handler fixtures useful.
               if (
                 Option.isSome(project) &&
-                project.value.lifecycle !== "Open"
+                !allowsNewAutonomousExecution(project.value)
               ) {
-                const rejection: CommandRejection = {
-                  _tag: "TerminalLifecycleMutation",
-                  entity: "Project",
-                  lifecycle: project.value.lifecycle,
-                };
+                const rejection: CommandRejection = isHistoricalUnboundProject(
+                  project.value,
+                )
+                  ? {
+                      _tag: "ProjectResourceUnavailable",
+                      commandId: envelope.commandId,
+                    }
+                  : {
+                      _tag: "TerminalLifecycleMutation",
+                      entity: "Project",
+                      lifecycle: project.value.lifecycle,
+                    };
                 const settledAt = yield* clock.now();
                 yield* store.insertTerminalRejected(
                   envelope.commandId,

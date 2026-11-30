@@ -3,14 +3,11 @@ import type { GovernanceMessages } from "../../types.js";
 export type GovernanceExtraForms = Pick<
   GovernanceMessages["forms"],
   | "createCardTitle"
-  | "createDefaultName"
   | "createNameOptional"
   | "createName"
   | "createNamePlaceholderQuick"
   | "createNamePlaceholder"
   | "createLocationLegend"
-  | "createUnboundNotice"
-  | "createUnboundCheckbox"
   | "createDirFailedFallback"
   | "createFilesLegend"
   | "createLoadingProfiles"
@@ -18,7 +15,6 @@ export type GovernanceExtraForms = Pick<
   | "createProfilesError"
   | "createProfileAvailable"
   | "createProfileUnavailable"
-  | "createConversationOnly"
   | "createNoProfilesHint"
   | "createSelectProfileHint"
   | "createStaleDirectory"
@@ -109,14 +105,11 @@ export type GovernanceExtraForms = Pick<
 
 export const governanceFormsZhCN: GovernanceExtraForms = {
   createCardTitle: "创建项目",
-  createDefaultName: "新项目",
   createNameOptional: "项目名称（可选）",
   createName: "项目名称",
   createNamePlaceholderQuick: "选定目录后自动带出名称，也可自定义",
   createNamePlaceholder: "选定目录后自动带出，或输入项目名称",
   createLocationLegend: "项目位置",
-  createUnboundNotice: "此项目暂不绑定文件夹，无法使用项目文件工具。",
-  createUnboundCheckbox: "暂不绑定文件夹",
   createDirFailedFallback: "目录选择失败，请重试。",
   createFilesLegend: "项目文件",
   createLoadingProfiles: "正在读取可用文件目录…",
@@ -124,14 +117,11 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
   createProfilesError: "无法读取项目文件目录。加载完成前不会创建项目。",
   createProfileAvailable: "可用",
   createProfileUnavailable: "不可用",
-  createConversationOnly: "仅对话",
-  createNoProfilesHint:
-    "当前没有可用的文件目录。仅对话项目不能使用文件工具，也不能完成需要文件证据的 Work；如仍要创建，请明确选择“仅对话”。",
-  createSelectProfileHint: "请选择一个可用文件目录，或明确选择“仅对话”。",
+  createNoProfilesHint: "当前没有可用的文件目录。请先配置项目目录。",
+  createSelectProfileHint: "请选择一个可用的项目目录。",
   createStaleDirectory:
     "目录状态已变化，或已被其他项目使用。请重新选择并提交；已存在的项目会直接打开。",
-  createStaleProfile:
-    "所选文件目录不可用或配置已变化。请重新加载目录并选择可用资源，或明确选择“仅对话”，然后再次提交。",
+  createStaleProfile: "所选目录已变化。请重新加载并选择可用目录。",
   createReloadCatalog: "重新加载目录",
   createSubmitQuick: "开始使用",
   createSubmit: "创建项目",

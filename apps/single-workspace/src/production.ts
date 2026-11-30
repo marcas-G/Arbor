@@ -36,6 +36,7 @@ import { defaultBlobRoot } from "@arbor/blob-local";
 import {
   conversationResponseEpisode,
   type ExecutionId,
+  isHistoricalUnboundProject,
   type Principal,
   type ProjectId,
   type WakeReason,
@@ -437,6 +438,16 @@ export const ProductionDaemonServiceLive = (
       const waitStore = yield* WorkWaitStore;
       const scheduler = yield* ExecutionScheduler;
       const projectRepository = yield* ProjectRepository;
+      const hasRunnableOwner = (id: ProjectId) =>
+        tx
+          .transact(projectRepository.findById(id))
+          .pipe(
+            Effect.map(
+              (owner) =>
+                Option.isSome(owner) &&
+                !isHistoricalUnboundProject(owner.value),
+            ),
+          );
       const gateway = yield* CommandGateway;
       const conversationJobs = yield* ConversationResponseJobStore;
       const conversationAttempts = yield* ConversationAttemptStore;
@@ -467,7 +478,9 @@ export const ProductionDaemonServiceLive = (
         if (Option.isNone(verificationSignalReconciliation)) return;
         const configuredProjects = yield* sql.unsafe<{
           readonly project_id: string;
-        }>("SELECT project_id FROM projects ORDER BY project_id");
+        }>(
+          "SELECT project_id FROM projects WHERE json_extract(resource_source_json,'$._tag') <> 'ConversationOnly' ORDER BY project_id",
+        );
         for (const project of configuredProjects) {
           yield* runVerificationSignalReconciliationSweep(
             project.project_id as ProjectId,
@@ -645,7 +658,7 @@ export const ProductionDaemonServiceLive = (
         const consumerSql = yield* SqlClient;
         const openRows = yield* Effect.orDie(
           consumerSql.unsafe<{ project_id: string }>(
-            "SELECT project_id FROM projects WHERE lifecycle = 'Open'",
+            "SELECT project_id FROM projects WHERE lifecycle = 'Open' AND json_extract(resource_source_json,'$._tag') <> 'ConversationOnly'",
           ),
         );
         if (config.projectId !== undefined) {
@@ -656,6 +669,7 @@ export const ProductionDaemonServiceLive = (
         }
         for (const projectIdValue of seenConsumerProjects) {
           const projectId = projectIdValue as never;
+          if (!(yield* hasRunnableOwner(projectId))) continue;
           if (!reconciledLegacyClaims.has(projectIdValue)) {
             let sequence = 0;
             while (true) {
@@ -915,7 +929,11 @@ export const ProductionDaemonServiceLive = (
           yield* activationAttention(projectIdValue as ProjectId);
         }
         for (const intent of intents) {
-          if (intent.status !== "Pending") continue;
+          if (
+            intent.status !== "Pending" ||
+            !(yield* hasRunnableOwner(intent.projectId))
+          )
+            continue;
           const workspace = yield* tx.transact(
             workspaces.findById(intent.workspaceId),
           );
@@ -997,7 +1015,11 @@ export const ProductionDaemonServiceLive = (
           const parent = yield* tx.transact(
             workspaces.findById(proposal.value.parentWorkspaceId),
           );
-          if (Option.isNone(parent)) continue;
+          if (
+            Option.isNone(parent) ||
+            !(yield* hasRunnableOwner(parent.value.projectId))
+          )
+            continue;
           const decision = yield* findApprovedFormationDecision(
             parent.value.projectId,
             String(fulfillment.proposalId),
@@ -1031,6 +1053,7 @@ export const ProductionDaemonServiceLive = (
             }
           });
           yield* recoverConversationResponseAdmission({
+            projects: projectRepository,
             gateway,
             jobs: conversationJobs,
             attempts: conversationAttempts,
@@ -1059,6 +1082,7 @@ export const ProductionDaemonServiceLive = (
             yield* expireExecutableApprovals;
             yield* reconcileVerificationSignals;
             yield* recoverConversationResponseAdmission({
+              projects: projectRepository,
               gateway,
               jobs: conversationJobs,
               attempts: conversationAttempts,
@@ -1113,6 +1137,7 @@ export const ProductionDaemonServiceLive = (
           // FIFO-oldest pending message when idle.
           const activeProjects = yield* tx.transact(jobs.projectsWithWork());
           for (const projectId of activeProjects) {
+            if (!(yield* hasRunnableOwner(projectId))) continue;
             const sweepTarget =
               config.conversationResponseQualificationProbe === undefined
                 ? undefined

@@ -72,6 +72,7 @@ import {
   workEpisode,
   yieldedSettlement,
 } from "./support/execution-episode-fixtures.js";
+import { ensureLegacyProjectResourceSourceFixture } from "./support/legacy-project-resource-source.js";
 import { makeP41OptionalTestServices } from "./support/optional-test-services.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
@@ -261,6 +262,7 @@ const seed = Effect.gen(function* () {
           "t",
         ],
       );
+      yield* ensureLegacyProjectResourceSourceFixture();
       yield* sql.unsafe(
         "INSERT INTO sessions (session_id, binding_kind, workspace_id, execution_id, context_epoch, created_at) VALUES (?,?,?,NULL,?,?)",
         [sessionId, "WorkspacePrimary", workspaceId, 0, "t"],

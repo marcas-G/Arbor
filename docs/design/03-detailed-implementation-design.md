@@ -3434,11 +3434,9 @@ registered Handler semantic schema changes to v2; these are different version
 axes as defined in §4.1B. P1 `01` owns the closed v2 payload and schema.
 
 ```ts
-type ResourceSelection =
-  | { readonly _tag: "Profile";
-      readonly resourceProfileRef: ResourceProfileRef;
-      readonly version: ResourceProfileVersion }
-  | { readonly _tag: "ConversationOnly" };
+type ResourceSelection = { readonly _tag: "Profile";
+  readonly resourceProfileRef: ResourceProfileRef;
+  readonly version: ResourceProfileVersion };
 ```
 
 The v2 root Workspace payload carries ResourceSelection, not
@@ -3461,8 +3459,10 @@ After the Gateway's in-transaction receipt tuple check proves the CommandId is
 absent, the CreateProject handler may query P1's ProjectResourceProfilePort.
 This port exposes a deterministic in-memory view of the immutable P12 host
 startup registry; it does no filesystem I/O and has no TransactionScope.
-Profile(ref, version) maps to exactly one host-canonical FileTree address;
-ConversationOnly maps to an empty boundary. An unknown/expired ref produces
+Profile(ref, version) maps to exactly one host-canonical FileTree address.
+A retired selector is an invalid shape, including on receipt replay; do not
+look up its receipt. Stored receipts remain untouched. Profile-only requests
+keep their existing v2 identity and fingerprint. An unknown/expired ref produces
 the P1 ProjectResourceUnavailable terminal rejection, without Project,
 Workspace, Session, Domain Event, or ownership claim. The typed result must map
 to the existing non-disclosing TerminalRejected receipt view (rejection tag
@@ -7676,7 +7676,7 @@ Package-level ownership由 §10.4.1 的 allowed-edge matrix 强制。
 ```text
 - projectId 由 caller 预分配（prj_ + UUIDv7）；CommandEnvelope.projectId 即该值。
 - v2 payload 提供 Root Workspace 的 ResponsibilityDefinition /
-  ResourceSelection（P1 host Profile ref/version 或 ConversationOnly）/
+  ResourceSelection（P1 host Profile ref/version，必选目录）/
   ResponsibilityBoundAgentBinding / WorkspacePolicy / ProjectPolicy /
   default configuration / environmentRef；canonical ResourceBoundary 由
   trusted Profile Port 在 Gateway absent-receipt 分支构造，不接受客户端路径。

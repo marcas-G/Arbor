@@ -20,6 +20,13 @@ an explicit secondary choice, never an automatic fallback from an invalid
 path. This adds project bootstrap behavior; S1–S4 Work/Verification/Acceptance
 and process-execution boundaries are unchanged.
 
+**2026-11-30 project bootstrap amendment:** The secondary conversation-only choice
+above is retired. All new Projects require a host-admitted directory. If none
+can be selected or prepared, show the directory requirement and do not submit.
+A bound Project retains its primary conversation. An existing Project with the
+retired source exposes its history only: no new turn, Work, or execution.
+Do not erase its history, infer a binding, or start a replacement Project.
+
 **Governance clarification (v1.2 → v1.3; `ACCEPT_MINIMAL_ARCHITECTURE_CONVERGENCE`):**
 
 - the observable long-lived participant is a Workspace responsibility; Agent

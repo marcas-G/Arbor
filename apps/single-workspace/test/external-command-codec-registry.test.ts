@@ -346,7 +346,7 @@ describe("external command codec registry parity", () => {
     );
   });
 
-  it("accepts only the v2 Profile/ConversationOnly resource selector for CreateProject", () => {
+  it("rejects the retired selector and accepts only the v2 Profile resource selector for CreateProject", () => {
     const workspaceId = "ws_018f2b3c-4d5e-7abc-8def-0123456789ab";
     const sessionId = "ses_018f2b3c-4d5e-7abc-8def-0123456789ab";
     const base = {
@@ -400,7 +400,7 @@ describe("external command codec registry parity", () => {
           resourceSelection: { _tag: "ConversationOnly" },
         },
       }).ok,
-    ).toBe(true);
+    ).toBe(false);
     const legacy = contract?.decodePayload({
       ...base,
       rootWorkspace: {
@@ -414,7 +414,11 @@ describe("external command codec registry parity", () => {
       ...base,
       rootWorkspace: {
         ...base.rootWorkspace,
-        resourceSelection: { _tag: "ConversationOnly" },
+        resourceSelection: {
+          _tag: "Profile",
+          resourceProfileRef: "project-root",
+          version: "v-test",
+        },
         resourceBoundary: { basisResponsibilityRevision: 0, addresses: [] },
         resourceBoundaryRevision: 0,
       },

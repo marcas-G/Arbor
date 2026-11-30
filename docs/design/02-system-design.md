@@ -1056,11 +1056,14 @@ Write ownership 判断针对**规范化后的现实 backing resource**，而不�
   Profile is host configuration, not a Project/Workspace/GitWorktree aggregate
   and not a capability. Its opaque ref/version identifies a host-approved
   selection; the client never supplies the filesystem path.
-- Root Project creation selects one exact Profile ref/version or the explicit
-  ConversationOnly option. The trusted application constructs the initial
-  ResourceBoundary from the registered Profile; ConversationOnly produces an
-  empty boundary. The effective canonical Workspace boundary is persisted
+- Root Project creation requires one exact host Profile ref/version for a directory,
+  including one returned by directory preparation. The trusted application
+  constructs the non-empty initial ResourceBoundary from that Profile. The effective canonical Workspace boundary is persisted
   with Project/Workspace/Primary Session creation.
+- `ConversationOnly` survives only as a historical resource-source value. Its
+  stored identity is not authority to create new work, submit a message,
+  admit or resume execution, or bind a host directory after restart. History
+  and audit stay readable; do not rewrite the Project lifecycle or its receipts.
 - A Profile selection never creates a GitWorktree. Child Workspaces remain
   constrained by the existing ancestor ResourceBoundary ceiling.
 - Resource ownership activation is convergence for the already committed

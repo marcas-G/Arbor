@@ -34,6 +34,7 @@ import {
   makeP1App,
   runP1,
 } from "./support/application-harness.js";
+import { fixtureSelection } from "./support/directory-project-fixture.js";
 
 const actor = parse(Actor)("user:test");
 const principal = parse(Principal)("user:test");
@@ -78,7 +79,7 @@ const projectPayload = (): CreateProjectPayload => ({
     name: "root",
     responsibilityDefinition: definition,
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: fixtureSelection,
     agentBinding: responsibilityBound(rootWorkspace),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),

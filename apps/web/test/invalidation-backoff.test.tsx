@@ -228,7 +228,7 @@ describe("Unified 401 escalation & Gate ergonomics", () => {
           : new Response(
               JSON.stringify({
                 ok: true,
-                body: { profiles: [], conversationOnlySupported: true },
+                body: { profiles: [] },
               }),
               { status: 200 },
             ),

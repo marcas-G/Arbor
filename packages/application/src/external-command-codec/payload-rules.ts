@@ -124,13 +124,10 @@ const resourceBoundary = object({
   basisResponsibilityRevision: integer,
   addresses: array(resourceAddress),
 });
-const projectResourceSelection = union("_tag", {
-  Profile: object({
-    _tag: literal("Profile"),
-    resourceProfileRef: opaqueIdentifier,
-    version: opaqueIdentifier,
-  }),
-  ConversationOnly: object({ _tag: literal("ConversationOnly") }),
+const projectResourceSelection = object({
+  _tag: literal("Profile"),
+  resourceProfileRef: opaqueIdentifier,
+  version: opaqueIdentifier,
 });
 const responsibilityBoundAgentBinding = object({
   _tag: literal("ResponsibilityBoundAgentBinding"),

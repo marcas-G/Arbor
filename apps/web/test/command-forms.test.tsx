@@ -69,7 +69,7 @@ const projectResourceCatalog = (
     JSON.stringify({
       ok: true,
       status: 200,
-      body: { profiles, conversationOnlySupported: true },
+      body: { profiles },
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
@@ -287,7 +287,7 @@ describe("CreateProjectForm", () => {
     });
   });
 
-  it("requires an explicit ConversationOnly choice when no Profile is available", async () => {
+  it("blocks creation when no directory is available", async () => {
     const onSubmitted = vi.fn();
     const fetchMock = stubFetch((url) =>
       Promise.resolve(
@@ -295,26 +295,14 @@ describe("CreateProjectForm", () => {
       ),
     );
     render(<CreateProjectForm actor="human:root" onSubmitted={onSubmitted} />);
-    const onlyConversation = await screen.findByRole("radio", {
-      name: "仅对话",
-    });
-    expect((onlyConversation as HTMLInputElement).checked).toBe(false);
-    expect(
-      screen.getByText(/不能使用文件工具，也不能完成需要文件证据的 Work/u),
-    ).toBeTruthy();
+    expect(await screen.findByText(/没有可用的文件目录/)).toBeTruthy();
+    expect(screen.queryByRole("radio")).toBeNull();
     const create = screen.getByRole("button", { name: "创建项目" });
     expect((create as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(onlyConversation);
-    expect((create as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.change(screen.getByLabelText("项目名称"), {
-      target: { value: "Conversation only project" },
-    });
     fireEvent.click(create);
-    await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
-    const root = payloadOf(readCommandCall(fetchMock).envelope)
-      .rootWorkspace as Record<string, unknown>;
-    expect(root.resourceSelection).toEqual({ _tag: "ConversationOnly" });
-    expect(root).not.toHaveProperty("resourceBoundary");
+    expect(fetchMock.mock.calls.some(([url]) => url === "/commands")).toBe(
+      false,
+    );
   });
 
   it("keeps an unavailable Profile unselectable and does not convert it to ConversationOnly", async () => {
@@ -338,8 +326,6 @@ describe("CreateProjectForm", () => {
     });
     expect((unavailable as HTMLInputElement).disabled).toBe(true);
     expect((unavailable as HTMLInputElement).checked).toBe(false);
-    const onlyConversation = screen.getByRole("radio", { name: "仅对话" });
-    expect((onlyConversation as HTMLInputElement).checked).toBe(false);
     expect(
       (screen.getByRole("button", { name: "创建项目" }) as HTMLButtonElement)
         .disabled,
@@ -376,13 +362,15 @@ describe("CreateProjectForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "创建项目" }));
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toMatch(
-        /文件目录.*不可用|配置.*变化/u,
+        /所选目录已变化。请重新加载并选择可用目录/u,
       ),
     );
     expect(screen.getByRole("alert").textContent).not.toContain(
-      "opaque-unavailable",
+      "opaque-stale-profile",
     );
-    expect(screen.getByRole("alert").textContent).not.toContain("old-version");
+    expect(screen.getByRole("alert").textContent).not.toContain(
+      "catalog-version",
+    );
     expect(onSubmitted).not.toHaveBeenCalled();
   });
 

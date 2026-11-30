@@ -23,6 +23,7 @@ import {
   VerificationRepositoryLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
+  WorkspaceResourceActivationStoreLive,
   WorkWaitStoreLive,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import {
@@ -66,6 +67,7 @@ import {
   type WorkspaceRepositoryService,
 } from "../../packages/ports/src/index.js";
 import { ReconciliationSourceLive } from "../../packages/tool-runtime/src/index.js";
+import { fixtureProfileLayer } from "./directory-project-fixture.js";
 import {
   gatewayEventTypes,
   makeGovernanceCommandHandlers,
@@ -134,6 +136,8 @@ export const makeP7App = (
     consumerCommandHandlerRegistry,
     Layer.mergeAll(
       Layer.provide(TransactionPortLive, infra),
+      fixtureProfileLayer,
+      Layer.provide(WorkspaceResourceActivationStoreLive, infra),
       Layer.provide(ProjectRepositoryLive, infra),
       Layer.provide(WorkspaceRepositoryLive, infra),
       Layer.provide(WorkRepositoryLive, infra),

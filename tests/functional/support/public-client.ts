@@ -22,7 +22,6 @@ export interface PublicProjectResourceCatalog {
     readonly displayName: string;
     readonly available: boolean;
   }>;
-  readonly conversationOnlySupported: true;
 }
 
 export const waitForPublic = async <A>(
@@ -210,34 +209,28 @@ export const createFunctionalProject = async (
   name: string,
   options: {
     readonly rootWorkspacePolicy?: Readonly<Record<string, unknown>>;
-    readonly resourceSelection?: "ConversationOnly" | "Profile";
+    readonly resourceSelection?: "Profile";
   } = {},
 ): Promise<FunctionalProject> => {
   const projectId = functionalId("prj");
   const rootWorkspaceId = functionalId("ws");
   const rootSessionId = functionalId("ses");
-  const mode = options.resourceSelection ?? "ConversationOnly";
-  let resourceSelection: Record<string, string>;
-  if (mode === "ConversationOnly") {
-    resourceSelection = { _tag: "ConversationOnly" };
-  } else {
-    const catalog = await client.projectResources();
-    const available = catalog.profiles.filter((profile) => profile.available);
-    if (available.length !== 1) {
-      throw new Error(
-        `CreateProject Profile fixture requires exactly one available host profile; received ${available.length}`,
-      );
-    }
-    const profile = available[0];
-    if (profile === undefined) {
-      throw new Error("CreateProject Profile catalog lost its only entry");
-    }
-    resourceSelection = {
-      _tag: "Profile",
-      resourceProfileRef: profile.resourceProfileRef,
-      version: profile.version,
-    };
+  const catalog = await client.projectResources();
+  const available = catalog.profiles.filter((profile) => profile.available);
+  if (available.length !== 1) {
+    throw new Error(
+      `CreateProject Profile fixture requires exactly one available host profile; received ${available.length}`,
+    );
   }
+  const profile = available[0];
+  if (profile === undefined) {
+    throw new Error("CreateProject Profile catalog lost its only entry");
+  }
+  const resourceSelection = {
+    _tag: "Profile",
+    resourceProfileRef: profile.resourceProfileRef,
+    version: profile.version,
+  };
   await client.command(projectId, "CreateProject", {
     name,
     revision: 0,

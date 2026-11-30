@@ -7,7 +7,6 @@ const json = (body: unknown) =>
 const catalog = () =>
   json({
     profiles: [],
-    conversationOnlySupported: true,
     directorySelectionSupported: true,
   });
 const selected = {

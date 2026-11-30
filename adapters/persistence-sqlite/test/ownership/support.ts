@@ -291,7 +291,11 @@ export const seed = Effect.gen(function* () {
         projectPolicyRevision: parse(Revision)(0),
         defaultConfiguration: {},
         environmentRef: "local",
-        resourceSource: { _tag: "ConversationOnly" },
+        resourceSource: {
+          _tag: "Profile",
+          resourceProfileRef: "project-root",
+          version: "v1",
+        },
         lifecycle: "Open",
         revision: parse(Revision)(0),
       });
