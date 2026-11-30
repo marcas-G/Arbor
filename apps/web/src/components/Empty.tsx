@@ -44,7 +44,9 @@ export function Empty({
       className={cn(
         "arbor-empty flex flex-col gap-ui-2 rounded-sm bg-transparent px-ui-3 py-ui-3",
         panel
-          ? "min-h-[14rem] items-center justify-center border border-dashed border-border bg-surface-subtle/35 px-6 py-8 text-center"
+          ? loading
+            ? "min-h-[14rem] items-center justify-center px-6 py-8 text-center"
+            : "min-h-[14rem] items-center justify-center border border-dashed border-border bg-surface-subtle/35 px-6 py-8 text-center"
           : "items-start",
         className,
       )}
