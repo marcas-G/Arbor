@@ -24,11 +24,14 @@ const styles = {
     "flex items-center gap-ui-2 m-0 px-ui-3 py-ui-2 border-b border-solid border-border bg-rail font-sans text-small font-semibold text-foreground",
   rowList: "flex flex-col divide-y divide-border m-0 p-0 list-none",
   rowButton:
-    'flex flex-wrap items-center justify-between w-full min-w-0 gap-[var(--arbor-space-1)_var(--arbor-space-3)] px-ui-3 py-ui-2 border-0 border-l-2 border-solid border-l-attention bg-card text-foreground font-sans text-left cursor-pointer transition-colors [&:hover]:bg-surface-subtle [&[aria-pressed="true"]]:border-l-primary [&[aria-pressed="true"]]:bg-accent [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]',
+    'flex w-full min-w-0 flex-col items-stretch gap-ui-1.5 px-ui-3 py-ui-2.5 border-0 border-l-2 border-solid border-l-attention bg-card text-foreground font-sans text-left cursor-pointer transition-colors [&:hover]:bg-surface-subtle [&[aria-pressed="true"]]:border-l-primary [&[aria-pressed="true"]]:bg-accent [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]',
   rowMeta: "flex flex-wrap items-center gap-ui-1",
+  rowSummary: "font-sans text-small font-medium leading-snug wrap-anywhere",
+  rowFooter:
+    "flex min-w-0 flex-wrap items-center justify-between gap-x-ui-3 gap-y-1 text-caption",
   targetPreview: "text-muted-foreground text-caption wrap-anywhere",
   inspectionPanel:
-    "sticky top-[54px] min-w-0 min-h-[20rem] p-ui-4 border border-solid border-border rounded-md bg-card max-[63.99rem]:hidden",
+    "sticky top-[54px] min-w-0 min-h-[16rem] p-ui-3 border border-solid border-border rounded-md bg-card max-[63.99rem]:hidden",
   inspection: "flex flex-col items-start gap-ui-3 min-w-0",
   inspectionHeading:
     "flex items-start justify-between w-full gap-ui-2 border-b border-solid border-border pb-ui-2 [&_h2]:m-0 [&_h2]:text-foreground [&_h2]:text-title [&_h2]:font-semibold [&_h2]:wrap-anywhere",

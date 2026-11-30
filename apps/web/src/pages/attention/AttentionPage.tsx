@@ -531,13 +531,20 @@ export function AttentionPage({
                                         }
                                       />
                                     </span>
-                                    <span>{row.summaryRef}</span>
-                                    <TimeText at={row.occurredAt} />
-                                    <span className={styles.targetPreview}>
-                                      {t(
-                                        "views.attentionPage.targetWorkspacePreview",
-                                      )}{" "}
-                                      · {rowWorkspaceName}
+                                    <span className={styles.rowSummary}>
+                                      {row.summaryRef}
+                                    </span>
+                                    <span className={styles.rowFooter}>
+                                      <span className={styles.targetPreview}>
+                                        {t(
+                                          "views.attentionPage.targetWorkspacePreview",
+                                        )}{" "}
+                                        · {rowWorkspaceName}
+                                      </span>
+                                      <TimeText
+                                        at={row.occurredAt}
+                                        className="shrink-0 text-caption"
+                                      />
                                     </span>
                                   </button>
                                 </li>

@@ -13,11 +13,11 @@ const styles = {
   sourceProblem:
     "flex flex-col gap-ui-2 [&_h2]:m-0 [&_h2]:text-foreground [&_h2]:text-small",
   masterDetail:
-    "grid grid-cols-[minmax(18rem,_0.85fr)_minmax(24rem,_1.15fr)] items-start gap-2 min-w-0 max-[63.99rem]:grid-cols-1",
+    "grid grid-cols-[minmax(18rem,_0.85fr)_minmax(24rem,_1.15fr)] items-start gap-ui-3 min-w-0 max-[63.99rem]:grid-cols-1",
   listPanel:
     "min-w-0 border border-solid border-border rounded-md bg-card flex flex-col overflow-hidden",
   detailPanel:
-    "min-w-0 border border-solid border-border rounded-md bg-card min-h-[22rem] p-ui-5 max-[63.99rem]:hidden",
+    "min-w-0 border border-solid border-border rounded-md bg-card min-h-[16rem] p-ui-4 max-[63.99rem]:hidden",
   listHeader:
     "flex items-center justify-between gap-ui-2 px-ui-3 py-ui-2 border-b border-solid border-border bg-rail [&_h2]:m-0 [&_h2]:text-foreground [&_h2]:text-small [&_h2]:font-semibold",
   list: "flex flex-col divide-y divide-border m-0 p-0 list-none",
