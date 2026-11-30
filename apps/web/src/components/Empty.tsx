@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "../lib/utils.js";
 import { Button } from "./Button.js";
 import { Icon } from "./Icon.js";
 
@@ -28,29 +29,58 @@ function isEmptyAction(value: ReactNode | EmptyAction): value is EmptyAction {
 export function Empty({
   children,
   action,
+  variant = "quiet",
+  className,
 }: {
   readonly children: ReactNode;
   readonly action?: ReactNode | EmptyAction | undefined;
+  readonly variant?: "quiet" | "panel" | undefined;
+  readonly className?: string | undefined;
 }) {
+  const panel = variant === "panel";
   return (
     <div
-      className="arbor-empty flex flex-col items-start gap-ui-2 rounded-sm bg-transparent px-ui-3 py-ui-3"
+      className={cn(
+        "arbor-empty flex flex-col gap-ui-2 rounded-sm bg-transparent px-ui-3 py-ui-3",
+        panel
+          ? "min-h-[14rem] items-center justify-center border border-dashed border-border bg-surface-subtle/35 px-6 py-8 text-center"
+          : "items-start",
+        className,
+      )}
       role={action === undefined ? "status" : undefined}
       aria-live={action === undefined ? "polite" : undefined}
     >
-      <span className="flex items-start gap-ui-2">
+      <span
+        className={cn(
+          "flex items-start gap-ui-2",
+          panel && "flex-col items-center gap-3",
+        )}
+      >
         <span
-          className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-sm bg-surface-subtle text-branch"
+          className={cn(
+            "mt-0.5 grid size-5 shrink-0 place-items-center rounded-sm bg-surface-subtle text-branch",
+            panel && "mt-0 size-10 rounded-md border border-border bg-card",
+          )}
           aria-hidden="true"
         >
-          <Icon name="leaf" size={13} />
+          <Icon name="leaf" size={panel ? 18 : 13} />
         </span>
-        <span className="arbor-empty-text text-subtle text-small not-italic">
+        <span
+          className={cn(
+            "arbor-empty-text text-subtle text-small not-italic",
+            panel && "max-w-[32rem] text-body leading-relaxed",
+          )}
+        >
           {children}
         </span>
       </span>
       {action === undefined ? null : (
-        <div className="arbor-empty-action flex justify-start">
+        <div
+          className={cn(
+            "arbor-empty-action flex justify-start",
+            panel && "justify-center",
+          )}
+        >
           {isEmptyAction(action) ? (
             <Button variant="quiet" onClick={action.onClick}>
               {action.label}

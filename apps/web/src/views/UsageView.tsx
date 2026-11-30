@@ -72,7 +72,7 @@ export function UsageView({
         )}
       </fieldset>
       {res.rows.length === 0 ? (
-        <Empty>{t("views.usage.empty")}</Empty>
+        <Empty variant="panel">{t("views.usage.empty")}</Empty>
       ) : compact ? (
         <ul
           className={styles.mobileRows}

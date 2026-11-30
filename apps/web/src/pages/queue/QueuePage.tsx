@@ -379,7 +379,7 @@ export function QueuePage({
     return (
       <div className={styles.page}>
         <QueueHeader />
-        <Empty>{t("views.queuePage.empty")}</Empty>
+        <Empty variant="panel">{t("views.queuePage.empty")}</Empty>
       </div>
     );
   }
@@ -443,7 +443,7 @@ export function QueuePage({
           ) : inboxProblems.length > 0 || verificationProblems.length > 0 ? (
             <Empty>{t("views.queuePage.partialUnavailable")}</Empty>
           ) : (
-            <Empty>{t("views.queuePage.empty")}</Empty>
+            <Empty variant="panel">{t("views.queuePage.empty")}</Empty>
           )}
         </Card>
       ) : (

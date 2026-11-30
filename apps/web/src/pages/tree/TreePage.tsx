@@ -215,7 +215,7 @@ export function TreePage({
               }}
             />
           ) : presented === null || presented === undefined ? (
-            <Empty>{t("views.tree.unavailable")}</Empty>
+            <Empty variant="panel">{t("views.tree.unavailable")}</Empty>
           ) : (
             <ul className={styles.list}>
               {nodes.map((node) => (
@@ -238,7 +238,7 @@ export function TreePage({
         >
           {selected === null ? (
             <Card title={t("views.tree.detailTitle")}>
-              <Empty>{t("views.tree.selectHint")}</Empty>
+              <Empty variant="panel">{t("views.tree.selectHint")}</Empty>
             </Card>
           ) : (
             <MiniDetail node={selected} projectId={route.projectId} />

@@ -394,7 +394,7 @@ export function AttentionPage({
             </p>
           ) : null}
           {rows.length === 0 ? (
-            <Empty>{t("views.attentionPage.empty")}</Empty>
+            <Empty variant="panel">{t("views.attentionPage.empty")}</Empty>
           ) : (
             <>
               <fieldset className={styles.filterBar}>
@@ -450,7 +450,7 @@ export function AttentionPage({
                 ) : null}
               </fieldset>
               {groups.length === 0 ? (
-                <Empty>{t("views.attentionPage.empty")}</Empty>
+                <Empty variant="panel">{t("views.attentionPage.empty")}</Empty>
               ) : (
                 <div className={styles.inspectionLayout}>
                   <section
