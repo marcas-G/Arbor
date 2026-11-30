@@ -15,6 +15,7 @@ import {
   p7SeedProject,
   p7TestActor,
 } from "../../../tests/support/consumer-harness.js";
+import { fixtureProfiles } from "../../../tests/support/directory-project-fixture.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import {
   isWindowsPathQualificationEnabled,
@@ -129,6 +130,7 @@ const runWithDatabase = <A, R>(
       Effect.provide(
         program,
         buildSingleWorkspaceLayer({
+          projectResourceProfiles: fixtureProfiles(),
           databaseFile: filename,
           providerTurns: [],
         }),

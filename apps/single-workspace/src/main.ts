@@ -51,6 +51,10 @@ import { ProductionDaemonService, TransportBoundary } from "./production.js";
 import { makeHostProjectDirectories } from "./project-directories.js";
 import { projectResourceProfilesFromEnvironment } from "./project-resource-profiles.js";
 import {
+  schedulerWorkspaceRows,
+  workspaceCanRun,
+} from "./project-scheduler-scan.js";
+import {
   bindProcessExecutionModeSnapshot,
   findArborConfigFile,
   providerDeploymentOfConfig,
@@ -574,6 +578,7 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
         // The scoped scheduler still owns only this workspace, but must use
         // the Inbox-aware wake boundary so a durable WorkBlocked Parent entry
         // is re-admitted after restart just like it is in global mode.
+        if (!(yield* workspaceCanRun(config.workspaceId))) return;
         yield* consumeWorkspaceWake(
           config.workspaceId,
           { _tag: "Recovery" },
@@ -584,18 +589,9 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
         yield* resumeActiveExecution(config.workspaceId);
         return;
       }
-      const sql = yield* SqlClient;
-      // Drive EVERY workspace with runnable work (roots via their projects,
-      // child workspaces via their own open works) — a work assigned to a
-      // child workspace must not wait for a per-workspace config.
-      const rows = yield* sql.unsafe<{ workspace_id: string }>(
-        `SELECT DISTINCT w.workspace_id AS workspace_id
-           FROM works w JOIN workspaces ws ON ws.workspace_id = w.workspace_id
-          WHERE w.lifecycle = 'Open' AND ws.lifecycle = 'Active'
-          UNION
-         SELECT root_workspace_id AS workspace_id FROM projects WHERE lifecycle = 'Open'`,
+      const workspaceIds = schedulerWorkspaceTargets(
+        yield* schedulerWorkspaceRows,
       );
-      const workspaceIds = schedulerWorkspaceTargets(rows);
       reportSchedulerEvent({
         boundary: "WorkspaceScanComplete",
         tickSequence,

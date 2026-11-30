@@ -186,7 +186,7 @@ returns `None` when absent/NULL, and the stale check treats that as
 
 The FT-DG-01 OPEN-3 intent is additive and contains no resource address or
 Profile provenance. It is created only for a new Profile CreateProject after
-the handler has built the canonical Workspace boundary; ConversationOnly has
+the handler has built the canonical Workspace boundary; historical ConversationOnly Projects have
 no intent. There is no migration backfill from historical Workspace paths or
 missing ownership claims.
 
@@ -584,7 +584,8 @@ migration remains in force.
 
 `resource_source_json` stores the exact P1 `ProjectResourceSource` tagged
 union: `Profile` requires non-empty string `resourceProfileRef` and `version`;
-`ConversationOnly` and `LegacyUnknown` have no additional fields. The
+`ConversationOnly` and `LegacyUnknown` have no additional fields and are
+read for historical provenance only; new inserts require `Profile`. The
 ProjectRepository decoder is strict over JSON syntax, tag, exact owned fields,
 and primitive values. Invalid stored values fail as persistence corruption;
 they are not repaired or coerced to `LegacyUnknown`. Application Project

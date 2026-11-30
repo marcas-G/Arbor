@@ -23,3 +23,6 @@ adapters/sandbox-windows/test/native/*.cs text eol=lf
 *.sqlite binary
 
 planning/** linguist-documentation=true
+
+# In this signed-off unified diff a space represents an empty context line.
+docs/proposals/2026-11-30-retire-conversation-only/landing.patch whitespace=-blank-at-eol,-blank-at-eof

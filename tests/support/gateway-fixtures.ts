@@ -40,14 +40,20 @@ import {
   MessageStore,
   type MessageStoreService,
   ProjectRepository,
+  ProjectResourceProfilePort,
   SessionRepository,
   WorkRepository,
   type WorkRepositoryService,
   WorkspaceRepository,
   type WorkspaceRepositoryService,
+  WorkspaceResourceActivationStore,
   WorkWaitStore,
 } from "../../packages/ports/src/index.js";
 import { NoHoldWorkReadmissionGateStoreService } from "../../packages/testkit/src/index.js";
+import {
+  ensureActivationFixture,
+  fixtureSelection,
+} from "./directory-project-fixture.js";
 import { ensureLegacyProjectResourceSourceFixture } from "./legacy-project-resource-source.js";
 
 /** Single shared CreateProject seed behind the P1 (application-harness),
@@ -64,6 +70,7 @@ export const seedProjectViaGateway = (args: {
 }) =>
   Effect.gen(function* () {
     yield* ensureLegacyProjectResourceSourceFixture();
+    yield* ensureActivationFixture;
     const gateway = yield* CommandGateway;
     const payload: CreateProjectPayload = {
       name: args.name,
@@ -88,7 +95,7 @@ export const seedProjectViaGateway = (args: {
           interfaces: [],
         },
         responsibilityRevision: parse(ResponsibilityRevision)(0),
-        resourceSelection: { _tag: "ConversationOnly" },
+        resourceSelection: fixtureSelection,
         agentBinding: responsibilityBound(args.rootWorkspaceId),
         workspacePolicy: makeWorkspacePolicy(),
         workspacePolicyRevision: parse(Revision)(0),
@@ -178,6 +185,8 @@ export const makeGovernanceCommandRegistryLive = (options: {
 }): Layer.Layer<
   CommandHandlerRegistry,
   never,
+  | ProjectResourceProfilePort
+  | WorkspaceResourceActivationStore
   | ProjectRepository
   | WorkspaceRepository
   | SessionRepository
@@ -203,7 +212,14 @@ export const makeGovernanceCommandRegistryLive = (options: {
       const messages = yield* MessageStore;
       const deliverables = yield* DeliverableRepository;
       const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-        ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+        ...makeP1CommandHandlers({
+          projects,
+          workspaces,
+          sessions,
+          works,
+          projectResourceProfiles: yield* ProjectResourceProfilePort,
+          activations: yield* WorkspaceResourceActivationStore,
+        }),
         ...makeP2CommandHandlers({
           projects,
           workspaces,

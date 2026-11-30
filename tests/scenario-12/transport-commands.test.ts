@@ -512,7 +512,7 @@ describe("transport forwards Commands through the composition root (EC-11)", () 
         lifecycle: "Open",
         revision: 0,
       });
-      expect(outcome.projectEvents).toBe(2);
+      expect(outcome.projectEvents).toBe(3); // Creation also records resource activation.
       expect(outcome.receipts).toBe(0);
     },
   );

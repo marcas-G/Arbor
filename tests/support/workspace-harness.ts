@@ -16,6 +16,7 @@ import {
   TransactionPortLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
+  WorkspaceResourceActivationStoreLive,
   WorkWaitStoreLive,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import {
@@ -46,6 +47,7 @@ import {
   type WorkspaceRepository,
   type WorkspaceRepositoryService,
 } from "../../packages/ports/src/index.js";
+import { fixtureProfileLayer } from "./directory-project-fixture.js";
 import {
   gatewayEventTypes,
   makeGovernanceCommandHandlers,
@@ -106,6 +108,8 @@ export const makeP6App = (
     workspaceCommandHandlerRegistry,
     Layer.mergeAll(
       Layer.provide(TransactionPortLive, infra),
+      fixtureProfileLayer,
+      Layer.provide(WorkspaceResourceActivationStoreLive, infra),
       Layer.provide(ProjectRepositoryLive, infra),
       Layer.provide(WorkspaceRepositoryLive, infra),
       Layer.provide(WorkRepositoryLive, infra),

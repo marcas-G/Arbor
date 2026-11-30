@@ -10,6 +10,7 @@ import {
   CommandId,
   ExecutionId,
   executionEpisode,
+  isHistoricalUnboundProject,
   parse,
 } from "@arbor/domain";
 import type {
@@ -120,6 +121,7 @@ export const recoverConversationResponseAdmission = (
   dependencies: Pick<
     ConversationResponseTriggerDependencies,
     | "gateway"
+    | "projects"
     | "jobs"
     | "attempts"
     | "executions"
@@ -138,6 +140,11 @@ export const recoverConversationResponseAdmission = (
     )).filter((job) => projectId === undefined || job.projectId === projectId);
     const recovered: string[] = [];
     for (const job of eligible) {
+      const owner = yield* dependencies.tx.transact(
+        dependencies.projects.findById(job.projectId),
+      );
+      if (Option.isNone(owner) || isHistoricalUnboundProject(owner.value))
+        continue;
       const attemptNo = job.nextAttemptNo;
       const executionId = executionIdOf(job.messageId, attemptNo);
       const execution = yield* dependencies.tx.transact(
@@ -276,6 +283,11 @@ export const runConversationResponseTrigger = (
   projectId: ProjectId,
 ): Effect.Effect<ReadonlyArray<string>, ConversationResponseRuntimeError> =>
   Effect.gen(function* () {
+    const project = yield* dependencies.tx.transact(
+      dependencies.projects.findById(projectId),
+    );
+    if (Option.isNone(project)) return ["skipped:ProjectNotFound"];
+    if (isHistoricalUnboundProject(project.value)) return [];
     if (dependencies.executions.findById !== undefined) {
       const recovered = yield* recoverConversationResponseAdmission(
         dependencies as ConversationResponseTriggerDependencies & {
@@ -293,10 +305,7 @@ export const runConversationResponseTrigger = (
       dependencies.jobs.listEligible(now),
     )).filter((job) => job.projectId === projectId);
     if (eligible.length === 0) return [];
-    const project = yield* dependencies.tx.transact(
-      dependencies.projects.findById(projectId),
-    );
-    if (Option.isNone(project)) return ["skipped:ProjectNotFound"];
+
     const records: string[] = [];
     if (project.value.lifecycle === "Closed") {
       for (const job of eligible) {

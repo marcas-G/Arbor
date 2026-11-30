@@ -16,7 +16,11 @@ const projects = [
     rootWorkspaceId: "ws_first",
     revision: 2,
     updatedAt: "2026-11-11T12:00:00.000Z",
-    resourceSource: { _tag: "ConversationOnly" },
+    resourceSource: {
+      _tag: "Profile",
+      resourceProfileRef: "project-root",
+      version: "v1",
+    },
   },
   {
     projectId: "prj_archived",
@@ -67,7 +71,7 @@ const installFetch = () => {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
     String(input) === "/projects"
       ? response({ projects })
-      : response({ profiles: [], conversationOnlySupported: true }),
+      : response({ profiles: [] }),
   );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -221,7 +225,6 @@ describe("existing project directory", () => {
           ? response({ projects: [] })
           : response({
               profiles: [],
-              conversationOnlySupported: true,
               directorySelectionSupported: true,
             }),
       ),

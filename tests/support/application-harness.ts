@@ -14,6 +14,7 @@ import {
   TransactionPortLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
+  WorkspaceResourceActivationStoreLive,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import {
   type CommandGateway,
@@ -39,6 +40,7 @@ import {
   ExecutionRepository,
   InboxProjectionStore,
   ProjectRepository,
+  ProjectResourceProfilePort,
   SessionRepository,
   type TransactionOperationalFailure,
   TransactionPort,
@@ -46,7 +48,12 @@ import {
   TransactionScope,
   WorkRepository,
   WorkspaceRepository,
+  WorkspaceResourceActivationStore,
 } from "../../packages/ports/src/index.js";
+import {
+  ensureActivationFixture,
+  fixtureProfileLayer,
+} from "./directory-project-fixture.js";
 import {
   gatewayEventTypes,
   seedProjectViaGateway,
@@ -68,6 +75,8 @@ export const makeP1App = (
       ? Layer.provide(TransactionPortLive, infra)
       : Layer.provide(transaction, infra);
   const deps = Layer.mergeAll(
+    fixtureProfileLayer,
+    Layer.provide(WorkspaceResourceActivationStoreLive, infra),
     transactionLayer,
     Layer.provide(CommandStoreLive, infra),
     Layer.provide(DomainEventJournalLive, infra),
@@ -90,7 +99,14 @@ export const makeP1App = (
       const responseJobs = yield* ConversationResponseJobStore;
       const inbox = yield* InboxProjectionStore;
       const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-        ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+        ...makeP1CommandHandlers({
+          projects,
+          workspaces,
+          sessions,
+          works,
+          projectResourceProfiles: yield* ProjectResourceProfilePort,
+          activations: yield* WorkspaceResourceActivationStore,
+        }),
         ...makeP15CommandHandlers({
           projects,
           executions,
@@ -137,8 +153,10 @@ export const countRows = (table: string) =>
 
 export const eventTypes = gatewayEventTypes;
 
-export const ensureProjectResourceSourceTestColumn =
-  ensureLegacyProjectResourceSourceFixture;
+export const ensureProjectResourceSourceTestColumn = () =>
+  ensureLegacyProjectResourceSourceFixture().pipe(
+    Effect.andThen(ensureActivationFixture),
+  );
 
 export const seedProject = (args: {
   readonly projectId: ProjectId;

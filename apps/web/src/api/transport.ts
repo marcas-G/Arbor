@@ -171,7 +171,6 @@ export interface ProjectResourceProfileEntry {
 
 export interface ProjectResourceCatalog {
   readonly profiles: ReadonlyArray<ProjectResourceProfileEntry>;
-  readonly conversationOnlySupported: true;
   readonly directorySelectionSupported?: boolean;
 }
 
@@ -235,7 +234,7 @@ export const fetchProjectResources = async (
     };
   }
   const dto = body as Record<string, unknown>;
-  if (dto.conversationOnlySupported !== true || !Array.isArray(dto.profiles)) {
+  if (!Array.isArray(dto.profiles)) {
     return {
       ok: false,
       problem: localProblem("project-resources/invalid-response"),
@@ -272,7 +271,6 @@ export const fetchProjectResources = async (
     ok: true,
     dto: {
       profiles,
-      conversationOnlySupported: true,
       ...(dto.directorySelectionSupported === true
         ? { directorySelectionSupported: true }
         : {}),

@@ -10,6 +10,7 @@ let fixture: ProductionFixture;
 
 test.beforeAll(async () => {
   fixture = await startProductionFixture({
+    daemonEnvironment: { ARBOR_FUNCTIONAL_DIRECTORY_SELECTION: "1" },
     reply: (call) => {
       const messages = JSON.stringify(call.messages);
       const marker = /UI-FUNCTIONAL-[A-Z0-9-]+/u.exec(messages)?.[0];
@@ -29,14 +30,11 @@ test("a user creates a project, chats, and sees the answer after restart", async
   await page.goto(fixture.baseUrl);
 
   await expect(page.getByRole("heading", { name: "打开项目" })).toBeVisible();
-  const conversationOnly = page.getByRole("radio", { name: "仅对话" });
-  await expect(conversationOnly).toBeVisible();
-  await expect(conversationOnly).not.toBeChecked();
-  await expect(
-    page.getByText(/不能使用文件工具，也不能完成需要文件证据的\s*Work/u),
-  ).toBeVisible();
+  await expect(page.getByRole("radio", { name: "仅对话" })).toHaveCount(0);
+  await page
+    .getByLabel("项目目录", { exact: true })
+    .fill(fixture.workspaceDirectory);
   await page.getByLabel("项目名称").fill("功能测试项目");
-  await conversationOnly.click();
   await page.getByRole("button", { name: /^(开始使用|创建项目)$/u }).click();
 
   await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);

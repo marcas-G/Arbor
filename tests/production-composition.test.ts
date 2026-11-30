@@ -55,6 +55,10 @@ import {
   p7SeedProject,
 } from "./support/consumer-harness.js";
 import {
+  fixtureProfiles,
+  fixtureSelection,
+} from "./support/directory-project-fixture.js";
+import {
   createCurrentSchemaTestDatabaseFactory,
   withSchema44TestDatabase,
 } from "./support/schema44-database.js";
@@ -120,7 +124,7 @@ const createProjectPayload = (): CreateProjectPayload => ({
       interfaces: [],
     },
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: fixtureSelection,
     agentBinding: responsibilityBound(WORKSPACE),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -130,6 +134,7 @@ const createProjectPayload = (): CreateProjectPayload => ({
 
 const buildLayer = (dbFile: string) =>
   buildSingleWorkspaceLayer({
+    projectResourceProfiles: fixtureProfiles(),
     databaseFile: dbFile,
     projectId: PROJECT,
     authenticator: makeStaticAuthenticator({

@@ -53,6 +53,10 @@ import {
   secretRef,
   TransactionPort,
 } from "../packages/ports/dist/index.js";
+import {
+  fixtureProfiles,
+  fixtureSelection,
+} from "./support/directory-project-fixture.js";
 import { createCurrentSchemaTestDatabaseFactory } from "./support/schema44-database.js";
 
 let schema44Factory: Awaited<
@@ -237,7 +241,7 @@ const projectPayload: CreateProjectPayload = {
     name: "root",
     responsibilityDefinition: definition,
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: fixtureSelection,
     agentBinding: responsibilityBound(workspaceId),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -320,6 +324,7 @@ describe("sentinel no-leak", () => {
 
     const database = schema44Factory.create();
     const app = buildSingleWorkspaceLayer({
+      projectResourceProfiles: fixtureProfiles(),
       databaseFile: database.databaseFilename,
       providerTurns: turns,
       secretRef: secretRef(sentinelEnv),

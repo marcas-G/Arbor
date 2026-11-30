@@ -38,7 +38,7 @@ validator。
 
 | commandType | Payload / codec owner | External origin policy |
 |---|---|---|
-| `CreateProject` | P1 `01` §5 | human/bootstrap; v2 form selects a host Profile or ConversationOnly; never accepts a client filesystem path |
+| `CreateProject` | P1 `01` §5 | human/bootstrap; v2 form requires a host-admitted directory Profile; never accepts a client filesystem path |
 | `CreateChildWorkspace` | P1 `01` §6 | reject external |
 | `AssignWork` | P1 `01` §7 | reject external; agent-originated |
 | `RenameProject` | P15 project-management `01` | authenticated local human external governance only; P12 authenticated-human classification and exact actor/principal match; exact P15 ProjectGovernanceAuthority; no Agent origin |
@@ -149,8 +149,8 @@ Recovery / ops 通道（如 recovery settlement）不经过外部 command regist
 4. `payload`：仅由表单字段构造；不嵌入 server 未要求的字段。
 
 For CreateProject v2, the form's resource selector is populated only from the
-authenticated P12 `GET /project-resources` catalog or the explicit
-ConversationOnly choice. It constructs the closed P1 `01` ResourceSelection;
+authenticated P12 `GET /project-resources` catalog or a Profile returned
+by the host directory preparation flow. It constructs the closed P1 `01` ResourceSelection;
 it MUST NOT construct or submit rootWorkspace.resourceBoundary.addresses,
 absolute paths, Profile-derived canonical addresses, or a GitWorktree. The
 Profile ref/version is an input selector, not an authority fact. A retry keeps
@@ -165,12 +165,12 @@ changing the user's resource choice:
   Profile ref/version. The displayed friendly name makes the selection visible;
   submitting the form uses that selected Profile.
 - If there are no available Profiles, the form MUST NOT infer an empty
-  ResourceBoundary or submit CreateProject by default. It explains that a
-  ConversationOnly Project cannot use file tools or complete Work requiring
-  file evidence, and requires the user to explicitly select ConversationOnly
-  before submission.
+  ResourceBoundary. If the host supports directory preparation, it may still
+  prepare a directory. Without a valid selection, explain the missing directory
+  and do not submit. Bootstrap, project center and settings expose no unbound
+  creation control.
 - Unavailable catalog entries are not auto-selected. The form does not
-  reinterpret a stale/unavailable Profile selection as ConversationOnly; the
+  substitute another resource or allow unbound creation; the
   user must make an explicit valid selection.
 
 ## 4. 特殊约束：`SelectCurrentWork`

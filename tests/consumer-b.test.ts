@@ -62,6 +62,10 @@ import {
   p7TestActor,
   p7TestPrincipal,
 } from "./support/consumer-harness.js";
+import {
+  projectFixtureDependencies,
+  projectFixtureLayer,
+} from "./support/directory-project-fixture.js";
 
 const WORK_1 = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
 const ASSIGN_CMD = parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789a1");
@@ -321,6 +325,7 @@ const makeMiniApp = (): Layer.Layer<MiniAppServices> => {
   const base = layer({ filename: ":memory:" });
   const infra = Layer.mergeAll(base, ClockLive, IdGeneratorLive);
   const repositories = Layer.mergeAll(
+    Layer.provide(projectFixtureLayer, infra),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),
@@ -339,7 +344,13 @@ const makeMiniApp = (): Layer.Layer<MiniAppServices> => {
         const verifications = yield* VerificationRepository;
         const acceptances = yield* AcceptanceRepository;
         const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-          ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+          ...makeP1CommandHandlers({
+            projects,
+            workspaces,
+            sessions,
+            works,
+            ...(yield* projectFixtureDependencies),
+          }),
           makeCompleteWorkHandler({
             works,
             workspaces,

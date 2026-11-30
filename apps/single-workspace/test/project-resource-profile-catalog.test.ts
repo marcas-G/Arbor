@@ -329,7 +329,6 @@ describe("host ProjectResourceProfilePort", () => {
               available: true,
             },
           ],
-          conversationOnlySupported: true,
         },
       });
       expect(JSON.stringify(body)).not.toContain(directory);
@@ -364,7 +363,7 @@ describe("host ProjectResourceProfilePort", () => {
       );
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({
-        body: { profiles: [], conversationOnlySupported: true },
+        body: { profiles: [] },
       });
     } finally {
       await handle.close();

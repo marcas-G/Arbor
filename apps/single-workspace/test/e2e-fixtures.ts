@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { fixtureSelection } from "../../../tests/support/directory-project-fixture.js";
 
 const uuidV7 = (): string => {
   const chars = randomUUID().replaceAll("-", "").split("");
@@ -52,7 +53,7 @@ const build = () => {
           interfaces: [],
         },
         responsibilityRevision: 0,
-        resourceSelection: { _tag: "ConversationOnly" },
+        resourceSelection: fixtureSelection,
         agentBinding: {
           _tag: "ResponsibilityBoundAgentBinding",
           workspaceId: rootWorkspaceId,

@@ -17,6 +17,7 @@ import {
   parse,
 } from "../../../packages/domain/src/index.js";
 import type { ModelCatalog } from "../../../packages/model-context/src/index.js";
+import { fixtureProfiles } from "../../support/directory-project-fixture.js";
 import {
   createCurrentSchemaTestDatabaseFactory,
   withSchema44TestDatabase,
@@ -86,6 +87,7 @@ describe("B01 L2 — public Human Input to durable transcript", () => {
         const client = makeRecordingProvider(assistantResponse, requests);
         const app = buildSingleWorkspaceLayer({
           databaseFile,
+          projectResourceProfiles: fixtureProfiles(directory),
           projectId,
           modelCatalog,
           modelRef,

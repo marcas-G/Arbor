@@ -109,8 +109,10 @@ const definition = {
 
 const payload = (
   request: RequestIds,
-  resourceSelection: CreateProjectPayload["rootWorkspace"]["resourceSelection"],
-): CreateProjectPayload => ({
+  resourceSelection:
+    | CreateProjectPayload["rootWorkspace"]["resourceSelection"]
+    | { readonly _tag: "ConversationOnly" },
+) => ({
   name: "F21 resource project",
   revision: parse(Revision)(0),
   projectPolicy: makeProjectPolicy(),
@@ -278,10 +280,16 @@ describe("F21 CreateProject v2 host resource admission", () => {
       const outsidePath = join(root, "unregistered-host-path");
       mkdirSync(outsidePath);
       const request = ids("a1");
+      const selected = payload(request, {
+        _tag: "Profile",
+        resourceProfileRef: "project-root",
+        version: "v1",
+      });
+      const { resourceSelection, ...rootWorkspace } = selected.rootWorkspace;
       const rawV1Payload = {
-        ...payload(request, { _tag: "ConversationOnly" }),
+        ...selected,
         rootWorkspace: {
-          ...payload(request, { _tag: "ConversationOnly" }).rootWorkspace,
+          ...rootWorkspace,
           resourceBoundary: {
             basisResponsibilityRevision: 0,
             addresses: [{ _tag: "FileTree", path: outsidePath }],
@@ -290,15 +298,8 @@ describe("F21 CreateProject v2 host resource admission", () => {
         },
       };
       const mixedPayload = {
-        ...payload(request, { _tag: "ConversationOnly" }),
-        rootWorkspace: {
-          ...payload(request, { _tag: "ConversationOnly" }).rootWorkspace,
-          resourceBoundary: {
-            basisResponsibilityRevision: 0,
-            addresses: [{ _tag: "FileTree", path: outsidePath }],
-          },
-          resourceBoundaryRevision: 0,
-        },
+        ...rawV1Payload,
+        rootWorkspace: { ...rawV1Payload.rootWorkspace, resourceSelection },
       };
       const response = await runWith(
         databaseFile,
@@ -331,7 +332,7 @@ describe("F21 CreateProject v2 host resource admission", () => {
   );
 
   itWithSchema44TestDatabase(
-    "commits the exact trusted Profile boundary atomically and makes ConversationOnly explicitly empty",
+    "commits the exact trusted Profile boundary atomically and rejects an unbound project without writing",
     async (database) => {
       const root = tempRoot();
       const directory = join(root, "registered-workspace");
@@ -353,6 +354,10 @@ describe("F21 CreateProject v2 host resource admission", () => {
               resourceProfileRef: "project-root",
               version: "v1",
             }),
+          );
+          const retiredReplay = yield* submit(
+            requestProfile,
+            payload(requestProfile, { _tag: "ConversationOnly" }),
           );
           const onlyConversation = yield* submit(
             requestConversation,
@@ -402,6 +407,7 @@ describe("F21 CreateProject v2 host resource admission", () => {
           return {
             selected,
             onlyConversation,
+            retiredReplay,
             profileBoundary: Option.isSome(profileWorkspace)
               ? profileWorkspace.value.resourceBoundary
               : null,
@@ -419,18 +425,16 @@ describe("F21 CreateProject v2 host resource admission", () => {
         ok: true,
         body: { resolution: "Committed" },
       });
+      expect(outcome.retiredReplay).toMatchObject({ ok: false, status: 400 });
       expect(outcome.onlyConversation).toMatchObject({
-        ok: true,
-        body: { resolution: "Committed" },
+        ok: false,
+        status: 400,
       });
       expect(outcome.profileBoundary).toEqual({
         basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
         addresses: [{ _tag: "FileTree", path: realpathSync(directory) }],
       });
-      expect(outcome.conversationBoundary).toEqual({
-        basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
-        addresses: [],
-      });
+      expect(outcome.conversationBoundary).toBeNull();
       expect(outcome.eventVersions).toEqual([
         {
           project_id: requestProfile.projectId,
@@ -450,16 +454,6 @@ describe("F21 CreateProject v2 host resource admission", () => {
         {
           project_id: requestProfile.projectId,
           event_type: "WorkspaceResourceActivationChanged",
-          event_version: 1,
-        },
-        {
-          project_id: requestConversation.projectId,
-          event_type: "ProjectCreated",
-          event_version: 1,
-        },
-        {
-          project_id: requestConversation.projectId,
-          event_type: "WorkspaceCreated",
           event_version: 1,
         },
       ]);
@@ -504,12 +498,12 @@ describe("F21 CreateProject v2 host resource admission", () => {
         expect.any(String),
       );
       expect(outcome.counts).toMatchObject({
-        projects: 2,
-        workspaces: 2,
-        sessions: 2,
-        events: 6,
+        projects: 1,
+        workspaces: 1,
+        sessions: 1,
+        events: 4,
         claims: 1,
-        receipts: 2,
+        receipts: 1,
         activationIntents: 1,
       });
     },
@@ -771,7 +765,7 @@ describe("F21 CreateProject v2 host resource admission", () => {
         resourceProfileRef: "project-root",
         version: "v1",
       });
-      const currentShape = payload(request, { _tag: "ConversationOnly" });
+      const currentShape = v2Payload;
       const { resourceSelection: _resourceSelection, ...legacyRoot } =
         currentShape.rootWorkspace;
       const legacyV1Payload = {

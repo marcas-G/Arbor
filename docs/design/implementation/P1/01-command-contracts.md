@@ -380,9 +380,9 @@ interface Project {
   readonly resourceSource: ProjectResourceSource;
 }
 
-type NewProjectResourceSource = Exclude<
+type NewProjectResourceSource = Extract<
   ProjectResourceSource,
-  { readonly _tag: "LegacyUnknown" }
+  { readonly _tag: "Profile" }
 >;
 
 interface CreateProjectInput {
@@ -405,9 +405,8 @@ interface CreateProjectInput {
     responsibilityDefinition: ResponsibilityDefinition
     responsibilityRevision: ResponsibilityRevision
     resourceSelection:
-      | { _tag: "Profile"; resourceProfileRef: ResourceProfileRef;
-          version: ResourceProfileVersion }
-      | { _tag: "ConversationOnly" }
+      { _tag: "Profile"; resourceProfileRef: ResourceProfileRef;
+        version: ResourceProfileVersion }
     agentBinding: ResponsibilityBoundAgentBinding
     workspacePolicy: WorkspacePolicy
     workspacePolicyRevision: Revision
@@ -436,8 +435,7 @@ For Profile selection, the handler resolves the exact ref/version through the
 P1 `02` ProjectResourceProfilePort only after CommandGateway's existing receipt
 tuple check has found no row. The port returns a trusted host-canonical
 FileTree address from its immutable in-memory snapshot; it performs no slow
-filesystem I/O in the semantic transaction. ConversationOnly constructs an
-empty ResourceBoundary. In both cases the handler sets the initial
+filesystem I/O in the semantic transaction. There is no empty-boundary creation path. The handler sets the initial
 ResourceBoundary basis to the root Responsibility revision and initial
 boundary revision to 0; no caller-supplied address or boundary revision is
 copied.
@@ -448,13 +446,12 @@ their payloads, and relative order remain unchanged. For a non-empty Profile
 boundary only, the command additionally writes the P1-owned
 `WorkspaceResourceActivationIntent(Pending)` and appends
 `WorkspaceResourceActivationChanged(Pending)` after WorkspaceCreated in this
-same transaction. ConversationOnly has no intent and no activation event. The
+same transaction. The
 canonical Workspace ResourceBoundary persisted by this command is the resource
 truth. The Project persists the selected `resourceSource` in the same existing
 transaction as its other state. The handler derives it directly from the v2
-selector: `Profile` copies the exact ref/version and `ConversationOnly` stays
-tagged; `LegacyUnknown` is migration/read compatibility state and cannot be
-created by a new CreateProject command. This source records the historical
+selector: `Profile` copies the exact ref/version. `ConversationOnly` and
+`LegacyUnknown` are historical read values only; neither is a new-write source. This source records the historical
 choice only: it is not authority, does not retarget the Workspace boundary,
 and contains no filesystem path. Existing Projects receive
 `LegacyUnknown` in migration 0042 without inference from Workspace state,
@@ -462,6 +459,8 @@ events, receipts, host catalog, or filesystem. ProjectCreated and
 WorkspaceCreated EventVersion-1 payloads and their relative order remain
 unchanged.
 
+A retired `ConversationOnly` request is rejected by the current wire codec
+before lookup, even with its historical CommandId. No receipt is deleted.
 Historical CreateProject v1 requests/receipts remain preserve-only. A raw v1
 address payload is rejected by the strict current codec before Resolver or
 receipt lookup. A valid v2 request reusing a v1 CommandId reaches the normal
@@ -479,8 +478,7 @@ ProjectCreated → WorkspaceCreated
 
 No Session Domain Event (DID §5.3). Session created atomically.
 `WorkspaceResourceActivationChanged` is a separate operational status fact;
-it does not modify either existing event payload and is not written for the
-empty ConversationOnly boundary. P1 `05` owns its EventVersion-1 payload and
+it does not modify either existing event payload and is mandatory for each new Project. P1 `05` owns its EventVersion-1 payload and
 reader contract. A post-commit ownership failure cannot roll back this
 committed intent, these events, or the receipt.
 

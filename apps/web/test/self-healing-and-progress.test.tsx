@@ -202,7 +202,6 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
                   available: true,
                 },
               ],
-              conversationOnlySupported: true,
             },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
@@ -350,7 +349,7 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
         return new Response(
           JSON.stringify({
             ok: true,
-            body: { profiles: [], conversationOnlySupported: true },
+            body: { profiles: [] },
           }),
           { status: 200 },
         );

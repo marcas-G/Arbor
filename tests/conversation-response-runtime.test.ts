@@ -106,6 +106,7 @@ describe("ConversationResponse runtime", () => {
                     projectId,
                     rootWorkspaceId: workspaceId,
                     lifecycle: "Open",
+                    resourceSource: { _tag: "LegacyUnknown" },
                   } as never),
                 ),
             },

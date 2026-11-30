@@ -321,9 +321,7 @@ test("F21 public requests reject forged refs and free paths without creating Pro
     functionalId("prj"),
     basePayload("F21 forged Profile"),
   );
-  const rawPayload = basePayload("F21 raw path", {
-    _tag: "ConversationOnly",
-  });
+  const rawPayload = basePayload("F21 raw path");
   Object.assign(rawPayload.rootWorkspace, {
     resourceBoundary: {
       basisResponsibilityRevision: 0,

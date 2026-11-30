@@ -26,6 +26,10 @@ import {
   ProjectRepository,
   TransactionPort,
 } from "../../../packages/ports/src/index.js";
+import {
+  fixtureProfiles,
+  fixtureSelection,
+} from "../../support/directory-project-fixture.js";
 import { functionalId } from "../support/public-client.js";
 import {
   cloneFunctionalCurrentSchemaDatabase,
@@ -52,6 +56,7 @@ test("an orphaned conversation admission is surfaced for resend after restart", 
           program,
           buildSingleWorkspaceLayer({
             databaseFile,
+            projectResourceProfiles: fixtureProfiles(directory),
             governance: { authenticatedHumans: [human], directParentOf: [] },
           }),
         ),
@@ -135,7 +140,7 @@ test("an orphaned conversation admission is surfaced for resend after restart", 
               interfaces: [],
             },
             responsibilityRevision: 0,
-            resourceSelection: { _tag: "ConversationOnly" },
+            resourceSelection: fixtureSelection,
             agentBinding: {
               _tag: "ResponsibilityBoundAgentBinding",
               workspaceId,

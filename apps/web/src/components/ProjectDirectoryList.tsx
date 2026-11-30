@@ -111,130 +111,137 @@ export function ProjectDirectoryList({
         </Empty>
       ) : (
         <div className="grid min-w-0 divide-y divide-border overflow-hidden rounded-sm border border-solid border-border bg-card">
-          {projects.map((project) => (
-            <article
-              key={project.projectId}
-              aria-label={project.name}
-              className="flex flex-col bg-card"
-            >
-              <button
-                type="button"
-                className="aria-current:bg-accent group flex w-full cursor-pointer items-center justify-between gap-ui-2 border-0 bg-transparent px-ui-3 py-ui-2 text-left font-sans text-foreground transition-colors hover:bg-surface-subtle"
+          {projects.map((project) => {
+            const historical =
+              project.resourceSource?._tag === "ConversationOnly";
+            const canContinue = project.lifecycle === "Open" && !historical;
+            return (
+              <article
+                key={project.projectId}
                 aria-label={project.name}
-                aria-current={
-                  project.projectId === currentProjectId ? "true" : undefined
-                }
-                title={
-                  project.lifecycle === "Open"
-                    ? t("shell.projectDirectory.openProject")
-                    : t("shell.projectDirectory.viewHistory")
-                }
-                onClick={() =>
-                  openRoute({
-                    name: "workbench",
-                    projectId: project.projectId,
-                  })
-                }
+                className="flex flex-col bg-card"
               >
-                <span className="grid min-w-0 gap-0.5 wrap-anywhere">
-                  <span className="flex flex-wrap items-center gap-ui-2">
-                    <strong className="text-small font-semibold">
-                      {project.name}
-                    </strong>
-                    <span className="text-caption text-muted-foreground">
-                      {project.lifecycle === "Open"
-                        ? t("shell.projectDirectory.lifecycleOpen")
-                        : t("shell.projectDirectory.lifecycleArchived")}
+                <button
+                  type="button"
+                  className="aria-current:bg-accent group flex w-full cursor-pointer items-center justify-between gap-ui-2 border-0 bg-transparent px-ui-3 py-ui-2 text-left font-sans text-foreground transition-colors hover:bg-surface-subtle"
+                  aria-label={project.name}
+                  aria-current={
+                    project.projectId === currentProjectId ? "true" : undefined
+                  }
+                  title={
+                    canContinue
+                      ? t("shell.projectDirectory.openProject")
+                      : t("shell.projectDirectory.viewHistory")
+                  }
+                  onClick={() =>
+                    openRoute({
+                      name: "workbench",
+                      projectId: project.projectId,
+                    })
+                  }
+                >
+                  <span className="grid min-w-0 gap-0.5 wrap-anywhere">
+                    <span className="flex flex-wrap items-center gap-ui-2">
+                      <strong className="text-small font-semibold">
+                        {project.name}
+                      </strong>
+                      <span className="text-caption text-muted-foreground">
+                        {historical
+                          ? t("shell.projectDirectory.viewHistory")
+                          : project.lifecycle === "Open"
+                            ? t("shell.projectDirectory.lifecycleOpen")
+                            : t("shell.projectDirectory.lifecycleArchived")}
+                      </span>
                     </span>
-                  </span>
-                  {project.directoryPath ? (
-                    <span
-                      className="truncate font-mono text-caption text-muted-foreground"
-                      title={project.directoryPath}
-                    >
-                      {project.directoryPath}
-                    </span>
-                  ) : project.directoryPath === null ? (
-                    <span className="font-mono text-caption text-muted-foreground">
-                      {t("shell.projectDirectory.noFolder")}
-                    </span>
-                  ) : null}
-                  {project.updatedAt ? (
-                    <span className="text-caption text-subtle">
-                      {t("shell.projectDirectory.updatedAt")}{" "}
-                      <TimeText iso={project.updatedAt} />
-                    </span>
-                  ) : null}
-                </span>
-                {project.projectId === currentProjectId ? (
-                  <span className="shrink-0 rounded-sm border border-solid border-primary bg-accent px-1.5 py-0.5 text-caption font-medium text-accent-foreground">
-                    {t("shell.projectDirectory.currentBadge")}
-                  </span>
-                ) : (
-                  <Icon
-                    name="chevron"
-                    size={14}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                )}
-              </button>
-              {project.directoryPath || project.lifecycle === "Open" ? (
-                <div className="flex flex-wrap items-center gap-1 border-t border-solid border-border/60 bg-surface-subtle px-ui-2 py-1">
-                  {project.lifecycle === "Open" ? (
-                    <>
-                      <Button
-                        className="min-h-6 h-6 px-2 py-0 text-caption"
-                        onClick={() =>
-                          openRoute({
-                            name: "workspace",
-                            projectId: project.projectId,
-                            workspaceId: project.rootWorkspaceId,
-                            tab: "conversation",
-                          })
-                        }
+                    {project.directoryPath ? (
+                      <span
+                        className="truncate font-mono text-caption text-muted-foreground"
+                        title={project.directoryPath}
                       >
-                        {t("shell.projectDirectory.continueConversation")}
-                      </Button>
-                      <Button
-                        className="min-h-6 h-6 px-2 py-0 text-caption"
-                        onClick={() =>
-                          openRoute({
-                            name: "settings",
-                            projectId: project.projectId,
-                          })
-                        }
-                      >
-                        {t("shell.projectDirectory.manageProject")}
-                      </Button>
-                    </>
-                  ) : null}
-                  {project.directoryPath ? (
-                    <Button
-                      className="min-h-6 h-6 px-2 py-0 text-caption text-muted-foreground"
-                      onClick={() => {
-                        void (async () => {
-                          try {
-                            await navigator.clipboard.writeText(
-                              project.directoryPath ?? "",
-                            );
-                            setCopyStatus(
-                              t("shell.projectDirectory.copiedPath"),
-                            );
-                          } catch {
-                            setCopyStatus(
-                              t("shell.projectDirectory.copyFailed"),
-                            );
+                        {project.directoryPath}
+                      </span>
+                    ) : project.directoryPath === null ? (
+                      <span className="font-mono text-caption text-muted-foreground">
+                        {t("shell.projectDirectory.noFolder")}
+                      </span>
+                    ) : null}
+                    {project.updatedAt ? (
+                      <span className="text-caption text-subtle">
+                        {t("shell.projectDirectory.updatedAt")}{" "}
+                        <TimeText iso={project.updatedAt} />
+                      </span>
+                    ) : null}
+                  </span>
+                  {project.projectId === currentProjectId ? (
+                    <span className="shrink-0 rounded-sm border border-solid border-primary bg-accent px-1.5 py-0.5 text-caption font-medium text-accent-foreground">
+                      {t("shell.projectDirectory.currentBadge")}
+                    </span>
+                  ) : (
+                    <Icon
+                      name="chevron"
+                      size={14}
+                      className="shrink-0 text-muted-foreground"
+                    />
+                  )}
+                </button>
+                {project.directoryPath || canContinue ? (
+                  <div className="flex flex-wrap items-center gap-1 border-t border-solid border-border/60 bg-surface-subtle px-ui-2 py-1">
+                    {canContinue ? (
+                      <>
+                        <Button
+                          className="min-h-6 h-6 px-2 py-0 text-caption"
+                          onClick={() =>
+                            openRoute({
+                              name: "workspace",
+                              projectId: project.projectId,
+                              workspaceId: project.rootWorkspaceId,
+                              tab: "conversation",
+                            })
                           }
-                        })();
-                      }}
-                    >
-                      {t("shell.projectDirectory.copyPath")}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-            </article>
-          ))}
+                        >
+                          {t("shell.projectDirectory.continueConversation")}
+                        </Button>
+                        <Button
+                          className="min-h-6 h-6 px-2 py-0 text-caption"
+                          onClick={() =>
+                            openRoute({
+                              name: "settings",
+                              projectId: project.projectId,
+                            })
+                          }
+                        >
+                          {t("shell.projectDirectory.manageProject")}
+                        </Button>
+                      </>
+                    ) : null}
+                    {project.directoryPath ? (
+                      <Button
+                        className="min-h-6 h-6 px-2 py-0 text-caption text-muted-foreground"
+                        onClick={() => {
+                          void (async () => {
+                            try {
+                              await navigator.clipboard.writeText(
+                                project.directoryPath ?? "",
+                              );
+                              setCopyStatus(
+                                t("shell.projectDirectory.copiedPath"),
+                              );
+                            } catch {
+                              setCopyStatus(
+                                t("shell.projectDirectory.copyFailed"),
+                              );
+                            }
+                          })();
+                        }}
+                      >
+                        {t("shell.projectDirectory.copyPath")}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
       )}
     </section>

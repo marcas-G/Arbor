@@ -50,6 +50,10 @@ import {
   TransactionPort,
 } from "../../packages/ports/dist/index.js";
 import {
+  fixtureProfiles,
+  fixtureSelection,
+} from "../support/directory-project-fixture.js";
+import {
   createSchema44CaseDatabase,
   itWithCurrentAppTimeout,
 } from "./support.js";
@@ -98,7 +102,7 @@ const secretProjectPayload = (): CreateProjectPayload => ({
     name: "root",
     responsibilityDefinition: secretDefinition,
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: fixtureSelection,
     agentBinding: responsibilityBound(secretWorkspaceId),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -226,6 +230,7 @@ describe("-acceptance story 4 — secret store + no-leak invariant", () => {
       process.env[sentinelEnv] = sentinelValue;
       const database = createSchema44CaseDatabase();
       const app = buildSingleWorkspaceLayer({
+        projectResourceProfiles: fixtureProfiles(),
         databaseFile: database.databaseFilename,
         providerTurns: [
           [

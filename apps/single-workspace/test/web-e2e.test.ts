@@ -5,6 +5,7 @@ import { Principal, parse } from "@arbor/domain";
 import { Effect, Fiber } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fixtureProfiles } from "../../../tests/support/directory-project-fixture.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import { buildSingleWorkspaceLayer } from "../src/composition.js";
 import {
@@ -78,6 +79,7 @@ beforeAll(async () => {
                 yield* deployment.daemon.pollConsumers;
               }),
               buildSingleWorkspaceLayer({
+                projectResourceProfiles: fixtureProfiles(),
                 databaseFile: schema44DatabaseFile(),
                 authenticator: makeStaticAuthenticator({
                   [TOKEN]: HUMAN,
@@ -107,6 +109,7 @@ beforeAll(async () => {
         yield* Effect.promise(() => new Promise<never>(() => undefined));
       }),
       buildSingleWorkspaceLayer({
+        projectResourceProfiles: fixtureProfiles(),
         databaseFile: schema44DatabaseFile(),
         authenticator: makeStaticAuthenticator({
           [TOKEN]: HUMAN,

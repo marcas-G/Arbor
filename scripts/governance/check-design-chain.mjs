@@ -16,10 +16,14 @@ const titles = [
   "Arbor System Design Specification",
 ];
 
+const retirementManifest =
+  "docs/proposals/2026-11-30-retire-conversation-only/manifest.json";
 export const activeManifestSpecs = [
+  { manifestPath: retirementManifest, verifyTargetFiles: true, required: true },
   {
     manifestPath:
       "docs/proposals/2026-11-29-v1-backend-contract-alignment/manifest.json",
+    successorManifest: retirementManifest,
     verifyTargetFiles: true,
     required: true,
   },
@@ -38,7 +42,7 @@ function sha256Hex(bytes) {
 export function checkProposalManifest(
   readBytes,
   manifestPath,
-  { verifyTargetFiles = true } = {},
+  { verifyTargetFiles = true, successorManifest } = {},
 ) {
   const errors = [];
   let manifest;
@@ -87,9 +91,24 @@ export function checkProposalManifest(
     if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
       errors.push(`${manifestPath}: missing files[] entries`);
     } else {
+      // For overlapping targets verify the previous landing against the next
+      // accepted preimage. Non-overlapping targets still verify the live file.
+      const preimages = new Map();
+      if (successorManifest) {
+        try {
+          const successor = JSON.parse(
+            readBytes(successorManifest).toString("utf8"),
+          );
+          for (const file of successor.files)
+            preimages.set(file.path, file.beforeSha256);
+        } catch (error) {
+          errors.push(`${successorManifest}: cannot read successor: ${error}`);
+        }
+      }
       for (const entry of manifest.files) {
         try {
-          const actual = sha256Hex(readBytes(entry.path));
+          const actual =
+            preimages.get(entry.path) ?? sha256Hex(readBytes(entry.path));
           if (actual !== entry.afterSha256) {
             errors.push(
               `${manifestPath}: target ${entry.path} afterSha256 mismatch: expected ${entry.afterSha256}, got ${actual}`,
@@ -164,7 +183,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       ...checkProposalManifest(
         (path) => readFileSync(join(root, path)),
         spec.manifestPath,
-        { verifyTargetFiles: spec.verifyTargetFiles },
+        spec,
       ),
     );
   }

@@ -33,6 +33,7 @@ import {
   p7RootWorkspace,
   p7SeedProject,
 } from "../../support/consumer-harness.js";
+import { fixtureProfiles } from "../../support/directory-project-fixture.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../support/schema44-database.js";
 import {
   type ProductionFixture,
@@ -286,6 +287,7 @@ describe("F23 exact-tuple receipt integrity", () => {
   it("does not treat an incomplete AH10 prior AssignWork receipt as successful replay", async () => {
     const database = createSchemaDatabase();
     const app = buildSingleWorkspaceLayer({
+      projectResourceProfiles: fixtureProfiles(),
       databaseFile: database.databaseFilename,
       blobRoot: `${database.directory}/blobs`,
     });
@@ -600,6 +602,7 @@ describe("F23 exact-tuple receipt integrity", () => {
   it("rolls back the P9 fact/event and fails closed when the real fact insert fails", async () => {
     const database = createSchemaDatabase();
     const app = buildSingleWorkspaceLayer({
+      projectResourceProfiles: fixtureProfiles(),
       databaseFile: database.databaseFilename,
       blobRoot: `${database.directory}/blobs`,
     });

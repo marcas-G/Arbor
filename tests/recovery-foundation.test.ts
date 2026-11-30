@@ -140,7 +140,7 @@ describe("recovery matrix — command transaction", () => {
     );
     expect(result.projects).toBe(1);
     expect(result.commands).toBe(1);
-    expect(result.events).toBe(2);
+    expect(result.events).toBe(3);
     expect(result.attempts).toEqual(["RetryableOperationalFailure"]);
   });
 

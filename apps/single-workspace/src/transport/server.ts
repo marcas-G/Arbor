@@ -398,7 +398,6 @@ const readLocalProjectResourceProfiles = async (
     status: 200,
     body: {
       profiles,
-      conversationOnlySupported: true,
       ...(config.projectDirectories === undefined
         ? {}
         : { directorySelectionSupported: true }),

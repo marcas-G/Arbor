@@ -8,7 +8,6 @@ import {
   buildSingleWorkspaceLayer,
   TransportBoundary,
 } from "../../../apps/single-workspace/src/index.js";
-import { makeProjectResourceProfilePort } from "../../../apps/single-workspace/src/project-resource-profiles.js";
 import {
   makeLocalAuthenticator,
   makeStaticAuthenticator,
@@ -45,6 +44,7 @@ import {
   p7RootWorkspace,
   p7SeedProject,
 } from "../../support/consumer-harness.js";
+import { fixtureProfiles } from "../../support/directory-project-fixture.js";
 import {
   createCurrentSchemaTestDatabaseFactory,
   withSchema44TestDatabase,
@@ -204,7 +204,7 @@ describe("pending P12 view read authentication boundary", () => {
         databaseFile: database.databaseFilename,
         blobRoot: join(directory, "blobs"),
         authenticator,
-        projectResourceProfiles: makeProjectResourceProfilePort([]),
+        projectResourceProfiles: fixtureProfiles(),
       });
 
       const report = await Effect.runPromise(
@@ -886,7 +886,7 @@ describe("pending P12 view read authentication boundary", () => {
       const app = buildSingleWorkspaceLayer({
         databaseFile: database.databaseFilename,
         blobRoot: join(directory, "blobs"),
-        projectResourceProfiles: makeProjectResourceProfilePort([]),
+        projectResourceProfiles: fixtureProfiles(),
       });
       let projectListCalls = 0;
       let profileListCalls = 0;

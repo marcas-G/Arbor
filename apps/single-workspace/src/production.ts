@@ -115,6 +115,10 @@ import { reconcileProjectActivationAttention } from "@arbor/projection-runtime";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { T1RecoveryState } from "./health.js";
+import {
+  listProjectsForConsumers,
+  projectCanRun,
+} from "./project-scheduler-scan.js";
 import { makeResponseBodyOf } from "./response-body.js";
 import {
   SandboxAuthoritySnapshot,
@@ -437,9 +441,10 @@ export const ProductionDaemonServiceLive = (
       const waitStore = yield* WorkWaitStore;
       const scheduler = yield* ExecutionScheduler;
       const projectRepository = yield* ProjectRepository;
+      const hasRunnableOwner = projectCanRun(projectRepository, tx);
       const gateway = yield* CommandGateway;
-      const conversationJobs = yield* ConversationResponseJobStore;
-      const conversationAttempts = yield* ConversationAttemptStore;
+      const jobs = yield* ConversationResponseJobStore;
+      const attempts = yield* ConversationAttemptStore;
       const t1 = yield* T1RecoveryState;
       const resolver = yield* EnvironmentResolverPort;
       const changes = yield* RecordEnvironmentChange;
@@ -465,9 +470,7 @@ export const ProductionDaemonServiceLive = (
       const f18ReconciliationLeaseOwner = `f18-reconciliation:${randomUUID()}`;
       const reconcileVerificationSignals = Effect.gen(function* () {
         if (Option.isNone(verificationSignalReconciliation)) return;
-        const configuredProjects = yield* sql.unsafe<{
-          readonly project_id: string;
-        }>("SELECT project_id FROM projects ORDER BY project_id");
+        const configuredProjects = yield* listProjectsForConsumers(sql, false);
         for (const project of configuredProjects) {
           yield* runVerificationSignalReconciliationSweep(
             project.project_id as ProjectId,
@@ -642,11 +645,8 @@ export const ProductionDaemonServiceLive = (
       };
 
       const registerProjectConsumers = Effect.gen(function* () {
-        const consumerSql = yield* SqlClient;
         const openRows = yield* Effect.orDie(
-          consumerSql.unsafe<{ project_id: string }>(
-            "SELECT project_id FROM projects WHERE lifecycle = 'Open'",
-          ),
+          listProjectsForConsumers(sql, true),
         );
         if (config.projectId !== undefined) {
           seenConsumerProjects.add(String(config.projectId));
@@ -656,6 +656,7 @@ export const ProductionDaemonServiceLive = (
         }
         for (const projectIdValue of seenConsumerProjects) {
           const projectId = projectIdValue as never;
+          if (!(yield* hasRunnableOwner(projectId))) continue;
           if (!reconciledLegacyClaims.has(projectIdValue)) {
             let sequence = 0;
             while (true) {
@@ -915,7 +916,11 @@ export const ProductionDaemonServiceLive = (
           yield* activationAttention(projectIdValue as ProjectId);
         }
         for (const intent of intents) {
-          if (intent.status !== "Pending") continue;
+          if (
+            intent.status !== "Pending" ||
+            !(yield* hasRunnableOwner(intent.projectId))
+          )
+            continue;
           const workspace = yield* tx.transact(
             workspaces.findById(intent.workspaceId),
           );
@@ -997,7 +1002,11 @@ export const ProductionDaemonServiceLive = (
           const parent = yield* tx.transact(
             workspaces.findById(proposal.value.parentWorkspaceId),
           );
-          if (Option.isNone(parent)) continue;
+          if (
+            Option.isNone(parent) ||
+            !(yield* hasRunnableOwner(parent.value.projectId))
+          )
+            continue;
           const decision = yield* findApprovedFormationDecision(
             parent.value.projectId,
             String(fulfillment.proposalId),
@@ -1019,6 +1028,17 @@ export const ProductionDaemonServiceLive = (
         }
       });
 
+      const recoverConversationAdmissions =
+        recoverConversationResponseAdmission({
+          projects: projectRepository,
+          gateway,
+          jobs,
+          attempts,
+          executions,
+          clock,
+          tx,
+          principal: config.principal,
+        });
       const recovery: RecoveryDaemon<ProductionDaemonServices> = {
         startup: Effect.gen(function* () {
           yield* expireExecutableApprovals;
@@ -1030,15 +1050,7 @@ export const ProductionDaemonServiceLive = (
               // Test-only startup diagnostics are non-authoritative.
             }
           });
-          yield* recoverConversationResponseAdmission({
-            gateway,
-            jobs: conversationJobs,
-            attempts: conversationAttempts,
-            executions,
-            clock,
-            tx,
-            principal: config.principal,
-          });
+          yield* recoverConversationAdmissions;
           yield* startupRecovery(
             config.principal,
             config.submittedDecisionRecoveryQualificationProbe,
@@ -1058,15 +1070,7 @@ export const ProductionDaemonServiceLive = (
           Effect.gen(function* () {
             yield* expireExecutableApprovals;
             yield* reconcileVerificationSignals;
-            yield* recoverConversationResponseAdmission({
-              gateway,
-              jobs: conversationJobs,
-              attempts: conversationAttempts,
-              executions,
-              clock,
-              tx,
-              principal: config.principal,
-            });
+            yield* recoverConversationAdmissions;
             yield* sweepRecovery(
               config.principal,
               config.submittedDecisionRecoveryQualificationProbe,
@@ -1079,14 +1083,7 @@ export const ProductionDaemonServiceLive = (
 
       const conversationTick = Effect.asVoid(
         Effect.gen(function* () {
-          const jobs = yield* ConversationResponseJobStore;
-          const attempts = yield* ConversationAttemptStore;
           const breaker = yield* ProviderDeploymentBreaker;
-          const projects = yield* ProjectRepository;
-          const executions = yield* ExecutionRepository;
-          const gateway = yield* CommandGateway;
-          const clock = yield* Clock;
-          const sql = yield* SqlClient;
           const responseBodyOf = makeResponseBodyOf(sql);
           const runIfDispatchable = (
             executionId: ExecutionId,
@@ -1113,6 +1110,7 @@ export const ProductionDaemonServiceLive = (
           // FIFO-oldest pending message when idle.
           const activeProjects = yield* tx.transact(jobs.projectsWithWork());
           for (const projectId of activeProjects) {
+            if (!(yield* hasRunnableOwner(projectId))) continue;
             const sweepTarget =
               config.conversationResponseQualificationProbe === undefined
                 ? undefined
@@ -1173,7 +1171,7 @@ export const ProductionDaemonServiceLive = (
                 breaker,
                 bindingFingerprint: config.bindingFingerprint,
                 configurationRevision: config.configurationRevision,
-                projects,
+                projects: projectRepository,
                 executions,
                 clock,
                 tx,

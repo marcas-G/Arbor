@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer, Option } from "effect";
+import { Effect, Exit, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
@@ -20,7 +20,6 @@ import {
   WorkspaceRepositoryLive,
   WorkspaceResourceActivationStoreLive,
 } from "../adapters/persistence-sqlite/src/index.js";
-
 import {
   CommandGateway,
   CommandGatewayLive,
@@ -47,12 +46,16 @@ import {
   WorkspaceId,
 } from "../packages/domain/dist/index.js";
 import {
-  ProjectResourceProfilePort,
   type TransactionOperationalFailure,
   TransactionPort,
   type TransactionPortService,
   TransactionScope,
 } from "../packages/ports/src/index.js";
+import {
+  ensureActivationFixture,
+  fixtureProfileLayer,
+  fixtureSelection,
+} from "./support/directory-project-fixture.js";
 import { ensureLegacyProjectResourceSourceFixture } from "./support/legacy-project-resource-source.js";
 
 const prepareCurrentTestSchema = Effect.gen(function* () {
@@ -108,7 +111,7 @@ const payloadWith = (): CreateProjectPayload => ({
     name: "root",
     responsibilityDefinition: definition,
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: fixtureSelection,
     agentBinding: responsibilityBound(workspaceId),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -141,20 +144,6 @@ const authority = (
     payload,
   }),
   projectId,
-});
-
-const profilePort = Layer.succeed(ProjectResourceProfilePort, {
-  list: () => Effect.succeed([]),
-  resolve: () =>
-    Effect.succeed(
-      Option.some({
-        resourceProfileRef: "test-profile",
-        version: "v1",
-        displayName: "test",
-        available: true as const,
-        canonicalAddress: { _tag: "FileTree" as const, path: "C:\\test" },
-      }),
-    ),
 });
 
 const rollbackAfterFirstBody = (): Layer.Layer<
@@ -221,7 +210,7 @@ const makeApp = (
     Layer.provide(SessionRepositoryLive, infra),
     Layer.provide(WorkRepositoryLive, infra),
     Layer.provide(WorkspaceResourceActivationStoreLive, infra),
-    profilePort,
+    fixtureProfileLayer,
   );
   const all = Layer.mergeAll(
     infra,
@@ -255,6 +244,7 @@ describe("CreateProject", () => {
     const program = Effect.gen(function* () {
       yield* runMigrations(P1_MIGRATIONS);
       yield* ensureLegacyProjectResourceSourceFixture();
+      yield* ensureActivationFixture;
       const gw = yield* CommandGateway;
       const payload = payloadWith();
       const receipt = yield* gw.execute(
@@ -297,12 +287,13 @@ describe("CreateProject", () => {
     expect(events.map((event) => event.event_type)).toEqual([
       "ProjectCreated",
       "WorkspaceCreated",
+      "WorkspaceResourceActivationChanged",
     ]);
-    expect(events.map((event) => event.sequence)).toEqual([1, 2]);
+    expect(events.map((event) => event.sequence)).toEqual([1, 2, 3]);
     expect(projects).toBe(1);
     expect(workspaces).toBe(1);
     expect(sessions).toBe(1);
-    expect(resourceSource).toEqual({ _tag: "ConversationOnly" });
+    expect(resourceSource).toEqual(fixtureSelection);
   });
 
   it("replays the existing receipt for the same logical request", async () => {
@@ -310,6 +301,7 @@ describe("CreateProject", () => {
     const program = Effect.gen(function* () {
       yield* runMigrations(P1_MIGRATIONS);
       yield* ensureLegacyProjectResourceSourceFixture();
+      yield* ensureActivationFixture;
       const gw = yield* CommandGateway;
       const payload = payloadWith();
       const first = yield* gw.execute(
@@ -335,6 +327,7 @@ describe("CreateProject", () => {
     const program = Effect.gen(function* () {
       yield* prepareCurrentTestSchema;
       yield* ensureLegacyProjectResourceSourceFixture();
+      yield* ensureActivationFixture;
       const gw = yield* CommandGateway;
       const payload: CreateProjectPayload = {
         ...payloadWith(),
@@ -375,6 +368,7 @@ describe("CreateProject", () => {
     const program = Effect.gen(function* () {
       yield* prepareCurrentTestSchema;
       yield* ensureLegacyProjectResourceSourceFixture();
+      yield* ensureActivationFixture;
       const gw = yield* CommandGateway;
       const payload: CreateProjectPayload = {
         ...payloadWith(),

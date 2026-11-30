@@ -11,10 +11,6 @@ import {
   ProductionDaemonService,
   TransportBoundary,
 } from "../../../apps/single-workspace/src/production.js";
-import {
-  makeProjectResourceProfilePort,
-  projectResourceProfilesFromEnvironment,
-} from "../../../apps/single-workspace/src/project-resource-profiles.js";
 import { makeStaticAuthenticator } from "../../../apps/single-workspace/src/transport/auth.js";
 import { startWebTransport } from "../../../apps/single-workspace/src/transport/server.js";
 import {
@@ -27,6 +23,11 @@ import {
   portableInputItems,
   type SecretRef,
 } from "../../../packages/ports/dist/provider.js";
+import {
+  fixtureDirectory,
+  fixtureProfiles,
+  fixtureSelection,
+} from "../../support/directory-project-fixture.js";
 import {
   createCurrentSchemaTestDatabaseFactory,
   type Schema44TestDatabase,
@@ -104,13 +105,11 @@ export interface PublicProject {
   };
 }
 
-export type PublicProjectResourceSelection =
-  | {
-      readonly _tag: "Profile";
-      readonly resourceProfileRef: string;
-      readonly version: string;
-    }
-  | { readonly _tag: "ConversationOnly" };
+export type PublicProjectResourceSelection = {
+  readonly _tag: "Profile";
+  readonly resourceProfileRef: string;
+  readonly version: string;
+};
 
 export interface ProjectResourceCatalog {
   readonly profiles: ReadonlyArray<{
@@ -119,7 +118,6 @@ export interface ProjectResourceCatalog {
     readonly displayName: string;
     readonly available: boolean;
   }>;
-  readonly conversationOnlySupported: true;
 }
 
 const hostProfileDirectories = new WeakMap<PublicProject, string>();
@@ -131,9 +129,7 @@ export const hostProfileDirectoryForFixture = (
 
 export const publicProjectPayload = (
   project: PublicProject,
-  resourceSelection: PublicProjectResourceSelection = {
-    _tag: "ConversationOnly",
-  },
+  resourceSelection: PublicProjectResourceSelection = fixtureSelection,
 ) => {
   const { projectId: _envelopeProjectId, ...payload } = project;
   return {
@@ -152,10 +148,6 @@ export const publicProjectPayloadFromCatalog = async (
   handle: Pick<PublicAppHandle, "projectResources">,
   project: PublicProject,
 ) => {
-  const hostProfileDirectory = hostProfileDirectories.get(project);
-  if (hostProfileDirectory === undefined) {
-    return publicProjectPayload(project, { _tag: "ConversationOnly" });
-  }
   const catalog = await handle.projectResources();
   const available = catalog.profiles.filter((profile) => profile.available);
   if (available.length !== 1) {
@@ -303,9 +295,10 @@ export const makePublicProject = (
       revision: 0,
     },
   };
-  if (hostProfileDirectory !== undefined) {
-    hostProfileDirectories.set(project, hostProfileDirectory);
-  }
+  hostProfileDirectories.set(
+    project,
+    hostProfileDirectory ?? fixtureDirectory(),
+  );
   return project;
 };
 
@@ -366,13 +359,7 @@ export const withPublicConversationApp = async (
   }
   const projectId = parse(ProjectId)(input.project.projectId);
   const hostProfileDirectory = hostProfileDirectoryForFixture(input.project);
-  const projectResourceProfiles = makeProjectResourceProfilePort(
-    projectResourceProfilesFromEnvironment(
-      hostProfileDirectory === undefined
-        ? {}
-        : { ARBOR_PROJECT_ROOT: hostProfileDirectory },
-    ),
-  );
+  const projectResourceProfiles = fixtureProfiles(hostProfileDirectory);
   const authenticator = makeStaticAuthenticator({
     [capabilityToken]: capabilityHuman,
     [profileCatalogToken]: profileCatalogPrincipal,

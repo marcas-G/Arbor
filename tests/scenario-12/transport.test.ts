@@ -30,6 +30,7 @@ import {
   WorkReadmissionGateStoreLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
+  WorkspaceResourceActivationStoreLive,
   WorkWaitStoreLive,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { SingleWorkspaceCommandHandlerRegistryLive } from "../../apps/single-workspace/src/registry.js";
@@ -106,6 +107,10 @@ import type {
   WorkspaceRepository,
   WorkWaitStore,
 } from "../../packages/ports/src/index.js";
+import {
+  fixtureProfileLayer,
+  fixtureSelection,
+} from "../support/directory-project-fixture.js";
 import {
   createSchema44CaseDatabase,
   HUMAN,
@@ -186,7 +191,7 @@ const transportCreateProjectPayload = (): CreateProjectPayload => ({
       interfaces: [],
     },
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: fixtureSelection,
     agentBinding: responsibilityBound(transportWorkspace),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -237,6 +242,8 @@ const transportApp = (
     Layer.mergeAll(infra, domainEventJournal),
   );
   const deps = Layer.mergeAll(
+    fixtureProfileLayer,
+    Layer.provide(WorkspaceResourceActivationStoreLive, infra),
     Layer.provide(TransactionPortLive, infra),
     Layer.provide(CommandStoreLive, infra),
     domainEventJournal,

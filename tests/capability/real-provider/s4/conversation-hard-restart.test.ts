@@ -52,7 +52,7 @@ it.skipIf(skipReason !== undefined)(
           client,
           run.fixture.workspaceDirectory,
           `Real public S4 conversation ${marker}`,
-          { resourceSelection: "ConversationOnly" },
+          { resourceSelection: "Profile" },
         );
         const firstPrompt = `For this conversation, remember the exact code ${recallCode}. Reply with a short confirmation that includes it. Marker: ${marker}.`;
         await submitHumanMessage(client, project, firstPrompt);
@@ -397,7 +397,7 @@ it.skipIf(skipReason !== undefined)(
           projectId: project.projectId,
           workspaceId: project.rootWorkspaceId,
           sessionId: project.rootSessionId,
-          workspaceMode: "ConversationOnly",
+          workspaceMode: "Profile",
           firstUserPromptMarker: marker,
           completedTurnRequestIds: firstTurnRequestIdsBeforeRestart,
           heldPendingRequestId: held.requestId,

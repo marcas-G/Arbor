@@ -1,5 +1,5 @@
 import type { Problem } from "@arbor/api-contracts";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   browseProjectDirectories,
   ProjectDirectoryError,
@@ -50,7 +50,6 @@ export function ProjectFolderPicker({
   onPathChange,
   onCreateChange,
   onUnauthenticated,
-  trailingToggle,
 }: {
   readonly token: string;
   readonly path: string;
@@ -60,7 +59,6 @@ export function ProjectFolderPicker({
   readonly onPathChange: (path: string) => void;
   readonly onCreateChange: (create: boolean) => void;
   readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
-  readonly trailingToggle?: ReactNode | undefined;
 }) {
   const { t } = useI18n();
   const pathInputId = useId();
@@ -166,7 +164,6 @@ export function ProjectFolderPicker({
           disabled={disabled}
           onCheckedChange={onCreateChange}
         />
-        {trailingToggle}
       </div>
 
       {create ? (

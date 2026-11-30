@@ -28,9 +28,9 @@ export type ProjectResourceSource =
   | { readonly _tag: "ConversationOnly" }
   | { readonly _tag: "LegacyUnknown" };
 
-export type NewProjectResourceSource = Exclude<
+export type NewProjectResourceSource = Extract<
   ProjectResourceSource,
-  { readonly _tag: "LegacyUnknown" }
+  { readonly _tag: "Profile" }
 >;
 
 const hasExactKeys = (
@@ -246,5 +246,9 @@ export const isProjectOpen = (project: Project): boolean =>
 export const isProjectClosed = (project: Project): boolean =>
   project.lifecycle === "Closed";
 
+export const isHistoricalUnboundProject = (
+  project: Pick<Project, "resourceSource">,
+): boolean => project.resourceSource._tag === "ConversationOnly";
+
 export const allowsNewAutonomousExecution = (project: Project): boolean =>
-  project.lifecycle === "Open";
+  isProjectOpen(project) && !isHistoricalUnboundProject(project);

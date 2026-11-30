@@ -2,15 +2,11 @@ import type { GovernanceExtraForms } from "../zh-CN/governanceForms.js";
 
 export const governanceFormsEn: GovernanceExtraForms = {
   createCardTitle: "Create Project",
-  createDefaultName: "New Project",
   createNameOptional: "Project Name (optional)",
   createName: "Project Name",
   createNamePlaceholderQuick: "Auto-filled from folder, or enter a custom name",
   createNamePlaceholder: "Auto-filled from folder, or enter project name",
   createLocationLegend: "Project Location",
-  createUnboundNotice:
-    "No folder is bound to this project; file tools will be unavailable.",
-  createUnboundCheckbox: "Do not bind a folder",
   createDirFailedFallback: "Directory selection failed. Please retry.",
   createFilesLegend: "Project Files",
   createLoadingProfiles: "Loading available file directories…",
@@ -20,15 +16,13 @@ export const governanceFormsEn: GovernanceExtraForms = {
     "Unable to read project directories. Project creation is paused until loaded.",
   createProfileAvailable: "Available",
   createProfileUnavailable: "Unavailable",
-  createConversationOnly: "Conversation Only",
   createNoProfilesHint:
-    'No file directories are available. Conversation-only projects cannot use file tools or complete Work requiring file evidence; select "Conversation Only" if you still want to create.',
-  createSelectProfileHint:
-    'Select an available file directory, or explicitly choose "Conversation Only".',
+    "No project folder is available. Configure a directory before creating a project.",
+  createSelectProfileHint: "Select an available project folder.",
   createStaleDirectory:
     "Directory status changed or is used by another project. Reselect and submit; existing projects open directly.",
   createStaleProfile:
-    'Selected directory is unavailable or configuration changed. Reload directories and select an available resource, or choose "Conversation Only" and resubmit.',
+    "The selected directory changed. Reload and select an available directory.",
   createReloadCatalog: "Reload Directories",
   createSubmitQuick: "Get Started",
   createSubmit: "Create Project",

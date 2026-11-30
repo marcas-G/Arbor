@@ -292,14 +292,11 @@ export interface GovernanceMessages {
     readonly messageHint: string;
     readonly messageSubmit: string;
     readonly createCardTitle: string;
-    readonly createDefaultName: string;
     readonly createNameOptional: string;
     readonly createName: string;
     readonly createNamePlaceholderQuick: string;
     readonly createNamePlaceholder: string;
     readonly createLocationLegend: string;
-    readonly createUnboundNotice: string;
-    readonly createUnboundCheckbox: string;
     readonly createDirFailedFallback: string;
     readonly createFilesLegend: string;
     readonly createLoadingProfiles: string;
@@ -307,7 +304,6 @@ export interface GovernanceMessages {
     readonly createProfilesError: string;
     readonly createProfileAvailable: string;
     readonly createProfileUnavailable: string;
-    readonly createConversationOnly: string;
     readonly createNoProfilesHint: string;
     readonly createSelectProfileHint: string;
     readonly createStaleDirectory: string;

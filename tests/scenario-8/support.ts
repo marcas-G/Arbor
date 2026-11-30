@@ -82,6 +82,11 @@ import {
   p7SeedWork,
   p7TestActor,
 } from "../support/consumer-harness.js";
+import {
+  type ProjectFixtureServices,
+  projectFixtureDependencies,
+  projectFixtureLayer,
+} from "../support/directory-project-fixture.js";
 
 export const wrk = (tail: string) =>
   parse(WorkId)(`wrk_00000000-0000-7000-8000-000000${tail}`);
@@ -272,6 +277,7 @@ export const makeSchedulerStub = () => {
 };
 
 export type RegistryDeps =
+  | ProjectFixtureServices
   | ProjectRepository
   | WorkspaceRepository
   | SessionRepository
@@ -305,7 +311,13 @@ export const StoryRegistryLive: Layer.Layer<
     const environmentRevisions = yield* EnvironmentRevisionStore;
     const sql = yield* SqlClient;
     const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-      ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+      ...makeP1CommandHandlers({
+        projects,
+        workspaces,
+        sessions,
+        works,
+        ...(yield* projectFixtureDependencies),
+      }),
       ...makeP2CommandHandlers({
         projects,
         workspaces,
@@ -403,6 +415,7 @@ export const makeStoryApp = () => {
   const base = layer({ filename: ":memory:" });
   const infra = Layer.mergeAll(base, ClockLive, IdGeneratorLive);
   const repositories = Layer.mergeAll(
+    Layer.provide(projectFixtureLayer, infra),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),

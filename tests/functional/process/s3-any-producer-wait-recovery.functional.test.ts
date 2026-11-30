@@ -113,7 +113,7 @@ describe("S3 AnyProducer admission recovery over the public process", () => {
       client,
       fixture.workspaceDirectory,
       `S3 AnyProducer ${marker}`,
-      { resourceSelection: "ConversationOnly" },
+      { resourceSelection: "Profile" },
     );
 
     await submitHumanMessage(

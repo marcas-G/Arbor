@@ -53,6 +53,7 @@ import {
   p7TestActor,
   p7TestPrincipal,
 } from "../../support/consumer-harness.js";
+import { fixtureProfiles } from "../../support/directory-project-fixture.js";
 import { createCurrentSchemaTestDatabase } from "../../support/schema44-database.js";
 
 const sourceWorkId = "wrk_018f2b3c-4d5e-7abc-8def-0123456789d1" as never;
@@ -138,6 +139,7 @@ describe("RecordVerificationEvidence recordedAt retry fingerprint", () => {
     const directory = database.directory;
     const databaseFile = database.databaseFilename;
     const app = buildSingleWorkspaceLayer({
+      projectResourceProfiles: fixtureProfiles(),
       databaseFile,
       blobRoot: join(directory, "blobs"),
     });

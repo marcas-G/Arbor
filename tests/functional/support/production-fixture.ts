@@ -726,7 +726,7 @@ export const startProductionFixture = async (input: {
     )
       ? "present"
       : "missing";
-    if (input.admitWorkspaceDirectory === true) {
+    if (input.admitWorkspaceDirectory !== false) {
       daemonEnv.ARBOR_PROJECT_ROOT =
         override?.projectRootDirectory ?? workspaceDirectory;
     } else {
@@ -975,7 +975,7 @@ export const startProductionFixture = async (input: {
           daemonEnv,
         );
       }
-      if (input.admitWorkspaceDirectory === true) {
+      if (input.admitWorkspaceDirectory !== false) {
         daemonEnv.ARBOR_PROJECT_ROOT = workspaceDirectory;
       } else {
         delete daemonEnv.ARBOR_PROJECT_ROOT;

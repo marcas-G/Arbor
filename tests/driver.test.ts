@@ -84,6 +84,7 @@ import {
   workEpisode,
   yieldedSettlement,
 } from "./support/execution-episode-fixtures.js";
+import { ensureLegacyProjectResourceSourceFixture } from "./support/legacy-project-resource-source.js";
 import { makeP41OptionalTestServices } from "./support/optional-test-services.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
@@ -198,6 +199,7 @@ const seed = Effect.gen(function* () {
           "t",
         ],
       );
+      yield* ensureLegacyProjectResourceSourceFixture();
       yield* sql.unsafe(
         "INSERT INTO sessions (session_id, binding_kind, workspace_id, execution_id, context_epoch, created_at) VALUES (?,?,?,NULL,?,?)",
         [sessionId, "WorkspacePrimary", workspaceId, 0, "t"],
@@ -282,13 +284,16 @@ const run = <A>(
     Effect.provide(program, app) as Effect.Effect<A, any, never>,
   );
 
+const seedAdmittedExecution = runMigrations(P12_MIGRATIONS).pipe(
+  Effect.andThen(seed),
+  Effect.andThen(admit),
+);
+
 describe("driver / dispatch / safety", () => {
   it("settles the driver's proposal through the command pipeline", async () => {
     const app = makeApp(yieldedSettlement);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
-      yield* seed;
-      yield* admit;
+      yield* seedAdmittedExecution;
       const settlement = yield* runExecution(
         executionId,
         { _tag: "Recovery" },
@@ -377,9 +382,7 @@ describe("driver / dispatch / safety", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
-      yield* seed;
-      yield* admit;
+      yield* seedAdmittedExecution;
       const result = yield* runExecution(
         executionId,
         { _tag: "Recovery" },
@@ -429,9 +432,7 @@ describe("driver / dispatch / safety", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
-      yield* seed;
-      yield* admit;
+      yield* seedAdmittedExecution;
       const result = yield* runExecution(
         executionId,
         { _tag: "Recovery" },
@@ -461,9 +462,7 @@ describe("driver / dispatch / safety", () => {
       omitExecutableApprovalStore: true,
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
-      yield* seed;
-      yield* admit;
+      yield* seedAdmittedExecution;
       const exit = yield* Effect.exit(
         runExecution(executionId, { _tag: "Recovery" }, principal),
       );
@@ -487,9 +486,7 @@ describe("driver / dispatch / safety", () => {
       omitControlApprovalStore: true,
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
-      yield* seed;
-      yield* admit;
+      yield* seedAdmittedExecution;
       const exit = yield* Effect.exit(
         runExecution(executionId, { _tag: "Recovery" }, principal),
       );
@@ -524,9 +521,7 @@ describe("driver / dispatch / safety", () => {
     } as never);
     const recoveryEvidence = Layer.succeed(RecoveryEvidenceStore, {} as never);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
-      yield* seed;
-      yield* admit;
+      yield* seedAdmittedExecution;
       const result = yield* runExecution(
         executionId,
         { _tag: "Recovery" },
@@ -1042,9 +1037,7 @@ describe("driver / dispatch / safety", () => {
       },
     );
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
-      yield* seed;
-      yield* admit;
+      yield* seedAdmittedExecution;
       return yield* runExecution(executionId, { _tag: "Recovery" }, principal);
     });
     const outcome = await run(
@@ -1316,9 +1309,7 @@ describe("driver / dispatch / safety", () => {
     } as never);
     const app = makeApp(outcome, { calls });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
-      yield* seed;
-      yield* admit;
+      yield* seedAdmittedExecution;
       const first = yield* runExecution(
         executionId,
         { _tag: "Recovery" },
