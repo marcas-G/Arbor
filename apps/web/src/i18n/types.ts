@@ -50,6 +50,7 @@ export interface ShellMessages {
   readonly projectSwitcher: {
     readonly currentProject: string;
     readonly selectProject: string;
+    readonly shortcutHint: string;
     readonly projectCenter: string;
     readonly newProject: string;
     readonly newProjectSubtitle: string;

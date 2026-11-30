@@ -9,7 +9,7 @@ const styles = {
   brand: "font-sans text-body font-semibold tracking-tight text-rail-ink",
   brandTagline: "sr-only",
   projectSwitch:
-    "grid min-h-9 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-sm border-0 bg-transparent px-2 py-1 text-left text-rail-ink cursor-pointer hover:bg-rail-raised",
+    "grid min-h-9 w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-sm border-0 bg-transparent px-2 py-1 text-left text-rail-ink cursor-pointer hover:bg-rail-raised",
   projectGlyph:
     "grid size-6 place-items-center rounded-sm border border-border bg-card text-muted-foreground [&_svg]:size-4",
   projectCopy: "grid min-w-0",

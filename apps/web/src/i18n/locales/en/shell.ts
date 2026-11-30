@@ -44,6 +44,7 @@ export const shellEn: ShellMessages = {
   projectSwitcher: {
     currentProject: "Current Project",
     selectProject: "Select project",
+    shortcutHint: "Ctrl K",
     projectCenter: "Project Center",
     newProject: "New Project",
     newProjectSubtitle: "Create a new long-lived project",

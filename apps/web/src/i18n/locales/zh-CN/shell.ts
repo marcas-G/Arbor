@@ -43,6 +43,7 @@ export const shellZhCN: ShellMessages = {
   projectSwitcher: {
     currentProject: "当前项目",
     selectProject: "选择项目",
+    shortcutHint: "Ctrl K",
     projectCenter: "项目中心",
     newProject: "新建项目",
     newProjectSubtitle: "创建一个可持续推进的新项目",

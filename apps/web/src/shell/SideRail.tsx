@@ -57,6 +57,9 @@ function ProjectSwitcher({
           </span>
         ) : null}
       </span>
+      <kbd className="hidden rounded-sm border border-solid border-border bg-card px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground min-[64rem]:inline-flex">
+        {t("shell.projectSwitcher.shortcutHint")}
+      </kbd>
       <Icon name="chevron" size={13} className={styles.projectChevron} />
     </button>
   );
