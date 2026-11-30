@@ -35,7 +35,10 @@ import type {
 import { Context, Effect, Layer } from "effect";
 import type { CommandAuthorityFact } from "./authority.js";
 import { authorizeInvocation } from "./authority-resolver-invocation.js";
-import { resolveWorkspacePermissionModeCommandFact } from "./authority-resolver-workspace-modes.js";
+import {
+  checkWorkspacePermissionModeInvocation,
+  resolveWorkspacePermissionModeCommandFact,
+} from "./authority-resolver-workspace-modes.js";
 import type { GatewayEnvelope } from "./gateway.js";
 
 /**
@@ -1364,16 +1367,19 @@ const resolve = (
 };
 
 const authorizeInvocationForInput = (input: InvocationDecisionInput) =>
-  authorizeInvocation(input, {
-    readPolicyNumber,
-    isAuthenticatedHuman,
-    hasMatchingGrant: (candidate, capability) =>
-      matchGrant(candidate.grants, capability, candidate.workspaceId, {
-        principal: candidate.principal,
-        workspaceId: candidate.workspaceId,
-        executionId: candidate.executionId,
-        now: candidate.now,
-      }) === "Match",
+  Effect.gen(function* () {
+    yield* checkWorkspacePermissionModeInvocation(input);
+    return yield* authorizeInvocation(input, {
+      readPolicyNumber,
+      isAuthenticatedHuman,
+      hasMatchingGrant: (candidate, capability) =>
+        matchGrant(candidate.grants, capability, candidate.workspaceId, {
+          principal: candidate.principal,
+          workspaceId: candidate.workspaceId,
+          executionId: candidate.executionId,
+          now: candidate.now,
+        }) === "Match",
+    });
   });
 
 const resolveInvocation = (
