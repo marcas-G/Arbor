@@ -50,6 +50,22 @@ test("a user creates a project, chats, and sees the answer after restart", async
   await expect(page.getByLabel("消息")).toHaveValue(draft);
   expect(fixture.providerCalls).toHaveLength(0);
 
+  await page.getByLabel("消息").press("Control+k");
+  await expect(page.getByRole("dialog", { name: "项目中心" })).toHaveCount(0);
+  await page.getByRole("button", { name: "打开项目中心" }).focus();
+  await page.keyboard.press("Control+k");
+  const projectCenter = page.getByRole("dialog", { name: "项目中心" });
+  await expect(projectCenter).toBeVisible();
+  await expect(
+    projectCenter.getByPlaceholder("输入项目名称或路径"),
+  ).toBeFocused();
+  await expect(
+    projectCenter
+      .getByRole("button", { name: "功能测试项目", exact: true })
+      .first(),
+  ).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
+
   const buttonStyle = await page
     .getByRole("button", { name: "发送", exact: true })
     .evaluate((element) => {
@@ -106,7 +122,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
     const dialog = page.getByRole("dialog", { name: "项目中心", exact: true });
     await expect(dialog).toBeVisible();
     await expect(
-      dialog.getByRole("button", { name: "关闭", exact: true }),
+      dialog.getByPlaceholder("输入项目名称或路径"),
     ).toBeFocused();
     const dialogBox = await dialog.boundingBox();
     expect(dialogBox).not.toBeNull();

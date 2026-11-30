@@ -10,7 +10,7 @@ export type WorkbenchLayoutPreference = {
 export const WORKBENCH_LAYOUT_KEY = "arbor.workbench-layout.v1";
 export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayoutPreference = {
   order: "tree-first",
-  treeBasis: 42,
+  treeBasis: 36,
 };
 
 export const MIN_TREE_BASIS = 30;

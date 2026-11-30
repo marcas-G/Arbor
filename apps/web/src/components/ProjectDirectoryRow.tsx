@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { Route } from "../api/router.js";
 import type { ProjectDirectoryEntry } from "../api/transport.js";
 import { useI18n } from "../i18n/I18nProvider.js";
+import { cn } from "../lib/utils.js";
 import { Icon } from "./Icon.js";
 import { TimeText } from "./TimeText.js";
 import {
@@ -31,7 +32,10 @@ export function ProjectDirectoryRow({
   return (
     <article
       aria-label={name}
-      className="group flex min-w-0 items-start rounded-sm bg-popover hover:bg-surface-subtle focus-within:bg-surface-subtle"
+      className={cn(
+        "group flex min-w-0 items-start rounded-sm bg-popover hover:bg-surface-subtle focus-within:bg-surface-subtle",
+        current && "bg-accent/70",
+      )}
     >
       <button
         type="button"
@@ -44,7 +48,10 @@ export function ProjectDirectoryRow({
             : "shell.projectDirectory.viewHistory",
         )}
         onClick={() => openRoute({ name: "workbench", projectId }, !active)}
-        className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-0 bg-transparent px-2 py-2 text-left font-sans text-foreground focus-visible:-outline-offset-2 sm:px-2"
+        className={cn(
+          "flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-0 border-l-2 border-solid border-transparent bg-transparent px-2 py-2 text-left font-sans text-foreground focus-visible:-outline-offset-2 sm:px-2",
+          current && "border-l-primary",
+        )}
       >
         <span
           className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-sm bg-surface-subtle text-primary"

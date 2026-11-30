@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { navigate, type Route } from "../api/router.js";
 import { fetchProjectDirectory } from "../api/transport.js";
 import { useI18n } from "../i18n/I18nProvider.js";
@@ -49,6 +49,14 @@ export function ProjectDirectoryList({
         .toLocaleLowerCase()
         .includes(filterText.trim().toLocaleLowerCase()),
   );
+  useEffect(() => {
+    if (!showControls || directory.isPending || directory.isError) return;
+    const focusTask = window.setTimeout(() => {
+      filterInput.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(focusTask);
+  }, [directory.isError, directory.isPending, showControls]);
+
   const openRoute = (route: Route, readOnly = false): void => {
     session.setProjectId(route.projectId);
     onNavigate?.(readOnly ? undefined : route);

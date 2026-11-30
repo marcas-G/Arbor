@@ -38,6 +38,7 @@ function ProjectSwitcher({
       type="button"
       className={styles.projectSwitch}
       aria-haspopup="dialog"
+      aria-keyshortcuts="Control+K Meta+K"
       onClick={onOpen}
     >
       <span className={styles.projectGlyph}>

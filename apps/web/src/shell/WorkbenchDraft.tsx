@@ -44,6 +44,7 @@ export function WorkbenchDraft({
         <Button
           onClick={onChoose}
           aria-haspopup="dialog"
+          aria-keyshortcuts="Control+K Meta+K"
           className="mt-3 min-h-7 gap-1.5 px-2 font-normal text-muted-foreground"
         >
           <Icon name="folder" size={16} />

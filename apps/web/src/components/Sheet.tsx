@@ -39,7 +39,7 @@ export function Sheet({
           aria-describedby={undefined}
           className={
             placement === "palette"
-              ? "fixed top-[min(15dvh,6rem)] left-1/2 z-[1001] max-h-[80dvh] w-[min(32rem,calc(100%-1rem))] -translate-x-1/2 overflow-auto rounded-lg border border-border bg-popover text-popover-foreground shadow-float max-sm:top-2 max-sm:max-h-[calc(100dvh-1rem)]"
+              ? "fixed top-[min(15dvh,6rem)] left-1/2 z-[1001] max-h-[80dvh] w-[min(38rem,calc(100%-1rem))] -translate-x-1/2 overflow-auto rounded-lg border border-border bg-popover text-popover-foreground shadow-float max-sm:top-2 max-sm:max-h-[calc(100dvh-1rem)]"
               : "fixed inset-y-0 right-0 z-[1001] h-full w-[min(28rem,100%)] overflow-y-auto border-0 border-l border-solid border-border bg-popover text-popover-foreground shadow-float max-[48rem]:top-auto max-[48rem]:h-auto max-[48rem]:max-h-[75dvh] max-[48rem]:w-full max-[48rem]:rounded-t-md max-[48rem]:border-l-0 max-[48rem]:border-t max-[48rem]:data-[mobile-fullscreen=true]:top-0 max-[48rem]:data-[mobile-fullscreen=true]:h-full max-[48rem]:data-[mobile-fullscreen=true]:max-h-none max-[48rem]:data-[mobile-fullscreen=true]:rounded-none max-[48rem]:data-[mobile-fullscreen=true]:border-t-0"
           }
           data-mobile-fullscreen={mobileFullscreen ? "true" : undefined}

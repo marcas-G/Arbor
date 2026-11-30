@@ -98,6 +98,31 @@ export function AppShell({
     }
   }, [connected, path, session.projectId]);
 
+  useEffect(() => {
+    const openProjectCenter = (event: KeyboardEvent): void => {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLocaleLowerCase() !== "k"
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA")
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setProjectPanelOpen(true);
+    };
+    window.addEventListener("keydown", openProjectCenter);
+    return () => window.removeEventListener("keydown", openProjectCenter);
+  }, []);
+
   return (
     <div className={styles.shell}>
       <Topbar route={route} onOpenProjects={() => setProjectPanelOpen(true)} />
