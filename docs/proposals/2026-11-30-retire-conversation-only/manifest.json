@@ -6,58 +6,60 @@
   "files": [
     {
       "path": "docs/design/01-scenarios.md",
-      "before": "29c2fa42d967bab93c742997307c8d17544fef306489b42d7c044602d06301d4",
-      "after": "dbe1aa058c3c1680de3bfc122d4f640aaf5de5d5ef7b964ced400f1461ed1d92"
+      "beforeSha256": "29c2fa42d967bab93c742997307c8d17544fef306489b42d7c044602d06301d4",
+      "afterSha256": "dbe1aa058c3c1680de3bfc122d4f640aaf5de5d5ef7b964ced400f1461ed1d92"
     },
     {
       "path": "docs/design/02-system-design.md",
-      "before": "193468f4d09f2d8743b85aedaaf8a01d15dacae25aa860391b158a649fde35cf",
-      "after": "cd0df652ca66aa6a1b8d11f164717a9faa2600cf30cc162189a05251e6b81795"
+      "beforeSha256": "193468f4d09f2d8743b85aedaaf8a01d15dacae25aa860391b158a649fde35cf",
+      "afterSha256": "cd0df652ca66aa6a1b8d11f164717a9faa2600cf30cc162189a05251e6b81795"
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "before": "af3ac45d1756899a8b1edc50d1233ad5238fe8bf4df9204458fd6b8dcb5b40a5",
-      "after": "01322de24edf2d689258d7f36a6cf1bbcee9fb0a1fc7b06a956790622f95692c"
+      "beforeSha256": "af3ac45d1756899a8b1edc50d1233ad5238fe8bf4df9204458fd6b8dcb5b40a5",
+      "afterSha256": "01322de24edf2d689258d7f36a6cf1bbcee9fb0a1fc7b06a956790622f95692c"
     },
     {
       "path": "docs/design/implementation/P1/01-command-contracts.md",
-      "before": "7999f9bff13e4c92b94557e1345be4f383c5176cdf32891abdc3ea0da46fbadb",
-      "after": "6f11786cf910db593302397bd85928deadd5083bea682a8b58c07c4e7af38fea"
+      "beforeSha256": "7999f9bff13e4c92b94557e1345be4f383c5176cdf32891abdc3ea0da46fbadb",
+      "afterSha256": "6f11786cf910db593302397bd85928deadd5083bea682a8b58c07c4e7af38fea"
     },
     {
       "path": "docs/design/implementation/P1/04-sqlite-schema.md",
-      "before": "8eaf93ff08d3cb622392d50e49441ea8512c42c5cda2c9f563b5e3d2e9f8f66d",
-      "after": "a0eb18bd3e6c4bca3164bfad7f2d4ea1fc750616b03add3c466ef9f933d26456"
+      "beforeSha256": "8eaf93ff08d3cb622392d50e49441ea8512c42c5cda2c9f563b5e3d2e9f8f66d",
+      "afterSha256": "a0eb18bd3e6c4bca3164bfad7f2d4ea1fc750616b03add3c466ef9f933d26456"
     },
     {
       "path": "docs/design/implementation/P1/05-event-journal.md",
-      "before": "688f87b1ae3e5d2a989fae36f126f8b441722594fc326ae9e443da60901e321a",
-      "after": "8d86014b4a676c36211a2389817630d454c2fc8c5d527a4d9f4675ce15b35a75"
+      "beforeSha256": "688f87b1ae3e5d2a989fae36f126f8b441722594fc326ae9e443da60901e321a",
+      "afterSha256": "8d86014b4a676c36211a2389817630d454c2fc8c5d527a4d9f4675ce15b35a75"
     },
     {
       "path": "docs/design/implementation/P10/07-acceptance.md",
-      "before": "0b8f5b6c3c855ca777b97ac19cf8a1550f0b0b2d13162c028723bf833b462c1c",
-      "after": "f71166913f80aaabca76ee40227924e8cce64f86181a5f2e36a8f78c6376042a"
+      "beforeSha256": "0b8f5b6c3c855ca777b97ac19cf8a1550f0b0b2d13162c028723bf833b462c1c",
+      "afterSha256": "f71166913f80aaabca76ee40227924e8cce64f86181a5f2e36a8f78c6376042a"
     },
     {
       "path": "docs/design/implementation/P12/10-transport-shells.md",
-      "before": "bf5f282e39909e81df700c51b6eaacbb220d8870fb9e20df6f82f2026251916f",
-      "after": "baf44a38c40210884b1240fbd277f07cf9960a010fdd2c4a5429a88dcf66c7cc"
+      "beforeSha256": "bf5f282e39909e81df700c51b6eaacbb220d8870fb9e20df6f82f2026251916f",
+      "afterSha256": "baf44a38c40210884b1240fbd277f07cf9960a010fdd2c4a5429a88dcf66c7cc"
     },
     {
       "path": "docs/design/implementation/P13/02-command-exposure-matrix.md",
-      "before": "5733a51592275a3b7a214b5858e9ad16aadf4f24d75a811ac97dde8c51f40e0b",
-      "after": "10f83dabf9382ed8b02efad051d1e730e1325dcd13d4ea6cdc19c4a72b1ae28c"
+      "beforeSha256": "5733a51592275a3b7a214b5858e9ad16aadf4f24d75a811ac97dde8c51f40e0b",
+      "afterSha256": "10f83dabf9382ed8b02efad051d1e730e1325dcd13d4ea6cdc19c4a72b1ae28c"
     },
     {
       "path": "docs/design/implementation/P15-project-management/02-directory-read.md",
-      "before": "b63fbe4f7a60560e9a0865d22242f22e77e22478011902031de9e6d86d252c58",
-      "after": "a2c764849388d48a97ffa7b70da3e6e965c7197f9f4495f2b59b1d1422b0bc0a"
+      "beforeSha256": "b63fbe4f7a60560e9a0865d22242f22e77e22478011902031de9e6d86d252c58",
+      "afterSha256": "a2c764849388d48a97ffa7b70da3e6e965c7197f9f4495f2b59b1d1422b0bc0a"
     },
     {
       "path": "docs/design/implementation/MAC/03-golden-paths-and-fulfillment.md",
-      "before": "bdcd4bea0f0aeca967393a0ba350c908eb3fcf7ee1cad60ac0424d7588e7c607",
-      "after": "3a61f3f67617f6b002da0bd1d451d71b38bf623e11ce6fb304e975a4334b1083"
+      "beforeSha256": "bdcd4bea0f0aeca967393a0ba350c908eb3fcf7ee1cad60ac0424d7588e7c607",
+      "afterSha256": "3a61f3f67617f6b002da0bd1d451d71b38bf623e11ce6fb304e975a4334b1083"
     }
-  ]
+  ],
+  "proposal": "docs/proposals/2026-11-30-retire-conversation-only.md",
+  "preparerSha256": "bb79d0ac547c2c990fa29179e89cd8236589466c5bc58fba21bdb25310fdb70b"
 }
