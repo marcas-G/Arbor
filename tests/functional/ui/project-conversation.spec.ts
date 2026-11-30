@@ -84,7 +84,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
   // Verify rendered utilities at real breakpoints; jsdom cannot measure layout.
   const layout = page.getByTestId("workbench-layout");
   const separator = page.getByRole("separator", {
-    name: "调整面板比例",
+    name: "调整分栏比例",
   });
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -162,7 +162,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
     .locator(":scope > section")
     .first()
     .getAttribute("aria-labelledby");
-  await page.getByRole("button", { name: "交换面板位置", exact: true }).click();
+  await page.getByRole("button", { name: "交换顺序", exact: true }).click();
   await expect(layout.locator(":scope > section").first()).not.toHaveAttribute(
     "aria-labelledby",
     beforeSwap ?? "",
