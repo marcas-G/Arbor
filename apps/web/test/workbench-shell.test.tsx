@@ -192,16 +192,16 @@ describe("D3 Root Workbench shell", () => {
     const shell = screen.getByTestId("workbench-layout");
     const toolbar = screen.getByRole("toolbar", { name: "工作台布局" });
     const divider = screen.getByRole("separator", {
-      name: "调整工作区与对话比例",
+      name: "调整面板比例",
     });
     expect(
       within(toolbar).getByRole("button", {
-        name: "交换工作区与对话位置",
+        name: "交换面板位置",
       }).textContent,
     ).toBe("");
     expect(
       within(toolbar).getByRole("button", {
-        name: "重置分栏比例",
+        name: "恢复默认分栏",
       }).textContent,
     ).toBe("");
     vi.spyOn(shell, "getBoundingClientRect").mockReturnValue({
@@ -213,9 +213,7 @@ describe("D3 Root Workbench shell", () => {
     expect(shell.dataset.treeBasis).toBe(
       String(DEFAULT_WORKBENCH_LAYOUT.treeBasis),
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "交换工作区与对话位置" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "交换面板位置" }));
     expect(shell.dataset.order).toBe("conversation-first");
     fireEvent.pointerDown(divider, { pointerId: 1, clientX: 600 });
     expect(shell.dataset.treeBasis).toBe(
@@ -277,15 +275,13 @@ describe("D3 Root Workbench shell", () => {
     const { unmount } = renderWorkbench();
     const shell = screen.getByTestId("workbench-layout");
     const divider = screen.getByRole("separator", {
-      name: "调整工作区与对话比例",
+      name: "调整面板比例",
     });
     vi.spyOn(shell, "getBoundingClientRect").mockReturnValue({
       left: 0,
       width: 1000,
     } as DOMRect);
-    fireEvent.click(
-      screen.getByRole("button", { name: "交换工作区与对话位置" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "交换面板位置" }));
     fireEvent.pointerDown(divider, { pointerId: 1, clientX: 600 });
     fireEvent.pointerMove(document, { pointerId: 1, clientX: 600 });
     fireEvent.pointerUp(document, { pointerId: 1 });
