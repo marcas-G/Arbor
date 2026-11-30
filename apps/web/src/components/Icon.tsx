@@ -1,5 +1,5 @@
-import { Search } from "lucide-react";
 import type { LucideProps } from "lucide-react";
+import { Search } from "lucide-react";
 import Activity from "lucide-react/icons/activity";
 import Archive from "lucide-react/icons/archive";
 import ArrowDown from "lucide-react/icons/arrow-down";
