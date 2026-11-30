@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 describe("MarkdownContent", () => {
-  it("renders GFM tables, lists, and blockquotes with explicit layout classes", () => {
+  it("renders GFM tables, lists, and blockquotes with explicit layout classes", async () => {
     const md = [
       "> Quoted insight",
       "",
@@ -34,6 +34,9 @@ describe("MarkdownContent", () => {
       </I18nProvider>,
     );
 
+    await waitFor(() =>
+      expect(screen.getByText("Quoted insight")).toBeTruthy(),
+    );
     const quote = container.querySelector("blockquote");
     expect(quote).not.toBeNull();
     expect(quote?.className).toContain("border-l-[3px]");
@@ -48,7 +51,7 @@ describe("MarkdownContent", () => {
     expect(screen.getByText("Cell 2")).toBeTruthy();
   });
 
-  it("neutralizes raw HTML and unsafe javascript: links while securing external links", () => {
+  it("neutralizes raw HTML and unsafe javascript: links while securing external links", async () => {
     const md = [
       '<script>window.__xss = true;</script><img src="x" onerror="alert(1)" />',
       "",
@@ -69,6 +72,7 @@ describe("MarkdownContent", () => {
       </I18nProvider>,
     );
 
+    await waitFor(() => expect(screen.getByText("Unsafe")).toBeTruthy());
     expect(container.querySelector("script")).toBeNull();
     expect(container.querySelector("img")).toBeNull();
 

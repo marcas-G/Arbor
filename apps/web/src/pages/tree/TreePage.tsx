@@ -16,6 +16,7 @@ import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { cx } from "../../components/cx.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { KeyValue, type KeyValuePair } from "../../components/KeyValue.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
@@ -74,7 +75,10 @@ function TreeNodeCard({
         }}
       >
         <span className={styles.nodeHead}>
-          <span className={styles.nodeName}>{node.name}</span>
+          <span className={styles.nodeName}>
+            <Icon name="folder" size={15} />
+            {node.name}
+          </span>
           <StatusBadge label={node.status} />
           {node.subtreeAttention.attention > 0 ? (
             <Badge tone="attention">
@@ -147,6 +151,7 @@ function MiniDetail({
             openWorkspace(projectId, node.workspaceId);
           }}
         >
+          <Icon name="arrow-up-right" size={15} />
           {t("views.tree.viewWorkspace")}
         </Button>
       </div>

@@ -21,7 +21,8 @@ const styles = {
   node: "flex flex-col gap-ui-1 w-[calc(100%_-_var(--tree-depth,0)*var(--arbor-space-4))] text-left px-ui-3 py-2.5 ms-[calc(var(--tree-depth,_0)_*_var(--arbor-space-4))] bg-transparent border-0 rounded-sm cursor-pointer transition-colors [&:hover]:border-border-strong [&:hover]:bg-surface-subtle [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:1px]",
   nodeSelected: "aria-pressed:bg-accent",
   nodeHead: "flex items-center flex-wrap gap-ui-2",
-  nodeName: "font-sans text-body font-semibold text-foreground",
+  nodeName:
+    "inline-flex min-w-0 items-center gap-ui-1.5 font-sans text-body font-semibold text-foreground [&_svg]:shrink-0 [&_svg]:text-branch",
   nodeObjective: "text-small text-muted-foreground",
   nodeUsage: "font-mono text-caption text-subtle tabular-nums wrap-anywhere",
 } as const;
