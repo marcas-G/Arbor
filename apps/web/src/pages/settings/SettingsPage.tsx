@@ -251,12 +251,22 @@ function WorkbenchPreferences() {
     <Card title={t("settings.preferences.cardTitle")}>
       <div className={styles.preferences}>
         <fieldset className={styles.preferenceGroup}>
-          <legend>{t("settings.preferences.languageLegend")}</legend>
+          <legend>
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="languages" size={15} />
+              {t("settings.preferences.languageLegend")}
+            </span>
+          </legend>
           <RadioOption<Locale>
             name="arbor-locale"
             value="zh-CN"
             checked={locale === "zh-CN"}
-            label={t("settings.preferences.languageZhCN")}
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon name="languages" size={15} className="text-primary" />
+                {t("settings.preferences.languageZhCN")}
+              </span>
+            }
             description={t("settings.preferences.languageZhCNDesc")}
             onSelect={setLocale}
           />
@@ -264,18 +274,33 @@ function WorkbenchPreferences() {
             name="arbor-locale"
             value="en"
             checked={locale === "en"}
-            label={t("settings.preferences.languageEn")}
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon name="languages" size={15} className="text-primary" />
+                {t("settings.preferences.languageEn")}
+              </span>
+            }
             description={t("settings.preferences.languageEnDesc")}
             onSelect={setLocale}
           />
         </fieldset>
         <fieldset className={styles.preferenceGroup}>
-          <legend>{t("settings.preferences.themeLegend")}</legend>
+          <legend>
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="monitor" size={15} />
+              {t("settings.preferences.themeLegend")}
+            </span>
+          </legend>
           <RadioOption<ThemePreference>
             name="arbor-theme"
             value="system"
             checked={preference === "system"}
-            label={t("settings.preferences.themeSystem")}
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon name="monitor" size={15} className="text-primary" />
+                {t("settings.preferences.themeSystem")}
+              </span>
+            }
             description={t("settings.preferences.themeSystemDesc")}
             onSelect={setPreference}
           />
@@ -283,7 +308,12 @@ function WorkbenchPreferences() {
             name="arbor-theme"
             value="light"
             checked={preference === "light"}
-            label={t("settings.preferences.themeLight")}
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon name="sun" size={15} className="text-primary" />
+                {t("settings.preferences.themeLight")}
+              </span>
+            }
             description={t("settings.preferences.themeLightDesc")}
             onSelect={setPreference}
           />
@@ -291,13 +321,23 @@ function WorkbenchPreferences() {
             name="arbor-theme"
             value="dark"
             checked={preference === "dark"}
-            label={t("settings.preferences.themeDark")}
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon name="moon" size={15} className="text-primary" />
+                {t("settings.preferences.themeDark")}
+              </span>
+            }
             description={t("settings.preferences.themeDarkDesc")}
             onSelect={setPreference}
           />
         </fieldset>
         <fieldset className={styles.preferenceGroup}>
-          <legend>{t("settings.preferences.orderLegend")}</legend>
+          <legend>
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="panels" size={15} />
+              {t("settings.preferences.orderLegend")}
+            </span>
+          </legend>
           <RadioOption
             name="workbench-order"
             value="tree-first"
