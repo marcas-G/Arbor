@@ -36,6 +36,15 @@ export interface Ah10ReplyScenarioState {
   beforeCrash: Awaited<ReturnType<typeof readRows>> | undefined;
 }
 
+export const requiredReplyScenarioValue = <T>(
+  value: T | undefined,
+  name: string,
+): T => {
+  if (value === undefined)
+    throw new Error(`AH10 Reply scenario value missing: ${name}`);
+  return value;
+};
+
 export interface Ah10Probe {
   readonly tag: "AH10_PROBE";
   readonly role: "old" | "new";

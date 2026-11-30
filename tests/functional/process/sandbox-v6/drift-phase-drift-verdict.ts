@@ -29,6 +29,7 @@ import {
   operatorCommand,
   p1OwnedDomainSnapshot,
   policyPayload,
+  requiredV6eScenarioValue,
   sandboxDecisionDebug,
   type V6eScenarioState,
   type WorkspaceDetailForSandbox,
@@ -38,16 +39,28 @@ export const v6ePhaseFreshRootDriftVerdict = async (
   s: V6eScenarioState,
 ): Promise<void> => {
   const { executableProbeLines, schedulerProbeLines } = s;
-  const fixture = s.fixture!;
-  const client = s.client!;
+  const fixture = requiredV6eScenarioValue(s.fixture, "fixture");
+  const client = requiredV6eScenarioValue(s.client, "client");
   const providerCallsBeforeFreshRoot = s.providerCallsBeforeFreshRoot;
   const freshProjectRootDirectory = s.freshProjectRootDirectory;
-  const freshProject = s.freshProject!;
+  const freshProject = requiredV6eScenarioValue(s.freshProject, "freshProject");
   const freshExecutionId = s.freshExecutionId;
-  const freshPreDriftRead = s.freshPreDriftRead!;
-  const freshExecutableApproval = s.freshExecutableApproval!;
-  const preDriftCandidate = s.preDriftCandidate!;
-  const freshPreIntentState = s.freshPreIntentState!;
+  const freshPreDriftRead = requiredV6eScenarioValue(
+    s.freshPreDriftRead,
+    "freshPreDriftRead",
+  );
+  const freshExecutableApproval = requiredV6eScenarioValue(
+    s.freshExecutableApproval,
+    "freshExecutableApproval",
+  );
+  const preDriftCandidate = requiredV6eScenarioValue(
+    s.preDriftCandidate,
+    "preDriftCandidate",
+  );
+  const freshPreIntentState = requiredV6eScenarioValue(
+    s.freshPreIntentState,
+    "freshPreIntentState",
+  );
   const freshPreIntentApproval = s.freshPreIntentApproval;
   const p1GrantExpiresAt = s.p1GrantExpiresAt;
   const freshOldPayload = s.freshOldPayload;

@@ -5,7 +5,11 @@ import {
   makePublicClient,
   waitForPublic,
 } from "../../support/public-client.js";
-import { type Ah10ScenarioState, releaseGate } from "./support.js";
+import {
+  type Ah10ScenarioState,
+  releaseGate,
+  requiredScenarioValue,
+} from "./support.js";
 import {
   type ControlResult,
   fencedReceipts,
@@ -37,17 +41,29 @@ export const ah10PhaseVerdict = async (s: Ah10ScenarioState): Promise<void> => {
     corruptedResultJson,
     oldRejectedCommandId,
   } = s;
-  const fixture = s.fixture!;
-  const project = s.project!;
-  const oldAction = s.oldAction!;
-  const providerTurnId = s.providerTurnId!;
-  const logicalActionId = s.logicalActionId!;
-  const callRef = s.callRef!;
-  const listControlRow = s.listControlRow!;
-  const listControlResult = s.listControlResult!;
-  const newDaemon = s.newDaemon!;
-  const newLease = s.newLease!;
-  const resultDaemon = s.resultDaemon!;
+  const fixture = requiredScenarioValue(s.fixture, "fixture");
+  const project = requiredScenarioValue(s.project, "project");
+  const oldAction = requiredScenarioValue(s.oldAction, "oldAction");
+  const providerTurnId = requiredScenarioValue(
+    s.providerTurnId,
+    "providerTurnId",
+  );
+  const logicalActionId = requiredScenarioValue(
+    s.logicalActionId,
+    "logicalActionId",
+  );
+  const callRef = requiredScenarioValue(s.callRef, "callRef");
+  const listControlRow = requiredScenarioValue(
+    s.listControlRow,
+    "listControlRow",
+  );
+  const listControlResult = requiredScenarioValue(
+    s.listControlResult,
+    "listControlResult",
+  );
+  const newDaemon = requiredScenarioValue(s.newDaemon, "newDaemon");
+  const newLease = requiredScenarioValue(s.newLease, "newLease");
+  const resultDaemon = requiredScenarioValue(s.resultDaemon, "resultDaemon");
   const completed = await waitForPublic(
     async () => readRows(recoveryDatabaseFile),
     (rows) => {

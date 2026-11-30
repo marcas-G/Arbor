@@ -13,17 +13,24 @@ import {
   pushProbe,
   readRows,
   releaseGate,
+  requiredReplyScenarioValue,
 } from "./support.js";
 
 export const ah10SendMsgReplyTakeover = async (
   s: Ah10ReplyScenarioState,
 ): Promise<void> => {
-  const fixture = s.fixture!;
-  const query = s.query!;
-  const oldAction = s.oldAction!;
-  const providerTurnId = s.providerTurnId!;
-  const logicalActionId = s.logicalActionId!;
-  const callRef = s.callRef!;
+  const fixture = requiredReplyScenarioValue(s.fixture, "fixture");
+  const query = requiredReplyScenarioValue(s.query, "query");
+  const oldAction = requiredReplyScenarioValue(s.oldAction, "oldAction");
+  const providerTurnId = requiredReplyScenarioValue(
+    s.providerTurnId,
+    "providerTurnId",
+  );
+  const logicalActionId = requiredReplyScenarioValue(
+    s.logicalActionId,
+    "logicalActionId",
+  );
+  const callRef = requiredReplyScenarioValue(s.callRef, "callRef");
   const {
     crashSide,
     events,
@@ -34,7 +41,7 @@ export const ah10SendMsgReplyTakeover = async (
   } = s;
   let newDaemon: typeof s.newDaemon = s.newDaemon;
   let oldRejectedCommandId: string | undefined = s.oldRejectedCommandId;
-  let beforeCrash = s.beforeCrash!;
+  let beforeCrash = requiredReplyScenarioValue(s.beforeCrash, "beforeCrash");
   const setNewDaemon = (daemon: NonNullable<typeof newDaemon> | undefined) => {
     newDaemon = daemon;
     s.newDaemon = daemon;

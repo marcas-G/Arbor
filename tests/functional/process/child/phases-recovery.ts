@@ -17,6 +17,7 @@ import {
   ah10Child,
   pushProbe,
   releaseGate,
+  requiredScenarioValue,
 } from "./support.js";
 import {
   makePreBindingP32Copy,
@@ -28,10 +29,13 @@ export const ah10PhaseLeaseQualification = async (
   s: Ah10ScenarioState,
 ): Promise<void> => {
   const { crashSide, events, targetObjective, priorCommittedCommandId } = s;
-  const fixture = s.fixture!;
-  const oldAction = s.oldAction!;
-  const logicalActionId = s.logicalActionId!;
-  const callRef = s.callRef!;
+  const fixture = requiredScenarioValue(s.fixture, "fixture");
+  const oldAction = requiredScenarioValue(s.oldAction, "oldAction");
+  const logicalActionId = requiredScenarioValue(
+    s.logicalActionId,
+    "logicalActionId",
+  );
+  const callRef = requiredScenarioValue(s.callRef, "callRef");
   const liveOwnerPauseEvidence = s.liveOwnerPauseEvidence;
   const oldLeaseOwnerWorkerId = s.oldLeaseOwnerWorkerId;
   const oldLeaseOwnerIncarnationId = s.oldLeaseOwnerIncarnationId;
@@ -339,11 +343,17 @@ export const ah10PhaseNewGeneration = async (
     recoveryDatabaseFile,
     priorCommittedCommandId,
   } = s;
-  const fixture = s.fixture!;
-  const oldAction = s.oldAction!;
-  const providerTurnId = s.providerTurnId!;
-  const logicalActionId = s.logicalActionId!;
-  const callRef = s.callRef!;
+  const fixture = requiredScenarioValue(s.fixture, "fixture");
+  const oldAction = requiredScenarioValue(s.oldAction, "oldAction");
+  const providerTurnId = requiredScenarioValue(
+    s.providerTurnId,
+    "providerTurnId",
+  );
+  const logicalActionId = requiredScenarioValue(
+    s.logicalActionId,
+    "logicalActionId",
+  );
+  const callRef = requiredScenarioValue(s.callRef, "callRef");
   const newDaemon = await fixture.startAdditionalDaemon({
     entry: ah10Child,
     daemonEnvironment: {
