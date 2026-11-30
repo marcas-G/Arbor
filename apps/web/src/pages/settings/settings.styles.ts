@@ -14,7 +14,7 @@ const styles = {
   index:
     "sticky top-16 flex min-w-0 flex-col gap-0.5 pr-ui-3 max-[64rem]:static max-[64rem]:flex-row max-[64rem]:flex-wrap",
   indexLink:
-    "relative rounded-sm border-l-2 border-solid border-transparent px-ui-2 py-ui-2 text-small text-muted-foreground no-underline transition-colors hover:bg-accent hover:text-accent-foreground",
+    "relative inline-flex items-center gap-ui-2 rounded-sm border-l-2 border-solid border-transparent px-ui-2 py-ui-2 text-small text-muted-foreground no-underline transition-colors hover:bg-accent hover:text-accent-foreground [&_svg]:shrink-0",
   indexLinkActive: "border-l-primary bg-accent font-medium text-foreground",
   section: "flex flex-col gap-ui-3",
   sectionTitle: "m-0 font-sans text-title font-semibold text-foreground",

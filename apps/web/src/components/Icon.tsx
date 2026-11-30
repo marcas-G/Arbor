@@ -1,5 +1,6 @@
 import {
   Activity,
+  Archive,
   ArrowDown,
   ArrowLeft,
   ArrowLeftRight,
@@ -9,11 +10,13 @@ import {
   Check,
   ChevronRight,
   Copy,
+  DatabaseBackup,
   Folder,
   FolderOpen,
   FolderPlus,
   Globe,
   House,
+  Languages,
   LayoutDashboard,
   Leaf,
   ListTodo,
@@ -24,10 +27,14 @@ import {
   Moon,
   MoreHorizontal,
   Network,
+  PanelsTopLeft,
+  Pencil,
+  PlugZap,
   RefreshCw,
   RotateCcw,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   TriangleAlert,
@@ -36,6 +43,7 @@ import {
 
 export type IconName =
   | "activity"
+  | "archive"
   | "arrow-down"
   | "arrow-left"
   | "arrow-left-right"
@@ -47,21 +55,27 @@ export type IconName =
   | "close"
   | "conversation"
   | "copy"
+  | "database-backup"
   | "disconnect"
+  | "edit"
   | "folder"
   | "folder-open"
   | "folder-plus"
   | "globe"
   | "house"
+  | "languages"
   | "leaf"
   | "monitor"
   | "moon"
   | "more"
+  | "panels"
+  | "plug"
   | "queue"
   | "refresh"
   | "reset"
   | "search"
   | "settings"
+  | "shield-check"
   | "spark"
   | "sun"
   | "tree"
@@ -70,6 +84,7 @@ export type IconName =
 
 const icons = {
   activity: Activity,
+  archive: Archive,
   "arrow-down": ArrowDown,
   "arrow-left": ArrowLeft,
   "arrow-left-right": ArrowLeftRight,
@@ -81,21 +96,27 @@ const icons = {
   close: X,
   conversation: MessageCircle,
   copy: Copy,
+  "database-backup": DatabaseBackup,
   disconnect: LogOut,
+  edit: Pencil,
   folder: Folder,
   "folder-open": FolderOpen,
   "folder-plus": FolderPlus,
   globe: Globe,
   house: House,
+  languages: Languages,
   leaf: Leaf,
   monitor: Monitor,
   moon: Moon,
   more: MoreHorizontal,
+  panels: PanelsTopLeft,
+  plug: PlugZap,
   queue: ListTodo,
   refresh: RefreshCw,
   reset: RotateCcw,
   search: Search,
   settings: Settings,
+  "shield-check": ShieldCheck,
   spark: Sparkles,
   sun: Sun,
   tree: Network,

@@ -10,6 +10,7 @@ import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { RadioOption } from "../../components/ui/radio-group.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import type { Locale } from "../../i18n/types.js";
@@ -164,6 +165,7 @@ function ProjectSection({
               disabled={name.trim().length === 0 || renameLocked}
               onClick={submitRename}
             >
+              <Icon name="edit" size={14} />
               {t("settings.project.renameButton")}
             </Button>
             {renameLocked && rename.state.phase === "submitting" ? (
@@ -209,6 +211,7 @@ function ProjectSection({
                     disabled={closeLocked}
                     onClick={submitClose}
                   >
+                    <Icon name="archive" size={14} />
                     {t("settings.project.confirmArchiveButton")}
                   </Button>
                   <Button
@@ -216,12 +219,14 @@ function ProjectSection({
                     disabled={closeLocked}
                     onClick={() => setCloseConfirming(false)}
                   >
+                    <Icon name="close" size={14} />
                     {t("settings.project.cancelArchiveButton")}
                   </Button>
                 </div>
               </div>
             ) : (
               <Button variant="danger" onClick={() => setCloseConfirming(true)}>
+                <Icon name="archive" size={14} />
                 {t("settings.project.archiveButton")}
               </Button>
             )}
@@ -326,6 +331,7 @@ function WorkbenchPreferences() {
           variant="quiet"
           onClick={() => setLayout(DEFAULT_WORKBENCH_LAYOUT)}
         >
+          <Icon name="reset" size={14} />
           {t("settings.preferences.resetLayout")}
         </Button>
       </div>
@@ -349,6 +355,7 @@ function SessionSection() {
         <p className={styles.note}>{t("settings.session.connectedBody")}</p>
         <p className={styles.note}>{t("settings.session.refreshHint")}</p>
         <Button variant="danger" onClick={clearSession}>
+          <Icon name="disconnect" size={14} />
           {t("settings.session.disconnectButton")}
         </Button>
       </div>
@@ -368,11 +375,13 @@ export function SettingsPage({
       {
         id: "models",
         label: t("settings.modelServices.panel.title"),
+        icon: "spark" as const,
         panel: <ModelServicesPanel projectId={route.projectId} token={token} />,
       },
       {
         id: "permissions",
         label: t("settings.permissions.title"),
+        icon: "shield-check" as const,
         panel: (
           <PermissionsSection
             actor={actor}
@@ -384,6 +393,7 @@ export function SettingsPage({
       {
         id: "project",
         label: t("settings.project.title"),
+        icon: "folder" as const,
         panel: (
           <ProjectSection
             actor={actor}
@@ -395,16 +405,19 @@ export function SettingsPage({
       {
         id: "backup",
         label: t("devtoolsOps.backup.sectionTitle"),
+        icon: "database-backup" as const,
         panel: <BackupRestorePanel />,
       },
       {
         id: "preferences",
         label: t("settings.preferences.cardTitle"),
+        icon: "panels" as const,
         panel: <WorkbenchPreferences />,
       },
       {
         id: "version",
         label: t("devtoolsOps.versionCheck.cardTitle"),
+        icon: "refresh" as const,
         panel: <VersionCheckPanel />,
       },
       {
@@ -414,6 +427,7 @@ export function SettingsPage({
             ? "settings.session.disconnectedTitle"
             : "settings.session.connectedTitle",
         ),
+        icon: "plug" as const,
         panel: <SessionSection />,
       },
     ],
@@ -457,7 +471,7 @@ export function SettingsPage({
       </header>
       <div className={styles.settingsGrid}>
         <nav aria-label={t("settings.title")} className={styles.index}>
-          {sections.map(({ id, label }) => (
+          {sections.map(({ id, label, icon }) => (
             <a
               key={id}
               href={`#settings-${id}`}
@@ -467,6 +481,7 @@ export function SettingsPage({
               aria-current={activeSection === id ? "location" : undefined}
               onClick={() => setActiveSection(id)}
             >
+              <Icon name={icon} size={15} />
               {label}
             </a>
           ))}
