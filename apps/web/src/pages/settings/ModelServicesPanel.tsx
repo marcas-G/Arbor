@@ -416,6 +416,13 @@ export function ModelServicesPanel({
                               <Button
                                 variant="quiet"
                                 disabled={busyAction !== null}
+                                aria-label={t(
+                                  "settings.modelServices.panel.setDefaultButton",
+                                )}
+                                title={t(
+                                  "settings.modelServices.panel.setDefaultButton",
+                                )}
+                                className="size-8 min-h-8 p-0"
                                 onClick={() => {
                                   void handleDeploymentAction(
                                     "set-default",
@@ -433,6 +440,13 @@ export function ModelServicesPanel({
                               variant="quiet"
                               loading={isChecking}
                               disabled={busyAction !== null && !isChecking}
+                              aria-label={t(
+                                "settings.modelServices.panel.checkConnectionButton",
+                              )}
+                              title={t(
+                                "settings.modelServices.panel.checkConnectionButton",
+                              )}
+                              className="size-8 min-h-8 p-0"
                               onClick={() => {
                                 void handleDeploymentAction(
                                   "check",
@@ -448,6 +462,13 @@ export function ModelServicesPanel({
                             <Button
                               variant="quiet"
                               disabled={busyAction !== null}
+                              aria-label={t(
+                                "settings.modelServices.panel.editDeploymentButton",
+                              )}
+                              title={t(
+                                "settings.modelServices.panel.editDeploymentButton",
+                              )}
+                              className="size-8 min-h-8 p-0"
                               onClick={() => openEditEditor(dep)}
                             >
                               <Icon name="edit" size={14} />
@@ -459,6 +480,13 @@ export function ModelServicesPanel({
                               <Button
                                 variant="danger"
                                 disabled={busyAction !== null}
+                                aria-label={t(
+                                  "settings.modelServices.panel.deleteDeploymentButton",
+                                )}
+                                title={t(
+                                  "settings.modelServices.panel.deleteDeploymentButton",
+                                )}
+                                className="size-8 min-h-8 p-0"
                                 onClick={() => {
                                   void handleDeploymentAction(
                                     "delete",
