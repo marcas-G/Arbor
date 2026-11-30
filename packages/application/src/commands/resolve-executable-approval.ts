@@ -82,7 +82,9 @@ const matchesJsonType = (value: unknown, expected: string): boolean => {
     case "array":
       return Array.isArray(value);
     case "object":
-      return typeof value === "object" && value !== null && !Array.isArray(value);
+      return (
+        typeof value === "object" && value !== null && !Array.isArray(value)
+      );
     default:
       return false;
   }
@@ -103,7 +105,11 @@ const matchesApprovalSchema = (
   if (schema.enum !== undefined && !schema.enum.includes(value)) return false;
   if (Array.isArray(value) && schema.items !== undefined) {
     return value.every((item) =>
-      matchesApprovalSchema(item, schema.items as ApprovalSchemaNode, depth + 1),
+      matchesApprovalSchema(
+        item,
+        schema.items as ApprovalSchemaNode,
+        depth + 1,
+      ),
     );
   }
   if (
