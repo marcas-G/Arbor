@@ -27,7 +27,7 @@ import {
 } from "vitest";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import { assignWorkHandler } from "../src/control-actions.js";
-import { buildSingleWorkspaceLayer } from "../src/index.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-012345678a01");
 const rootWorkspaceId = parse(WorkspaceId)(
@@ -64,7 +64,7 @@ describe("MAC-WorkspacePlacementContext", () => {
       Effect.gen(function* () {
         if (fixture === undefined)
           throw new Error("Schema 42 fixture is missing");
-        const app = buildSingleWorkspaceLayer({
+        const app = buildTestSingleWorkspaceLayer({
           databaseFile: fixture.databaseFilename,
           projectId,
           providerTurns: [],

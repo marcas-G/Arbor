@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { P10_ATTENTION_CONSUMER_ID } from "../adapters/persistence-sqlite/src/index.js";
 import {
@@ -39,10 +39,12 @@ import {
   WorkRevision,
   WorkspaceId,
 } from "../packages/domain/dist/index.js";
+import { DEFAULT_MODEL_CATALOG } from "../packages/model-context/src/index.js";
 import {
   HealthPort,
   PersistenceHealthProbe,
   ProjectionQueryPort,
+  ProviderPort,
   RunnableWorkSource,
   ToolCatalogPort,
   TransactionPort,
@@ -402,4 +404,88 @@ describe("production composition (B-6 / B-7 / B-8)", () => {
     expect(source).toContain("ProjectionQueryPortLive");
     expect(source).toContain("ToolCatalogPortLive");
   });
+
+  itWithSchema44Database(
+    "excludes fake providers, TrustedLocalProcessPortLive, and /tmp/arbor-blobs from production closure",
+    async (database) => {
+      const repoRoot = join(import.meta.dirname, "..");
+      const appPkg = JSON.parse(
+        readFileSync(
+          join(repoRoot, "apps/single-workspace/package.json"),
+          "utf8",
+        ),
+      ) as { dependencies?: Record<string, string> };
+      expect(appPkg.dependencies?.["@arbor/provider-fake"]).toBeUndefined();
+      expect(appPkg.dependencies?.["@arbor/provider-testecho"]).toBeUndefined();
+
+      const composition = readFileSync(
+        join(repoRoot, "apps/single-workspace/src/composition.ts"),
+        "utf8",
+      );
+      const registryTable = readFileSync(
+        join(repoRoot, "apps/single-workspace/src/provider-registry.table.ts"),
+        "utf8",
+      );
+      for (const forbidden of [
+        "@arbor/provider-fake",
+        "@arbor/provider-testecho",
+        "TrustedLocalProcessPortLive",
+        "buildFunctionalTestSingleWorkspaceLayer",
+        "arbor-blobs",
+      ]) {
+        expect(composition).not.toContain(forbidden);
+        expect(registryTable).not.toContain(forbidden);
+      }
+
+      expect(DEFAULT_MODEL_CATALOG.defaultModelRef).toBe("model-openai");
+      expect(
+        DEFAULT_MODEL_CATALOG.entries.some(
+          (entry) =>
+            entry.modelRef === "model-fake" ||
+            entry.modelRef === "model-testecho",
+        ),
+      ).toBe(false);
+
+      const failure = await Effect.runPromise(
+        Effect.scoped(
+          Effect.provide(
+            Effect.gen(function* () {
+              const provider = yield* ProviderPort;
+              return yield* Effect.flip(
+                Stream.runCollect(
+                  provider.runTurn({
+                    request: {
+                      modelRef: "model-openai",
+                      instructions: [],
+                      messages: [],
+                      toolDefinitions: [],
+                      outputContractRef: "agent-directive-v1",
+                      budget: { maxOutputTokens: 64 },
+                      cacheHints: [],
+                    },
+                    context: {
+                      providerTurnId:
+                        "ptn_018f2b3c-4d5e-7abc-8def-0123456789f1" as never,
+                      attemptNo: 0,
+                      cancellationSignal: new AbortController().signal,
+                      turnDeadlineAt: new Date(
+                        Date.now() + 5_000,
+                      ).toISOString(),
+                    },
+                  }),
+                ),
+              );
+            }),
+            buildSingleWorkspaceLayer({
+              databaseFile: database.databaseFilename,
+            }) as unknown as import("effect").Layer.Layer<ProviderPort>,
+          ),
+        ),
+      );
+      expect(failure).toEqual({
+        _tag: "ProviderFailure",
+        kind: "RequestRejected",
+      });
+    },
+  );
 });

@@ -3,11 +3,9 @@ import { readFileSync } from "node:fs";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { providerAnthropicAdapter } from "../../adapters/provider-anthropic/src/index.js";
-import { providerFakeAdapter } from "../../adapters/provider-fake/src/index.js";
 import { providerGeminiAdapter } from "../../adapters/provider-gemini/src/index.js";
 import { providerOpenaiAdapter } from "../../adapters/provider-openai/src/index.js";
 import { providerOpenaiResponsesAdapter } from "../../adapters/provider-openai-responses/src/index.js";
-import { providerTestechoAdapter } from "../../adapters/provider-testecho/src/index.js";
 import { ProviderTurnId, parse } from "../../packages/domain/dist/index.js";
 import type {
   CanonicalProviderEvent,
@@ -21,6 +19,11 @@ import {
   resolveModelBinding,
   SecretMaterial,
 } from "../../packages/ports/dist/index.js";
+import {
+  providerFakeAdapter,
+  providerTestechoAdapter,
+  TEST_MODEL_CATALOG,
+} from "../../packages/testkit/src/index.js";
 import {
   ANTHROPIC_THINKING_CACHE_SSE,
   canonicalOf,
@@ -646,15 +649,12 @@ describe("G-B2 — provider-testecho is a distinct protocol family, not a second
   });
 
   it("a testecho deployment resolves end-to-end through the unchanged resolver (data-only binding)", async () => {
-    const catalog = (
-      await import("../../packages/model-context/src/model-catalog.data.js")
-    ).DEFAULT_MODEL_CATALOG;
     const registry = makeProviderRegistry([
       providerOpenaiAdapter,
       providerFakeAdapter,
       providerTestechoAdapter,
     ]);
-    const resolved = resolveModelBinding(registry, catalog, {
+    const resolved = resolveModelBinding(registry, TEST_MODEL_CATALOG, {
       deploymentId: "dep-testecho-probe",
       modelRef: "model-testecho",
       endpoint: "http://testecho.invalid/v1",
@@ -666,15 +666,12 @@ describe("G-B2 — provider-testecho is a distinct protocol family, not a second
   });
 
   it("G-B1: the fingerprint equals a reference SHA-256 over the canonical binding JSON", async () => {
-    const catalog = (
-      await import("../../packages/model-context/src/model-catalog.data.js")
-    ).DEFAULT_MODEL_CATALOG;
     const registry = makeProviderRegistry([
       providerOpenaiAdapter,
       providerFakeAdapter,
       providerTestechoAdapter,
     ]);
-    const resolved = resolveModelBinding(registry, catalog, {
+    const resolved = resolveModelBinding(registry, TEST_MODEL_CATALOG, {
       deploymentId: "dep-testecho-probe",
       modelRef: "model-testecho",
       endpoint: "http://testecho.invalid/v1",

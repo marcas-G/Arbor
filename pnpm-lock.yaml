@@ -478,9 +478,6 @@ importers:
       '@arbor/provider-anthropic':
         specifier: workspace:*
         version: link:../../adapters/provider-anthropic
-      '@arbor/provider-fake':
-        specifier: workspace:*
-        version: link:../../adapters/provider-fake
       '@arbor/provider-gemini':
         specifier: workspace:*
         version: link:../../adapters/provider-gemini
@@ -493,9 +490,6 @@ importers:
       '@arbor/provider-runtime':
         specifier: workspace:*
         version: link:../../packages/provider-runtime
-      '@arbor/provider-testecho':
-        specifier: workspace:*
-        version: link:../../adapters/provider-testecho
       '@arbor/sandbox-local':
         specifier: workspace:*
         version: link:../../adapters/sandbox-local
@@ -536,6 +530,9 @@ importers:
         specifier: 8.21.3
         version: 8.21.3
     devDependencies:
+      '@arbor/testkit':
+        specifier: workspace:*
+        version: link:../../packages/testkit
       '@types/dns-packet':
         specifier: 5.6.5
         version: 5.6.5
@@ -771,6 +768,12 @@ importers:
       '@arbor/provider-runtime':
         specifier: workspace:*
         version: link:../provider-runtime
+      '@arbor/provider-testecho':
+        specifier: workspace:*
+        version: link:../../adapters/provider-testecho
+      '@arbor/sandbox-local':
+        specifier: workspace:*
+        version: link:../../adapters/sandbox-local
       effect:
         specifier: 4.0.0-rc.115
         version: 4.0.0-rc.115

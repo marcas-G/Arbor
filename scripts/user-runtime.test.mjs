@@ -83,6 +83,39 @@ describe("single user runtime context resolution", () => {
     );
   });
 
+  it("preserves a custom ARBOR_DB filename when it is inside ARBOR_DATA_DIR", () => {
+    const context = resolveUserRuntimeContext({
+      root: "/repo/arbor",
+      argv: ["start"],
+      env: {
+        HOME: "/home/alice",
+        ARBOR_DATA_DIR: "/tmp/arbor-data",
+        ARBOR_DB: "/tmp/arbor-data/custom.db",
+      },
+      platform: "linux",
+    });
+
+    assert.equal(context.databaseFile, "/tmp/arbor-data/custom.db");
+    assert.equal(context.dataDir, "/tmp/arbor-data");
+    assert.equal(context.blobDir, "/tmp/arbor-data/custom.db.blobs");
+  });
+
+  it("treats :memory: as a non-file database while honoring ARBOR_DATA_DIR", () => {
+    const context = resolveUserRuntimeContext({
+      root: "/repo/arbor",
+      argv: ["start"],
+      env: {
+        HOME: "/home/alice",
+        ARBOR_DATA_DIR: "/tmp/arbor-memory-data",
+        ARBOR_DB: ":memory:",
+      },
+      platform: "linux",
+    });
+
+    assert.equal(context.databaseFile, "/tmp/arbor-memory-data/arbor.db");
+    assert.equal(context.dataDir, "/tmp/arbor-memory-data");
+  });
+
   it("lets --data-dir override an inherited ARBOR_DB cleanly", () => {
     const context = resolveUserRuntimeContext({
       root: "/repo/arbor",

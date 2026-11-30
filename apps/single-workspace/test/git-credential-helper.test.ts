@@ -123,10 +123,12 @@ describe("per-project git https credential helper", () => {
     const server = await openGitHttpsCredentialServer({
       socketPath,
       projectId,
-      resolveCredential: async ({ host }) =>
-        host === "gitlab.com"
+      resolveCredential: async ({ host }) => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        return host === "gitlab.com"
           ? { username: "oauth2", password: "glpat_secret_value" }
-          : null,
+          : null;
+      },
     });
     try {
       const child = await runNodeWithStdin(
@@ -138,8 +140,9 @@ describe("per-project git https credential helper", () => {
         "protocol=https\nhost=gitlab.com\n\n",
       );
       expect(child.code).toBe(0);
-      expect(child.stdout).toContain("username=oauth2\n");
-      expect(child.stdout).toContain("password=glpat_secret_value\n");
+      expect(child.stdout).toBe(
+        "username=oauth2\npassword=glpat_secret_value\n",
+      );
     } finally {
       await server.close();
     }

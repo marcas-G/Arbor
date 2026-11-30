@@ -6,13 +6,13 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   admitExecution,
-  buildSingleWorkspaceLayer,
   evaluateAndSelect,
 } from "../../apps/single-workspace/src/index.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
 } from "../../apps/single-workspace/src/project-resource-profiles.js";
+import { buildTestSingleWorkspaceLayer } from "../../apps/single-workspace/test/support/test-composition.js";
 import {
   type AssignWorkPayload,
   CommandGateway,
@@ -248,7 +248,7 @@ const runSafetyScenario = async (
     version: profile.version,
   });
   const database = createSchema44CaseDatabase();
-  const app = buildSingleWorkspaceLayer({
+  const app = buildTestSingleWorkspaceLayer({
     databaseFile: database.databaseFilename,
     providerTurns,
     runtimeSafetyPolicy: safetyPolicyConfig,

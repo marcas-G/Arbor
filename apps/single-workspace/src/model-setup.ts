@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { makeExternalServiceSettings } from "./external-service-settings.js";
-import type { ArborConfigFileResult } from "./provider-config.js";
+import {
+  type ArborConfigFileResult,
+  defaultArborConfigPath,
+} from "./provider-config.js";
 
 export interface ModelSetup {
   readonly configured: boolean;
@@ -133,8 +135,7 @@ export const makeModelSetup = (options: {
     options.configPath ??
       (options.loaded?.ok === true
         ? options.loaded.path
-        : (process.env.ARBOR_CONFIG ??
-          join(homedir(), ".config/arbor/arbor.config.json"))),
+        : defaultArborConfigPath()),
   );
   const settings = makeExternalServiceSettings({
     configPath,

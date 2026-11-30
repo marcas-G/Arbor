@@ -49,9 +49,6 @@
       "path": "../../adapters/worker-local"
     },
     {
-      "path": "../../adapters/provider-fake"
-    },
-    {
       "path": "../../adapters/provider-openai"
     },
     {
@@ -62,9 +59,6 @@
     },
     {
       "path": "../../adapters/provider-gemini"
-    },
-    {
-      "path": "../../adapters/provider-testecho"
     },
     {
       "path": "../../adapters/sandbox-local"

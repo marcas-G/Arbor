@@ -52,12 +52,12 @@ import {
   createCurrentSchemaTestDatabaseFactory,
   type Schema44TestDatabaseFactory,
 } from "../../../tests/support/schema44-database.js";
-import { buildFunctionalTestSingleWorkspaceLayer } from "../src/composition.js";
 import { admitExecution, evaluateAndSelect } from "../src/index.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
 } from "../src/project-resource-profiles.js";
+import { buildTrustedLocalTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789ab");
 const workspaceId = parse(WorkspaceId)(
@@ -336,7 +336,7 @@ describe("I0 executable/control vertical slice", () => {
       resourceProfileRef: profile.resourceProfileRef,
       version: profile.version,
     });
-    const app = buildFunctionalTestSingleWorkspaceLayer(
+    const app = buildTrustedLocalTestSingleWorkspaceLayer(
       {
         databaseFile: fixture.databaseFilename,
         providerTurns: turns,

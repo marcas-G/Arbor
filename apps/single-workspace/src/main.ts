@@ -22,11 +22,8 @@ import {
   Clock,
   ExecutableApprovalStore,
   ExecutionRepository,
-  type ModelDeployment,
   ProjectDirectory,
   ProjectResourceProfilePort,
-  type ProviderExecutionPolicyOverrides,
-  secretRef,
   TransactionPort,
   WorkRepository,
   WorkspaceRepository,
@@ -51,10 +48,14 @@ import { ProductionDaemonService, TransportBoundary } from "./production.js";
 import { makeHostProjectDirectories } from "./project-directories.js";
 import { projectResourceProfilesFromEnvironment } from "./project-resource-profiles.js";
 import {
-  bindProcessExecutionModeSnapshot,
   findArborConfigFile,
   providerDeploymentOfConfig,
+  resolveProcessExecutionMode,
 } from "./provider-config.js";
+import {
+  deploymentFromEnv,
+  resolveDaemonRuntimePaths,
+} from "./runtime-context.js";
 import { RuntimeIdentity } from "./runtime-info.js";
 import { defaultSandboxAuthoritySource } from "./sandbox-authority-default.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox-linux-qualification.js";
@@ -63,6 +64,10 @@ import {
   makeStaticAuthenticator,
 } from "./transport/auth.js";
 import { startWebTransport } from "./transport/server.js";
+import {
+  createWorkspacePreviewLifecycle,
+  type WorkspacePreviewLifecycle,
+} from "./transport/v1-wave2-handlers.js";
 
 /** The production composition entry: build the single-workspace slice layer
  * with every frozen production capability assembled (B-7). */
@@ -85,90 +90,50 @@ export const productionSingleWorkspaceConfig = (
   const deployment = hasConfiguredModel(configFile)
     ? (fromConfig?.deployment ?? deploymentFromEnv())
     : undefined;
+  const runtimePaths = resolveDaemonRuntimePaths(overrides.databaseFile);
   const trustedHostConfigurationSource =
     overrides.trustedHostConfigurationSource ?? defaultSandboxAuthoritySource();
-  const compositionOverrides = bindProcessExecutionModeSnapshot(
-    configFile?.ok === true ? configFile.config : undefined,
-    {
-      databaseFile: process.env.ARBOR_DB ?? "./arbor-slice.db",
-      ...(process.env.ARBOR_PROJECT_ID !== undefined
-        ? { projectId: process.env.ARBOR_PROJECT_ID as never }
-        : {}),
-      ...(authenticator !== undefined ? { authenticator } : {}),
-      ...(deployment !== undefined
-        ? {
-            deployment,
-            modelRef: deployment.modelRef,
-            secretRef: deployment.secretRef,
-            ...(fromConfig?.secretStore !== undefined
-              ? { secretStore: fromConfig.secretStore }
-              : {}),
-          }
-        : {}),
-      ...(trustedHostConfigurationSource === undefined
-        ? {}
-        : { trustedHostConfigurationSource }),
-      ...overrides,
-      requireRealProvider: true,
-    },
-  );
-  return compositionOverrides;
+  const resolvedMode = resolveProcessExecutionMode({
+    config: configFile?.ok === true ? configFile.config : undefined,
+    linuxWorkspaceWriteEnabledQualified:
+      hasLinuxWorkspaceWriteEnabledQualificationSync(
+        trustedHostConfigurationSource,
+      ),
+  });
+  const processExecutionMode =
+    overrides.processExecutionMode === "Disabled" ? "Disabled" : resolvedMode;
+  return {
+    databaseFile: runtimePaths.databaseFile,
+    ...(runtimePaths.blobRoot !== undefined
+      ? { blobRoot: runtimePaths.blobRoot }
+      : {}),
+    ...(process.env.ARBOR_PROJECT_ID !== undefined
+      ? { projectId: process.env.ARBOR_PROJECT_ID as never }
+      : {}),
+    ...(authenticator !== undefined ? { authenticator } : {}),
+    ...(deployment !== undefined
+      ? {
+          deployment,
+          modelRef: deployment.modelRef,
+          secretRef: deployment.secretRef,
+          ...(fromConfig?.secretStore !== undefined
+            ? { secretStore: fromConfig.secretStore }
+            : {}),
+        }
+      : {}),
+    ...(trustedHostConfigurationSource === undefined
+      ? {}
+      : { trustedHostConfigurationSource }),
+    ...overrides,
+    processExecutionMode,
+    requireRealProvider: true,
+  };
 };
 
 export const main = (
   overrides: Partial<SingleWorkspaceConfig> = {},
 ): ReturnType<typeof buildSingleWorkspaceLayer> =>
   buildSingleWorkspaceLayer(productionSingleWorkspaceConfig(overrides));
-
-/** Real-provider wiring (P16 `01` §5 — formalized as a ModelDeployment;
- * construction only, resolution happens in the Composition Root):
- *
- *   ARBOR_PROVIDER_DEPLOYMENT_ID  dep-env            (stable deployment id)
- *   ARBOR_MODEL_BASE_URL          https://api.deepseek.com/v1
- *   ARBOR_MODEL_NAME              deepseek-chat      (wire model name)
- *   ARBOR_MODEL_API_KEY_VAR       ARBOR_MODEL_API_KEY (env var NAME holding
- *                                 the key — the SecretRef, resolved by the
- *                                 P12 secret store; never the raw key)
- *   ARBOR_MODEL_POLICY_JSON       optional execution-policy overrides
- *
- * Absent vars = the deterministic fake provider (CI never needs network).
- * `ARBOR_MODEL_API_KEY_VAR` defaults to `ARBOR_MODEL_API_KEY` when set. */
-const deploymentFromEnv = (): ModelDeployment | undefined => {
-  const baseUrl = process.env.ARBOR_MODEL_BASE_URL;
-  const modelName = process.env.ARBOR_MODEL_NAME;
-  if (baseUrl === undefined || baseUrl.length === 0) {
-    return undefined;
-  }
-  const keyVar = process.env.ARBOR_MODEL_API_KEY_VAR ?? "ARBOR_MODEL_API_KEY";
-  if (!(keyVar in process.env) || (process.env[keyVar] ?? "").length === 0) {
-    return undefined;
-  }
-  const policyJson = process.env.ARBOR_MODEL_POLICY_JSON;
-  let executionPolicyOverrides: ProviderExecutionPolicyOverrides | undefined;
-  if (policyJson !== undefined && policyJson.length > 0) {
-    const parsed = JSON.parse(policyJson) as ProviderExecutionPolicyOverrides;
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      Array.isArray(parsed)
-    ) {
-      throw new Error("ARBOR_MODEL_POLICY_JSON must be a JSON object");
-    }
-    executionPolicyOverrides = parsed;
-  }
-  return {
-    deploymentId: process.env.ARBOR_PROVIDER_DEPLOYMENT_ID ?? "dep-env",
-    modelRef: "model-openai",
-    endpoint: baseUrl,
-    ...(modelName !== undefined && modelName.length > 0
-      ? { wireModelName: modelName }
-      : {}),
-    secretRef: secretRef(keyVar),
-    ...(executionPolicyOverrides !== undefined
-      ? { executionPolicyOverrides }
-      : {}),
-  };
-};
 
 /** Authenticator selection (OpenCode-style model, product decision
  * 2026-09-29):
@@ -237,6 +202,8 @@ export interface ProductionDaemonRunConfig
    * The reported port is the actual bound port (including when configured as
    * zero). Observer failures must not change daemon startup semantics. */
   readonly onWebTransportListening?: (port: number) => void;
+  /** Optional preview gateway + bridge lifecycle cleaned up on daemon exit. */
+  readonly previewLifecycle?: WorkspacePreviewLifecycle;
   /** Test-only scheduler trace; absent in ordinary production composition. */
   readonly schedulerQualificationProbe?: (event: {
     readonly boundary:
@@ -660,6 +627,16 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
       );
       yield* Effect.addFinalizer(() => Effect.promise(handle.close));
     }
+    const previewLifecycle =
+      config.previewLifecycle ??
+      (config.webTransport !== undefined
+        ? createWorkspacePreviewLifecycle()
+        : undefined);
+    if (previewLifecycle !== undefined) {
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(previewLifecycle.closeAll),
+      );
+    }
     // ResponseJob transitions may happen in the daemon sweep without a
     // transport command event. Track the latest Job update beside the event
     // watermark so retry/attention/answer status invalidates immediately.
@@ -698,6 +675,7 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
       deployment,
       schedulerTick,
       conversationTick: conversationTickWithRefresh,
+      ...(previewLifecycle !== undefined ? { previewLifecycle } : {}),
     };
   });
 
@@ -705,7 +683,7 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
  * consumer polls -> recovery sweep. Used by the smoke test and `--once`. */
 export const runDaemonOnce = (config: ProductionDaemonRunConfig = {}) =>
   withP39RuntimeWriterPermit(
-    config.databaseFile ?? process.env.ARBOR_DB ?? "./arbor-slice.db",
+    resolveDaemonRuntimePaths(config.databaseFile).databaseFile,
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
       const { deployment, schedulerTick, conversationTick } =
@@ -722,7 +700,7 @@ export const runDaemonOnce = (config: ProductionDaemonRunConfig = {}) =>
  * interrupted (the stop signal). */
 export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
   withP39RuntimeWriterPermit(
-    config.databaseFile ?? process.env.ARBOR_DB ?? "./arbor-slice.db",
+    resolveDaemonRuntimePaths(config.databaseFile).databaseFile,
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
       const { deployment, schedulerTick, conversationTick } =
@@ -839,7 +817,7 @@ if (
     },
   });
   const projectDirectories = makeHostProjectDirectories({
-    registryDirectory: `${resolve(process.env.ARBOR_DB ?? "./arbor-slice.db")}.project-directories`,
+    registryDirectory: `${resolve(resolveDaemonRuntimePaths().databaseFile)}.project-directories`,
     startupProfiles: projectResourceProfilesFromEnvironment(),
   });
   const config: ProductionDaemonRunConfig = {

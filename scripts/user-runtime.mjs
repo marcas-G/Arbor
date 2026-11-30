@@ -259,6 +259,12 @@ const flagValue = (argv, flag) => {
 const nonEmpty = (value) =>
   typeof value === "string" && value.length > 0 ? value : undefined;
 
+const isFileDatabase = (value) =>
+  value !== undefined &&
+  value.length > 0 &&
+  value !== ":memory:" &&
+  !value.startsWith("file::memory:");
+
 export const resolveUserRuntimeContext = ({
   root,
   argv = [],
@@ -271,7 +277,7 @@ export const resolveUserRuntimeContext = ({
   if (
     cliDataDir === undefined &&
     envDataDir !== undefined &&
-    envDatabaseFile !== undefined &&
+    isFileDatabase(envDatabaseFile) &&
     dirname(resolve(envDatabaseFile)) !== resolve(envDataDir)
   ) {
     throw new Error(
@@ -300,14 +306,18 @@ export const resolveUserRuntimeContext = ({
             "share",
           ));
   const explicitDatabase =
-    cliDataDir === undefined && envDatabaseFile !== undefined
+    cliDataDir === undefined && isFileDatabase(envDatabaseFile)
       ? resolve(envDatabaseFile)
       : undefined;
   const explicitContext =
     dataDirectory !== undefined || explicitDatabase !== undefined;
-  const databaseFile =
+  const databaseFromDataDirectory =
     dataDirectory !== undefined
-      ? resolve(dataDirectory, "arbor.db")
+      ? (explicitDatabase ?? resolve(dataDirectory, "arbor.db"))
+      : undefined;
+  const databaseFile =
+    databaseFromDataDirectory !== undefined
+      ? databaseFromDataDirectory
       : (explicitDatabase ??
         resolve(defaultUserDataRoot, "Arbor", "data", "arbor.db"));
   const dataDir = dirname(databaseFile);

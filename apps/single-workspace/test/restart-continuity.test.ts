@@ -31,6 +31,7 @@ import {
   type Schema44TestDatabaseFactory,
 } from "../../../tests/support/schema44-database.js";
 import { buildSingleWorkspaceLayer } from "../src/index.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(
@@ -260,7 +261,10 @@ describe("restart continuity", () => {
               );
               return yield* readState;
             }),
-            buildSingleWorkspaceLayer({ databaseFile, providerTurns: turns }),
+            buildTestSingleWorkspaceLayer({
+              databaseFile,
+              providerTurns: turns,
+            }),
           ) as unknown as Effect.Effect<
             {
               executions: ReadonlyArray<{

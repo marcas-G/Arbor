@@ -59,7 +59,10 @@ import {
   materializeCurrentSandboxProcessPolicy,
   materializeIndependentVerificationProcessPolicy,
 } from "./sandbox-process-policy-materializer.js";
-import { makeVerificationCommandEnvironmentPreparation } from "./verification-command-environment.js";
+import {
+  makeVerificationCommandEnvironmentPreparation,
+  VerificationCommandEnvironmentError,
+} from "./verification-command-environment.js";
 import {
   ensureVerificationRuntimeParentDirectory,
   executeToolRuntimeWithPreparationGuard,
@@ -954,7 +957,17 @@ export const ExecutableToolHandlerLive = (
             }).pipe(
               Effect.flatMap((materialized) =>
                 materialized === undefined
-                  ? prepared.dispose().pipe(Effect.as(undefined))
+                  ? prepared
+                      .dispose()
+                      .pipe(
+                        Effect.flatMap(() =>
+                          Effect.fail(
+                            new VerificationCommandEnvironmentError(
+                              "PreparationFailed",
+                            ),
+                          ),
+                        ),
+                      )
                   : Effect.succeed({
                       ...materialized,
                       dispose: prepared.dispose(),

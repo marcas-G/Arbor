@@ -1,5 +1,3 @@
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   AgentLoopDriverLive,
   type AgentLoopQualificationProbe,
@@ -156,7 +154,6 @@ import {
 import {
   type AgentLoopStepStore,
   BlobStorePort,
-  type CanonicalProviderEvent,
   Clock,
   type CommandStore,
   CurrentSandboxAuthoritySnapshotPort,
@@ -186,7 +183,6 @@ import {
   type ProjectRepository,
   ProjectResourceProfilePort,
   type ProjectResourceProfilePortService,
-  type ProviderFailureKind,
   ProviderPort,
   type ReconciliationSource,
   type ResolvedModelBinding,
@@ -213,6 +209,7 @@ import {
   ToolReconciliationProfileRegistry,
   TransactionPort,
   type TrustedHostConfigurationSourceService,
+  type TrustedLocalProcessPort,
   type WorkBlockerStore,
   type WorkReadmissionGateStore,
   WorkRepository,
@@ -231,10 +228,7 @@ import {
   type ProviderRuntimeConfig,
   ProviderRuntimeLive,
 } from "@arbor/provider-runtime";
-import {
-  SandboxPortLive,
-  TrustedLocalProcessPortLive,
-} from "@arbor/sandbox-local";
+import { SandboxPortLive } from "@arbor/sandbox-local";
 import { makeNativePosixSandboxProcessPort } from "@arbor/sandbox-native-posix";
 import {
   makeWindowsSandboxProcessPort,
@@ -302,6 +296,7 @@ import { INLINE_SECRET_REF } from "./provider-config.js";
 import { PROVIDER_REGISTRY_TABLE } from "./provider-registry.table.js";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "./registry.js";
 import { DependencyAwareRunnableWorkSourceLive } from "./runnable-source-p7.js";
+import { resolveVerificationRuntimeDirectory } from "./runtime-context.js";
 import { makeRuntimeInfo, RuntimeIdentity } from "./runtime-info.js";
 import {
   SandboxAuthoritySnapshot,
@@ -343,27 +338,19 @@ export type SecretStoreConfig =
    * still carries only a SecretRef. */
   | { readonly _tag: "Inline"; readonly material: string };
 
-/** P12 `12` §2 → P16 `01` §6: provider adapter selection is Composition-Root
- * config resolved through the static ProviderRegistry. The legacy closed
- * union remains as the test-facing seam; a real adapter is never
- * auto-discovered and never chosen by a runtime/LLM decision. */
-export type ProviderAdapterConfig =
-  | {
-      readonly adapterId: "provider-fake";
-      readonly turns?: ReadonlyArray<ReadonlyArray<CanonicalProviderEvent>>;
-      /** Deterministic transient-failure injection: fail the first N calls
-       * with these kinds, then succeed (P12 `08` D1 / B-4 tests). */
-      readonly failures?: ReadonlyArray<ProviderFailureKind>;
-    }
-  | { readonly adapterId: "provider-openai"; readonly client: OpenAISdkClient };
+/** Production provider adapter selection resolved through the static
+ * ProviderRegistry. A real adapter is never auto-discovered and never
+ * chosen by a runtime/LLM decision. */
+export type ProviderAdapterConfig = {
+  readonly adapterId: "provider-openai";
+  readonly client: OpenAISdkClient;
+};
 
-/** P16 `01` §6: the Composition-Root registry (single construction site). */
+/** Composition-Root registry (single construction site). */
 export const providerRegistry = makeProviderRegistry(PROVIDER_REGISTRY_TABLE);
 
 /** The single Composition-Root mapping from adapterId -> adapter `Layer`,
- * now routed through the ProviderRegistry (semantic-equivalent refactor of
- * the P12 `12` §2 selector; no production package may construct a provider
- * adapter elsewhere). */
+ * routed through the ProviderRegistry. */
 export const selectProviderLayer = (
   config: ProviderAdapterConfig,
 ): Layer.Layer<ProviderPort> => {
@@ -373,16 +360,7 @@ export const selectProviderLayer = (
       `provider registry: unknown adapterId "${config.adapterId}"`,
     );
   }
-  const transportOverride =
-    config.adapterId === "provider-openai"
-      ? config.client
-      : {
-          ...(config.turns !== undefined ? { turns: config.turns } : {}),
-          ...(config.failures !== undefined
-            ? { failures: config.failures }
-            : {}),
-        };
-  return adapter.layerFor({ transportOverride });
+  return adapter.layerFor({ transportOverride: config.client });
 };
 
 export interface SingleWorkspaceConfig {
@@ -408,16 +386,11 @@ export interface SingleWorkspaceConfig {
    * committed Project-tool registrations are unioned into the model-facing
    * catalog. Absent => the catalogued set is the builtins only. */
   readonly projectId?: ProjectId;
-  readonly providerTurns?: ReadonlyArray<ReadonlyArray<CanonicalProviderEvent>>;
-  /** Deterministic transient-failure injection for the default fake provider
-   * (P12 `08` D1 / B-4 integration tests). */
-  readonly providerFailures?: ReadonlyArray<ProviderFailureKind>;
   readonly modelRef?: string;
-  /** P12 `12` §3/§4: the declarative catalog used for model -> adapter and
-   * model capability resolution (defaults to `DEFAULT_MODEL_CATALOG`). */
+  /** The declarative catalog used for model -> adapter and model capability
+   * resolution (defaults to `DEFAULT_MODEL_CATALOG`). */
   readonly modelCatalog?: ModelCatalog;
-  /** P12 `12` §2: the provider adapter selected at the Composition Root. When
-   * absent the deterministic `provider-fake` is used (CI never needs network). */
+  /** The provider adapter selected at the Composition Root. */
   readonly provider?: ProviderAdapterConfig;
   /** P16 `01` §5: an explicit ModelDeployment (env-constructed in main.ts).
    * Takes precedence over `provider`; resolution failure throws (no silent
@@ -592,11 +565,19 @@ export const makeProductionWindowsSandboxProcessPort = (
   });
 };
 
+export interface RuntimeLayerInjectionOptions {
+  readonly providerLayer?: Layer.Layer<ProviderPort>;
+  readonly trustedLocalProcessLayer?: Layer.Layer<TrustedLocalProcessPort>;
+  readonly allowTrustedLocalForFunctionalTests?: boolean;
+}
+
 /** The single-workspace composition root: wires P1–P4 into one runtime. */
 const buildSingleWorkspaceLayerInternal = (
   config: SingleWorkspaceConfig,
-  allowTrustedLocalForFunctionalTests: boolean,
+  options: RuntimeLayerInjectionOptions = {},
 ): Layer.Layer<SingleWorkspaceServices> => {
+  const allowTrustedLocalForFunctionalTests =
+    options.allowTrustedLocalForFunctionalTests === true;
   const governance = resolveCompositionGovernance(config);
   const nativeOsSupportedTupleAvailable =
     config.nativeOsSupportedTupleAvailable ??
@@ -630,9 +611,7 @@ const buildSingleWorkspaceLayerInternal = (
     (primaryDatabaseFilename === ":memory:"
       ? defaultBlobRoot()
       : `${primaryDatabaseFilename}.blobs`);
-  const blobStore = makeBlobStorePortLive(blobRoot, {
-    legacyRoot: join(tmpdir(), "arbor-blobs"),
-  });
+  const blobStore = makeBlobStorePortLive(blobRoot);
   const base = layer({ filename: primaryDatabaseFilename });
   const infra = Layer.mergeAll(
     base,
@@ -800,26 +779,18 @@ const buildSingleWorkspaceLayerInternal = (
       ? undefined
       : resolvedModelBindingFingerprint(deploymentBinding);
   const provider =
-    config.requireRealProvider === true &&
-    deploymentBinding === undefined &&
-    config.provider === undefined
-      ? Layer.succeed(ProviderPort, {
-          runTurn: () =>
-            Stream.fail({
-              _tag: "ProviderFailure" as const,
-              kind: "RequestRejected" as const,
-            }),
-        })
+    options.providerLayer !== undefined && config.requireRealProvider !== true
+      ? options.providerLayer
       : deploymentBinding !== undefined
         ? deploymentBinding.adapter.layerFor(deploymentBinding.deployment)
         : config.provider !== undefined
           ? selectProviderLayer(config.provider)
-          : selectProviderLayer({
-              adapterId: "provider-fake",
-              turns: config.providerTurns ?? [],
-              ...(config.providerFailures !== undefined
-                ? { failures: config.providerFailures }
-                : {}),
+          : Layer.succeed(ProviderPort, {
+              runTurn: () =>
+                Stream.fail({
+                  _tag: "ProviderFailure" as const,
+                  kind: "RequestRejected" as const,
+                }),
             });
   // Gate C C1/C2: the adapter's declared usage capabilities and the binding
   // identity for continuation checkpoints ride the ProviderRuntime config
@@ -1083,7 +1054,9 @@ const buildSingleWorkspaceLayerInternal = (
             ),
           ]),
       SandboxPortLive,
-      TrustedLocalProcessPortLive,
+      ...(options.trustedLocalProcessLayer !== undefined
+        ? [options.trustedLocalProcessLayer]
+        : []),
       nativeSandboxProcessPort,
       infra,
       toolAuthority,
@@ -1218,6 +1191,7 @@ const buildSingleWorkspaceLayerInternal = (
       governance,
       config.executableToolQualificationProbe,
       config.trustedHostConfigurationSource,
+      resolveVerificationRuntimeDirectory(primaryDatabaseFilename),
     ),
     Layer.mergeAll(
       toolRuntime,
@@ -1552,23 +1526,22 @@ const buildSingleWorkspaceLayerInternal = (
     p39StartupGate,
   ) as Layer.Layer<SingleWorkspaceServices>;
 };
-/** Production composition has no TrustedLocal escape hatch. */
+/** Production composition has no TrustedLocal or fake-provider escape hatch. */
 export const buildSingleWorkspaceLayer = (
   config: SingleWorkspaceConfig,
 ): Layer.Layer<SingleWorkspaceServices> => {
   assertNoIncompleteRestore(config.databaseFile);
-  return buildSingleWorkspaceLayerInternal(config, false);
+  return buildSingleWorkspaceLayerInternal(config);
 };
-/** Internal functional-qualification seam. This is intentionally not re-exported
- * from the package entry point and is only used by tests/functional fixtures. */
-export const buildFunctionalTestSingleWorkspaceLayer = (
+/** Internal test-support assembly seam. Intentionally excluded from the
+ * package entry point; used only by runtime-layer-factory for test harnesses. */
+export const composeSingleWorkspaceLayerWithOptions = (
   config: SingleWorkspaceConfig,
-  allowTrustedLocalForFunctionalTests = false,
-): Layer.Layer<SingleWorkspaceServices> =>
-  buildSingleWorkspaceLayerInternal(
-    config,
-    allowTrustedLocalForFunctionalTests,
-  );
+  options: RuntimeLayerInjectionOptions = {},
+): Layer.Layer<SingleWorkspaceServices> => {
+  assertNoIncompleteRestore(config.databaseFile);
+  return buildSingleWorkspaceLayerInternal(config, options);
+};
 export {
   CURRENT_MIGRATIONS,
   P12_MIGRATIONS,

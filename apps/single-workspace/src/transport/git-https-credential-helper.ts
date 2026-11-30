@@ -39,7 +39,7 @@ export const openGitHttpsCredentialServer = async (input: {
   let closing = false;
   let closePromise: Promise<void> | undefined;
 
-  const server = createServer((socket) => {
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
     sockets.add(socket);
     socket.setTimeout(SOCKET_TIMEOUT_MS, () => socket.destroy());
     socket.on("close", () => sockets.delete(socket));
