@@ -181,6 +181,7 @@ export function TreePage({
           <h1 className={styles.title} aria-label={t("views.tree.title")}>
             {t("views.tree.title")}
           </h1>
+          <p className={styles.intro}>{t("views.tree.intro")}</p>
         </div>
         <label className={styles.depthLabel}>
           {t("views.tree.depthLabel")}

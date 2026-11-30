@@ -215,6 +215,7 @@ export const viewsZhCN: ViewsMessages = {
   tree: {
     eyebrow: "项目脉络",
     title: "项目结构",
+    intro: "按层级查看工作区、当前工作与需要关注的状态。",
     depthLabel: "显示层级",
     listAriaLabel: "工作区列表",
     unavailable: "项目结构暂不可用，请刷新后重试",

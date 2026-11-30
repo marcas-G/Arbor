@@ -402,6 +402,7 @@ export interface ViewsMessages {
   readonly tree: {
     readonly eyebrow: string;
     readonly title: string;
+    readonly intro: string;
     readonly depthLabel: string;
     readonly listAriaLabel: string;
     readonly unavailable: string;

@@ -7,6 +7,7 @@ const styles = {
     "m-0 text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase",
   title:
     "m-0 font-sans text-display font-semibold text-foreground tracking-[-0.02em]",
+  intro: "m-0 max-w-[36rem] text-small text-muted-foreground",
   depthLabel:
     "flex items-center gap-ui-2 text-small text-muted-foreground whitespace-nowrap",
   depthSelect:

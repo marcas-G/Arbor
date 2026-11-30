@@ -223,6 +223,8 @@ export const viewsEn: ViewsMessages = {
   tree: {
     eyebrow: "Responsibility tree",
     title: "Structure",
+    intro:
+      "Inspect workspaces, active work, and attention states by hierarchy.",
     depthLabel: "Depth",
     listAriaLabel: "Workspace list",
     unavailable: "Workspace tree unavailable. Please refresh and retry.",
