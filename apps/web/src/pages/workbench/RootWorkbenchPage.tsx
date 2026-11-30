@@ -76,9 +76,12 @@ function TreePane({
         </Button>
       </header>
       {tree.isPending ? (
-        <div className="p-ui-3">
-          <Empty>{t("views.workbench.loadingWorkspaces")}</Empty>
-        </div>
+        <Empty
+          variant="panel"
+          className="min-h-0 flex-1 rounded-none border-0 bg-transparent"
+        >
+          {t("views.workbench.loadingWorkspaces")}
+        </Empty>
       ) : tree.isError ? (
         <div className="p-ui-3">
           <ProblemCard
@@ -89,9 +92,12 @@ function TreePane({
           />
         </div>
       ) : presented === null || presented === undefined ? (
-        <div className="p-ui-3">
-          <Empty>{t("views.workbench.treeUnavailable")}</Empty>
-        </div>
+        <Empty
+          variant="panel"
+          className="min-h-0 flex-1 rounded-none border-0 bg-transparent"
+        >
+          {t("views.workbench.treeUnavailable")}
+        </Empty>
       ) : (
         <>
           <ul
@@ -239,9 +245,12 @@ function ConversationPane({
         </div>
       </header>
       {tree.isPending ? (
-        <div className="p-ui-3">
-          <Empty>{t("views.workbench.preparingChat")}</Empty>
-        </div>
+        <Empty
+          variant="panel"
+          className="min-h-0 flex-1 rounded-none border-0 bg-transparent"
+        >
+          {t("views.workbench.preparingChat")}
+        </Empty>
       ) : tree.isError ? (
         <div className="p-ui-3">
           <ProblemCard
@@ -252,9 +261,12 @@ function ConversationPane({
           />
         </div>
       ) : presented === null || presented === undefined ? (
-        <div className="p-ui-3">
-          <Empty>{t("views.workbench.chatUnavailable")}</Empty>
-        </div>
+        <Empty
+          variant="panel"
+          className="min-h-0 flex-1 rounded-none border-0 bg-transparent"
+        >
+          {t("views.workbench.chatUnavailable")}
+        </Empty>
       ) : (
         <ConversationTab
           projectId={projectId}
