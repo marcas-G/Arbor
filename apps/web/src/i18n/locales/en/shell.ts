@@ -56,6 +56,7 @@ export const shellEn: ShellMessages = {
     actionsFor: "Actions for {name}",
     filterLabel: "Filter projects",
     filterPlaceholder: "Enter project name or path",
+    resultsCount: "{count} projects found",
     showArchived: "Show archived projects",
     loading: "Loading projects…",
     loadError: "Unable to load existing projects. Please retry.",

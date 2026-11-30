@@ -1,4 +1,10 @@
-import { type KeyboardEvent, type ReactNode, useId } from "react";
+import {
+  type FormEventHandler,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useId,
+} from "react";
 import { Input } from "./ui/input.js";
 import { Select } from "./ui/select.js";
 import { Textarea } from "./ui/textarea.js";
@@ -38,6 +44,8 @@ export type FieldProps =
       readonly control: "textarea";
       readonly rows?: number | undefined;
       readonly placeholder?: string | undefined;
+      readonly inputRef?: Ref<HTMLTextAreaElement> | undefined;
+      readonly onInput?: FormEventHandler<HTMLTextAreaElement> | undefined;
       readonly onKeyDown?:
         | ((event: KeyboardEvent<HTMLTextAreaElement>) => void)
         | undefined;
@@ -90,6 +98,7 @@ export function Field(props: FieldProps) {
         <Textarea
           id={controlId}
           className="arbor-field-control"
+          ref={props.inputRef}
           value={value}
           disabled={disabled}
           rows={props.rows}
@@ -99,6 +108,7 @@ export function Field(props: FieldProps) {
           onChange={(event) => {
             onChange(event.target.value);
           }}
+          onInput={props.onInput}
           onKeyDown={props.onKeyDown}
         />
       );

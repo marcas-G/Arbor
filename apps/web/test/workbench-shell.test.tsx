@@ -190,9 +190,20 @@ describe("D3 Root Workbench shell", () => {
     installTree();
     renderWorkbench();
     const shell = screen.getByTestId("workbench-layout");
+    const toolbar = screen.getByRole("toolbar", { name: "工作台布局" });
     const divider = screen.getByRole("separator", {
       name: "调整工作区与对话比例",
     });
+    expect(
+      within(toolbar).getByRole("button", {
+        name: "交换工作区与对话位置",
+      }).textContent,
+    ).toBe("");
+    expect(
+      within(toolbar).getByRole("button", {
+        name: "重置分栏比例",
+      }).textContent,
+    ).toBe("");
     vi.spyOn(shell, "getBoundingClientRect").mockReturnValue({
       left: 0,
       width: 1000,

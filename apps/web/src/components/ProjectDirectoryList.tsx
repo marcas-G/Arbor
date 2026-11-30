@@ -69,11 +69,16 @@ export function ProjectDirectoryList({
       aria-label={t("shell.projectDirectory.ariaLabel")}
     >
       {showControls ? (
-        <div className="flex flex-wrap items-end gap-ui-2 text-caption text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-ui-2 text-caption text-muted-foreground">
           <div className="relative min-w-32 flex-1">
             <label className="sr-only" htmlFor={filterInputId}>
               {t("shell.projectDirectory.filterLabel")}
             </label>
+            <Icon
+              name="search"
+              size={16}
+              className="pointer-events-none absolute inset-y-0 left-2.5 my-auto text-muted-foreground"
+            />
             <Input
               id={filterInputId}
               ref={filterInput}
@@ -81,7 +86,7 @@ export function ProjectDirectoryList({
               value={filterText}
               placeholder={t("shell.projectDirectory.filterPlaceholder")}
               onChange={(event) => setFilterText(event.target.value)}
-              className="min-h-10 pr-10 text-small [&::-webkit-search-cancel-button]:hidden"
+              className="min-h-10 pr-10 pl-9 text-small [&::-webkit-search-cancel-button]:hidden"
             />
             {filterText !== "" && (
               <button
@@ -102,6 +107,13 @@ export function ProjectDirectoryList({
             checked={showArchived}
             onCheckedChange={setShowArchived}
           />
+          {filterText.trim().length > 0 ? (
+            <span className="ml-auto whitespace-nowrap tabular-nums">
+              {t("shell.projectDirectory.resultsCount", {
+                count: projects.length,
+              })}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {copyStatus !== null ? (

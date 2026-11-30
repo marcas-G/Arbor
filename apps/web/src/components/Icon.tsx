@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowDown,
+  ArrowLeftRight,
   ChartNoAxesColumn,
   Check,
   ChevronRight,
@@ -18,6 +19,8 @@ import {
   MoreHorizontal,
   Network,
   RefreshCw,
+  RotateCcw,
+  Search,
   Settings,
   Sparkles,
   Sun,
@@ -28,6 +31,7 @@ import {
 export type IconName =
   | "activity"
   | "arrow-down"
+  | "arrow-left-right"
   | "attention"
   | "check"
   | "chevron"
@@ -43,6 +47,8 @@ export type IconName =
   | "more"
   | "queue"
   | "refresh"
+  | "reset"
+  | "search"
   | "settings"
   | "spark"
   | "sun"
@@ -53,6 +59,7 @@ export type IconName =
 const icons = {
   activity: Activity,
   "arrow-down": ArrowDown,
+  "arrow-left-right": ArrowLeftRight,
   attention: TriangleAlert,
   check: Check,
   chevron: ChevronRight,
@@ -68,6 +75,8 @@ const icons = {
   more: MoreHorizontal,
   queue: ListTodo,
   refresh: RefreshCw,
+  reset: RotateCcw,
+  search: Search,
   settings: Settings,
   spark: Sparkles,
   sun: Sun,

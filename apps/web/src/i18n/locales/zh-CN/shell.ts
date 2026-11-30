@@ -55,6 +55,7 @@ export const shellZhCN: ShellMessages = {
     actionsFor: "{name}的项目操作",
     filterLabel: "筛选项目",
     filterPlaceholder: "输入项目名称或路径",
+    resultsCount: "找到 {count} 个项目",
     showArchived: "显示已归档项目",
     loading: "正在加载项目…",
     loadError: "无法加载已有项目，请重试。",

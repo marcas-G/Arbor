@@ -62,6 +62,7 @@ export interface ShellMessages {
     readonly actionsFor: string;
     readonly filterLabel: string;
     readonly filterPlaceholder: string;
+    readonly resultsCount: string;
     readonly showArchived: string;
     readonly loading: string;
     readonly loadError: string;

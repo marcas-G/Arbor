@@ -462,18 +462,29 @@ export function RootWorkbenchPage({
           </dl>
         )}
       </header>
-      <div className="flex items-center justify-between gap-2 px-2 text-small max-[48rem]:hidden">
-        <span className="font-medium text-muted-foreground">
-          {t("views.workbench.layoutLabel")}
-        </span>
-        <div className="flex gap-1 [&_.arbor-button]:min-h-7 [&_.arbor-button]:px-ui-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
-          <Button variant="quiet" onClick={swapPanes}>
-            {t("views.workbench.swapPanes")}
-          </Button>
-          <Button variant="quiet" onClick={resetTreeBasis}>
-            {t("views.workbench.resetSplit")}
-          </Button>
-        </div>
+      <div
+        className="flex items-center justify-end gap-1 px-2 max-[48rem]:hidden"
+        role="toolbar"
+        aria-label={t("views.workbench.layoutLabel")}
+      >
+        <Button
+          variant="quiet"
+          onClick={swapPanes}
+          aria-label={t("views.workbench.swapPanes")}
+          title={t("views.workbench.swapPanes")}
+          className="size-8 min-h-8 p-0 text-muted-foreground"
+        >
+          <Icon name="arrow-left-right" size={16} />
+        </Button>
+        <Button
+          variant="quiet"
+          onClick={resetTreeBasis}
+          aria-label={t("views.workbench.resetSplit")}
+          title={t("views.workbench.resetSplit")}
+          className="size-8 min-h-8 p-0 text-muted-foreground"
+        >
+          <Icon name="reset" size={16} />
+        </Button>
       </div>
 
       {attention.isError ? (

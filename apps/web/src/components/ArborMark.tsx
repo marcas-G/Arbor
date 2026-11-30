@@ -21,7 +21,7 @@ export function ArborMark({ className }: { readonly className?: string }) {
 /** A quiet wordmark for the empty workbench, using the same mark as the shell. */
 export function ArborWordmark() {
   return (
-    <span className="inline-flex items-center gap-3 text-foreground/20">
+    <span className="inline-flex items-center gap-3 text-foreground/30">
       <ArborMark className="size-12" />
       <span className="font-sans text-[clamp(2.5rem,7vw,4.5rem)] font-semibold leading-none tracking-[-0.08em]">
         Arbor

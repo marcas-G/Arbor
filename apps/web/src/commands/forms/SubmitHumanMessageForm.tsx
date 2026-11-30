@@ -9,7 +9,14 @@
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp } from "lucide-react";
-import { type FormEvent, useContext, useEffect, useMemo, useRef } from "react";
+import {
+  type FormEvent,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
@@ -50,6 +57,7 @@ export function SubmitHumanMessageForm({
     readonly messageId: string;
     readonly bodyRef: string;
   } | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { handleSubmit, setValue, watch, reset, formState, clearErrors } =
     useForm<MessageValues>({
       resolver: zodResolver(schema) as Resolver<MessageValues>,
@@ -59,6 +67,12 @@ export function SubmitHumanMessageForm({
     draft?.consumed();
   }, [draft]);
   const bodyRef = watch("bodyRef");
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (textarea === null) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 64), 192)}px`;
+  });
   const {
     state,
     isLocked,
@@ -103,7 +117,7 @@ export function SubmitHumanMessageForm({
     <form
       className={cn(
         "arbor-command-form arbor-conversation-composer",
-        "flex flex-col gap-ui-2 [&_textarea]:min-h-[64px] [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-0 [&_textarea]:py-1.5 [&_textarea]:leading-[1.5] [&_textarea:focus]:border-primary",
+        "flex flex-col gap-ui-2 [&_textarea]:min-h-[64px] [&_textarea]:max-h-48 [&_textarea]:resize-none [&_textarea]:overflow-y-auto [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-0 [&_textarea]:py-1.5 [&_textarea]:leading-[1.5] [&_textarea:focus]:border-primary",
       )}
       onSubmit={doSubmit}
     >
@@ -112,6 +126,7 @@ export function SubmitHumanMessageForm({
         label={t("governance.forms.messageLabel")}
         disabled={isLocked}
         rows={2}
+        inputRef={textareaRef}
         placeholder={t("governance.forms.messagePlaceholder")}
         error={formState.errors.bodyRef?.message}
         value={bodyRef}
@@ -119,6 +134,10 @@ export function SubmitHumanMessageForm({
           setValue("bodyRef", next);
           clearErrors("bodyRef");
           clearCommitted();
+        }}
+        onInput={(event) => {
+          event.currentTarget.style.height = "auto";
+          event.currentTarget.style.height = `${Math.min(Math.max(event.currentTarget.scrollHeight, 64), 192)}px`;
         }}
         onKeyDown={(event) => {
           if (
@@ -158,6 +177,7 @@ export function SubmitHumanMessageForm({
           type="submit"
           disabled={isLocked}
           aria-label={t("governance.forms.messageSubmit")}
+          aria-keyshortcuts="Enter"
           title={t("governance.forms.messageSubmit")}
           className="size-8 min-h-8 p-0"
         >
