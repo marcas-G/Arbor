@@ -44,7 +44,9 @@ export function ProjectDirectoryList({
     allProjects.length > 0 || filterText.trim().length > 0 || showArchived;
   const projects = allProjects.filter(
     (project) =>
-      (showArchived || project.lifecycle === "Open") &&
+      (showArchived ||
+        (project.lifecycle === "Open" &&
+          project.resourceSource?._tag !== "ConversationOnly")) &&
       `${project.name} ${project.directoryPath ?? ""}`
         .toLocaleLowerCase()
         .includes(filterText.trim().toLocaleLowerCase()),

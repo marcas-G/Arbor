@@ -208,7 +208,7 @@ describe("existing project directory", () => {
     await screen.findByRole("article", { name: "已有工程" }, { timeout: 5000 });
     expect(screen.queryByRole("article", { name: "历史工程" })).toBeNull();
 
-    fireEvent.click(screen.getByLabelText("显示已归档项目"));
+    fireEvent.click(screen.getByLabelText("显示历史项目"));
     fireEvent.change(screen.getByLabelText("筛选项目"), {
       target: { value: "历史" },
     });
@@ -220,6 +220,32 @@ describe("existing project directory", () => {
     expect(archived.queryByRole("button", { name: "项目管理" })).toBeNull();
     fireEvent.click(archived.getByRole("button", { name: "历史工程" }));
     expect(location.pathname).toBe("/p/prj_archived");
+  });
+
+  it("keeps historical unbound projects out of the active project list", async () => {
+    const historicalOpen = {
+      ...projects[1],
+      projectId: "prj_historical_open",
+      name: "旧对话工程",
+      lifecycle: "Open" as const,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({
+          projects: [...projects, historicalOpen],
+        }),
+      ),
+    );
+    renderDirectory();
+
+    await screen.findByRole("article", { name: "已有工程" });
+    expect(screen.queryByRole("article", { name: "旧对话工程" })).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("显示历史项目"));
+    expect(
+      await screen.findByRole("article", { name: "旧对话工程" }),
+    ).toBeTruthy();
   });
 
   it("distinguishes a failed project read from an empty directory and allows retry", async () => {
