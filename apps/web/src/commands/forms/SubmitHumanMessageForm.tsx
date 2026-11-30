@@ -8,7 +8,6 @@
  * turn only arrives through a `/views` refetch — never inserted locally).
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp } from "lucide-react";
 import {
   type FormEvent,
   useContext,
@@ -20,6 +19,7 @@ import {
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { SelectedProjectDraft } from "../../conversation/SelectedProjectDraft.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
@@ -181,7 +181,7 @@ export function SubmitHumanMessageForm({
           title={t("governance.forms.messageSubmit")}
           className="size-8 min-h-8 p-0"
         >
-          <ArrowUp aria-hidden="true" size={16} />
+          <Icon name="arrow-up" size={16} />
         </Button>
       </div>
     </form>
