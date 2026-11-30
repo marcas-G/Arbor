@@ -177,27 +177,29 @@ export function WorkPage({
         <ProblemCard problem={asProblem(workDetail.error)} />
       ) : (
         <>
-          <WorkDetailView
-            view={workDetail.data}
-            workBinding={
-              governance.steer === null
-                ? undefined
-                : {
-                    workId: governance.steer.workId,
-                    objective: governance.steer.objective,
-                    expectedWorkRevision: governance.steer.revision,
-                  }
-            }
-          />
+          <div className={styles.summaryGrid}>
+            <WorkDetailView
+              view={workDetail.data}
+              workBinding={
+                governance.steer === null
+                  ? undefined
+                  : {
+                      workId: governance.steer.workId,
+                      objective: governance.steer.objective,
+                      expectedWorkRevision: governance.steer.revision,
+                    }
+              }
+            />
+            <WorkProgressView
+              work={workDetail.data}
+              current={current}
+              verification={verification.data}
+            />
+          </div>
           <InlineApprovalCard
             projectId={projectId}
             workspaceId={workspaceId}
             enabled={hasExactWorkDetail && workDetail.data.lifecycle === "Open"}
-          />
-          <WorkProgressView
-            work={workDetail.data}
-            current={current}
-            verification={verification.data}
           />
           <WorkDiffReviewPanel
             work={workDetail.data}

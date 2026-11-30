@@ -46,9 +46,9 @@ export const settingsZhCN: SettingsMessages = {
     languageEn: "English",
     languageEnDesc: "Display interface and status descriptions in English",
     orderLegend: "面板顺序",
-    orderWorkspaceFirst: "工作区优先",
-    orderConversationFirst: "对话优先",
-    workspaceWidthLabel: "工作区面板宽度（桌面）",
+    orderWorkspaceFirst: "工作区在左",
+    orderConversationFirst: "对话在左",
+    workspaceWidthLabel: "工作区宽度",
     resetLayout: "恢复默认布局",
   },
   session: {

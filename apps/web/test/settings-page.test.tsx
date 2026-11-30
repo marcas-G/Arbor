@@ -318,10 +318,17 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
 
   it("saves only the existing local Workbench layout preference", () => {
     renderSettings();
-    fireEvent.click(screen.getByRole("radio", { name: "工作区优先" }));
+    const reset = screen.getByRole("button", { name: "恢复默认布局" });
+    expect((reset as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "工作区在左" }));
+    expect((reset as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "对话在左" }));
+    expect((reset as HTMLButtonElement).disabled).toBe(false);
     expect(
       JSON.parse(localStorage.getItem("arbor.workbench-layout.v1") ?? "null"),
-    ).toMatchObject({ order: "tree-first" });
+    ).toMatchObject({ order: "conversation-first" });
+    fireEvent.click(reset);
+    expect((reset as HTMLButtonElement).disabled).toBe(true);
     expect(localStorage.getItem("arbor.workbench-layout.v1")).not.toMatch(
       /token|actor|projectId|workspace/i,
     );

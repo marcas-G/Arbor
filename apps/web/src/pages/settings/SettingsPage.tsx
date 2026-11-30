@@ -241,6 +241,9 @@ function WorkbenchPreferences() {
   const { locale, setLocale, t } = useI18n();
   const [layout, setLayout] = useWorkbenchLayoutPreference();
   const { preference, setPreference } = useTheme();
+  const layoutIsDefault =
+    layout.order === DEFAULT_WORKBENCH_LAYOUT.order &&
+    layout.treeBasis === DEFAULT_WORKBENCH_LAYOUT.treeBasis;
   const setOrder = (order: "tree-first" | "conversation-first"): void => {
     setLayout((previous) => ({ ...previous, order }));
   };
@@ -299,19 +302,38 @@ function WorkbenchPreferences() {
             name="workbench-order"
             value="tree-first"
             checked={layout.order === "tree-first"}
-            label={t("settings.preferences.orderWorkspaceFirst")}
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon name="tree" size={15} className="text-branch" />
+                {t("settings.preferences.orderWorkspaceFirst")}
+              </span>
+            }
             onSelect={setOrder}
           />
           <RadioOption
             name="workbench-order"
             value="conversation-first"
             checked={layout.order === "conversation-first"}
-            label={t("settings.preferences.orderConversationFirst")}
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon
+                  name="conversation"
+                  size={15}
+                  className="text-accent-foreground"
+                />
+                {t("settings.preferences.orderConversationFirst")}
+              </span>
+            }
             onSelect={setOrder}
           />
         </fieldset>
         <label className={styles.rangePreference}>
-          {t("settings.preferences.workspaceWidthLabel")}
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <Icon name="panels" size={15} className="text-muted-foreground" />
+            <span className="truncate">
+              {t("settings.preferences.workspaceWidthLabel")}
+            </span>
+          </span>
           <input
             type="range"
             min="30"
@@ -319,6 +341,7 @@ function WorkbenchPreferences() {
             step="1"
             className="min-h-6 cursor-pointer accent-[var(--arbor-leaf)]"
             value={layout.treeBasis}
+            aria-label={t("settings.preferences.workspaceWidthLabel")}
             aria-valuetext={`${layout.treeBasis}%`}
             onChange={(event) => {
               const treeBasis = Number(event.target.value);
@@ -329,10 +352,13 @@ function WorkbenchPreferences() {
         </label>
         <Button
           variant="quiet"
+          disabled={layoutIsDefault}
+          aria-label={t("settings.preferences.resetLayout")}
+          title={t("settings.preferences.resetLayout")}
+          className="size-8 min-h-8 p-0"
           onClick={() => setLayout(DEFAULT_WORKBENCH_LAYOUT)}
         >
-          <Icon name="reset" size={14} />
-          {t("settings.preferences.resetLayout")}
+          <Icon name="reset" size={15} />
         </Button>
       </div>
     </Card>

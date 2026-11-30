@@ -47,9 +47,9 @@ export const settingsEn: SettingsMessages = {
     languageEn: "English",
     languageEnDesc: "Display interface and status descriptions in English",
     orderLegend: "Pane Order",
-    orderWorkspaceFirst: "Workspaces first",
-    orderConversationFirst: "Conversation first",
-    workspaceWidthLabel: "Workspace pane width (desktop)",
+    orderWorkspaceFirst: "Workspaces left",
+    orderConversationFirst: "Chat left",
+    workspaceWidthLabel: "Workspace width",
     resetLayout: "Reset default layout",
   },
   session: {
