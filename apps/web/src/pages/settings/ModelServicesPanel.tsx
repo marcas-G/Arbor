@@ -300,6 +300,7 @@ export function ModelServicesPanel({
                 {t("settings.modelServices.panel.unavailableNotice")}
               </span>
               <Button variant="quiet" onClick={refreshAll}>
+                <Icon name="refresh" size={14} />
                 {t("settings.modelServices.panel.retryLoad")}
               </Button>
             </div>
@@ -759,6 +760,7 @@ export function ModelServicesPanel({
                       variant="primary"
                       loading={busyAction === "upsert"}
                     >
+                      <Icon name="check" size={14} />
                       {t("settings.modelServices.panel.saveAndHotSwitchButton")}
                     </Button>
                   </div>

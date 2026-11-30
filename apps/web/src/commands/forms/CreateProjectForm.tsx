@@ -27,6 +27,7 @@ import { fetchProjectResources } from "../../api/transport.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { RadioOption } from "../../components/ui/radio-group.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
@@ -346,6 +347,7 @@ export function CreateProjectForm({
             >
               <p className="m-0">{t("governance.forms.createProfilesError")}</p>
               <Button type="button" onClick={() => void loadCatalog()}>
+                <Icon name="refresh" size={14} />
                 {t("governance.common.retry")}
               </Button>
             </div>
@@ -411,6 +413,7 @@ export function CreateProjectForm({
               : t("governance.forms.createStaleProfile")}
           </p>
           <Button type="button" onClick={() => void loadCatalog()}>
+            <Icon name="refresh" size={14} />
             {t("governance.forms.createReloadCatalog")}
           </Button>
         </div>
@@ -426,6 +429,7 @@ export function CreateProjectForm({
         type="submit"
         disabled={resourceChoiceLocked || !canCreate}
       >
+        <Icon name="plus" size={15} />
         {t("governance.forms.createSubmit")}
       </Button>
     </form>

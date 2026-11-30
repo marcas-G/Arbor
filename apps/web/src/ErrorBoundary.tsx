@@ -7,6 +7,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "./components/Button.js";
 import { Card } from "./components/Card.js";
+import { Icon } from "./components/Icon.js";
 import { MonoText } from "./components/MonoText.js";
 import { useI18n } from "./i18n/I18nProvider.js";
 import { cn } from "./lib/utils.js";
@@ -40,6 +41,7 @@ function ErrorFallback({ message }: { readonly message: string }) {
                 location.reload();
               }}
             >
+              <Icon name="refresh" size={15} />
               {t("shell.errorBoundary.reload")}
             </Button>
           </div>

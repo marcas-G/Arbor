@@ -13,6 +13,7 @@ import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useCompactLayout } from "../../components/useCompactLayout.js";
@@ -247,6 +248,7 @@ function AttentionInspection({
           });
         }}
       >
+        <Icon name="arrow-up-right" size={15} />
         {t("views.attentionPage.openTargetWorkspace")}
       </Button>
       {(() => {

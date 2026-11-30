@@ -9,6 +9,7 @@ import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { Checkbox } from "../../components/ui/checkbox.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
@@ -154,6 +155,7 @@ export function SteerWorkForm({
           onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
         />
         <Button variant="primary" type="submit" disabled={blocked}>
+          <Icon name="edit" size={15} />
           {t("governance.forms.steerSubmit")}
         </Button>
       </form>

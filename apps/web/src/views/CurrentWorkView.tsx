@@ -7,6 +7,7 @@ import { navigate } from "../api/router.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
+import { Icon } from "../components/Icon.js";
 import { resolveEnumLabel, WORK_LIFECYCLE_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
@@ -56,6 +57,7 @@ export function CurrentWorkView({
               });
             }}
           >
+            <Icon name="arrow-up-right" size={15} />
             {t("views.currentWork.viewDetail")}
           </Button>
         )}

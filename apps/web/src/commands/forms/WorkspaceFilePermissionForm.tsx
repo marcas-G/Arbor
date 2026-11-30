@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
@@ -129,6 +130,7 @@ function WorkspaceToolPermissionForm({
           </p>
         ) : null}
         <Button variant="primary" type="submit" disabled={isLocked}>
+          <Icon name="shield-check" size={15} />
           {commands
             ? t("governance.forms.filePermCommandSubmit")
             : t("governance.forms.filePermWriteSubmit")}

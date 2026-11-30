@@ -295,6 +295,7 @@ function ResponseStatusPanel({
             disabled={locked}
             onClick={() => chooseAction("ResumeConversationResponse")}
           >
+            <Icon name="refresh" size={15} />
             {t("views.conversationTab.resume")}
           </Button>
         ) : null}
@@ -306,6 +307,7 @@ function ResponseStatusPanel({
             disabled={locked}
             onClick={() => chooseAction("CancelConversationResponse")}
           >
+            <Icon name="close" size={15} />
             {t("views.conversationTab.cancel")}
           </Button>
         ) : null}
@@ -601,6 +603,7 @@ export function ConversationTab({
           <span>{t("views.conversationTab.childReadOnlyBanner")}</span>
           {onOpenSteer === undefined ? null : (
             <Button variant="quiet" onClick={onOpenSteer}>
+              <Icon name="edit" size={15} />
               {t("views.conversationTab.openSteer")}
             </Button>
           )}

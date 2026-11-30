@@ -162,6 +162,7 @@ export function BackupRestorePanel() {
                 void handleCreateBackup();
               }}
             >
+              <Icon name="database-backup" size={14} />
               {creating
                 ? t("devtoolsOps.backup.creatingButton")
                 : t("devtoolsOps.backup.createNowButton")}
@@ -269,6 +270,7 @@ export function BackupRestorePanel() {
                     void handleRestoreMissingBlobs();
                   }}
                 >
+                  <Icon name="database-backup" size={14} />
                   {restoringBlobs
                     ? t("devtoolsOps.backup.wizardRestoringButton")
                     : t("devtoolsOps.backup.wizardRestoreButton")}

@@ -4,6 +4,7 @@ import { type FormEvent, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
@@ -140,6 +141,7 @@ export function RetryVerificationForm({
           type="submit"
           disabled={isLocked || summaryContent.trim() === ""}
         >
+          <Icon name="refresh" size={15} />
           {t("governance.forms.retryVerSubmit")}
         </Button>
       </form>

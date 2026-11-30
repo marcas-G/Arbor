@@ -130,6 +130,7 @@ export function ProjectDirectoryList({
             loading={directory.isFetching}
             onClick={() => void directory.refetch()}
           >
+            <Icon name="refresh" size={14} />
             {t("shell.projectDirectory.reload")}
           </Button>
         </div>

@@ -9,6 +9,7 @@ import type {
 import { mutateHostWebsearchConfig } from "../../api/hostConfig.js";
 import { Badge } from "../../components/Badge.js";
 import { Card } from "../../components/Card.js";
+import { Icon } from "../../components/Icon.js";
 import { MonoText } from "../../components/MonoText.js";
 import { Button } from "../../components/ui/button.js";
 import { Input } from "../../components/ui/input.js";
@@ -273,6 +274,7 @@ export function OutboundServicesSection({
 
               <div className="flex flex-wrap items-center gap-ui-2">
                 <Button type="submit" variant="primary" loading={busy}>
+                  <Icon name="check" size={14} />
                   {t("settings.modelServices.websearch.saveButton")}
                 </Button>
                 {websearchConfigured ? (
@@ -283,6 +285,7 @@ export function OutboundServicesSection({
                       void handleClearWebsearch();
                     }}
                   >
+                    <Icon name="close" size={14} />
                     {t("settings.modelServices.websearch.clearButton")}
                   </Button>
                 ) : null}

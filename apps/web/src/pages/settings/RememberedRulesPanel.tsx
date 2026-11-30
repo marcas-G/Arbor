@@ -14,6 +14,7 @@ import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { MonoText } from "../../components/MonoText.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
@@ -375,6 +376,7 @@ export function RememberedRulesPanel({
                           })
                         }
                       >
+                        <Icon name="close" size={14} />
                         {t(
                           "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuth",
                         )}
@@ -467,6 +469,7 @@ export function RememberedRulesPanel({
                             })
                           }
                         >
+                          <Icon name="close" size={14} />
                           {t(
                             "governance.permissionsSelfHeal.rememberedRules.revokeRule",
                           )}

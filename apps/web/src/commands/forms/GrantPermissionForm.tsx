@@ -11,6 +11,7 @@ import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { COMMAND_CAPABILITY_MAP } from "../../i18n/enumMaps.js";
 import { formatMessage, useI18n } from "../../i18n/I18nProvider.js";
 import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
@@ -295,6 +296,7 @@ export function GrantPermissionForm({
           onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
         />
         <Button variant="primary" type="submit" disabled={isLocked}>
+          <Icon name="shield-check" size={15} />
           {t("governance.forms.grantSubmit")}
         </Button>
       </form>
