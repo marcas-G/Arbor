@@ -41,7 +41,9 @@ export const ah10SendMsgReplyTakeover = async (
   } = s;
   let newDaemon: typeof s.newDaemon = s.newDaemon;
   let oldRejectedCommandId: string | undefined = s.oldRejectedCommandId;
-  let beforeCrash = requiredReplyScenarioValue(s.beforeCrash, "beforeCrash");
+  let beforeCrash = s.beforeCrash;
+  const currentBeforeCrash = () =>
+    requiredReplyScenarioValue(beforeCrash, "beforeCrash");
   const setNewDaemon = (daemon: NonNullable<typeof newDaemon> | undefined) => {
     newDaemon = daemon;
     s.newDaemon = daemon;
@@ -50,7 +52,9 @@ export const ah10SendMsgReplyTakeover = async (
     oldRejectedCommandId = commandId;
     s.oldRejectedCommandId = commandId;
   };
-  const setBeforeCrash = (rows: NonNullable<typeof beforeCrash>) => {
+  const setBeforeCrash = (
+    rows: NonNullable<Ah10ReplyScenarioState["beforeCrash"]>,
+  ) => {
     beforeCrash = rows;
     s.beforeCrash = rows;
   };
@@ -74,7 +78,7 @@ export const ah10SendMsgReplyTakeover = async (
     if (handlerReturned === undefined)
       throw new Error("AH10 post-Reply handler probe was absent");
     setBeforeCrash(readRows(fixture.databaseFile));
-    const committedReply = beforeCrash.messages.find(
+    const committedReply = currentBeforeCrash().messages.find(
       (message) =>
         message.kind === "Reply" &&
         message.sender_workspace_id === parentWorkspaceId &&
@@ -82,20 +86,20 @@ export const ah10SendMsgReplyTakeover = async (
     );
     expect(committedReply).toBeDefined();
     expect(committedReply?.correlation_id).toBe(query.correlation_id);
-    expect(beforeCrash.messages).toHaveLength(2);
+    expect(currentBeforeCrash().messages).toHaveLength(2);
     expect(
-      beforeCrash.correlations.filter(
+      currentBeforeCrash().correlations.filter(
         (row) =>
           row.correlation_id === query.correlation_id && row.closed_at !== null,
       ),
     ).toHaveLength(1);
     expect(
-      beforeCrash.messageEvents.filter(
+      currentBeforeCrash().messageEvents.filter(
         (row) => row.aggregate_ref === committedReply?.message_id,
       ),
     ).toHaveLength(1);
-    expect(beforeCrash.inbox).toHaveLength(2);
-    expect(beforeCrash.actions).toContainEqual(
+    expect(currentBeforeCrash().inbox).toHaveLength(2);
+    expect(currentBeforeCrash().actions).toContainEqual(
       expect.objectContaining({
         execution_id: oldAction.executionId,
         provider_turn_id: providerTurnId,
@@ -107,12 +111,12 @@ export const ah10SendMsgReplyTakeover = async (
       }),
     );
     expect(
-      beforeCrash.observations.filter((row) =>
+      currentBeforeCrash().observations.filter((row) =>
         row.source_ref.startsWith(`observation_${oldAction.executionId}_`),
       ),
     ).toHaveLength(0);
     expect(
-      beforeCrash.providerAttempts.filter(
+      currentBeforeCrash().providerAttempts.filter(
         (row) => row.provider_turn_id === providerTurnId,
       ),
     ).toEqual([expect.objectContaining({ outcome: "Success", attempt_no: 0 })]);
@@ -235,26 +239,26 @@ export const ah10SendMsgReplyTakeover = async (
     }
     await fixture.crash();
     setBeforeCrash(readRows(fixture.databaseFile));
-    expect(fencedReceipts(beforeCrash)).toHaveLength(
+    expect(fencedReceipts(currentBeforeCrash())).toHaveLength(
       crashSide === "before" ? 0 : 1,
     );
     if (crashSide === "before") {
       expect(
-        beforeCrash.commands.some(
+        currentBeforeCrash().commands.some(
           (row) => row.command_id === oldRejectedCommandId,
         ),
       ).toBe(false);
     }
-    expect(beforeCrash.messages).toEqual([query]);
-    expect(beforeCrash.messageEvents).toHaveLength(1);
-    expect(beforeCrash.inbox).toHaveLength(1);
+    expect(currentBeforeCrash().messages).toEqual([query]);
+    expect(currentBeforeCrash().messageEvents).toHaveLength(1);
+    expect(currentBeforeCrash().inbox).toHaveLength(1);
     expect(
-      beforeCrash.correlations.filter(
+      currentBeforeCrash().correlations.filter(
         (row) =>
           row.correlation_id === query.correlation_id && row.closed_at !== null,
       ),
     ).toHaveLength(0);
-    expect(beforeCrash.actions).toContainEqual(
+    expect(currentBeforeCrash().actions).toContainEqual(
       expect.objectContaining({
         execution_id: oldAction.executionId,
         provider_turn_id: providerTurnId,
@@ -266,7 +270,7 @@ export const ah10SendMsgReplyTakeover = async (
       }),
     );
     expect(
-      beforeCrash.observations.filter((row) =>
+      currentBeforeCrash().observations.filter((row) =>
         row.source_ref.startsWith(`observation_${oldAction.executionId}_`),
       ),
     ).toHaveLength(0);
@@ -377,7 +381,7 @@ export const ah10SendMsgReplyTakeover = async (
   );
   if (crashSide === "committed") {
     expect(
-      beforeCrash.commands.find(
+      currentBeforeCrash().commands.find(
         (command) => command.command_id === committedReplyReceipt?.command_id,
       ),
     ).toMatchObject({ resolution: "Committed" });
