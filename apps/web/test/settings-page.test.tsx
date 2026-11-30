@@ -327,6 +327,11 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
     expect(
       JSON.parse(localStorage.getItem("arbor.workbench-layout.v1") ?? "null"),
     ).toMatchObject({ order: "conversation-first" });
+    expect(
+      screen
+        .getByRole("slider", { name: "分栏比例" })
+        .getAttribute("aria-valuetext"),
+    ).toBe("工作区 36%, 对话 64%");
     fireEvent.click(reset);
     expect((reset as HTMLButtonElement).disabled).toBe(true);
     expect(localStorage.getItem("arbor.workbench-layout.v1")).not.toMatch(

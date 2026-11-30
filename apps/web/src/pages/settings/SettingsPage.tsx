@@ -384,7 +384,7 @@ function WorkbenchPreferences() {
             className="min-h-6 cursor-pointer accent-[var(--arbor-leaf)]"
             value={layout.treeBasis}
             aria-label={t("settings.preferences.workspaceWidthLabel")}
-            aria-valuetext={`${layout.treeBasis}% / ${100 - layout.treeBasis}%`}
+            aria-valuetext={`${t("views.workbench.treeTitle")} ${layout.treeBasis}%, ${t("views.workbench.chatTitle")} ${100 - layout.treeBasis}%`}
             onChange={(event) => {
               const treeBasis = Number(event.target.value);
               setLayout((previous) => ({ ...previous, treeBasis }));
@@ -392,7 +392,7 @@ function WorkbenchPreferences() {
           />
           <span
             className="font-mono tabular-nums"
-            title={`${t("settings.preferences.orderWorkspaceFirst")} ${layout.treeBasis}% · ${t("settings.preferences.orderConversationFirst")} ${100 - layout.treeBasis}%`}
+            title={`${t("views.workbench.treeTitle")} ${layout.treeBasis}% · ${t("views.workbench.chatTitle")} ${100 - layout.treeBasis}%`}
           >
             {layout.treeBasis}% / {100 - layout.treeBasis}%
           </span>
