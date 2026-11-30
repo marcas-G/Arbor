@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   Copy,
+  Folder,
   Globe,
   LayoutDashboard,
   Leaf,
@@ -34,6 +35,7 @@ export type IconName =
   | "conversation"
   | "copy"
   | "disconnect"
+  | "folder"
   | "globe"
   | "leaf"
   | "monitor"
@@ -58,6 +60,7 @@ const icons = {
   conversation: MessageCircle,
   copy: Copy,
   disconnect: LogOut,
+  folder: Folder,
   globe: Globe,
   leaf: Leaf,
   monitor: Monitor,

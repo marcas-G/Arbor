@@ -559,6 +559,7 @@ export interface ViewsMessages {
   readonly conversationTab: {
     readonly mainLabel: string;
     readonly readOnlyLabel: string;
+    readonly startTitle: string;
     readonly empty: string;
     readonly loadingOlder: string;
     readonly attemptStatus: string;

@@ -34,7 +34,7 @@ export const modelServicesZhCN: ModelServicesMessages = {
     suggestedModelsLabel: "推荐已验证模型：",
   },
   gate: {
-    brandEyebrow: "Arbor 首启配置门禁",
+    brandEyebrow: "首次设置",
     checkingConnection: "正在向所选协议接口发送真实连通性检查请求…",
     failClosed404:
       "无法验证本机模型配置状态（宿主配置入口未就绪或返回异常）。为保障安全，未确认真实模型前不会进入工作台。",

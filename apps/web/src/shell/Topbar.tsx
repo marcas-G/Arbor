@@ -83,7 +83,6 @@ export function Topbar({
           aria-label={t("shell.brand.openProjectCenter")}
         >
           {projectName ?? "Arbor"}
-          <Icon name="chevron" size={12} />
         </button>
         <span aria-hidden="true" className={styles.breadcrumbSeparator}>
           /

@@ -2,7 +2,7 @@ import type { ShellMessages } from "../../types.js";
 
 export const shellZhCN: ShellMessages = {
   brand: {
-    tagline: "让复杂工作持续生长",
+    tagline: "项目工作台",
     navAriaLabel: "主导航",
     navCaption: "项目空间",
     mobileNavAriaLabel: "移动导航",
@@ -109,9 +109,8 @@ export const shellZhCN: ShellMessages = {
   },
   bootstrap: {
     eyebrow: "开始使用 Arbor",
-    title: "把复杂目标，变成持续推进的工作",
-    description:
-      "打开已有项目继续工作，或创建一个新项目。Arbor 会用清晰的工作区结构组织工作，并在对话中与你协作推进。",
+    title: "打开项目",
+    description: "从项目文件夹开始，或回到已有项目继续工作。",
     existingProjects: "已有项目",
     newProject: "新建项目",
     missingActor:
@@ -128,8 +127,7 @@ export const shellZhCN: ShellMessages = {
     loading: "正在读取模型配置…",
     unavailable: "暂时无法读取模型配置，请确认 Arbor 服务已启动。",
     reconnect: "重新连接",
-    intro:
-      "先连接真实模型，再打开项目开始工作。目前此入口支持 OpenAI 兼容接口。",
+    intro: "选择服务商使用的协议，测试连接后即可打开项目。",
     endpointLabel: "接口地址",
     endpointPlaceholder: "https://api.example.com/v1",
     modelLabel: "模型名称",

@@ -81,7 +81,7 @@ export function ProjectPanel({
             aria-label={t("shell.projectSwitcher.newProject")}
             onClick={() => setMode("create")}
           >
-            <Icon name="spark" size={17} />
+            <Icon name="folder" size={17} />
             <span>
               <strong>{t("shell.projectSwitcher.newProject")}</strong>
               <small>{t("shell.projectSwitcher.newProjectSubtitle")}</small>

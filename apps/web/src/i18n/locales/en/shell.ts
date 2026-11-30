@@ -2,7 +2,7 @@ import type { ShellMessages } from "../../types.js";
 
 export const shellEn: ShellMessages = {
   brand: {
-    tagline: "Grow complex work steadily",
+    tagline: "Project workbench",
     navAriaLabel: "Primary navigation",
     navCaption: "Project Space",
     mobileNavAriaLabel: "Mobile navigation",
@@ -112,9 +112,9 @@ export const shellEn: ShellMessages = {
   },
   bootstrap: {
     eyebrow: "Get Started with Arbor",
-    title: "Turn complex goals into steady, durable work",
+    title: "Open a project",
     description:
-      "Open an existing project to continue, or create a new one. Arbor organizes work in clear workspaces and collaborates with you through conversation.",
+      "Choose a project folder to begin, or pick up an existing project.",
     existingProjects: "Existing Projects",
     newProject: "New Project",
     missingActor:
@@ -133,7 +133,7 @@ export const shellEn: ShellMessages = {
       "Unable to read model configuration. Please confirm the Arbor service is running.",
     reconnect: "Reconnect",
     intro:
-      "Connect a real model provider before opening a project. Currently supports OpenAI-compatible endpoints.",
+      "Choose your provider’s protocol and test the connection before opening a project.",
     endpointLabel: "Endpoint URL",
     endpointPlaceholder: "https://api.example.com/v1",
     modelLabel: "Model Name",

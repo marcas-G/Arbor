@@ -20,6 +20,7 @@ export const viewsConversationEn: Pick<
   conversationTab: {
     mainLabel: "Main Conversation",
     readOnlyLabel: "Transcript (read-only)",
+    startTitle: "What would you like to work on?",
     empty: "No transcript entries",
     loadingOlder: "Loading older messages…",
     attemptStatus: "Processing (attempt {attempt})",

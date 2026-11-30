@@ -93,6 +93,20 @@ afterEach(() => {
 });
 
 describe("W-07 SettingsPage (frozen §2.10)", () => {
+  it("links each settings index entry to a section on the page", () => {
+    renderSettings();
+    const index = screen.getByRole("navigation", { name: "设置" });
+    const links = within(index).getAllByRole("link");
+    expect(links).toHaveLength(7);
+    for (const link of links) {
+      const target = document.getElementById(
+        (link.getAttribute("href") ?? "").slice(1),
+      );
+      expect(target).not.toBeNull();
+      expect(target?.querySelector("h2, h3")).not.toBeNull();
+    }
+  });
+
   it("项目、权限和连接入口呈现；断开回登录态（真实 SessionProvider）", () => {
     renderSettingsLive();
     expect(screen.getByRole("heading", { name: "高级权限设置" })).toBeTruthy();

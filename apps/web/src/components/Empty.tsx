@@ -33,7 +33,7 @@ export function Empty({
 }) {
   return (
     <div
-      className="arbor-empty flex flex-col items-center gap-ui-2 rounded-sm border border-dashed border-border bg-surface-subtle/50 px-ui-4 py-ui-4"
+      className="arbor-empty flex flex-col items-start gap-ui-2 border-l-2 border-solid border-border bg-background px-ui-4 py-ui-3"
       role={action === undefined ? "status" : undefined}
       aria-live={action === undefined ? "polite" : undefined}
     >
@@ -41,7 +41,7 @@ export function Empty({
         {children}
       </span>
       {action === undefined ? null : (
-        <div className="arbor-empty-action flex justify-center">
+        <div className="arbor-empty-action flex justify-start">
           {isEmptyAction(action) ? (
             <Button variant="quiet" onClick={action.onClick}>
               {action.label}

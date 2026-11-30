@@ -6,6 +6,7 @@ import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { StopExecutionForm } from "../../commands/forms/StopExecutionForm.js";
 import { SubmitHumanMessageForm } from "../../commands/forms/SubmitHumanMessageForm.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
+import { ArborMark } from "../../components/ArborMark.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
@@ -507,8 +508,19 @@ export function ConversationTab({
           />
         </div>
       ) : conversation.messages.length === 0 ? (
-        <div className="flex-1 p-ui-4">
-          <Empty>{t("views.conversationTab.empty")}</Empty>
+        <div
+          role="status"
+          className="flex min-h-48 flex-1 flex-col items-center justify-center gap-ui-3 px-ui-5 py-ui-5 text-center"
+        >
+          <ArborMark className="size-10 text-branch" />
+          {isRoot ? (
+            <h3 className="m-0 text-title font-semibold tracking-tight">
+              {t("views.conversationTab.startTitle")}
+            </h3>
+          ) : null}
+          <p className="m-0 text-body font-medium text-muted-foreground">
+            {t("views.conversationTab.empty")}
+          </p>
         </div>
       ) : (
         <div className="relative flex min-h-60 flex-1 flex-col max-[48rem]:min-h-48">
@@ -573,7 +585,7 @@ export function ConversationTab({
         <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
       </div>
       {isRoot ? (
-        <div className="mt-auto border-0 border-t border-solid border-border bg-surface-subtle px-ui-4 py-ui-3 transition-colors focus-within:bg-card [&_.arbor-field-label]:text-caption [&_.arbor-field-label]:font-semibold [&_.arbor-field-label]:text-muted-foreground [&_.arbor-button-primary]:min-w-[72px]">
+        <div className="mx-ui-3 mb-ui-3 mt-auto rounded-lg border border-solid border-border bg-background px-ui-3 py-ui-3 transition-colors focus-within:border-primary [&_.arbor-field-label]:text-caption [&_.arbor-field-label]:font-semibold [&_.arbor-field-label]:text-muted-foreground [&_.arbor-button-primary]:min-w-[72px]">
           <SubmitHumanMessageForm
             actor={actor ?? ""}
             token={token ?? undefined}

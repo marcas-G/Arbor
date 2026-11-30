@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { formatRoute, type Route } from "../api/router.js";
 import { fetchProjectDirectory } from "../api/transport.js";
+import { ArborMark } from "../components/ArborMark.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
@@ -40,7 +41,7 @@ function ProjectSwitcher({
       onClick={onOpen}
     >
       <span className={styles.projectGlyph}>
-        <Icon name="spark" size={14} />
+        <Icon name="folder" size={18} />
       </span>
       <span className={styles.projectCopy}>
         <span className={styles.projectLabel}>
@@ -85,7 +86,7 @@ export function SideRail({
     <nav className={styles.rail} aria-label={t("shell.brand.navAriaLabel")}>
       <div className={styles.brandBlock}>
         <span className={styles.brandMark}>
-          <Icon name="leaf" size={13} />
+          <ArborMark className="size-8" />
         </span>
         <span className={styles.brandCopy}>
           <span className={styles.brand}>Arbor</span>
@@ -124,13 +125,13 @@ export function SideRail({
                 aria-current={active ? "page" : undefined}
                 onClick={(event) => handleNavLinkClick(event, targetRoute)}
               >
-                <Icon name={item.icon} size={15} />
+                <Icon name={item.icon} size={17} />
                 <span className={styles.navItemCopy}>
                   <span>{t(item.labelKey)}</span>
                   <small>{t(item.descKey)}</small>
                 </span>
                 {badgeCount !== null ? (
-                  <span className="ml-auto rounded-sm border border-solid border-rail-line bg-card px-1.5 py-0 font-mono text-caption font-medium text-rail-ink tabular-nums">
+                  <span className="ml-auto rounded-sm border border-solid border-rail-line bg-rail px-1.5 py-0 font-mono text-caption font-medium text-rail-ink tabular-nums">
                     {badgeCount}
                   </span>
                 ) : null}

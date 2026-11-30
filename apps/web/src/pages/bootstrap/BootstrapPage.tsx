@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { fetchProjectDirectory } from "../../api/transport.js";
 import { CreateProjectForm } from "../../commands/forms/CreateProjectForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
+import { GrowthPrint } from "../../components/ArborMark.js";
 import { Empty } from "../../components/Empty.js";
 import { ProjectDirectoryList } from "../../components/ProjectDirectoryList.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
@@ -42,8 +43,8 @@ export function BootstrapPage({
     directory.data.dto.projects.length === 0;
 
   const createSection = (
-    <section className="flex min-w-0 flex-col gap-ui-3 rounded-md border border-solid border-border bg-card p-ui-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-solid border-border pb-ui-2">
+    <section className="flex min-w-0 flex-col gap-ui-3 rounded-lg border border-solid border-border bg-card p-ui-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-ui-2">
         <h2 className="m-0 text-title font-semibold text-foreground">
           {t("shell.bootstrap.newProject")}
         </h2>
@@ -71,15 +72,16 @@ export function BootstrapPage({
     <div
       className={
         confirmedEmpty
-          ? "mx-auto flex w-full max-w-[38rem] flex-col gap-ui-4 py-ui-4"
+          ? "mx-auto flex w-full max-w-[54rem] flex-col gap-ui-4 py-ui-3"
           : "mx-auto flex w-full max-w-[54rem] flex-col gap-ui-4 py-ui-3"
       }
     >
-      <header className="flex flex-col gap-ui-1 border-b border-solid border-border pb-ui-3">
-        <h1 className="m-0 text-display font-semibold tracking-[-0.02em] text-foreground">
+      <header className="relative isolate flex min-h-44 flex-col justify-end gap-2 overflow-hidden rounded-lg bg-rail px-ui-5 py-ui-5 text-rail-ink sm:min-h-52 sm:px-ui-6 sm:py-ui-6">
+        <GrowthPrint className="pointer-events-none absolute -right-16 -top-14 -z-10 size-64 text-growth opacity-20 sm:-right-6 sm:-top-20 sm:size-80 sm:opacity-65" />
+        <h1 className="m-0 max-w-[70%] text-display font-semibold tracking-tight">
           {t("shell.bootstrap.title")}
         </h1>
-        <p className="m-0 text-small text-muted-foreground">
+        <p className="m-0 max-w-[68%] text-small leading-relaxed text-rail-muted">
           {t("shell.bootstrap.description")}
         </p>
       </header>

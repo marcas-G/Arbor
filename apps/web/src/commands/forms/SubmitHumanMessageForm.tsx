@@ -96,7 +96,7 @@ export function SubmitHumanMessageForm({
     <form
       className={cn(
         "arbor-command-form arbor-conversation-composer",
-        "flex flex-col gap-ui-2 [&_textarea]:min-h-[64px] [&_textarea]:rounded-sm [&_textarea]:border [&_textarea]:border-solid [&_textarea]:border-border [&_textarea]:bg-card [&_textarea]:px-ui-2 [&_textarea]:py-1.5 [&_textarea]:leading-[1.5] [&_textarea:focus]:border-primary",
+        "flex flex-col gap-ui-2 [&_textarea]:min-h-[64px] [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-0 [&_textarea]:py-1.5 [&_textarea]:leading-[1.5] [&_textarea:focus]:border-primary",
       )}
       onSubmit={doSubmit}
     >

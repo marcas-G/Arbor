@@ -37,7 +37,7 @@ export function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "min-h-[var(--arbor-row-height)] cursor-pointer border-0 border-b-2 border-solid border-transparent bg-transparent px-ui-2 py-ui-2 -mb-px font-sans text-small text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=active]:border-b-primary data-[state=active]:text-primary",
+        "min-h-[var(--arbor-row-height)] cursor-pointer border-0 border-b-2 border-solid border-transparent bg-transparent px-ui-2 py-ui-2 -mb-px font-sans text-small text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=active]:border-b-primary data-[state=active]:font-semibold data-[state=active]:text-accent-foreground",
         className,
       )}
       {...props}

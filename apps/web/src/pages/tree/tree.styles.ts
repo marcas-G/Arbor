@@ -14,8 +14,8 @@ const styles = {
   detail: "min-w-0 min-[80rem]:sticky min-[80rem]:top-ui-3",
   detailBody: "flex flex-col gap-ui-3",
   listSection: "min-w-0",
-  list: "flex flex-col gap-ui-2 m-0 p-0 list-none",
-  node: "flex flex-col gap-ui-1 w-[calc(100%_-_var(--tree-depth,0)*var(--arbor-space-4))] text-left px-ui-3 py-2.5 ms-[calc(var(--tree-depth,_0)_*_var(--arbor-space-4))] bg-card border border-solid border-border border-l-2 border-l-transparent rounded-sm cursor-pointer transition-colors [&:hover]:border-border-strong [&:hover]:bg-surface-subtle [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:1px]",
+  list: "flex flex-col gap-ui-1 m-0 border-l border-solid border-border pl-ui-3 list-none",
+  node: "flex flex-col gap-ui-1 w-[calc(100%_-_var(--tree-depth,0)*var(--arbor-space-4))] text-left px-ui-3 py-2.5 ms-[calc(var(--tree-depth,_0)_*_var(--arbor-space-4))] bg-card border border-solid border-border border-l-2 border-l-branch/50 rounded-sm cursor-pointer transition-colors [&:hover]:border-border-strong [&:hover]:bg-surface-subtle [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:1px]",
   nodeSelected:
     "aria-pressed:border-primary/40 aria-pressed:border-l-primary aria-pressed:bg-accent",
   nodeHead: "flex items-center flex-wrap gap-ui-2",

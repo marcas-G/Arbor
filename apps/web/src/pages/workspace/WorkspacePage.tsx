@@ -160,7 +160,7 @@ function WorkspaceHeader({
     <header className={styles.header}>
       <div className={styles.headerMain}>
         <div className={styles.idLine}>
-          <h1 className="m-0 font-sans text-title font-bold text-foreground">
+          <h1 className="m-0 font-sans text-display font-semibold tracking-tight text-foreground">
             {treeNode?.name ?? t("views.workspace.titleFallback")}
           </h1>
           <TechnicalIdChip

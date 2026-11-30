@@ -48,7 +48,7 @@ export function UsageView({
       <fieldset
         className={cn(
           "arbor-segmented",
-          "flex flex-wrap items-center gap-ui-2 border-0 p-0 m-0",
+          "inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md bg-surface-subtle p-1 m-0 border-0",
         )}
         aria-label={t("views.usage.scopeAriaLabel")}
       >
@@ -113,7 +113,7 @@ export function UsageView({
           <table
             className={cn(
               "arbor-table",
-              "w-full border-collapse text-small [&_th]:whitespace-nowrap [&_td]:wrap-anywhere [&_th]:px-ui-3 [&_th]:py-ui-2 [&_th]:border-b [&_th]:border-solid [&_th]:border-border [&_th]:text-muted-foreground [&_th]:font-sans [&_th]:text-caption [&_th]:font-semibold [&_td]:px-ui-3 [&_td]:py-ui-2 [&_td]:border-b [&_td]:border-solid [&_td]:border-border [&_td]:align-top",
+              "w-full border-collapse text-small [&_thead]:bg-surface-subtle [&_th]:whitespace-nowrap [&_td]:wrap-anywhere [&_th]:px-ui-3 [&_th]:py-ui-2 [&_th]:border-b [&_th]:border-solid [&_th]:border-border [&_th]:text-muted-foreground [&_th]:font-sans [&_th]:text-caption [&_th]:font-semibold [&_td]:px-ui-3 [&_td]:py-ui-3 [&_td]:border-b [&_td]:border-solid [&_td]:border-border [&_td]:align-top",
             )}
           >
             <thead>

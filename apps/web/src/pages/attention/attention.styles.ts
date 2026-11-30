@@ -10,8 +10,8 @@ const styles = {
   staleProblem:
     "flex flex-col gap-ui-2 [&>_p]:m-0 [&>_p]:text-muted-foreground",
   filterBar:
-    "flex flex-wrap items-center gap-1.5 m-0 px-ui-3 py-ui-2 border border-solid border-border rounded-md bg-card [min-inline-size:0]",
-  filterLegend: "p-0 text-caption text-subtle",
+    "flex flex-wrap items-center gap-1.5 m-0 p-0 border-0 [min-inline-size:0]",
+  filterLegend: "mb-ui-1 p-0 text-caption text-subtle",
   chip: 'inline-flex items-center gap-ui-1 px-2 py-1 border border-solid border-border rounded-sm bg-card text-foreground font-sans text-caption cursor-pointer whitespace-nowrap transition-colors [&:hover]:bg-surface-subtle [&[aria-pressed="true"]]:border-primary [&[aria-pressed="true"]]:bg-accent [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]',
   groups: "flex flex-col gap-ui-3 min-w-0",
   inspectionLayout:

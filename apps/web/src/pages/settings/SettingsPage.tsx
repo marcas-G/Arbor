@@ -363,6 +363,59 @@ export function SettingsPage({
 }) {
   const { t } = useI18n();
   const { actor, token } = useSession();
+  const sections = [
+    {
+      id: "models",
+      label: t("settings.modelServices.panel.title"),
+      panel: <ModelServicesPanel projectId={route.projectId} token={token} />,
+    },
+    {
+      id: "permissions",
+      label: t("settings.permissions.title"),
+      panel: (
+        <PermissionsSection
+          actor={actor}
+          projectId={route.projectId}
+          token={token}
+        />
+      ),
+    },
+    {
+      id: "project",
+      label: t("settings.project.title"),
+      panel: (
+        <ProjectSection
+          actor={actor}
+          projectId={route.projectId}
+          token={token}
+        />
+      ),
+    },
+    {
+      id: "backup",
+      label: t("devtoolsOps.backup.sectionTitle"),
+      panel: <BackupRestorePanel />,
+    },
+    {
+      id: "preferences",
+      label: t("settings.preferences.cardTitle"),
+      panel: <WorkbenchPreferences />,
+    },
+    {
+      id: "version",
+      label: t("devtoolsOps.versionCheck.cardTitle"),
+      panel: <VersionCheckPanel />,
+    },
+    {
+      id: "session",
+      label: t(
+        token === null
+          ? "settings.session.disconnectedTitle"
+          : "settings.session.connectedTitle",
+      ),
+      panel: <SessionSection />,
+    },
+  ];
   return (
     <div className={styles.page}>
       <header className={styles.pageHeader}>
@@ -372,25 +425,28 @@ export function SettingsPage({
         </div>
       </header>
       <div className={styles.settingsGrid}>
+        <nav aria-label={t("settings.title")} className={styles.index}>
+          {sections.map(({ id, label }) => (
+            <a
+              key={id}
+              href={`#settings-${id}`}
+              className="rounded-sm px-ui-2 py-ui-2 text-small text-muted-foreground no-underline hover:bg-accent hover:text-accent-foreground"
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
         <div className={styles.primaryColumn}>
-          <ModelServicesPanel projectId={route.projectId} token={token} />
-          <PermissionsSection
-            actor={actor}
-            projectId={route.projectId}
-            token={token}
-          />
-          <ProjectSection
-            actor={actor}
-            token={token}
-            projectId={route.projectId}
-          />
-          <BackupRestorePanel />
-          <WorkbenchPreferences />
+          {sections.map(({ id, panel }) => (
+            <div
+              id={`settings-${id}`}
+              key={id}
+              className="min-w-0 scroll-mt-16"
+            >
+              {panel}
+            </div>
+          ))}
         </div>
-        <aside className={styles.secondaryColumn}>
-          <VersionCheckPanel />
-          <SessionSection />
-        </aside>
       </div>
     </div>
   );

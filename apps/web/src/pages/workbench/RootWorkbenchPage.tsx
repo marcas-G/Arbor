@@ -13,6 +13,7 @@ import { useViewQuery } from "../../api/useViewQuery.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
@@ -60,10 +61,10 @@ function TreePane({
   );
   return (
     <section
-      className={`flex min-h-[30rem] min-w-0 flex-col bg-background max-[64rem]:min-h-60 max-[64rem]:border-0 max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
+      className={`flex min-h-[30rem] min-w-0 flex-col bg-surface-subtle max-[64rem]:min-h-60 max-[64rem]:border-0 max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
       aria-labelledby="workbench-tree-title"
     >
-      <header className="flex min-h-9 items-center justify-between gap-2 border-0 border-b border-solid border-border px-ui-3 py-1.5 [&_h2]:m-0 [&_h2]:text-small [&_h2]:font-semibold [&_h2]:tracking-tight [&_.arbor-button]:min-h-7 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
+      <header className="flex min-h-12 items-center justify-between gap-2 border-0 border-b border-solid border-border bg-card px-ui-4 py-ui-2 [&_h2]:m-0 [&_h2]:text-body [&_h2]:font-semibold [&_h2]:tracking-tight [&_.arbor-button]:min-h-7 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
         <h2 id="workbench-tree-title">{t("views.workbench.treeTitle")}</h2>
         <Button
           variant="quiet"
@@ -116,7 +117,14 @@ function TreePane({
                     }}
                   >
                     <span className="flex flex-wrap items-center justify-between gap-1 text-small [&>span:first-child]:font-medium">
-                      <span>{node.name}</span>
+                      <span className="inline-flex min-w-0 items-center gap-ui-2">
+                        <Icon
+                          name="folder"
+                          size={15}
+                          className="shrink-0 text-branch"
+                        />
+                        {node.name}
+                      </span>
                       <StatusBadge label={node.status} />
                     </span>
                     {node.currentWork === undefined ? null : (
@@ -214,7 +222,7 @@ function ConversationPane({
       className={`flex min-h-[30rem] min-w-0 flex-col bg-card max-[64rem]:min-h-60 max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
       aria-labelledby="workbench-conversation-title"
     >
-      <header className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border px-ui-3 py-1.5 [&_h2]:m-0 [&_h2]:text-small [&_h2]:font-semibold [&_h2]:tracking-tight">
+      <header className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border bg-card px-ui-4 py-ui-2 [&_h2]:m-0 [&_h2]:text-body [&_h2]:font-semibold [&_h2]:tracking-tight">
         <h2 id="workbench-conversation-title">
           {t("views.workbench.chatTitle")}
         </h2>
@@ -225,7 +233,7 @@ function ConversationPane({
               workspaceId={presented.root.workspaceId}
             />
           )}
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border border-solid border-primary/25 bg-accent px-1.5 py-0.5 font-mono text-caption font-medium text-primary before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border border-solid border-primary/25 bg-accent px-1.5 py-0.5 font-mono text-caption font-medium text-accent-foreground before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
             {t("views.workbench.mainConversation")}
           </span>
         </div>
@@ -391,74 +399,74 @@ export function RootWorkbenchPage({
   } as CSSProperties;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
-      <header className="flex min-h-[38px] flex-wrap items-center justify-between gap-x-ui-4 gap-y-1.5 border-0 border-b border-solid border-border bg-background px-ui-4 py-1.5 [&_h1]:m-0 [&_h1]:text-title [&_h1]:font-semibold [&_h1]:tracking-tight">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-ui-3 gap-y-1">
-          <h1>{t("views.workbench.title")}</h1>
+    <div className="mx-auto flex min-h-0 w-full max-w-[100rem] min-w-0 flex-1 flex-col gap-ui-4 bg-background px-ui-5 pt-ui-5 pb-ui-4 xl:px-ui-6 max-[64rem]:px-ui-3 max-[48rem]:gap-ui-2">
+      <header className="flex flex-wrap items-center justify-between gap-x-ui-6 gap-y-ui-3">
+        <div className="min-w-0">
+          <h1 className="m-0 text-display font-semibold leading-tight tracking-tight">
+            {t("views.workbench.title")}
+          </h1>
           {projectOverview === undefined ? null : (
-            <section
-              className="flex min-w-0 flex-wrap items-center gap-x-ui-3 gap-y-1"
-              aria-label={t("views.workbench.overviewAriaLabel")}
-            >
-              <span className="inline-flex min-w-0 items-center gap-1.5 border-0 border-l border-solid border-border pl-ui-3 text-caption text-muted-foreground">
-                <span
-                  className="size-1.5 shrink-0 rounded-full bg-accent-foreground"
-                  aria-hidden="true"
-                />
-                <strong className="truncate font-semibold text-foreground">
-                  {t("views.workbench.mainWorkspace", {
-                    name: projectOverview.rootName,
-                  })}
-                </strong>
-              </span>
-              <dl className="m-0 flex flex-wrap items-center gap-x-ui-3 gap-y-1 border-0 border-l border-solid border-border pl-ui-3 font-mono text-caption tabular-nums [&>div]:inline-flex [&>div]:items-baseline [&>div]:gap-1 [&_dt]:font-sans [&_dt]:text-caption [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-semibold [&_dd]:text-foreground">
-                <div>
-                  <dt>{t("views.workbench.workspaceCount")}</dt>
-                  <dd>{projectOverview.workspaceCount}</dd>
-                </div>
-                <div>
-                  <dt>{t("views.workbench.runningCount")}</dt>
-                  <dd>{projectOverview.runningCount}</dd>
-                </div>
-                <div>
-                  <dt>{t("views.workbench.attentionCount")}</dt>
-                  <dd>
-                    <button
-                      type="button"
-                      className="cursor-pointer border-0 bg-transparent p-0 font-mono text-caption font-semibold text-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      aria-label={`${t("views.workbench.attentionCount")} ${String(projectOverview.attention)}`}
-                      onClick={() => {
-                        navigate({
-                          name: "attention",
-                          projectId: route.projectId,
-                        });
-                      }}
-                    >
-                      {projectOverview.attention}
-                    </button>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t("views.workbench.actionRequiredCount")}</dt>
-                  <dd>
-                    <button
-                      type="button"
-                      className="cursor-pointer border-0 bg-transparent p-0 font-mono text-caption font-semibold text-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      aria-label={`${t("views.workbench.actionRequiredCount")} ${String(projectOverview.actionRequired)}`}
-                      onClick={() => {
-                        navigate({ name: "queue", projectId: route.projectId });
-                      }}
-                    >
-                      {projectOverview.actionRequired}
-                    </button>
-                  </dd>
-                </div>
-              </dl>
-            </section>
+            <p className="mt-1 text-small text-muted-foreground">
+              {t("views.workbench.mainWorkspace", {
+                name: projectOverview.rootName,
+              })}
+            </p>
           )}
         </div>
-        <div className="flex items-center gap-1 max-[48rem]:hidden [&_.arbor-button]:min-h-7 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption [&_.arbor-button]:text-muted-foreground">
-          <span className="sr-only">{t("views.workbench.layoutLabel")}</span>
+        {projectOverview === undefined ? null : (
+          <dl
+            aria-label={t("views.workbench.overviewAriaLabel")}
+            className="m-0 grid grid-cols-4 gap-0 max-[48rem]:w-full [&>div]:min-w-0 [&>div]:border-l [&>div]:border-border [&>div]:px-ui-3 md:[&>div]:px-ui-4 [&_dt]:text-caption [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-mono [&_dd]:text-title [&_dd]:font-semibold [&_dd]:tabular-nums"
+          >
+            <div>
+              <dt>{t("views.workbench.workspaceCount")}</dt>
+              <dd>{projectOverview.workspaceCount}</dd>
+            </div>
+            <div>
+              <dt>{t("views.workbench.runningCount")}</dt>
+              <dd>{projectOverview.runningCount}</dd>
+            </div>
+            {(
+              [
+                [
+                  "attention",
+                  "views.workbench.attentionCount",
+                  projectOverview.attention,
+                ],
+                [
+                  "queue",
+                  "views.workbench.actionRequiredCount",
+                  projectOverview.actionRequired,
+                ],
+              ] as const
+            ).map(([name, label, count]) => (
+              <div key={name}>
+                <dt>{t(label)}</dt>
+                <dd>
+                  <button
+                    type="button"
+                    aria-label={`${t(label)} ${String(count)}`}
+                    className="inline-flex cursor-pointer items-baseline gap-1 border-0 bg-transparent p-0 text-accent-foreground hover:underline"
+                    onClick={() =>
+                      navigate({ name, projectId: route.projectId })
+                    }
+                  >
+                    {count}
+                    <span aria-hidden="true" className="text-caption">
+                      ↗
+                    </span>
+                  </button>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </header>
+      <div className="flex items-center justify-between gap-2 border-t border-solid border-border pt-ui-2 text-small max-[48rem]:hidden">
+        <span className="font-medium text-muted-foreground">
+          {t("views.workbench.layoutLabel")}
+        </span>
+        <div className="flex gap-1 [&_.arbor-button]:min-h-7 [&_.arbor-button]:px-ui-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
           <Button variant="quiet" onClick={swapPanes}>
             {t("views.workbench.swapPanes")}
           </Button>
@@ -466,7 +474,7 @@ export function RootWorkbenchPage({
             {t("views.workbench.resetSplit")}
           </Button>
         </div>
-      </header>
+      </div>
 
       {attention.isError ? (
         <section
@@ -542,7 +550,7 @@ export function RootWorkbenchPage({
           aria-pressed={mobilePane === "tree"}
           className={
             mobilePane === "tree"
-              ? "min-h-8 flex-1 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-primary"
+              ? "min-h-8 flex-1 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-accent-foreground"
               : "min-h-8 flex-1 rounded-sm border border-solid border-border bg-card font-sans text-caption font-medium text-muted-foreground"
           }
           onClick={() => setMobilePane("tree")}
@@ -554,7 +562,7 @@ export function RootWorkbenchPage({
           aria-pressed={mobilePane === "conversation"}
           className={
             mobilePane === "conversation"
-              ? "min-h-8 flex-1 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-primary"
+              ? "min-h-8 flex-1 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-accent-foreground"
               : "min-h-8 flex-1 rounded-sm border border-solid border-border bg-card font-sans text-caption font-medium text-muted-foreground"
           }
           onClick={() => setMobilePane("conversation")}
@@ -565,7 +573,7 @@ export function RootWorkbenchPage({
 
       <div
         ref={layoutRef}
-        className="group/workbench grid min-h-0 flex-1 grid-cols-[minmax(0,var(--workbench-tree-basis))_1px_minmax(0,1fr)] items-stretch overflow-hidden bg-card data-[order=conversation-first]:grid-cols-[minmax(0,1fr)_1px_minmax(0,var(--workbench-tree-basis))] max-[64rem]:grid-cols-1 max-[64rem]:overflow-visible max-[64rem]:data-[order=conversation-first]:grid-cols-1"
+        className="group/workbench grid min-h-0 flex-1 grid-cols-[minmax(0,var(--workbench-tree-basis))_1px_minmax(0,1fr)] items-stretch overflow-hidden rounded-lg border border-solid border-border bg-card data-[order=conversation-first]:grid-cols-[minmax(0,1fr)_1px_minmax(0,var(--workbench-tree-basis))] max-[64rem]:grid-cols-1 max-[64rem]:overflow-visible max-[64rem]:data-[order=conversation-first]:grid-cols-1"
         style={layoutStyle}
         data-testid="workbench-layout"
         data-order={layout.order}

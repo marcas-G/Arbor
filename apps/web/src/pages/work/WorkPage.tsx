@@ -134,7 +134,7 @@ export function WorkPage({
             {t("views.work.backToWorkspace")}
           </Button>
           <span className={styles.idLine}>{t("views.work.title")}</span>
-          <h1 className="m-0 font-sans text-title font-bold text-foreground">
+          <h1 className="m-0 font-sans text-display font-semibold tracking-tight text-foreground">
             {workDetail.data?.objective ?? t("views.work.title")}
           </h1>
           <TechnicalIdChip

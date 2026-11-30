@@ -20,6 +20,7 @@ export const viewsConversationZhCN: Pick<
   conversationTab: {
     mainLabel: "项目主对话",
     readOnlyLabel: "对话记录（只读）",
+    startTitle: "这次想完成什么？",
     empty: "无会话记录",
     loadingOlder: "正在加载更早的消息…",
     attemptStatus: "正在处理（第 {attempt} 次尝试）",

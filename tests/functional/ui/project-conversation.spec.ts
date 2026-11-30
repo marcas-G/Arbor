@@ -28,9 +28,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
   const marker = `UI-FUNCTIONAL-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   await page.goto(fixture.baseUrl);
 
-  await expect(
-    page.getByRole("heading", { name: "把复杂目标，变成持续推进的工作" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "打开项目" })).toBeVisible();
   const conversationOnly = page.getByRole("radio", { name: "仅对话" });
   await expect(conversationOnly).toBeVisible();
   await expect(conversationOnly).not.toBeChecked();

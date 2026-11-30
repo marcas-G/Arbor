@@ -2,7 +2,7 @@
 const styles = {
   page: "w-full min-w-0 min-h-0 flex flex-1 flex-col gap-ui-3",
   header:
-    "flex flex-wrap justify-between gap-ui-3 px-ui-4 py-ui-3 border border-solid border-border rounded-md bg-card max-[63.99rem]:p-ui-3",
+    "flex flex-wrap justify-between gap-ui-3 pb-ui-4 border-b border-solid border-border max-[63.99rem]:p-ui-3",
   headerMain: "flex flex-1 flex-col gap-ui-1.5 min-w-0",
   idLine: "flex flex-wrap items-center gap-ui-2",
   attentionRow: "flex flex-wrap gap-ui-1",

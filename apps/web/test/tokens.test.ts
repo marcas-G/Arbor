@@ -84,6 +84,22 @@ describe("EC-10 design token single source (light + deep forest dark)", () => {
     expect(darkBlock).toContain("color-scheme: dark;");
   });
 
+  it("keeps navigation text legible on both sidebar surfaces", () => {
+    for (const map of [TOKENS, DARK_TOKENS]) {
+      for (const surface of [map["--arbor-rail"], map["--arbor-rail-raised"]]) {
+        for (const text of [
+          map["--arbor-rail-ink"],
+          map["--arbor-rail-muted"],
+        ]) {
+          expect(contrastRatio(text, surface)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+    expect(
+      contrastRatio(TOKENS["--arbor-rail"], TOKENS["--arbor-paper"]),
+    ).toBeGreaterThanOrEqual(7);
+  });
+
   it("includes CJK fallback on --arbor-font-mono to prevent Linux tofu boxes", () => {
     for (const map of [TOKENS, DARK_TOKENS]) {
       expect(map["--arbor-font-mono"]).toContain("Noto Sans Mono CJK SC");

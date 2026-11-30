@@ -37,7 +37,7 @@ export const modelServicesEn: ModelServicesMessages = {
     suggestedModelsLabel: "Suggested Verified models:",
   },
   gate: {
-    brandEyebrow: "Arbor First-Run Model Gate",
+    brandEyebrow: "First-time setup",
     checkingConnection:
       "Sending a live connectivity probe using the selected protocol…",
     failClosed404:

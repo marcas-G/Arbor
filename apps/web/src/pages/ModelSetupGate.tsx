@@ -309,7 +309,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
       <Card>
         <div className="flex flex-col gap-ui-4">
           <div>
-            <h1 className="m-0 font-sans text-title font-semibold text-foreground">
+            <h1 className="m-0 font-sans text-display font-semibold tracking-tight text-foreground">
               {t("shell.modelSetup.title")}
             </h1>
             {state === "setup" ? (
