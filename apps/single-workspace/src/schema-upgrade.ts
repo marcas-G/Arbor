@@ -78,10 +78,10 @@ import {
 } from "./schema-upgrade-manifest.js";
 import {
   PINNED_DESCRIPTOR_HASHES,
-  PINNED_P45_BACKFILL_SOURCE_SHA256,
-  PINNED_P46_PREFLIGHT_SOURCE_SHA256,
-  PINNED_P51_MIGRATION_SOURCE_SHA256,
-  PINNED_P52_MIGRATION_SOURCE_SHA256,
+  PINNED_SCHEMA_45_BACKFILL_SOURCE_SHA256,
+  PINNED_SCHEMA_46_PREFLIGHT_SOURCE_SHA256,
+  PINNED_SCHEMA_51_MIGRATION_SOURCE_SHA256,
+  PINNED_SCHEMA_52_MIGRATION_SOURCE_SHA256,
   PINNED_SCHEMA_SIGNATURES,
   PINNED_SCHEMA58_SIGNATURE,
 } from "./schema-upgrade-pins.js";
@@ -1213,7 +1213,7 @@ const validateDescriptorPin = (version: number): void => {
       "apps/single-workspace/src/retry-verification-origin-backfill.ts",
     );
     const sourceHash = sha256Hex(readFileSync(sourcePath, "utf8"));
-    if (sourceHash !== PINNED_P45_BACKFILL_SOURCE_SHA256)
+    if (sourceHash !== PINNED_SCHEMA_45_BACKFILL_SOURCE_SHA256)
       throw new SchemaUpgradeRefusal(
         "P45 typed backfill implementation differs from its accepted offline pin",
       );
@@ -1238,7 +1238,7 @@ const validateDescriptorPin = (version: number): void => {
       "adapters/persistence-sqlite/src/verification-evidence-snapshot-migration.ts",
     );
     const sourceHash = sha256Hex(readFileSync(sourcePath, "utf8"));
-    if (sourceHash !== PINNED_P46_PREFLIGHT_SOURCE_SHA256)
+    if (sourceHash !== PINNED_SCHEMA_46_PREFLIGHT_SOURCE_SHA256)
       throw new SchemaUpgradeRefusal(
         "P46 strict preflight implementation differs from the pinned offline plan",
       );
@@ -1252,7 +1252,7 @@ const validateDescriptorPin = (version: number): void => {
     const sourceHash = sha256Hex(
       readFileSync(sourcePath, "utf8").replace(/\r\n/gu, "\n"),
     );
-    if (sourceHash !== PINNED_P51_MIGRATION_SOURCE_SHA256)
+    if (sourceHash !== PINNED_SCHEMA_51_MIGRATION_SOURCE_SHA256)
       throw new SchemaUpgradeRefusal(
         "P51 activation high-water implementation differs from the accepted offline pin",
       );
@@ -1266,7 +1266,7 @@ const validateDescriptorPin = (version: number): void => {
     const sourceHash = sha256Hex(
       readFileSync(sourcePath, "utf8").replace(/\r\n/gu, "\n"),
     );
-    if (sourceHash !== PINNED_P52_MIGRATION_SOURCE_SHA256)
+    if (sourceHash !== PINNED_SCHEMA_52_MIGRATION_SOURCE_SHA256)
       throw new SchemaUpgradeRefusal(
         "P52 Work revision backfill implementation differs from its accepted offline pin",
       );
