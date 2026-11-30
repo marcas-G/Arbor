@@ -177,7 +177,7 @@ test("direct load, refresh, project picker and history keep WS scoped to the URL
   await page.getByRole("button", { name: "打开项目中心" }).click();
   await page
     .getByLabel("项目列表")
-    .getByRole("button", { name: "Route session beta" })
+    .getByRole("button", { name: "Route session beta", exact: true })
     .click();
   const switched = await waitForProjectProof(
     page,

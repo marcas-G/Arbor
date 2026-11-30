@@ -31,7 +31,7 @@ export function ProjectDirectoryRow({
   return (
     <article
       aria-label={name}
-      className="group flex min-w-0 items-start bg-card hover:bg-surface-subtle focus-within:bg-surface-subtle"
+      className="group flex min-w-0 items-start rounded-sm bg-popover hover:bg-surface-subtle focus-within:bg-surface-subtle"
     >
       <button
         type="button"
@@ -44,7 +44,7 @@ export function ProjectDirectoryRow({
             : "shell.projectDirectory.viewHistory",
         )}
         onClick={() => openRoute({ name: "workbench", projectId }, !active)}
-        className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 border-0 bg-transparent px-3 py-3 text-left font-sans text-foreground focus-visible:-outline-offset-2 sm:px-4"
+        className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-0 bg-transparent px-2 py-2 text-left font-sans text-foreground focus-visible:-outline-offset-2 sm:px-2"
       >
         <span
           className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-sm bg-surface-subtle text-primary"

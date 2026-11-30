@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { ArborMark } from "../components/ArborMark.js";
+import { ArborWordmark } from "../components/ArborMark.js";
 import { Button } from "../components/Button.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
@@ -17,37 +17,39 @@ export function WorkbenchDraft({
   const hint = useId();
   return (
     <section
-      className="mx-auto my-auto grid w-full max-w-[42rem] min-w-0 gap-5 px-1 pb-[8vh] sm:px-4"
+      className="relative isolate w-full min-w-0 px-6 pt-[max(2rem,calc(25.375dvh-1.5rem))] pb-8"
       aria-label={t("shell.nav.workbench")}
     >
-      <h1 className="m-0 inline-flex items-center gap-2.5 text-[1.75rem] font-semibold leading-none tracking-tight text-foreground">
-        <ArborMark className="size-8 text-primary" />
-        Arbor
-      </h1>
-      <div className="grid min-w-0 gap-2 rounded-lg border border-solid border-border-strong bg-card p-3 focus-within:border-primary sm:p-4">
-        <textarea
-          aria-label={t("shell.draft.label")}
-          aria-describedby={hint}
-          placeholder={t("shell.draft.placeholder")}
-          rows={3}
-          value={text}
-          onChange={(event) => onChange(event.target.value)}
-          className="box-border w-full resize-y rounded-sm border-0 bg-transparent px-1 py-1 font-sans text-body leading-relaxed text-foreground placeholder:text-muted-foreground"
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button
-            onClick={onChoose}
-            aria-haspopup="dialog"
-            className="min-h-10 gap-2 border-border px-2.5"
-          >
-            <Icon name="folder" size={16} />
-            {t("shell.projectSwitcher.selectProject")}
-            <Icon name="chevron" size={12} />
-          </Button>
-          <span id={hint} className="text-caption text-muted-foreground">
-            {t("shell.draft.hint")}
-          </span>
+      <div className="mx-auto w-full max-w-[880px]">
+        <h1 className="mx-auto mb-8 flex max-w-[720px] justify-center">
+          <span className="sr-only">Arbor</span>
+          <ArborWordmark />
+        </h1>
+        <div className="grid min-w-0 rounded-lg border border-border bg-card px-3 pt-3 pb-2 shadow-card focus-within:border-border-strong">
+          <textarea
+            aria-label={t("shell.draft.label")}
+            aria-describedby={hint}
+            placeholder={t("shell.draft.placeholder")}
+            rows={2}
+            value={text}
+            onChange={(event) => onChange(event.target.value)}
+            className="box-border w-full resize-y rounded-sm border-0 bg-transparent px-1 py-1 font-sans text-body leading-relaxed text-foreground placeholder:text-muted-foreground"
+          />
+          <div className="flex min-h-7 items-center justify-end">
+            <span id={hint} className="text-caption text-muted-foreground">
+              {t("shell.draft.hint")}
+            </span>
+          </div>
         </div>
+        <Button
+          onClick={onChoose}
+          aria-haspopup="dialog"
+          className="mt-3 min-h-7 gap-1.5 px-2 font-normal text-muted-foreground"
+        >
+          <Icon name="folder" size={16} />
+          {t("shell.projectSwitcher.selectProject")}
+          <Icon name="chevron" size={12} className="rotate-90" />
+        </Button>
       </div>
     </section>
   );

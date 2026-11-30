@@ -91,7 +91,7 @@ function MessageRow({ message }: { readonly message: ConversationMessage }) {
       className={cn(
         "flex w-full min-w-0 flex-col gap-1.5 py-ui-3 text-foreground",
         isHuman
-          ? "border-0 border-l-2 border-solid border-l-border-strong pl-ui-3"
+          ? "ml-auto max-w-[90%] rounded-lg bg-surface-subtle px-3"
           : "pl-0",
       )}
       data-phase="authoritative"
@@ -545,7 +545,7 @@ export function ConversationTab({
             }}
             components={virtuosoComponents}
             itemContent={(_, message) => (
-              <div className="border-0 border-b border-solid border-border/70 px-ui-4 last:border-b-0">
+              <div className="mx-auto w-full max-w-[880px] px-4 py-2">
                 <MessageRow message={message} />
                 {message.role === "human" &&
                 message.messageId !== undefined &&
@@ -585,7 +585,7 @@ export function ConversationTab({
         <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
       </div>
       {isRoot ? (
-        <div className="mx-ui-3 mb-ui-3 mt-auto rounded-lg border border-solid border-border bg-background px-ui-3 py-ui-3 transition-colors focus-within:border-primary [&_.arbor-field-label]:text-caption [&_.arbor-field-label]:font-semibold [&_.arbor-field-label]:text-muted-foreground [&_.arbor-button-primary]:min-w-[72px]">
+        <div className="mx-auto mb-3 mt-auto w-[calc(100%-1.5rem)] max-w-[880px] rounded-lg border border-solid border-border bg-card px-3 py-2 shadow-card transition-colors focus-within:border-primary [&_.arbor-field-label]:sr-only">
           <SubmitHumanMessageForm
             actor={actor ?? ""}
             token={token ?? undefined}

@@ -61,7 +61,7 @@ function TreePane({
   );
   return (
     <section
-      className={`flex min-h-[30rem] min-w-0 flex-col bg-surface-subtle max-[64rem]:min-h-60 max-[64rem]:border-0 max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
+      className={`flex min-h-[30rem] min-w-0 flex-col bg-rail max-[64rem]:min-h-60 max-[64rem]:border-0 max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
       aria-labelledby="workbench-tree-title"
     >
       <header className="flex min-h-12 items-center justify-between gap-2 border-0 border-b border-solid border-border bg-card px-ui-4 py-ui-2 [&_h2]:m-0 [&_h2]:text-body [&_h2]:font-semibold [&_h2]:tracking-tight [&_.arbor-button]:min-h-7 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
@@ -233,7 +233,7 @@ function ConversationPane({
               workspaceId={presented.root.workspaceId}
             />
           )}
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border border-solid border-primary/25 bg-accent px-1.5 py-0.5 font-mono text-caption font-medium text-accent-foreground before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border-0 bg-surface-subtle px-1.5 py-0.5 font-mono text-caption font-medium text-accent-foreground before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
             {t("views.workbench.mainConversation")}
           </span>
         </div>
@@ -399,8 +399,8 @@ export function RootWorkbenchPage({
   } as CSSProperties;
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-[100rem] min-w-0 flex-1 flex-col gap-ui-4 bg-background px-ui-5 pt-ui-5 pb-ui-4 xl:px-ui-6 max-[64rem]:px-ui-3 max-[48rem]:gap-ui-2">
-      <header className="flex flex-wrap items-center justify-between gap-x-ui-6 gap-y-ui-3">
+    <div className="mx-auto flex min-h-0 w-full max-w-[100rem] min-w-0 flex-1 flex-col gap-2 rounded-md bg-card px-2 pt-3 pb-2 xl:px-3 max-[64rem]:px-ui-3 max-[48rem]:gap-ui-2">
+      <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-2">
         <div className="min-w-0">
           <h1 className="m-0 text-display font-semibold leading-tight tracking-tight">
             {t("views.workbench.title")}
@@ -416,7 +416,7 @@ export function RootWorkbenchPage({
         {projectOverview === undefined ? null : (
           <dl
             aria-label={t("views.workbench.overviewAriaLabel")}
-            className="m-0 grid grid-cols-4 gap-0 max-[48rem]:w-full [&>div]:min-w-0 [&>div]:border-l [&>div]:border-border [&>div]:px-ui-3 md:[&>div]:px-ui-4 [&_dt]:text-caption [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-mono [&_dd]:text-title [&_dd]:font-semibold [&_dd]:tabular-nums"
+            className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 max-[48rem]:w-full [&>div]:flex [&>div]:items-baseline [&>div]:gap-1.5 [&_dt]:text-caption [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-mono [&_dd]:text-small [&_dd]:font-medium [&_dd]:tabular-nums"
           >
             <div>
               <dt>{t("views.workbench.workspaceCount")}</dt>
@@ -462,7 +462,7 @@ export function RootWorkbenchPage({
           </dl>
         )}
       </header>
-      <div className="flex items-center justify-between gap-2 border-t border-solid border-border pt-ui-2 text-small max-[48rem]:hidden">
+      <div className="flex items-center justify-between gap-2 px-2 text-small max-[48rem]:hidden">
         <span className="font-medium text-muted-foreground">
           {t("views.workbench.layoutLabel")}
         </span>

@@ -1,6 +1,6 @@
 /** Tailwind utility recipes for this surface; product state stays with its caller. */
 const styles = {
-  page: "w-full min-w-0 flex flex-col gap-ui-3",
+  page: "mx-auto max-w-[76rem] w-full min-w-0 flex flex-col gap-ui-3",
   header:
     "flex flex-wrap items-baseline justify-between gap-[var(--arbor-space-2)_var(--arbor-space-3)] border-b border-solid border-border pb-ui-2",
   title:
@@ -12,14 +12,14 @@ const styles = {
   filterBar:
     "flex flex-wrap items-center gap-1.5 m-0 p-0 border-0 [min-inline-size:0]",
   filterLegend: "mb-ui-1 p-0 text-caption text-subtle",
-  chip: 'inline-flex items-center gap-ui-1 px-2 py-1 border border-solid border-border rounded-sm bg-card text-foreground font-sans text-caption cursor-pointer whitespace-nowrap transition-colors [&:hover]:bg-surface-subtle [&[aria-pressed="true"]]:border-primary [&[aria-pressed="true"]]:bg-accent [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]',
+  chip: 'inline-flex items-center gap-ui-1 px-2 py-1 border border-solid border-transparent rounded-sm bg-transparent text-foreground font-sans text-caption cursor-pointer whitespace-nowrap transition-colors [&:hover]:bg-surface-subtle [&[aria-pressed="true"]]:border-primary [&[aria-pressed="true"]]:bg-accent [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]',
   groups: "flex flex-col gap-ui-3 min-w-0",
   inspectionLayout:
     "grid grid-cols-[minmax(0,_1.1fr)_minmax(20rem,_0.9fr)] items-start gap-ui-3 min-w-0 max-[63.99rem]:grid-cols-1",
   group:
     "flex flex-col border border-solid border-border rounded-md bg-card min-w-0 overflow-hidden",
   groupTitle:
-    "flex items-center gap-ui-2 m-0 px-ui-3 py-ui-2 border-b border-solid border-border bg-surface-subtle font-sans text-small font-semibold text-foreground",
+    "flex items-center gap-ui-2 m-0 px-ui-3 py-ui-2 border-b border-solid border-border bg-rail font-sans text-small font-semibold text-foreground",
   rowList: "flex flex-col divide-y divide-border m-0 p-0 list-none",
   rowButton:
     'flex flex-wrap items-center justify-between w-full min-w-0 gap-[var(--arbor-space-1)_var(--arbor-space-3)] px-ui-3 py-ui-2 border-0 border-l-2 border-solid border-l-attention bg-card text-foreground font-sans text-left cursor-pointer transition-colors [&:hover]:bg-surface-subtle [&[aria-pressed="true"]]:border-l-primary [&[aria-pressed="true"]]:bg-accent [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]',

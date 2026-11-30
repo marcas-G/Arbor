@@ -1,6 +1,6 @@
 /** Tailwind utility recipes for this surface; product state stays with its caller. */
 const styles = {
-  page: "w-full min-w-0 flex flex-col gap-ui-3",
+  page: "mx-auto max-w-[76rem] w-full min-w-0 flex flex-col gap-ui-3",
   header:
     "flex flex-col items-start gap-1 border-b border-solid border-border pb-ui-2",
   heading:
@@ -11,13 +11,13 @@ const styles = {
   sourceProblem:
     "flex flex-col gap-ui-2 [&_h2]:m-0 [&_h2]:text-foreground [&_h2]:text-small",
   masterDetail:
-    "grid grid-cols-[minmax(18rem,_0.85fr)_minmax(24rem,_1.15fr)] items-start gap-ui-4 min-w-0 max-[63.99rem]:grid-cols-1",
+    "grid grid-cols-[minmax(18rem,_0.85fr)_minmax(24rem,_1.15fr)] items-start gap-2 min-w-0 max-[63.99rem]:grid-cols-1",
   listPanel:
     "min-w-0 border border-solid border-border rounded-md bg-card flex flex-col overflow-hidden",
   detailPanel:
     "min-w-0 border border-solid border-border rounded-md bg-card min-h-[22rem] p-ui-5 max-[63.99rem]:hidden",
   listHeader:
-    "flex items-center justify-between gap-ui-2 px-ui-3 py-ui-2 border-b border-solid border-border bg-surface-subtle [&_h2]:m-0 [&_h2]:text-foreground [&_h2]:text-small [&_h2]:font-semibold",
+    "flex items-center justify-between gap-ui-2 px-ui-3 py-ui-2 border-b border-solid border-border bg-rail [&_h2]:m-0 [&_h2]:text-foreground [&_h2]:text-small [&_h2]:font-semibold",
   list: "flex flex-col divide-y divide-border m-0 p-0 list-none",
   itemButton:
     'flex flex-col items-stretch gap-ui-1 w-full min-w-0 p-ui-3 border-0 border-l-2 border-solid border-l-transparent bg-card text-foreground font-sans text-left cursor-pointer transition-colors [&:hover]:bg-surface-subtle [&[aria-pressed="true"]]:border-l-primary [&[aria-pressed="true"]]:bg-accent [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]',

@@ -8,6 +8,7 @@
  * turn only arrives through a `/views` refetch — never inserted locally).
  */
 import { useQueryClient } from "@tanstack/react-query";
+import { ArrowUp } from "lucide-react";
 import { type FormEvent, useContext, useEffect, useMemo, useRef } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
@@ -152,8 +153,15 @@ export function SubmitHumanMessageForm({
         <span className={cn("arbor-composer-hint", "text-subtle text-caption")}>
           {t("governance.forms.messageHint")}
         </span>
-        <Button variant="primary" type="submit" disabled={isLocked}>
-          {t("governance.forms.messageSubmit")}
+        <Button
+          variant="primary"
+          type="submit"
+          disabled={isLocked}
+          aria-label={t("governance.forms.messageSubmit")}
+          title={t("governance.forms.messageSubmit")}
+          className="size-8 min-h-8 p-0"
+        >
+          <ArrowUp aria-hidden="true" size={16} />
         </Button>
       </div>
     </form>

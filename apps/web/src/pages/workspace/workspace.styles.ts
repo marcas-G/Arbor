@@ -1,6 +1,6 @@
 /** Tailwind utility recipes for this surface; product state stays with its caller. */
 const styles = {
-  page: "w-full min-w-0 min-h-0 flex flex-1 flex-col gap-ui-3",
+  page: "mx-auto max-w-[76rem] w-full min-w-0 min-h-0 flex flex-1 flex-col gap-ui-3",
   header:
     "flex flex-wrap justify-between gap-ui-3 pb-ui-4 border-b border-solid border-border max-[63.99rem]:p-ui-3",
   headerMain: "flex flex-1 flex-col gap-ui-1.5 min-w-0",
@@ -15,6 +15,6 @@ const styles = {
   tabPanel: "flex min-h-0 min-w-0 flex-1 flex-col gap-ui-3",
   pendingList: "flex flex-col gap-ui-1 m-0 p-0 list-none",
   pendingRow:
-    "flex flex-wrap items-baseline gap-ui-2 p-[var(--arbor-space-1)_var(--arbor-space-2)] border border-solid border-border rounded-sm bg-card text-foreground font-sans text-small text-left cursor-pointer transition-colors [&:hover]:border-border-strong [&:hover]:bg-surface-subtle [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]",
+    "flex flex-wrap items-baseline gap-ui-2 p-[var(--arbor-space-1)_var(--arbor-space-2)] border-0 rounded-sm bg-rail text-foreground font-sans text-small text-left cursor-pointer transition-colors [&:hover]:border-border-strong [&:hover]:bg-surface-subtle [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]",
 } as const;
 export default styles;

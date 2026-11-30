@@ -67,7 +67,7 @@ const tokenFiles = new Set([
   join(srcRoot, "tokens.ts"),
 ]);
 
-describe("EC-10 design token single source (light + deep forest dark)", () => {
+describe("EC-10 design token single source (neutral light + dark)", () => {
   it("tokens.css :root and :root[data-theme='dark'] mirror TOKENS and DARK_TOKENS", () => {
     const css = readFileSync(join(srcRoot, "tokens.css"), {
       encoding: "utf8",
@@ -95,9 +95,9 @@ describe("EC-10 design token single source (light + deep forest dark)", () => {
         }
       }
     }
-    expect(
-      contrastRatio(TOKENS["--arbor-rail"], TOKENS["--arbor-paper"]),
-    ).toBeGreaterThanOrEqual(7);
+    // The shell is a neutral inset around the base panel in both themes.
+    expect(TOKENS["--arbor-rail"]).toBe("#fafafa");
+    expect(DARK_TOKENS["--arbor-rail"]).toBe("#080808");
   });
 
   it("includes CJK fallback on --arbor-font-mono to prevent Linux tofu boxes", () => {

@@ -1,6 +1,6 @@
 /** Tailwind utility recipes for this surface; product state stays with its caller. */
 const styles = {
-  page: "w-full min-w-0 flex flex-col gap-ui-4",
+  page: "mx-auto w-full max-w-[984px] min-w-0 flex flex-col gap-ui-5 sm:pt-4",
   pageHeader:
     "flex items-end justify-between gap-ui-3 pb-ui-3 border-b border-solid border-border",
   eyebrow: "sr-only",
@@ -8,10 +8,10 @@ const styles = {
     "m-0 font-sans text-display font-semibold text-foreground tracking-[-0.02em]",
   pageIntro: "m-[var(--arbor-space-1)_0_0] text-muted-foreground text-small",
   settingsGrid:
-    "grid grid-cols-[minmax(10rem,0.25fr)_minmax(0,1fr)] items-start gap-ui-5 max-[64rem]:grid-cols-1",
-  primaryColumn: "flex min-w-0 flex-col gap-ui-6",
+    "grid grid-cols-[minmax(10rem,256px)_minmax(0,728px)] items-start gap-ui-5 max-[64rem]:grid-cols-1",
+  primaryColumn: "flex min-w-0 flex-col gap-8",
   index:
-    "sticky top-16 flex min-w-0 flex-col border-l border-solid border-border pl-ui-2 max-[64rem]:static max-[64rem]:flex-row max-[64rem]:flex-wrap",
+    "sticky top-16 flex min-w-0 flex-col gap-0.5 pr-ui-3 max-[64rem]:static max-[64rem]:flex-row max-[64rem]:flex-wrap",
   section: "flex flex-col gap-ui-3",
   sectionTitle: "m-0 font-sans text-title font-semibold text-foreground",
   stack: "flex flex-col gap-ui-3",

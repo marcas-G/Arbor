@@ -100,51 +100,57 @@ export function AppShell({
 
   return (
     <div className={styles.shell}>
-      <SideRail
-        route={route}
-        onOpenProjects={() => setProjectPanelOpen(true)}
-      />
-      <div className={styles.main}>
-        <Topbar
+      <Topbar route={route} onOpenProjects={() => setProjectPanelOpen(true)} />
+      <div className="flex min-w-0 flex-1">
+        <SideRail
           route={route}
           onOpenProjects={() => setProjectPanelOpen(true)}
         />
-        <DisconnectedBanner />
-        <main
-          className={
-            connected &&
-            route?.name === "workbench" &&
-            session.unauthenticatedProblem === null
-              ? styles.contentFlush
-              : styles.content
-          }
-        >
-          {!connected ? null : route === null ? (
-            connected && (path === "/" || path === "") ? (
-              <WorkbenchDraft
-                text={draft}
-                onChange={setDraft}
-                onChoose={() => setProjectPanelOpen(true)}
-              />
-            ) : (
-              <RouteNotFound onOpenProjects={() => setProjectPanelOpen(true)} />
-            )
-          ) : session.unauthenticatedProblem !== null ? null : (
-            <SelectedProjectDraft.Provider
-              value={
-                selectedDraft?.projectId === route.projectId
-                  ? { ...selectedDraft, consumed: () => setSelectedDraft(null) }
-                  : null
-              }
-            >
-              <ProjectRouteContent
-                key={routeScopeKey(route)}
-                route={route}
-                pageFor={pageFor}
-              />
-            </SelectedProjectDraft.Provider>
-          )}
-        </main>
+        <div className={styles.main}>
+          <DisconnectedBanner />
+          <main
+            className={
+              connected &&
+              route?.name === "workbench" &&
+              session.unauthenticatedProblem === null
+                ? styles.contentFlush
+                : route === null && path === "/"
+                  ? styles.draftContent
+                  : styles.content
+            }
+          >
+            {!connected ? null : route === null ? (
+              connected && (path === "/" || path === "") ? (
+                <WorkbenchDraft
+                  text={draft}
+                  onChange={setDraft}
+                  onChoose={() => setProjectPanelOpen(true)}
+                />
+              ) : (
+                <RouteNotFound
+                  onOpenProjects={() => setProjectPanelOpen(true)}
+                />
+              )
+            ) : session.unauthenticatedProblem !== null ? null : (
+              <SelectedProjectDraft.Provider
+                value={
+                  selectedDraft?.projectId === route.projectId
+                    ? {
+                        ...selectedDraft,
+                        consumed: () => setSelectedDraft(null),
+                      }
+                    : null
+                }
+              >
+                <ProjectRouteContent
+                  key={routeScopeKey(route)}
+                  route={route}
+                  pageFor={pageFor}
+                />
+              </SelectedProjectDraft.Provider>
+            )}
+          </main>
+        </div>
       </div>
       {route && <MobileTabbar route={route} />}
       <ProjectPanel

@@ -122,7 +122,7 @@ export function ProjectDirectoryList({
               : t("shell.projectDirectory.emptyAll")}
         </Empty>
       ) : (
-        <div className="grid min-w-0 divide-y divide-border overflow-hidden rounded-sm border border-solid border-border bg-card">
+        <div className="grid min-w-0 gap-0.5 bg-popover">
           {projects.map((project) => (
             <ProjectDirectoryRow
               key={project.projectId}

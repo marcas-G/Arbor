@@ -48,7 +48,7 @@ export function ProjectPanel({
           : t("shell.projectSwitcher.newProject")
       }
       onClose={close}
-      mobileFullscreen
+      placement="palette"
     >
       {mode === "create" ? (
         <div className={styles.projectPanelCreate}>
@@ -78,6 +78,17 @@ export function ProjectPanel({
         </div>
       ) : (
         <div className={styles.projectPanel}>
+          <ProjectDirectoryList
+            currentProjectId={route?.projectId}
+            onNavigate={(route) => {
+              if (
+                route &&
+                (route.name === "workbench" || route.name === "workspace")
+              )
+                onChooseProject(route.projectId);
+              close();
+            }}
+          />
           <button
             type="button"
             className={styles.projectPanelCreateButton}
@@ -90,17 +101,6 @@ export function ProjectPanel({
               <small>{t("shell.projectSwitcher.newProjectSubtitle")}</small>
             </span>
           </button>
-          <ProjectDirectoryList
-            currentProjectId={route?.projectId}
-            onNavigate={(route) => {
-              if (
-                route &&
-                (route.name === "workbench" || route.name === "workspace")
-              )
-                onChooseProject(route.projectId);
-              close();
-            }}
-          />
         </div>
       )}
     </Sheet>
