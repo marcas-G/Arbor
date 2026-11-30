@@ -1,6 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Problem } from "@arbor/api-contracts";
-import { type Principal, parse, WorkspaceId } from "@arbor/domain";
+import {
+  Principal,
+  type Principal as PrincipalType,
+  parse,
+  WorkspaceId,
+} from "@arbor/domain";
 import { Effect, Exit, Schema } from "effect";
 import { type AuthenticatorService, LOCAL_PRINCIPAL } from "./auth.js";
 import {
@@ -151,7 +156,7 @@ const authorizeLocal = async (
   request: IncomingMessage,
   response: ServerResponse,
   config: Wave2PreviewRouteConfig,
-): Promise<Principal | null> => {
+): Promise<PrincipalType | null> => {
   if (!config.authenticatorConfigured && !isLoopbackHost(config.host)) {
     sendProblem(
       response,
@@ -165,7 +170,7 @@ const authorizeLocal = async (
   }
   const token = bearerToken(request.headers.authorization);
   const principal = !config.authenticatorConfigured
-    ? (LOCAL_PRINCIPAL as unknown as Principal)
+    ? parse(Principal)(LOCAL_PRINCIPAL)
     : config.authenticator === undefined
       ? null
       : await Effect.runPromise(

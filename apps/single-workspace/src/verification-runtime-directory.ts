@@ -93,6 +93,8 @@ export const formatToolRuntimeOutcomeForProbe = <
   identity: TIdentity,
   invoked: ToolInvokeOutcome,
 ) => {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null;
   if (invoked.ok === true) {
     return { ...identity, outcomeTag: invoked.value._tag };
   }
@@ -104,15 +106,14 @@ export const formatToolRuntimeOutcomeForProbe = <
       operation: "ToolRuntime.SandboxPreparation",
     };
   }
-  const cause = invoked.cause as unknown as Record<string, unknown>;
-  const nestedCause =
-    typeof cause.cause === "object" && cause.cause !== null
-      ? (cause.cause as Record<string, unknown>)
-      : undefined;
-  const safeDetails =
-    typeof cause.safeDetails === "object" && cause.safeDetails !== null
-      ? (cause.safeDetails as Record<string, unknown>)
-      : undefined;
+  const emptyRecord: Record<string, unknown> = {};
+  const cause: Record<string, unknown> = isRecord(invoked.cause)
+    ? invoked.cause
+    : emptyRecord;
+  const nestedCause = isRecord(cause.cause) ? cause.cause : undefined;
+  const safeDetails = isRecord(cause.safeDetails)
+    ? cause.safeDetails
+    : undefined;
   const safeSourceTag = [
     safeDetails?.sourceTag,
     cause.sourceTag,
