@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import type { LucideProps } from "lucide-react";
 import Activity from "lucide-react/icons/activity";
 import Archive from "lucide-react/icons/archive";
@@ -32,7 +33,6 @@ import PlugZap from "lucide-react/icons/plug-zap";
 import Plus from "lucide-react/icons/plus";
 import RefreshCw from "lucide-react/icons/refresh-cw";
 import RotateCcw from "lucide-react/icons/rotate-ccw";
-import Search from "lucide-react/icons/search";
 import Settings from "lucide-react/icons/settings";
 import ShieldCheck from "lucide-react/icons/shield-check";
 import Sparkles from "lucide-react/icons/sparkles";
