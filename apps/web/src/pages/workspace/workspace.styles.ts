@@ -9,6 +9,8 @@ const styles = {
   metaLine: "flex flex-wrap items-center gap-ui-2",
   purpose: "m-0 font-sans text-small text-foreground",
   boundary: "m-0 font-mono text-caption text-muted-foreground wrap-anywhere",
+  overviewGrid:
+    "grid min-w-0 items-start gap-ui-3 min-[64rem]:grid-cols-[minmax(0,1.15fr)_minmax(18rem,0.85fr)]",
   governance: "flex flex-col items-end gap-ui-1 max-[63.99rem]:items-stretch",
   governanceCaption: "text-caption text-subtle",
   governanceActions: "flex flex-wrap gap-ui-2 max-[63.99rem]:[&>_*]:flex-1",

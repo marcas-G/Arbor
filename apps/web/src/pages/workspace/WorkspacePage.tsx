@@ -312,48 +312,52 @@ function OverviewTab({
         <ProblemCard problem={asProblem(detail.error)} />
       ) : (
         <>
-          <LocalPreviewCard
-            projectId={projectId}
-            workspaceId={workspaceId}
-            workspaceName={treeNode?.name ?? t("views.workspace.titleFallback")}
-            activeExecutionPresent={
-              detail.data.currentWork?.activeExecution != null
-            }
-            projectedSource={detail.data}
-          />
-          <Card title={t("views.workspace.pendingWorks")}>
-            {detail.data.pendingWorks.length === 0 ? (
-              <Empty>{t("views.workspace.noPendingWorks")}</Empty>
-            ) : (
-              <ul className={styles.pendingList}>
-                {detail.data.pendingWorks.map((work) => (
-                  <li
-                    key={work.workId}
-                    className="flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <button
-                      type="button"
-                      className={styles.pendingRow}
-                      onClick={() => {
-                        navigate({
-                          name: "work",
-                          projectId,
-                          workspaceId,
-                          workId: work.workId,
-                        });
-                      }}
+          <div className={styles.overviewGrid}>
+            <LocalPreviewCard
+              projectId={projectId}
+              workspaceId={workspaceId}
+              workspaceName={
+                treeNode?.name ?? t("views.workspace.titleFallback")
+              }
+              activeExecutionPresent={
+                detail.data.currentWork?.activeExecution != null
+              }
+              projectedSource={detail.data}
+            />
+            <Card title={t("views.workspace.pendingWorks")}>
+              {detail.data.pendingWorks.length === 0 ? (
+                <Empty>{t("views.workspace.noPendingWorks")}</Empty>
+              ) : (
+                <ul className={styles.pendingList}>
+                  {detail.data.pendingWorks.map((work) => (
+                    <li
+                      key={work.workId}
+                      className="flex flex-wrap items-center justify-between gap-2"
                     >
-                      <span>{work.objective}</span>
-                    </button>
-                    <TechnicalIdChip
-                      id={work.workId}
-                      label={t("views.technicalId.work")}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+                      <button
+                        type="button"
+                        className={styles.pendingRow}
+                        onClick={() => {
+                          navigate({
+                            name: "work",
+                            projectId,
+                            workspaceId,
+                            workId: work.workId,
+                          });
+                        }}
+                      >
+                        <span>{work.objective}</span>
+                      </button>
+                      <TechnicalIdChip
+                        id={work.workId}
+                        label={t("views.technicalId.work")}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
           {detail.data.executionSummary == null ? null : (
             <Card title={t("views.workspace.executionSummary")}>
               <span className="flex flex-wrap items-center gap-2">
