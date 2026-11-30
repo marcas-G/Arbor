@@ -467,9 +467,7 @@ export function RootWorkbenchPage({
                     }
                   >
                     {count}
-                    <span aria-hidden="true" className="text-caption">
-                      ↗
-                    </span>
+                    <Icon name="arrow-up-right" size={12} />
                   </button>
                 </dd>
               </div>

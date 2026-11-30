@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowUp,
+  ArrowUpRight,
   ChartNoAxesColumn,
   Check,
   ChevronRight,
@@ -39,6 +40,7 @@ export type IconName =
   | "arrow-left"
   | "arrow-left-right"
   | "arrow-up"
+  | "arrow-up-right"
   | "attention"
   | "check"
   | "chevron"
@@ -72,6 +74,7 @@ const icons = {
   "arrow-left": ArrowLeft,
   "arrow-left-right": ArrowLeftRight,
   "arrow-up": ArrowUp,
+  "arrow-up-right": ArrowUpRight,
   attention: TriangleAlert,
   check: Check,
   chevron: ChevronRight,
