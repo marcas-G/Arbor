@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -159,7 +159,26 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   );
   const manifestErrors = [];
   for (const spec of activeManifestSpecs) {
-    if (!spec.required && !existsSync(join(root, spec.manifestPath))) continue;
+    if (!spec.required) {
+      let manifestBytes;
+      try {
+        manifestBytes = readFileSync(join(root, spec.manifestPath));
+      } catch (error) {
+        if (error?.code === "ENOENT") continue;
+        throw error;
+      }
+      manifestErrors.push(
+        ...checkProposalManifest(
+          (path) =>
+            path === spec.manifestPath
+              ? manifestBytes
+              : readFileSync(join(root, path)),
+          spec.manifestPath,
+          { verifyTargetFiles: spec.verifyTargetFiles },
+        ),
+      );
+      continue;
+    }
     manifestErrors.push(
       ...checkProposalManifest(
         (path) => readFileSync(join(root, path)),

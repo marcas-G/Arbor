@@ -80,7 +80,7 @@ PID-reaping timing.
   representative real-daemon sentinels for every invariant (80 files, ~660s
   per LPT shard).
 - **Nightly full-depth workflow (`#73` Direction 3 — `.github/workflows/nightly.yml`)**:
-  daily cron (`17 19 * * *` UTC / `03:17 CST`) and manual `workflow_dispatch`
+  daily cron (`23 21 * * *` UTC / `05:23 CST`) and manual `workflow_dispatch`
   (`runner_pool: local | hosted`, defaulting to `arbor-ci` for scheduled and
   local runs) execute the complete full-mode matrix (`static`, `build`, 4-way
   `unit` shards with V8 coverage, `health` with `ARBOR_COVERAGE_MODE=full` +

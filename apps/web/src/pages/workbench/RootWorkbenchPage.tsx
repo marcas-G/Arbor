@@ -13,6 +13,7 @@ import { useViewQuery } from "../../api/useViewQuery.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
@@ -63,7 +64,7 @@ function TreePane({
       className={`flex min-h-[30rem] min-w-0 flex-col bg-background max-[64rem]:min-h-60 max-[64rem]:border-0 max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
       aria-labelledby="workbench-tree-title"
     >
-      <header className="flex min-h-9 items-center justify-between gap-2 border-0 border-b border-solid border-border px-ui-3 py-1.5 [&_h2]:m-0 [&_h2]:text-small [&_h2]:font-semibold [&_h2]:tracking-tight [&_.arbor-button]:min-h-7 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
+      <header className="flex min-h-8 items-center justify-between gap-2 border-0 border-b border-solid border-border/70 px-ui-3 py-1 [&_h2]:m-0 [&_h2]:text-caption [&_h2]:font-semibold [&_h2]:text-muted-foreground [&_.arbor-button]:min-h-6 [&_.arbor-button]:h-6 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
         <h2 id="workbench-tree-title">{t("views.workbench.treeTitle")}</h2>
         <Button
           variant="quiet"
@@ -115,8 +116,19 @@ function TreePane({
                       setSelectedId(node.workspaceId);
                     }}
                   >
-                    <span className="flex flex-wrap items-center justify-between gap-1 text-small [&>span:first-child]:font-medium">
-                      <span>{node.name}</span>
+                    <span className="flex flex-wrap items-center justify-between gap-1 text-small">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
+                        <Icon
+                          name={
+                            node.workspaceId === selectedId
+                              ? "folder-open"
+                              : "folder"
+                          }
+                          size={14}
+                          className="shrink-0 text-muted-foreground"
+                        />
+                        <span className="truncate">{node.name}</span>
+                      </span>
                       <StatusBadge label={node.status} />
                     </span>
                     {node.currentWork === undefined ? null : (
@@ -214,7 +226,7 @@ function ConversationPane({
       className={`flex min-h-[30rem] min-w-0 flex-col bg-card max-[64rem]:min-h-60 max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
       aria-labelledby="workbench-conversation-title"
     >
-      <header className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border px-ui-3 py-1.5 [&_h2]:m-0 [&_h2]:text-small [&_h2]:font-semibold [&_h2]:tracking-tight">
+      <header className="flex min-h-8 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/70 px-ui-4 py-1 [&_h2]:m-0 [&_h2]:text-caption [&_h2]:font-semibold [&_h2]:text-muted-foreground">
         <h2 id="workbench-conversation-title">
           {t("views.workbench.chatTitle")}
         </h2>
@@ -225,9 +237,6 @@ function ConversationPane({
               workspaceId={presented.root.workspaceId}
             />
           )}
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border border-solid border-primary/25 bg-accent px-1.5 py-0.5 font-mono text-caption font-medium text-primary before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
-            {t("views.workbench.mainConversation")}
-          </span>
         </div>
       </header>
       {tree.isPending ? (
@@ -392,7 +401,7 @@ export function RootWorkbenchPage({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
-      <header className="flex min-h-[38px] flex-wrap items-center justify-between gap-x-ui-4 gap-y-1.5 border-0 border-b border-solid border-border bg-background px-ui-4 py-1.5 [&_h1]:m-0 [&_h1]:text-title [&_h1]:font-semibold [&_h1]:tracking-tight">
+      <header className="flex min-h-[32px] flex-wrap items-center justify-between gap-x-ui-4 gap-y-1 border-0 border-b border-solid border-border bg-surface-subtle/60 px-ui-3 py-1 [&_h1]:m-0 [&_h1]:text-small [&_h1]:font-semibold [&_h1]:tracking-tight">
         <div className="flex min-w-0 flex-wrap items-center gap-x-ui-3 gap-y-1">
           <h1>{t("views.workbench.title")}</h1>
           {projectOverview === undefined ? null : (
@@ -457,13 +466,15 @@ export function RootWorkbenchPage({
             </section>
           )}
         </div>
-        <div className="flex items-center gap-1 max-[48rem]:hidden [&_.arbor-button]:min-h-7 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption [&_.arbor-button]:text-muted-foreground">
+        <div className="flex items-center gap-1 max-[48rem]:hidden [&_.arbor-button]:min-h-6 [&_.arbor-button]:h-6 [&_.arbor-button]:gap-1 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption [&_.arbor-button]:text-muted-foreground">
           <span className="sr-only">{t("views.workbench.layoutLabel")}</span>
           <Button variant="quiet" onClick={swapPanes}>
-            {t("views.workbench.swapPanes")}
+            <Icon name="swap" size={12} />
+            <span>{t("views.workbench.swapPanes")}</span>
           </Button>
           <Button variant="quiet" onClick={resetTreeBasis}>
-            {t("views.workbench.resetSplit")}
+            <Icon name="reset" size={12} />
+            <span>{t("views.workbench.resetSplit")}</span>
           </Button>
         </div>
       </header>
