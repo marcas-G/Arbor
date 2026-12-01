@@ -302,6 +302,206 @@ test("coverageFromReport flattens branch hit arrays, excludes non-production fil
   }
 });
 
+test("evaluateFunctionComplexityRatchet blocks newly added >80-branch function in an already-grandfathered file", () => {
+  const file = "packages/application/src/multi-hotspot.ts";
+  const baseline = [
+    makeBranchyFunctionSource("legacyHotspot", 120),
+    "export const anonTask = Effect.gen(function* () {",
+    ...Array.from(
+      { length: 12 },
+      (_, idx) => `  if (x === ${idx}) yield* step(${idx});`,
+    ),
+    "});",
+  ].join("\n");
+
+  const updated = [
+    makeBranchyFunctionSource("legacyHotspot", 120),
+    makeBranchyFunctionSource("addedMega", 85),
+    "export const anonTask = Effect.gen(function* () {",
+    ...Array.from(
+      { length: 85 },
+      (_, idx) => `  if (x === ${idx}) yield* step(${idx});`,
+    ),
+    "});",
+  ].join("\n");
+
+  const analysis = analyzeSourceComplexity(updated, file);
+  const ratchet = evaluateFunctionComplexityRatchet({
+    changedFilesAnalysis: [analysis],
+    getBaselineSource: (f) => (f === file ? baseline : null),
+  });
+
+  assert.equal(ratchet.findings.length, 3);
+  const legacyFinding = ratchet.findings.find(
+    (entry) => entry.functionName === "legacyHotspot",
+  );
+  assert.ok(legacyFinding);
+  assert.equal(legacyFinding.grandfathered, true);
+  assert.equal(legacyFinding.baselineMax, 120);
+
+  assert.deepEqual(
+    ratchet.blocking.map((entry) => ({
+      functionName: entry.functionName,
+      branches: entry.branches,
+      baselineMax: entry.baselineMax,
+      grandfathered: entry.grandfathered,
+    })),
+    [
+      {
+        functionName: "addedMega",
+        branches: 85,
+        baselineMax: null,
+        grandfathered: false,
+      },
+      {
+        functionName: "<Effect.gen>",
+        branches: 85,
+        baselineMax: 12,
+        grandfathered: false,
+      },
+    ],
+  );
+});
+
+test("evaluateFunctionComplexityRatchet tracks multiple grandfathered functions independently", () => {
+  const file = "packages/application/src/two-hotspots.ts";
+  const baseline = [
+    makeBranchyFunctionSource("alphaHotspot", 120),
+    makeBranchyFunctionSource("betaHotspot", 95),
+  ].join("\n");
+
+  const bothSafe = analyzeSourceComplexity(
+    [
+      makeBranchyFunctionSource("alphaHotspot", 119),
+      makeBranchyFunctionSource("betaHotspot", 95),
+    ].join("\n"),
+    file,
+  );
+  const passRatchet = evaluateFunctionComplexityRatchet({
+    changedFilesAnalysis: [bothSafe],
+    getBaselineSource: () => baseline,
+  });
+  assert.equal(passRatchet.findings.length, 2);
+  assert.deepEqual(passRatchet.blocking, []);
+
+  const secondWorsened = analyzeSourceComplexity(
+    [
+      makeBranchyFunctionSource("alphaHotspot", 119),
+      makeBranchyFunctionSource("betaHotspot", 96),
+    ].join("\n"),
+    file,
+  );
+  const failRatchet = evaluateFunctionComplexityRatchet({
+    changedFilesAnalysis: [secondWorsened],
+    getBaselineSource: () => baseline,
+  });
+  assert.deepEqual(
+    failRatchet.blocking.map((entry) => ({
+      functionName: entry.functionName,
+      branches: entry.branches,
+      baselineMax: entry.baselineMax,
+    })),
+    [{ functionName: "betaHotspot", branches: 96, baselineMax: 95 }],
+  );
+});
+
+test("coverageFromReport and evaluateCoverageGate fail closed on empty/non-production reports and handle not-run mode", () => {
+  const dir = mkdtempSync(join(tmpdir(), "arbor-health-cov-failclosed-"));
+  try {
+    mkdirSync(join(dir, "coverage"), { recursive: true });
+
+    // Empty coverage-final.json (0 production statements) must report pct: 0 and fail full mode,
+    // even if a stale coverage-summary.json claims 100%.
+    writeFileSync(
+      join(dir, "coverage", "coverage-summary.json"),
+      JSON.stringify({
+        total: {
+          statements: { total: 10, covered: 10, pct: 100 },
+          functions: { total: 2, covered: 2, pct: 100 },
+          branches: { total: 4, covered: 4, pct: 100 },
+          lines: { total: 10, covered: 10, pct: 100 },
+        },
+      }),
+    );
+    writeFileSync(
+      join(dir, "coverage", "coverage-final.json"),
+      JSON.stringify({
+        "scripts/ci/helper.mjs": {
+          path: "scripts/ci/helper.mjs",
+          statementMap: {
+            0: { start: { line: 1, column: 0 }, end: { line: 1, column: 5 } },
+          },
+          s: { 0: 1 },
+          f: {},
+          b: {},
+        },
+      }),
+    );
+
+    const preferFinal = coverageFromReport(dir);
+    assert.equal(preferFinal.source, "coverage-final.json");
+    assert.deepEqual(preferFinal.statements, { total: 0, covered: 0, pct: 0 });
+    assert.deepEqual(preferFinal.functions, { total: 0, covered: 0, pct: 0 });
+    assert.deepEqual(preferFinal.branches, { total: 0, covered: 0, pct: 0 });
+    assert.deepEqual(preferFinal.lines, { total: 0, covered: 0, pct: 0 });
+
+    const zeroStmtsGate = evaluateCoverageGate(preferFinal, "full");
+    assert.equal(zeroStmtsGate.status, "fail");
+    assert.deepEqual(zeroStmtsGate.blockers, [
+      "coverage report contains zero production src statements",
+    ]);
+
+    const notRunGate = evaluateCoverageGate(preferFinal, "not-run");
+    assert.deepEqual(notRunGate, {
+      status: "not-collected",
+      blockers: [],
+      minStatementsPct: MIN_FULL_STATEMENT_COVERAGE_PCT,
+    });
+
+    // When only coverage-summary.json exists, filter non-production per-file entries.
+    rmSync(join(dir, "coverage", "coverage-final.json"));
+    writeFileSync(
+      join(dir, "coverage", "coverage-summary.json"),
+      JSON.stringify({
+        total: {
+          statements: { total: 12, covered: 11, pct: 91.67 },
+          functions: { total: 2, covered: 2, pct: 100 },
+          branches: { total: 2, covered: 2, pct: 100 },
+          lines: { total: 12, covered: 11, pct: 91.67 },
+        },
+        "packages/domain/src/work.ts": {
+          statements: { total: 4, covered: 2, pct: 50 },
+          functions: { total: 1, covered: 1, pct: 100 },
+          branches: { total: 2, covered: 1, pct: 50 },
+          lines: { total: 4, covered: 2, pct: 50 },
+        },
+        "packages/testkit/src/harness.ts": {
+          statements: { total: 8, covered: 8, pct: 100 },
+          functions: { total: 1, covered: 1, pct: 100 },
+          branches: { total: 0, covered: 0, pct: 0 },
+          lines: { total: 8, covered: 8, pct: 100 },
+        },
+        "apps/web/public/fonts/noto-sans-sc/index.css": {
+          statements: { total: 1, covered: 1, pct: 100 },
+          functions: { total: 0, covered: 0, pct: 0 },
+          branches: { total: 0, covered: 0, pct: 0 },
+          lines: { total: 1, covered: 1, pct: 100 },
+        },
+      }),
+    );
+
+    const filteredSummary = coverageFromReport(dir);
+    assert.equal(filteredSummary.source, "coverage-summary.json");
+    assert.deepEqual(filteredSummary.statements, {
+      total: 4,
+      covered: 2,
+      pct: 50,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("buildStructuralDebt replaces SonarQube not-configured placeholder with real repository metrics", () => {
   const debt = buildStructuralDebt({
     filesOver800Lines: 29,

@@ -20,6 +20,7 @@ test("includes implementation, tests and scripts; excludes non-source assets", (
     "packages/a/src/x.ts",
     "tests/x.test.ts",
     "scripts/x.mjs",
+    "apps/web/src/App.css",
     "a.py",
     "a.sql",
   ]) {
@@ -30,6 +31,7 @@ test("includes implementation, tests and scripts; excludes non-source assets", (
     "docs/x.md",
     "a/dist/x.js",
     "node_modules/x/index.js",
+    "apps/web/public/fonts/noto-sans-sc/index.css",
   ]) {
     assert.equal(isSource(path), false);
   }
