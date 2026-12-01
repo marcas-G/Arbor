@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import type { ProviderExecutionPolicyOverrides } from "@arbor/ports";
 import { secretRef } from "@arbor/ports";
 import {
