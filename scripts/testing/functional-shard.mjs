@@ -13,7 +13,7 @@
 // deterministic.
 //
 // Usage: node scripts/testing/functional-shard.mjs <index> <total>
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,13 +30,19 @@ const toRepoRelative = (filePath, base = root) => {
 
 export function loadFunctionalTimings(base = root) {
   const timingsPath = join(base, "tests/ci-timings.json");
-  if (!existsSync(timingsPath)) {
-    return {
-      defaultWeightSeconds: DEFAULT_TIMING_WEIGHT_SECONDS,
-      files: {},
-    };
+  let raw;
+  try {
+    raw = readFileSync(timingsPath, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return {
+        defaultWeightSeconds: DEFAULT_TIMING_WEIGHT_SECONDS,
+        files: {},
+      };
+    }
+    throw error;
   }
-  const parsed = JSON.parse(readFileSync(timingsPath, "utf8"));
+  const parsed = JSON.parse(raw);
   return {
     defaultWeightSeconds:
       typeof parsed.defaultWeightSeconds === "number" &&

@@ -316,9 +316,11 @@ jobs:
             --shard="${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" \
             --coverage --coverage.reporter=json \
             --coverage.reportsDirectory="coverage-shard-${UNIT_SHARD}" \
+            --reporter=verbose --reporter=json \
+            --outputFile=".test-results/timings-unit-shard-${UNIT_SHARD}.json" \
             --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
 
-      - name: Cache coverage shard on local runner volume
+      - name: Cache coverage and timing shard on local runner volume
         if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
         env:
           UNIT_SHARD: ${{ matrix.shard }}
@@ -331,6 +333,13 @@ jobs:
             cp "$src" "$dest_dir/coverage-final.json.tmp.$$"
             mv "$dest_dir/coverage-final.json.tmp.$$" "$dest_dir/coverage-final.json"
           fi
+          timing_src=".test-results/timings-unit-shard-${UNIT_SHARD}.json"
+          if [ -f "$timing_src" ]; then
+            t_dir="/pnpm-store/.arbor-ci-cache/telemetry-nightly-${GITHUB_RUN_ID}"
+            mkdir -p "$t_dir"
+            cp "$timing_src" "$t_dir/timings-unit-shard-${UNIT_SHARD}.json.tmp.$$"
+            mv "$t_dir/timings-unit-shard-${UNIT_SHARD}.json.tmp.$$" "$t_dir/timings-unit-shard-${UNIT_SHARD}.json"
+          fi
 
       - name: Upload coverage shard (hosted)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
@@ -339,6 +348,16 @@ jobs:
           name: arbor-nightly-coverage-shard-${{ matrix.shard }}-${{ github.run_id }}
           if-no-files-found: warn
           path: coverage-shard-${{ matrix.shard }}/coverage-final.json
+          retention-days: 1
+          overwrite: true
+
+      - name: Upload unit timing shard (hosted)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: arbor-nightly-timings-unit-${{ matrix.shard }}-${{ github.run_id }}
+          if-no-files-found: warn
+          path: .test-results/timings-unit-shard-${{ matrix.shard }}.json
           retention-days: 1
           overwrite: true
 
@@ -409,7 +428,33 @@ jobs:
             exit 1
           fi
           echo "running ${#FILES[@]} files"
-          pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts
+          pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts \
+            --reporter=verbose --reporter=json \
+            --outputFile=".test-results/timings-functional-shard-${FUNCTIONAL_SHARD}.json"
+
+      - name: Cache functional timing shard on local runner volume
+        if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
+        env:
+          FUNCTIONAL_SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          timing_src=".test-results/timings-functional-shard-${FUNCTIONAL_SHARD}.json"
+          if [ -f "$timing_src" ]; then
+            t_dir="/pnpm-store/.arbor-ci-cache/telemetry-nightly-${GITHUB_RUN_ID}"
+            mkdir -p "$t_dir"
+            cp "$timing_src" "$t_dir/timings-functional-shard-${FUNCTIONAL_SHARD}.json.tmp.$$"
+            mv "$t_dir/timings-functional-shard-${FUNCTIONAL_SHARD}.json.tmp.$$" "$t_dir/timings-functional-shard-${FUNCTIONAL_SHARD}.json"
+          fi
+
+      - name: Upload functional timing shard (hosted)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: arbor-nightly-timings-functional-${{ matrix.shard }}-${{ github.run_id }}
+          if-no-files-found: warn
+          path: .test-results/timings-functional-shard-${{ matrix.shard }}.json
+          retention-days: 1
+          overwrite: true
 
   functional-ui:
     needs: [plan, build]
@@ -552,7 +597,7 @@ jobs:
           overwrite: true
 
   health:
-    needs: [plan, static, unit]
+    needs: [plan, static, unit, functional]
     if: always()
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
@@ -634,6 +679,51 @@ jobs:
           path: |
             health-metrics.json
             audit.json
+          retention-days: 7
+          overwrite: true
+
+      - name: Download timing shards (hosted)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: arbor-nightly-timings-*-${{ github.run_id }}
+          path: telemetry-shards/
+
+      - name: Load timing shards (local volume)
+        if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          rm -rf telemetry-shards
+          mkdir -p telemetry-shards
+          src_dir="/pnpm-store/.arbor-ci-cache/telemetry-nightly-${GITHUB_RUN_ID}"
+          if [ -d "$src_dir" ]; then
+            cp -r "$src_dir/." telemetry-shards/
+          fi
+
+      - name: CI telemetry and timing drift report
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p telemetry-shards telemetry-out
+          node scripts/ci/ci-telemetry.mjs \
+            --input-dir telemetry-shards \
+            --summary-out telemetry-out/ci-telemetry-summary.md \
+            --json-out "telemetry-out/arbor-ci-telemetry-${GITHUB_SHA}.json" \
+            --rebalance-out telemetry-out/ci-timings.rebalanced.json \
+            --source-run-id "$GITHUB_RUN_ID" \
+            --check-drift
+          cat telemetry-out/ci-telemetry-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CI telemetry report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: arbor-nightly-telemetry-${{ github.run_id }}
+          if-no-files-found: warn
+          path: telemetry-out/
           retention-days: 7
           overwrite: true
 
