@@ -1,0 +1,298 @@
+import type {
+  PortableInputItem,
+  PortableModelRequest,
+  PortableRequestCompatibility,
+  ProviderReasoningConfig,
+} from "@arbor/ports";
+import {
+  portableInputItems,
+  validatePortableRequestCompatibility,
+  validatePortableToolPairing,
+} from "@arbor/ports";
+import { OpenAIResponsesSdkError } from "./sdk.js";
+
+const FINGERPRINT_RE = /^p16fp_[0-9a-f]{64}$/;
+
+const OPENAI_RESPONSES_COMPATIBILITY = {
+  operationKinds: ["Inference", "CompactionSummary"],
+  inputItemKinds: [
+    "Message",
+    "ToolCall",
+    "ToolResult",
+    "ControlResult",
+    "ContextUpdate",
+    "ReasoningAttachment",
+  ],
+} as const satisfies PortableRequestCompatibility;
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+const resultContent = (
+  item: Extract<
+    PortableInputItem,
+    { readonly _tag: "ToolResult" | "ControlResult" }
+  >,
+): string => {
+  const base =
+    item.status === "Succeeded"
+      ? item.outputText
+      : `[${item.status}] ${item.outputText}`;
+  if (item._tag === "ToolResult" && item.artifactRefs.length > 0) {
+    return `${base}\n[Artifacts] ${JSON.stringify(item.artifactRefs)}`;
+  }
+  if (item._tag === "ControlResult" && item.canonicalRefs.length > 0) {
+    return `${base}\n[CanonicalRefs] ${JSON.stringify(item.canonicalRefs)}`;
+  }
+  return base;
+};
+
+export interface ResponsesReasoningWireItem {
+  readonly type: "reasoning";
+  readonly id: string;
+  readonly encrypted_content?: string;
+  readonly summary?: ReadonlyArray<unknown>;
+}
+
+export const parseResponsesReasoningAttachment = (
+  opaquePayload: string,
+): ReadonlyArray<ResponsesReasoningWireItem> => {
+  const lines = opaquePayload
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) {
+    throw new OpenAIResponsesSdkError(
+      400,
+      "portable_reasoning_attachment_malformed",
+    );
+  }
+  const parsedItems: ResponsesReasoningWireItem[] = [];
+  for (const line of lines) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line) as unknown;
+    } catch {
+      throw new OpenAIResponsesSdkError(
+        400,
+        "portable_reasoning_attachment_malformed",
+      );
+    }
+    const record = asRecord(raw);
+    if (record === undefined || record.type !== "reasoning") {
+      throw new OpenAIResponsesSdkError(
+        400,
+        "portable_reasoning_attachment_malformed",
+      );
+    }
+    const id = record.id;
+    if (typeof id !== "string" || id.length === 0) {
+      throw new OpenAIResponsesSdkError(
+        400,
+        "portable_reasoning_attachment_malformed",
+      );
+    }
+    const encryptedContent =
+      typeof record.encrypted_content === "string" &&
+      record.encrypted_content.length > 0
+        ? record.encrypted_content
+        : undefined;
+    const summary = Array.isArray(record.summary) ? record.summary : undefined;
+    const hasSummary = summary !== undefined && summary.length > 0;
+    if (encryptedContent === undefined && !hasSummary) {
+      throw new OpenAIResponsesSdkError(
+        400,
+        "portable_reasoning_attachment_malformed",
+      );
+    }
+    parsedItems.push({
+      type: "reasoning",
+      id,
+      ...(encryptedContent !== undefined
+        ? { encrypted_content: encryptedContent }
+        : {}),
+      ...(summary !== undefined ? { summary } : {}),
+    });
+  }
+  return parsedItems;
+};
+
+const lowerSingleItem = (
+  item: PortableInputItem,
+): Readonly<Record<string, unknown>> => {
+  switch (item._tag) {
+    case "Message":
+      return item.role === "tool"
+        ? {
+            type: "message",
+            role: "user",
+            content: `Legacy tool observation:\n${item.text}`,
+          }
+        : { type: "message", role: item.role, content: item.text };
+    case "ToolCall":
+      return {
+        type: "function_call",
+        call_id: item.callRef,
+        name: item.toolName,
+        arguments: item.argumentsJson,
+      };
+    case "ToolResult":
+    case "ControlResult":
+      return {
+        type: "function_call_output",
+        call_id: item.callRef,
+        output: resultContent(item),
+      };
+    case "ContextUpdate":
+      return {
+        type: "message",
+        role: "developer",
+        content: `[Context ${item.updateKind} ${item.sourceRef}@${item.revision}]\n${item.text}`,
+      };
+    case "CompactionCheckpoint":
+    case "AttachmentRef":
+      throw new OpenAIResponsesSdkError(400, "portable_request_incompatible");
+    case "ReasoningAttachment":
+      throw new OpenAIResponsesSdkError(
+        400,
+        "portable_reasoning_attachment_orphan",
+      );
+  }
+};
+
+const lowerInputItems = (
+  items: ReadonlyArray<PortableInputItem>,
+): ReadonlyArray<Readonly<Record<string, unknown>>> => {
+  const lowered: Array<Readonly<Record<string, unknown>>> = [];
+  for (let index = 0; index < items.length; ) {
+    const item = items[index] as PortableInputItem;
+    if (item._tag === "Message" && item.role === "assistant") {
+      let cursor = index + 1;
+      const reasoning =
+        items[cursor]?._tag === "ReasoningAttachment"
+          ? (items[cursor] as Extract<
+              PortableInputItem,
+              { _tag: "ReasoningAttachment" }
+            >)
+          : undefined;
+      if (reasoning !== undefined) {
+        if (
+          reasoning.protocolFamily !== "openai-responses" ||
+          !FINGERPRINT_RE.test(reasoning.bindingFingerprint)
+        ) {
+          throw new OpenAIResponsesSdkError(
+            400,
+            "portable_reasoning_attachment_binding_invalid",
+          );
+        }
+        const reasoningItems = parseResponsesReasoningAttachment(
+          reasoning.opaquePayload,
+        );
+        for (const wireItem of reasoningItems) {
+          lowered.push({ ...wireItem });
+        }
+        cursor += 1;
+      }
+      const calls: Array<Extract<PortableInputItem, { _tag: "ToolCall" }>> = [];
+      while (cursor < items.length && items[cursor]?._tag === "ToolCall") {
+        calls.push(
+          items[cursor] as Extract<PortableInputItem, { _tag: "ToolCall" }>,
+        );
+        cursor += 1;
+      }
+      if (
+        item.text.length > 0 ||
+        (reasoning === undefined && calls.length === 0)
+      ) {
+        lowered.push({
+          type: "message",
+          role: "assistant",
+          content: item.text,
+        });
+      }
+      for (const call of calls) {
+        lowered.push({
+          type: "function_call",
+          call_id: call.callRef,
+          name: call.toolName,
+          arguments: call.argumentsJson,
+        });
+      }
+      index = cursor;
+      continue;
+    }
+    lowered.push(lowerSingleItem(item));
+    index += 1;
+  }
+  return lowered;
+};
+
+const parseToolSchema = (schemaJson: string): unknown => {
+  try {
+    return JSON.parse(schemaJson) as unknown;
+  } catch {
+    throw new OpenAIResponsesSdkError(400, "portable_request_incompatible");
+  }
+};
+
+/**
+ * The sole OpenAI Responses API rendering boundary for a portable request.
+ */
+export const openAIResponsesRequestBody = (
+  modelRef: string,
+  request: PortableModelRequest,
+  reasoning?: ProviderReasoningConfig,
+): Record<string, unknown> => {
+  const compatible = validatePortableRequestCompatibility(
+    request,
+    OPENAI_RESPONSES_COMPATIBILITY,
+  );
+  if (!compatible.ok) {
+    throw new OpenAIResponsesSdkError(400, "portable_request_incompatible");
+  }
+  const items = portableInputItems(request);
+  const pairing = validatePortableToolPairing(items);
+  if (!pairing.ok) {
+    throw new OpenAIResponsesSdkError(400, "portable_tool_pairing_invalid");
+  }
+
+  const instructions = request.instructions
+    .map((instruction) => instruction.text)
+    .filter((text) => text.length > 0)
+    .join("\n\n");
+
+  const enableReasoning =
+    reasoning?.dialect === "openai" &&
+    reasoning.enabled !== false &&
+    (reasoning.enabled === true ||
+      (reasoning.effort !== undefined && reasoning.effort !== "none"));
+
+  return {
+    model: modelRef,
+    ...(instructions.length > 0 ? { instructions } : {}),
+    input: lowerInputItems(items),
+    max_output_tokens: request.budget.maxOutputTokens,
+    stream: true,
+    ...(request.toolDefinitions.length > 0
+      ? {
+          tools: request.toolDefinitions.map((tool) => ({
+            type: "function",
+            name: tool.name,
+            description: tool.description,
+            parameters: parseToolSchema(tool.schemaJson),
+          })),
+        }
+      : {}),
+    ...(enableReasoning
+      ? {
+          reasoning: {
+            effort: reasoning.effort ?? "medium",
+            summary: "auto",
+          },
+          include: ["reasoning.encrypted_content"],
+        }
+      : {}),
+  };
+};

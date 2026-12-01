@@ -256,6 +256,22 @@ importers:
         specifier: ^24.13.5
         version: 24.13.5
 
+  adapters/provider-anthropic:
+    dependencies:
+      '@arbor/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@arbor/ports':
+        specifier: workspace:*
+        version: link:../../packages/ports
+      effect:
+        specifier: 4.0.0-rc.115
+        version: 4.0.0-rc.115
+    devDependencies:
+      '@types/node':
+        specifier: 24.13.5
+        version: 24.13.5
+
   adapters/provider-fake:
     dependencies:
       '@arbor/domain':
@@ -268,7 +284,39 @@ importers:
         specifier: 4.0.0-rc.115
         version: 4.0.0-rc.115
 
+  adapters/provider-gemini:
+    dependencies:
+      '@arbor/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@arbor/ports':
+        specifier: workspace:*
+        version: link:../../packages/ports
+      effect:
+        specifier: 4.0.0-rc.115
+        version: 4.0.0-rc.115
+    devDependencies:
+      '@types/node':
+        specifier: 24.13.5
+        version: 24.13.5
+
   adapters/provider-openai:
+    dependencies:
+      '@arbor/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@arbor/ports':
+        specifier: workspace:*
+        version: link:../../packages/ports
+      effect:
+        specifier: 4.0.0-rc.115
+        version: 4.0.0-rc.115
+    devDependencies:
+      '@types/node':
+        specifier: 24.13.5
+        version: 24.13.5
+
+  adapters/provider-openai-responses:
     dependencies:
       '@arbor/domain':
         specifier: workspace:*
@@ -427,12 +475,21 @@ importers:
       '@arbor/projection-runtime':
         specifier: workspace:*
         version: link:../../packages/projection-runtime
+      '@arbor/provider-anthropic':
+        specifier: workspace:*
+        version: link:../../adapters/provider-anthropic
       '@arbor/provider-fake':
         specifier: workspace:*
         version: link:../../adapters/provider-fake
+      '@arbor/provider-gemini':
+        specifier: workspace:*
+        version: link:../../adapters/provider-gemini
       '@arbor/provider-openai':
         specifier: workspace:*
         version: link:../../adapters/provider-openai
+      '@arbor/provider-openai-responses':
+        specifier: workspace:*
+        version: link:../../adapters/provider-openai-responses
       '@arbor/provider-runtime':
         specifier: workspace:*
         version: link:../../packages/provider-runtime

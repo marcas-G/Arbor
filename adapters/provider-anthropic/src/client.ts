@@ -1,0 +1,195 @@
+import { clearTimeout, setTimeout } from "node:timers";
+import { TextDecoder } from "node:util";
+import { anthropicRequestBody } from "./request.js";
+import {
+  type AnthropicFetchResponse,
+  type AnthropicMessagesClientConfig,
+  type AnthropicSdkClient,
+  AnthropicSdkError,
+} from "./sdk.js";
+import { anthropicSdkErrorFromPayload, readAnthropicSse } from "./sse.js";
+
+const endpointOf = (baseUrl: string): string => {
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  const trimmed = baseUrl.slice(0, end);
+  if (trimmed.endsWith("/messages")) {
+    return trimmed;
+  }
+  if (trimmed.endsWith("/v1")) {
+    return `${trimmed}/messages`;
+  }
+  return `${trimmed}/v1/messages`;
+};
+
+const isLoopbackEndpoint = (endpoint: string): boolean => {
+  try {
+    const hostname = new URL(endpoint).hostname.toLowerCase();
+    return (
+      hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      /^127(?:\.\d{1,3}){3}$/u.test(hostname) ||
+      hostname === "[::1]"
+    );
+  } catch {
+    return false;
+  }
+};
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+const stringField = (value: unknown, key: string): string | undefined => {
+  const field = asRecord(value)?.[key];
+  return typeof field === "string" ? field : undefined;
+};
+
+const readJsonErrorPayload = async (
+  response: AnthropicFetchResponse,
+): Promise<unknown> => {
+  if (typeof response.json === "function") {
+    return response.json().catch(() => undefined);
+  }
+  let text: string | undefined;
+  if (typeof response.text === "function") {
+    text = await response.text().catch(() => undefined);
+  } else if (response.body !== null && response.body !== undefined) {
+    const decoder = new TextDecoder();
+    let raw = "";
+    try {
+      const reader = response.body.getReader();
+      try {
+        while (true) {
+          const read = await reader.read();
+          raw += decoder.decode(read.value, { stream: !read.done });
+          if (read.done) break;
+        }
+        text = raw;
+      } finally {
+        reader.releaseLock();
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  if (text === undefined || text.length === 0) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+};
+
+const errorFromHttpResponse = async (
+  response: AnthropicFetchResponse,
+): Promise<AnthropicSdkError> => {
+  const payload = await readJsonErrorPayload(response);
+  const root = asRecord(payload);
+  const errObj = asRecord(root?.error) ?? root;
+  const errType = stringField(errObj, "type") ?? stringField(errObj, "code");
+  const errMessage = stringField(errObj, "message");
+  return anthropicSdkErrorFromPayload(errType, errMessage, response.status);
+};
+
+const createAbortController = (): AbortController => {
+  if (typeof globalThis.AbortController !== "function") {
+    throw new AnthropicSdkError(503, "api_error");
+  }
+  return new globalThis.AbortController();
+};
+
+const fetchWithGlobal = (
+  url: string,
+  init: {
+    readonly method: "POST";
+    readonly headers: Record<string, string>;
+    readonly body: string;
+    readonly signal: AbortSignal;
+  },
+): Promise<AnthropicFetchResponse> => {
+  if (typeof globalThis.fetch !== "function") {
+    throw new AnthropicSdkError(503, "api_error");
+  }
+  return globalThis.fetch(url, init);
+};
+
+export const AnthropicMessagesFetchClient = (
+  config: AnthropicMessagesClientConfig,
+): AnthropicSdkClient => ({
+  externalEffectPossible: !isLoopbackEndpoint(endpointOf(config.baseUrl)),
+  streamChat: async function* ({ modelRef, request, context }) {
+    const credential = context.secretMaterial?.reveal();
+    if (
+      (credential === undefined || credential.length === 0) &&
+      config.allowUnauthenticated !== true
+    ) {
+      throw new AnthropicSdkError(401, "authentication_error");
+    }
+    const controller = createAbortController();
+    const deadlineMs = Math.max(
+      1,
+      new Date(context.turnDeadlineAt).getTime() - Date.now(),
+    );
+    const timeout = setTimeout(() => controller.abort(), deadlineMs);
+    const relayAbort = () => controller.abort();
+    context.cancellationSignal.addEventListener("abort", relayAbort, {
+      once: true,
+    });
+    if (context.cancellationSignal.aborted) controller.abort();
+    try {
+      let response: AnthropicFetchResponse;
+      try {
+        const endpoint = endpointOf(config.baseUrl);
+        const requestInit = {
+          method: "POST" as const,
+          headers: {
+            "content-type": "application/json",
+            accept: "text/event-stream",
+            "anthropic-version": "2023-06-01",
+            ...(credential !== undefined && credential.length > 0
+              ? { "x-api-key": credential }
+              : {}),
+            ...config.extraHeaders,
+          },
+          body: JSON.stringify(
+            anthropicRequestBody(
+              config.model ?? modelRef,
+              request,
+              config.reasoning,
+            ),
+          ),
+          signal: controller.signal,
+        };
+        response = await (config.fetch !== undefined
+          ? config.fetch(endpoint, requestInit)
+          : fetchWithGlobal(endpoint, requestInit));
+      } catch (error) {
+        if (
+          error instanceof AnthropicSdkError ||
+          error instanceof TypeError ||
+          (typeof error === "object" &&
+            error !== null &&
+            typeof (error as { readonly code?: unknown }).code === "string") ||
+          controller.signal.aborted
+        ) {
+          throw error;
+        }
+        throw new AnthropicSdkError(503, "api_error");
+      }
+      yield { type: "response_started" };
+      if (!response.ok) {
+        throw await errorFromHttpResponse(response);
+      }
+      yield* readAnthropicSse(response);
+    } finally {
+      clearTimeout(timeout);
+      context.cancellationSignal.removeEventListener("abort", relayAbort);
+    }
+  },
+});
+
+export const anthropicEndpointOf = endpointOf;
