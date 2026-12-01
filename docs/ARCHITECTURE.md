@@ -1,8 +1,8 @@
 # 架构
 
-更新日期：2026-11-20  
-权威来源：System Design v1.27、DID v1.68 及所属阶段的已接受补充。  
-本文件只做当前实现导览，不改变冻结架构。
+更新日期：2026-12-01
+权威来源：`00-problem-goals.md` v2.0、`01-scenarios.md` v2.0、`02-system-design.md` v2.0、`03-detailed-implementation-design.md` v2.0 及 `docs/design/implementation/domains/*`。
+本文件只做当前实现导览，不改变冻结架构；当前代码向 `v2.0` 设计消除历史残留的待对齐项见 `03-detailed-implementation-design.md` §9（`CONV-01`–`CONV-06`）。
 
 2026-11-20 设计落地：合格 Linux 隔离环境完成精确资格检查后，Project/Workspace
 初始化应建立当前 Workspace 边界内的 `WorkspaceWrite × Enabled` 基础能力；普通
@@ -63,7 +63,7 @@ execution-bound 身份校验，保留其 workspace-scoped Attention，未向 Wor
 目录在 Web 界面内选择，不默认继承启动命令的当前目录。`ARBOR_DB`、
 `--data-dir`、`ARBOR_PROJECT_ROOT` 和 `--project-root` 只用于高级部署、
 兼容预设或测试。已有数据库不经过自动迁移。
-初始化报告和 manifest 留在数据库旁；当前源码 daemon 要求精确 schema 58。
+初始化报告和 manifest 留在数据库旁；当前源码 daemon 要求精确 schema 59。
 前台 `scripts/start-local.mjs` / `pnpm start` 仍要求预先初始化数据库。
 
 启动器用源码/构建摘要判断是否需要重建，通过 `/runtime` 核对 Arbor 产品、数据库指纹、构建和进程身份；这些是诊断信息，不是业务权限或 readiness。Linux 停止操作还核对 `/proc` 的启动 tick 和入口路径，拒绝复用 PID。首次模型配置独立 host 写入口已按负责人接受的固定方案落地，只处理真实连接检查、私有凭据及受控重载；精确 P13 例外见 `docs/decisions/2026-11-14-first-run-model-setup.md`，不授权任意配置写入。

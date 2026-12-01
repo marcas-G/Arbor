@@ -1,5 +1,8 @@
 # P7 — 00 Contract Index
 
+> [!NOTE]
+> **历史阶段档案（Superseded by Design v2.0）**：本目录记录早期分阶段建设时期的契约快照，仅供历史溯源与既有门禁锚点查阅。当前生效的规范契约已统一归并至 [03-detailed-implementation-design.md](../../03-detailed-implementation-design.md)（v2.0）及按领域划分的 [implementation/domains/](../domains/)（总索引见 [implementation/README.md](../README.md)）。
+
 **RAI-DG-01 amendment (DID v1.37 §8.18A.1):** P7 `03` keeps
 `RunnableWorkSource.classify` as the sole classifier and adds the durable
 exact-Work-revision gate to its same-snapshot inputs. WorkWait and Dependency

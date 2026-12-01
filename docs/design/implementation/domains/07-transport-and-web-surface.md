@@ -1,0 +1,43 @@
+# Domain Contract 07 — Dual-Plane Transport & Web Workbench Surface
+
+**Version:** 2.0
+**Owner:** `03-detailed-implementation-design.md` §8
+**Replaces historical fragments:** `P10/01..07`, `P12/10`, `P13/01..06`, `P14/04..05`
+
+---
+
+## 1. Unified Dual-Plane HTTP & WebSocket Boundary
+
+All HTTP and WebSocket routes enforce strict loopback `Host` and `Origin` validation plus local authentication (`user:local` on unconfigured loopback, or configured token/Basic authenticator). Transport routes divide cleanly into two planes:
+
+1. **Domain Command & Projection Plane (`/commands`, `/views/:view`, `/ws`)**:
+   - **All canonical domain mutations** execute through `POST /commands` → strict `@arbor/api-contracts` schema decode → `CommandGateway` (idempotent receipt replay + `AuthorityResolver` + transactional event append).
+   - **All domain read models** execute through `POST /views/:view` → `ProjectionQueryPort`.
+   - **WebSocket (`/ws`)** carries view-invalidation notifications only (never authoritative state); initial connect and reconnect always trigger active query revalidation.
+2. **Host Configuration & Operations Plane (`/api/v1/*`)**:
+   - Owns host-level, file-backed, or streaming operations outside the domain event journal:
+     - `/api/v1/settings/*` — multi-protocol model deployments, API key rotation, `websearch` & Git HTTPS credential storage, external service disclosure;
+     - `/api/v1/environment/recheck` — live Linux `bwrap`/namespace/seccomp probe refresh;
+     - `/api/v1/preview/*` — `127.0.0.1` isolated-origin dev server preview lifecycle;
+     - `/api/v1/works/:id/diff` — structured multi-file tree and unified/split diff payload;
+     - `/api/v1/maintenance/*` — manual/auto backup listing, missing-blob scan, and click-triggered version check (zero background polling).
+   - Any `/api/v1/*` convenience route that mutates canonical domain state (e.g., permission mode, sealing, replacement work, directory rebind) **must delegate internally to `CommandGateway`**, never writing SQLite domain tables directly.
+
+---
+
+## 2. Web Workbench Architecture & UX Invariants (`apps/web`)
+
+1. **Tech Stack & Single Primitive Track**:
+   - React 19 + TanStack Query + Tailwind v4 + single unified `components/ui/*` primitive layer + Radix UI (`Dialog`, `DropdownMenu`, `Tabs`) + `@arbor/api-contracts` shared `effect/Schema` validation + locked GFM Markdown & syntax-highlighting libraries (raw HTML disabled).
+2. **Command Idempotency Safety Lock (`useCommandSubmission`)**:
+   - `non-retryable` failures (400/403/409) release `commandId` immediately (`failed-editable`);
+   - Network timeouts or uncertain responses enter `retry-locked`, freezing all form inputs so retrying re-sends the exact original `commandId` and payload unless the user explicitly clicks “Abandon & Refill” after refreshing view state.
+3. **Workbench Surface & Governance Hierarchy**:
+   - `CreateProject` navigates directly to `/p/:projectId` (Root Workbench);
+   - **Conversation tab** renders clean GFM Markdown human/assistant turns; **Transcript tab** renders incrementally paginated structured tool/control timelines;
+   - **Inline Transparent Approval Card** displays unredacted `command`, `cwd`, and target (masking secrets only) with 3 actions: *Approve Once*, *Remember for Workspace*, *Reject with Feedback*;
+   - Lightweight confirmations (Stop, Bypass opt-in, Archive) use centered `Dialog`; rich governance workflows (natural-language Steer, Diff + Verifier log Acceptance, Workspace Permissions) use right-hand `Sheet` drawers;
+   - Self-healing cards cover all 4 blocking states: Linux sandbox repair, `OutcomeUnknown` disposition, Provider/network in-place retry, and `SealedReadOnly` / `LegacyUnknown` recovery.
+4. **Dual-Theme & Bilingual (`zh-CN` / `en`) Accessibility**:
+   - **Light / Dark (“Deep Forest Dark”) / System** theme toggle meeting WCAG 2.1 AA contrast, with CJK fallback on `--arbor-font-mono` (eliminating `□□□` tofu glyphs) and `>= 24×24px` interactive targets;
+   - Complete type-safe `zh-CN` and `en` dictionaries (`Workspace` consistently translated as `工作区`), collapsing raw `ws_*`/`wrk_*`/`exe_*`/`ver_*` IDs into copyable badges and forbidding unmapped backend enum strings in the DOM.
