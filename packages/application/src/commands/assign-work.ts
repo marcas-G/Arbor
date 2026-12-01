@@ -8,6 +8,7 @@ import {
 } from "@arbor/domain";
 import type {
   AssignWorkApprovalCommandEvidence,
+  AssignWorkTargetBinding,
   AssignWorkTargetBindingRepositoryService,
   ClockService,
   ControlApprovalStoreService,
@@ -19,10 +20,14 @@ import type {
   WorkRepositoryService,
   WorkspaceRepositoryService,
 } from "@arbor/ports";
-import { sha256Hex } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
 import type { CommandHandler } from "../gateway.js";
+import {
+  consumeAssignWorkApproval,
+  verifyCurrentWorkspaceApprovalEvidence,
+  verifyParentAssignWorkEvidence,
+} from "./assign-work-helpers.js";
 
 export interface AssignWorkPayload {
   readonly workId: WorkId;
@@ -128,260 +133,29 @@ export const makeAssignWorkHandler = (
         | undefined;
       let approvalCheckedAt: string | undefined;
       if (approvalEvidence !== undefined) {
-        const rejected = (reason: string) =>
-          commandErr({ _tag: "AuthorityDenied" as const, reason });
-        if (
-          context._tag !== "ExecutionOrigin" ||
-          dependencies.executions === undefined ||
-          dependencies.approvals === undefined ||
-          dependencies.clock === undefined ||
-          approvalEvidence.commandId !== envelope.commandId ||
-          approvalEvidence.projectId !== envelope.projectId ||
-          approvalEvidence.executionId !== context.executionId ||
-          approvalEvidence.workspaceId !== currentWorkspace.workspaceId ||
-          approvalEvidence.action._tag !== "AssignWork" ||
-          (approvalEvidence.action.targetWorkspaceRef !== undefined &&
-            approvalEvidence.action.targetWorkspaceRef !== "current") ||
-          (approvalEvidence.action.targetWorkspaceId !== undefined &&
-            approvalEvidence.action.targetWorkspaceId !==
-              payload.workspaceId) ||
-          approvalEvidence.action.objective !== payload.objective ||
-          approvalEvidence.action.why !== payload.why ||
-          JSON.stringify(approvalEvidence.action.constraints) !==
-            JSON.stringify(payload.constraints) ||
-          approvalEvidence.action.completionExpectation !==
-            payload.completionExpectation ||
-          JSON.stringify(approvalEvidence.action.verificationMission) !==
-            JSON.stringify(payload.verificationMission) ||
-          approvalEvidence.action.reason !== payload.provenance.reason ||
-          approvalEvidence.authority.actionDigest !==
-            sha256Hex(
-              JSON.stringify({
-                stableActionId: "core.control.assign-work",
-                action: approvalEvidence.action,
-              }),
-            )
-        ) {
-          return rejected(
-            "current-Workspace AssignWork approval evidence is incomplete or mismatched",
-          );
-        }
-        const execution = yield* dependencies.executions.findById(
-          approvalEvidence.executionId,
+        const verified = yield* verifyCurrentWorkspaceApprovalEvidence(
+          dependencies,
+          envelope,
+          context,
+          currentWorkspace,
+          approvalEvidence,
         );
-        const authority = approvalEvidence.authority;
-        const approval = yield* dependencies.approvals.findById(
-          authority.approvalId,
-        );
-        approvalCheckedAt = yield* dependencies.clock.now();
-        if (
-          Option.isNone(execution) ||
-          execution.value.projectId !== envelope.projectId ||
-          execution.value.workspaceId !== currentWorkspace.workspaceId ||
-          Option.isNone(approval) ||
-          approval.value.state !== "Approved" ||
-          approval.value.bindingProven !== true ||
-          approval.value.revision !== authority.approvalRevision ||
-          approval.value.projectId !== authority.projectId ||
-          approval.value.workspaceId !== authority.workspaceId ||
-          approval.value.executionId !== authority.executionId ||
-          authority.projectId !== envelope.projectId ||
-          authority.workspaceId !== currentWorkspace.workspaceId ||
-          authority.executionId !== approvalEvidence.executionId ||
-          authority.stableActionId !== "core.control.assign-work" ||
-          approval.value.stableActionId !== authority.stableActionId ||
-          approval.value.actionDigest !== authority.actionDigest ||
-          approval.value.targetRef !== currentWorkspace.workspaceId ||
-          authority.targetRef !== currentWorkspace.workspaceId ||
-          approval.value.controlBasisDigest !== authority.controlBasisDigest ||
-          approval.value.expiresAt !== authority.expiresAt ||
-          Date.parse(approvalCheckedAt) >= Date.parse(authority.expiresAt)
-        ) {
-          return rejected(
-            "current-Workspace AssignWork ActionApproval changed before Command commit",
-          );
-        }
-        approvalAuthority = authority;
+        if (!verified.ok) return verified.error;
+        approvalAuthority = verified.approvalAuthority;
+        approvalCheckedAt = verified.approvalCheckedAt;
       }
 
-      let binding: import("@arbor/ports").AssignWorkTargetBinding | undefined;
+      let binding: AssignWorkTargetBinding | undefined;
       if (evidence !== undefined) {
-        const rejected = (reason: string) =>
-          commandErr({ _tag: "AuthorityDenied" as const, reason });
-        if (
-          context._tag !== "ExecutionOrigin" ||
-          dependencies.executions === undefined ||
-          dependencies.bindings === undefined ||
-          dependencies.grants === undefined ||
-          dependencies.approvals === undefined ||
-          evidence.commandId !== envelope.commandId ||
-          evidence.projectId !== envelope.projectId ||
-          evidence.executionId !== context.executionId ||
-          evidence.target.targetWorkspaceId !== payload.workspaceId ||
-          evidence.action._tag !== "AssignWork" ||
-          evidence.action.targetWorkspaceRef !== evidence.targetWorkspaceRef ||
-          evidence.action.objective !== payload.objective ||
-          evidence.action.why !== payload.why ||
-          JSON.stringify(evidence.action.constraints) !==
-            JSON.stringify(payload.constraints) ||
-          evidence.action.completionExpectation !==
-            payload.completionExpectation ||
-          JSON.stringify(evidence.action.verificationMission) !==
-            JSON.stringify(payload.verificationMission) ||
-          evidence.action.reason !== payload.provenance.reason ||
-          evidence.parentWorkId !== payload.provenance.predecessorWorkId ||
-          payload.provenance.predecessorWorkId === null
-        ) {
-          return rejected(
-            "AssignWork trusted target evidence is incomplete or mismatched",
-          );
-        }
-        const targetResolution = evidence.target;
-        const execution = yield* dependencies.executions.findById(
-          evidence.executionId,
+        const verified = yield* verifyParentAssignWorkEvidence(
+          dependencies,
+          envelope,
+          context,
+          currentWorkspace,
+          evidence,
         );
-        const parentResult = yield* dependencies.workspaces.findById(
-          evidence.parentWorkspaceId,
-        );
-        const parentWorkId = payload.provenance.predecessorWorkId;
-        if (
-          Option.isNone(parentResult) ||
-          Option.isNone(execution) ||
-          execution.value.projectId !== envelope.projectId ||
-          execution.value.workspaceId !== evidence.parentWorkspaceId ||
-          parentResult.value.lifecycle !== "Active" ||
-          parentResult.value.projectId !== envelope.projectId ||
-          parentResult.value.currentWorkId !== parentWorkId ||
-          parentWorkId === null ||
-          payload.workspaceId !== targetResolution.targetWorkspaceId ||
-          currentWorkspace.parentWorkspaceId !== evidence.parentWorkspaceId ||
-          targetResolution.projectId !== envelope.projectId ||
-          targetResolution.refEncodingVersion !== 1 ||
-          targetResolution.targetWorkspaceRevision !==
-            payload.expectedWorkspaceRevision
-        ) {
-          return rejected(
-            "AssignWork target resolution no longer matches current Parent placement",
-          );
-        }
-        const parentWorkResult =
-          yield* dependencies.works.findById(parentWorkId);
-        if (
-          Option.isNone(parentWorkResult) ||
-          parentWorkResult.value.projectId !== envelope.projectId ||
-          parentWorkResult.value.workspaceId !== evidence.parentWorkspaceId
-        ) {
-          return rejected("AssignWork Parent Work binding is unavailable");
-        }
-        const authority = evidence.authority;
-        if (dependencies.clock === undefined) {
-          return rejected(
-            "AssignWork commit-time Clock service is unavailable",
-          );
-        }
-        let authorityCheckedAt: string;
-        if (
-          authority.actionDigest !==
-          sha256Hex(
-            JSON.stringify({
-              stableActionId: "core.control.assign-work",
-              action: evidence.action,
-            }),
-          )
-        ) {
-          return rejected(
-            "AssignWork action digest does not match its trusted payload",
-          );
-        }
-        if (authority._tag === "PermissionGrant") {
-          const grant = yield* dependencies.grants.findById(
-            authority.permissionGrantId,
-          );
-          // The handler runs inside the Gateway transaction. Sample only after
-          // the authority read so repository latency cannot cross expiry.
-          authorityCheckedAt = yield* dependencies.clock.now();
-          const grantMatches =
-            Option.isSome(grant) &&
-            grant.value.state === "Active" &&
-            grant.value.revision === authority.permissionGrantRevision &&
-            authority.projectId === envelope.projectId &&
-            authority.targetRef === evidence.targetWorkspaceRef &&
-            authority.capability === "core.control.assign-work" &&
-            grant.value.capability === authority.capability &&
-            grant.value.target === authority.targetRef &&
-            grant.value.validFrom === authority.validFrom &&
-            (grant.value.expiresAt ?? null) === authority.expiresAt &&
-            Date.parse(authority.validFrom) <= Date.parse(authorityCheckedAt) &&
-            (authority.expiresAt === null ||
-              Date.parse(authorityCheckedAt) <
-                Date.parse(authority.expiresAt)) &&
-            ((authority.subjectKind === "WorkspaceAgent" &&
-              grant.value.subject?._tag === "WorkspaceAgent" &&
-              grant.value.subject.workspaceId === authority.subjectRef &&
-              authority.subjectRef === evidence.parentWorkspaceId) ||
-              (authority.subjectKind === "Execution" &&
-                grant.value.subject?._tag === "Execution" &&
-                grant.value.subject.executionId === authority.subjectRef &&
-                authority.subjectRef === evidence.executionId));
-          if (!grantMatches)
-            return rejected(
-              "AssignWork PermissionGrant changed before Command commit",
-            );
-        } else {
-          const approval = yield* dependencies.approvals.findById(
-            authority.approvalId,
-          );
-          authorityCheckedAt = yield* dependencies.clock.now();
-          if (
-            Option.isNone(approval) ||
-            approval.value.state !== "Approved" ||
-            approval.value.bindingProven !== true ||
-            approval.value.revision !== authority.approvalRevision ||
-            approval.value.projectId !== authority.projectId ||
-            approval.value.workspaceId !== authority.workspaceId ||
-            approval.value.executionId !== authority.executionId ||
-            authority.projectId !== envelope.projectId ||
-            authority.workspaceId !== evidence.parentWorkspaceId ||
-            authority.executionId !== evidence.executionId ||
-            approval.value.stableActionId !== authority.stableActionId ||
-            authority.stableActionId !== "core.control.assign-work" ||
-            approval.value.actionDigest !== authority.actionDigest ||
-            approval.value.targetRef !== evidence.targetWorkspaceRef ||
-            authority.targetRef !== evidence.targetWorkspaceRef ||
-            approval.value.controlBasisDigest !==
-              authority.controlBasisDigest ||
-            approval.value.expiresAt !== authority.expiresAt ||
-            Date.parse(authorityCheckedAt) >= Date.parse(authority.expiresAt)
-          ) {
-            return rejected(
-              "AssignWork ActionApproval changed before Command commit",
-            );
-          }
-        }
-        binding = {
-          schemaVersion: 1,
-          commandId: envelope.commandId,
-          projectId: envelope.projectId,
-          executionId: evidence.executionId,
-          providerTurnId: evidence.providerTurnId,
-          logicalActionId: evidence.logicalActionId,
-          callRef: evidence.callRef,
-          parentWorkspaceId: evidence.parentWorkspaceId,
-          parentWorkId,
-          parentWorkRevisionAtCommand: Number(parentWorkResult.value.revision),
-          targetWorkspaceRef: evidence.targetWorkspaceRef,
-          targetRefEncodingVersion: targetResolution.refEncodingVersion,
-          parentWorkspaceRevisionAtCommand: Number(parentResult.value.revision),
-          targetWorkspaceRevisionAtResolution:
-            targetResolution.targetWorkspaceRevision,
-          targetWorkspaceId: payload.workspaceId,
-          targetLifecycleAtCommit: "Active",
-          workId: payload.workId,
-          predecessorWorkId: parentWorkId,
-          workProvenanceJson: JSON.stringify(payload.provenance),
-          authority,
-          authorityCheckedAt,
-        };
+        if (!verified.ok) return verified.error;
+        binding = verified.binding;
       }
 
       const assigned = assignWork({
@@ -402,51 +176,26 @@ export const makeAssignWorkHandler = (
         return commandErr(assigned.error);
       }
       if (binding?.authority._tag === "ActionApproval") {
-        const approvals = dependencies.approvals;
-        if (approvals === undefined) {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason: "AssignWork ActionApproval store is unavailable",
-          });
-        }
-        const consumed = yield* approvals.consumeApproved({
-          approvalId: binding.authority.approvalId,
-          expectedRevision: binding.authority.approvalRevision,
-          actionDigest: binding.authority.actionDigest,
-          controlBasisDigest: binding.authority.controlBasisDigest,
-          consumedAt: binding.authorityCheckedAt,
-          consumedBy: envelope.commandId,
-        });
-        if (consumed === undefined || Option.isNone(consumed)) {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason: "AssignWork ActionApproval was no longer consumable",
-          });
-        }
+        const consumed = yield* consumeAssignWorkApproval(
+          dependencies.approvals,
+          binding.authority,
+          binding.authorityCheckedAt,
+          envelope.commandId,
+          "AssignWork ActionApproval store is unavailable",
+          "AssignWork ActionApproval was no longer consumable",
+        );
+        if (!consumed.ok) return consumed.error;
       }
       if (approvalAuthority !== undefined) {
-        const approvals = dependencies.approvals;
-        if (approvals === undefined || approvalCheckedAt === undefined) {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason: "AssignWork ActionApproval store is unavailable",
-          });
-        }
-        const consumed = yield* approvals.consumeApproved({
-          approvalId: approvalAuthority.approvalId,
-          expectedRevision: approvalAuthority.approvalRevision,
-          actionDigest: approvalAuthority.actionDigest,
-          controlBasisDigest: approvalAuthority.controlBasisDigest,
-          consumedAt: approvalCheckedAt,
-          consumedBy: envelope.commandId,
-        });
-        if (Option.isNone(consumed)) {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason:
-              "current-Workspace AssignWork ActionApproval was no longer consumable",
-          });
-        }
+        const consumed = yield* consumeAssignWorkApproval(
+          dependencies.approvals,
+          approvalAuthority,
+          approvalCheckedAt,
+          envelope.commandId,
+          "current-Workspace AssignWork ActionApproval store is unavailable",
+          "current-Workspace AssignWork ActionApproval was no longer consumable",
+        );
+        if (!consumed.ok) return consumed.error;
       }
       yield* dependencies.works.create(assigned.value);
       if (dependencies.revisions !== undefined) {

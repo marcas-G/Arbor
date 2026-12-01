@@ -1,24 +1,48 @@
-import type { AgentAction } from "@arbor/agent-runtime";
-import { workEpisode } from "@arbor/domain";
+import type {
+  AgentAction,
+  AgentActionError,
+  AgentActionHandler,
+  AgentActionOutcome,
+  AgentLoopQualificationProbe,
+} from "@arbor/agent-runtime";
+import type {
+  CommandGatewayService,
+  CommandHandlerRegistryService,
+} from "@arbor/application";
+import {
+  type CommandId as CommandIdType,
+  type Execution,
+  workEpisode,
+} from "@arbor/domain";
+import type { ToolInvocation } from "@arbor/model-context";
 import type {
   AssignWorkBindingFailureCode,
   AssignWorkTargetBinding,
+  AssignWorkTargetBindingRepositoryService,
+  ClockService,
+  CommandStoreService,
   ControlApprovalStoreError,
   ControlApprovalStoreService,
   DomainEventJournalError,
   DomainEventJournalService,
   PermissionGrantRepositoryError,
   PermissionGrantRepositoryService,
+  RecoveryAttentionFactStoreService,
   TransactionOperationalFailure,
   TransactionPortService,
   WorkRepositoryError,
   WorkRepositoryService,
+  WorkspacePlacementPortService,
   WorkspaceRepositoryError,
   WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { sha256Hex } from "@arbor/ports";
 import { Effect, Option } from "effect";
-import type { PriorCommittedCommandReceipt } from "../command-receipts.js";
+import {
+  actionOperationalFailure,
+  findPriorCommandReceipt,
+  type PriorCommittedCommandReceipt,
+} from "../command-receipts.js";
 
 /** E09: the AssignWork receipt-binding validator keeps its narrow typed
  * failures (the ports repository/store/journal reads it performs plus the
@@ -235,3 +259,198 @@ export const validateAssignWorkReceiptBinding = (input: {
     if (workAssigned.length !== 1) return "EventMismatch";
     return null;
   });
+
+export interface AssignWorkBindingReplayDependencies {
+  readonly gateway: CommandGatewayService;
+  readonly commandHandlerRegistry?: CommandHandlerRegistryService;
+  readonly commandReceipts?: Pick<CommandStoreService, "findResolution">;
+  readonly workspaces: WorkspaceRepositoryService;
+  readonly clock: ClockService;
+  readonly tx: TransactionPortService;
+  readonly placement?: WorkspacePlacementPortService;
+  readonly bindings?: Pick<
+    AssignWorkTargetBindingRepositoryService,
+    "findByCommandId" | "findByExecutionAndAction"
+  >;
+  readonly bindingAttention?: Pick<
+    RecoveryAttentionFactStoreService,
+    "recordAssignWorkBindingFailure"
+  >;
+  readonly works?: WorkRepositoryService;
+  readonly grants?: Pick<PermissionGrantRepositoryService, "findById">;
+  readonly approvals?: Pick<ControlApprovalStoreService, "findById">;
+  readonly journal?: DomainEventJournalService;
+  readonly bindingAttentionQualificationProbe?: (event: {
+    readonly boundary: "AH10AfterAssignWorkBindingAttentionCommit";
+    readonly executionId: string;
+    readonly logicalActionId: string;
+    readonly committedCommandId: string;
+  }) => Promise<void>;
+  readonly assignWorkAuthorizedBeforeCommandProbe?: AgentLoopQualificationProbe;
+}
+
+const recordAssignWorkBindingBlocked = (
+  dependencies: AssignWorkBindingReplayDependencies,
+  execution: Execution,
+  logicalActionId: string,
+  committedCommandId: CommandIdType,
+  failureCode: AssignWorkBindingFailureCode,
+): Effect.Effect<never, AgentActionError> =>
+  Effect.gen(function* () {
+    if (dependencies.bindingAttention === undefined) {
+      return yield* Effect.fail<AgentActionError>(
+        actionOperationalFailure("AssignWork.bindingAttentionStore")(
+          "P9 AssignWork binding failure store is unavailable",
+        ),
+      );
+    }
+    yield* dependencies.tx.transact(
+      dependencies.bindingAttention.recordAssignWorkBindingFailure({
+        projectId: execution.projectId,
+        executionId: execution.executionId,
+        targetWorkspaceId: execution.workspaceId,
+        logicalActionId,
+        committedCommandId,
+        failureCode,
+        firstDetectedAt: yield* dependencies.clock.now(),
+      }),
+    );
+    if (dependencies.bindingAttentionQualificationProbe !== undefined) {
+      yield* Effect.promise(
+        () =>
+          dependencies.bindingAttentionQualificationProbe?.({
+            boundary: "AH10AfterAssignWorkBindingAttentionCommit",
+            executionId: execution.executionId,
+            logicalActionId,
+            committedCommandId,
+          }) ?? Promise.resolve(),
+      );
+    }
+    return yield* Effect.fail<AgentActionError>({
+      _tag: "AgentActionRecoveryBlocked",
+      executionId: execution.executionId,
+      logicalActionId,
+    });
+  }).pipe(Effect.mapError(actionOperationalFailure("AssignWork")));
+
+export const handleAssignWorkBindingReplay = (
+  dependencies: AssignWorkBindingReplayDependencies,
+  action: Extract<AgentAction, { readonly _tag: "AssignWork" }>,
+  invocation: ToolInvocation,
+  execution: Execution,
+  context: Parameters<AgentActionHandler["handle"]>[0]["context"],
+  logicalActionId: string | undefined,
+  occurrence: string,
+): Effect.Effect<AgentActionOutcome, AgentActionError> =>
+  Effect.gen(function* () {
+    if (context._tag !== "ExecutionOrigin" || logicalActionId === undefined) {
+      return yield* Effect.fail(
+        actionOperationalFailure("AssignWork.receiptFirst")(
+          "receipt-first recovery omitted its pinned execution action",
+        ),
+      );
+    }
+    const block = (
+      committedCommandId: CommandIdType,
+      failureCode: AssignWorkBindingFailureCode,
+    ) =>
+      recordAssignWorkBindingBlocked(
+        dependencies,
+        execution,
+        logicalActionId,
+        committedCommandId,
+        failureCode,
+      );
+    const prior = yield* findPriorCommandReceipt({
+      context,
+      namespace: "assign-work-command",
+      occurrence,
+      commandReceipts: dependencies.commandReceipts,
+      tx: dependencies.tx,
+      projectId: execution.projectId,
+      commandType: "AssignWork",
+      commandHandlerRegistry: dependencies.commandHandlerRegistry,
+      onCommittedDecodeFailure: (commandId) =>
+        block(commandId, "ReceiptMismatch"),
+      operation: "AssignWork.priorReceipt",
+      lookupOperation: "AssignWork.receiptLookup",
+      identityErrorMessage: "prior Command receipt belongs to another Project",
+    });
+    if (prior._tag !== "Committed") {
+      return yield* Effect.fail(
+        actionOperationalFailure("AssignWork.receiptFirst")(
+          "authorizer observed a prior Committed receipt which receipt-first lookup could not reproduce",
+        ),
+      );
+    }
+    if (
+      dependencies.bindings === undefined ||
+      dependencies.works === undefined ||
+      dependencies.grants === undefined ||
+      dependencies.approvals === undefined ||
+      dependencies.journal === undefined
+    ) {
+      return yield* Effect.fail(
+        actionOperationalFailure("AssignWork.bindingRecovery")(
+          "proof-complete AssignWork binding recovery dependencies are unavailable",
+        ),
+      );
+    }
+    const rows = yield* dependencies.tx
+      .transact(
+        dependencies.bindings.findByExecutionAndAction(
+          execution.executionId,
+          logicalActionId,
+        ),
+      )
+      .pipe(
+        Effect.catchTag("PersistenceCorruption", () =>
+          Effect.succeed(
+            null as unknown as ReadonlyArray<AssignWorkTargetBinding>,
+          ),
+        ),
+      );
+    if (rows === null)
+      return yield* block(prior.receipt.commandId, "MalformedBinding");
+    if (rows.length > 1)
+      return yield* block(prior.receipt.commandId, "DuplicateBinding");
+    const binding = rows[0];
+    if (binding === undefined)
+      return yield* block(prior.receipt.commandId, "LegacyUnbound");
+    if (binding.commandId !== prior.receipt.commandId) {
+      return yield* block(prior.receipt.commandId, "SourceActionMismatch");
+    }
+    const exact = yield* dependencies.tx
+      .transact(dependencies.bindings.findByCommandId(prior.receipt.commandId))
+      .pipe(
+        Effect.catchTag("PersistenceCorruption", () =>
+          Effect.succeed(Option.none<AssignWorkTargetBinding>()),
+        ),
+      );
+    if (Option.isNone(exact))
+      return yield* block(prior.receipt.commandId, "MalformedBinding");
+    const validation = yield* validateAssignWorkReceiptBinding({
+      binding,
+      prior: prior.receipt,
+      action,
+      execution,
+      invocation,
+      logicalActionId,
+      workspaces: dependencies.workspaces,
+      works: dependencies.works,
+      tx: dependencies.tx,
+      journal: dependencies.journal,
+      grants: dependencies.grants,
+      approvals: dependencies.approvals,
+    });
+    if (validation !== null)
+      return yield* block(prior.receipt.commandId, validation);
+    return {
+      _tag: "Observation" as const,
+      source: "Runtime" as const,
+      observation: {
+        text: `WorkAssigned(${binding.workId}, ${binding.targetWorkspaceId})`,
+        truncated: false,
+      },
+    };
+  }).pipe(Effect.mapError(actionOperationalFailure("AssignWork")));

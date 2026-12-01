@@ -94,6 +94,179 @@ const isProviderTurnId = (value: unknown): value is string => {
   }
 };
 
+interface TimelineProjectionState {
+  readonly inputItems: PortableInputItem[];
+  readonly contextRefs: string[];
+  readonly callRefs: Set<string>;
+  readonly reasoningAttachmentRefs: NonNullable<
+    SessionTimelineProjection["reasoningAttachmentRefs"]
+  >[number][];
+  lastAssistantProviderTurnId: string | undefined;
+  nativeCheckpoint: SessionTimelineProjection["nativeCheckpoint"];
+}
+
+const projectAssistantMessage = (
+  entry: SessionEntryRecord,
+  payload: Record<string, unknown>,
+  state: TimelineProjectionState,
+): void => {
+  const providerTurnId = payload.providerTurnId;
+  const text = payload.text;
+  const finishReason = payload.finishReason;
+  if (
+    entry.entryKind !== "ModelOutput" ||
+    !isProviderTurnId(providerTurnId) ||
+    payload.contentRef !== `provider:${providerTurnId}:assistant` ||
+    typeof text !== "string" ||
+    typeof finishReason !== "string" ||
+    entry.source?.kind !== "ProviderTurn" ||
+    entry.source.ref !== `${providerTurnId}:assistant` ||
+    entry.source.contentHash !==
+      sha256Hex(JSON.stringify({ text, finishReason }))
+  ) {
+    return;
+  }
+  state.inputItems.push({ _tag: "Message", role: "assistant", text });
+  state.contextRefs.push(refOf(entry));
+  state.lastAssistantProviderTurnId = providerTurnId;
+};
+
+const projectAttachmentRef = (
+  entry: SessionEntryRecord,
+  payload: Record<string, unknown>,
+  state: TimelineProjectionState,
+  reasoningBinding: ReasoningProjectionBinding | undefined,
+  reasoningAttachmentBlobs: ReadonlyMap<string, Uint8Array>,
+): void => {
+  if (payload.mediaType !== PROVIDER_REASONING_ATTACHMENT_MEDIA_TYPE) {
+    state.lastAssistantProviderTurnId = undefined;
+    return;
+  }
+  const providerTurnId = payload.providerTurnId;
+  const ref = payload.ref;
+  if (
+    entry.entryKind !== "ModelOutput" ||
+    !isProviderTurnId(providerTurnId) ||
+    providerTurnId !== state.lastAssistantProviderTurnId ||
+    typeof ref !== "string" ||
+    ref.length === 0 ||
+    payload.trust !== "DataOnly" ||
+    entry.source?.kind !== "ProviderTurnReasoning" ||
+    entry.source.ref !== `${providerTurnId}:reasoning` ||
+    entry.source.contentHash !== sha256Hex(JSON.stringify(payload))
+  ) {
+    return;
+  }
+  const bytes = reasoningAttachmentBlobs.get(ref);
+  const attachment =
+    bytes === undefined ? undefined : decodeReasoningAttachment(bytes);
+  if (attachment === undefined) return;
+  const inject =
+    reasoningBinding !== undefined &&
+    isFullBindingFingerprint(reasoningBinding.bindingFingerprint) &&
+    reasoningAttachmentAdmissible(attachment, reasoningBinding);
+  state.reasoningAttachmentRefs.push({
+    messageId: providerTurnId,
+    modelRef: attachment.modelRef,
+    protocolFamily: attachment.protocolFamily,
+    bindingFingerprint: attachment.bindingFingerprint,
+    decision: inject ? "Inject" : "Preserve",
+  });
+  if (inject) {
+    state.inputItems.push({
+      _tag: "ReasoningAttachment",
+      providerTurnId: providerTurnId as never,
+      modelRef: attachment.modelRef,
+      protocolFamily: attachment.protocolFamily,
+      bindingFingerprint: attachment.bindingFingerprint,
+      opaquePayload: attachment.opaquePayload,
+    });
+    state.contextRefs.push(refOf(entry));
+  }
+};
+
+const safeNonNegativeInteger = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+
+const projectCompactionCheckpoint = (
+  entry: SessionEntryRecord,
+  payload: Record<string, unknown>,
+  state: TimelineProjectionState,
+  latestCheckpointSequence: number | undefined,
+  bindingFingerprint: string | undefined,
+  nativeSupported: boolean,
+): void => {
+  state.lastAssistantProviderTurnId = undefined;
+  if (entry.sequence !== latestCheckpointSequence) return;
+  if (payload.implementation === "ProviderNative") {
+    const source = entry.source;
+    const providerTurnId =
+      source?.kind === "CompactionTurn" && source.ref.length > 0
+        ? source.ref
+        : undefined;
+    const fromEpoch = safeNonNegativeInteger(payload.fromEpoch);
+    const toEpoch = safeNonNegativeInteger(payload.toEpoch);
+    const opaqueItemRef =
+      typeof payload.opaqueItemRef === "string" &&
+      payload.opaqueItemRef.length > 0
+        ? payload.opaqueItemRef
+        : undefined;
+    const checkpointBindingFingerprint = isFullBindingFingerprint(
+      payload.bindingFingerprint,
+    )
+      ? payload.bindingFingerprint
+      : undefined;
+    const bindingMatches =
+      providerTurnId !== undefined &&
+      fromEpoch !== undefined &&
+      toEpoch !== undefined &&
+      toEpoch === fromEpoch + 1 &&
+      opaqueItemRef !== undefined &&
+      checkpointBindingFingerprint !== undefined &&
+      nativeSupported &&
+      isFullBindingFingerprint(bindingFingerprint) &&
+      checkpointBindingFingerprint === bindingFingerprint;
+    state.nativeCheckpoint = {
+      sequence: entry.sequence,
+      ...(providerTurnId === undefined ? {} : { providerTurnId }),
+      ...(fromEpoch === undefined ? {} : { fromEpoch }),
+      ...(toEpoch === undefined ? {} : { toEpoch }),
+      ...(opaqueItemRef === undefined ? {} : { opaqueItemRef }),
+      ...(checkpointBindingFingerprint === undefined
+        ? {}
+        : { bindingFingerprint: checkpointBindingFingerprint }),
+      bindingMatches,
+    };
+    if (bindingMatches) {
+      state.inputItems.push({
+        _tag: "CompactionCheckpoint",
+        implementation: "ProviderNative",
+        fromEpoch: fromEpoch as never,
+        toEpoch: toEpoch as never,
+        retainedFrontierRef: String(payload.retainedFrontierRef ?? ""),
+        opaqueItemRef: opaqueItemRef as string,
+        bindingFingerprint: checkpointBindingFingerprint as string,
+      });
+      state.contextRefs.push(refOf(entry));
+    }
+    return;
+  }
+  if (
+    payload.implementation !== "Summary" ||
+    typeof payload.summaryText !== "string"
+  ) {
+    return;
+  }
+  state.inputItems.push({
+    _tag: "Message",
+    role: "system",
+    text: `[Continuation checkpoint]\n${payload.summaryText}`,
+  });
+  state.contextRefs.push(refOf(entry));
+};
+
 export const projectSessionTimeline = (
   entries: ReadonlyArray<SessionEntryRecord>,
   bindingFingerprint?: string,
@@ -101,13 +274,14 @@ export const projectSessionTimeline = (
   reasoningBinding?: ReasoningProjectionBinding,
   reasoningAttachmentBlobs: ReadonlyMap<string, Uint8Array> = new Map(),
 ): SessionTimelineProjection => {
-  const inputItems: PortableInputItem[] = [];
-  const contextRefs: string[] = [];
-  const callRefs = new Set<string>();
-  const reasoningAttachmentRefs: NonNullable<
-    SessionTimelineProjection["reasoningAttachmentRefs"]
-  >[number][] = [];
-  let lastAssistantProviderTurnId: string | undefined;
+  const state: TimelineProjectionState = {
+    inputItems: [],
+    contextRefs: [],
+    callRefs: new Set<string>(),
+    reasoningAttachmentRefs: [],
+    lastAssistantProviderTurnId: undefined,
+    nativeCheckpoint: undefined,
+  };
   const latestCheckpoint = entries
     .filter((entry) => {
       if (typeof entry.payload !== "object" || entry.payload === null) {
@@ -119,90 +293,35 @@ export const projectSessionTimeline = (
       );
     })
     .at(-1);
-  let nativeCheckpoint: SessionTimelineProjection["nativeCheckpoint"];
   for (const entry of entries) {
     if (typeof entry.payload !== "object" || entry.payload === null) continue;
     const payload = entry.payload as Record<string, unknown>;
     switch (payload._tag) {
       case "UserMessage": {
-        lastAssistantProviderTurnId = undefined;
+        state.lastAssistantProviderTurnId = undefined;
         const source = payload.source as Record<string, unknown> | undefined;
         if (source?.kind === "HumanConversation") break;
         if (typeof payload.text !== "string") break;
-        inputItems.push({ _tag: "Message", role: "user", text: payload.text });
-        contextRefs.push(refOf(entry));
-        break;
-      }
-      case "AssistantMessage": {
-        const providerTurnId = payload.providerTurnId;
-        const text = payload.text;
-        const finishReason = payload.finishReason;
-        if (
-          entry.entryKind !== "ModelOutput" ||
-          !isProviderTurnId(providerTurnId) ||
-          payload.contentRef !== `provider:${providerTurnId}:assistant` ||
-          typeof text !== "string" ||
-          typeof finishReason !== "string" ||
-          entry.source?.kind !== "ProviderTurn" ||
-          entry.source.ref !== `${providerTurnId}:assistant` ||
-          entry.source.contentHash !==
-            sha256Hex(JSON.stringify({ text, finishReason }))
-        ) {
-          break;
-        }
-        inputItems.push({ _tag: "Message", role: "assistant", text });
-        contextRefs.push(refOf(entry));
-        lastAssistantProviderTurnId = providerTurnId;
-        break;
-      }
-      case "AttachmentRef": {
-        if (payload.mediaType !== PROVIDER_REASONING_ATTACHMENT_MEDIA_TYPE) {
-          lastAssistantProviderTurnId = undefined;
-          break;
-        }
-        const providerTurnId = payload.providerTurnId;
-        const ref = payload.ref;
-        if (
-          entry.entryKind !== "ModelOutput" ||
-          !isProviderTurnId(providerTurnId) ||
-          providerTurnId !== lastAssistantProviderTurnId ||
-          typeof ref !== "string" ||
-          ref.length === 0 ||
-          payload.trust !== "DataOnly" ||
-          entry.source?.kind !== "ProviderTurnReasoning" ||
-          entry.source.ref !== `${providerTurnId}:reasoning` ||
-          entry.source.contentHash !== sha256Hex(JSON.stringify(payload))
-        ) {
-          break;
-        }
-        const bytes = reasoningAttachmentBlobs.get(ref);
-        const attachment =
-          bytes === undefined ? undefined : decodeReasoningAttachment(bytes);
-        if (attachment === undefined) break;
-        const inject =
-          reasoningBinding !== undefined &&
-          isFullBindingFingerprint(reasoningBinding.bindingFingerprint) &&
-          reasoningAttachmentAdmissible(attachment, reasoningBinding);
-        reasoningAttachmentRefs.push({
-          messageId: providerTurnId,
-          modelRef: attachment.modelRef,
-          protocolFamily: attachment.protocolFamily,
-          bindingFingerprint: attachment.bindingFingerprint,
-          decision: inject ? "Inject" : "Preserve",
+        state.inputItems.push({
+          _tag: "Message",
+          role: "user",
+          text: payload.text,
         });
-        if (inject) {
-          inputItems.push({
-            _tag: "ReasoningAttachment",
-            providerTurnId: providerTurnId as never,
-            modelRef: attachment.modelRef,
-            protocolFamily: attachment.protocolFamily,
-            bindingFingerprint: attachment.bindingFingerprint,
-            opaquePayload: attachment.opaquePayload,
-          });
-          contextRefs.push(refOf(entry));
-        }
+        state.contextRefs.push(refOf(entry));
         break;
       }
+      case "AssistantMessage":
+        projectAssistantMessage(entry, payload, state);
+        break;
+      case "AttachmentRef":
+        projectAttachmentRef(
+          entry,
+          payload,
+          state,
+          reasoningBinding,
+          reasoningAttachmentBlobs,
+        );
+        break;
       case "ToolCall":
         if (
           typeof payload.callRef !== "string" ||
@@ -211,19 +330,19 @@ export const projectSessionTimeline = (
         ) {
           break;
         }
-        inputItems.push({
+        state.inputItems.push({
           _tag: "ToolCall",
           callRef: payload.callRef,
           toolName: payload.toolRef,
           argumentsJson: payload.argumentsJson,
         });
-        callRefs.add(payload.callRef);
-        contextRefs.push(refOf(entry));
+        state.callRefs.add(payload.callRef);
+        state.contextRefs.push(refOf(entry));
         break;
       case "ToolResult":
-        lastAssistantProviderTurnId = undefined;
+        state.lastAssistantProviderTurnId = undefined;
         if (typeof payload.callRef !== "string") break;
-        inputItems.push({
+        state.inputItems.push({
           _tag: "ToolResult",
           callRef: payload.callRef,
           toolName: String(payload.toolName ?? "unknown"),
@@ -235,13 +354,13 @@ export const projectSessionTimeline = (
             : [],
           truncated: payload.truncated === true,
         });
-        callRefs.add(payload.callRef);
-        contextRefs.push(refOf(entry));
+        state.callRefs.add(payload.callRef);
+        state.contextRefs.push(refOf(entry));
         break;
       case "ControlResult":
-        lastAssistantProviderTurnId = undefined;
+        state.lastAssistantProviderTurnId = undefined;
         if (typeof payload.callRef !== "string") break;
-        inputItems.push({
+        state.inputItems.push({
           _tag: "ControlResult",
           callRef: payload.callRef,
           actionKind: String(payload.actionKind ?? "unknown"),
@@ -252,12 +371,12 @@ export const projectSessionTimeline = (
             ? payload.canonicalRefs.map(String)
             : [],
         });
-        callRefs.add(payload.callRef);
-        contextRefs.push(refOf(entry));
+        state.callRefs.add(payload.callRef);
+        state.contextRefs.push(refOf(entry));
         break;
       case "ContextUpdate":
-        lastAssistantProviderTurnId = undefined;
-        inputItems.push({
+        state.lastAssistantProviderTurnId = undefined;
+        state.inputItems.push({
           _tag: "ContextUpdate",
           sourceRef: String(payload.sourceRef ?? refOf(entry)),
           revision: Number(payload.revision ?? 0),
@@ -267,115 +386,48 @@ export const projectSessionTimeline = (
               : "Full",
           text: String(payload.text ?? ""),
         });
-        contextRefs.push(refOf(entry));
+        state.contextRefs.push(refOf(entry));
         break;
       case "CompactionCheckpoint":
-        lastAssistantProviderTurnId = undefined;
-        if (entry.sequence !== latestCheckpoint?.sequence) break;
-        if (payload.implementation === "ProviderNative") {
-          const source = entry.source;
-          const providerTurnId =
-            source?.kind === "CompactionTurn" && source.ref.length > 0
-              ? source.ref
-              : undefined;
-          const fromEpoch =
-            typeof payload.fromEpoch === "number" &&
-            Number.isSafeInteger(payload.fromEpoch) &&
-            payload.fromEpoch >= 0
-              ? payload.fromEpoch
-              : undefined;
-          const toEpoch =
-            typeof payload.toEpoch === "number" &&
-            Number.isSafeInteger(payload.toEpoch) &&
-            payload.toEpoch >= 0
-              ? payload.toEpoch
-              : undefined;
-          const opaqueItemRef =
-            typeof payload.opaqueItemRef === "string" &&
-            payload.opaqueItemRef.length > 0
-              ? payload.opaqueItemRef
-              : undefined;
-          const checkpointBindingFingerprint = isFullBindingFingerprint(
-            payload.bindingFingerprint,
-          )
-            ? payload.bindingFingerprint
-            : undefined;
-          const bindingMatches =
-            providerTurnId !== undefined &&
-            fromEpoch !== undefined &&
-            toEpoch !== undefined &&
-            toEpoch === fromEpoch + 1 &&
-            opaqueItemRef !== undefined &&
-            checkpointBindingFingerprint !== undefined &&
-            nativeSupported &&
-            isFullBindingFingerprint(bindingFingerprint) &&
-            checkpointBindingFingerprint === bindingFingerprint;
-          nativeCheckpoint = {
-            sequence: entry.sequence,
-            ...(providerTurnId === undefined ? {} : { providerTurnId }),
-            ...(fromEpoch === undefined ? {} : { fromEpoch }),
-            ...(toEpoch === undefined ? {} : { toEpoch }),
-            ...(opaqueItemRef === undefined ? {} : { opaqueItemRef }),
-            ...(checkpointBindingFingerprint === undefined
-              ? {}
-              : { bindingFingerprint: checkpointBindingFingerprint }),
-            bindingMatches,
-          };
-          if (bindingMatches) {
-            inputItems.push({
-              _tag: "CompactionCheckpoint",
-              implementation: "ProviderNative",
-              fromEpoch: fromEpoch as never,
-              toEpoch: toEpoch as never,
-              retainedFrontierRef: String(payload.retainedFrontierRef ?? ""),
-              opaqueItemRef: opaqueItemRef as string,
-              bindingFingerprint: checkpointBindingFingerprint as string,
-            });
-            contextRefs.push(refOf(entry));
-          }
-          break;
-        }
-        if (
-          payload.implementation !== "Summary" ||
-          typeof payload.summaryText !== "string"
-        ) {
-          break;
-        }
-        inputItems.push({
-          _tag: "Message",
-          role: "system",
-          text: `[Continuation checkpoint]\n${payload.summaryText}`,
-        });
-        contextRefs.push(refOf(entry));
+        projectCompactionCheckpoint(
+          entry,
+          payload,
+          state,
+          latestCheckpoint?.sequence,
+          bindingFingerprint,
+          nativeSupported,
+        );
         break;
       default: {
-        lastAssistantProviderTurnId = undefined;
+        state.lastAssistantProviderTurnId = undefined;
         if (entry.entryKind !== "Observation") break;
         const observation = payload.observation as
           | Record<string, unknown>
           | undefined;
         if (typeof observation?.text !== "string") break;
-        inputItems.push({
+        state.inputItems.push({
           _tag: "Message",
           role: "tool",
           text: observation.text,
         });
-        contextRefs.push(refOf(entry));
+        state.contextRefs.push(refOf(entry));
       }
     }
   }
   return {
-    inputItems,
-    contextRefs,
-    callRefs: [...callRefs],
+    inputItems: state.inputItems,
+    contextRefs: state.contextRefs,
+    callRefs: [...state.callRefs],
     frontier: {
       firstSequence: entries[0]?.sequence ?? null,
       lastSequence: entries.at(-1)?.sequence ?? null,
     },
-    ...(nativeCheckpoint === undefined ? {} : { nativeCheckpoint }),
-    ...(reasoningAttachmentRefs.length === 0
+    ...(state.nativeCheckpoint === undefined
       ? {}
-      : { reasoningAttachmentRefs }),
+      : { nativeCheckpoint: state.nativeCheckpoint }),
+    ...(state.reasoningAttachmentRefs.length === 0
+      ? {}
+      : { reasoningAttachmentRefs: state.reasoningAttachmentRefs }),
     // Projected Session data is always data-only. Canonical instructions are
     // assembled by their owning source and cannot emerge from Timeline text.
     instructionFragments: [],

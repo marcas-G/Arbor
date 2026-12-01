@@ -1,6 +1,8 @@
 import type {
+  AgentAction,
   AgentActionError,
   AgentActionHandler,
+  AgentActionOutcome,
   AgentLoopQualificationProbe,
 } from "@arbor/agent-runtime";
 import {
@@ -13,17 +15,17 @@ import {
 } from "@arbor/application";
 import {
   type CommandId as CommandIdType,
+  type Execution,
   executionEpisode,
   parse,
   WorkId,
   WorkRevision,
+  type WorkspaceId,
   workEpisode,
 } from "@arbor/domain";
 import {
   type AssignWorkApprovalCommandEvidence,
-  type AssignWorkBindingFailureCode,
   type AssignWorkCommandEvidence,
-  type AssignWorkTargetBinding,
   type AssignWorkTargetBindingRepositoryService,
   type ClockService,
   type CommandStoreService,
@@ -38,7 +40,7 @@ import {
   type WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
-import { validateAssignWorkReceiptBinding } from "./assign-work/receipt-binding.js";
+import { handleAssignWorkBindingReplay } from "./assign-work/receipt-binding.js";
 import {
   actionError,
   actionOperationalFailure,
@@ -81,6 +83,239 @@ export interface AssignWorkDependencies {
   readonly assignWorkAuthorizedBeforeCommandProbe?: AgentLoopQualificationProbe;
 }
 
+type AssignWorkAction = Extract<AgentAction, { readonly _tag: "AssignWork" }>;
+type AssignWorkContext = Parameters<AgentActionHandler["handle"]>[0]["context"];
+type AssignWorkHandleInput = Parameters<AgentActionHandler["handle"]>[0];
+
+type AssignWorkApprovalId = NonNullable<
+  AssignWorkHandleInput["assignWorkCommandReplay"]
+>["approvalId"];
+
+const assignWorkObservation = (
+  text: string,
+  approvalConsumption?: {
+    readonly approvalId: AssignWorkApprovalId;
+    readonly commandId: CommandIdType;
+    readonly consumedRevision: number;
+  },
+): AgentActionOutcome => ({
+  _tag: "Observation",
+  source: "Runtime",
+  observation: { text, truncated: false },
+  ...(approvalConsumption === undefined ? {} : { approvalConsumption }),
+});
+
+const handleAssignWorkCommandReplay = (
+  dependencies: AssignWorkDependencies,
+  action: AssignWorkAction,
+  execution: Execution,
+  context: AssignWorkContext,
+  logicalActionId: string | undefined,
+  occurrence: string,
+  targetWorkspaceId: WorkspaceId,
+  payload: AssignWorkPayload,
+  assignWorkEvidence: AssignWorkHandleInput["assignWorkEvidence"],
+  assignWorkCommandReplay: NonNullable<
+    AssignWorkHandleInput["assignWorkCommandReplay"]
+  >,
+): Effect.Effect<AgentActionOutcome, AgentActionError> =>
+  Effect.gen(function* () {
+    const journal = dependencies.journal;
+    const blockReplay = () =>
+      Effect.fail<AgentActionError>({
+        _tag: "AgentActionRecoveryBlocked",
+        executionId: execution.executionId,
+        logicalActionId: logicalActionId ?? assignWorkCommandReplay.commandId,
+      });
+    if (
+      context._tag !== "ExecutionOrigin" ||
+      logicalActionId === undefined ||
+      assignWorkEvidence?._tag !== "ActionApproval" ||
+      assignWorkCommandReplay.approvalId !== assignWorkEvidence.approvalId ||
+      assignWorkCommandReplay.approvalRevision !==
+        assignWorkEvidence.approvalRevision ||
+      assignWorkCommandReplay.consumedRevision !==
+        assignWorkCommandReplay.approvalRevision + 1 ||
+      targetWorkspaceId !== execution.workspaceId ||
+      dependencies.commandReceipts === undefined ||
+      dependencies.commandHandlerRegistry === undefined ||
+      dependencies.works === undefined ||
+      dependencies.approvals === undefined ||
+      journal === undefined
+    ) {
+      return yield* blockReplay();
+    }
+    const prior = yield* findPriorCommandReceipt({
+      context,
+      namespace: "assign-work-command",
+      occurrence,
+      commandReceipts: dependencies.commandReceipts,
+      tx: dependencies.tx,
+      projectId: execution.projectId,
+      commandType: "AssignWork",
+      commandHandlerRegistry: dependencies.commandHandlerRegistry,
+      operation: "AssignWork.currentWorkspaceReceiptReplay",
+      lookupOperation: "AssignWork.receiptLookup",
+      identityErrorMessage:
+        "prior current-Workspace AssignWork receipt belongs to another Project",
+    });
+    if (
+      prior._tag !== "Committed" ||
+      prior.receipt.commandId !== assignWorkCommandReplay.commandId ||
+      prior.receipt.semanticRequestFingerprint !==
+        semanticRequestFingerprint({
+          commandType: "AssignWork",
+          projectId: execution.projectId,
+          actor: context.principal as never,
+          schemaVersion: "1",
+          payload,
+        })
+    ) {
+      return yield* blockReplay();
+    }
+    const result = prior.receipt.resolution.result;
+    if (
+      typeof result !== "object" ||
+      result === null ||
+      !("workId" in result) ||
+      result.workId !== payload.workId ||
+      !("workspaceId" in result) ||
+      result.workspaceId !== execution.workspaceId
+    ) {
+      return yield* blockReplay();
+    }
+    const approval = yield* dependencies.tx.transact(
+      dependencies.approvals.findById(assignWorkCommandReplay.approvalId),
+    );
+    const authority = assignWorkEvidence;
+    if (
+      Option.isNone(approval) ||
+      approval.value.state !== "Consumed" ||
+      approval.value.bindingProven !== true ||
+      approval.value.revision !== assignWorkCommandReplay.consumedRevision ||
+      approval.value.consumedBy !== assignWorkCommandReplay.commandId ||
+      approval.value.projectId !== execution.projectId ||
+      approval.value.workspaceId !== execution.workspaceId ||
+      approval.value.executionId !== execution.executionId ||
+      approval.value.stableActionId !== authority.stableActionId ||
+      approval.value.actionDigest !== authority.actionDigest ||
+      approval.value.targetRef !== execution.workspaceId ||
+      approval.value.controlBasisDigest !== authority.controlBasisDigest ||
+      approval.value.expiresAt !== authority.expiresAt ||
+      authority.actionDigest !==
+        sha256Hex(
+          JSON.stringify({
+            stableActionId: "core.control.assign-work",
+            action,
+          }),
+        )
+    ) {
+      return yield* blockReplay();
+    }
+    const work = yield* dependencies.tx.transact(
+      dependencies.works.findById(result.workId as WorkId),
+    );
+    if (
+      Option.isNone(work) ||
+      work.value.projectId !== execution.projectId ||
+      work.value.workspaceId !== execution.workspaceId ||
+      work.value.objective !== action.objective ||
+      work.value.why !== action.why ||
+      JSON.stringify(work.value.constraints) !==
+        JSON.stringify(action.constraints) ||
+      work.value.completionExpectation !== action.completionExpectation ||
+      JSON.stringify(work.value.verificationMission) !==
+        JSON.stringify(action.verificationMission) ||
+      work.value.provenance.reason !== action.reason ||
+      work.value.provenance.predecessorWorkId !==
+        (workEpisode(execution)?.workId ?? null)
+    ) {
+      return yield* blockReplay();
+    }
+    const assignedEvents = yield* scanWorkAssignedEvents(
+      journal,
+      dependencies.tx,
+      execution.projectId,
+      assignWorkCommandReplay.commandId,
+    );
+    if (
+      !isExactAssignedEvent(
+        assignedEvents,
+        execution,
+        result.workId,
+        action.objective,
+      )
+    ) {
+      return yield* blockReplay();
+    }
+    return assignWorkObservation(
+      `WorkAssigned(${result.workId}, ${execution.workspaceId})`,
+      {
+        approvalId: approval.value.approvalId,
+        commandId: assignWorkCommandReplay.commandId,
+        consumedRevision: approval.value.revision,
+      },
+    );
+  }).pipe(Effect.mapError(actionOperationalFailure("AssignWork")));
+
+const scanWorkAssignedEvents = (
+  journal: DomainEventJournalService,
+  tx: TransactionPortService,
+  projectId: Execution["projectId"],
+  commandId: CommandIdType,
+) =>
+  tx.transact(
+    Effect.gen(function* () {
+      const matches = [];
+      let cursor = 0;
+      for (;;) {
+        const batch = yield* journal.readAfter(projectId, cursor, 512);
+        for (const event of batch) {
+          if (
+            event.eventType === "WorkAssigned" &&
+            event.causedByCommandId === commandId
+          ) {
+            matches.push(event);
+          }
+        }
+        if (batch.length < 512) break;
+        const last = batch[batch.length - 1];
+        if (last === undefined || Number(last.sequence) <= cursor) {
+          return yield* Effect.fail(
+            actionOperationalFailure(
+              "AssignWork.currentWorkspaceReceiptReplay",
+            )("WorkAssigned journal scan did not advance"),
+          );
+        }
+        cursor = Number(last.sequence);
+      }
+      return matches;
+    }),
+  );
+
+const isExactAssignedEvent = (
+  events: ReadonlyArray<import("@arbor/domain").DomainEvent<unknown>>,
+  execution: Execution,
+  workId: unknown,
+  objective: string,
+): boolean => {
+  const ev = events[0];
+  if (
+    events.length !== 1 ||
+    ev?.aggregateRef !== execution.workspaceId ||
+    typeof ev.payload !== "object" ||
+    ev.payload === null
+  ) {
+    return false;
+  }
+  const p = ev.payload as Record<string, unknown>;
+  return (
+    p.workId === workId &&
+    p.workspaceId === execution.workspaceId &&
+    p.projectId === execution.projectId &&
+    p.objective === objective
+  );
+};
 /** DID v1.26 VDC-5: model authors bounded Work semantics and the readable
  * provenance reason. Runtime binds target, identities, revisions,
  * predecessor and authority. */
@@ -122,151 +357,15 @@ export const assignWorkHandler = (
       }
       const occurrence = `${invocation.providerTurnId}:${invocation.outputPosition}`;
       if (assignWorkReplay === true) {
-        if (
-          context._tag !== "ExecutionOrigin" ||
-          logicalActionId === undefined
-        ) {
-          return yield* Effect.fail(
-            actionOperationalFailure("AssignWork.receiptFirst")(
-              "receipt-first recovery omitted its pinned execution action",
-            ),
-          );
-        }
-        const block = (
-          committedCommandId: CommandIdType,
-          failureCode: AssignWorkBindingFailureCode,
-        ) =>
-          Effect.gen(function* () {
-            if (dependencies.bindingAttention === undefined) {
-              return yield* Effect.fail<AgentActionError>(
-                actionOperationalFailure("AssignWork.bindingAttentionStore")(
-                  "P9 AssignWork binding failure store is unavailable",
-                ),
-              );
-            }
-            yield* dependencies.tx.transact(
-              dependencies.bindingAttention.recordAssignWorkBindingFailure({
-                projectId: execution.projectId,
-                executionId: execution.executionId,
-                targetWorkspaceId: execution.workspaceId,
-                logicalActionId,
-                committedCommandId,
-                failureCode,
-                firstDetectedAt: yield* dependencies.clock.now(),
-              }),
-            );
-            if (dependencies.bindingAttentionQualificationProbe !== undefined) {
-              yield* Effect.promise(
-                () =>
-                  dependencies.bindingAttentionQualificationProbe?.({
-                    boundary: "AH10AfterAssignWorkBindingAttentionCommit",
-                    executionId: execution.executionId,
-                    logicalActionId,
-                    committedCommandId,
-                  }) ?? Promise.resolve(),
-              );
-            }
-            return yield* Effect.fail<AgentActionError>({
-              _tag: "AgentActionRecoveryBlocked",
-              executionId: execution.executionId,
-              logicalActionId,
-            });
-          });
-        const prior = yield* findPriorCommandReceipt({
-          context,
-          namespace: "assign-work-command",
-          occurrence,
-          commandReceipts: dependencies.commandReceipts,
-          tx: dependencies.tx,
-          projectId: execution.projectId,
-          commandType: "AssignWork",
-          commandHandlerRegistry: dependencies.commandHandlerRegistry,
-          onCommittedDecodeFailure: (commandId) =>
-            block(commandId, "ReceiptMismatch"),
-          operation: "AssignWork.priorReceipt",
-          lookupOperation: "AssignWork.receiptLookup",
-          identityErrorMessage:
-            "prior Command receipt belongs to another Project",
-        });
-        if (prior._tag !== "Committed") {
-          return yield* Effect.fail(
-            actionOperationalFailure("AssignWork.receiptFirst")(
-              "authorizer observed a prior Committed receipt which receipt-first lookup could not reproduce",
-            ),
-          );
-        }
-        if (
-          dependencies.bindings === undefined ||
-          dependencies.works === undefined ||
-          dependencies.grants === undefined ||
-          dependencies.approvals === undefined ||
-          dependencies.journal === undefined
-        ) {
-          return yield* Effect.fail(
-            actionOperationalFailure("AssignWork.bindingRecovery")(
-              "proof-complete AssignWork binding recovery dependencies are unavailable",
-            ),
-          );
-        }
-        const rows = yield* dependencies.tx
-          .transact(
-            dependencies.bindings.findByExecutionAndAction(
-              execution.executionId,
-              logicalActionId,
-            ),
-          )
-          .pipe(
-            Effect.catchTag("PersistenceCorruption", () =>
-              Effect.succeed(
-                null as unknown as ReadonlyArray<AssignWorkTargetBinding>,
-              ),
-            ),
-          );
-        if (rows === null)
-          return yield* block(prior.receipt.commandId, "MalformedBinding");
-        if (rows.length > 1)
-          return yield* block(prior.receipt.commandId, "DuplicateBinding");
-        const binding = rows[0];
-        if (binding === undefined)
-          return yield* block(prior.receipt.commandId, "LegacyUnbound");
-        if (binding.commandId !== prior.receipt.commandId) {
-          return yield* block(prior.receipt.commandId, "SourceActionMismatch");
-        }
-        const exact = yield* dependencies.tx
-          .transact(
-            dependencies.bindings.findByCommandId(prior.receipt.commandId),
-          )
-          .pipe(
-            Effect.catchTag("PersistenceCorruption", () =>
-              Effect.succeed(Option.none<AssignWorkTargetBinding>()),
-            ),
-          );
-        if (Option.isNone(exact))
-          return yield* block(prior.receipt.commandId, "MalformedBinding");
-        const validation = yield* validateAssignWorkReceiptBinding({
-          binding,
-          prior: prior.receipt,
+        return yield* handleAssignWorkBindingReplay(
+          dependencies,
           action,
-          execution,
           invocation,
+          execution,
+          context,
           logicalActionId,
-          workspaces: dependencies.workspaces,
-          works: dependencies.works,
-          tx: dependencies.tx,
-          journal: dependencies.journal,
-          grants: dependencies.grants,
-          approvals: dependencies.approvals,
-        });
-        if (validation !== null)
-          return yield* block(prior.receipt.commandId, validation);
-        return {
-          _tag: "Observation" as const,
-          source: "Runtime" as const,
-          observation: {
-            text: `WorkAssigned(${binding.workId}, ${binding.targetWorkspaceId})`,
-            truncated: false,
-          },
-        };
+          occurrence,
+        );
       }
       if (
         action.targetWorkspaceId !== undefined &&
@@ -353,182 +452,18 @@ export const assignWorkHandler = (
         revision: parse(WorkRevision)(0),
       };
       if (assignWorkCommandReplay !== undefined) {
-        const journal = dependencies.journal;
-        const blockReplay = () =>
-          Effect.fail<AgentActionError>({
-            _tag: "AgentActionRecoveryBlocked",
-            executionId: execution.executionId,
-            logicalActionId:
-              logicalActionId ?? assignWorkCommandReplay.commandId,
-          });
-        if (
-          context._tag !== "ExecutionOrigin" ||
-          logicalActionId === undefined ||
-          assignWorkEvidence?._tag !== "ActionApproval" ||
-          assignWorkCommandReplay.approvalId !==
-            assignWorkEvidence.approvalId ||
-          assignWorkCommandReplay.approvalRevision !==
-            assignWorkEvidence.approvalRevision ||
-          assignWorkCommandReplay.consumedRevision !==
-            assignWorkCommandReplay.approvalRevision + 1 ||
-          targetWorkspaceId !== execution.workspaceId ||
-          dependencies.commandReceipts === undefined ||
-          dependencies.commandHandlerRegistry === undefined ||
-          dependencies.works === undefined ||
-          dependencies.approvals === undefined ||
-          journal === undefined
-        ) {
-          return yield* blockReplay();
-        }
-        const prior = yield* findPriorCommandReceipt({
+        return yield* handleAssignWorkCommandReplay(
+          dependencies,
+          action,
+          execution,
           context,
-          namespace: "assign-work-command",
+          logicalActionId,
           occurrence,
-          commandReceipts: dependencies.commandReceipts,
-          tx: dependencies.tx,
-          projectId: execution.projectId,
-          commandType: "AssignWork",
-          commandHandlerRegistry: dependencies.commandHandlerRegistry,
-          operation: "AssignWork.currentWorkspaceReceiptReplay",
-          lookupOperation: "AssignWork.receiptLookup",
-          identityErrorMessage:
-            "prior current-Workspace AssignWork receipt belongs to another Project",
-        });
-        if (
-          prior._tag !== "Committed" ||
-          prior.receipt.commandId !== assignWorkCommandReplay.commandId ||
-          prior.receipt.semanticRequestFingerprint !==
-            semanticRequestFingerprint({
-              commandType: "AssignWork",
-              projectId: execution.projectId,
-              actor: context.principal as never,
-              schemaVersion: "1",
-              payload,
-            })
-        ) {
-          return yield* blockReplay();
-        }
-        const result = prior.receipt.resolution.result;
-        if (
-          typeof result !== "object" ||
-          result === null ||
-          !("workId" in result) ||
-          result.workId !== payload.workId ||
-          !("workspaceId" in result) ||
-          result.workspaceId !== execution.workspaceId
-        ) {
-          return yield* blockReplay();
-        }
-        const approval = yield* dependencies.tx.transact(
-          dependencies.approvals.findById(assignWorkCommandReplay.approvalId),
+          targetWorkspaceId,
+          payload,
+          assignWorkEvidence,
+          assignWorkCommandReplay,
         );
-        const authority = assignWorkEvidence;
-        if (
-          Option.isNone(approval) ||
-          approval.value.state !== "Consumed" ||
-          approval.value.bindingProven !== true ||
-          approval.value.revision !==
-            assignWorkCommandReplay.consumedRevision ||
-          approval.value.consumedBy !== assignWorkCommandReplay.commandId ||
-          approval.value.projectId !== execution.projectId ||
-          approval.value.workspaceId !== execution.workspaceId ||
-          approval.value.executionId !== execution.executionId ||
-          approval.value.stableActionId !== authority.stableActionId ||
-          approval.value.actionDigest !== authority.actionDigest ||
-          approval.value.targetRef !== execution.workspaceId ||
-          approval.value.controlBasisDigest !== authority.controlBasisDigest ||
-          approval.value.expiresAt !== authority.expiresAt ||
-          authority.actionDigest !==
-            sha256Hex(
-              JSON.stringify({
-                stableActionId: "core.control.assign-work",
-                action,
-              }),
-            )
-        ) {
-          return yield* blockReplay();
-        }
-        const work = yield* dependencies.tx.transact(
-          dependencies.works.findById(result.workId as WorkId),
-        );
-        if (
-          Option.isNone(work) ||
-          work.value.projectId !== execution.projectId ||
-          work.value.workspaceId !== execution.workspaceId ||
-          work.value.objective !== action.objective ||
-          work.value.why !== action.why ||
-          JSON.stringify(work.value.constraints) !==
-            JSON.stringify(action.constraints) ||
-          work.value.completionExpectation !== action.completionExpectation ||
-          JSON.stringify(work.value.verificationMission) !==
-            JSON.stringify(action.verificationMission) ||
-          work.value.provenance.reason !== action.reason ||
-          work.value.provenance.predecessorWorkId !==
-            (workEpisode(execution)?.workId ?? null)
-        ) {
-          return yield* blockReplay();
-        }
-        const assignedEvents = yield* dependencies.tx.transact(
-          Effect.gen(function* () {
-            const matches = [];
-            let cursor = 0;
-            for (;;) {
-              const batch = yield* journal.readAfter(
-                execution.projectId,
-                cursor,
-                512,
-              );
-              for (const event of batch) {
-                if (
-                  event.eventType === "WorkAssigned" &&
-                  event.causedByCommandId === assignWorkCommandReplay.commandId
-                ) {
-                  matches.push(event);
-                }
-              }
-              if (batch.length < 512) break;
-              const last = batch[batch.length - 1];
-              if (last === undefined || Number(last.sequence) <= cursor) {
-                return yield* Effect.fail(
-                  actionOperationalFailure(
-                    "AssignWork.currentWorkspaceReceiptReplay",
-                  )("WorkAssigned journal scan did not advance"),
-                );
-              }
-              cursor = Number(last.sequence);
-            }
-            return matches;
-          }),
-        );
-        if (
-          assignedEvents.length !== 1 ||
-          assignedEvents[0]?.aggregateRef !== execution.workspaceId ||
-          typeof assignedEvents[0]?.payload !== "object" ||
-          assignedEvents[0].payload === null ||
-          !("workId" in assignedEvents[0].payload) ||
-          assignedEvents[0].payload.workId !== result.workId ||
-          !("workspaceId" in assignedEvents[0].payload) ||
-          assignedEvents[0].payload.workspaceId !== execution.workspaceId ||
-          !("projectId" in assignedEvents[0].payload) ||
-          assignedEvents[0].payload.projectId !== execution.projectId ||
-          !("objective" in assignedEvents[0].payload) ||
-          assignedEvents[0].payload.objective !== action.objective
-        ) {
-          return yield* blockReplay();
-        }
-        return {
-          _tag: "Observation" as const,
-          source: "Runtime" as const,
-          observation: {
-            text: `WorkAssigned(${result.workId}, ${execution.workspaceId})`,
-            truncated: false,
-          },
-          approvalConsumption: {
-            approvalId: approval.value.approvalId,
-            commandId: assignWorkCommandReplay.commandId,
-            consumedRevision: approval.value.revision,
-          },
-        };
       }
       if (context._tag === "ExecutionOrigin" && context.fencingGeneration > 0) {
         const prior = yield* findPriorCommandReceipt({
@@ -561,14 +496,9 @@ export const assignWorkHandler = (
               ),
             );
           }
-          return {
-            _tag: "Observation" as const,
-            source: "Runtime" as const,
-            observation: {
-              text: `WorkAssigned(${payload.workId}, ${targetWorkspaceId})`,
-              truncated: false,
-            },
-          };
+          return assignWorkObservation(
+            `WorkAssigned(${payload.workId}, ${targetWorkspaceId})`,
+          );
         }
         if (prior._tag === "TerminalRejected") {
           return yield* Effect.fail(
@@ -718,32 +648,19 @@ export const assignWorkHandler = (
           ),
         );
       }
-      return {
-        _tag: "Observation" as const,
-        source: "Runtime" as const,
-        observation: {
-          text: `WorkAssigned(${receipt.resolution.result.workId}, ${targetWorkspaceId})`,
-          truncated: false,
-        },
-        ...(commandEvidence?.authority._tag === "ActionApproval"
-          ? {
-              approvalConsumption: {
-                approvalId: commandEvidence.authority.approvalId,
-                commandId,
-                consumedRevision:
-                  commandEvidence.authority.approvalRevision + 1,
-              },
-            }
-          : approvalCommandEvidence === undefined
-            ? {}
-            : {
-                approvalConsumption: {
-                  approvalId: approvalCommandEvidence.authority.approvalId,
-                  commandId,
-                  consumedRevision:
-                    approvalCommandEvidence.authority.approvalRevision + 1,
-                },
-              }),
-      };
+      const approvalAuthority =
+        commandEvidence?.authority._tag === "ActionApproval"
+          ? commandEvidence.authority
+          : approvalCommandEvidence?.authority;
+      return assignWorkObservation(
+        `WorkAssigned(${receipt.resolution.result.workId}, ${targetWorkspaceId})`,
+        approvalAuthority === undefined
+          ? undefined
+          : {
+              approvalId: approvalAuthority.approvalId,
+              commandId,
+              consumedRevision: approvalAuthority.approvalRevision + 1,
+            },
+      );
     }).pipe(Effect.mapError(actionOperationalFailure("AssignWork"))),
 });

@@ -282,7 +282,7 @@ export const runP39SqliteMaintenanceWithPermit = (
             Effect.provide(
               Effect.gen(function* () {
                 const primary = yield* PrimarySqlClient;
-                const port = makeP39SqliteMaintenancePort({
+                const port = makeSqliteMaintenancePort({
                   primary,
                   writerLock,
                   primaryFilename: primaryPath,
@@ -474,7 +474,7 @@ export const runP39SqliteMaintenanceWithPermit = (
         return cause;
       }),
     );
-  }).pipe(Effect.mapError(normalizeP39DeploymentFailure));
+  }).pipe(Effect.mapError(normalizeMaintenanceDeploymentFailure));
 
 interface LegacyBlockedInvocationRow {
   readonly invocation_id: string;
@@ -504,7 +504,7 @@ const failure = (
   ...(cause === undefined ? {} : { cause }),
 });
 
-const normalizeP39DeploymentFailure = (
+const normalizeMaintenanceDeploymentFailure = (
   cause:
     | MaintenanceFailure
     | DatabaseWriterLockFailure
@@ -557,7 +557,7 @@ const toBlocker = (row: LegacyBlockedInvocationRow) => ({
  * primary writers across processes and remains open through the exact ordered
  * suffix. A blocker report commits/readbacks on the already validated sidecar
  * before the primary transaction is rolled back. */
-const makeP39SqliteMaintenancePort = (
+const makeSqliteMaintenancePort = (
   options: SqliteMaintenanceAdapterOptions,
 ): MaintenancePort => {
   let snapshotState: SnapshotState | undefined;

@@ -453,8 +453,9 @@ export const databaseWriterLockLayer = (
         });
       const acquireOnce = (
         mode: DatabaseWriterPermit["mode"],
-        deadline: number,
-        enforceDeadline: boolean,
+        deadlineState: { deadline: number },
+        timeout: number,
+        firstAttempt: boolean,
       ): Effect.Effect<
         DatabaseWriterPermit,
         SqlError | DatabaseWriterLockFailure | SqliteAdapterError
@@ -463,6 +464,7 @@ export const databaseWriterLockLayer = (
           Scope.make(),
           (scope) =>
             Effect.gen(function* () {
+              const enforceRetryDeadline = timeout > 0 && !firstAttempt;
               const context = yield* Layer.buildWithScope(
                 makeConnectionLayer(),
                 scope,
@@ -476,29 +478,27 @@ export const databaseWriterLockLayer = (
                       ),
                 ),
               );
-              if (enforceDeadline && performance.now() >= deadline) {
-                return yield* Effect.fail(writerLockAcquireFailed());
-              }
               const sql = Context.get(context, SqlClient);
               let transactionOpen = false;
               let initializationComplete = false;
-              const run = <A>(operation: Effect.Effect<A, SqlError>) =>
+              let performedColdDdl = false;
+              const runLock = <A>(operation: Effect.Effect<A, SqlError>) =>
                 operation.pipe(
                   Effect.flatMap((value) =>
-                    enforceDeadline && performance.now() >= deadline
+                    enforceRetryDeadline &&
+                    performance.now() >= deadlineState.deadline
                       ? Effect.fail(writerLockAcquireFailed())
                       : Effect.succeed(value),
                   ),
                 );
               const acquireInScope = Effect.gen(function* () {
-                const currentMode = yield* run(
-                  sql.unsafe<{ journal_mode: string }>("PRAGMA journal_mode"),
-                );
+                const currentMode = yield* sql.unsafe<{
+                  journal_mode: string;
+                }>("PRAGMA journal_mode");
                 if (currentMode[0]?.journal_mode?.toLowerCase() !== "delete") {
-                  const tables = yield* run(
-                    sql.unsafe<{ name: string }>(
-                      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-                    ),
+                  performedColdDdl = true;
+                  const tables = yield* sql.unsafe<{ name: string }>(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
                   );
                   if (tables.length > 0) {
                     return yield* Effect.fail(
@@ -507,10 +507,8 @@ export const databaseWriterLockLayer = (
                       ),
                     );
                   }
-                  const mode = yield* run(
-                    sql.unsafe<{ journal_mode: string }>(
-                      "PRAGMA journal_mode = DELETE",
-                    ),
+                  const mode = yield* sql.unsafe<{ journal_mode: string }>(
+                    "PRAGMA journal_mode = DELETE",
                   );
                   if (mode[0]?.journal_mode?.toLowerCase() !== "delete") {
                     return yield* Effect.fail(
@@ -527,18 +525,15 @@ export const databaseWriterLockLayer = (
                     ),
                   );
                 }
-                yield* run(sql.unsafe("PRAGMA synchronous = FULL"));
-                yield* run(sql.unsafe("PRAGMA foreign_keys = ON"));
-                const existing = yield* run(
-                  sql.unsafe<{ name: string }>(
-                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'p39_writer_lock'",
-                  ),
+                yield* sql.unsafe("PRAGMA synchronous = FULL");
+                yield* sql.unsafe("PRAGMA foreign_keys = ON");
+                const existing = yield* sql.unsafe<{ name: string }>(
+                  "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'p39_writer_lock'",
                 );
                 if (existing.length === 0) {
-                  const userObjects = yield* run(
-                    sql.unsafe<{ name: string }>(
-                      "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
-                    ),
+                  performedColdDdl = true;
+                  const userObjects = yield* sql.unsafe<{ name: string }>(
+                    "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
                   );
                   if (userObjects.length > 0) {
                     return yield* Effect.fail(
@@ -547,22 +542,18 @@ export const databaseWriterLockLayer = (
                       ),
                     );
                   }
-                  yield* run(
-                    sql.withTransaction(
-                      Effect.gen(function* () {
-                        for (const statement of P39_WRITER_LOCK_DDL.split(";")
-                          .map((part) => part.trim())
-                          .filter(Boolean)) {
-                          yield* sql.unsafe(statement);
-                        }
-                      }),
-                    ),
+                  yield* sql.withTransaction(
+                    Effect.gen(function* () {
+                      for (const statement of P39_WRITER_LOCK_DDL.split(";")
+                        .map((part) => part.trim())
+                        .filter(Boolean)) {
+                        yield* sql.unsafe(statement);
+                      }
+                    }),
                   );
                 }
-                const identity = yield* run(
-                  sql.unsafe<{ lock_id: number }>(
-                    "SELECT lock_id FROM p39_writer_lock",
-                  ),
+                const identity = yield* sql.unsafe<{ lock_id: number }>(
+                  "SELECT lock_id FROM p39_writer_lock",
                 );
                 if (
                   identity.length !== 1 ||
@@ -575,17 +566,21 @@ export const databaseWriterLockLayer = (
                   );
                 }
                 initializationComplete = true;
+                if (performedColdDdl) {
+                  deadlineState.deadline = performance.now() + timeout;
+                }
                 const begin =
                   mode === "RuntimeShared" ? "BEGIN" : "BEGIN EXCLUSIVE";
                 yield* sql.unsafe(begin).pipe(
                   Effect.flatMap(() => {
                     transactionOpen = true;
-                    return enforceDeadline && performance.now() >= deadline
+                    return enforceRetryDeadline &&
+                      performance.now() >= deadlineState.deadline
                       ? Effect.fail(writerLockAcquireFailed())
                       : Effect.void;
                   }),
                 );
-                const rows = yield* run(
+                const rows = yield* runLock(
                   sql.unsafe<{ lock_id: number }>(
                     "SELECT lock_id FROM p39_writer_lock WHERE lock_id = 1",
                   ),
@@ -634,7 +629,7 @@ export const databaseWriterLockLayer = (
           const timeout = Number.isFinite(busyTimeoutMs)
             ? Math.max(0, Math.floor(busyTimeoutMs))
             : 0;
-          const deadline = performance.now() + timeout;
+          const deadlineState = { deadline: performance.now() + timeout };
           const loop = (
             firstAttempt: boolean,
           ): Effect.Effect<
@@ -642,18 +637,22 @@ export const databaseWriterLockLayer = (
             DatabaseWriterLockFailure | SqliteAdapterError
           > =>
             Effect.suspend(() => {
-              if (!firstAttempt && performance.now() >= deadline) {
+              if (
+                !firstAttempt &&
+                performance.now() >= deadlineState.deadline
+              ) {
                 return Effect.fail(writerLockAcquireFailed());
               }
               return Effect.result(
-                acquireOnce(mode, deadline, timeout > 0),
+                acquireOnce(mode, deadlineState, timeout, firstAttempt),
               ).pipe(
                 Effect.flatMap((result) => {
                   if (result._tag === "Success") {
                     return Effect.succeed(result.success);
                   }
                   if (isSqliteLockContention(result.failure)) {
-                    const remainingMs = deadline - performance.now();
+                    const remainingMs =
+                      deadlineState.deadline - performance.now();
                     if (remainingMs <= 0) {
                       return Effect.fail(
                         writerLockAcquireFailed(result.failure),
