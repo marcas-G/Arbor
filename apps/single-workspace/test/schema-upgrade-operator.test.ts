@@ -1,20 +1,7 @@
-import { spawn } from "node:child_process";
-import {
-  existsSync,
-  linkSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
 import { join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import {
   layer,
-  P38_MIGRATIONS,
   P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
   P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
   P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
@@ -33,35 +20,40 @@ import {
   type Schema44TestDatabaseFactory,
 } from "../../../tests/support/schema44-database.js";
 import {
-  createP39PrivateTestFile,
   makeP39PrivateTestDirectory,
   removeP39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
-  formatSchemaUpgradeCliFailure,
-  parseSchemaUpgradeArguments,
   runSchemaUpgrade,
   type SchemaUpgradeArguments,
   type SchemaUpgradePreviewTemplate,
-  type SchemaUpgradeTestHooks,
   schemaUpgradeDescriptorPinKats,
 } from "../src/schema-upgrade.js";
 import {
-  assertDistinctPaths,
   descriptorHashesThrough,
-  existingPathIdentity,
   logicalSqliteDigest,
-  prefixSignature,
   readSchemaUpgradeManifest,
   readUserVersion,
-  type SchemaUpgradePathIdentity,
-  SchemaUpgradeRefusal,
   sqliteSchemaSignature,
-  verifyP39ReportEvidence,
-  writeFullyAndSync,
 } from "../src/schema-upgrade-manifest.js";
+import {
+  runBlockedCopyIsolationQualification,
+  runCompetingCliResumeRaceQualification,
+  runExhaustiveResumeAndTamperQualification,
+  runSchema51BackfillQualification,
+  runSchema57InterruptedResumeQualification,
+} from "./schema-upgrade-operator-qualification-support.js";
+import {
+  CLI_PROCESS_TIMEOUT_MS,
+  copyArgs,
+  corruptSourceError,
+  lastManifestRecord,
+  schema48CopyArgs,
+  seedVersion38,
+  upgradeHistoricalCopy,
+  withReadOnlyTarget,
+} from "./schema-upgrade-operator-support.js";
 
-const CLI_PROCESS_TIMEOUT_MS = 1_800_000;
 const EXHAUSTIVE_SCHEMA_UPGRADE =
   process.env.ARBOR_EXHAUSTIVE_SCHEMA_UPGRADE === "1";
 const exhaustiveIt = EXHAUSTIVE_SCHEMA_UPGRADE ? it : it.skip;
@@ -115,455 +107,14 @@ const createHistoricalSchemaClone = async (
   }
 };
 
-// The exact P38 prefix preview produced by the resume qualification can also
-// serve later P38 copy cases in this file. runSchemaUpgrade accepts it only
+// The exact schema-38 prefix preview produced by the resume qualification can
+// also serve later copy cases in this file. runSchemaUpgrade accepts it only
 // after matching the live target's logical digest and migration signature.
-let p38PreviewTemplate: SchemaUpgradePreviewTemplate | undefined;
-
-const seedVersion38 = async (filename: string): Promise<void> => {
-  createP39PrivateTestFile(filename);
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.provide(runMigrations(P38_MIGRATIONS), layer({ filename })),
-    ),
-  );
-};
-
-const copyArgs = (directory: string): SchemaUpgradeArguments => ({
-  mode: "copy",
-  sourceDatabase: join(directory, "source.sqlite"),
-  database: join(directory, "target.sqlite"),
-  p39ReportDatabase: join(directory, "report.sqlite"),
-  copyManifest: join(directory, "provenance.jsonl"),
-});
-
-const seedSchema51WorkForP52OfflineQualification = (filename: string): void => {
-  const database = new DatabaseSync(filename);
-  try {
-    database.exec("PRAGMA foreign_keys = ON; BEGIN IMMEDIATE");
-    database
-      .prepare(
-        `INSERT INTO projects (
-           project_id, name, root_workspace_id, project_policy,
-           project_policy_revision, default_configuration, environment_ref,
-           lifecycle, revision, created_at, updated_at
-         ) VALUES (?, 'P52 offline fixture', ?, '{}', 0, '{}', 'local',
-                   'Open', 0, 't0', 't0')`,
-      )
-      .run("prj_p52_offline", "ws_p52_offline");
-    database
-      .prepare(
-        `INSERT INTO sessions (
-           session_id, binding_kind, workspace_id, execution_id,
-           context_epoch, created_at
-         ) VALUES (?, 'WorkspacePrimary', ?, NULL, 0, 't0')`,
-      )
-      .run("ses_p52_offline", "ws_p52_offline");
-    database
-      .prepare(
-        `INSERT INTO workspaces (
-           workspace_id, project_id, parent_workspace_id, name,
-           responsibility_definition, responsibility_revision,
-           resource_boundary, resource_boundary_revision, agent_binding,
-           primary_session_id, current_work_id, workspace_policy,
-           workspace_policy_revision, revision, lifecycle, created_at,
-           updated_at
-         ) VALUES (?, ?, NULL, 'root', '{}', 0, '{}', 0, '{}', ?, ?, '{}',
-                   0, 0, 'Active', 't0', 't0')`,
-      )
-      .run(
-        "ws_p52_offline",
-        "prj_p52_offline",
-        "ses_p52_offline",
-        "wrk_p52_offline",
-      );
-    database
-      .prepare(
-        `INSERT INTO works (
-           work_id, project_id, workspace_id, objective, why, constraints,
-           completion_expectation, verification_mission, provenance,
-           lifecycle, revision, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', 4, 't0', 't4')`,
-      )
-      .run(
-        "wrk_p52_offline",
-        "prj_p52_offline",
-        "ws_p52_offline",
-        "offline legacy objective",
-        "offline legacy why",
-        JSON.stringify(["immutable S2 backfill"]),
-        "offline legacy expectation",
-        JSON.stringify({
-          goal: "offline legacy mission",
-          criteria: [
-            {
-              criterionId: "offline",
-              requirement: "the backfill preserves this mission",
-              required: true,
-            },
-          ],
-          riskRequirements: [],
-        }),
-        JSON.stringify({ predecessorWorkId: null, reason: "offline source" }),
-      );
-    database.exec("COMMIT");
-  } catch (cause) {
-    try {
-      if (database.isTransaction) database.exec("ROLLBACK");
-    } catch {
-      /* connection close rolls back the disposable fixture transaction */
-    }
-    throw cause;
-  } finally {
-    database.close();
-  }
-};
-
-const schema48CopyArgs = (
-  directory: string,
-  sourceDatabase: string,
-): SchemaUpgradeArguments => ({
-  mode: "copy",
-  sourceDatabase,
-  database: join(directory, "schema50-copy.sqlite"),
-  p39ReportDatabase: join(directory, "schema50-p39-report.sqlite"),
-  copyManifest: join(directory, "schema50-copy-manifest.jsonl"),
-});
-
-const copyReportSidecar = async (
-  source: string,
-  destination: string,
-): Promise<void> => {
-  createP39PrivateTestFile(destination);
-  const sourceDatabase = new DatabaseSync(source, { readOnly: true });
-  try {
-    await backup(sourceDatabase, destination);
-  } finally {
-    sourceDatabase.close();
-  }
-};
-
-const moveSqliteFiles = (source: string, destination: string): void => {
-  for (const suffix of ["", "-wal", "-shm"]) {
-    const sourcePath = `${source}${suffix}`;
-    if (existsSync(sourcePath)) {
-      renameSync(sourcePath, `${destination}${suffix}`);
-    }
-  }
-};
-
-const resumeInChildProcess = (
-  args: SchemaUpgradeArguments,
-): Promise<{ readonly code: number | null; readonly output: string }> =>
-  new Promise((resolve, reject) => {
-    const cli = join(
-      process.cwd(),
-      "apps/single-workspace/dist/schema-upgrade.js",
-    );
-    const child = spawn(
-      process.execPath,
-      [
-        cli,
-        "--mode",
-        "resume-copy",
-        "--source-database",
-        args.sourceDatabase as string,
-        "--database",
-        args.database,
-        "--p39-report-db",
-        args.p39ReportDatabase,
-        "--copy-manifest",
-        args.copyManifest,
-      ],
-      { cwd: process.cwd(), env: process.env, windowsHide: true },
-    );
-    let output = "";
-    const timeout = setTimeout(() => child.kill(), CLI_PROCESS_TIMEOUT_MS);
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      output += chunk;
-    });
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-      output += chunk;
-    });
-    child.once("error", (cause) => {
-      clearTimeout(timeout);
-      reject(cause);
-    });
-    child.once("close", (code) => {
-      clearTimeout(timeout);
-      resolve({ code, output });
-    });
-  });
-
-// Injected migration-boundary stop: interrupt exactly at `version`, either
-// before its transaction or after its commit, and assert the run failed with
-// the injected message.
-const runWithStopAt = (
-  run: (hooks: SchemaUpgradeTestHooks) => Promise<unknown>,
-  boundary: "before" | "after",
-  version: number,
-) => {
-  const suffix = boundary === "before" ? "before" : "after";
-  const message =
-    version === 39
-      ? `injected stop ${suffix} migration 39`
-      : `injected stop ${suffix} migration ${version} commit`;
-  return expect(
-    run(
-      boundary === "before"
-        ? {
-            beforeDatabaseTransaction: (candidate) => {
-              if (candidate === version) throw new Error(message);
-            },
-          }
-        : {
-            afterDatabaseCommit: (candidate) => {
-              if (candidate === version) throw new Error(message);
-            },
-          },
-    ),
-  ).rejects.toThrow(message);
-};
-
-const lastManifestRecord = (args: SchemaUpgradeArguments) =>
-  readSchemaUpgradeManifest(args.copyManifest).records.at(-1)?.record;
-
-// Shared harness for the historical-copy matrix (44/45/46/47): create a
-// pinned clone, point a copy run at it, run the upgrade and assert the
-// common invariants — target reaches 58, source stays at its pinned version
-// with unchanged digest and prefix signature, manifest records a Committed
-// 0058. The caller's per-version assertions run while the fixture is still
-// alive.
-const upgradeHistoricalCopy = async (
-  sourceVersion: 44 | 45 | 46 | 47,
-  label: string,
-  extraAssertions?: (context: {
-    args: SchemaUpgradeArguments;
-    sourceFilename: string;
-    manifestRecords: Array<Record<string, unknown>>;
-  }) => Promise<void> | void,
-): Promise<void> => {
-  const directory = makeP39PrivateTestDirectory(
-    process.cwd(),
-    `.schema-upgrade-${label}-`,
-  );
-  const sourceFixture = await createHistoricalSchemaClone(sourceVersion);
-  const args: SchemaUpgradeArguments = {
-    mode: "copy",
-    sourceDatabase: sourceFixture.databaseFilename,
-    database: join(directory, "schema48-copy.sqlite"),
-    p39ReportDatabase: join(directory, "schema48-p39-report.sqlite"),
-    copyManifest: join(directory, "schema48-copy-manifest.jsonl"),
-  };
-  try {
-    const sourceDigest = logicalSqliteDigest(sourceFixture.databaseFilename);
-    const sourcePrefix = prefixSignature(
-      sourceFixture.databaseFilename,
-      sourceVersion,
-      descriptorHashesThrough(sourceVersion),
-    );
-    await runSchemaUpgrade(args);
-    expect(readUserVersion(args.database)).toBe(58);
-    expect(readUserVersion(sourceFixture.databaseFilename)).toBe(sourceVersion);
-    expect(logicalSqliteDigest(sourceFixture.databaseFilename)).toBe(
-      sourceDigest,
-    );
-    expect(
-      prefixSignature(
-        sourceFixture.databaseFilename,
-        sourceVersion,
-        descriptorHashesThrough(sourceVersion),
-      ),
-    ).toBe(sourcePrefix);
-    const manifestRecords = readSchemaUpgradeManifest(
-      args.copyManifest,
-    ).records.map(({ record }) => record);
-    expect(lastManifestRecord(args)).toMatchObject({
-      kind: "Committed",
-      step: "0058",
-      fromVersion: 57,
-      toVersion: 58,
-    });
-    await extraAssertions?.({
-      args,
-      sourceFilename: sourceFixture.databaseFilename,
-      manifestRecords,
-    });
-  } finally {
-    sourceFixture.cleanup();
-    removeP39PrivateTestDirectory(directory);
-  }
-};
-
-// Open a read-only target connection, run assertions against it, close.
-const withReadOnlyTarget = (
-  filename: string,
-  assert: (target: DatabaseSync) => void,
-): void => {
-  const target = new DatabaseSync(filename, { readOnly: true });
-  try {
-    assert(target);
-  } finally {
-    target.close();
-  }
-};
+const version38PreviewCache: {
+  template: SchemaUpgradePreviewTemplate | undefined;
+} = { template: undefined };
 
 describe("offline –schema-upgrade CLI", () => {
-  it("loops through short manifest writes and never flushes a stalled append", () => {
-    const bytes = Buffer.from("append-only-record\n", "utf8");
-    let output = Buffer.alloc(0);
-    let flushCount = 0;
-    writeFullyAndSync(
-      bytes,
-      (buffer, offset, remaining) => {
-        const count = Math.min(3, remaining);
-        output = Buffer.concat([
-          output,
-          buffer.subarray(offset, offset + count),
-        ]);
-        return count;
-      },
-      () => {
-        flushCount += 1;
-      },
-    );
-    expect(output).toEqual(bytes);
-    expect(flushCount).toBe(1);
-
-    let stalledFlushCount = 0;
-    expect(() =>
-      writeFullyAndSync(
-        bytes,
-        () => 0,
-        () => {
-          stalledFlushCount += 1;
-        },
-      ),
-    ).toThrow(/forward progress/u);
-    expect(stalledFlushCount).toBe(0);
-  });
-
-  it("renders structured CLI failures without object dumps, paths, or secrets", () => {
-    const message = formatSchemaUpgradeCliFailure({
-      _tag: "MaintenanceFailure",
-      code: "P39_WRITER_LOCK_ACQUIRE_FAILED",
-      cause: {
-        _tag: "DatabaseWriterLockFailure",
-        code: "P39_WRITER_LOCK_ACQUIRE_FAILED",
-        reasonCode: "SQLITE_BUSY",
-        message: "secret=not-for-output C:\\private\\db.sqlite",
-      },
-    });
-    expect(message).toBe(
-      "MaintenanceFailure/P39_WRITER_LOCK_ACQUIRE_FAILED: " +
-        "DatabaseWriterLockFailure/P39_WRITER_LOCK_ACQUIRE_FAILED/SQLITE_BUSY",
-    );
-    expect(message).not.toContain("[object Object]");
-    expect(message).not.toContain("private");
-    expect(message).not.toContain("not-for-output");
-
-    const refusal = formatSchemaUpgradeCliFailure(
-      new SchemaUpgradeRefusal(
-        "source path C:\\private\\source.sqlite rejected; token=hidden",
-      ),
-    );
-    expect(refusal).toBe("SchemaUpgradeRefusal: source path <path>");
-    const windowsPath = formatSchemaUpgradeCliFailure(
-      new SchemaUpgradeRefusal(
-        "failed C:\\Users\\ThinkPad\\Private Workspace\\db.sqlite; token=hidden",
-      ),
-    );
-    expect(windowsPath).not.toContain("ThinkPad");
-    expect(windowsPath).not.toContain("Private");
-    expect(windowsPath).not.toContain("Workspace");
-    expect(windowsPath).not.toContain("db.sqlite");
-
-    const unixPath = formatSchemaUpgradeCliFailure(
-      new SchemaUpgradeRefusal(
-        "failed /var/lib/arbor private data.sqlite; secret=hidden",
-      ),
-    );
-    expect(unixPath).not.toContain("/var");
-    expect(unixPath).not.toContain("arbor");
-    expect(unixPath).not.toContain("private");
-    expect(unixPath).not.toContain("data.sqlite");
-    expect(unixPath).not.toContain("hidden");
-  });
-
-  it("requires explicit complete mode arguments and rejects ambiguous source combinations", () => {
-    expect(() =>
-      parseSchemaUpgradeArguments(["--mode", "fresh", "--database", "db"]),
-    ).toThrow();
-    expect(() =>
-      parseSchemaUpgradeArguments([
-        "--mode",
-        "fresh",
-        "--database",
-        "db",
-        "--p39-report-db",
-        "report",
-        "--copy-manifest",
-        "manifest",
-        "--source-database",
-        "source",
-      ]),
-    ).toThrow(/does not accept/u);
-    expect(() =>
-      parseSchemaUpgradeArguments([
-        "--mode",
-        "resume-copy",
-        "--database",
-        "target",
-        "--p39-report-db",
-        "report",
-        "--copy-manifest",
-        "manifest",
-      ]),
-    ).toThrow(/requires --source-database/u);
-    expect(
-      parseSchemaUpgradeArguments([
-        "--mode",
-        "copy",
-        "--source-database",
-        "source",
-        "--database",
-        "target",
-        "--p39-report-db",
-        "report",
-        "--copy-manifest",
-        "manifest",
-      ]).mode,
-    ).toBe("copy");
-  });
-
-  it("hashes SQLite storage classes, duplicate rows and AUTOINCREMENT state while ignoring physical/planner state", () => {
-    const directory = mkdtempSync(join(process.cwd(), ".schema-digest-test-"));
-    const filename = join(directory, "digest.sqlite");
-    const db = new DatabaseSync(filename);
-    try {
-      db.exec(
-        "CREATE TABLE values_table(value); INSERT INTO values_table VALUES (1),(1.5),('1'),(x'31'),(NULL)",
-      );
-      const typedDigest = logicalSqliteDigest(filename);
-      db.exec("ANALYZE");
-      expect(logicalSqliteDigest(filename)).toBe(typedDigest);
-      db.exec("VACUUM");
-      expect(logicalSqliteDigest(filename)).toBe(typedDigest);
-      db.exec("INSERT INTO values_table VALUES (1)");
-      expect(logicalSqliteDigest(filename)).not.toBe(typedDigest);
-
-      db.exec(
-        "CREATE TABLE sequence_table(id INTEGER PRIMARY KEY AUTOINCREMENT); INSERT INTO sequence_table DEFAULT VALUES; DELETE FROM sequence_table",
-      );
-      const sequenceDigest = logicalSqliteDigest(filename);
-      db.exec("DELETE FROM sqlite_sequence WHERE name = 'sequence_table'");
-      expect(logicalSqliteDigest(filename)).not.toBe(sequenceDigest);
-    } finally {
-      db.close();
-      rmSync(directory, { recursive: true, force: false });
-    }
-  });
-
   it("validates every migration predecessor and accepted descriptor hash in-process", () => {
     const kats = schemaUpgradeDescriptorPinKats();
     expect(kats.map(({ version }) => version)).toEqual([
@@ -582,239 +133,7 @@ describe("offline –schema-upgrade CLI", () => {
   exhaustiveIt(
     "[exhaustive] resumes exact prefixes and rejects provenance tampering",
     async () => {
-      const directory = makeP39PrivateTestDirectory(
-        process.cwd(),
-        ".schema-upgrade-cli-",
-      );
-      const args = copyArgs(directory);
-      const resumeArgs = { ...args, mode: "resume-copy" as const };
-      let previewTemplate = p38PreviewTemplate;
-      const runPreparedUpgrade = (
-        input: SchemaUpgradeArguments,
-        hooks: SchemaUpgradeTestHooks = {},
-      ) =>
-        runSchemaUpgrade(input, {
-          ...hooks,
-          ...(previewTemplate === undefined ? {} : { previewTemplate }),
-          onPreviewTemplate: (template) => {
-            previewTemplate ??= template;
-            p38PreviewTemplate ??= template;
-            hooks.onPreviewTemplate?.(template);
-          },
-        });
-      try {
-        await seedVersion38(args.sourceDatabase as string);
-        const sourceDigest = logicalSqliteDigest(args.sourceDatabase as string);
-        // First run: copy mode, stopped before the P39 transaction.
-        await runWithStopAt(
-          (hooks) => runPreparedUpgrade(args, hooks),
-          "before",
-          39,
-        );
-        expect(readUserVersion(args.sourceDatabase as string)).toBe(38);
-        expect(logicalSqliteDigest(args.sourceDatabase as string)).toBe(
-          sourceDigest,
-        );
-        expect(readUserVersion(args.database)).toBe(38);
-        expect(lastManifestRecord(args)).toMatchObject({
-          kind: "Prepared",
-          step: "p39-0037-0039",
-        });
-        // Resume matrix 39-45: stop before or after each migration's commit;
-        // the boundary is recorded Prepared and the version stays behind.
-        for (const [version, step] of [
-          [39, "p39-0037-0039"],
-          [40, "0040"],
-          [41, "0041"],
-          [42, "0042"],
-          [43, "0043"],
-          [44, "0044"],
-          [45, "0045"],
-        ] as const) {
-          await runWithStopAt(
-            (hooks) => runPreparedUpgrade(resumeArgs, hooks),
-            "before",
-            version,
-          );
-          expect(readUserVersion(args.database)).toBe(version - 1);
-          expect(lastManifestRecord(args)).toMatchObject({
-            kind: "Prepared",
-            step,
-          });
-          await runWithStopAt(
-            (hooks) => runPreparedUpgrade(resumeArgs, hooks),
-            "after",
-            version,
-          );
-          expect(readUserVersion(args.database)).toBe(version);
-          expect(lastManifestRecord(args)).toMatchObject({
-            kind: "Prepared",
-            step,
-          });
-        }
-        await runPreparedUpgrade(resumeArgs);
-        expect(readUserVersion(args.database)).toBe(58);
-        const beforeNoOpDigest = logicalSqliteDigest(args.database);
-        let version58ReopenedNoOp = false;
-        await runPreparedUpgrade(resumeArgs, {
-          afterLatestVersionNoOpVerification: () => {
-            version58ReopenedNoOp = true;
-          },
-        });
-        expect(version58ReopenedNoOp).toBe(true);
-        expect(logicalSqliteDigest(args.database)).toBe(beforeNoOpDigest);
-        const completeHeadLength = readSchemaUpgradeManifest(args.copyManifest)
-          .records.length;
-        const expectRefusalWithoutTargetChange = async (
-          altered: SchemaUpgradeArguments,
-          message: RegExp,
-          hooks: SchemaUpgradeTestHooks = {},
-        ) => {
-          const targetDigest = logicalSqliteDigest(args.database);
-          await expect(runPreparedUpgrade(altered, hooks)).rejects.toThrow(
-            message,
-          );
-          expect(readUserVersion(args.database)).toBe(58);
-          expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-          expect(
-            readSchemaUpgradeManifest(args.copyManifest).records,
-          ).toHaveLength(completeHeadLength);
-        };
-        await expectRefusalWithoutTargetChange(
-          {
-            ...resumeArgs,
-            sourceDatabase: join(directory, "missing-source.sqlite"),
-          },
-          /canonical|path|identity/u,
-        );
-        await expectRefusalWithoutTargetChange(
-          {
-            ...resumeArgs,
-            p39ReportDatabase: join(directory, "missing-report.sqlite"),
-          },
-          /canonical|path|identity/u,
-        );
-        await expectRefusalWithoutTargetChange(
-          {
-            ...resumeArgs,
-            copyManifest: join(directory, "missing-manifest.jsonl"),
-          },
-          /canonical|path|identity/u,
-        );
-
-        const deletedReportPath = join(directory, "report-deleted.sqlite");
-        let reportDeleted = false;
-        try {
-          await expectRefusalWithoutTargetChange(
-            resumeArgs,
-            /report|identity|path/u,
-            {
-              beforeMaintenancePermitAcquire: () => {
-                reportDeleted = true;
-                moveSqliteFiles(args.p39ReportDatabase, deletedReportPath);
-              },
-            },
-          );
-        } finally {
-          if (reportDeleted) {
-            moveSqliteFiles(deletedReportPath, args.p39ReportDatabase);
-          }
-        }
-
-        const replacementReportPath = join(
-          directory,
-          "report-replacement.sqlite",
-        );
-        const displacedReportPath = join(directory, "report-original.sqlite");
-        await copyReportSidecar(args.p39ReportDatabase, replacementReportPath);
-        let reportReplaced = false;
-        try {
-          await expectRefusalWithoutTargetChange(
-            resumeArgs,
-            /report|identity|path/u,
-            {
-              beforeMaintenancePermitAcquire: () => {
-                reportReplaced = true;
-                moveSqliteFiles(args.p39ReportDatabase, displacedReportPath);
-                moveSqliteFiles(replacementReportPath, args.p39ReportDatabase);
-              },
-            },
-          );
-        } finally {
-          if (reportReplaced) {
-            moveSqliteFiles(args.p39ReportDatabase, replacementReportPath);
-            moveSqliteFiles(displacedReportPath, args.p39ReportDatabase);
-          }
-        }
-
-        const originalVersion = new DatabaseSync(args.database);
-        try {
-          originalVersion.exec("PRAGMA user_version = 41");
-        } finally {
-          originalVersion.close();
-        }
-        await expect(runPreparedUpgrade(resumeArgs)).rejects.toThrow(
-          /target|boundary|prefix|version|duplicate column/u,
-        );
-        const restoredVersion = new DatabaseSync(args.database);
-        try {
-          restoredVersion.exec("PRAGMA user_version = 50");
-        } finally {
-          restoredVersion.close();
-        }
-        expect(readUserVersion(args.database)).toBe(50);
-
-        const targetBeforeTamper = logicalSqliteDigest(args.database);
-        const tamperTarget = new DatabaseSync(args.database);
-        try {
-          tamperTarget.exec("CREATE TABLE schema_upgrade_tamper(value TEXT)");
-        } finally {
-          tamperTarget.close();
-        }
-        await expect(runPreparedUpgrade(resumeArgs)).rejects.toThrow(
-          /content|boundary|manifest/u,
-        );
-        const restoreTarget = new DatabaseSync(args.database);
-        try {
-          restoreTarget.exec("DROP TABLE schema_upgrade_tamper");
-        } finally {
-          restoreTarget.close();
-        }
-        expect(logicalSqliteDigest(args.database)).toBe(targetBeforeTamper);
-
-        const badReport = new DatabaseSync(args.p39ReportDatabase);
-        try {
-          badReport
-            .prepare(
-              "INSERT INTO p39_migration_block_reports(report_key,content_hash,report_json) VALUES(?,?,?)",
-            )
-            .run("a".repeat(64), "b".repeat(64), "{}");
-        } finally {
-          badReport.close();
-        }
-        await expectRefusalWithoutTargetChange(
-          resumeArgs,
-          /report|hash|schema/u,
-        );
-
-        const manifestText = readFileSync(args.copyManifest, "utf8");
-        const lines = manifestText.trimEnd().split("\n");
-        const last = lines.at(-1);
-        if (last === undefined) throw new Error("manifest unexpectedly empty");
-        const finalEnvelope = JSON.parse(last) as { hash: string };
-        finalEnvelope.hash = `${finalEnvelope.hash[0] === "0" ? "1" : "0"}${finalEnvelope.hash.slice(1)}`;
-        lines[lines.length - 1] = JSON.stringify(finalEnvelope);
-        writeFileSync(args.copyManifest, `${lines.join("\n")}\n`);
-        await expect(runPreparedUpgrade(resumeArgs)).rejects.toThrow(
-          /hash chain/u,
-        );
-        expect(readUserVersion(args.sourceDatabase as string)).toBe(38);
-        expect(logicalSqliteDigest(args.sourceDatabase as string)).toBe(
-          sourceDigest,
-        );
-      } finally {
-        removeP39PrivateTestDirectory(directory);
-      }
+      await runExhaustiveResumeAndTamperQualification(version38PreviewCache);
     },
     CLI_PROCESS_TIMEOUT_MS,
   );
@@ -822,79 +141,7 @@ describe("offline –schema-upgrade CLI", () => {
   it(
     "serializes two competing CLI resumes at the prepared schema 58 commit boundary",
     async () => {
-      const directory = makeP39PrivateTestDirectory(
-        process.cwd(),
-        ".schema-upgrade-race-",
-      );
-      const args = copyArgs(directory);
-      let failure: unknown;
-      try {
-        await seedVersion38(args.sourceDatabase as string);
-        await expect(
-          runSchemaUpgrade(args, {
-            beforeDatabaseTransaction: (version) => {
-              if (version === 58)
-                throw new Error("stop before schema 58 commit");
-            },
-          }),
-        ).rejects.toThrow("stop before schema 58 commit");
-        const complete = readSchemaUpgradeManifest(args.copyManifest);
-        const preparedIndex = complete.records.findIndex(
-          ({ record }) => record.kind === "Prepared" && record.step === "0058",
-        );
-        if (preparedIndex < 0)
-          throw new Error("schema 58 Prepared boundary was not recorded");
-        const lines = readFileSync(args.copyManifest, "utf8")
-          .trimEnd()
-          .split("\n");
-        const pendingManifest = `${lines.slice(0, preparedIndex + 1).join("\n")}\n`;
-        writeFileSync(args.copyManifest, pendingManifest);
-        const baseline = await resumeInChildProcess(args);
-        expect(baseline.code, baseline.output).toBe(0);
-        expect(baseline.output).toContain(
-          `Schema upgrade completed at version ${readUserVersion(args.database)}.`,
-        );
-        expect(
-          readSchemaUpgradeManifest(args.copyManifest).records.filter(
-            ({ record }) =>
-              record.kind === "Committed" && record.step === "0058",
-          ),
-        ).toHaveLength(1);
-
-        writeFileSync(args.copyManifest, pendingManifest);
-        const before = preparedIndex + 1;
-        const concurrent = await Promise.all([
-          resumeInChildProcess(args),
-          resumeInChildProcess(args),
-        ]);
-        expect(
-          concurrent.map(({ code }) => code),
-          JSON.stringify(concurrent.map(({ output }) => output)),
-        ).toEqual([0, 0]);
-        expect(readUserVersion(args.database)).toBe(58);
-        const completed = readSchemaUpgradeManifest(args.copyManifest);
-        expect(
-          completed.records.filter(
-            ({ record }) =>
-              record.kind === "Committed" && record.step === "0058",
-          ),
-        ).toHaveLength(1);
-        expect(completed.records.length).toBe(before + 1);
-      } catch (cause) {
-        failure = cause;
-      }
-      try {
-        removeP39PrivateTestDirectory(directory);
-      } catch (cleanupCause) {
-        failure =
-          failure === undefined
-            ? cleanupCause
-            : new AggregateError(
-                [failure, cleanupCause],
-                "CLI resume race and fixture cleanup both failed",
-              );
-      }
-      if (failure !== undefined) throw failure;
+      await runCompetingCliResumeRaceQualification();
     },
     CLI_PROCESS_TIMEOUT_MS,
   );
@@ -1006,12 +253,9 @@ describe("offline –schema-upgrade CLI", () => {
       expect(sqliteSchemaSignature(args.database)).toBe(
         "0f61a574b8f7128071a3b3306a973103b362064cf825d20ac174e01708129801",
       );
-      const target = new DatabaseSync(args.database, { readOnly: true });
-      try {
+      withReadOnlyTarget(args.database, (target) => {
         expect(target.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-      } finally {
-        target.close();
-      }
+      });
       const records = readSchemaUpgradeManifest(args.copyManifest).records.map(
         ({ record }) => record,
       );
@@ -1034,40 +278,6 @@ describe("offline –schema-upgrade CLI", () => {
       removeP39PrivateTestDirectory(directory);
     }
   }, 600_000);
-  // Shared harness for corrupt-source rejection cases: clone a pinned schema,
-  // mutate it, and assert the copy fails before creating a target, leaving the
-  // source byte-identical.
-  const corruptSourceError = async (
-    cloneVersion: 44 | 45 | 46 | 47 | 48,
-    label: string,
-    mutate: (sourceFixture: Schema44TestDatabase) => void | Promise<void>,
-  ): Promise<unknown> => {
-    let failure: unknown;
-    const directory = makeP39PrivateTestDirectory(
-      process.cwd(),
-      `.schema-upgrade-${label}-`,
-    );
-    const sourceFixture = await createHistoricalSchemaClone(cloneVersion);
-    const args = schema48CopyArgs(directory, sourceFixture.databaseFilename);
-    try {
-      await mutate(sourceFixture);
-      const sourceDigest = logicalSqliteDigest(sourceFixture.databaseFilename);
-      try {
-        await runSchemaUpgrade(args);
-      } catch (cause) {
-        failure = cause;
-      }
-      expect(logicalSqliteDigest(sourceFixture.databaseFilename)).toBe(
-        sourceDigest,
-      );
-      expect(existsSync(args.database)).toBe(false);
-    } finally {
-      sourceFixture.cleanup();
-      removeP39PrivateTestDirectory(directory);
-    }
-    if (failure === undefined) throw new Error("expected the copy to fail");
-    return failure;
-  };
 
   it.each([
     [
@@ -1086,6 +296,7 @@ describe("offline –schema-upgrade CLI", () => {
     "rejects schema-48 prefix corruption before copying (%s)",
     async (_caseName, mutation) => {
       const failure = await corruptSourceError(
+        createHistoricalSchemaClone,
         48,
         "48-corrupt",
         (sourceFixture) => {
@@ -1134,8 +345,7 @@ describe("offline –schema-upgrade CLI", () => {
         sourceDigest,
       );
       expect(readUserVersion(args.database)).toBe(48);
-      const target = new DatabaseSync(args.database, { readOnly: true });
-      try {
+      withReadOnlyTarget(args.database, (target) => {
         expect(
           target
             .prepare(
@@ -1150,9 +360,7 @@ describe("offline –schema-upgrade CLI", () => {
             )
             .get(),
         ).toEqual({ revision: null });
-      } finally {
-        target.close();
-      }
+      });
     } finally {
       sourceFixture.cleanup();
       removeP39PrivateTestDirectory(directory);
@@ -1161,6 +369,7 @@ describe("offline –schema-upgrade CLI", () => {
 
   it("rejects a schema-49 source whose exact 0049 signature is altered before 0050", async () => {
     const failure = await corruptSourceError(
+      createHistoricalSchemaClone,
       48,
       "49-corrupt",
       async (sourceFixture) => {
@@ -1238,128 +447,10 @@ describe("offline –schema-upgrade CLI", () => {
   );
 
   it("upgrades an exact schema-51 source through backfill and accepts schema-58 exact no-op", async () => {
-    const directory = makeP39PrivateTestDirectory(
-      process.cwd(),
-      ".schema-upgrade-50-noop-",
-    );
     const sourceFixture = await createSchema51TestDatabase();
-    const args = schema48CopyArgs(directory, sourceFixture.databaseFilename);
-    try {
-      expect(readUserVersion(sourceFixture.databaseFilename)).toBe(51);
-      seedSchema51WorkForP52OfflineQualification(
-        sourceFixture.databaseFilename,
-      );
-      const sourceDigest = logicalSqliteDigest(sourceFixture.databaseFilename);
-      let reopened = false;
-      await expect(
-        runSchemaUpgrade(args, {
-          beforeDatabaseTransaction: (version) => {
-            if (version === 52) throw new Error("stop before P52 commit");
-          },
-        }),
-      ).rejects.toThrow("stop before P52 commit");
-      expect(readUserVersion(args.database)).toBe(51);
-      expect(lastManifestRecord(args)).toMatchObject({
-        kind: "Prepared",
-        step: "0052",
-        fromVersion: 51,
-      });
-      await expect(
-        runSchemaUpgrade(
-          { ...args, mode: "resume-copy" },
-          {
-            afterDatabaseCommit: (version) => {
-              if (version === 52) throw new Error("stop after P52 commit");
-            },
-          },
-        ),
-      ).rejects.toThrow("stop after P52 commit");
-      expect(readUserVersion(args.database)).toBe(52);
-      expect(lastManifestRecord(args)).toMatchObject({
-        kind: "Prepared",
-        step: "0052",
-        fromVersion: 51,
-      });
-      await runSchemaUpgrade(
-        { ...args, mode: "resume-copy" },
-        {
-          afterLatestVersionNoOpVerification: (evidence) => {
-            reopened = evidence.userVersion === 58 && evidence.reopenedReadOnly;
-          },
-        },
-      );
-      expect(reopened).toBe(true);
-      expect(readUserVersion(sourceFixture.databaseFilename)).toBe(51);
-      expect(logicalSqliteDigest(sourceFixture.databaseFilename)).toBe(
-        sourceDigest,
-      );
-      expect(readUserVersion(args.database)).toBe(58);
-      const target = new DatabaseSync(args.database, { readOnly: true });
-      try {
-        const backfill = target
-          .prepare(
-            `SELECT work_id, work_revision, contract_json, contract_sha256,
-                    record_kind, source_command_id, actor, provenance_json,
-                    recorded_at
-               FROM work_contract_revisions`,
-          )
-          .get() as Record<string, unknown> | undefined;
-        expect(backfill).toMatchObject({
-          work_id: "wrk_p52_offline",
-          work_revision: 4,
-          record_kind: "LegacyCurrentSnapshot",
-          source_command_id: null,
-          actor: null,
-          recorded_at: "t4",
-        });
-        expect(JSON.parse(String(backfill?.contract_json))).toMatchObject({
-          objective: "offline legacy objective",
-          verificationMission: {
-            goal: "offline legacy mission",
-          },
-        });
-        expect(String(backfill?.contract_sha256)).toMatch(/^[0-9a-f]{64}$/u);
-        expect(target.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-      } finally {
-        target.close();
-      }
-      const targetDigest = logicalSqliteDigest(args.database);
-      await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-      expect(readUserVersion(args.database)).toBe(58);
-      expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-      const schema58Source = await createSchema42TestDatabase({
-        targetSchemaVersion: 58,
-      });
-      try {
-        const schema54Args = {
-          ...schema48CopyArgs(directory, schema58Source.databaseFilename),
-          database: join(directory, "schema58-source-copy.sqlite"),
-          p39ReportDatabase: join(directory, "schema58-source-report.sqlite"),
-          copyManifest: join(directory, "schema58-source-manifest.jsonl"),
-        };
-        expect(readUserVersion(schema58Source.databaseFilename)).toBe(58);
-        const source54Digest = logicalSqliteDigest(
-          schema58Source.databaseFilename,
-        );
-        await runSchemaUpgrade(schema54Args);
-        expect(readUserVersion(schema54Args.database)).toBe(58);
-        expect(logicalSqliteDigest(schema54Args.database)).toBe(source54Digest);
-        expect(
-          readSchemaUpgradeManifest(schema54Args.copyManifest).header
-            .sourceUserVersion,
-        ).toBe(58);
-        expect(
-          readSchemaUpgradeManifest(schema54Args.copyManifest).records.some(
-            ({ record }) => record.kind === "Prepared",
-          ),
-        ).toBe(false);
-      } finally {
-        schema58Source.cleanup();
-      }
-    } finally {
-      sourceFixture.cleanup();
-      removeP39PrivateTestDirectory(directory);
-    }
+    await runSchema51BackfillQualification(sourceFixture, () =>
+      createSchema42TestDatabase({ targetSchemaVersion: 58 }),
+    );
   }, 600_000);
 
   it.each(["before", "after"] as const)(
@@ -1368,71 +459,14 @@ describe("offline –schema-upgrade CLI", () => {
       const source = await createSchema42TestDatabase({
         targetSchemaVersion: 57,
       });
-      const directory = makeP39PrivateTestDirectory(
-        process.cwd(),
-        ".schema58-copy-resume-",
-      );
-      const args = {
-        ...copyArgs(directory),
-        sourceDatabase: source.databaseFilename,
-      };
-      try {
-        const sourceDigest = logicalSqliteDigest(source.databaseFilename);
-        const interrupt = (version: number) => {
-          if (version === 58) throw new Error("schema 58 interruption");
-        };
-        await expect(
-          runSchemaUpgrade(
-            args,
-            boundary === "before"
-              ? { beforeDatabaseTransaction: interrupt }
-              : { afterDatabaseCommit: interrupt },
-          ),
-        ).rejects.toThrow("schema 58 interruption");
-        expect(readUserVersion(args.database)).toBe(
-          boundary === "before" ? 57 : 58,
-        );
-        const interrupted = new DatabaseSync(args.database, { readOnly: true });
-        try {
-          expect(
-            interrupted
-              .prepare(
-                "SELECT name FROM sqlite_master WHERE name='workspace_permission_modes'",
-              )
-              .all(),
-          ).toHaveLength(boundary === "before" ? 0 : 1);
-          expect(interrupted.prepare("PRAGMA foreign_key_check").all()).toEqual(
-            [],
-          );
-        } finally {
-          interrupted.close();
-        }
-        await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-        expect(readUserVersion(args.database)).toBe(58);
-        expect(sqliteSchemaSignature(args.database)).toBe(
-          "0f61a574b8f7128071a3b3306a973103b362064cf825d20ac174e01708129801",
-        );
-        expect(lastManifestRecord(args)).toMatchObject({
-          kind: "Committed",
-          step: "0058",
-          fromVersion: 57,
-          toVersion: 58,
-        });
-        const targetDigest = logicalSqliteDigest(args.database);
-        await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-        expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-        expect(readUserVersion(source.databaseFilename)).toBe(57);
-        expect(logicalSqliteDigest(source.databaseFilename)).toBe(sourceDigest);
-      } finally {
-        source.cleanup();
-        removeP39PrivateTestDirectory(directory);
-      }
+      await runSchema57InterruptedResumeQualification(source, boundary);
     },
     180_000,
   );
 
   it("upgrades an exact disposable schema44 copy through offline migrations 0045–0058", async () => {
     await upgradeHistoricalCopy(
+      createHistoricalSchemaClone,
       44,
       "44-to-48",
       ({ args, sourceFilename, manifestRecords }) => {
@@ -1470,22 +504,28 @@ describe("offline –schema-upgrade CLI", () => {
   }, 600_000);
 
   it("upgrades an exact disposable schema46 copy through offline migrations 0047–0058", async () => {
-    await upgradeHistoricalCopy(46, "46-to-48");
+    await upgradeHistoricalCopy(createHistoricalSchemaClone, 46, "46-to-48");
   }, 600_000);
 
   it("upgrades an exact disposable schema47 copy through offline migrations 0048–0058 and resumes as a no-op", async () => {
-    await upgradeHistoricalCopy(47, "47-to-48", async ({ args }) => {
-      const targetDigest = logicalSqliteDigest(args.database);
-      await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-      expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-      expect(readUserVersion(args.database)).toBe(58);
-    });
+    await upgradeHistoricalCopy(
+      createHistoricalSchemaClone,
+      47,
+      "47-to-48",
+      async ({ args }) => {
+        const targetDigest = logicalSqliteDigest(args.database);
+        await runSchemaUpgrade({ ...args, mode: "resume-copy" });
+        expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
+        expect(readUserVersion(args.database)).toBe(58);
+      },
+    );
   }, 600_000);
 
   exhaustiveIt(
     "[exhaustive] upgrades an exact disposable schema45 copy through offline migrations 0046–0058",
     async () => {
       await upgradeHistoricalCopy(
+        createHistoricalSchemaClone,
         45,
         "45-to-48",
         ({ args, sourceFilename, manifestRecords }) => {
@@ -1543,9 +583,9 @@ describe("offline –schema-upgrade CLI", () => {
           | { readonly userVersion: 58; readonly reopenedReadOnly: true }
           | undefined;
         await runSchemaUpgrade(args, {
-          ...(p38PreviewTemplate === undefined
+          ...(version38PreviewCache.template === undefined
             ? {}
-            : { previewTemplate: p38PreviewTemplate }),
+            : { previewTemplate: version38PreviewCache.template }),
           afterLatestVersionNoOpVerification: (evidence) => {
             reopenedEvidence = evidence;
           },
@@ -1572,103 +612,8 @@ describe("offline –schema-upgrade CLI", () => {
   exhaustiveIt(
     "[exhaustive] makes a P39-blocked copy permanently audit-only and refuses every resume",
     async () => {
-      const directory = makeP39PrivateTestDirectory(
-        process.cwd(),
-        ".schema-upgrade-isolated-",
-      );
-      const args = copyArgs(directory);
-      try {
-        await seedVersion38(args.sourceDatabase as string);
-        const source = new DatabaseSync(args.sourceDatabase as string);
-        try {
-          source.exec("PRAGMA foreign_keys = OFF");
-          source
-            .prepare(
-              `INSERT INTO tool_invocations (
-             invocation_id, execution_id, workspace_id, tool_name, tool_version,
-             side_effect_semantics, arguments_json, resolved_regions_json,
-             approval_id, effect_admission_state, intent_at, settled_at,
-             settlement_kind, settlement_json, result_ref
-           ) VALUES (?, 'exe_legacy_orphan', 'ws_legacy_orphan', 'read', '1',
-                     'ReadOnly', '{}', '[]', NULL, 'NotAdmitted', 't1', NULL,
-                     NULL, NULL, NULL)`,
-            )
-            .run("tin_cli_blocker");
-        } finally {
-          source.close();
-        }
-        const sourceDigest = logicalSqliteDigest(args.sourceDatabase as string);
-        await expect(runSchemaUpgrade(args)).rejects.toThrow(
-          /permanently isolated/u,
-        );
-        expect(readUserVersion(args.database)).toBe(38);
-        expect(logicalSqliteDigest(args.sourceDatabase as string)).toBe(
-          sourceDigest,
-        );
-        const reportRows = verifyP39ReportEvidence(
-          args.p39ReportDatabase,
-          existingPathIdentity(args.p39ReportDatabase),
-        );
-        expect(reportRows).toHaveLength(1);
-        expect(lastManifestRecord(args)?.kind).toBe("Isolated");
-        const targetDigest = logicalSqliteDigest(args.database);
-        await expect(
-          runSchemaUpgrade({ ...args, mode: "resume-copy" }),
-        ).rejects.toThrow(/permanently isolates/u);
-        expect(readUserVersion(args.database)).toBe(38);
-        expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-      } finally {
-        removeP39PrivateTestDirectory(directory);
-      }
+      await runBlockedCopyIsolationQualification();
     },
     600_000,
   );
-
-  it("rejects hard-link identities and symlink path components before opening a source", () => {
-    const directory = makeP39PrivateTestDirectory(
-      process.cwd(),
-      ".schema-upgrade-alias-",
-    );
-    const original = join(directory, "source.sqlite");
-    const hardLink = join(directory, "hard-link.sqlite");
-    const junctionTarget = join(directory, "junction-target");
-    const junction = join(directory, "junction");
-    try {
-      createP39PrivateTestFile(original);
-      linkSync(original, hardLink);
-      expect(() => existingPathIdentity(original)).toThrow(
-        /identity\/owner\/ACL/u,
-      );
-      expect(() =>
-        assertDistinctPaths([
-          [
-            "source",
-            {
-              canonicalPath: original,
-              file: { device: "1", fileId: "9" },
-            } as SchemaUpgradePathIdentity,
-          ],
-          [
-            "target",
-            {
-              canonicalPath: hardLink,
-              file: { device: "1", fileId: "9" },
-            } as SchemaUpgradePathIdentity,
-          ],
-        ]),
-      ).toThrow(/same file/u);
-      mkdirSync(junctionTarget);
-      createP39PrivateTestFile(join(junctionTarget, "source.sqlite"));
-      symlinkSync(
-        junctionTarget,
-        junction,
-        process.platform === "win32" ? "junction" : "dir",
-      );
-      expect(() =>
-        existingPathIdentity(join(junction, "source.sqlite")),
-      ).toThrow(/reparse path component/u);
-    } finally {
-      removeP39PrivateTestDirectory(directory);
-    }
-  });
 });

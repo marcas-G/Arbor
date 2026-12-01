@@ -25,7 +25,6 @@ import {
   createCurrentSchemaTestDatabaseFactory,
   type Schema44TestDatabaseFactory,
 } from "../../../tests/support/schema44-database.js";
-import { buildTrustedLocalTestSingleWorkspaceLayer } from "./support/test-composition.js";
 import { admitExecution, evaluateAndSelect } from "../src/index.js";
 import {
   makeProjectResourceProfilePort,
@@ -56,6 +55,7 @@ import {
   workPayload,
   workspaceId,
 } from "./slice-acceptance-support.js";
+import { buildTrustedLocalTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 let schema44Factory: Schema44TestDatabaseFactory | undefined;
 const schema44Cleanups: Array<() => void> = [];
