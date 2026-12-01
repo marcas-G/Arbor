@@ -175,13 +175,10 @@ export function ConversationContextBar({
             type="button"
             className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-sm border border-transparent bg-surface-subtle px-2 py-1 text-left font-medium text-foreground transition-colors hover:border-border hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-wait disabled:opacity-60"
             aria-label={t("views.conversationTab.chooseModel")}
-            title={t("views.conversationTab.chooseModel")}
+            title={`${t("views.conversationTab.modelLabel")}: ${model}`}
             disabled={switchingModel !== null}
           >
             <Icon name="spark" size={14} className="shrink-0 text-branch" />
-            <span className="shrink-0 text-muted-foreground">
-              {t("views.conversationTab.modelLabel")}
-            </span>
             <span className="truncate">{model}</span>
             <Icon name="chevron" size={13} className="shrink-0 text-subtle" />
           </button>
@@ -260,22 +257,19 @@ export function ConversationContextBar({
       <button
         type="button"
         className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-sm border border-transparent bg-surface-subtle px-2 py-1 text-left font-medium text-foreground transition-colors hover:border-border hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-        title={t("views.conversationTab.manageModel")}
+        title={`${t("views.conversationTab.modelLabel")}: ${model}`}
         onClick={() => {
           navigate({ name: "settings", projectId });
         }}
       >
         <Icon name="spark" size={14} className="shrink-0 text-branch" />
-        <span className="shrink-0 text-muted-foreground">
-          {t("views.conversationTab.modelLabel")}
-        </span>
         <span className="truncate">{model}</span>
         <Icon name="settings" size={13} className="shrink-0 text-subtle" />
       </button>
     );
 
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1 text-caption text-muted-foreground">
+    <div className="mb-2 flex flex-wrap items-center gap-1 px-1 text-caption text-muted-foreground">
       <span className="sr-only">{t("views.conversationTab.contextLabel")}</span>
       {modelControl}
       <span className="sr-only" role="status" aria-live="polite">
@@ -288,8 +282,8 @@ export function ConversationContextBar({
       <button
         type="button"
         className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-sm border border-transparent bg-transparent px-1.5 py-1 text-left text-muted-foreground transition-colors hover:border-border hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-        title={t("views.conversationTab.manageCapability")}
-        aria-label={t("views.conversationTab.manageCapability")}
+        title={`${t("views.conversationTab.manageCapability")}: ${capability.label}`}
+        aria-label={`${t("views.conversationTab.capabilityLabel")}: ${capability.label}`}
         onClick={() => {
           navigate({
             name: "workspace",
@@ -300,18 +294,17 @@ export function ConversationContextBar({
         }}
       >
         <Icon name="shield-check" size={14} className="shrink-0 text-branch" />
-        <span>{t("views.conversationTab.capabilityLabel")}</span>
         <Badge tone={capability.tone}>{capability.label}</Badge>
       </button>
       <span
         className="h-4 w-px bg-border max-[48rem]:hidden"
         aria-hidden="true"
       />
-      <div className="inline-flex min-w-0 items-center gap-1.5 max-[48rem]:basis-full">
-        <span className="inline-flex shrink-0 items-center gap-1.5 px-1.5 text-muted-foreground">
-          <Icon name="settings" size={14} className="shrink-0 text-branch" />
-          <span>{t("views.conversationTab.permissionModeLabel")}</span>
-        </span>
+      <div
+        className="inline-flex min-w-0 items-center gap-1.5 max-[48rem]:basis-full"
+        title={t("views.conversationTab.permissionModeLabel")}
+      >
+        <Icon name="settings" size={14} className="shrink-0 text-branch" />
         <PermissionModeSwitch
           projectId={projectId}
           workspaceId={workspaceId}
