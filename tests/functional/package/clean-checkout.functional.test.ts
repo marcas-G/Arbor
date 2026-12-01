@@ -422,8 +422,7 @@ describe("release-functional clean committed checkout", () => {
         ...(process.env.DBUS_SESSION_BUS_ADDRESS === undefined
           ? {}
           : {
-              DBUS_SESSION_BUS_ADDRESS:
-                process.env.DBUS_SESSION_BUS_ADDRESS,
+              DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
             }),
       };
 
