@@ -46,6 +46,7 @@ export const shellEn: ShellMessages = {
     selectProject: "Select project",
     shortcutHint: "Ctrl K",
     projectCenter: "Project Center",
+    projectCenterIntro: "Open a long-lived project or create a new one.",
     newProject: "New Project",
     newProjectSubtitle: "Create a new long-lived project",
     backToList: "Back to project list",

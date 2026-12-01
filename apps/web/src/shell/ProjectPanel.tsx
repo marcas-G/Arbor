@@ -60,6 +60,19 @@ export function ProjectPanel({
             <Icon name="arrow-left" size={15} />
             {t("shell.projectSwitcher.backToList")}
           </button>
+          <div className={styles.projectPanelCreateIntro}>
+            <span className={styles.projectPanelCreateIcon} aria-hidden="true">
+              <Icon name="folder-plus" size={17} />
+            </span>
+            <div className="min-w-0">
+              <p className={styles.projectPanelCreateTitle}>
+                {t("shell.projectSwitcher.newProject")}
+              </p>
+              <p className={styles.projectPanelCreateNote}>
+                {t("shell.projectSwitcher.newProjectSubtitle")}
+              </p>
+            </div>
+          </div>
           {session.actor?.trim() && session.token !== null ? (
             <CreateProjectForm
               actor={session.actor}
@@ -79,6 +92,36 @@ export function ProjectPanel({
         </div>
       ) : (
         <div className={styles.projectPanel}>
+          <div className={styles.projectPanelHeader}>
+            <div className={styles.projectPanelHeaderCopy}>
+              <span
+                className={styles.projectPanelHeaderIcon}
+                aria-hidden="true"
+              >
+                <Icon name="folder-open" size={17} />
+              </span>
+              <div className="min-w-0">
+                <p className={styles.projectPanelHeaderTitle}>
+                  {t("shell.projectDirectory.ariaLabel")}
+                </p>
+                <p className={styles.projectPanelHeaderNote}>
+                  {t("shell.projectSwitcher.projectCenterIntro")}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={styles.projectPanelCreateButton}
+              aria-label={t("shell.projectSwitcher.newProject")}
+              onClick={() => setMode("create")}
+            >
+              <Icon name="folder-plus" size={17} />
+              <span>
+                <strong>{t("shell.projectSwitcher.newProject")}</strong>
+                <small>{t("shell.projectSwitcher.newProjectSubtitle")}</small>
+              </span>
+            </button>
+          </div>
           <ProjectDirectoryList
             currentProjectId={route?.projectId}
             onNavigate={(route) => {
@@ -90,18 +133,6 @@ export function ProjectPanel({
               close();
             }}
           />
-          <button
-            type="button"
-            className={styles.projectPanelCreateButton}
-            aria-label={t("shell.projectSwitcher.newProject")}
-            onClick={() => setMode("create")}
-          >
-            <Icon name="folder-plus" size={17} />
-            <span>
-              <strong>{t("shell.projectSwitcher.newProject")}</strong>
-              <small>{t("shell.projectSwitcher.newProjectSubtitle")}</small>
-            </span>
-          </button>
         </div>
       )}
     </Sheet>

@@ -45,6 +45,7 @@ export const shellZhCN: ShellMessages = {
     selectProject: "选择项目",
     shortcutHint: "Ctrl K",
     projectCenter: "项目中心",
+    projectCenterIntro: "打开持续推进的项目，或创建一个新的项目。",
     newProject: "新建项目",
     newProjectSubtitle: "创建一个可持续推进的新项目",
     backToList: "返回项目列表",

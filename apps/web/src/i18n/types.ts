@@ -52,6 +52,7 @@ export interface ShellMessages {
     readonly selectProject: string;
     readonly shortcutHint: string;
     readonly projectCenter: string;
+    readonly projectCenterIntro: string;
     readonly newProject: string;
     readonly newProjectSubtitle: string;
     readonly backToList: string;

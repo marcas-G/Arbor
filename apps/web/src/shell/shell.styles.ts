@@ -17,10 +17,23 @@ const styles = {
   projectName: "truncate text-small font-medium",
   projectPath: "truncate font-mono text-caption text-rail-muted",
   projectChevron: "text-rail-muted",
-  projectPanel: "grid gap-2",
-  projectPanelCreate: "grid gap-3 p-1",
+  projectPanel: "grid gap-ui-3",
+  projectPanelHeader:
+    "flex flex-col gap-ui-2 rounded-md border border-solid border-border bg-surface-subtle p-ui-3",
+  projectPanelHeaderCopy: "flex min-w-0 items-start gap-ui-2",
+  projectPanelHeaderIcon:
+    "grid size-8 shrink-0 place-items-center rounded-sm bg-card text-primary shadow-card",
+  projectPanelHeaderTitle: "m-0 text-small font-semibold text-foreground",
+  projectPanelHeaderNote: "m-0 mt-0.5 text-caption text-muted-foreground",
+  projectPanelCreate: "grid gap-ui-3 p-1",
+  projectPanelCreateIntro:
+    "flex items-start gap-ui-2 border-b border-solid border-border px-1 pb-ui-3",
+  projectPanelCreateIcon:
+    "grid size-8 shrink-0 place-items-center rounded-sm bg-accent text-accent-foreground",
+  projectPanelCreateTitle: "m-0 text-small font-semibold text-foreground",
+  projectPanelCreateNote: "m-0 mt-0.5 text-caption text-muted-foreground",
   projectPanelCreateButton:
-    "flex min-h-9 items-center gap-2 rounded-sm border-0 bg-transparent px-2 text-left font-sans text-small font-medium text-foreground hover:bg-accent cursor-pointer [&_small]:sr-only",
+    "flex min-h-10 items-center gap-2 rounded-sm border border-solid border-primary/30 bg-accent px-3 text-left font-sans text-small font-medium text-accent-foreground hover:border-primary hover:bg-accent cursor-pointer [&_small]:sr-only",
   projectPanelBack:
     "inline-flex min-h-8 items-center gap-1.5 justify-self-start rounded-sm border-0 bg-transparent px-2 py-1 font-sans text-small text-muted-foreground cursor-pointer hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
   navSection: "grid gap-ui-2",
