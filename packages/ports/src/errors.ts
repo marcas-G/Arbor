@@ -33,6 +33,7 @@ export type RepositoryFailure<Tag extends string> =
 export type ProjectRepositoryError = RepositoryFailure<"ProjectRepository">;
 export type WorkspaceRepositoryError = RepositoryFailure<"WorkspaceRepository">;
 export type WorkRepositoryError = RepositoryFailure<"WorkRepository">;
+export type WorkSealingStoreError = RepositoryFailure<"WorkSealingStore">;
 export type SessionRepositoryError = RepositoryFailure<"SessionRepository">;
 export interface SessionSourceConflict {
   readonly _tag: "SessionSourceConflict";

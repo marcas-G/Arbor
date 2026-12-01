@@ -81,9 +81,11 @@ describe("legacy-adoption evidence Attention migration", () => {
       requiresUserVersion: 46,
       offlineOnly: true,
     });
-    expect(CURRENT_MIGRATIONS.map(({ id }) => id).slice(-10)).toEqual([
-      49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-    ]);
+    expect(
+      CURRENT_MIGRATIONS.filter(({ id }) => id <= 57)
+        .map(({ id }) => id)
+        .slice(-9),
+    ).toEqual([49, 50, 51, 52, 53, 54, 55, 56, 57]);
 
     const from46 = await createSchema46Clone();
     const from44 = createSchema44Clone();

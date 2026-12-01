@@ -10,13 +10,8 @@ import type {
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { type WebSocket, WebSocketServer } from "ws";
-import { type ModelSetup, ModelSetupError } from "../model-setup.js";
-import {
-  type HostProjectDirectories,
-  ProjectDirectoryError,
-} from "../project-directories.js";
-import type { RuntimeInfo } from "../runtime-info.js";
-import type { AuthenticatorService } from "./auth.js";
+import { ModelSetupError } from "../model-setup.js";
+import { ProjectDirectoryError } from "../project-directories.js";
 import { LOCAL_PRINCIPAL } from "./auth.js";
 import type { TransportResponse } from "./contracts.js";
 import {
@@ -37,6 +32,7 @@ import {
   isLoopbackListenerHost,
   readJsonBody as readBody,
   sendJson,
+  type V1TransportConfig,
 } from "./v1-routes.js";
 import type { WebSocketFrame, WebSocketShell } from "./websocket.js";
 
@@ -47,27 +43,19 @@ import type { WebSocketFrame, WebSocketShell } from "./websocket.js";
  * Transport semantics stay in the frozen pure shells; this file is wiring.
  */
 
-export interface WebTransportConfig {
+export interface WebTransportConfig extends V1TransportConfig {
   readonly http: HttpShell;
   readonly webSocket: WebSocketShell;
-  readonly authenticator?: AuthenticatorService | undefined;
-  /** Explicit composition fact; do not infer configured auth from the
-   * AuthenticatorService object because Composition supplies a local fallback. */
-  readonly authenticatorConfigured: boolean;
   readonly conversationProgress?: ConversationProgressHub | undefined;
   /** Journal-tail watermark source (SqlClient-backed). */
   readonly sql: SqlClient;
   readonly projectDirectory: ProjectDirectoryService;
   /** P12 host-owned Profile registry; absent means an empty catalog. */
   readonly projectResourceProfiles?: ProjectResourceProfilePortService;
-  readonly projectDirectories?: HostProjectDirectories;
   /** Vite build output; absent disables static hosting. */
   readonly staticRoot?: string | undefined;
-  readonly host?: string | undefined;
   readonly port?: number | undefined;
   readonly pollIntervalMs?: number | undefined;
-  readonly runtimeInfo?: RuntimeInfo;
-  readonly modelSetup?: ModelSetup;
 }
 
 export interface WebTransportHandle {

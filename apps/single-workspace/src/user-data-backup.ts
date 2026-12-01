@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
+  createReadStream,
   existsSync,
   fstatSync,
   fsyncSync,
@@ -148,10 +149,119 @@ const inspectOrCopy = (
   }
 };
 
-const validateDatabase = (database: DatabaseSync): void => {
+/** Stream a blob read-only through a no-follow stream, verifying ownership on
+ * the opened descriptor before writing exclusively to the private target. */
+const copyBlobNoFollow = (
+  source: string,
+  target: string,
+): Promise<Omit<BackupFile, "path">> =>
+  new Promise((resolveCopy, rejectCopy) => {
+    let output: number | undefined;
+    const hash = createHash("sha256");
+    let bytes = 0;
+    let settled = false;
+    const closeOutput = (): void => {
+      if (output !== undefined) {
+        const fd = output;
+        output = undefined;
+        closeSync(fd);
+      }
+    };
+    const fail = (error: unknown): void => {
+      if (settled) return;
+      settled = true;
+      closeOutput();
+      rejectCopy(error);
+    };
+    let expectedStat: ReturnType<typeof lstatSync>;
+    try {
+      expectedStat = lstatSync(source);
+      if (
+        expectedStat.isSymbolicLink() ||
+        !expectedStat.isFile() ||
+        (process.getuid !== undefined && expectedStat.uid !== process.getuid())
+      ) {
+        fail(
+          new UserDataBackupError(
+            "backup-content-must-be-an-owned-regular-file",
+          ),
+        );
+        return;
+      }
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    const stream = createReadStream(source, {
+      flags: "r",
+      highWaterMark: 64 * 1024,
+    });
+    stream.on("open", (fd) => {
+      try {
+        const stat = fstatSync(fd);
+        if (
+          !stat.isFile() ||
+          stat.ino !== expectedStat.ino ||
+          stat.dev !== expectedStat.dev ||
+          (process.getuid !== undefined && stat.uid !== process.getuid())
+        ) {
+          stream.destroy(
+            new UserDataBackupError(
+              "backup-content-must-be-an-owned-regular-file",
+            ),
+          );
+          return;
+        }
+        output = openSync(target, "wx", 0o600);
+      } catch (error) {
+        stream.destroy(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+      }
+    });
+    stream.on("data", (chunk: string | Buffer) => {
+      const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      try {
+        hash.update(buffer);
+        if (output !== undefined) {
+          let written = 0;
+          while (written < buffer.length) {
+            written += writeSync(
+              output,
+              buffer,
+              written,
+              buffer.length - written,
+            );
+          }
+        }
+        bytes += buffer.length;
+      } catch (error) {
+        stream.destroy(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+      }
+    });
+    stream.on("error", fail);
+    stream.on("end", () => {
+      if (settled) return;
+      try {
+        if (output !== undefined) fsyncSync(output);
+        closeOutput();
+        settled = true;
+        resolveCopy({ bytes, sha256: hash.digest("hex") });
+      } catch (error) {
+        fail(error);
+      }
+    });
+  });
+
+const validateDatabase = (
+  database: DatabaseSync,
+  expectedSchemaVersion: number = CURRENT_SCHEMA_VERSION,
+): void => {
   if (
     database.prepare("PRAGMA user_version").get()?.user_version !==
-    CURRENT_SCHEMA_VERSION
+    expectedSchemaVersion
   ) {
     refuse("only-current-database-format-is-supported-no-upgrade-performed");
   }
@@ -166,9 +276,10 @@ const validateDatabase = (database: DatabaseSync): void => {
   }
 };
 
-const withMaintenance = async <A>(
+export const withMaintenance = async <A>(
   databaseFile: string,
   body: () => Promise<A>,
+  busyTimeoutMs = 1000,
 ): Promise<A> => {
   const lock = databaseWriterLockFilename(databaseFile);
   if (typeof lock !== "string")
@@ -194,7 +305,7 @@ const withMaintenance = async <A>(
               }),
             (permit) => releaseDatabaseWriterPermit(permit).pipe(Effect.orDie),
           ),
-          databaseWriterLockLayer(lock, 1000),
+          databaseWriterLockLayer(lock, busyTimeoutMs),
         ),
       ),
     );
@@ -210,7 +321,7 @@ const withMaintenance = async <A>(
 
 // The typed reference inventory is defined below; arbitrary 64-character hashes
 // (provider fingerprints, command digests, etc.) are not Blob references.
-const referencedBlobs = (database: DatabaseSync): Set<string> => {
+export const referencedBlobs = (database: DatabaseSync): Set<string> => {
   const refs = new Set<string>();
   const add = (value: unknown): void => {
     if (typeof value === "string" && casPattern.test(value)) refs.add(value);
@@ -313,20 +424,29 @@ const directoryEntries = (directory: string, pattern: RegExp): string[] => {
     .sort();
 };
 
-/** Stopped-service backup: one real P39 permit spans SQLite + Blob + registry. */
+export interface UserDataBackupOptions {
+  readonly expectedSchemaVersion?: number;
+  readonly disableTmpFallback?: boolean;
+  readonly online?: boolean;
+}
+
+/** Stopped-service backup (or online daemon backup when `options.online` is true). */
 export const createUserDataBackup = async (
   databaseFile: string,
   destination: string,
+  options: UserDataBackupOptions = {},
 ): Promise<UserDataBackupManifest> => {
+  const expectedSchemaVersion =
+    options.expectedSchemaVersion ?? CURRENT_SCHEMA_VERSION;
   const source = resolve(databaseFile);
   canonicalDirectory(dirname(source));
   if (realpathSync(source) !== source)
     refuse("database-symlinks-are-not-supported");
-  return withMaintenance(source, async () => {
+  const runBackup = async (): Promise<UserDataBackupManifest> => {
     const root = newDirectory(destination);
     const database = new DatabaseSync(source, { readOnly: true });
     try {
-      validateDatabase(database);
+      validateDatabase(database, expectedSchemaVersion);
       const refs = referencedBlobs(database);
       const persistent = `${source}.blobs`;
       const blobNames = new Set([
@@ -347,7 +467,7 @@ export const createUserDataBackup = async (
         snapshot.exec(
           "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL",
         );
-        validateDatabase(snapshot);
+        validateDatabase(snapshot, expectedSchemaVersion);
       } finally {
         snapshot.close();
       }
@@ -362,13 +482,16 @@ export const createUserDataBackup = async (
         ...inspectOrCopy(join(root, "arbor.db")),
       });
       for (const ref of [...blobNames].sort()) {
-        const location = existsSync(join(persistent, ref))
-          ? join(persistent, ref)
-          : join(tmpdir(), "arbor-blobs", ref);
+        const persistentPath = join(persistent, ref);
+        const location = existsSync(persistentPath)
+          ? persistentPath
+          : options.disableTmpFallback === true
+            ? persistentPath
+            : join(tmpdir(), "arbor-blobs", ref);
         if (!existsSync(location)) refuse("referenced-content-is-missing");
         canonicalDirectory(dirname(location));
         const path = `arbor.db.blobs/${ref}`;
-        const info = inspectOrCopy(location, join(root, path));
+        const info = await copyBlobNoFollow(location, join(root, path));
         if (info.sha256 !== ref) refuse("blob-content-hash-mismatch");
         files.push({ path, ...info });
       }
@@ -382,7 +505,7 @@ export const createUserDataBackup = async (
       const manifest: UserDataBackupManifest = {
         format: "arbor-user-data",
         version: 1,
-        schema: CURRENT_SCHEMA_VERSION,
+        schema: expectedSchemaVersion,
         createdAt: new Date().toISOString(),
         files,
         excluded: exclusions,
@@ -400,12 +523,18 @@ export const createUserDataBackup = async (
     } finally {
       database.close();
     }
-  });
+  };
+  return options.online === true
+    ? runBackup()
+    : withMaintenance(source, runBackup);
 };
 
 export const verifyUserDataBackup = (
   directory: string,
+  options: { readonly expectedSchemaVersion?: number } = {},
 ): UserDataBackupManifest => {
+  const expectedSchemaVersion =
+    options.expectedSchemaVersion ?? CURRENT_SCHEMA_VERSION;
   const root = canonicalDirectory(directory);
   inspectOrCopy(join(root, manifestName));
   const parsed: unknown = JSON.parse(
@@ -419,7 +548,7 @@ export const verifyUserDataBackup = (
     !("version" in parsed) ||
     parsed.version !== 1 ||
     !("schema" in parsed) ||
-    parsed.schema !== CURRENT_SCHEMA_VERSION ||
+    parsed.schema !== expectedSchemaVersion ||
     !("createdAt" in parsed) ||
     typeof parsed.createdAt !== "string" ||
     !Number.isFinite(Date.parse(parsed.createdAt)) ||
@@ -484,7 +613,7 @@ export const verifyUserDataBackup = (
     refuse("backup-inventory-does-not-match-files");
   const database = new DatabaseSync(join(root, "arbor.db"), { readOnly: true });
   try {
-    validateDatabase(database);
+    validateDatabase(database, expectedSchemaVersion);
     if (
       symbolicSnapshotCount(database) !==
       manifest.symbolicEnvironmentSnapshotReferences
@@ -507,9 +636,12 @@ export const verifyUserDataBackup = (
 export const restoreUserDataBackup = async (
   directory: string,
   destination: string,
+  options: { readonly expectedSchemaVersion?: number } = {},
 ): Promise<{ readonly invalidatedLeases: number }> => {
+  const expectedSchemaVersion =
+    options.expectedSchemaVersion ?? CURRENT_SCHEMA_VERSION;
   const source = canonicalDirectory(directory);
-  const manifest = verifyUserDataBackup(source);
+  const manifest = verifyUserDataBackup(source, { expectedSchemaVersion });
   const target = newDirectory(destination);
   writePrivate(
     join(target, RESTORE_INCOMPLETE_MARKER),
@@ -532,7 +664,7 @@ export const restoreUserDataBackup = async (
       const database = new DatabaseSync(join(target, "arbor.db"));
       try {
         database.exec("PRAGMA synchronous = FULL; BEGIN IMMEDIATE");
-        validateDatabase(database);
+        validateDatabase(database, expectedSchemaVersion);
         const leases = database
           .prepare(
             "SELECT execution_id, worker_id, worker_incarnation_id, generation FROM execution_leases",
@@ -575,6 +707,7 @@ export const restoreUserDataBackup = async (
         database.close();
       }
     },
+    5000,
   );
   syncDirectory(join(target, "arbor.db.blobs"));
   syncDirectory(join(target, "arbor.db.project-directories"));

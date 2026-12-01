@@ -1,4 +1,9 @@
-import type { ProjectId, WorkId, WorkspaceId } from "@arbor/domain";
+import {
+  isWorkSealed,
+  type ProjectId,
+  type WorkId,
+  type WorkspaceId,
+} from "@arbor/domain";
 import {
   AcceptanceRepository,
   CompletionHoldRead,
@@ -106,7 +111,10 @@ export const DependencyAwareRunnableWorkSourceLive: Layer.Layer<
       Effect.gen(function* () {
         const body = Effect.gen(function* () {
           const workspace = yield* workspaces.findById(workspaceId);
-          const open = yield* works.listByWorkspace(workspaceId, "Open");
+          const open = (yield* works.listByWorkspace(
+            workspaceId,
+            "Open",
+          )).filter((work) => !isWorkSealed(work));
           const openIds = open.map((work) => work.workId);
           const held = new Set<WorkId>();
           // The completion-hold faces are persistence-optional: whether the

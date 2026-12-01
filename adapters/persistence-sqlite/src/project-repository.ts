@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
 import {
   isProjectResourceSource,
   type Project,
+  type ProjectDirectoryRebindMetadata,
   type ProjectId,
   type ProjectPolicy,
+  type ProjectResourceSource,
   type Revision,
   type WorkspaceId,
 } from "@arbor/domain";
@@ -37,7 +40,21 @@ interface ProjectRow {
   readonly revision: number;
 }
 
-const toProject = (row: ProjectRow): Project | undefined => {
+interface ProjectRebindAuditRow {
+  readonly audit_id: string;
+  readonly project_id: string;
+  readonly previous_resource_source_json: string;
+  readonly new_resource_source_json: string;
+  readonly new_directory_path: string;
+  readonly rebound_revision: number;
+  readonly rebound_at: string;
+  readonly audit_summary: string;
+}
+
+const toProject = (
+  row: ProjectRow,
+  rebindRow?: ProjectRebindAuditRow,
+): Project | undefined => {
   let resourceSource: unknown;
   try {
     resourceSource = JSON.parse(row.resource_source_json);
@@ -45,6 +62,23 @@ const toProject = (row: ProjectRow): Project | undefined => {
     return undefined;
   }
   if (!isProjectResourceSource(resourceSource)) return undefined;
+  let directoryRebind: ProjectDirectoryRebindMetadata | undefined;
+  if (rebindRow !== undefined) {
+    let previousSource: unknown;
+    try {
+      previousSource = JSON.parse(rebindRow.previous_resource_source_json);
+    } catch {
+      return undefined;
+    }
+    if (!isProjectResourceSource(previousSource)) return undefined;
+    directoryRebind = {
+      directoryPath: rebindRow.new_directory_path,
+      previousResourceSource: previousSource as ProjectResourceSource,
+      reboundAt: rebindRow.rebound_at,
+      reboundRevision: Number(rebindRow.rebound_revision) as Revision,
+      auditSummary: rebindRow.audit_summary,
+    };
+  }
   return {
     projectId: row.project_id as ProjectId,
     name: row.name,
@@ -59,6 +93,7 @@ const toProject = (row: ProjectRow): Project | undefined => {
     resourceSource,
     lifecycle: row.lifecycle,
     revision: Number(row.revision) as Revision,
+    ...(directoryRebind !== undefined ? { directoryRebind } : {}),
   };
 };
 
@@ -77,6 +112,20 @@ export const ProjectRepositoryLive: Layer.Layer<
     const conflict: ProjectRepositoryError = {
       _tag: "ProjectRepositoryRevisionConflict",
     };
+    const hasRebindAuditTable = (): Effect.Effect<
+      boolean,
+      ProjectRepositoryError,
+      TransactionScope
+    > =>
+      Effect.gen(function* () {
+        yield* TransactionScope;
+        const rows = yield* run(
+          sql.unsafe<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'project_directory_rebind_audit' LIMIT 1",
+          ),
+        );
+        return rows.length > 0;
+      });
     return ProjectRepository.of({
       isDirectoryLinked: (path) =>
         Effect.gen(function* () {
@@ -104,7 +153,16 @@ export const ProjectRepositoryLive: Layer.Layer<
           );
           const row = rows[0];
           if (row === undefined) return Option.none();
-          const project = toProject(row);
+          const auditExists = yield* hasRebindAuditTable();
+          const rebindRows = auditExists
+            ? yield* run(
+                sql.unsafe<ProjectRebindAuditRow>(
+                  "SELECT * FROM project_directory_rebind_audit WHERE project_id = ? ORDER BY rebound_revision DESC LIMIT 1",
+                  [projectId],
+                ),
+              )
+            : [];
+          const project = toProject(row, rebindRows[0]);
           if (project === undefined) {
             return yield* Effect.fail(
               persistenceCorruption(
@@ -194,6 +252,52 @@ export const ProjectRepositoryLive: Layer.Layer<
           if (rows.length === 0) {
             return yield* Effect.fail(conflict);
           }
+        }),
+      rebindResourceSourceIfRevision: (
+        projectId,
+        expectedRevision,
+        resourceSource,
+        newRevision,
+        rebindAudit,
+        auditId,
+      ) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const now = yield* clock.now();
+          const rows = yield* run(
+            sql.unsafe<{ project_id: string }>(
+              "UPDATE projects SET resource_source_json = ?, revision = ?, updated_at = ? WHERE project_id = ? AND lifecycle = 'Open' AND revision = ? RETURNING project_id",
+              [
+                json(resourceSource),
+                newRevision,
+                now,
+                projectId,
+                expectedRevision,
+              ],
+            ),
+          );
+          if (rows.length === 0) {
+            return yield* Effect.fail(conflict);
+          }
+          yield* run(
+            sql.unsafe(
+              `INSERT INTO project_directory_rebind_audit (
+                audit_id, project_id, previous_resource_source_json,
+                new_resource_source_json, new_directory_path,
+                rebound_revision, rebound_at, audit_summary
+              ) VALUES (?,?,?,?,?,?,?,?)`,
+              [
+                auditId ?? `aud_${randomUUID()}`,
+                projectId,
+                json(rebindAudit.previousResourceSource),
+                json(resourceSource),
+                rebindAudit.directoryPath,
+                rebindAudit.reboundRevision,
+                rebindAudit.reboundAt,
+                rebindAudit.auditSummary,
+              ],
+            ),
+          );
         }),
     });
   }),

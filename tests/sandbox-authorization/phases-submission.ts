@@ -1,16 +1,10 @@
 import { Effect } from "effect";
 import { expect } from "vitest";
-import {
-  layer,
-  runMigrations,
-  V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
-} from "../../adapters/persistence-sqlite/src/index.js";
-import { P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION } from "../../adapters/persistence-sqlite/src/workspace-sandbox-authorization-migration.js";
 import { buildSingleWorkspaceLayer } from "../../apps/single-workspace/src/composition.js";
 import { makeExternalSubmissionFromServices } from "../../apps/single-workspace/src/transport/composition.js";
 import { ProjectionQueryPort } from "../../packages/ports/src/index.js";
+import { createCurrentSchemaTestDatabase } from "../support/schema44-database.js";
 import {
-  factory,
   human,
   humanContext,
   now,
@@ -22,21 +16,11 @@ import {
 } from "./support.js";
 
 export const retainsAuthorizationAcrossReopenings = async (): Promise<void> => {
-  const fixture = factory.create();
+  const fixture = await createCurrentSchemaTestDatabase({
+    prefix: ".workspace-authorization-current-",
+  });
   try {
     seed(fixture.databaseFilename);
-    await Effect.runPromise(
-      Effect.provide(
-        runMigrations(
-          [
-            P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
-            V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
-          ],
-          { allowOfflineOnly: true },
-        ),
-        layer({ filename: fixture.databaseFilename }),
-      ),
-    );
     const open = () =>
       buildSingleWorkspaceLayer({
         databaseFile: fixture.databaseFilename,

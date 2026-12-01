@@ -592,6 +592,7 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
         `SELECT DISTINCT w.workspace_id AS workspace_id
            FROM works w JOIN workspaces ws ON ws.workspace_id = w.workspace_id
           WHERE w.lifecycle = 'Open' AND ws.lifecycle = 'Active'
+            AND NOT EXISTS (SELECT 1 FROM work_sealing_records s WHERE s.work_id = w.work_id)
           UNION
          SELECT root_workspace_id AS workspace_id FROM projects WHERE lifecycle = 'Open'`,
       );
@@ -635,24 +636,16 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
           authenticator: boundary.authenticator,
           authenticatorConfigured: boundary.authenticatorConfigured,
           runtimeInfo,
-          ...(config.modelSetup === undefined
-            ? {}
-            : { modelSetup: config.modelSetup }),
+          modelSetup: config.modelSetup,
           sql,
           projectDirectory,
           projectResourceProfiles,
-          ...(config.projectDirectories === undefined
-            ? {}
-            : { projectDirectories: config.projectDirectories }),
-          ...(config.webTransport?.staticRoot !== undefined
-            ? { staticRoot: config.webTransport.staticRoot }
-            : {}),
-          ...(config.webTransport?.port !== undefined
-            ? { port: config.webTransport.port }
-            : {}),
-          ...(config.webTransport?.host !== undefined
-            ? { host: config.webTransport.host }
-            : {}),
+          projectDirectories: config.projectDirectories,
+          databaseFile: config.databaseFile,
+          blobRoot: config.blobRoot,
+          staticRoot: config.webTransport?.staticRoot,
+          port: config.webTransport?.port,
+          host: config.webTransport?.host,
         }),
       );
       webTransportHandle = handle;

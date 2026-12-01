@@ -87,9 +87,8 @@ import {
 } from "./schema-upgrade-pins.js";
 
 /** Offline resume may hold the permit while checking trusted file provenance
- * and applying several schema transactions. A competing resume can wait up to
- * the CLI qualification window; lock timeout still fails closed. Runtime
- * callers retain the P39 default. */
+ * and applying several schema transactions. Lock timeout still fails closed;
+ * runtime callers retain the P39 default. */
 const CLI_MAINTENANCE_PERMIT_BUSY_TIMEOUT_MS = 1_200_000;
 const MAX_CLI_FAILURE_DETAIL_LENGTH = 512;
 
@@ -2156,6 +2155,7 @@ const runP39AndSuffix = async (
           );
         },
         {
+          expectedLatestSchemaVersion: 58,
           reportMustAlreadyExist,
           onPhase: (phase) => {
             failurePhase = phase;

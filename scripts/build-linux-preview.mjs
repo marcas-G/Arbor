@@ -86,8 +86,13 @@ try {
     recursive: true,
     verbatimSymlinks: true,
   });
-  mkdirSync(join(bundle, "scripts"));
-  for (const script of ["start-user.mjs", "user-runtime.mjs"])
+  mkdirSync(join(bundle, "scripts/cli"), { recursive: true });
+  for (const script of [
+    "start-user.mjs",
+    "user-runtime.mjs",
+    "cli/i18n-cli.mjs",
+    "cli/upgrade-cli.mjs",
+  ])
     copyFileSync(
       join(root, "scripts", script),
       join(bundle, "scripts", script),
