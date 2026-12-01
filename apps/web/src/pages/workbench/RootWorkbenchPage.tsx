@@ -601,11 +601,12 @@ export function RootWorkbenchPage({
           aria-pressed={mobilePane === "tree"}
           className={
             mobilePane === "tree"
-              ? "min-h-8 flex-1 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-accent-foreground"
-              : "min-h-8 flex-1 rounded-sm border border-solid border-border bg-card font-sans text-caption font-medium text-muted-foreground"
+              ? "inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-accent-foreground"
+              : "inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-sm border border-solid border-border bg-card font-sans text-caption font-medium text-muted-foreground"
           }
           onClick={() => setMobilePane("tree")}
         >
+          <Icon name="folder-tree" size={14} />
           {t("views.workbench.treeTitle")}
         </button>
         <button
@@ -613,11 +614,12 @@ export function RootWorkbenchPage({
           aria-pressed={mobilePane === "conversation"}
           className={
             mobilePane === "conversation"
-              ? "min-h-8 flex-1 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-accent-foreground"
-              : "min-h-8 flex-1 rounded-sm border border-solid border-border bg-card font-sans text-caption font-medium text-muted-foreground"
+              ? "inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-accent-foreground"
+              : "inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-sm border border-solid border-border bg-card font-sans text-caption font-medium text-muted-foreground"
           }
           onClick={() => setMobilePane("conversation")}
         >
+          <Icon name="conversation" size={14} />
           {t("views.workbench.chatTitle")}
         </button>
       </fieldset>

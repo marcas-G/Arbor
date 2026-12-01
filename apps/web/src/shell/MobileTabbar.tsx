@@ -89,6 +89,7 @@ export function MobileTabbar({
                 navigate({ name: "usage", projectId: route.projectId });
             }}
           >
+            <Icon name="usage" size={16} className="mr-2" />
             {t("shell.nav.usage")}
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -98,6 +99,7 @@ export function MobileTabbar({
                 navigate({ name: "settings", projectId: route.projectId });
             }}
           >
+            <Icon name="settings" size={16} className="mr-2" />
             {t("shell.nav.settings")}
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -105,9 +107,11 @@ export function MobileTabbar({
               void queryClient.invalidateQueries({ queryKey: ["view"] });
             }}
           >
+            <Icon name="refresh" size={16} className="mr-2" />
             {t("shell.nav.refreshData")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={session.clearSession}>
+            <Icon name="disconnect" size={16} className="mr-2" />
             {t("shell.session.disconnect")}
           </DropdownMenuItem>
         </DropdownMenuContent>

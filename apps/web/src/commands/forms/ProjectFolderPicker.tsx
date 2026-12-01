@@ -335,10 +335,11 @@ export function ProjectFolderPicker({
                         variant="quiet"
                         disabled={disabled}
                         aria-label={`${t("governance.forms.folderSelectEntry")} ${entry.name}`}
-                        className="min-h-6 h-6 px-2 py-0 text-caption"
+                        title={`${t("governance.forms.folderSelectEntry")} ${entry.name}`}
+                        className="size-7 min-h-7 p-0 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                         onClick={() => selectPath(entry.path)}
                       >
-                        {t("governance.forms.folderSelectEntry")}
+                        <Icon name="check" size={14} />
                       </Button>
                     </li>
                   ))}
