@@ -1,7 +1,7 @@
 # 架构
 
-更新日期：2026-12-01  
-权威来源：`00-problem-goals.md` v2.0、`01-scenarios.md` v2.0、`02-system-design.md` v2.0、`03-detailed-implementation-design.md` v2.0 及 `docs/design/implementation/domains/*`。  
+更新日期：2026-12-01
+权威来源：`00-problem-goals.md` v2.0、`01-scenarios.md` v2.0、`02-system-design.md` v2.0、`03-detailed-implementation-design.md` v2.0 及 `docs/design/implementation/domains/*`。
 本文件只做当前实现导览，不改变冻结架构；当前代码向 `v2.0` 设计消除历史残留的待对齐项见 `03-detailed-implementation-design.md` §9（`CONV-01`–`CONV-06`）。
 
 2026-11-20 设计落地：合格 Linux 隔离环境完成精确资格检查后，Project/Workspace

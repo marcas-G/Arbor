@@ -1,7 +1,7 @@
 # 项目意图
 
-更新日期：2026-12-01  
-事实基线：`00-problem-goals.md` v2.0、`01-scenarios.md` v2.0、`02-system-design.md` v2.0、`03-detailed-implementation-design.md` v2.0（决策档案：`docs/decisions/2026-12-01-design-v2-convergence.md`）以及当前 `v1.0.0` 主线源码。  
+更新日期：2026-12-01
+事实基线：`00-problem-goals.md` v2.0、`01-scenarios.md` v2.0、`02-system-design.md` v2.0、`03-detailed-implementation-design.md` v2.0（决策档案：`docs/decisions/2026-12-01-design-v2-convergence.md`）以及当前 `v1.0.0` 主线源码。
 文档角色：用产品语言概括冻结目标；不替代 `docs/design/**` 的治理权威。
 
 ## 这个项目解决什么问题
