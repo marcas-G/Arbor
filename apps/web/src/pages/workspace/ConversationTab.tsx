@@ -1,16 +1,25 @@
+import type { ViewRequestMap } from "@arbor/api-contracts";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { Virtuoso } from "react-virtuoso";
+import {
+  fetchHostModelsConfig,
+  type HostModelsSnapshot,
+} from "../../api/hostConfig.js";
+import { navigate } from "../../api/router.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { StopExecutionForm } from "../../commands/forms/StopExecutionForm.js";
 import { SubmitHumanMessageForm } from "../../commands/forms/SubmitHumanMessageForm.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { ArborMark } from "../../components/ArborMark.js";
+import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
+import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
 import {
   type ConversationMessage,
@@ -89,14 +98,22 @@ function MessageRow({ message }: { readonly message: ConversationMessage }) {
   return (
     <article
       className={cn(
-        "flex w-full min-w-0 flex-col gap-1.5 py-ui-3 text-foreground",
+        "group flex w-full min-w-0 flex-col gap-1.5 py-ui-2.5 text-foreground outline-none focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring",
         isHuman
-          ? "ml-auto max-w-[90%] rounded-lg bg-surface-subtle px-3"
-          : "pl-0",
+          ? "ml-auto max-w-[min(90%,48rem)] rounded-2xl rounded-br-md bg-accent px-4 py-3"
+          : "max-w-[72ch] px-1",
       )}
       data-phase="authoritative"
+      data-role={message.role}
     >
-      <header className="flex flex-wrap items-center gap-2 font-mono text-caption">
+      <header
+        className={cn(
+          "flex flex-wrap items-center gap-2 font-mono text-caption",
+          isHuman
+            ? "opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 group-focus-within:opacity-100"
+            : "text-muted-foreground",
+        )}
+      >
         {isHuman ? (
           <span className="font-semibold text-foreground">
             {t("views.transcript.you")}
@@ -110,13 +127,15 @@ function MessageRow({ message }: { readonly message: ConversationMessage }) {
             {t("views.transcript.arbor")}
           </span>
         )}
-        <span className="text-border-strong" aria-hidden="true">
-          ·
+        <span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 group-focus-within:opacity-100">
+          <span className="mr-2 text-border-strong" aria-hidden="true">
+            ·
+          </span>
+          <TimeText
+            at={message.occurredAt}
+            className="font-mono text-caption text-subtle tabular-nums"
+          />
         </span>
-        <TimeText
-          at={message.occurredAt}
-          className="font-mono text-caption text-subtle tabular-nums"
-        />
       </header>
       <div className="min-w-0 text-body leading-[1.6] wrap-anywhere">
         {message.role === "assistant" ? (
@@ -126,6 +145,141 @@ function MessageRow({ message }: { readonly message: ConversationMessage }) {
         )}
       </div>
     </article>
+  );
+}
+
+function defaultModelLabel(
+  snapshot: HostModelsSnapshot | undefined,
+  modelQueryFailed: boolean,
+  t: TranslateFn,
+): string {
+  if (snapshot === undefined) {
+    return modelQueryFailed
+      ? t("views.conversationTab.modelUnavailable")
+      : t("views.conversationTab.modelLoading");
+  }
+  if (!snapshot.ok) {
+    return t("views.conversationTab.modelUnavailable");
+  }
+  if (snapshot.mode === "legacy-single-model") {
+    return snapshot.configured && snapshot.activeModel !== null
+      ? snapshot.activeModel
+      : t("views.conversationTab.modelNotConfigured");
+  }
+  const deployment =
+    snapshot.deployments.find((item) => item.isDefault) ??
+    snapshot.deployments.find(
+      (item) => item.deploymentId === snapshot.activeDeploymentId,
+    ) ??
+    snapshot.deployments[0];
+  if (deployment === undefined) {
+    return t("views.conversationTab.modelNotConfigured");
+  }
+  return deployment.label === null || deployment.label === deployment.model
+    ? deployment.model
+    : `${deployment.label} · ${deployment.model}`;
+}
+
+function capabilitySummary(
+  detail: ReturnType<typeof useViewQuery<"workspace-detail">>,
+  t: TranslateFn,
+): { readonly label: string; readonly tone: "muted" | "leaf" | "attention" } {
+  const current = detail.data?.workspaceSandboxAuthorization?.current;
+  if (detail.isPending) {
+    return {
+      label: t("views.conversationTab.capabilityLoading"),
+      tone: "muted",
+    };
+  }
+  if (current === undefined || current === null) {
+    return {
+      label: t("views.conversationTab.capabilityUnavailable"),
+      tone: "muted",
+    };
+  }
+  if (current.state === "Revoked") {
+    return {
+      label: t("views.conversationTab.capabilityRevoked"),
+      tone: "attention",
+    };
+  }
+  const profile =
+    current.profile === "ReadOnly"
+      ? t("views.sandboxPolicy.profile.ReadOnly")
+      : t("views.sandboxPolicy.profile.WorkspaceWrite");
+  const network =
+    current.networkPolicy.mode === "Disabled"
+      ? t("views.sandboxPolicy.networkMode.Disabled")
+      : current.networkPolicy.mode === "Restricted"
+        ? t("views.sandboxPolicy.networkMode.Restricted")
+        : t("views.sandboxPolicy.networkMode.Enabled");
+  return {
+    label: `${profile} · ${network}`,
+    tone: "leaf",
+  };
+}
+
+function ComposerContextBar({
+  projectId,
+  workspaceId,
+}: {
+  readonly projectId: string;
+  readonly workspaceId: string;
+}) {
+  const { t } = useI18n();
+  const session = useSession();
+  const detail = useViewQuery("workspace-detail", {
+    workspaceId:
+      workspaceId as ViewRequestMap["workspace-detail"]["workspaceId"],
+  });
+  const models = useQuery({
+    queryKey: ["host-config", "models", session.token],
+    queryFn: ({ signal }) =>
+      fetchHostModelsConfig({
+        token: session.token,
+        signal,
+        onUnauthenticated: session.reportUnauthenticated,
+      }),
+    enabled: session.token !== null,
+    retry: false,
+  });
+  const capability = capabilitySummary(detail, t);
+  const model = defaultModelLabel(models.data, models.isError, t);
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1 text-caption text-muted-foreground">
+      <span className="sr-only">{t("views.conversationTab.contextLabel")}</span>
+      <button
+        type="button"
+        className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-sm border border-transparent bg-surface-subtle px-2 py-1 text-left font-medium text-foreground transition-colors hover:border-border hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+        title={t("views.conversationTab.manageModel")}
+        onClick={() => {
+          navigate({ name: "settings", projectId });
+        }}
+      >
+        <Icon name="spark" size={14} className="shrink-0 text-branch" />
+        <span className="shrink-0 text-muted-foreground">
+          {t("views.conversationTab.modelLabel")}
+        </span>
+        <span className="truncate">{model}</span>
+        <Icon name="settings" size={13} className="shrink-0 text-subtle" />
+      </button>
+      <span className="h-4 w-px bg-border" aria-hidden="true" />
+      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+        <Icon name="shield-check" size={14} className="shrink-0 text-branch" />
+        <span>{t("views.conversationTab.capabilityLabel")}</span>
+        <Badge tone={capability.tone}>{capability.label}</Badge>
+      </span>
+      <span className="h-4 w-px bg-border" aria-hidden="true" />
+      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+        <Icon name="settings" size={14} className="shrink-0 text-branch" />
+        <span>{t("views.conversationTab.permissionModeLabel")}</span>
+      </span>
+      <PermissionModeSwitch
+        projectId={projectId}
+        workspaceId={workspaceId}
+        detail={detail.data}
+      />
+    </div>
   );
 }
 
@@ -173,12 +327,24 @@ function ResponseStatusPanel({
                   : progress.stage === "error"
                     ? t("views.conversationTab.stageError")
                     : t("views.conversationTab.stageAnalyzing");
+    const toolNames = progress?.toolNames ?? [];
+    const hasProcessDetails = toolNames.length > 0 || progress?.text;
+    const processLabel =
+      toolNames.length > 0
+        ? t("views.conversationTab.viewProcess", {
+            count: toolNames.length,
+          })
+        : t("views.conversationTab.viewProgress");
     return (
       <div
-        className="mb-2 grid gap-1.5 border-0 border-l-2 border-solid border-l-attention bg-[color-mix(in_srgb,var(--arbor-attention)_6%,transparent)] px-ui-3 py-ui-2 text-caption text-muted-foreground [&_strong]:text-foreground"
+        className="mb-2 grid gap-1.5 border-0 border-l-2 border-solid border-l-attention px-ui-3 py-ui-1.5 text-caption text-muted-foreground [&_strong]:text-foreground"
         role="status"
       >
         <div className="flex flex-wrap items-center gap-2 font-mono">
+          <span
+            className="size-1.5 rounded-full bg-attention motion-safe:animate-pulse"
+            aria-hidden="true"
+          />
           <strong>
             {t("views.conversationTab.attemptStatus", {
               attempt: status.attemptNo + 1,
@@ -195,34 +361,40 @@ function ResponseStatusPanel({
             {stageLabel}
           </span>
         </div>
-        {progress?.toolNames.map((toolName) => (
-          <span
-            className="inline-flex items-center gap-1.5 font-mono text-muted-foreground"
-            key={toolName}
-          >
-            <span
-              className="size-1.5 rounded-full bg-accent-foreground motion-safe:animate-pulse"
-              aria-hidden="true"
-            />
-            {t("views.conversationTab.toolCallPrefix", { toolName })}
-          </span>
-        ))}
-        {progress?.text ? (
-          <span
-            className="max-h-40 overflow-auto whitespace-pre-wrap border-0 border-l-2 border-solid border-accent-foreground bg-background px-2.5 py-1.5 font-mono text-caption text-foreground"
-            aria-live="polite"
-          >
-            {progress.text}
-          </span>
+        {hasProcessDetails ? (
+          <details className="text-muted-foreground [&_summary]:cursor-pointer [&_summary]:select-none [&_summary]:text-accent-foreground [&_summary]:underline-offset-2 [&_summary:hover]:underline">
+            <summary>{processLabel}</summary>
+            <div className="mt-1.5 grid gap-1.5">
+              {toolNames.map((toolName) => (
+                <span
+                  className="inline-flex items-center gap-1.5 font-mono"
+                  key={toolName}
+                >
+                  <Icon name="spark" size={12} className="text-branch" />
+                  {t("views.conversationTab.toolCallPrefix", { toolName })}
+                </span>
+              ))}
+              {progress?.text ? (
+                <span
+                  className="max-h-40 overflow-auto whitespace-pre-wrap border-0 border-l-2 border-solid border-accent-foreground bg-background px-2.5 py-1.5 font-mono text-caption text-foreground"
+                  aria-live="polite"
+                >
+                  {progress.text}
+                </span>
+              ) : null}
+            </div>
+          </details>
         ) : null}
-        <StopExecutionForm
-          triggerVariant="quiet"
-          actor={actor}
-          token={token}
-          projectId={projectId}
-          executionId={status.executionId}
-          onSubmitted={onChanged}
-        />
+        <div className="flex items-center">
+          <StopExecutionForm
+            triggerVariant="quiet"
+            actor={actor}
+            token={token}
+            projectId={projectId}
+            executionId={status.executionId}
+            onSubmitted={onChanged}
+          />
+        </div>
       </div>
     );
   }
@@ -248,7 +420,7 @@ function ResponseStatusPanel({
       : null;
   return (
     <div
-      className="mb-2 grid gap-1.5 border-0 border-l-2 border-solid border-l-attention bg-[color-mix(in_srgb,var(--arbor-attention)_6%,transparent)] px-ui-3 py-ui-2 text-caption text-muted-foreground [&_strong]:text-foreground"
+      className="mb-2 grid gap-1.5 border-0 border-l-2 border-solid border-l-attention px-ui-3 py-ui-1.5 text-caption text-muted-foreground [&_strong]:text-foreground"
       role="status"
     >
       <strong>
@@ -588,6 +760,7 @@ export function ConversationTab({
       </div>
       {isRoot ? (
         <div className="mx-auto mb-3 mt-auto w-[calc(100%-1.5rem)] max-w-[880px] rounded-lg border border-solid border-border bg-card px-3 py-2 shadow-card transition-colors focus-within:border-primary [&_.arbor-field-label]:sr-only">
+          <ComposerContextBar projectId={projectId} workspaceId={workspaceId} />
           <SubmitHumanMessageForm
             actor={actor ?? ""}
             token={token ?? undefined}

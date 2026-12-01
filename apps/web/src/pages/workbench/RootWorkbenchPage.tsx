@@ -14,7 +14,6 @@ import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
-import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
@@ -235,12 +234,6 @@ function ConversationPane({
           {t("views.workbench.chatTitle")}
         </h2>
         <div className="flex flex-wrap items-center gap-2">
-          {presented === null || presented === undefined ? null : (
-            <PermissionModeSwitch
-              projectId={projectId}
-              workspaceId={presented.root.workspaceId}
-            />
-          )}
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border-0 bg-surface-subtle px-1.5 py-0.5 font-mono text-caption font-medium text-accent-foreground before:size-1.5 before:rounded-full before:bg-accent-foreground before:content-['']">
             {t("views.workbench.mainConversation")}
           </span>
@@ -442,14 +435,20 @@ export function RootWorkbenchPage({
         {projectOverview === undefined ? null : (
           <dl
             aria-label={t("views.workbench.overviewAriaLabel")}
-            className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 max-[48rem]:w-full [&>div]:flex [&>div]:items-baseline [&>div]:gap-1.5 [&_dt]:text-caption [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-mono [&_dd]:text-small [&_dd]:font-medium [&_dd]:tabular-nums"
+            className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 max-[48rem]:grid max-[48rem]:w-full max-[48rem]:grid-cols-2 max-[48rem]:gap-x-4 max-[48rem]:gap-y-2 [&>div]:flex [&>div]:items-baseline [&>div]:gap-1.5 max-[48rem]:[&>div]:border-l-2 max-[48rem]:[&>div]:border-border max-[48rem]:[&>div]:pl-2 [&_dt]:text-caption [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-mono [&_dd]:text-small [&_dd]:font-medium [&_dd]:tabular-nums"
           >
             <div>
-              <dt>{t("views.workbench.workspaceCount")}</dt>
+              <dt className="inline-flex items-center gap-1">
+                <Icon name="folder-tree" size={13} />
+                {t("views.workbench.workspaceCount")}
+              </dt>
               <dd>{projectOverview.workspaceCount}</dd>
             </div>
             <div>
-              <dt>{t("views.workbench.runningCount")}</dt>
+              <dt className="inline-flex items-center gap-1">
+                <Icon name="activity" size={13} />
+                {t("views.workbench.runningCount")}
+              </dt>
               <dd>{projectOverview.runningCount}</dd>
             </div>
             {(
@@ -458,16 +457,21 @@ export function RootWorkbenchPage({
                   "attention",
                   "views.workbench.attentionCount",
                   projectOverview.attention,
+                  "attention",
                 ],
                 [
                   "queue",
                   "views.workbench.actionRequiredCount",
                   projectOverview.actionRequired,
+                  "queue",
                 ],
               ] as const
-            ).map(([name, label, count]) => (
+            ).map(([name, label, count, icon]) => (
               <div key={name}>
-                <dt>{t(label)}</dt>
+                <dt className="inline-flex items-center gap-1">
+                  <Icon name={icon} size={13} />
+                  {t(label)}
+                </dt>
                 <dd>
                   <button
                     type="button"

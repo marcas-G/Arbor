@@ -61,6 +61,7 @@ import {
   TimeText,
 } from "../../views/shared.js";
 import { VerificationView } from "../../views/VerificationView.js";
+import { presentResponsibilityTree } from "../tree/treePresentation.js";
 import { ConversationTab } from "./ConversationTab.js";
 import { TranscriptTab } from "./TranscriptTab.js";
 import styles from "./workspace.styles.js";
@@ -128,11 +129,13 @@ const candidateReadKey = (
 function WorkspaceHeader({
   projectId,
   workspaceId,
+  activeTab,
   onOpenSteer,
   onOpenAuth,
 }: {
   readonly projectId: ProjectId;
   readonly workspaceId: WorkspaceId;
+  readonly activeTab: WorkspaceTab;
   readonly onOpenSteer: () => void;
   readonly onOpenAuth?: (() => void) | undefined;
 }) {
@@ -142,6 +145,13 @@ function WorkspaceHeader({
   const treeNode = Array.isArray(tree.data?.nodes)
     ? tree.data.nodes.find((node) => node.workspaceId === workspaceId)
     : undefined;
+  const presentedTree =
+    tree.data === undefined
+      ? undefined
+      : presentResponsibilityTree(tree.data.nodes);
+  const isRootConversation =
+    activeTab === "conversation" &&
+    presentedTree?.root.workspaceId === workspaceId;
   const attention = treeNode?.subtreeAttention;
   const workStatus = detail.data?.currentWork?.status;
   const resolvedWorkStatus =
@@ -204,11 +214,13 @@ function WorkspaceHeader({
                   }
                 />
               )}
-              <PermissionModeSwitch
-                projectId={projectId}
-                workspaceId={workspaceId}
-                detail={detail.data}
-              />
+              {isRootConversation ? null : (
+                <PermissionModeSwitch
+                  projectId={projectId}
+                  workspaceId={workspaceId}
+                  detail={detail.data}
+                />
+              )}
             </div>
             <p className={styles.purpose}>
               {detail.data.responsibility.purpose}
@@ -551,6 +563,7 @@ export function WorkspacePage({
       <WorkspaceHeader
         projectId={projectId as ProjectId}
         workspaceId={workspaceIdTyped}
+        activeTab={tab}
         onOpenSteer={() => setSheetMode("steer")}
         onOpenAuth={
           workspaceAuth !== undefined ? () => setSheetMode("auth") : undefined
