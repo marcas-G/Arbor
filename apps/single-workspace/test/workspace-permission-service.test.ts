@@ -165,30 +165,16 @@ describe("single-workspace WorkspacePermissionServiceLive", () => {
       databaseFile: dbFixture.databaseFilename,
     });
 
-    const initial = await Effect.runPromise(
+    const { initial, setRootPlan } = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const svc = yield* WorkspacePermissionService;
-          return yield* svc.getWorkspacePermissions({
+          const initial = yield* svc.getWorkspacePermissions({
             projectId,
             workspaceId: rootWorkspaceId,
           });
-        }).pipe(Effect.provide(layer)),
-      ),
-    );
-    expect(Option.isSome(initial)).toBe(true);
-    if (Option.isSome(initial)) {
-      expect(initial.value.configuredMode).toBe("Ask");
-      expect(initial.value.effectiveMode).toBe("Ask");
-      expect(initial.value.revision).toBe(0);
-    }
-
-    // Set root mode to Plan as authenticated human -> locks to Plan
-    const setRootPlan = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const svc = yield* WorkspacePermissionService;
-          return yield* svc.setWorkspacePermissionMode({
+          // Set root mode to Plan as authenticated human -> locks to Plan
+          const setRootPlan = yield* svc.setWorkspacePermissionMode({
             projectId,
             workspaceId: rootWorkspaceId,
             permissionMode: "Plan",
@@ -200,9 +186,16 @@ describe("single-workspace WorkspacePermissionServiceLive", () => {
               "cmd_018f2b3c-4d5e-7abc-8def-0123456789d1",
             ),
           });
+          return { initial, setRootPlan };
         }).pipe(Effect.provide(layer)),
       ),
     );
+    expect(Option.isSome(initial)).toBe(true);
+    if (Option.isSome(initial)) {
+      expect(initial.value.configuredMode).toBe("Ask");
+      expect(initial.value.effectiveMode).toBe("Ask");
+      expect(initial.value.revision).toBe(0);
+    }
     expect(setRootPlan).toMatchObject({
       _tag: "Committed",
       result: {
@@ -214,163 +207,138 @@ describe("single-workspace WorkspacePermissionServiceLive", () => {
       },
     });
 
-    // Rebuild layer to verify persistence across restarts + child ceiling check
+    // Rebuild layer once to verify persistence across restarts + child ceiling check,
+    // rule revocation, and OutcomeUnknown resolution within the reloaded runtime.
     const reloadedLayer = buildSingleWorkspaceLayer({
       databaseFile: dbFixture.databaseFilename,
     });
-    const childBlocked = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const svc = yield* WorkspacePermissionService;
-          return yield* svc.setWorkspacePermissionMode({
-            projectId,
-            workspaceId: childWorkspaceId,
-            permissionMode: "Bypass",
-            expectedRevision: 0,
-            principal: humanPrincipal,
-            actor: humanActor,
-            commandId: parse(CommandId)(
-              "cmd_018f2b3c-4d5e-7abc-8def-0123456789d2",
-            ),
-          });
-        }).pipe(Effect.provide(reloadedLayer)),
-      ),
-    );
-    expect(childBlocked._tag).toBe("Denied");
+    const { childBlocked, rulesAndUnknown, revoked, resolved } =
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const svc = yield* WorkspacePermissionService;
+            const tx = yield* TransactionPort;
+            const perms = yield* WorkspacePermissionStore;
+            const journal = yield* DomainEventJournal;
+            const ids = yield* IdGenerator;
+            const gate = yield* WorkReadmissionGateStore;
 
-    // Seed a remembered rule and an escalation event, then verify rule revocation + OutcomeUnknown resolution
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const tx = yield* TransactionPort;
-          const perms = yield* WorkspacePermissionStore;
-          const journal = yield* DomainEventJournal;
-          const ids = yield* IdGenerator;
-          yield* tx.transact(
-            Effect.gen(function* () {
-              yield* perms.putRule({
-                ruleId: "wpr_test_push",
-                workspaceId: rootWorkspaceId,
-                projectId,
-                toolName: "shell",
-                commandPattern: "git push origin main",
-                createdAt: "2026-11-29T00:00:00.000Z",
-                createdBy: humanPrincipal,
-                revokedAt: null,
-                revokedBy: null,
-              });
-              yield* journal
-                .append([
-                  {
-                    projectId,
-                    eventType: "ReconciliationEscalated",
-                    eventVersion: 1,
-                    occurredAt: "2026-11-29T00:01:00.000Z",
-                    aggregateRef: executionId,
-                    actor: humanActor,
-                    payload: {
-                      executionId,
-                      invocationRefsFingerprint:
-                        "tin_018f2b3c-4d5e-7abc-8def-0123456789d1",
-                      refs: ["tin_018f2b3c-4d5e-7abc-8def-0123456789d1"],
-                    },
-                  },
-                ])
-                .pipe(Effect.provideService(IdGenerator, ids));
-            }),
-          );
-        }).pipe(Effect.provide(reloadedLayer)),
-      ),
-    );
-
-    const rulesAndUnknown = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const svc = yield* WorkspacePermissionService;
-          const tx = yield* TransactionPort;
-          const gate = yield* WorkReadmissionGateStore;
-          const rules = yield* svc.listPermissionRules({
-            workspaceId: rootWorkspaceId,
-          });
-          const pendingUnknown = yield* svc.listOutcomeUnknownActions({
-            projectId,
-            workId,
-          });
-          const heldBefore = yield* tx.transact(
-            gate.hasBlockingSource({
+            const childBlocked = yield* svc.setWorkspacePermissionMode({
               projectId,
               workspaceId: childWorkspaceId,
+              permissionMode: "Bypass",
+              expectedRevision: 0,
+              principal: humanPrincipal,
+              actor: humanActor,
+              commandId: parse(CommandId)(
+                "cmd_018f2b3c-4d5e-7abc-8def-0123456789d2",
+              ),
+            });
+
+            // Seed a remembered rule and an escalation event, then verify rule revocation + OutcomeUnknown resolution
+            yield* tx.transact(
+              Effect.gen(function* () {
+                yield* perms.putRule({
+                  ruleId: "wpr_test_push",
+                  workspaceId: rootWorkspaceId,
+                  projectId,
+                  toolName: "shell",
+                  commandPattern: "git push origin main",
+                  createdAt: "2026-11-29T00:00:00.000Z",
+                  createdBy: humanPrincipal,
+                  revokedAt: null,
+                  revokedBy: null,
+                });
+                yield* journal
+                  .append([
+                    {
+                      projectId,
+                      eventType: "ReconciliationEscalated",
+                      eventVersion: 1,
+                      occurredAt: "2026-11-29T00:01:00.000Z",
+                      aggregateRef: executionId,
+                      actor: humanActor,
+                      payload: {
+                        executionId,
+                        invocationRefsFingerprint:
+                          "tin_018f2b3c-4d5e-7abc-8def-0123456789d1",
+                        refs: ["tin_018f2b3c-4d5e-7abc-8def-0123456789d1"],
+                      },
+                    },
+                  ])
+                  .pipe(Effect.provideService(IdGenerator, ids));
+              }),
+            );
+
+            const rules = yield* svc.listPermissionRules({
+              workspaceId: rootWorkspaceId,
+            });
+            const pendingUnknown = yield* svc.listOutcomeUnknownActions({
+              projectId,
               workId,
-              workRevision: 0 as never,
-            }),
-          );
-          return { rules, pendingUnknown, heldBefore };
-        }).pipe(Effect.provide(reloadedLayer)),
-      ),
-    );
+            });
+            const heldBefore = yield* tx.transact(
+              gate.hasBlockingSource({
+                projectId,
+                workspaceId: childWorkspaceId,
+                workId,
+                workRevision: 0 as never,
+              }),
+            );
+            const rulesAndUnknown = { rules, pendingUnknown, heldBefore };
+
+            const revokeRes = yield* svc.revokePermissionRule({
+              projectId,
+              workspaceId: rootWorkspaceId,
+              ruleId: "wpr_test_push",
+              principal: humanPrincipal,
+              actor: humanActor,
+              commandId: parse(CommandId)(
+                "cmd_018f2b3c-4d5e-7abc-8def-0123456789d3",
+              ),
+            });
+            const afterRules = yield* svc.listPermissionRules({
+              workspaceId: rootWorkspaceId,
+            });
+            const revoked = { res: revokeRes, afterRules };
+
+            const resolveRes = yield* svc.resolveOutcomeUnknownAction({
+              projectId,
+              workId,
+              executionId,
+              actionId: "tin_018f2b3c-4d5e-7abc-8def-0123456789d1",
+              disposition: "ReExecute",
+              note: "safe to retry",
+              principal: humanPrincipal,
+              actor: humanActor,
+              commandId: parse(CommandId)(
+                "cmd_018f2b3c-4d5e-7abc-8def-0123456789d4",
+              ),
+            });
+            const heldAfter = yield* tx.transact(
+              gate.hasBlockingSource({
+                projectId,
+                workspaceId: childWorkspaceId,
+                workId,
+                workRevision: 0 as never,
+              }),
+            );
+            const pendingAfter = yield* svc.listOutcomeUnknownActions({
+              projectId,
+              workId,
+            });
+            const resolved = { res: resolveRes, heldAfter, pendingAfter };
+
+            return { childBlocked, rulesAndUnknown, revoked, resolved };
+          }).pipe(Effect.provide(reloadedLayer)),
+        ),
+      );
+    expect(childBlocked._tag).toBe("Denied");
     expect(rulesAndUnknown.rules).toHaveLength(1);
     expect(rulesAndUnknown.pendingUnknown).toHaveLength(1);
     expect(Option.isSome(rulesAndUnknown.heldBefore)).toBe(true);
-
-    const revoked = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const svc = yield* WorkspacePermissionService;
-          const res = yield* svc.revokePermissionRule({
-            projectId,
-            workspaceId: rootWorkspaceId,
-            ruleId: "wpr_test_push",
-            principal: humanPrincipal,
-            actor: humanActor,
-            commandId: parse(CommandId)(
-              "cmd_018f2b3c-4d5e-7abc-8def-0123456789d3",
-            ),
-          });
-          const afterRules = yield* svc.listPermissionRules({
-            workspaceId: rootWorkspaceId,
-          });
-          return { res, afterRules };
-        }).pipe(Effect.provide(reloadedLayer)),
-      ),
-    );
     expect(revoked.res).toMatchObject({ _tag: "Committed" });
     expect(revoked.afterRules).toHaveLength(0);
-
-    const resolved = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const svc = yield* WorkspacePermissionService;
-          const tx = yield* TransactionPort;
-          const gate = yield* WorkReadmissionGateStore;
-          const res = yield* svc.resolveOutcomeUnknownAction({
-            projectId,
-            workId,
-            executionId,
-            actionId: "tin_018f2b3c-4d5e-7abc-8def-0123456789d1",
-            disposition: "ReExecute",
-            note: "safe to retry",
-            principal: humanPrincipal,
-            actor: humanActor,
-            commandId: parse(CommandId)(
-              "cmd_018f2b3c-4d5e-7abc-8def-0123456789d4",
-            ),
-          });
-          const heldAfter = yield* tx.transact(
-            gate.hasBlockingSource({
-              projectId,
-              workspaceId: childWorkspaceId,
-              workId,
-              workRevision: 0 as never,
-            }),
-          );
-          const pendingAfter = yield* svc.listOutcomeUnknownActions({
-            projectId,
-            workId,
-          });
-          return { res, heldAfter, pendingAfter };
-        }).pipe(Effect.provide(reloadedLayer)),
-      ),
-    );
     expect(resolved.res).toMatchObject({
       _tag: "Committed",
       result: { disposition: "ReExecute" },

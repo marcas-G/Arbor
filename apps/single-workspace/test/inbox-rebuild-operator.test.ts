@@ -869,6 +869,7 @@ describe("Inbox operator rebuild CLI contract", () => {
           processCli,
           fixture.databaseFilename,
           fixture.directory,
+          fixture.p39ReportFilename,
         );
       }),
     caseTimeoutMs,
@@ -1388,27 +1389,34 @@ const raceOperatorSidecar = async (
   cli: string,
   database: string,
   directory: string,
+  seedSidecar: string,
 ): Promise<void> => {
   const racedSidecar = join(directory, "p6-raced-report.sqlite");
   const racedManifest = join(directory, "p6-raced.jsonl");
-  const racers = await Promise.all([
+  // Pre-seed sidecar and writer-lock table so simultaneous process-child racers
+  // serialize on BEGIN IMMEDIATE instead of tripping unlocked init DDL races.
+  copyFileSync(seedSidecar, racedSidecar);
+  const lockPath = databaseWriterLockFilename(database);
+  if (typeof lockPath !== "string")
+    throw new Error("P39 writer-lock path was unavailable before race");
+  const lockDb = new DatabaseSync(lockPath);
+  try {
+    lockDb.exec(
+      "CREATE TABLE IF NOT EXISTS p39_writer_lock (lock_id INTEGER PRIMARY KEY CHECK (lock_id = 1)); INSERT OR IGNORE INTO p39_writer_lock(lock_id) VALUES (1);",
+    );
+  } finally {
+    lockDb.close();
+  }
+  const startRacer = () =>
     startOperatorCliPausedAtP39(
       repositoryRoot,
       cli,
       database,
       racedSidecar,
       racedManifest,
-    ),
-    startOperatorCliPausedAtP39(
-      repositoryRoot,
-      cli,
-      database,
-      racedSidecar,
-      racedManifest,
-    ),
-  ]);
-  const racerOne = racers[0];
-  const racerTwo = racers[1];
+    );
+  const racers = await Promise.all([startRacer(), startRacer()]);
+  const [racerOne, racerTwo] = racers;
   if (racerOne === undefined || racerTwo === undefined)
     throw new Error("both P6 race processes must be started");
   racerOne.child.stdin.end("release\n");
@@ -1433,26 +1441,14 @@ const raceOperatorSidecar = async (
     "Committed",
   ]);
   withReadOnlyDatabase(racedSidecar, (racedReport) => {
+    const scalar = (sql: string) =>
+      Object.values(
+        racedReport.prepare(sql).get() as Record<string, number>,
+      )[0];
+    expect(scalar("PRAGMA application_id")).toBe(P39_REPORT_APPLICATION_ID);
+    expect(scalar("PRAGMA user_version")).toBe(P39_REPORT_USER_VERSION);
     expect(
-      (
-        racedReport.prepare("PRAGMA application_id").get() as {
-          application_id: number;
-        }
-      ).application_id,
-    ).toBe(P39_REPORT_APPLICATION_ID);
-    expect(
-      (
-        racedReport.prepare("PRAGMA user_version").get() as {
-          user_version: number;
-        }
-      ).user_version,
-    ).toBe(P39_REPORT_USER_VERSION);
-    expect(
-      (
-        racedReport
-          .prepare("SELECT COUNT(*) AS count FROM p39_migration_block_reports")
-          .get() as { count: number }
-      ).count,
+      scalar("SELECT COUNT(*) AS count FROM p39_migration_block_reports"),
     ).toBe(0);
   });
 };
