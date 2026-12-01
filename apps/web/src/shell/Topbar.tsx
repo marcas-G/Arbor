@@ -9,6 +9,7 @@ import { WORKSPACE_TAB_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { useFreshness } from "../providers/AppProviders.js";
 import { useSession } from "../session/SessionContext.js";
+import { useTheme } from "../theme/ThemeProvider.js";
 import styles from "./shell.styles.js";
 import { usePassiveCachedView } from "./usePassiveCachedView.js";
 
@@ -20,6 +21,7 @@ export function Topbar({
   readonly onOpenProjects: () => void;
 }) {
   const { locale, setLocale, t } = useI18n();
+  const { resolvedTheme, setPreference: setThemePreference } = useTheme();
   const freshness = useFreshness();
   const session = useSession();
   const directory = useQuery({
@@ -83,7 +85,6 @@ export function Topbar({
           aria-label={t("shell.brand.openProjectCenter")}
         >
           {projectName ?? "Arbor"}
-          <Icon name="chevron" size={12} />
         </button>
         <span aria-hidden="true" className={styles.breadcrumbSeparator}>
           /
@@ -94,11 +95,31 @@ export function Topbar({
         <span className="max-[47.99rem]:hidden">
           <RefreshingStatus />
         </span>
-        <FreshnessChip state={freshness.state} />
+        {route !== null ? <FreshnessChip state={freshness.state} /> : null}
         <Button
           variant="quiet"
           type="button"
-          className="min-h-7 h-7 px-2 py-0 text-caption"
+          className="min-h-7 h-7 w-7 px-0 py-0 text-muted-foreground hover:text-foreground"
+          aria-label={
+            resolvedTheme === "dark"
+              ? t("settings.preferences.themeLight")
+              : t("settings.preferences.themeDark")
+          }
+          title={
+            resolvedTheme === "dark"
+              ? t("settings.preferences.themeLight")
+              : t("settings.preferences.themeDark")
+          }
+          onClick={() =>
+            setThemePreference(resolvedTheme === "dark" ? "light" : "dark")
+          }
+        >
+          <Icon name={resolvedTheme === "dark" ? "sun" : "moon"} size={14} />
+        </Button>
+        <Button
+          variant="quiet"
+          type="button"
+          className="min-h-7 h-7 px-2 py-0 text-caption text-muted-foreground hover:text-foreground"
           aria-label={t("shell.topbar.switchLocale")}
           onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
         >

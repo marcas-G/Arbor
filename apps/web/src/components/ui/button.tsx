@@ -2,7 +2,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn } from "../../lib/utils.js";
 
-export type ButtonVariant = "primary" | "quiet" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "quiet" | "danger";
 
 const buttonVariants = cva(
   "arbor-button inline-flex min-h-[var(--arbor-row-height)] cursor-pointer items-center justify-center gap-2 rounded-sm border border-solid px-3 py-1 font-sans text-small font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
@@ -11,6 +11,8 @@ const buttonVariants = cva(
       variant: {
         primary:
           "arbor-button-primary border-primary bg-primary text-primary-foreground hover:border-primary-hover hover:bg-primary-hover",
+        secondary:
+          "arbor-button-secondary border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle",
         quiet:
           "arbor-button-quiet border-transparent bg-transparent text-accent-foreground hover:border-border hover:bg-accent hover:text-accent-foreground",
         danger:

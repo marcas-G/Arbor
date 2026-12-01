@@ -8,10 +8,13 @@ const styles = {
     "m-0 font-sans text-display font-semibold text-foreground tracking-[-0.02em]",
   pageIntro: "m-[var(--arbor-space-1)_0_0] text-muted-foreground text-small",
   settingsGrid:
-    "grid grid-cols-[minmax(0,_1.35fr)_minmax(19rem,_0.65fr)] items-start gap-ui-4 max-[64rem]:grid-cols-1",
-  primaryColumn: "flex min-w-0 flex-col gap-ui-4",
-  secondaryColumn:
-    "flex min-w-0 flex-col gap-ui-4 sticky top-[54px] max-[64rem]:static",
+    "grid grid-cols-[188px_minmax(0,_1fr)] items-start gap-ui-5 max-[64rem]:grid-cols-1 max-[64rem]:gap-ui-3",
+  categoryNav:
+    "sticky top-[54px] flex flex-col gap-0.5 max-[64rem]:static max-[64rem]:flex-row max-[64rem]:flex-wrap max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[64rem]:pb-ui-2",
+  categoryLink:
+    "flex min-h-8 items-center rounded-sm px-2.5 py-1 text-small font-medium text-muted-foreground no-underline transition-colors hover:bg-surface-subtle hover:text-foreground",
+  primaryColumn: "flex min-w-0 max-w-[52rem] flex-col gap-ui-4",
+  secondaryColumn: "flex min-w-0 flex-col gap-ui-4",
   section: "flex flex-col gap-ui-3",
   sectionTitle: "m-0 font-sans text-title font-semibold text-foreground",
   stack: "flex flex-col gap-ui-3",

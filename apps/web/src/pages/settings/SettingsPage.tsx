@@ -376,25 +376,53 @@ export function SettingsPage({
         </div>
       </header>
       <div className={styles.settingsGrid}>
+        <nav aria-label={t("settings.title")} className={styles.categoryNav}>
+          <a href="#settings-preferences" className={styles.categoryLink}>
+            {t("settings.preferences.cardTitle")}
+          </a>
+          <a href="#settings-models" className={styles.categoryLink}>
+            {t("settings.modelServices.panel.title")}
+          </a>
+          <a href="#settings-permissions" className={styles.categoryLink}>
+            {t("settings.permissions.title")}
+          </a>
+          <a href="#settings-project" className={styles.categoryLink}>
+            {t("settings.project.title")}
+          </a>
+          <a href="#settings-maintenance" className={styles.categoryLink}>
+            {t("devtoolsOps.versionCheck.cardTitle")}
+          </a>
+        </nav>
         <div className={styles.primaryColumn}>
-          <ModelServicesPanel projectId={route.projectId} token={token} />
-          <PermissionsSection
-            actor={actor}
-            projectId={route.projectId}
-            token={token}
-          />
-          <ProjectSection
-            actor={actor}
-            token={token}
-            projectId={route.projectId}
-          />
-          <BackupRestorePanel />
-          <WorkbenchPreferences />
+          <div id="settings-preferences" className="scroll-mt-16">
+            <WorkbenchPreferences />
+          </div>
+          <div id="settings-models" className="scroll-mt-16">
+            <ModelServicesPanel projectId={route.projectId} token={token} />
+          </div>
+          <div id="settings-permissions" className="scroll-mt-16">
+            <PermissionsSection
+              actor={actor}
+              projectId={route.projectId}
+              token={token}
+            />
+          </div>
+          <div id="settings-project" className="scroll-mt-16">
+            <ProjectSection
+              actor={actor}
+              token={token}
+              projectId={route.projectId}
+            />
+          </div>
+          <div
+            id="settings-maintenance"
+            className="flex scroll-mt-16 flex-col gap-ui-4"
+          >
+            <BackupRestorePanel />
+            <VersionCheckPanel />
+            <SessionSection />
+          </div>
         </div>
-        <aside className={styles.secondaryColumn}>
-          <VersionCheckPanel />
-          <SessionSection />
-        </aside>
       </div>
     </div>
   );
