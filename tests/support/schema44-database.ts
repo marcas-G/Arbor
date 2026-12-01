@@ -29,6 +29,7 @@ import {
   splitStatements,
   layer as sqliteLayer,
   V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
+  V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { backfillRetryVerificationOrigins } from "../../apps/single-workspace/src/retry-verification-origin-backfill.js";
 import { HISTORICAL_SCHEMA42_SUFFIX_MIGRATIONS } from "./schema-prefix-contract.js";
@@ -89,12 +90,9 @@ export interface Schema42TestDatabaseOptions {
     | 55
     | 56
     | 57
-    | 58;
+    | 58
+    | 59;
 }
-
-const SCHEMA_SUFFIX_VERSIONS = new Set([
-  45, 46, 47, 48, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-]);
 
 export interface Schema42TestDatabaseFactory {
   /** Copies the closed trusted template into a new, independent SQLite file. */
@@ -234,7 +232,8 @@ export const upgradeSchema44ToCurrentTestDatabase = async (input: {
   await upgradeSchema55Suffix(input.databaseFilename);
   await upgradeSchema56Suffix(input.databaseFilename);
   await upgradeSchema57Suffix(input.databaseFilename);
-  await upgradeSchema58Suffix(input.databaseFilename);
+  await applySuffix(input.databaseFilename, 58);
+  await applySuffix(input.databaseFilename, 59);
 
   const database = new DatabaseSync(input.databaseFilename, { readOnly: true });
   try {
@@ -558,18 +557,15 @@ const upgradeSchema57Suffix = async (
   await checkpointSqlite(databaseFilename);
 };
 
-const upgradeSchema58Suffix = async (
-  databaseFilename: string,
-): Promise<void> => {
-  await runPrimary(
-    databaseFilename,
-    runMigrations([V58_WORKSPACE_PERMISSION_MODE_MIGRATION], {
-      allowOfflineOnly: true,
-    }),
-  );
-  const version = await readUserVersion(databaseFilename);
-  if (version !== 58) throw new Error(`Schema-58 fixture ended at ${version}`);
-  await checkpointSqlite(databaseFilename);
+const applySuffix = async (db: string, expected: 58 | 59): Promise<void> => {
+  const m =
+    expected === 58
+      ? V58_WORKSPACE_PERMISSION_MODE_MIGRATION
+      : V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION;
+  await runPrimary(db, runMigrations([m], { allowOfflineOnly: true }));
+  const version = await readUserVersion(db);
+  if (version !== expected) throw new Error(`Schema-${expected}: ${version}`);
+  await checkpointSqlite(db);
 };
 
 const upgradeSchema56Suffix = async (
@@ -995,18 +991,23 @@ export const upgradeSchema42TestDatabase = async (input: {
  * A P39 deployment refusal is surfaced explicitly; this helper never fakes a
  * later user_version or substitutes descriptor SQL.
  */
+const schemaDirectoryPrefix = (
+  target: Schema42TestDatabaseOptions["targetSchemaVersion"],
+  kind: "test" | "template" | "clone",
+): string =>
+  target !== undefined && target >= 45
+    ? `arbor-schema${target}-${kind}-`
+    : target === 44
+      ? `arbor-schema44-${kind}-`
+      : `arbor-schema42-${kind}-`;
+
 export const createSchema42TestDatabase = async (
   options: Schema42TestDatabaseOptions = {},
 ): Promise<Schema42TestDatabase> => {
   const directory = createSchema42PrivateTestDirectory(
     options.parentDirectory ?? process.cwd(),
     options.prefix ??
-      (options.targetSchemaVersion !== undefined &&
-      SCHEMA_SUFFIX_VERSIONS.has(options.targetSchemaVersion)
-        ? `arbor-schema${options.targetSchemaVersion}-test-`
-        : options.targetSchemaVersion === 44
-          ? "arbor-schema44-test-"
-          : "arbor-schema42-test-"),
+      schemaDirectoryPrefix(options.targetSchemaVersion, "test"),
   );
   const databaseFilename = join(directory, "primary.sqlite");
   const p39ReportFilename = join(directory, "p39-report.sqlite");
@@ -1025,7 +1026,7 @@ export const createSchema42TestDatabase = async (
     }
 
     const target = options.targetSchemaVersion;
-    if (target !== undefined && target >= 45 && target <= 58) {
+    if (target !== undefined && target >= 45 && target <= 59) {
       await upgradeSchema44TestDatabase({
         databaseFilename,
         p39ReportFilename,
@@ -1047,7 +1048,8 @@ export const createSchema42TestDatabase = async (
       if (target >= 55) await upgradeSchema55Suffix(databaseFilename);
       if (target >= 56) await upgradeSchema56Suffix(databaseFilename);
       if (target >= 57) await upgradeSchema57Suffix(databaseFilename);
-      if (target >= 58) await upgradeSchema58Suffix(databaseFilename);
+      if (target >= 58) await applySuffix(databaseFilename, 58);
+      if (target >= 59) await applySuffix(databaseFilename, 59);
     } else if (options.targetSchemaVersion === 44)
       await upgradeSchema44TestDatabase({
         databaseFilename,
@@ -1150,12 +1152,7 @@ export const createSchema42TestDatabaseFactory = async (
     ...options,
     prefix:
       options.prefix ??
-      (options.targetSchemaVersion !== undefined &&
-      SCHEMA_SUFFIX_VERSIONS.has(options.targetSchemaVersion)
-        ? `arbor-schema${options.targetSchemaVersion}-template-`
-        : options.targetSchemaVersion === 44
-          ? "arbor-schema44-template-"
-          : "arbor-schema42-template-"),
+      schemaDirectoryPrefix(options.targetSchemaVersion, "template"),
   });
   let cleanedUp = false;
   const cloneDirectories = new Set<string>();
@@ -1169,12 +1166,7 @@ export const createSchema42TestDatabaseFactory = async (
       }
       const directory = createSchema42PrivateTestDirectory(
         process.cwd(),
-        options.targetSchemaVersion !== undefined &&
-          SCHEMA_SUFFIX_VERSIONS.has(options.targetSchemaVersion)
-          ? `arbor-schema${options.targetSchemaVersion}-clone-`
-          : options.targetSchemaVersion === 44
-            ? "arbor-schema44-clone-"
-            : "arbor-schema42-clone-",
+        schemaDirectoryPrefix(options.targetSchemaVersion, "clone"),
       );
       const databaseFilename = join(directory, "primary.sqlite");
       const p39ReportFilename = join(directory, "p39-report.sqlite");

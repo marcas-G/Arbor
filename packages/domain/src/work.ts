@@ -7,6 +7,20 @@ import type { Verification, VerificationMission } from "./verification.js";
 
 export type WorkLifecycle = "Open" | "Completed" | "Cancelled";
 
+export type SealedRecordReasonCode =
+  | "WorkIntegrityCorrupted"
+  | "OriginEvidenceMissing"
+  | "ProjectDirectoryUnbound"
+  | "SchemaUpgradeIncompatible";
+
+export interface WorkSealing {
+  readonly sealedReadOnly: true;
+  readonly reasonCode: SealedRecordReasonCode;
+  readonly sealedAt: string;
+  readonly auditSummary: string;
+  readonly replacedByWorkId?: WorkId | null;
+}
+
 export interface Provenance {
   readonly predecessorWorkId: WorkId | null;
   readonly reason: string;
@@ -24,6 +38,7 @@ export interface Work {
   readonly provenance: Provenance;
   readonly lifecycle: WorkLifecycle;
   readonly revision: WorkRevision;
+  readonly sealing?: WorkSealing;
 }
 
 export interface AssignWorkInput {
@@ -76,6 +91,18 @@ const terminalError = () => ({
   lifecycle: "terminal",
 });
 
+const sealedWorkError = () => ({
+  _tag: "TerminalLifecycleMutation" as const,
+  entity: "Work",
+  lifecycle: "SealedReadOnly",
+});
+
+export const isWorkSealed = (work: Work): boolean =>
+  work.sealing?.sealedReadOnly === true;
+
+export const isWorkExecutable = (work: Work): boolean =>
+  work.lifecycle === "Open" && !isWorkSealed(work);
+
 export interface RefineWorkInput {
   readonly authorized: boolean;
   readonly weakensProtectedRequirements: boolean;
@@ -88,6 +115,9 @@ export const refineWork = (
   work: Work,
   input: RefineWorkInput,
 ): DomainResult<Work> => {
+  if (isWorkSealed(work)) {
+    return err(sealedWorkError());
+  }
   if (work.lifecycle !== "Open") {
     return err(terminalError());
   }
@@ -151,6 +181,7 @@ export const directionGuideWork = (
   work: Work,
   input: DirectionGuidanceInput,
 ): DomainResult<Work> => {
+  if (isWorkSealed(work)) return err(sealedWorkError());
   if (work.lifecycle !== "Open") return err(terminalError());
   if (!input.authorized) return revisionAdvanceDenied();
   return ok({
@@ -164,6 +195,7 @@ export const amendWorkContract = (
   work: Work,
   input: ContractAmendmentInput,
 ): DomainResult<Work> => {
+  if (isWorkSealed(work)) return err(sealedWorkError());
   if (work.lifecycle !== "Open") return err(terminalError());
   if (!input.authorized) return revisionAdvanceDenied();
   return ok({
@@ -183,6 +215,9 @@ export const completeWork = (
   verification: Verification,
   acceptance: Acceptance,
 ): DomainResult<Work> => {
+  if (isWorkSealed(work)) {
+    return err(sealedWorkError());
+  }
   if (work.lifecycle !== "Open") {
     return err(terminalError());
   }
@@ -218,6 +253,9 @@ export const cancelWork = (
   work: Work,
   input: CancelWorkInput,
 ): DomainResult<Work> => {
+  if (isWorkSealed(work)) {
+    return err(sealedWorkError());
+  }
   if (work.lifecycle !== "Open") {
     return err(terminalError());
   }
@@ -228,6 +266,94 @@ export const cancelWork = (
     });
   }
   return ok({ ...work, lifecycle: "Cancelled" });
+};
+
+export interface SealWorkReadOnlyInput {
+  readonly authorized: boolean;
+  readonly reasonCode: SealedRecordReasonCode;
+  readonly sealedAt: string;
+  readonly auditSummary: string;
+}
+
+export const sealWorkReadOnly = (
+  work: Work,
+  input: SealWorkReadOnlyInput,
+): DomainResult<Work> => {
+  if (isWorkSealed(work)) {
+    return err(sealedWorkError());
+  }
+  if (!input.authorized) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: "SealWorkReadOnly requires governance authority",
+    });
+  }
+  if (
+    input.sealedAt.trim().length === 0 ||
+    input.auditSummary.trim().length === 0
+  ) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: "SealWorkReadOnly requires sealedAt and auditSummary",
+    });
+  }
+  return ok({
+    ...work,
+    sealing: {
+      sealedReadOnly: true,
+      reasonCode: input.reasonCode,
+      sealedAt: input.sealedAt,
+      auditSummary: input.auditSummary,
+    },
+  });
+};
+
+export interface CreateReplacementWorkInput {
+  readonly newWorkId: WorkId;
+  readonly objective?: string;
+  readonly revision: WorkRevision;
+  readonly authorized: boolean;
+  readonly workspaceAcceptsWork: boolean;
+  readonly confirmFromSealed: boolean;
+  readonly reason?: string;
+}
+
+export const createReplacementWork = (
+  sealedWork: Work,
+  input: CreateReplacementWorkInput,
+): DomainResult<Work> => {
+  if (!isWorkSealed(sealedWork)) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: "CreateReplacementWork requires a sealed predecessor Work",
+    });
+  }
+  if (!input.authorized || !input.confirmFromSealed) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason:
+        "CreateReplacementWork requires governance authority and explicit confirmation",
+    });
+  }
+  if (!input.workspaceAcceptsWork) {
+    return err({
+      _tag: "RetirePreconditionFailed",
+      workspaceId: sealedWork.workspaceId,
+      reason: "workspace does not accept new work",
+    });
+  }
+  const { sealing: _discarded, ...rest } = sealedWork;
+  return ok({
+    ...rest,
+    workId: input.newWorkId,
+    objective: input.objective ?? sealedWork.objective,
+    provenance: {
+      predecessorWorkId: sealedWork.workId,
+      reason: input.reason ?? "replacement-from-sealed",
+    },
+    lifecycle: "Open",
+    revision: input.revision,
+  });
 };
 
 export const isWorkOpen = (work: Work): boolean => work.lifecycle === "Open";

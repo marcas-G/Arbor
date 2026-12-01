@@ -96,6 +96,14 @@ export const normalizeProjectName = (input: string): DomainResult<string> => {
   return ok(normalized);
 };
 
+export interface ProjectDirectoryRebindMetadata {
+  readonly directoryPath: string;
+  readonly previousResourceSource: ProjectResourceSource;
+  readonly reboundAt: string;
+  readonly reboundRevision: Revision;
+  readonly auditSummary: string;
+}
+
 export interface Project {
   readonly projectId: ProjectId;
   readonly name: string;
@@ -107,6 +115,7 @@ export interface Project {
   readonly resourceSource: ProjectResourceSource;
   readonly lifecycle: ProjectLifecycle;
   readonly revision: Revision;
+  readonly directoryRebind?: ProjectDirectoryRebindMetadata;
 }
 
 export interface CreateProjectInput {
@@ -246,5 +255,68 @@ export const isProjectOpen = (project: Project): boolean =>
 export const isProjectClosed = (project: Project): boolean =>
   project.lifecycle === "Closed";
 
+export const isProjectLegacyUnknown = (project: Project): boolean =>
+  project.resourceSource._tag === "LegacyUnknown";
+
+export const isProjectReadOnlyLegacy = (project: Project): boolean =>
+  isProjectLegacyUnknown(project) && project.directoryRebind === undefined;
+
+export const canProjectMutateFiles = (project: Project): boolean =>
+  project.lifecycle === "Open" && !isProjectReadOnlyLegacy(project);
+
 export const allowsNewAutonomousExecution = (project: Project): boolean =>
-  project.lifecycle === "Open";
+  project.lifecycle === "Open" && !isProjectReadOnlyLegacy(project);
+
+export interface RebindProjectDirectoryInput {
+  readonly authorized: boolean;
+  readonly confirmRebind: boolean;
+  readonly expectedRevision: Revision;
+  readonly resourceSource: NewProjectResourceSource;
+  readonly directoryPath: string;
+  readonly reboundAt: string;
+  readonly auditSummary?: string;
+}
+
+export const rebindProjectDirectory = (
+  project: Project,
+  input: RebindProjectDirectoryInput,
+): DomainResult<Project> => {
+  if (project.lifecycle !== "Open") {
+    return err(closedProjectError(project));
+  }
+  if (!input.authorized || !input.confirmRebind) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason:
+        "RebindProjectDirectory requires authorization and explicit confirmation",
+    });
+  }
+  if (project.revision !== input.expectedRevision) {
+    return err({
+      _tag: "RevisionConflict",
+      expected: input.expectedRevision,
+      actual: project.revision,
+    });
+  }
+  if (input.directoryPath.trim().length === 0) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: "RebindProjectDirectory requires a non-empty directoryPath",
+    });
+  }
+  const nextRevision = incrementOrdinal(Revision)(project.revision);
+  return ok({
+    ...project,
+    resourceSource: input.resourceSource,
+    revision: nextRevision,
+    directoryRebind: {
+      directoryPath: input.directoryPath,
+      previousResourceSource: project.resourceSource,
+      reboundAt: input.reboundAt,
+      reboundRevision: nextRevision,
+      auditSummary:
+        input.auditSummary ??
+        `rebound project directory to ${input.directoryPath}`,
+    },
+  });
+};

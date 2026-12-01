@@ -194,6 +194,9 @@ jobs:
       - name: Testing and runtime script unit tests
         run: node --test scripts/*.test.mjs scripts/testing/*.test.mjs
 
+      - name: CLI script unit tests
+        run: node --test scripts/cli/*.test.mjs
+
       - name: Design-chain integrity check
         run: node scripts/governance/check-design-chain.mjs
 

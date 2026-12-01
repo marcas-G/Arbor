@@ -25,7 +25,6 @@ import {
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  createCurrentSchemaTestDatabase,
   createSchema42TestDatabase,
   createSchema44TestDatabaseFactory,
   createSchema50TestDatabase,
@@ -1328,8 +1327,9 @@ describe("offline –schema-upgrade CLI", () => {
       await runSchemaUpgrade({ ...args, mode: "resume-copy" });
       expect(readUserVersion(args.database)).toBe(58);
       expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-
-      const schema58Source = await createCurrentSchemaTestDatabase();
+      const schema58Source = await createSchema42TestDatabase({
+        targetSchemaVersion: 58,
+      });
       try {
         const schema54Args = {
           ...schema48CopyArgs(directory, schema58Source.databaseFilename),

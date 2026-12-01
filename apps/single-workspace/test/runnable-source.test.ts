@@ -98,6 +98,7 @@ const seed = (
   current: WorkId | null,
   waitRows: ReadonlyArray<unknown> = [],
   options: {
+    readonly sealedWork?: boolean;
     readonly passVerification?: boolean;
     readonly acceptance?: boolean;
     readonly completionClaimed?: boolean;
@@ -278,6 +279,7 @@ const classify = (
   waitRows: ReadonlyArray<unknown> = [],
   withDependencyOn: WorkId | null = null,
   options: {
+    readonly sealedWork?: boolean;
     readonly passVerification?: boolean;
     readonly acceptance?: boolean;
     readonly completionClaimed?: boolean;
@@ -291,8 +293,29 @@ const classify = (
   return Effect.runPromise(
     Effect.provide(
       Effect.gen(function* () {
+        const sql = yield* SqlClient;
         yield* runMigrations(P12_MIGRATIONS);
+        if (options.sealedWork === true) {
+          yield* sql.unsafe(`
+            CREATE TABLE work_sealing_records (
+              work_id TEXT PRIMARY KEY,
+              sealed_read_only INTEGER NOT NULL DEFAULT 1,
+              reason_code TEXT NOT NULL,
+              sealed_at TEXT NOT NULL,
+              audit_summary TEXT NOT NULL,
+              replaced_by_work_id TEXT
+            )
+          `);
+        }
         yield* seed(current, waitRows, options);
+        if (options.sealedWork === true) {
+          yield* sql.unsafe(
+            `INSERT INTO work_sealing_records (
+              work_id, reason_code, sealed_at, audit_summary
+            ) VALUES (?, 'WorkIntegrityCorrupted', '2026-11-30T00:00:00.000Z', 'test seal')`,
+            [workA],
+          );
+        }
         if (withDependencyOn !== null) {
           const tx = yield* TransactionPort;
           const deps = yield* DependencyRepository;
@@ -329,6 +352,12 @@ describe("→RunnableWorkSource (supersession semantics, 03 §4)", () => {
     const result = await classify(null);
     expect(result.current._tag).toBe("None");
     expect([...result.runnable].sort()).toEqual([workA, workB].sort());
+  });
+
+  it("never returns a sealed Open Work as current or runnable", async () => {
+    const result = await classify(null, [], null, { sealedWork: true });
+    expect(result.current._tag).toBe("None");
+    expect([...result.runnable]).toEqual([workB]);
   });
 
   it("returns None for a waiting current and excludes it from runnable", async () => {

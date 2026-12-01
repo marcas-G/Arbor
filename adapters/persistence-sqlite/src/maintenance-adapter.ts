@@ -127,6 +127,10 @@ export const runP39SqliteMaintenanceWithPermit = (
         | "version58-closed-readonly-no-op",
     ) => void;
     readonly p39AlreadyCommitted?: boolean;
+    /** The schema version that this maintenance operation is expected to
+     * finish at. Runtime callers use CURRENT_SCHEMA_VERSION; disposable
+     * offline qualification may deliberately stop at its pinned target. */
+    readonly expectedLatestSchemaVersion?: number;
     readonly reportMustAlreadyExist?: boolean;
     /** After the current-schema primary client has been closed, perform an explicit
      * read-only no-op verification while MaintenanceExclusive is still held. */
@@ -166,6 +170,15 @@ export const runP39SqliteMaintenanceWithPermit = (
   } = {},
 ): Effect.Effect<void, MaintenanceFailure | SqliteAdapterError | SqlError> =>
   Effect.gen(function* () {
+    const expectedLatestSchemaVersion =
+      settings.expectedLatestSchemaVersion ?? CURRENT_SCHEMA_VERSION;
+    if (
+      !Number.isSafeInteger(expectedLatestSchemaVersion) ||
+      expectedLatestSchemaVersion < 39 ||
+      expectedLatestSchemaVersion > CURRENT_SCHEMA_VERSION
+    ) {
+      return yield* Effect.fail(failure("P39_MIGRATION_PREFIX_INVALID"));
+    }
     settings.onPhase?.("primary-path-validation");
     if (options.primaryFilename === ":memory:") {
       return yield* Effect.fail({
@@ -356,7 +369,7 @@ export const runP39SqliteMaintenanceWithPermit = (
                   userVersion = Number(version[0]?.user_version);
                   if (
                     userVersion < 39 ||
-                    userVersion > CURRENT_SCHEMA_VERSION
+                    userVersion > expectedLatestSchemaVersion
                   ) {
                     return yield* Effect.fail(
                       failure("P39_MIGRATION_PREFIX_INVALID"),
@@ -390,7 +403,7 @@ export const runP39SqliteMaintenanceWithPermit = (
                 }
                 if (
                   p39AlreadyCommitted &&
-                  userVersion === CURRENT_SCHEMA_VERSION &&
+                  userVersion === expectedLatestSchemaVersion &&
                   settings.afterPrimaryClosedNoOp !== undefined
                 ) {
                   return true;
@@ -402,7 +415,7 @@ export const runP39SqliteMaintenanceWithPermit = (
                 );
                 if (
                   Number(completedVersion[0]?.user_version) ===
-                    CURRENT_SCHEMA_VERSION &&
+                    expectedLatestSchemaVersion &&
                   settings.afterPrimaryClosedNoOp !== undefined
                 ) {
                   return true;

@@ -607,7 +607,7 @@ describe("release-functional clean committed checkout", () => {
             30_000,
             installedEnv,
           ).trim(),
-        ).toBe("Arbor 正在运行");
+        ).toMatch(/Arbor 正在运行|Arbor is running/u);
 
         expect(
           run(
@@ -633,7 +633,7 @@ describe("release-functional clean committed checkout", () => {
             30_000,
             installedEnv,
           ).trim(),
-        ).toBe("Arbor 当前未运行");
+        ).toMatch(/Arbor 当前未运行|Arbor is not running/u);
 
         const restartOut = run(
           installedLauncher,

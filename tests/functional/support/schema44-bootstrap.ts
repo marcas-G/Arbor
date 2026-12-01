@@ -10,6 +10,8 @@ import { cwd } from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import {
+  CURRENT_MIGRATIONS,
+  CURRENT_SCHEMA_VERSION,
   layer,
   P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
   P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
@@ -31,6 +33,8 @@ import {
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { backfillRetryVerificationOrigins } from "../../../apps/single-workspace/src/retry-verification-origin-backfill.js";
 import {
+  type CurrentSchemaTestDatabase,
+  createCurrentSchemaTestDatabase,
   createSchema44TestDatabase,
   type Schema44TestDatabase,
 } from "../../support/schema44-database.js";
@@ -46,6 +50,7 @@ interface FunctionalSchema44Manifest {
   readonly version: 1;
   readonly root: string;
   readonly primary: string;
+  readonly currentPrimary: string;
   readonly report: string;
 }
 
@@ -64,6 +69,7 @@ export const createFunctionalSchema44Template = async (): Promise<
 > => {
   const root = mkdtempSync(join(cwd(), ".arbor-functional-schema44-"));
   let template: Schema44TestDatabase | undefined;
+  let currentTemplate: CurrentSchemaTestDatabase | undefined;
   let cleaned = false;
   try {
     setPrivateWindowsAcl(root, "directory");
@@ -71,10 +77,15 @@ export const createFunctionalSchema44Template = async (): Promise<
       prefix: "template-",
       parentDirectory: root,
     });
+    currentTemplate = await createCurrentSchemaTestDatabase({
+      prefix: "current-template-",
+      parentDirectory: root,
+    });
     const manifest: FunctionalSchema44Manifest = {
       version: 1,
       root,
       primary: template.databaseFilename,
+      currentPrimary: currentTemplate.databaseFilename,
       report: template.p39ReportFilename,
     };
     const path = join(root, manifestFilename);
@@ -83,6 +94,7 @@ export const createFunctionalSchema44Template = async (): Promise<
     process.env[manifestEnvironmentKey] = path;
   } catch (error) {
     template?.cleanup();
+    currentTemplate?.cleanup();
     removeP39PrivateTestDirectory(root);
     throw error;
   }
@@ -121,6 +133,8 @@ const readManifest = (): FunctionalSchema44Manifest => {
     typeof parsed.root !== "string" ||
     !("primary" in parsed) ||
     typeof parsed.primary !== "string" ||
+    !("currentPrimary" in parsed) ||
+    typeof parsed.currentPrimary !== "string" ||
     !("report" in parsed) ||
     typeof parsed.report !== "string"
   ) {
@@ -131,8 +145,10 @@ const readManifest = (): FunctionalSchema44Manifest => {
   if (
     !isInside(root, absolutePath) ||
     !isInside(root, manifest.primary) ||
+    !isInside(root, manifest.currentPrimary) ||
     !isInside(root, manifest.report) ||
     !existsSync(manifest.primary) ||
+    !existsSync(manifest.currentPrimary) ||
     !existsSync(manifest.report)
   ) {
     throw new Error("Functional schema-44 manifest paths are not trusted.");
@@ -360,6 +376,17 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
       ),
     ),
   );
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.provide(
+        runMigrations(
+          CURRENT_MIGRATIONS.filter((migration) => migration.id > 57),
+          { allowOfflineOnly: true },
+        ),
+        layer({ filename: databaseFile }),
+      ),
+    ),
+  );
   const currentSchema = new DatabaseSync(databaseFile, { readOnly: true });
   try {
     const currentVersion = Number(
@@ -370,11 +397,11 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
       ).user_version,
     );
     if (
-      currentVersion !== 58 ||
+      currentVersion !== CURRENT_SCHEMA_VERSION ||
       currentSchema.prepare("PRAGMA foreign_key_check").all().length > 0
     ) {
       throw new Error(
-        `Functional disposable schema upgrade ended at ${currentVersion} or failed foreign_key_check; expected schema 58.`,
+        `Functional disposable schema upgrade ended at ${currentVersion} or failed foreign_key_check; expected schema ${CURRENT_SCHEMA_VERSION}.`,
       );
     }
   } finally {
@@ -388,9 +415,19 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
 export const cloneFunctionalCurrentSchemaDatabase = async (
   directory: string,
 ): Promise<{ readonly databaseFile: string; readonly reportFile: string }> => {
-  const clone = await replaceFunctionalFixtureWithSchema48Source(directory);
-  await upgradeFunctionalSchema48DatabaseToCurrent(clone.databaseFile);
-  return clone;
+  const manifest = readManifest();
+  if (!isInside(manifest.root, directory)) {
+    throw new Error(
+      "Functional fixture directory is outside its private root.",
+    );
+  }
+  const databaseFile = join(directory, "arbor-functional.db");
+  const reportFile = join(directory, "arbor-functional-p39-report.db");
+  copyFileSync(manifest.currentPrimary, databaseFile, 0);
+  setPrivateWindowsAcl(databaseFile, "file");
+  copyFileSync(manifest.report, reportFile, 0);
+  setPrivateWindowsAcl(reportFile, "file");
+  return { databaseFile, reportFile };
 };
 
 /** Historical aliases retained for existing test call sites; every helper

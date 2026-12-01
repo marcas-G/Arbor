@@ -181,9 +181,11 @@ const applyP43AndSeed = Effect.gen(function* () {
 
 describe("WorkBlocker and Inbox sequence adapters", () => {
   it("registers and after the accepted 42 prefix", () => {
-    expect(CURRENT_MIGRATIONS.map(({ id }) => id).slice(-16)).toEqual([
-      43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-    ]);
+    expect(
+      CURRENT_MIGRATIONS.filter(({ id }) => id <= 57)
+        .map(({ id }) => id)
+        .slice(-15),
+    ).toEqual([43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
   });
 
   it.effect(

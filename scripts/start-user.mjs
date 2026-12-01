@@ -15,6 +15,8 @@ import {
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { formatCliMessage, resolveCliLocale } from "./cli/i18n-cli.mjs";
+import { runBackupCli, runUpgradeCli } from "./cli/upgrade-cli.mjs";
 import {
   currentBuild,
   databaseFingerprint,
@@ -28,12 +30,14 @@ const packageVersion = "0.0.0";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const argumentsList = process.argv.slice(2);
+const locale = resolveCliLocale(argumentsList, process.env);
 const commands = new Set([
   "open",
   "start",
   "status",
   "stop",
   "doctor",
+  "upgrade",
   "check-environment",
   "install-environment",
   "reinstall-environment",
@@ -57,12 +61,7 @@ const inlineValue = (flag) => {
 };
 
 const help = () => {
-  process.stdout.write(
-    `Arbor — long-running project workspace\n\nUsage:\n  arbor [command] [options]\n\nCommands:\n  open                   Start Arbor and open the app (default)\n  start                  Start Arbor in the background\n  status                 Show whether Arbor is running\n  stop                   Stop the local Arbor service\n  doctor                 Check whether Arbor is ready to run\n  check-environment      Run real Linux isolation/network checks (about 3 minutes)\n  install-environment    Check and install Linux command environment for this user\n  reinstall-environment  Requalify after an Arbor/provider upgrade; keep the previous authority\n\nOptions:\n  --port <port>          Local web port (default: 8787)\n  --data-dir <path>      Local data directory (overrides ARBOR_DB)\n  --project-root <path>  Directory admitted as the project files Profile\n  --no-open              Start without opening a browser\n  --help                 Show this help\n  --version              Show the Arbor version\n\nExamples:\n  arbor\n  arbor status\n  arbor start --no-open\n`,
-  );
-  process.stdout.write(
-    "\nUser data (Linux, stop Arbor before backup):\n  arbor backup --to <new-backup-directory>\n  arbor verify-backup --from <backup-directory>\n  arbor restore --from <backup-directory> --data-dir <new-data-directory>\n\nBackups include the database, content files and project directory registry.\nProject source files, model credentials and sandbox authority files require separate backups.\nRestore preserves absolute project paths; keep the original installation stopped.\n",
-  );
+  process.stdout.write(formatCliMessage("cli.help.text", locale));
 };
 
 if (argumentsList.includes("--help") || argumentsList.includes("-h")) {
@@ -169,6 +168,35 @@ const removePid = () => {
       // Missing runtime marker is already the desired state.
     }
   }
+};
+
+const stopManagedDaemon = async () => {
+  const record = readPidRecord();
+  const info = await isRunning();
+  if (info === null) {
+    removePid();
+    return true;
+  }
+  if (
+    record === null ||
+    record.databaseFingerprint !== databaseFingerprint(databaseFile) ||
+    !matchesManagedProcess(record, info, daemon)
+  ) {
+    return false;
+  }
+  try {
+    process.kill(record.pid);
+  } catch {
+    return false;
+  }
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (!matchesManagedProcess(record, await isRunning(), daemon)) {
+      removePid();
+      return true;
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+  }
+  return false;
 };
 
 const prepareBuild = () => {
@@ -323,84 +351,38 @@ const start = async () => {
     return;
   }
   if (["backup", "verify-backup", "restore"].includes(command)) {
-    if (process.platform !== "linux") {
-      console.error("用户数据备份恢复目前仅支持 Linux。");
-      process.exitCode = 1;
-      return;
-    }
-    const from = valueAfter("--from") ?? inlineValue("--from");
-    const to = valueAfter("--to") ?? inlineValue("--to");
-    const explicitDataDir =
-      valueAfter("--data-dir") ?? inlineValue("--data-dir");
-    if (
-      (command === "backup" && (!to || to.startsWith("--"))) ||
-      (command !== "backup" && (!from || from.startsWith("--"))) ||
-      (command === "restore" &&
-        (!explicitDataDir || explicitDataDir.startsWith("--")))
-    ) {
-      console.error(
-        "请明确指定备份目录；恢复还需要 --data-dir 指定一个尚不存在的新目录。运行 arbor --help 查看用法。",
-      );
-      process.exitCode = 1;
-      return;
-    }
-    if (prepareBuild() === null) {
-      console.error("应用文件尚未准备好，请检查安装或构建错误。");
-      process.exitCode = 1;
-      return;
-    }
-    try {
-      const operator = await import(
-        pathToFileURL(
-          resolve(root, "apps/single-workspace/dist/user-data-backup.js"),
-        ).href
-      );
-      if (command === "backup") {
-        const report = await operator.createUserDataBackup(databaseFile, to);
-        console.log(
-          `备份完成：${resolve(to)}（${report.files.length} 个文件）`,
-        );
-        if (report.symbolicEnvironmentSnapshotReferences > 0)
-          console.log(
-            `注意：${report.symbolicEnvironmentSnapshotReferences} 条环境快照记录只有引用标记，未据此恢复内容字节。`,
-          );
-      } else if (command === "verify-backup") {
-        const report = operator.verifyUserDataBackup(from);
-        console.log(
-          `备份校验通过：${report.files.length} 个文件及数据库内容引用均已核对。`,
-        );
-        if (report.symbolicEnvironmentSnapshotReferences > 0)
-          console.log(
-            `注意：${report.symbolicEnvironmentSnapshotReferences} 条环境快照记录只有引用标记，校验不代表这些字节已保存。`,
-          );
-      } else {
-        const report = await operator.restoreUserDataBackup(
-          from,
-          explicitDataDir,
-        );
-        console.log(
-          `数据已恢复至 ${resolve(explicitDataDir)}；${report.invalidatedLeases} 条旧运行租约已失效。`,
-        );
-        console.log(
-          "项目源码、模型凭据和沙箱授权文件需要另外恢复。保持原实例停止，配置模型后使用此数据目录启动 Arbor；启动时会执行正常恢复检查。",
-        );
-      }
-    } catch (cause) {
-      const code =
-        cause instanceof Error && "code" in cause
-          ? String(cause.code)
-          : "invalid-or-incomplete-backup";
-      console.error(
-        `备份/恢复未完成（${code.replace(/[^a-zA-Z0-9-]/gu, "?").slice(0, 100)}）。请停止 Arbor，检查目录、文件完整性和权限；已有目标目录不会被覆盖。`,
-      );
-      process.exitCode = 1;
-    }
+    process.exitCode = await runBackupCli({
+      root,
+      command,
+      databaseFile,
+      locale,
+      from: valueAfter("--from") ?? inlineValue("--from"),
+      to: valueAfter("--to") ?? inlineValue("--to"),
+      explicitDataDir: valueAfter("--data-dir") ?? inlineValue("--data-dir"),
+      prepareBuild,
+    });
     return;
   }
   if (command === "status") {
+    const runningInfo = await isRunning();
     process.stdout.write(
-      (await isRunning()) ? "Arbor 正在运行\n" : "Arbor 当前未运行\n",
+      `${formatCliMessage("cli.status.header", locale, { dataDir: dirname(databaseFile) })}\n` +
+        `${formatCliMessage(runningInfo ? "cli.status.running" : "cli.status.stopped", locale)}\n`,
     );
+    return;
+  }
+
+  if (command === "upgrade") {
+    process.exitCode = await runUpgradeCli({
+      root,
+      databaseFile,
+      url,
+      locale,
+      checkOnly: argumentsList.includes("--check"),
+      stopIfRunning: argumentsList.includes("--stop"),
+      prepareBuild,
+      stopRunningDaemon: stopManagedDaemon,
+    });
     return;
   }
 
@@ -424,23 +406,14 @@ const start = async () => {
       process.exitCode = 1;
       return;
     }
-    try {
-      process.kill(record.pid);
-      for (let attempt = 0; attempt < 40; attempt += 1) {
-        if (!matchesManagedProcess(record, await isRunning(), daemon)) {
-          removePid();
-          process.stdout.write("Arbor 已停止\n");
-          return;
-        }
-        await new Promise((resolveWait) => setTimeout(resolveWait, 250));
-      }
+    if (await stopManagedDaemon()) {
+      process.stdout.write("Arbor 已停止\n");
+      return;
+    } else {
       process.stdout.write(
         "已请求 Arbor 停止，仍在等待进程退出；启动记录已保留。\n",
       );
       process.exitCode = 1;
-    } catch {
-      removePid();
-      process.stdout.write("Arbor 当前未运行\n");
     }
     return;
   }
@@ -450,8 +423,8 @@ const start = async () => {
     const buildReady = currentBuild(root) !== null;
     checks.push({
       ok: buildReady,
-      pass: "应用文件已准备好",
-      fail: "应用文件尚未准备好",
+      pass: formatCliMessage("cli.doctor.buildReady", locale),
+      fail: formatCliMessage("cli.doctor.buildMissing", locale),
     });
     const dataReady = (() => {
       try {
@@ -464,13 +437,16 @@ const start = async () => {
     })();
     checks.push({
       ok: dataReady,
-      pass: "本地数据存储可用",
-      fail: "本地数据存储不可写",
+      pass: formatCliMessage("cli.doctor.dataReady", locale),
+      fail: formatCliMessage("cli.doctor.dataBlocked", locale),
     });
     const running = await isRunning();
     checks.push({
       ok: true,
-      pass: running ? "Arbor 服务正在运行" : "Arbor 服务尚未运行（可以启动）",
+      pass: formatCliMessage(
+        running ? "cli.doctor.serviceRunning" : "cli.doctor.serviceStopped",
+        locale,
+      ),
       fail: "",
     });
     const configCandidates = [
@@ -481,7 +457,7 @@ const start = async () => {
         : [resolve(process.env.HOME, ".config", "arbor", "arbor.config.json")]),
     ].filter((value) => typeof value === "string" && value.length > 0);
     let providerReady = false;
-    let providerMessage = "尚未配置真实模型；配置完成后才能执行任务";
+    let providerMessage = formatCliMessage("cli.doctor.modelMissing", locale);
     for (const candidate of configCandidates) {
       try {
         const parsed = JSON.parse(readFileSync(candidate, "utf8"));
@@ -512,9 +488,12 @@ const start = async () => {
                       }
                     })()
                   : false;
-          providerMessage = providerReady
-            ? "已检测到模型配置和凭据；网络连接尚未验证"
-            : "模型配置存在，但凭据不可用";
+          providerMessage = formatCliMessage(
+            providerReady
+              ? "cli.doctor.modelConfigured"
+              : "cli.doctor.modelCredMissing",
+            locale,
+          );
         }
         break;
       } catch {
@@ -528,7 +507,10 @@ const start = async () => {
       process.env[process.env.ARBOR_MODEL_API_KEY_VAR ?? "ARBOR_MODEL_API_KEY"]
     ) {
       providerReady = true;
-      providerMessage = "已检测到环境中的模型配置；网络连接尚未验证";
+      providerMessage = formatCliMessage(
+        "cli.doctor.modelEnvConfigured",
+        locale,
+      );
     }
     checks.push({
       ok: providerReady,
@@ -572,8 +554,15 @@ const start = async () => {
       }
       checks.push({
         ok: linuxSandboxReady,
-        pass: "Linux 隔离执行环境检查通过",
-        fail: "Linux 隔离执行环境未就绪；需要完成环境安装检查，依赖安装、构建和测试暂不可用",
+        pass: formatCliMessage("cli.doctor.sandboxReady", locale, {
+          mode: "NativeOsSupportedOnly",
+        }),
+        fail: formatCliMessage("cli.doctor.sandboxBlocked", locale, {
+          reason:
+            locale === "zh-CN"
+              ? "需要完成环境安装检查"
+              : "environment installation check required",
+        }),
       });
     }
     process.stdout.write(
@@ -680,32 +669,23 @@ const start = async () => {
   mkdirSync(dirname(databaseFile), { recursive: true, mode: 0o700 });
   if (!existsSync(databaseFile)) {
     process.stdout.write("正在初始化 Arbor 本地数据库…\n");
-    const initializationEnvironment = { ...process.env };
-    if (
-      initializationEnvironment.ARBOR_DB !== undefined &&
-      resolve(initializationEnvironment.ARBOR_DB) === databaseFile
-    ) {
-      delete initializationEnvironment.ARBOR_DB;
-    }
     try {
-      execFileSync(
-        process.execPath,
-        [
-          schemaOperator,
-          "--mode",
-          "fresh",
-          "--database",
-          databaseFile,
-          "--p39-report-db",
-          `${databaseFile}.initialization-report.db`,
-          "--copy-manifest",
-          `${databaseFile}.initialization-manifest.jsonl`,
-        ],
-        {
-          cwd: root,
-          stdio: "inherit",
-          env: initializationEnvironment,
-        },
+      const migratorPath = resolve(
+        root,
+        "apps",
+        "single-workspace",
+        "dist",
+        "user-db-migrator.js",
+      );
+      const { migrateUserDatabase } = await import(
+        pathToFileURL(migratorPath).href
+      );
+      const initialized = await migrateUserDatabase({
+        databaseFile,
+        reportDatabaseFile: `${databaseFile}.initialization-report.db`,
+      });
+      process.stdout.write(
+        `Schema upgrade completed at version ${initialized.schemaVersion}.\n`,
       );
     } catch {
       process.stderr.write(

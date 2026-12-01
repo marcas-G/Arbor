@@ -3,7 +3,9 @@ import type {
   ContextEpochNumber,
   ExecutionId,
   LeaseGeneration,
+  NewProjectResourceSource,
   Project,
+  ProjectDirectoryRebindMetadata,
   ProjectId,
   ProjectPolicy,
   ResourceAddress,
@@ -67,6 +69,14 @@ export interface ProjectRepositoryService {
     projectId: ProjectId,
     expectedRevision: Revision,
     newRevision: Revision,
+  ) => Effect.Effect<void, ProjectRepositoryError, TransactionScope>;
+  readonly rebindResourceSourceIfRevision?: (
+    projectId: ProjectId,
+    expectedRevision: Revision,
+    resourceSource: NewProjectResourceSource,
+    newRevision: Revision,
+    rebindAudit: ProjectDirectoryRebindMetadata,
+    auditId?: string,
   ) => Effect.Effect<void, ProjectRepositoryError, TransactionScope>;
 }
 

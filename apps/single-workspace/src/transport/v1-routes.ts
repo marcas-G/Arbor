@@ -15,7 +15,10 @@ import {
 } from "@arbor/api-contracts";
 import { Principal, parse } from "@arbor/domain";
 import { Effect, Exit, Schema } from "effect";
+import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import type { MaintenanceService } from "../maintenance-service.js";
 import type { ModelSetup } from "../model-setup.js";
+import type { HostProjectDirectories } from "../project-directories.js";
 import {
   findArborConfigFile,
   processExecutionModeOfConfig,
@@ -27,14 +30,20 @@ import {
   makeProblem,
   unauthenticatedProblem,
 } from "./errors.js";
+import { handleWave5V1Request, isWave5V1Route } from "./v1-wave5-handlers.js";
 
 export interface V1TransportConfig {
   readonly authenticator?: AuthenticatorService | undefined;
   readonly authenticatorConfigured: boolean;
   readonly host?: string | undefined;
   readonly runtimeInfo?: RuntimeInfo;
-  readonly modelSetup?: ModelSetup;
+  readonly modelSetup?: ModelSetup | undefined;
   readonly probeEnvironment?: () => Promise<Readonly<Record<string, unknown>>>;
+  readonly maintenance?: MaintenanceService | undefined;
+  readonly databaseFile?: string | undefined;
+  readonly blobRoot?: string | undefined;
+  readonly sql?: SqlClient | undefined;
+  readonly projectDirectories?: HostProjectDirectories | undefined;
 }
 
 const MAX_V1_BODY_BYTES = 1024 * 1024;
@@ -551,6 +560,14 @@ export const handleV1Request = async (
       status: 200,
       body: sanitizedModelDeployments(config),
     });
+    return;
+  }
+
+  if (
+    isWave5V1Route(method, path) &&
+    (config.maintenance !== undefined || config.databaseFile !== undefined)
+  ) {
+    await handleWave5V1Request(request, response, path, method, config);
     return;
   }
 

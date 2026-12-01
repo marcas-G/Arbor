@@ -81,6 +81,8 @@ export const sourceFingerprint = (root) => {
     "tsconfig.base.json",
     "scripts/start-user.mjs",
     "scripts/user-runtime.mjs",
+    "scripts/cli/i18n-cli.mjs",
+    "scripts/cli/upgrade-cli.mjs",
   ]) {
     const filename = join(root, name);
     if (existsSync(filename)) files.push(filename);
@@ -118,6 +120,8 @@ const artifactFingerprint = (root) => {
   for (const filename of [
     "scripts/start-user.mjs",
     "scripts/user-runtime.mjs",
+    "scripts/cli/i18n-cli.mjs",
+    "scripts/cli/upgrade-cli.mjs",
   ]) {
     const path = join(root, filename);
     if (existsSync(path)) files.push(path);

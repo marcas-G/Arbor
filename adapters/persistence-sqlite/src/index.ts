@@ -52,6 +52,7 @@ export * from "./sandbox-policy-decision-store.js";
 export * from "./sandbox-policy-requirement-read-port.js";
 export * from "./sandbox-provider-unavailable.js";
 export * from "./sandbox-provider-unavailable-fact-migration.js";
+export * from "./sealing-repository.js";
 export * from "./submitted-decision-binding-attention-codec.js";
 export * from "./tool-invocations.js";
 export * from "./tool-observation-evidence.js";
