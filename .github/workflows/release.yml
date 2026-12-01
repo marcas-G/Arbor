@@ -1,0 +1,246 @@
+name: Arbor Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release semver override (defaults to tag or package.json)
+        required: false
+        type: string
+        default: ""
+      dry_run:
+        description: Run packaging in dry-run/unreleased verification mode without publishing
+        required: true
+        type: boolean
+        default: false
+
+concurrency:
+  group: arbor-release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node 24.21.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: "true"
+          pnpm-store-dir: /home/runner/.local/share/pnpm/store
+
+      - name: Install Playwright Chromium for UI functional gate
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Lint, typecheck, and architecture checks
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm architecture
+
+      - name: Governance and release-script checks
+        run: |
+          pnpm test:manifest
+          node --test scripts/release/*.test.mjs
+          node scripts/governance/check-design-chain.mjs
+          node scripts/governance/audit-imports.mjs
+          node scripts/governance/check-source-lines.mjs
+          node scripts/governance/check-semantic-naming.mjs --full
+
+      - name: Full release check (unit, web, and functional suite)
+        run: pnpm check:release
+
+  package:
+    needs: [gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node 24.21.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: "true"
+          pnpm-store-dir: /home/runner/.local/share/pnpm/store
+
+      - name: Build workspace and Web assets
+        run: |
+          pnpm build
+          pnpm --filter @arbor/web build
+
+      - name: Resolve release version and packaging flags
+        id: release_meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          GITHUB_REF_NAME_VAL: ${{ github.ref_name }}
+          GITHUB_REF_VAL: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          version="$INPUT_VERSION"
+          if [ -z "$version" ] && [[ "$GITHUB_REF_VAL" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME_VAL#v}"
+          fi
+          if [ -z "$version" ]; then
+            version="$(node -p 'JSON.parse(require("node:fs").readFileSync("package.json","utf8")).version')"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          extra_flags=""
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            extra_flags="--dry-run --allow-unreleased"
+          fi
+          echo "extra_flags=$extra_flags" >> "$GITHUB_OUTPUT"
+
+      - name: Build Linux x64 and arm64 release bundles
+        env:
+          RELEASE_VERSION: ${{ steps.release_meta.outputs.version }}
+          EXTRA_FLAGS: ${{ steps.release_meta.outputs.extra_flags }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          node scripts/release/build-linux-release.mjs \
+            --platform all \
+            --output dist/linux-release \
+            --version "$RELEASE_VERSION" \
+            --node-cache-dir "${RUNNER_TEMP}/node-cache" \
+            --skip-build \
+            $EXTRA_FLAGS
+
+      - name: Upload release artifacts
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: arbor-linux-release-${{ github.sha }}
+          path: |
+            dist/linux-release/*.tar.gz
+            dist/linux-release/*.sha256
+            dist/linux-release/release-manifest.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  verify-install:
+    needs: [package]
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: arbor-linux-release-${{ github.sha }}
+          path: dist-artifacts
+
+      - name: Verify clean-environment installation without global Node/pnpm
+        env:
+          TARGET_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          archive="$(find dist-artifacts -maxdepth 1 -name "arbor-*-${TARGET_PLATFORM}.tar.gz" | head -n 1)"
+          if [ -z "$archive" ]; then
+            echo "Missing archive for ${TARGET_PLATFORM}" >&2
+            exit 1
+          fi
+          sha_file="${archive}.sha256"
+          test -f "$sha_file"
+
+          install_dir="${RUNNER_TEMP}/arbor-app"
+          bin_dir="${RUNNER_TEMP}/arbor-bin"
+          data_dir="${RUNNER_TEMP}/arbor-data"
+          rm -rf "$install_dir" "$bin_dir" "$data_dir"
+
+          # Run with standard system PATH only (no repo node_modules/.bin)
+          PATH="/usr/local/bin:/usr/bin:/bin" bash scripts/release/install.sh \
+            --archive "$archive" \
+            --sha256 "$sha_file" \
+            --install-dir "$install_dir" \
+            --bin-dir "$bin_dir" \
+            --skip-env-install \
+            --non-interactive \
+            --no-modify-path
+
+          test -x "${bin_dir}/arbor"
+          test -x "${install_dir}/runtime/bin/node"
+          node_ver="$("${install_dir}/runtime/bin/node" -v)"
+          if [ "$node_ver" != "v24.21.0" ]; then
+            echo "Unexpected bundled Node version: $node_ver" >&2
+            exit 1
+          fi
+
+          "${bin_dir}/arbor" --version
+          "${bin_dir}/arbor" --help >/dev/null
+
+          # Doctor exits non-zero when no model config is present yet; verify it
+          # executes cleanly with bundled runtime and reports app + storage ready.
+          set +e
+          doctor_out="$("${bin_dir}/arbor" doctor --data-dir "$data_dir" 2>&1)"
+          set -e
+          printf '%s\n' "$doctor_out"
+          printf '%s\n' "$doctor_out" | grep -Fq "应用文件已准备好"
+          printf '%s\n' "$doctor_out" | grep -Fq "本地数据存储可用"
+
+  publish:
+    needs: [package, verify-install]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: arbor-linux-release-${{ github.sha }}
+          path: dist-artifacts
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Arbor ${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --generate-notes \
+            dist-artifacts/*.tar.gz \
+            dist-artifacts/*.sha256 \
+            dist-artifacts/release-manifest.json
