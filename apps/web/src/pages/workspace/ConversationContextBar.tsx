@@ -304,11 +304,11 @@ export function ConversationContextBar({
         className="inline-flex min-w-0 items-center gap-1.5 max-[48rem]:basis-full"
         title={t("views.conversationTab.permissionModeLabel")}
       >
-        <Icon name="settings" size={14} className="shrink-0 text-branch" />
         <PermissionModeSwitch
           projectId={projectId}
           workspaceId={workspaceId}
           detail={detail.data}
+          compact
         />
       </div>
     </div>

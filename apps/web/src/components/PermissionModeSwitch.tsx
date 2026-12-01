@@ -15,6 +15,7 @@ import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
 import { SessionContext } from "../session/SessionContext.js";
 import { Button } from "./Button.js";
+import { Icon } from "./Icon.js";
 import {
   Dialog,
   DialogClose,
@@ -23,6 +24,12 @@ import {
   DialogPortal,
   DialogTitle,
 } from "./ui/dialog.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu.js";
 
 export type PermissionMode = "Plan" | "Ask" | "Bypass";
 
@@ -111,12 +118,14 @@ export function PermissionModeSwitch({
   workspaceId,
   detail: providedDetail,
   ceilingMode,
+  compact = false,
   onModeCommitted,
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
   readonly detail?: WorkspaceDetailRes | undefined;
   readonly ceilingMode?: PermissionMode | undefined;
+  readonly compact?: boolean | undefined;
   readonly onModeCommitted?: ((mode: PermissionMode) => void) | undefined;
 }) {
   const { t } = useI18n();
@@ -316,53 +325,140 @@ export function PermissionModeSwitch({
     }
   };
 
+  const compactControl = compact ? (
+    <fieldset
+      aria-label={t(
+        "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
+      )}
+      className="m-0 inline-flex border-0 p-0"
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm border border-transparent bg-surface-subtle px-2 py-1 font-sans text-caption font-semibold text-foreground transition-colors hover:border-border hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-wait disabled:opacity-60"
+            aria-label={t(
+              "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
+            )}
+            title={modeDescription(activeMode, t)}
+            disabled={submissionLocked}
+          >
+            <Icon name="settings" size={13} className="shrink-0 text-branch" />
+            <span className="truncate">{modeLabel(activeMode, t)}</span>
+            <Icon name="chevron" size={12} className="shrink-0 text-subtle" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          aria-label={t(
+            "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
+          )}
+          className="w-[min(18rem,calc(100vw-1.5rem))]"
+        >
+          <div className="px-3 py-2">
+            <p className="m-0 text-small font-semibold text-foreground">
+              {t(
+                "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
+              )}
+            </p>
+            <p className="m-0 mt-0.5 text-caption text-muted-foreground">
+              {modeDescription(activeMode, t)}
+            </p>
+          </div>
+          {PERMISSION_MODES.map((mode) => {
+            const checked = activeMode === mode;
+            const ceilingLocked = isLockedByCeiling(mode);
+            return (
+              <DropdownMenuItem
+                key={mode}
+                disabled={submissionLocked || ceilingLocked || checked}
+                onSelect={() => requestModeSelect(mode)}
+                className="items-start gap-2 px-3 py-2"
+                title={
+                  ceilingLocked && effectiveCeiling !== undefined
+                    ? t(
+                        "governance.permissionsSelfHeal.permissionMode.ceilingLockedNote",
+                        { ceiling: modeLabel(effectiveCeiling, t) },
+                      )
+                    : modeDescription(mode, t)
+                }
+              >
+                <span className="mt-0.5 grid size-4 shrink-0 place-items-center">
+                  {checked ? <Icon name="check" size={14} /> : null}
+                </span>
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="font-medium">{modeLabel(mode, t)}</span>
+                  <span className="text-caption text-muted-foreground">
+                    {modeDescription(mode, t)}
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            );
+          })}
+          {effectiveCeiling !== undefined && effectiveCeiling !== "Bypass" ? (
+            <p className="m-0 border-t border-solid border-border px-3 py-2 text-caption text-muted-foreground">
+              {t(
+                "governance.permissionsSelfHeal.permissionMode.ceilingLockedNote",
+                {
+                  ceiling: modeLabel(effectiveCeiling, t),
+                },
+              )}
+            </p>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </fieldset>
+  ) : null;
+
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <fieldset
-        aria-label={t(
-          "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
-        )}
-        className="arbor-segmented m-0 inline-flex flex-wrap items-center gap-0.5 rounded-sm border border-solid border-border bg-surface-subtle p-0.5"
-      >
-        {PERMISSION_MODES.map((mode) => {
-          const checked = activeMode === mode;
-          const ceilingLocked = isLockedByCeiling(mode);
-          const disabled = submissionLocked || ceilingLocked;
-          return (
-            <button
-              key={mode}
-              ref={(node) => {
-                buttonRefs.current[mode] = node;
-              }}
-              type="button"
-              aria-pressed={checked}
-              aria-disabled={disabled || undefined}
-              disabled={disabled}
-              tabIndex={checked ? 0 : -1}
-              title={
-                ceilingLocked && effectiveCeiling !== undefined
-                  ? t(
-                      "governance.permissionsSelfHeal.permissionMode.ceilingLockedNote",
-                      { ceiling: modeLabel(effectiveCeiling, t) },
-                    )
-                  : modeDescription(mode, t)
-              }
-              onClick={() => requestModeSelect(mode)}
-              onKeyDown={(event) => handleKeyDown(event, mode)}
-              className={cn(
-                "inline-flex min-h-6 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-sm border border-solid px-2.5 py-0.5 font-sans text-caption font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
-                checked
-                  ? mode === "Bypass"
-                    ? "border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_16%,var(--arbor-surface))] text-attention"
-                    : "border-primary bg-primary text-primary-foreground"
-                  : "border-transparent bg-transparent text-muted-foreground hover:bg-card hover:text-foreground",
-              )}
-            >
-              <span>{modeLabel(mode, t)}</span>
-            </button>
-          );
-        })}
-      </fieldset>
+      {compactControl ?? (
+        <fieldset
+          aria-label={t(
+            "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
+          )}
+          className="arbor-segmented m-0 inline-flex flex-wrap items-center gap-0.5 rounded-sm border border-solid border-border bg-surface-subtle p-0.5"
+        >
+          {PERMISSION_MODES.map((mode) => {
+            const checked = activeMode === mode;
+            const ceilingLocked = isLockedByCeiling(mode);
+            const disabled = submissionLocked || ceilingLocked;
+            return (
+              <button
+                key={mode}
+                ref={(node) => {
+                  buttonRefs.current[mode] = node;
+                }}
+                type="button"
+                aria-pressed={checked}
+                aria-disabled={disabled || undefined}
+                disabled={disabled}
+                tabIndex={checked ? 0 : -1}
+                title={
+                  ceilingLocked && effectiveCeiling !== undefined
+                    ? t(
+                        "governance.permissionsSelfHeal.permissionMode.ceilingLockedNote",
+                        { ceiling: modeLabel(effectiveCeiling, t) },
+                      )
+                    : modeDescription(mode, t)
+                }
+                onClick={() => requestModeSelect(mode)}
+                onKeyDown={(event) => handleKeyDown(event, mode)}
+                className={cn(
+                  "inline-flex min-h-6 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-sm border border-solid px-2.5 py-0.5 font-sans text-caption font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
+                  checked
+                    ? mode === "Bypass"
+                      ? "border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_16%,var(--arbor-surface))] text-attention"
+                      : "border-primary bg-primary text-primary-foreground"
+                    : "border-transparent bg-transparent text-muted-foreground hover:bg-card hover:text-foreground",
+                )}
+              >
+                <span>{modeLabel(mode, t)}</span>
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
 
       {effectiveCeiling !== undefined && effectiveCeiling !== "Bypass" ? (
         <p className="m-0 text-caption text-muted-foreground" role="note">
