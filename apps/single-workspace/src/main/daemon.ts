@@ -92,6 +92,9 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
         config.startupDiagnosticProbe,
         "web-transport.bind.before",
       );
+      const resolvedRuntimePaths = resolveDaemonRuntimePaths(
+        config.databaseFile,
+      );
       const handle = yield* Effect.promise(() =>
         startWebTransport({
           http: boundary.http,
@@ -104,8 +107,9 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
           projectDirectory,
           projectResourceProfiles,
           projectDirectories: config.projectDirectories,
-          databaseFile: config.databaseFile,
-          blobRoot: config.blobRoot,
+          databaseFile:
+            config.databaseFile ?? resolvedRuntimePaths.databaseFile,
+          blobRoot: config.blobRoot ?? resolvedRuntimePaths.blobRoot,
           previewLifecycle,
           externalServiceSettings,
           wave4Handlers,

@@ -425,4 +425,21 @@ describe("/api/v1/* live Waves 2-5 route wiring through startWebTransport", () =
     );
     expect(delModelRes.status).toBe(200);
   });
+
+  it("wires live Wave 5 maintenance routes when databaseFile is supplied", async () => {
+    const base = `http://127.0.0.1:${handle.port}`;
+    const backupsRes = await fetch(`${base}/api/v1/maintenance/backups`, {
+      headers: authHeaders(),
+    });
+    expect(backupsRes.status).toBe(200);
+    expect(backupsRes.status).not.toBe(501);
+
+    const versionRes = await fetch(`${base}/api/v1/maintenance/version-check`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(versionRes.status).toBe(200);
+    expect(versionRes.status).not.toBe(501);
+  });
 });
