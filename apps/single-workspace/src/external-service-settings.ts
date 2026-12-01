@@ -642,6 +642,13 @@ export const makeExternalServiceSettings = (
       saveServicesState(c, { ...s, webSearch: ws });
       return wsDto(ws);
     },
+    deleteWebSearchSettings: (): { readonly deleted: true } => {
+      const s = readState(configPath, servicesPath);
+      const existingSecret = s.webSearch?.secret;
+      saveServicesState(c, { ...s, webSearch: undefined });
+      unlinkOwnedSecret(c.secretRoot, existingSecret, []);
+      return { deleted: true as const };
+    },
     listGitCredentials: (): ReadonlyArray<V1GitHttpsCredentialDto> =>
       readState(configPath, servicesPath).gitCredentials.map(gitDto),
     upsertGitCredential: (

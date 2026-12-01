@@ -10,12 +10,14 @@ import {
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { CURRENT_MIGRATIONS, runMigrations } from "../composition.js";
+import { makeExternalServiceSettings } from "../external-service-settings.js";
 import { evaluateAndSelect } from "../loop.js";
 import { ProductionDaemonService, TransportBoundary } from "../production.js";
 import { resolveDaemonRuntimePaths } from "../runtime-context.js";
 import { RuntimeIdentity } from "../runtime-info.js";
 import { startWebTransport } from "../transport/server.js";
 import { createWorkspacePreviewLifecycle } from "../transport/v1-wave2-handlers.js";
+import { makeV1Wave4Handlers } from "../transport/v1-wave4-handlers.js";
 import {
   type ProductionDaemonRunConfig,
   reportStartupPhase,
@@ -65,6 +67,16 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
     reportStartupPhase(config.startupDiagnosticProbe, "daemon.start.before");
     if (config.modelSetup?.configured !== false) yield* deployment.daemon.start;
     reportStartupPhase(config.startupDiagnosticProbe, "daemon.start.after");
+    const previewLifecycle =
+      config.previewLifecycle ??
+      (config.webTransport !== undefined
+        ? createWorkspacePreviewLifecycle()
+        : undefined);
+    if (previewLifecycle !== undefined) {
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(previewLifecycle.closeAll),
+      );
+    }
     let webTransportHandle:
       | Awaited<ReturnType<typeof startWebTransport>>
       | undefined;
@@ -74,6 +86,8 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
       const projectDirectory = yield* ProjectDirectory;
       const projectResourceProfiles = yield* ProjectResourceProfilePort;
       const runtimeInfo = yield* RuntimeIdentity;
+      const externalServiceSettings = makeExternalServiceSettings();
+      const wave4Handlers = makeV1Wave4Handlers(externalServiceSettings);
       reportStartupPhase(
         config.startupDiagnosticProbe,
         "web-transport.bind.before",
@@ -92,6 +106,9 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
           projectDirectories: config.projectDirectories,
           databaseFile: config.databaseFile,
           blobRoot: config.blobRoot,
+          previewLifecycle,
+          externalServiceSettings,
+          wave4Handlers,
           staticRoot: config.webTransport?.staticRoot,
           port: config.webTransport?.port,
           host: config.webTransport?.host,
@@ -108,16 +125,6 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
         "web-transport.bind.after",
       );
       yield* Effect.addFinalizer(() => Effect.promise(handle.close));
-    }
-    const previewLifecycle =
-      config.previewLifecycle ??
-      (config.webTransport !== undefined
-        ? createWorkspacePreviewLifecycle()
-        : undefined);
-    if (previewLifecycle !== undefined) {
-      yield* Effect.addFinalizer(() =>
-        Effect.promise(previewLifecycle.closeAll),
-      );
     }
     let lastBroadcastWatermark: number | undefined;
     let lastBroadcastConversationAt: string | undefined;

@@ -12,6 +12,7 @@ import {
   type WebTransportHandle,
 } from "../src/transport/server.js";
 import { handleV1Request } from "../src/transport/v1-routes.js";
+import { createWorkspacePreviewLifecycle } from "../src/transport/v1-wave2-handlers.js";
 import { makeWebSocketShell } from "../src/transport/websocket.js";
 
 const UUID = "00000000-0000-7000-8000-000000000001";
@@ -87,6 +88,8 @@ describe("/api/v1/* transport shell", () => {
                 } as never),
       },
       authenticatorConfigured: true,
+      databaseFile: join(staticRoot, "test.sqlite"),
+      previewLifecycle: createWorkspacePreviewLifecycle(),
       staticRoot,
       runtimeInfo: {
         product: "Arbor",
@@ -233,7 +236,7 @@ describe("/api/v1/* transport shell", () => {
     });
   });
 
-  it("validates request payloads with effect/Schema (400) before returning 501 stubs", async () => {
+  it("validates request payloads with effect/Schema (400) and dispatches live Waves 2-5 handlers (never 501)", async () => {
     const base = `http://127.0.0.1:${handle.port}`;
     const headers = {
       authorization: "Bearer valid-local-token",
@@ -259,25 +262,6 @@ describe("/api/v1/* transport shell", () => {
       },
     });
 
-    const validPermission = await fetch(
-      `${base}/api/v1/workspaces/${WORKSPACE_ID}/permission-mode`,
-      {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({ permissionMode: "Ask" }),
-      },
-    );
-    expect(validPermission.status).toBe(501);
-    expect(await validPermission.json()).toMatchObject({
-      ok: false,
-      status: 501,
-      problem: {
-        code: "transport/not-implemented",
-        category: "not-implemented",
-        retryDisposition: "non-retryable",
-      },
-    });
-
     const invalidModel = await fetch(`${base}/api/v1/settings/models`, {
       method: "POST",
       headers,
@@ -289,34 +273,12 @@ describe("/api/v1/* transport shell", () => {
     });
     expect(invalidModel.status).toBe(400);
 
-    const validModel = await fetch(`${base}/api/v1/settings/models`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        protocolFamily: "openai-responses",
-        modelRef: "gpt-4.1",
-        endpoint: "https://api.openai.com/v1",
-      }),
-    });
-    expect(validModel.status).toBe(501);
-
     const invalidSearch = await fetch(`${base}/api/v1/settings/search`, {
       method: "PUT",
       headers,
       body: JSON.stringify({ providerKind: "unknown", enabled: true }),
     });
     expect(invalidSearch.status).toBe(400);
-
-    const validSearch = await fetch(`${base}/api/v1/settings/search`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({
-        providerKind: "tavily",
-        endpoint: "https://api.tavily.com/search",
-        enabled: true,
-      }),
-    });
-    expect(validSearch.status).toBe(501);
 
     const invalidPreview = await fetch(
       `${base}/api/v1/workspaces/${WORKSPACE_ID}/preview`,
@@ -327,16 +289,6 @@ describe("/api/v1/* transport shell", () => {
       },
     );
     expect(invalidPreview.status).toBe(400);
-
-    const validPreview = await fetch(
-      `${base}/api/v1/workspaces/${WORKSPACE_ID}/preview`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ workspaceId: WORKSPACE_ID, port: 5173 }),
-      },
-    );
-    expect(validPreview.status).toBe(501);
 
     const invalidReplacement = await fetch(
       `${base}/api/v1/works/${WORK_ID}/replacement`,
@@ -351,19 +303,6 @@ describe("/api/v1/* transport shell", () => {
     );
     expect(invalidReplacement.status).toBe(400);
 
-    const validReplacement = await fetch(
-      `${base}/api/v1/works/${WORK_ID}/replacement`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          sealedWorkId: WORK_ID,
-          confirmFromSealed: true,
-        }),
-      },
-    );
-    expect(validReplacement.status).toBe(501);
-
     const invalidRebind = await fetch(
       `${base}/api/v1/projects/${PROJECT_ID}/rebind`,
       {
@@ -377,20 +316,6 @@ describe("/api/v1/* transport shell", () => {
       },
     );
     expect(invalidRebind.status).toBe(400);
-
-    const validRebind = await fetch(
-      `${base}/api/v1/projects/${PROJECT_ID}/rebind`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          directoryPath: "/home/user/repo",
-          expectedRevision: 0,
-          confirmRebind: true,
-        }),
-      },
-    );
-    expect(validRebind.status).toBe(501);
 
     for (const [method, path] of [
       ["POST", "/api/v1/environment/recheck"],
@@ -407,7 +332,7 @@ describe("/api/v1/* transport shell", () => {
       ["GET", "/api/v1/settings/git-credentials"],
     ] as const) {
       const res = await fetch(`${base}${path}`, { method, headers });
-      expect(res.status).toBe(501);
+      expect(res.status, `${method} ${path} must not return 501`).not.toBe(501);
     }
   });
 

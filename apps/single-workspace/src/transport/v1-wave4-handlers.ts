@@ -115,6 +115,7 @@ export interface V1Wave4Handlers {
   readonly upsertSearch: (
     input: V1UpsertWebSearchSettingsInput,
   ) => V1WebSearchSettingsDto;
+  readonly deleteSearch: () => { readonly deleted: true };
   readonly listGitCredentials: () => ReadonlyArray<V1GitHttpsCredentialDto>;
   readonly upsertGitCredential: (
     input: V1UpsertGitHttpsCredentialInput,
@@ -140,6 +141,7 @@ export const makeV1Wave4Handlers = (
   testModel: (id, input) => settings.testModelDeployment(id, input),
   getSearch: () => settings.getWebSearchSettings(),
   upsertSearch: (input) => settings.upsertWebSearchSettings(input),
+  deleteSearch: () => settings.deleteWebSearchSettings(),
   listGitCredentials: () => settings.listGitCredentials(),
   upsertGitCredential: (input) => settings.upsertGitCredential(input),
   deleteGitCredential: (input) => settings.deleteGitCredential(input),
@@ -276,14 +278,19 @@ export const isPreSetupWave4SettingsPath = (
   );
 };
 
-const matchesWave4Route = (path: string, m: string): boolean =>
-  (path === MODELS && (m === "GET" || m === "POST")) ||
-  (/^\/api\/v1\/settings\/models\/[^/]+$/u.test(path) &&
-    (m === "PUT" || m === "DELETE")) ||
-  (/^\/api\/v1\/settings\/models\/[^/]+\/test$/u.test(path) && m === "POST") ||
-  (path === SEARCH && (m === "GET" || m === "PUT")) ||
-  (path === GIT && (m === "GET" || m === "PUT" || m === "DELETE")) ||
-  (path === DISCLOSURE && m === "GET");
+export const isWave4V1Route = (path: string, method: string): boolean => {
+  const m = method.toUpperCase();
+  return (
+    (path === MODELS && (m === "GET" || m === "POST")) ||
+    (/^\/api\/v1\/settings\/models\/[^/]+$/u.test(path) &&
+      (m === "PUT" || m === "DELETE")) ||
+    (/^\/api\/v1\/settings\/models\/[^/]+\/test$/u.test(path) &&
+      m === "POST") ||
+    (path === SEARCH && (m === "GET" || m === "PUT" || m === "DELETE")) ||
+    (path === GIT && (m === "GET" || m === "PUT" || m === "DELETE")) ||
+    (path === DISCLOSURE && m === "GET")
+  );
+};
 
 export const handleWave4SettingsRequest = async (
   request: IncomingMessage,
@@ -294,7 +301,7 @@ export const handleWave4SettingsRequest = async (
   options?: { readonly isConfigured?: () => boolean },
 ): Promise<boolean> => {
   const m = method.toUpperCase();
-  if (!matchesWave4Route(path, m)) return false;
+  if (!isWave4V1Route(path, m)) return false;
   if (
     options?.isConfigured?.() === false &&
     !isPreSetupWave4SettingsPath(path, m)
@@ -377,6 +384,10 @@ export const handleWave4SettingsRequest = async (
         UpsertWebSearchSettingsSchema,
       );
       if (body !== null) sendOk(response, 200, handlers.upsertSearch(body));
+      return true;
+    }
+    if (path === SEARCH && m === "DELETE") {
+      sendOk(response, 200, handlers.deleteSearch());
       return true;
     }
     if (path === GIT && m === "GET") {

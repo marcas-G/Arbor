@@ -1,21 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  CreateBackupInputSchema,
-  CreateReplacementWorkInputSchema,
-  type Problem,
-  RebindProjectDirectoryInputSchema,
-  RecoverMissingBlobsInputSchema,
-  SetWorkspacePermissionModeRequestSchema,
-  StartPreviewInputSchema,
-  StopPreviewInputSchema,
-  TestModelDeploymentInputSchema,
-  UpsertGitHttpsCredentialInputSchema,
-  UpsertModelDeploymentInputSchema,
-  UpsertWebSearchSettingsInputSchema,
-} from "@arbor/api-contracts";
+import type { Problem } from "@arbor/api-contracts";
 import { Principal, parse } from "@arbor/domain";
-import { Effect, Exit, Schema } from "effect";
+import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import {
+  type ExternalServiceSettings,
+  makeExternalServiceSettings,
+} from "../external-service-settings.js";
 import type { MaintenanceService } from "../maintenance-service.js";
 import type { ModelSetup } from "../model-setup.js";
 import type { HostProjectDirectories } from "../project-directories.js";
@@ -30,6 +21,27 @@ import {
   makeProblem,
   unauthenticatedProblem,
 } from "./errors.js";
+import type { HttpShell } from "./http.js";
+import {
+  type EnvironmentRecheckDependencies,
+  type EnvironmentRecheckService,
+  handleWave2V1Route,
+  isWave2V1Route,
+  type WorkspacePreviewGateway,
+  type WorkspacePreviewLifecycle,
+} from "./v1-wave2-handlers.js";
+import {
+  handleWave3V1Request,
+  isWave3V1Route,
+  type WorkDiffProvider,
+} from "./v1-wave3-handlers.js";
+import {
+  handleWave4SettingsRequest,
+  isPreSetupWave4SettingsPath,
+  isWave4V1Route,
+  makeV1Wave4Handlers,
+  type V1Wave4Handlers,
+} from "./v1-wave4-handlers.js";
 import { handleWave5V1Request, isWave5V1Route } from "./v1-wave5-handlers.js";
 
 export interface V1TransportConfig {
@@ -39,6 +51,14 @@ export interface V1TransportConfig {
   readonly runtimeInfo?: RuntimeInfo;
   readonly modelSetup?: ModelSetup | undefined;
   readonly probeEnvironment?: () => Promise<Readonly<Record<string, unknown>>>;
+  readonly environmentService?: EnvironmentRecheckService | undefined;
+  readonly environmentDependencies?: EnvironmentRecheckDependencies | undefined;
+  readonly previewLifecycle?: WorkspacePreviewLifecycle | undefined;
+  readonly previewGateway?: WorkspacePreviewGateway | undefined;
+  readonly wave4Handlers?: V1Wave4Handlers | undefined;
+  readonly externalServiceSettings?: ExternalServiceSettings | undefined;
+  readonly workDiffProvider?: WorkDiffProvider | undefined;
+  readonly http?: HttpShell | undefined;
   readonly maintenance?: MaintenanceService | undefined;
   readonly databaseFile?: string | undefined;
   readonly blobRoot?: string | undefined;
@@ -46,7 +66,6 @@ export interface V1TransportConfig {
   readonly projectDirectories?: HostProjectDirectories | undefined;
 }
 
-const MAX_V1_BODY_BYTES = 1024 * 1024;
 const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 export const sendJson = (
@@ -147,11 +166,12 @@ export const isLoopbackListenerHost = (host: string | undefined): boolean => {
 };
 
 export const isPreSetupV1Path = (path: string, method: string): boolean =>
-  method === "GET" &&
-  (path === "/api/v1/runtime" ||
-    path === "/api/v1/health" ||
-    path === "/api/v1/environment" ||
-    path === "/api/v1/settings/models");
+  (method === "GET" &&
+    (path === "/api/v1/runtime" ||
+      path === "/api/v1/health" ||
+      path === "/api/v1/environment" ||
+      path === "/api/v1/settings/models")) ||
+  isPreSetupWave4SettingsPath(path, method);
 
 const authorizeV1 = async (
   request: IncomingMessage,
@@ -189,46 +209,6 @@ const authorizeV1 = async (
     return null;
   }
   return principal;
-};
-
-const decodeBody = <A>(
-  schema: Schema.Decoder<A>,
-  body: unknown,
-):
-  | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly problem: Problem } => {
-  const exit = Schema.decodeUnknownExit(schema)(body);
-  if (Exit.isSuccess(exit)) {
-    return { ok: true, value: exit.value };
-  }
-  return {
-    ok: false,
-    problem: makeProblem(
-      "transport/invalid-request",
-      "validation",
-      "non-retryable",
-      { detail: String(exit.cause) },
-    ),
-  };
-};
-
-const notImplemented = (
-  response: ServerResponse,
-  feature: string,
-  targetWave: string,
-): void => {
-  sendProblem(
-    response,
-    makeProblem(
-      "transport/not-implemented",
-      "not-implemented",
-      "non-retryable",
-      {
-        feature,
-        targetWave,
-      },
-    ),
-  );
 };
 
 const sanitizedModelDeployments = (config: V1TransportConfig) => {
@@ -285,184 +265,6 @@ const sanitizedModelDeployments = (config: V1TransportConfig) => {
   }
   return { configured: false, deployments: [] };
 };
-
-interface StubSchemaRoute {
-  readonly method: string;
-  readonly pattern: RegExp;
-  readonly feature: string;
-  readonly targetWave: string;
-  readonly schema?: Schema.Top;
-  readonly allowEmptyBody?: boolean;
-}
-
-const STUB_ROUTES: ReadonlyArray<StubSchemaRoute> = [
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/environment\/recheck$/u,
-    feature: "environment.recheck",
-    targetWave: "Wave 2",
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/v1\/workspaces\/[^/]+\/permission-mode$/u,
-    feature: "workspace.permissionMode.get",
-    targetWave: "Wave 3",
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/v1\/workspaces\/[^/]+\/permission-mode$/u,
-    feature: "workspace.permissionMode.set",
-    targetWave: "Wave 3",
-    schema: SetWorkspacePermissionModeRequestSchema,
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/settings\/models$/u,
-    feature: "settings.models.create",
-    targetWave: "Wave 4",
-    schema: UpsertModelDeploymentInputSchema,
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/v1\/settings\/models\/[^/]+$/u,
-    feature: "settings.models.update",
-    targetWave: "Wave 4",
-    schema: UpsertModelDeploymentInputSchema,
-  },
-  {
-    method: "DELETE",
-    pattern: /^\/api\/v1\/settings\/models\/[^/]+$/u,
-    feature: "settings.models.delete",
-    targetWave: "Wave 4",
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/settings\/models\/[^/]+\/test$/u,
-    feature: "settings.models.test",
-    targetWave: "Wave 4",
-    schema: TestModelDeploymentInputSchema,
-    allowEmptyBody: true,
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/v1\/settings\/search$/u,
-    feature: "settings.search.get",
-    targetWave: "Wave 4",
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/v1\/settings\/search$/u,
-    feature: "settings.search.set",
-    targetWave: "Wave 4",
-    schema: UpsertWebSearchSettingsInputSchema,
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/v1\/settings\/git-credentials$/u,
-    feature: "settings.gitCredentials.list",
-    targetWave: "Wave 4",
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/v1\/settings\/git-credentials$/u,
-    feature: "settings.gitCredentials.upsert",
-    targetWave: "Wave 4",
-    schema: UpsertGitHttpsCredentialInputSchema,
-  },
-  {
-    method: "DELETE",
-    pattern: /^\/api\/v1\/settings\/git-credentials$/u,
-    feature: "settings.gitCredentials.delete",
-    targetWave: "Wave 4",
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/v1\/settings\/external-services$/u,
-    feature: "settings.externalServices.disclosure",
-    targetWave: "Wave 4",
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/v1\/workspaces\/[^/]+\/preview$/u,
-    feature: "workspace.preview.get",
-    targetWave: "Wave 2",
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/workspaces\/[^/]+\/preview$/u,
-    feature: "workspace.preview.start",
-    targetWave: "Wave 2",
-    schema: StartPreviewInputSchema,
-  },
-  {
-    method: "DELETE",
-    pattern: /^\/api\/v1\/workspaces\/[^/]+\/preview$/u,
-    feature: "workspace.preview.stop",
-    targetWave: "Wave 2",
-    schema: StopPreviewInputSchema,
-    allowEmptyBody: true,
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/v1\/works\/[^/]+\/diff$/u,
-    feature: "work.diff.get",
-    targetWave: "Wave 3",
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/works\/[^/]+\/seal$/u,
-    feature: "work.seal",
-    targetWave: "Wave 5",
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/works\/[^/]+\/replacement$/u,
-    feature: "work.replacement.create",
-    targetWave: "Wave 5",
-    schema: CreateReplacementWorkInputSchema,
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/projects\/[^/]+\/rebind$/u,
-    feature: "project.rebindDirectory",
-    targetWave: "Wave 5",
-    schema: RebindProjectDirectoryInputSchema,
-  },
-  {
-    method: "GET",
-    pattern: /^\/api\/v1\/maintenance\/backups$/u,
-    feature: "maintenance.backups.list",
-    targetWave: "Wave 5",
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/maintenance\/backups$/u,
-    feature: "maintenance.backups.create",
-    targetWave: "Wave 5",
-    schema: CreateBackupInputSchema,
-    allowEmptyBody: true,
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/maintenance\/blobs\/scan$/u,
-    feature: "maintenance.blobs.scan",
-    targetWave: "Wave 5",
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/maintenance\/blobs\/recover$/u,
-    feature: "maintenance.blobs.recover",
-    targetWave: "Wave 5",
-    schema: RecoverMissingBlobsInputSchema,
-    allowEmptyBody: true,
-  },
-  {
-    method: "POST",
-    pattern: /^\/api\/v1\/maintenance\/version-check$/u,
-    feature: "maintenance.versionCheck",
-    targetWave: "Wave 5",
-  },
-];
 
 const safeDecodePathSegment = (raw: string): string | null => {
   try {
@@ -524,6 +326,10 @@ export const handleV1Request = async (
   }
 
   if (method === "GET" && path === "/api/v1/environment") {
+    if (config.environmentService !== undefined) {
+      await handleWave2V1Route(request, response, path, method, config);
+      return;
+    }
     const hasExplicitConfig =
       process.env.ARBOR_CONFIG !== undefined &&
       process.env.ARBOR_CONFIG.length > 0;
@@ -554,82 +360,62 @@ export const handleV1Request = async (
     return;
   }
 
-  if (method === "GET" && path === "/api/v1/settings/models") {
-    sendJson(response, 200, {
-      ok: true,
-      status: 200,
-      body: sanitizedModelDeployments(config),
-    });
-    return;
+  if (isWave2V1Route(path, method)) {
+    const handled = await handleWave2V1Route(
+      request,
+      response,
+      path,
+      method,
+      config,
+    );
+    if (handled) return;
   }
 
-  if (
-    isWave5V1Route(method, path) &&
-    (config.maintenance !== undefined || config.databaseFile !== undefined)
-  ) {
-    await handleWave5V1Request(request, response, path, method, config);
-    return;
+  if (isWave3V1Route(path, method)) {
+    const handled = await handleWave3V1Request(
+      request,
+      response,
+      path,
+      method,
+      config,
+    );
+    if (handled) return;
   }
 
-  const matched = STUB_ROUTES.find(
-    (route) => route.method === method && route.pattern.test(path),
-  );
-  if (matched !== undefined) {
-    if (matched.schema !== undefined) {
-      const rawBody = await readJsonBody(request, MAX_V1_BODY_BYTES);
-      if (rawBody === null) {
-        sendProblem(
-          response,
-          makeProblem(
-            "transport/invalid-request",
-            "validation",
-            "non-retryable",
-            { detail: "invalid or oversized JSON body" },
-          ),
-        );
-        return;
-      }
-      const pathWorkspaceMatch =
-        /^\/api\/v1\/workspaces\/([^/]+)\/preview$/u.exec(path);
-      let candidate =
-        rawBody === undefined && matched.allowEmptyBody === true ? {} : rawBody;
-      if (
-        pathWorkspaceMatch !== null &&
-        typeof candidate === "object" &&
-        candidate !== null &&
-        !Array.isArray(candidate) &&
-        !("workspaceId" in candidate)
-      ) {
-        const decodedWorkspaceId = safeDecodePathSegment(
-          pathWorkspaceMatch[1] ?? "",
-        );
-        if (decodedWorkspaceId === null) {
-          sendProblem(
-            response,
-            makeProblem(
-              "transport/invalid-request",
-              "validation",
-              "non-retryable",
-              { detail: "invalid URL percent-encoding" },
-            ),
-          );
-          return;
-        }
-        candidate = {
-          workspaceId: decodedWorkspaceId,
-          ...(candidate as Record<string, unknown>),
-        };
-      }
-      const decoded = decodeBody(
-        matched.schema as Schema.Decoder<unknown>,
-        candidate,
-      );
-      if (!decoded.ok) {
-        sendProblem(response, decoded.problem);
-        return;
-      }
+  if (isWave4V1Route(path, method)) {
+    const hasExplicitWave4 =
+      config.wave4Handlers !== undefined ||
+      config.externalServiceSettings !== undefined;
+    if (
+      !hasExplicitWave4 &&
+      method === "GET" &&
+      path === "/api/v1/settings/models"
+    ) {
+      sendJson(response, 200, {
+        ok: true,
+        status: 200,
+        body: sanitizedModelDeployments(config),
+      });
+      return;
     }
-    notImplemented(response, matched.feature, matched.targetWave);
+    const handlers =
+      config.wave4Handlers ??
+      makeV1Wave4Handlers(
+        config.externalServiceSettings ?? makeExternalServiceSettings(),
+      );
+    const handled = await handleWave4SettingsRequest(
+      request,
+      response,
+      path,
+      method,
+      handlers,
+      { isConfigured: () => config.modelSetup?.configured !== false },
+    );
+    if (handled) return;
+  }
+
+  if (isWave5V1Route(method, path)) {
+    await handleWave5V1Request(request, response, path, method, config);
     return;
   }
 
