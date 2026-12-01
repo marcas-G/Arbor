@@ -1,0 +1,25 @@
+# Arbor Code Owners
+# Repository owner and manual design governor (see GOVERNANCE.md).
+
+# Default owner across the entire repository
+* @marcas-G
+
+# Frozen normative design chain (v2.0) and accepted decision records
+# Product semantic changes require manual governance approval; never silently edit.
+/docs/design/ @marcas-G
+/docs/decisions/ @marcas-G
+
+# Repository governance, contribution, security, and community policies
+/GOVERNANCE.md @marcas-G
+/CONTRIBUTING.md @marcas-G
+/SECURITY.md @marcas-G
+/CODE_OF_CONDUCT.md @marcas-G
+/SUPPORT.md @marcas-G
+
+# GitHub workflows, actions, Dependabot, labels, and templates
+/.github/ @marcas-G
+
+# Governance, CI, and release enforcement scripts
+/scripts/governance/ @marcas-G
+/scripts/ci/ @marcas-G
+/scripts/release/ @marcas-G

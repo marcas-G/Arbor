@@ -313,7 +313,7 @@ Model Context、Agent Runtime、Tool Runtime、Provider adapter 和恢复逻辑�
 
 ### SQLite schema 和 migration descriptors
 
-Runtime startup、离线 upgrader、manifest、测试数据库工厂、功能测试和 clean-checkout 都依赖精确 schema 版本与 descriptor hash。当前源码版本是 57，本轮完整升级和安装包资格仍在验证；原 schema 55 包不代表新版本资格。
+Runtime startup、离线 upgrader、manifest、测试数据库工厂、功能测试和 clean-checkout 都依赖精确 schema 版本与 descriptor hash。当前源码版本是 59（`v1.0.0` 公开基线，含 `arbor_release_lineage`），本轮完整升级和安装包资格仍在验证；历史预发布 schema 55/57 包不代表新版本资格。
 
 ## 会阻碍下一步开发的技术债
 
