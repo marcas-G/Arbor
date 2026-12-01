@@ -156,7 +156,7 @@ export function SubmitHumanMessageForm({
           variant="primary"
           type="submit"
           disabled={isLocked}
-          className="min-h-7 h-7 gap-1.5 px-3 py-0 text-caption"
+          className="min-h-7 h-7 gap-1.5 px-3 py-0"
         >
           <span>{t("governance.forms.messageSubmit")}</span>
           <Icon name="send" size={12} />
