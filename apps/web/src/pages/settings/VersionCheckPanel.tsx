@@ -156,7 +156,7 @@ export function VersionCheckPanel({
 
           <div>
             <Button
-              variant="primary"
+              variant="secondary"
               disabled={checking}
               onClick={() => {
                 void handleCheckForUpdates();

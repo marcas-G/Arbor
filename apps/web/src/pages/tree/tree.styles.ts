@@ -13,11 +13,11 @@ const styles = {
     "grid grid-cols-1 gap-ui-4 items-start min-[80rem]:grid-cols-[minmax(0,_1fr)_320px]",
   detail: "min-w-0 min-[80rem]:sticky min-[80rem]:top-ui-3",
   detailBody: "flex flex-col gap-ui-3",
-  listSection: "min-w-0",
-  list: "flex flex-col gap-ui-2 m-0 p-0 list-none",
-  node: "flex flex-col gap-ui-1 w-[calc(100%_-_var(--tree-depth,0)*var(--arbor-space-4))] text-left px-ui-3 py-2.5 ms-[calc(var(--tree-depth,_0)_*_var(--arbor-space-4))] bg-card border border-solid border-border border-l-2 border-l-transparent rounded-sm cursor-pointer transition-colors [&:hover]:border-border-strong [&:hover]:bg-surface-subtle [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:1px]",
-  nodeSelected:
-    "aria-pressed:border-primary/40 aria-pressed:border-l-primary aria-pressed:bg-accent",
+  listSection:
+    "min-w-0 overflow-hidden rounded-md border border-solid border-border bg-card",
+  list: "flex flex-col divide-y divide-border m-0 p-0 list-none",
+  node: "flex flex-col gap-ui-1 w-full text-left py-2.5 pr-ui-3 pl-[calc(var(--arbor-space-3)+(var(--tree-depth,_0)*var(--arbor-space-4)))] bg-transparent border-0 border-l-2 border-solid border-l-transparent cursor-pointer transition-colors [&:hover]:bg-surface-subtle [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:-2px]",
+  nodeSelected: "aria-pressed:border-l-primary aria-pressed:bg-accent",
   nodeHead: "flex items-center flex-wrap gap-ui-2",
   nodeName: "font-sans text-body font-semibold text-foreground",
   nodeObjective: "text-small text-muted-foreground",

@@ -466,15 +466,23 @@ export function RootWorkbenchPage({
             </section>
           )}
         </div>
-        <div className="flex items-center gap-1 max-[48rem]:hidden [&_.arbor-button]:min-h-6 [&_.arbor-button]:h-6 [&_.arbor-button]:gap-1 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption [&_.arbor-button]:text-muted-foreground">
+        <div className="flex items-center gap-0.5 max-[48rem]:hidden [&_.arbor-button]:min-h-6 [&_.arbor-button]:h-6 [&_.arbor-button]:w-6 [&_.arbor-button]:px-0 [&_.arbor-button]:py-0 [&_.arbor-button]:text-muted-foreground hover:[&_.arbor-button]:text-foreground">
           <span className="sr-only">{t("views.workbench.layoutLabel")}</span>
-          <Button variant="quiet" onClick={swapPanes}>
-            <Icon name="swap" size={12} />
-            <span>{t("views.workbench.swapPanes")}</span>
+          <Button
+            variant="quiet"
+            aria-label={t("views.workbench.swapPanes")}
+            title={t("views.workbench.swapPanes")}
+            onClick={swapPanes}
+          >
+            <Icon name="swap" size={13} />
           </Button>
-          <Button variant="quiet" onClick={resetTreeBasis}>
-            <Icon name="reset" size={12} />
-            <span>{t("views.workbench.resetSplit")}</span>
+          <Button
+            variant="quiet"
+            aria-label={t("views.workbench.resetSplit")}
+            title={t("views.workbench.resetSplit")}
+            onClick={resetTreeBasis}
+          >
+            <Icon name="reset" size={13} />
           </Button>
         </div>
       </header>

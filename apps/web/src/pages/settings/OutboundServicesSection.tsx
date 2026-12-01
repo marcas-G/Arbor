@@ -272,7 +272,7 @@ export function OutboundServicesSection({
               ) : null}
 
               <div className="flex flex-wrap items-center gap-ui-2">
-                <Button type="submit" variant="primary" loading={busy}>
+                <Button type="submit" variant="secondary" loading={busy}>
                   {t("settings.modelServices.websearch.saveButton")}
                 </Button>
                 {websearchConfigured ? (

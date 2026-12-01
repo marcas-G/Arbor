@@ -81,6 +81,44 @@ export function SideRail({
   const attentionCount =
     attentionData?.rows.length ?? rootSubtreeAttention?.attention ?? 0;
   const actionRequiredCount = rootSubtreeAttention?.actionRequired ?? 0;
+  const primaryNavItems = NAV_ITEMS.filter((item) => item.key !== "settings");
+  const settingsNavItem = NAV_ITEMS.find((item) => item.key === "settings");
+  const renderNavLink = (item: (typeof NAV_ITEMS)[number]) => {
+    const targetRoute = route !== null ? item.toRoute(route.projectId) : null;
+    const active = route !== null && item.match(route);
+    const badgeCount =
+      item.key === "attention" && attentionCount > 0
+        ? attentionCount
+        : item.key === "queue" && actionRequiredCount > 0
+          ? actionRequiredCount
+          : null;
+    return (
+      <a
+        key={item.key}
+        href={targetRoute !== null ? formatRoute(targetRoute) : undefined}
+        className={cn(
+          styles.navItem,
+          "no-underline",
+          active ? styles.navItemActive : "",
+          targetRoute === null ? "pointer-events-none opacity-45" : "",
+        )}
+        aria-disabled={targetRoute === null ? "true" : undefined}
+        aria-current={active ? "page" : undefined}
+        onClick={(event) => handleNavLinkClick(event, targetRoute)}
+      >
+        <Icon name={item.icon} size={15} />
+        <span className={styles.navItemCopy}>
+          <span>{t(item.labelKey)}</span>
+          <small>{t(item.descKey)}</small>
+        </span>
+        {badgeCount !== null ? (
+          <span className="ml-auto rounded-sm border border-solid border-rail-line bg-card px-1.5 py-0 font-mono text-caption font-medium text-rail-ink tabular-nums">
+            {badgeCount}
+          </span>
+        ) : null}
+      </a>
+    );
+  };
   return (
     <nav className={styles.rail} aria-label={t("shell.brand.navAriaLabel")}>
       <div className={styles.brandBlock}>
@@ -98,66 +136,31 @@ export function SideRail({
       <div className={styles.navSection}>
         <span className={styles.navCaption}>{t("shell.brand.navCaption")}</span>
         <div className={styles.navList}>
-          {NAV_ITEMS.map((item) => {
-            const targetRoute =
-              route !== null ? item.toRoute(route.projectId) : null;
-            const active = route !== null && item.match(route);
-            const badgeCount =
-              item.key === "attention" && attentionCount > 0
-                ? attentionCount
-                : item.key === "queue" && actionRequiredCount > 0
-                  ? actionRequiredCount
-                  : null;
-            return (
-              <a
-                key={item.key}
-                href={
-                  targetRoute !== null ? formatRoute(targetRoute) : undefined
-                }
-                className={cn(
-                  styles.navItem,
-                  "no-underline",
-                  active ? styles.navItemActive : "",
-                  targetRoute === null ? "pointer-events-none opacity-45" : "",
-                )}
-                aria-disabled={targetRoute === null ? "true" : undefined}
-                aria-current={active ? "page" : undefined}
-                onClick={(event) => handleNavLinkClick(event, targetRoute)}
-              >
-                <Icon name={item.icon} size={15} />
-                <span className={styles.navItemCopy}>
-                  <span>{t(item.labelKey)}</span>
-                  <small>{t(item.descKey)}</small>
-                </span>
-                {badgeCount !== null ? (
-                  <span className="ml-auto rounded-sm border border-solid border-rail-line bg-card px-1.5 py-0 font-mono text-caption font-medium text-rail-ink tabular-nums">
-                    {badgeCount}
-                  </span>
-                ) : null}
-              </a>
-            );
-          })}
+          {primaryNavItems.map(renderNavLink)}
         </div>
       </div>
-      <div className={styles.sessionBlock}>
-        <span className={styles.avatar} aria-hidden="true" />
-        <span className={styles.sessionCopy}>
-          <span className={styles.sessionLabel}>
-            {t("shell.session.connected")}
+      <div className="mt-auto flex flex-col gap-1 border-t border-solid border-rail-line pt-ui-2">
+        {settingsNavItem !== undefined ? renderNavLink(settingsNavItem) : null}
+        <div className={cn(styles.sessionBlock, "mt-0 border-t-0 pt-1")}>
+          <span className={styles.avatar} aria-hidden="true" />
+          <span className={styles.sessionCopy}>
+            <span className={styles.sessionLabel}>
+              {t("shell.session.connected")}
+            </span>
+            <span className={styles.sessionActor}>
+              {t("shell.session.currentEnv")}
+            </span>
           </span>
-          <span className={styles.sessionActor}>
-            {t("shell.session.currentEnv")}
-          </span>
-        </span>
-        <button
-          type="button"
-          className={styles.disconnect}
-          onClick={session.clearSession}
-          title={t("shell.session.disconnect")}
-          aria-label={t("shell.session.disconnect")}
-        >
-          <Icon name="disconnect" size={15} />
-        </button>
+          <button
+            type="button"
+            className={styles.disconnect}
+            onClick={session.clearSession}
+            title={t("shell.session.disconnect")}
+            aria-label={t("shell.session.disconnect")}
+          >
+            <Icon name="disconnect" size={15} />
+          </button>
+        </div>
       </div>
     </nav>
   );
