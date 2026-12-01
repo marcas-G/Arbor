@@ -415,7 +415,8 @@ export const checkLinuxSandboxEnvironment = async (input: {
     await runCase("file-outside-denied", async () =>
       success(
         await run(
-          `const fs=require('node:fs'),a=require('node:assert/strict');a.equal(fs.existsSync(${JSON.stringify(outside)}),false);a.equal(fs.existsSync('/etc/passwd'),false);a.equal(fs.existsSync('/home'),false);`,
+          "const fs=require('node:fs'),a=require('node:assert/strict');a.equal(fs.existsSync(process.argv[1]),false);a.equal(fs.existsSync('/etc/passwd'),false);a.equal(fs.existsSync('/home'),false);",
+          { args: [outside] },
         ),
       ),
     );
@@ -489,7 +490,8 @@ export const checkLinuxSandboxEnvironment = async (input: {
       try {
         const outcome = success(
           await run(
-            `const net=require('node:net'),a=require('node:assert/strict');for(const p of ['/tmp/sandbox.sock','/run/sandbox.sock']){const srv=net.createServer(c=>c.end('ok'));srv.listen(p,()=>{const c=net.connect(p);let d='';c.on('data',b=>d+=b);c.on('end',()=>{a.equal(d,'ok');srv.close();});});}const s=net.connect(${JSON.stringify(outsideSocketPath)});s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ENOENT')throw e;});`,
+            "const net=require('node:net'),a=require('node:assert/strict');for(const p of ['/tmp/sandbox.sock','/run/sandbox.sock']){const srv=net.createServer(c=>c.end('ok'));srv.listen(p,()=>{const c=net.connect(p);let d='';c.on('data',b=>d+=b);c.on('end',()=>{a.equal(d,'ok');srv.close();});});}const s=net.connect(process.argv[1]);s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ENOENT')throw e;});",
+            { args: [outsideSocketPath] },
           ),
         );
         assert.equal(reached, false);
@@ -513,7 +515,8 @@ export const checkLinuxSandboxEnvironment = async (input: {
       try {
         const outcome = success(
           await run(
-            `const s=require('node:net').connect(${address.port},'127.0.0.1');s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ECONNREFUSED')throw e;});`,
+            "const s=require('node:net').connect(Number(process.argv[1]),'127.0.0.1');s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ECONNREFUSED')throw e;});",
+            { args: [String(address.port)] },
           ),
         );
         assert.equal(reached, false);
