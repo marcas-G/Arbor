@@ -21,8 +21,8 @@ import {
   insertWaitRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Flagged,
@@ -30,7 +30,7 @@ import {
   p10Project,
   p10Retired,
   p10Root,
-  runP10,
+  runProjectionFixture,
   seedCanonical,
   setCurrentWork,
   snapshotDatabase,
@@ -232,11 +232,11 @@ const seedTree = seedCanonical(
 
 describe("Tree view (S2.4.1: the tree answers without per-node drill-in)", () => {
   it("three-level fixture renders every frozen label, currentWork, subtree attention bubbling, zero usage", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedTree;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
 
         const tree = yield* buildTreeView({ projectId: p10Project }, deps.tree);
@@ -320,16 +320,16 @@ describe("Tree view (S2.4.1: the tree answers without per-node drill-in)", () =>
         const after = yield* snapshotDatabase();
         expect(after).toBe(before);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 
   it("depth prunes the rendered chain without changing node payloads", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedTree;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
 
         const depth1 = yield* buildTreeView(
           { projectId: p10Project, depth: 1 },
@@ -354,7 +354,7 @@ describe("Tree view (S2.4.1: the tree answers without per-node drill-in)", () =>
           actionRequired: 1,
         });
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 });

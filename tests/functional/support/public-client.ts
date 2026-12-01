@@ -32,16 +32,21 @@ export const waitForPublic = async <A>(
 ): Promise<A> => {
   const deadline = Date.now() + timeoutMs;
   let last: A | undefined;
+  let lastError: string | undefined;
   while (Date.now() < deadline) {
     try {
       last = await read();
+      lastError = undefined;
       if (predicate(last)) return last;
-    } catch {
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
       // Public process/view races retry until the scenario deadline.
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 100));
   }
-  throw new Error(`public functional timeout; last=${JSON.stringify(last)}`);
+  throw new Error(
+    `public functional timeout; last=${JSON.stringify(last)}${lastError === undefined ? "" : ` lastError=${lastError}`}`,
+  );
 };
 
 export interface PublicClient {

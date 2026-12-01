@@ -23,13 +23,13 @@ import {
   insertVerificationRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Project,
   p10Root,
-  runP10,
+  runProjectionFixture,
   seedCanonical,
   setCurrentWork,
   snapshotDatabase,
@@ -124,11 +124,11 @@ describe("EffectiveFacts — frozen definition inputs (03 §1)", () => {
   });
 
   it("snapshot facts carry exactly the frozen keys; terminal/consumed facts are filtered; watermark = journal sequence", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedFacts;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
 
         const snapshot = yield* deriveEffectiveFacts(
@@ -179,16 +179,16 @@ describe("EffectiveFacts — frozen definition inputs (03 §1)", () => {
         const after = yield* snapshotDatabase();
         expect(after).toBe(before);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 
   it("no current work renders null; unknown workspace is a typed read failure", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedFacts;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
 
         const childSnapshot = yield* deriveEffectiveFacts(
           p10Child,
@@ -205,7 +205,7 @@ describe("EffectiveFacts — frozen definition inputs (03 §1)", () => {
         );
         expect(failure._tag).toBe("ProjectionReadFailure");
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 });

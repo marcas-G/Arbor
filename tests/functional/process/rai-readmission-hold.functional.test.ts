@@ -3,21 +3,21 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ProcessProbe } from "../support/deliver-process-fixture.js";
 import {
   awaitProcessProbe,
-  captureP37LeaseOwnerProcessAnchor,
+  captureLeaseOwnerProcessAnchor,
   deliverAndHoldCommittedReceipt,
-  expireP37LeaseForQualification,
+  deliverChild,
+  expireLeaseForQualification,
   findDeliverReplayFact,
   fixtures,
-  p37Child,
   persistRaiFailureEvidence,
   publicDeliverReplayRows,
-  readP37Snapshot,
+  readDeliverSnapshot,
   readPublicAttention,
   readRaiBoundaryDiagnostic,
-  releaseP37Gate,
-  restartP37Normally,
+  releaseDeliverGate,
+  restartDeliverNormally,
   seedDeliverableWaitingForDelivery,
-  startP37RecoveryDaemon,
+  startRecoveryDaemon,
 } from "../support/deliver-process-fixture.js";
 import { makePublicClient, waitForPublic } from "../support/public-client.js";
 
@@ -35,7 +35,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     const initialRevision = seed.seededWork.revision + 1;
     const workId = seed.seededWork.workId;
     if (workId === undefined) throw new Error("RAI target WorkId missing");
-    const firstReceipt = readP37Snapshot(seed.fixture.databaseFile);
+    const firstReceipt = readDeliverSnapshot(seed.fixture.databaseFile);
     const firstAction = seed.action;
     const firstWorkExecution = firstReceipt.executions.filter(
       (execution) =>
@@ -53,7 +53,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
       crash: seed.fixture.crash,
       snapshot: seed.fixture.daemonProcessSnapshot,
     };
-    const ownerAnchor = captureP37LeaseOwnerProcessAnchor({
+    const ownerAnchor = captureLeaseOwnerProcessAnchor({
       executionId: firstAction.execution_id,
       probes: seed.probes,
       daemon: oldDaemon,
@@ -70,7 +70,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     } finally {
       inboxDb.close();
     }
-    await expireP37LeaseForQualification({
+    await expireLeaseForQualification({
       databaseFile: seed.fixture.databaseFile,
       executionId: firstAction.execution_id,
       daemon: oldDaemon,
@@ -81,7 +81,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
 
     const d4Threshold = 1;
     const providerRequestBaselineCount = seed.fixture.providerCalls.length;
-    const recovery = await startP37RecoveryDaemon(
+    const recovery = await startRecoveryDaemon(
       seed.fixture,
       "new",
       seed.probes,
@@ -129,7 +129,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
       );
     }
     expect(p9Failure?.failureCode).toBe("PriorReceiptResultMismatch");
-    const factSnapshot = readP37Snapshot(seed.fixture.databaseFile);
+    const factSnapshot = readDeliverSnapshot(seed.fixture.databaseFile);
     const fact = findDeliverReplayFact(
       factSnapshot,
       firstAction.logical_action_id,
@@ -138,11 +138,11 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     expect(fact).toBeDefined();
     if (fact === undefined) throw new Error("P37 replay fact missing");
 
-    const committedP9Event = factSnapshot.replayEvents.find(
+    const committedFactEvent = factSnapshot.replayEvents.find(
       (event) => event.event_id === fact.event_id,
     );
-    expect(committedP9Event).toBeDefined();
-    if (committedP9Event === undefined) {
+    expect(committedFactEvent).toBeDefined();
+    if (committedFactEvent === undefined) {
       throw new Error("P37 P9 event witness missing from committed snapshot");
     }
     expect(
@@ -163,12 +163,12 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
 
     // Let the P10 consumer advance only after the P9 fact/event transaction is
     // visible in the durable snapshot.
-    releaseP37Gate(
+    releaseDeliverGate(
       seed.fixture,
       "new",
       "boundary-AfterDeliverReplayAttentionCommit",
     );
-    const firstAfterP9Boundary = await waitForPublic(
+    const firstAfterFactBoundary = await waitForPublic(
       async () =>
         seed.probes.find(
           (probe) =>
@@ -206,10 +206,10 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
         `RAI P10 precommit/settlement probe timeout; cause=${error instanceof Error ? error.message : String(error)}; evidence=${evidenceDirectory}; diagnostic=${JSON.stringify(diagnostic)}`,
       );
     });
-    if (firstAfterP9Boundary === undefined) {
+    if (firstAfterFactBoundary === undefined) {
       throw new Error("RAI P10/settlement boundary signal is absent");
     }
-    if (firstAfterP9Boundary.boundary === "P37AfterSettlementCommit") {
+    if (firstAfterFactBoundary.boundary === "P37AfterSettlementCommit") {
       const diagnostic = await readRaiBoundaryDiagnostic({
         databaseFile: seed.fixture.databaseFile,
         client: recoveryClient,
@@ -235,7 +235,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
         `RuntimeSafetyStop committed before P10 write/ACK; evidence=${evidenceDirectory}; stop rather than extending the wait; diagnostic=${JSON.stringify(diagnostic)}`,
       );
     }
-    if (firstAfterP9Boundary.attentionFactId !== fact.attention_fact_id) {
+    if (firstAfterFactBoundary.attentionFactId !== fact.attention_fact_id) {
       const diagnostic = await readRaiBoundaryDiagnostic({
         databaseFile: seed.fixture.databaseFile,
         client: recoveryClient,
@@ -255,29 +255,32 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
         `P10 precommit probe did not match exact P9 fact; diagnostic=${JSON.stringify(diagnostic)}`,
       );
     }
-    const beforeP10Commit = readP37Snapshot(seed.fixture.databaseFile);
+    const beforeAttentionCommit = readDeliverSnapshot(
+      seed.fixture.databaseFile,
+    );
     expect(
-      beforeP10Commit.pendingFacts.some(
+      beforeAttentionCommit.pendingFacts.some(
         (pending) => pending.attention_fact_id === fact.attention_fact_id,
       ),
     ).toBe(true);
     expect(
-      beforeP10Commit.markers.some(
+      beforeAttentionCommit.markers.some(
         (markerRow) => markerRow.attention_fact_id === fact.attention_fact_id,
       ),
     ).toBe(false);
-    const pendingP10Event = beforeP10Commit.replayEvents.find(
+    const pendingAttentionEvent = beforeAttentionCommit.replayEvents.find(
       (event) => event.event_id === fact.event_id,
     );
-    expect(pendingP10Event?.sequence).toBe(committedP9Event.sequence);
-    const offsetBeforeP10Commit = beforeP10Commit.attentionOffsets.find(
-      (offset) => offset.project_id === seed.project.projectId,
+    expect(pendingAttentionEvent?.sequence).toBe(committedFactEvent.sequence);
+    const offsetBeforeAttentionCommit =
+      beforeAttentionCommit.attentionOffsets.find(
+        (offset) => offset.project_id === seed.project.projectId,
+      );
+    expect(offsetBeforeAttentionCommit).toBeDefined();
+    expect(Number(offsetBeforeAttentionCommit?.last_sequence)).toBeLessThan(
+      Number(committedFactEvent.sequence),
     );
-    expect(offsetBeforeP10Commit).toBeDefined();
-    expect(Number(offsetBeforeP10Commit?.last_sequence)).toBeLessThan(
-      Number(committedP9Event.sequence),
-    );
-    releaseP37Gate(
+    releaseDeliverGate(
       seed.fixture,
       "new",
       "boundary-P10AfterAttentionRowWriteBeforeConsumerCommit",
@@ -285,7 +288,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
 
     const ackOrStop = await waitForPublic(
       async () => {
-        const snapshot = readP37Snapshot(seed.fixture.databaseFile);
+        const snapshot = readDeliverSnapshot(seed.fixture.databaseFile);
         return {
           snapshot,
           stop: seed.probes.find(
@@ -370,7 +373,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     expect(acknowledgedEventOffset).toBeDefined();
     expect(
       Number(acknowledgedEventOffset?.last_sequence),
-    ).toBeGreaterThanOrEqual(Number(committedP9Event.sequence));
+    ).toBeGreaterThanOrEqual(Number(committedFactEvent.sequence));
     const stopProbe = await awaitProcessProbe(
       seed.probes,
       (probe) =>
@@ -379,7 +382,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
         probe.executionId === firstAction.execution_id,
     );
     expect(stopProbe).toBeDefined();
-    const atStop = readP37Snapshot(seed.fixture.databaseFile);
+    const atStop = readDeliverSnapshot(seed.fixture.databaseFile);
     const source = atStop.executions.find(
       (execution) => execution.execution_id === firstAction.execution_id,
     ) as { settlement_kind: string | null; settlement_json: string | null };
@@ -405,7 +408,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     const providerCallsAtStop = seed.fixture.providerCalls.length;
     await recovery.crash();
     try {
-      await restartP37Normally(seed.fixture);
+      await restartDeliverNormally(seed.fixture);
     } catch (error) {
       const diagnostic = await readRaiBoundaryDiagnostic({
         databaseFile: seed.fixture.databaseFile,
@@ -434,7 +437,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
       );
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
-    const afterRestart = readP37Snapshot(seed.fixture.databaseFile);
+    const afterRestart = readDeliverSnapshot(seed.fixture.databaseFile);
     expect(
       afterRestart.executions.filter(
         (execution) =>
@@ -494,7 +497,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     expect(revisedWork?.status).toBe("Open");
     const resumedExecution = await waitForPublic(
       async () =>
-        readP37Snapshot(seed.fixture.databaseFile).executions.find(
+        readDeliverSnapshot(seed.fixture.databaseFile).executions.find(
           (execution) =>
             execution.episode_ref === seed.seededWork.workId &&
             Number(execution.episode_revision) === initialRevision + 1,
@@ -554,7 +557,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
           row.dedupKey === `safety-stop:${firstAction.execution_id}`,
       ),
     ).toBe(false);
-    const afterSteer = readP37Snapshot(seed.fixture.databaseFile);
+    const afterSteer = readDeliverSnapshot(seed.fixture.databaseFile);
     expect(afterSteer.facts).toHaveLength(1);
     expect(
       afterSteer.executions.filter(
@@ -590,14 +593,16 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     const initialRevision = seed.seededWork.revision;
     const workId = seed.seededWork.workId;
     if (workId === undefined) throw new Error("RAI WorkId missing");
-    expect(readP37Snapshot(seed.fixture.databaseFile).facts).toHaveLength(0);
+    expect(readDeliverSnapshot(seed.fixture.databaseFile).facts).toHaveLength(
+      0,
+    );
 
     // Leave the Work in its durable Manual wait while replacing the daemon
     // with one whose test-only D4 threshold deterministically stops its next
     // Work turn. No P9 action or P10 row is used as the trigger.
     await seed.fixture.crash();
     await seed.fixture.restart({
-      entry: p37Child,
+      entry: deliverChild,
       daemonEnvironment: {
         ARBOR_P37_ROLE: "new",
         ARBOR_P37_MAX_NO_PROGRESS_TURNS: "0",
@@ -625,7 +630,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
           probe.role === "new" && probe.boundary === "P37AfterSettlementCommit",
       );
     } catch (error) {
-      const snapshot = readP37Snapshot(seed.fixture.databaseFile);
+      const snapshot = readDeliverSnapshot(seed.fixture.databaseFile);
       const db = new DatabaseSync(seed.fixture.databaseFile, {
         readOnly: true,
       });
@@ -686,7 +691,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
       );
     }
     expect(safetyStop?.executionId).toBeDefined();
-    const stopped = readP37Snapshot(seed.fixture.databaseFile);
+    const stopped = readDeliverSnapshot(seed.fixture.databaseFile);
     expect(stopped.facts).toHaveLength(0);
     expect(stopped.messages).toHaveLength(0);
     const safetyExecution = stopped.executions.find(
@@ -706,9 +711,9 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
       throw new Error("SafetyStop Execution missing");
 
     await seed.fixture.crash();
-    await restartP37Normally(seed.fixture);
+    await restartDeliverNormally(seed.fixture);
     await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
-    const afterRestart = readP37Snapshot(seed.fixture.databaseFile);
+    const afterRestart = readDeliverSnapshot(seed.fixture.databaseFile);
     expect(afterRestart.facts).toHaveLength(0);
     expect(
       afterRestart.executions.filter(
@@ -746,7 +751,7 @@ describe("pending RAI-DG-01 Work readmission process journeys", () => {
     );
     expect(revision3?.revision).toBe(initialRevision + 2);
     const afterSteer = await waitForPublic(
-      async () => readP37Snapshot(seed.fixture.databaseFile),
+      async () => readDeliverSnapshot(seed.fixture.databaseFile),
       (snapshot) =>
         snapshot.executions.some(
           (execution) =>

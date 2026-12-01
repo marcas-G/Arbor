@@ -61,7 +61,7 @@ export function normalizeCoverageFilePath(
 export function isProductionCoveragePath(filePath, repoRoot = defaultRepoRoot) {
   const rel = normalizeCoverageFilePath(filePath, repoRoot);
   if (
-    /(?:^|\/)(?:scripts|tests|test|dist|node_modules)\//.test(rel) ||
+    /(?:^|\/)(?:scripts|tests|test|dist|node_modules|public)\//.test(rel) ||
     /^packages\/testkit(?:\/|$)/.test(rel)
   ) {
     return false;
@@ -183,7 +183,7 @@ const metric = (covered, total) => ({
   total,
   covered,
   skipped: 0,
-  pct: total === 0 ? 100 : Number(((covered / total) * 100).toFixed(2)),
+  pct: total === 0 ? 0 : Number(((covered / total) * 100).toFixed(2)),
 });
 
 function summarizeFile(entry) {

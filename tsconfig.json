@@ -32,16 +32,10 @@
       "path": "./adapters/persistence-sqlite"
     },
     {
-      "path": "./adapters/environment-local"
-    },
-    {
       "path": "./adapters/environment-resolver-local"
     },
     {
       "path": "./adapters/worker-local"
-    },
-    {
-      "path": "./adapters/worker-transport"
     },
     {
       "path": "./adapters/provider-fake"
@@ -78,9 +72,6 @@
     },
     {
       "path": "./adapters/secret-file"
-    },
-    {
-      "path": "./adapters/sandbox-worktree"
     },
     {
       "path": "./adapters/sandbox-native-posix"

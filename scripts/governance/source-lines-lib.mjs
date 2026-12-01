@@ -8,7 +8,10 @@ export function isSource(path) {
   return (
     /\.(?:[cm]?ts|tsx|[cm]?js|jsx|py|sh|bash|ps1|sql|css|scss|less|html|rs|go|c|cc|cpp|h|hpp|java|kt|cs|rb|lua|vue|svelte)$/iu.test(
       path,
-    ) && !/(?:^|\/)(?:node_modules|dist|coverage|\.git)(?:\/|$)/u.test(path)
+    ) &&
+    !/(?:^|\/)(?:node_modules|dist|coverage|\.git|public\/fonts)(?:\/|$)/u.test(
+      path,
+    )
   );
 }
 

@@ -19,20 +19,11 @@ const sourceOf = (relative: string): string =>
 const exists = (relative: string): boolean =>
   existsSync(join(repoRoot, relative));
 
-const importSpecifiersOf = (source: string): ReadonlyArray<string> => {
-  const out: Array<string> = [];
-  for (const match of source.matchAll(/from\s+"([^"]+)"/g)) {
-    out.push(match[1] ?? "");
-  }
-  return out;
-};
-
 /** CI-1: the observation-only sources may never carry anchor-advancement. */
 const CI1_OBSERVATION_ONLY_SOURCES: ReadonlyArray<string> = [
   "adapters/environment-resolver-local/src/index.ts",
   "packages/application/src/environment-drift.ts",
   "packages/application/src/environment-drift-startup.ts",
-  "adapters/sandbox-worktree/src/index.ts",
 ];
 
 const CI1_ADVANCEMENT_TOKENS: ReadonlyArray<string> = [
@@ -234,13 +225,6 @@ describe("-closure", () => {
     );
     expect(mediation.includes("gateway.execute")).toBe(true);
     expect(mediation.includes("SqlClient")).toBe(false);
-
-    // The worker transport has no persistence edge at all.
-    const workerImports = importSpecifiersOf(
-      sourceOf("adapters/worker-transport/src/index.ts"),
-    );
-    expect(workerImports).not.toContain("@arbor/persistence-sqlite");
-    expect(workerImports).not.toContain("effect/unstable/sql/SqlClient");
 
     // Observation-only sources carry no anchor-advancement capability.
     for (const relative of CI1_OBSERVATION_ONLY_SOURCES) {

@@ -1,0 +1,169 @@
+import { Principal, parse, WorkspaceId } from "@arbor/domain";
+import { startupRecovery } from "@arbor/execution-runtime";
+import {
+  Clock,
+  ExecutableApprovalStore,
+  ProjectDirectory,
+  ProjectResourceProfilePort,
+  TransactionPort,
+} from "@arbor/ports";
+import { Effect } from "effect";
+import { SqlClient } from "effect/unstable/sql/SqlClient";
+import { CURRENT_MIGRATIONS, runMigrations } from "../composition.js";
+import { evaluateAndSelect } from "../loop.js";
+import { ProductionDaemonService, TransportBoundary } from "../production.js";
+import { resolveDaemonRuntimePaths } from "../runtime-context.js";
+import { RuntimeIdentity } from "../runtime-info.js";
+import { startWebTransport } from "../transport/server.js";
+import { createWorkspacePreviewLifecycle } from "../transport/v1-wave2-handlers.js";
+import {
+  type ProductionDaemonRunConfig,
+  reportStartupPhase,
+} from "./config.js";
+import { makeSchedulerTick } from "./scheduler.js";
+import { withRuntimeWriterPermit } from "./writer-permit.js";
+
+/** Migrate, then run one scheduler loop step for a workspace. */
+export const runOnce = (workspaceId: string, principalRef = "runtime:system") =>
+  Effect.gen(function* () {
+    yield* runMigrations(CURRENT_MIGRATIONS);
+    const tx = yield* TransactionPort;
+    const clock = yield* Clock;
+    const executableApprovals = yield* ExecutableApprovalStore;
+    const now = yield* clock.now();
+    yield* tx.transact(
+      executableApprovals.expireDue({
+        now,
+        expiredBy: parse(Principal)(principalRef),
+      }),
+    );
+    yield* startupRecovery(parse(Principal)(principalRef));
+    return yield* evaluateAndSelect(
+      parse(WorkspaceId)(workspaceId),
+      parse(Principal)(principalRef),
+      { _tag: "Recovery" },
+    );
+  });
+
+/**
+ * The runnable production daemon lifecycle.
+ *
+ * `start` = canonical migrations, then the startup recovery pass (exactly
+ * once, before any new dispatch/admission). `tick` = one scheduler/loop
+ * evaluation plus one offset-driven poll per consumer and a recovery sweep.
+ */
+export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
+  Effect.gen(function* () {
+    const deployment = yield* ProductionDaemonService;
+    reportStartupPhase(
+      config.startupDiagnosticProbe,
+      "production-daemon-service.acquired",
+    );
+    const principal = parse(Principal)(config.principalRef ?? "runtime:system");
+    const schedulerTick = makeSchedulerTick(config, principal);
+
+    reportStartupPhase(config.startupDiagnosticProbe, "daemon.start.before");
+    if (config.modelSetup?.configured !== false) yield* deployment.daemon.start;
+    reportStartupPhase(config.startupDiagnosticProbe, "daemon.start.after");
+    let webTransportHandle:
+      | Awaited<ReturnType<typeof startWebTransport>>
+      | undefined;
+    if (config.webTransport !== undefined) {
+      const boundary = yield* TransportBoundary;
+      const sql = yield* SqlClient;
+      const projectDirectory = yield* ProjectDirectory;
+      const projectResourceProfiles = yield* ProjectResourceProfilePort;
+      const runtimeInfo = yield* RuntimeIdentity;
+      reportStartupPhase(
+        config.startupDiagnosticProbe,
+        "web-transport.bind.before",
+      );
+      const handle = yield* Effect.promise(() =>
+        startWebTransport({
+          http: boundary.http,
+          webSocket: boundary.webSocket,
+          authenticator: boundary.authenticator,
+          authenticatorConfigured: boundary.authenticatorConfigured,
+          runtimeInfo,
+          modelSetup: config.modelSetup,
+          sql,
+          projectDirectory,
+          projectResourceProfiles,
+          projectDirectories: config.projectDirectories,
+          databaseFile: config.databaseFile,
+          blobRoot: config.blobRoot,
+          staticRoot: config.webTransport?.staticRoot,
+          port: config.webTransport?.port,
+          host: config.webTransport?.host,
+        }),
+      );
+      webTransportHandle = handle;
+      try {
+        config.onWebTransportListening?.(handle.port);
+      } catch {
+        // Lifecycle observation is non-authoritative and cannot fail startup.
+      }
+      reportStartupPhase(
+        config.startupDiagnosticProbe,
+        "web-transport.bind.after",
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(handle.close));
+    }
+    const previewLifecycle =
+      config.previewLifecycle ??
+      (config.webTransport !== undefined
+        ? createWorkspacePreviewLifecycle()
+        : undefined);
+    if (previewLifecycle !== undefined) {
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(previewLifecycle.closeAll),
+      );
+    }
+    let lastBroadcastWatermark: number | undefined;
+    let lastBroadcastConversationAt: string | undefined;
+    const conversationTickWithRefresh = Effect.gen(function* () {
+      yield* deployment.daemon.conversationTick;
+      if (webTransportHandle !== undefined) {
+        const sql = yield* SqlClient;
+        const rows = yield* sql.unsafe<{
+          watermark: number;
+          conversationAt: string | null;
+        }>(
+          "SELECT (SELECT COALESCE(MAX(sequence), 0) FROM domain_events) AS watermark, (SELECT MAX(updated_at) FROM conversation_response_jobs) AS conversationAt",
+        );
+        const watermark = Number(rows[0]?.watermark ?? 0);
+        const conversationAt = rows[0]?.conversationAt ?? undefined;
+        if (
+          watermark !== lastBroadcastWatermark ||
+          conversationAt !== lastBroadcastConversationAt
+        ) {
+          lastBroadcastWatermark = watermark;
+          lastBroadcastConversationAt = conversationAt;
+          webTransportHandle.fanout.publishWatermark(watermark);
+        }
+      }
+    });
+    return {
+      deployment,
+      schedulerTick,
+      conversationTick: conversationTickWithRefresh,
+      ...(previewLifecycle !== undefined ? { previewLifecycle } : {}),
+    };
+  });
+
+/** One bounded daemon cycle: start -> scheduler/loop -> consumer polls ->
+ * recovery sweep. Used by the smoke test and `--once`. */
+export const runDaemonOnce = (config: ProductionDaemonRunConfig = {}) =>
+  withRuntimeWriterPermit(
+    resolveDaemonRuntimePaths(config.databaseFile).databaseFile,
+    config.startupDiagnosticProbe,
+    Effect.gen(function* () {
+      const { deployment, schedulerTick, conversationTick } =
+        yield* runProductionDaemon(config);
+      if (config.modelSetup?.configured === false) return;
+      yield* schedulerTick;
+      yield* deployment.daemon.pollConsumers;
+      yield* deployment.daemon.recoveryTick;
+      yield* conversationTick;
+    }),
+  );

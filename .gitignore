@@ -25,8 +25,14 @@ playwright-report/
 .arbor-functional-schema44-*/
 arbor-schema*-clone-*/
 arbor-schema*-template-*/
+arbor-schema*-test-*/
+arbor-blob-composition-*/
+.blocked-workepisode-*/
+.wave2-schema44-*/
+.user-data-backup-*/
 p12-runtime-safety-template-*/
 .arbor-p39-writer-*.sqlite*
+.arbor-p39-test-tmp/
 .arbor-artifacts/
 p12-production-template-*/
 .mac-*/

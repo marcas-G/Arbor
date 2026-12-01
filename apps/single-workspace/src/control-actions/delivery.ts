@@ -1,10 +1,13 @@
 import type {
+  AgentAction,
   AgentActionError,
   AgentActionHandler,
+  AgentActionOutcome,
 } from "@arbor/agent-runtime";
 import {
   type CommandGatewayService,
   type CommandHandlerRegistryService,
+  type DeliverMessageResult,
   decodeRegisteredCommandReceipt,
   deliverMessagePlan,
   makeSendMessageHandler,
@@ -14,10 +17,15 @@ import {
 import {
   CommandId,
   type CommandId as CommandIdType,
+  type CommandReceipt,
+  type DomainEvent,
+  type Execution,
   type LeaseGeneration,
   MessageId as MessageIdSchema,
+  type MessageId as MessageIdType,
   messageEntryKey,
   parse,
+  type WorkspaceId,
 } from "@arbor/domain";
 import {
   type ClockService,
@@ -127,6 +135,376 @@ const exactDeliverMessage = (
   actual.causationId === undefined &&
   actual.urgency === "Normal";
 
+type DeliverAction = Extract<AgentAction, { readonly _tag: "Deliver" }>;
+type DeliverContext = Parameters<AgentActionHandler["handle"]>[0]["context"];
+type CommittedDeliverReceipt = Omit<
+  CommandReceipt<DeliverMessageResult, unknown>,
+  "resolution"
+> & {
+  readonly resolution: Extract<
+    CommandReceipt<DeliverMessageResult, unknown>["resolution"],
+    { readonly _tag: "Committed" }
+  >;
+};
+
+const deliverFailure = (safeMessage: string): AgentActionError =>
+  actionOperationalFailure("Deliver.recovery")(safeMessage);
+
+const deliverObservation = (text: string): AgentActionOutcome => ({
+  _tag: "Observation",
+  source: "Runtime",
+  observation: { text, truncated: false },
+});
+
+const recordDeliverReplayBlocked = (
+  dependencies: DeliverActionDependencies,
+  replayAttention: NonNullable<DeliverActionDependencies["replayAttention"]>,
+  execution: Execution,
+  pinnedLogicalActionId: string,
+  messageId: MessageIdType,
+  failureCode: DeliverReplayFailureCode,
+  causedByCommandId?: CommandIdType,
+): Effect.Effect<never, AgentActionError> =>
+  Effect.gen(function* () {
+    const factInput = {
+      projectId: execution.projectId,
+      executionId: execution.executionId,
+      targetWorkspaceId: execution.workspaceId,
+      logicalActionId: pinnedLogicalActionId,
+      messageId,
+      failureCode,
+      firstDetectedAt: yield* dependencies.clock.now(),
+      ...(causedByCommandId === undefined ? {} : { causedByCommandId }),
+    };
+    const notify = (boundary: DeliverReplayQualificationEvent["boundary"]) =>
+      Effect.promise(
+        () =>
+          dependencies.deliverReplayQualificationProbe?.({
+            boundary,
+            executionId: execution.executionId,
+            logicalActionId: pinnedLogicalActionId,
+            messageId,
+            failureCode,
+          }) ?? Promise.resolve(),
+      );
+    yield* dependencies.tx.transact(
+      Effect.gen(function* () {
+        yield* replayAttention.recordDeliverReplayFailure(factInput);
+        yield* notify("BeforeDeliverReplayAttentionCommit");
+      }),
+    );
+    yield* notify("AfterDeliverReplayAttentionCommit");
+    return yield* Effect.fail<AgentActionError>({
+      _tag: "AgentActionRecoveryBlocked",
+      executionId: execution.executionId,
+      logicalActionId: pinnedLogicalActionId,
+    });
+  }).pipe(Effect.mapError(actionOperationalFailure("Deliver")));
+
+const readDeliverEffects = (
+  dependencies: DeliverActionDependencies,
+  execution: Execution,
+  messageId: MessageIdType,
+  expectedRecipientWorkspaceId: WorkspaceId | null,
+) =>
+  Effect.gen(function* () {
+    const findInboxByKey = dependencies.inbox.findByKey;
+    if (findInboxByKey === undefined) {
+      return yield* Effect.fail(
+        deliverFailure("Deliver Inbox evidence lookup is unavailable"),
+      );
+    }
+    return yield* dependencies.tx.transact(
+      Effect.gen(function* () {
+        const message = yield* dependencies.messages.findById(messageId);
+        const inbox = yield* findInboxByKey(
+          expectedRecipientWorkspaceId ?? execution.workspaceId,
+          messageEntryKey(messageId),
+        );
+        const matchingEvents: Array<DomainEvent<unknown>> = [];
+        let cursor = 0;
+        for (;;) {
+          const batch = yield* dependencies.journal.readAfter(
+            execution.projectId,
+            cursor,
+            512,
+          );
+          for (const event of batch) {
+            if (
+              event.eventType !== "MessageSent" ||
+              (event.aggregateRef !== messageId &&
+                !isRecord(event.payload, "messageId", messageId))
+            ) {
+              continue;
+            }
+            matchingEvents.push(event);
+          }
+          if (batch.length < 512) break;
+          const last = batch[batch.length - 1];
+          if (last === undefined || Number(last.sequence) <= cursor) {
+            return yield* Effect.fail(
+              deliverFailure("MessageSent journal scan did not advance"),
+            );
+          }
+          cursor = Number(last.sequence);
+        }
+        return { message, inbox, events: matchingEvents };
+      }),
+    );
+  });
+
+const scanDeliverCommandReceipts = (
+  dependencies: DeliverActionDependencies,
+  execution: Execution,
+  action: DeliverAction,
+  messageId: MessageIdType,
+  occurrence: string,
+  initialCommandId: CommandIdType,
+  context: DeliverContext,
+  block: (
+    failureCode: DeliverReplayFailureCode,
+    causedByCommandId?: CommandIdType,
+  ) => Effect.Effect<never, AgentActionError>,
+) =>
+  Effect.gen(function* () {
+    if (context._tag !== "ExecutionOrigin") {
+      return {
+        chosenCommandId: initialCommandId,
+        committedReceipt: undefined,
+        rejectedReceipt: undefined,
+        fencingRejectedCommandId: undefined,
+        retryableCommandId: undefined,
+      };
+    }
+    const recoverableContext = context;
+    if (
+      dependencies.commandReceipts === undefined ||
+      dependencies.commandHandlerRegistry === undefined
+    ) {
+      return yield* Effect.fail(
+        deliverFailure("Deliver receipt recovery dependencies are unavailable"),
+      );
+    }
+    const handler =
+      dependencies.commandHandlerRegistry.lookup("DeliverMessage");
+    if (
+      Option.isNone(handler) ||
+      handler.value.commandType !== "DeliverMessage"
+    ) {
+      return yield* Effect.fail(
+        deliverFailure("DeliverMessage receipt decoder is not registered"),
+      );
+    }
+    let chosenCommandId = initialCommandId;
+    let committedReceipt: CommittedDeliverReceipt | undefined;
+    let rejectedReceipt: CommandReceipt<unknown, unknown> | undefined;
+    let fencingRejectedCommandId: CommandIdType | undefined;
+    let retryableCommandId: CommandIdType | undefined;
+    for (
+      let priorGeneration = 0;
+      priorGeneration <= recoverableContext.fencingGeneration;
+      priorGeneration += 1
+    ) {
+      const candidateCommandId = generationScopedCommandId(
+        "deliver-command",
+        occurrence,
+        {
+          ...recoverableContext,
+          fencingGeneration: priorGeneration as LeaseGeneration,
+        },
+      );
+      const raw = yield* dependencies.tx.transact(
+        dependencies.commandReceipts.findResolution(candidateCommandId),
+      );
+      if (Option.isNone(raw)) {
+        if (
+          priorGeneration < recoverableContext.fencingGeneration &&
+          dependencies.commandReceipts.hasRetryableAttempt === undefined
+        ) {
+          return yield* Effect.fail(
+            deliverFailure(
+              "Deliver retry-attempt lookup is required for cross-generation recovery",
+            ),
+          );
+        }
+        if (
+          dependencies.commandReceipts.hasRetryableAttempt !== undefined &&
+          (yield* dependencies.tx.transact(
+            dependencies.commandReceipts.hasRetryableAttempt(
+              candidateCommandId,
+            ),
+          )) &&
+          retryableCommandId === undefined
+        ) {
+          retryableCommandId = candidateCommandId;
+        }
+        continue;
+      }
+      if (
+        raw.value.commandId !== candidateCommandId ||
+        raw.value.projectId !== execution.projectId ||
+        raw.value.fingerprintAlgorithmVersion !== 1
+      ) {
+        return yield* block("PriorReceiptResultMismatch", candidateCommandId);
+      }
+      if (raw.value.schemaVersion !== handler.value.schemaVersion) {
+        return yield* block("PriorReceiptDecodeMismatch", candidateCommandId);
+      }
+      const decoded =
+        yield* decodeRegisteredCommandReceipt<DeliverMessageResult>(
+          raw.value,
+          "DeliverMessage",
+          handler.value.schemaVersion,
+        ).pipe(Effect.catch(() => Effect.succeed(null)));
+      if (decoded === null) {
+        return yield* block("PriorReceiptDecodeMismatch", candidateCommandId);
+      }
+      const expectedFingerprint = deliverMessagePlan({
+        messageId,
+        commandId: candidateCommandId,
+        projectId: execution.projectId,
+        senderWorkspaceId: execution.workspaceId,
+        deliverableId: action.deliverableId,
+        bodyRef: action.summary,
+        principal: recoverableContext.principal,
+        actor: recoverableContext.principal as never,
+      }).authority.semanticRequestFingerprint;
+      // A Committed receipt from the current generation is the immutable
+      // request for this same CommandId, so its fingerprint must still
+      // match. A prior-generation receipt is a receipt-first handoff: its
+      // fingerprint binds the old request and is not compared to the
+      // current generation's candidate request. Its CommandId, trusted
+      // schema, result, and canonical effects remain verified below.
+      if (
+        priorGeneration === recoverableContext.fencingGeneration &&
+        decoded.semanticRequestFingerprint !== expectedFingerprint
+      ) {
+        return yield* block("PriorReceiptResultMismatch", candidateCommandId);
+      }
+      if (decoded.resolution._tag === "Committed") {
+        committedReceipt = decoded as CommittedDeliverReceipt;
+        chosenCommandId = candidateCommandId;
+        break;
+      }
+      if (isFencingRejectedReceipt(decoded.resolution)) {
+        fencingRejectedCommandId = candidateCommandId;
+        continue;
+      }
+      rejectedReceipt = decoded;
+      chosenCommandId = candidateCommandId;
+      break;
+    }
+    return {
+      chosenCommandId,
+      committedReceipt,
+      rejectedReceipt,
+      fencingRejectedCommandId,
+      retryableCommandId,
+    };
+  });
+
+const resolveLegacyDeliverOutcome = (
+  deliverableId: DeliverAction["deliverableId"],
+  occurrence: string,
+  expectedRecipientWorkspaceId: WorkspaceId | null,
+  hasInbox: boolean,
+  hasMessage: boolean,
+  eventCount: number,
+  eventOccurredAt: string,
+  exactRecord: boolean,
+  deliverableSourceIsExact: boolean,
+  eventMatches: (cause: CommandIdType) => boolean,
+  inboxMatchesIfPresent: (admittedAt: string) => boolean,
+  block: (
+    failureCode: DeliverReplayFailureCode,
+    causedByCommandId?: CommandIdType,
+  ) => Effect.Effect<never, AgentActionError>,
+): Effect.Effect<AgentActionOutcome, AgentActionError> => {
+  const legacyCommandId = parse(CommandId)(
+    `cmd_${newUuid7("deliver-command", occurrence)}`,
+  );
+  const legacyProof =
+    exactRecord && deliverableSourceIsExact && eventMatches(legacyCommandId);
+  if (hasInbox && (!legacyProof || !inboxMatchesIfPresent(eventOccurredAt))) {
+    return block("LegacyInboxConflict");
+  }
+  if (eventCount === 0 && hasMessage) return block("LegacyMessageMissingEvent");
+  if (!hasMessage && eventCount > 0) return block("LegacyEventMissingMessage");
+  if (!legacyProof) return block("LegacyMessageBindingMismatch");
+  return Effect.succeed(
+    deliverObservation(
+      `DeliverableDelivered(${deliverableId}, ${expectedRecipientWorkspaceId})`,
+    ),
+  );
+};
+
+const prepareDeliverContext = (
+  deps: DeliverActionDependencies,
+  replayAttention: NonNullable<DeliverActionDependencies["replayAttention"]>,
+  exec: Execution,
+  logicalActionId: string,
+  messageId: MessageIdType,
+  deliverableId: DeliverAction["deliverableId"],
+) =>
+  Effect.gen(function* () {
+    const expectedAttentionFactId = `att_${sha256Hex(
+      JSON.stringify({
+        version: 1,
+        executionId: exec.executionId,
+        logicalActionId,
+        messageId,
+      }),
+    )}`;
+    const prior = yield* deps.tx.transact(
+      replayAttention.findDeliverReplayFailure(expectedAttentionFactId),
+    );
+    if (Option.isSome(prior)) {
+      const f = prior.value;
+      if (
+        f.attentionFactId !== expectedAttentionFactId ||
+        f.projectId !== exec.projectId ||
+        f.executionId !== exec.executionId ||
+        f.targetWorkspaceId !== exec.workspaceId ||
+        f.logicalActionId !== logicalActionId ||
+        f.messageId !== messageId
+      ) {
+        return yield* Effect.fail(
+          deliverFailure(
+            "stored Deliver replay failure has conflicting identity",
+          ),
+        );
+      }
+      return yield* Effect.fail<AgentActionError>({
+        _tag: "AgentActionRecoveryBlocked",
+        executionId: exec.executionId,
+        logicalActionId,
+      });
+    }
+    const sender = yield* deps.tx.transact(
+      deps.workspaces.findById(exec.workspaceId),
+    );
+    const deliverable = yield* deps.tx.transact(
+      deps.deliverables.findById(deliverableId),
+    );
+    let deliverableSourceIsExact = false;
+    if (Option.isSome(deliverable)) {
+      const sourceWork = yield* deps.tx.transact(
+        deps.works.findById(deliverable.value.sourceWorkId),
+      );
+      deliverableSourceIsExact =
+        Option.isSome(sourceWork) &&
+        sourceWork.value.projectId === exec.projectId &&
+        sourceWork.value.workspaceId === exec.workspaceId;
+    }
+    const expectedRecipientWorkspaceId: WorkspaceId | null =
+      Option.isSome(sender) &&
+      sender.value.projectId === exec.projectId &&
+      sender.value.parentWorkspaceId !== null
+        ? sender.value.parentWorkspaceId
+        : null;
+    return { deliverableSourceIsExact, expectedRecipientWorkspaceId };
+  });
+
 export const deliverMessageGatewayHandler = (
   dependencies: DeliverActionDependencies,
 ): AgentActionHandler => ({
@@ -149,210 +527,59 @@ export const deliverMessageGatewayHandler = (
       const messageId = parse(MessageIdSchema)(
         `msg_${newUuid7("deliver-message", occurrence)}`,
       );
-      const pinnedLogicalActionId = logicalActionId;
       const replayAttention = dependencies.replayAttention;
-      if (
-        pinnedLogicalActionId === undefined ||
-        replayAttention === undefined
-      ) {
+      if (logicalActionId === undefined || replayAttention === undefined) {
         return yield* Effect.fail(
-          actionOperationalFailure("Deliver.recovery")(
+          deliverFailure(
             "Deliver replay failure identity and store are required",
           ),
         );
       }
-      const expectedAttentionFactId = `att_${sha256Hex(
-        JSON.stringify({
-          version: 1,
-          executionId: execution.executionId,
-          logicalActionId: pinnedLogicalActionId,
+      const { deliverableSourceIsExact, expectedRecipientWorkspaceId } =
+        yield* prepareDeliverContext(
+          dependencies,
+          replayAttention,
+          execution,
+          logicalActionId,
           messageId,
-        }),
-      )}`;
-      const priorReplayFailure = yield* dependencies.tx.transact(
-        replayAttention.findDeliverReplayFailure(expectedAttentionFactId),
-      );
-      if (Option.isSome(priorReplayFailure)) {
-        const fact = priorReplayFailure.value;
-        if (
-          fact.attentionFactId !== expectedAttentionFactId ||
-          fact.projectId !== execution.projectId ||
-          fact.executionId !== execution.executionId ||
-          fact.targetWorkspaceId !== execution.workspaceId ||
-          fact.logicalActionId !== pinnedLogicalActionId ||
-          fact.messageId !== messageId
-        ) {
-          return yield* Effect.fail(
-            actionOperationalFailure("Deliver.recovery")(
-              "stored Deliver replay failure has conflicting identity",
-            ),
-          );
-        }
-        return yield* Effect.fail<AgentActionError>({
-          _tag: "AgentActionRecoveryBlocked",
-          executionId: execution.executionId,
-          logicalActionId: pinnedLogicalActionId,
-        });
-      }
-      const sender = yield* dependencies.tx.transact(
-        dependencies.workspaces.findById(execution.workspaceId),
-      );
-      const deliverable = yield* dependencies.tx.transact(
-        dependencies.deliverables.findById(action.deliverableId),
-      );
-      let deliverableSourceIsExact = false;
-      if (Option.isSome(deliverable)) {
-        const sourceWork = yield* dependencies.tx.transact(
-          dependencies.works.findById(deliverable.value.sourceWorkId),
+          action.deliverableId,
         );
-        deliverableSourceIsExact =
-          Option.isSome(sourceWork) &&
-          sourceWork.value.projectId === execution.projectId &&
-          sourceWork.value.workspaceId === execution.workspaceId;
-      }
-      let expectedRecipientWorkspaceId:
-        | import("@arbor/domain").WorkspaceId
-        | null = null;
-      if (
-        Option.isSome(sender) &&
-        sender.value.projectId === execution.projectId &&
-        sender.value.parentWorkspaceId !== null
-      ) {
-        expectedRecipientWorkspaceId = sender.value.parentWorkspaceId;
-      }
-      const planFor = (candidateCommandId: CommandIdType) =>
-        deliverMessagePlan({
-          messageId,
-          commandId: candidateCommandId,
-          projectId: execution.projectId,
-          senderWorkspaceId: execution.workspaceId,
-          deliverableId: action.deliverableId,
-          bodyRef: action.summary,
-          principal: context.principal,
-          actor: context.principal as never,
-        });
-      const failure = (safeMessage: string): AgentActionError =>
-        actionOperationalFailure("Deliver.recovery")(safeMessage);
       const block = (
         failureCode: DeliverReplayFailureCode,
         causedByCommandId?: CommandIdType,
       ) =>
-        Effect.gen(function* () {
-          const factInput = {
-            projectId: execution.projectId,
-            executionId: execution.executionId,
-            targetWorkspaceId: execution.workspaceId,
-            logicalActionId: pinnedLogicalActionId,
-            messageId,
-            failureCode,
-            firstDetectedAt: yield* dependencies.clock.now(),
-            ...(causedByCommandId === undefined ? {} : { causedByCommandId }),
-          };
-          yield* dependencies.tx.transact(
-            Effect.gen(function* () {
-              yield* replayAttention.recordDeliverReplayFailure(factInput);
-              yield* Effect.promise(
-                () =>
-                  dependencies.deliverReplayQualificationProbe?.({
-                    boundary: "BeforeDeliverReplayAttentionCommit",
-                    executionId: execution.executionId,
-                    logicalActionId: pinnedLogicalActionId,
-                    messageId,
-                    failureCode,
-                  }) ?? Promise.resolve(),
-              );
-            }),
-          );
-          yield* Effect.promise(
-            () =>
-              dependencies.deliverReplayQualificationProbe?.({
-                boundary: "AfterDeliverReplayAttentionCommit",
-                executionId: execution.executionId,
-                logicalActionId: pinnedLogicalActionId,
-                messageId,
-                failureCode,
-              }) ?? Promise.resolve(),
-          );
-          return yield* Effect.fail<AgentActionError>({
-            _tag: "AgentActionRecoveryBlocked",
-            executionId: execution.executionId,
-            logicalActionId: pinnedLogicalActionId,
-          });
-        });
-
-      const findInboxByKey = dependencies.inbox.findByKey;
-      if (findInboxByKey === undefined) {
-        return yield* Effect.fail(
-          failure("Deliver Inbox evidence lookup is unavailable"),
+        recordDeliverReplayBlocked(
+          dependencies,
+          replayAttention,
+          execution,
+          logicalActionId,
+          messageId,
+          failureCode,
+          causedByCommandId,
         );
-      }
-
-      const readEffects = () =>
-        Effect.gen(function* () {
-          const message = yield* dependencies.messages.findById(messageId);
-          const inbox = yield* findInboxByKey(
-            expectedRecipientWorkspaceId ?? execution.workspaceId,
-            messageEntryKey(messageId),
-          );
-          const matchingEvents: Array<
-            import("@arbor/domain").DomainEvent<unknown>
-          > = [];
-          let cursor = 0;
-          for (;;) {
-            const batch = yield* dependencies.journal.readAfter(
-              execution.projectId,
-              cursor,
-              512,
-            );
-            for (const event of batch) {
-              if (
-                event.eventType !== "MessageSent" ||
-                (event.aggregateRef !== messageId &&
-                  !isRecord(event.payload, "messageId", messageId))
-              ) {
-                continue;
-              }
-              matchingEvents.push(event);
-            }
-            if (batch.length < 512) break;
-            const last = batch[batch.length - 1];
-            if (last === undefined || Number(last.sequence) <= cursor) {
-              return yield* Effect.fail(
-                failure("MessageSent journal scan did not advance"),
-              );
-            }
-            cursor = Number(last.sequence);
-          }
-          return { message, inbox, events: matchingEvents };
-        });
-
-      const effects = yield* dependencies.tx.transact(readEffects());
+      const effects = yield* readDeliverEffects(
+        dependencies,
+        execution,
+        messageId,
+        expectedRecipientWorkspaceId,
+      );
       const hasEffect =
         Option.isSome(effects.message) ||
         Option.isSome(effects.inbox) ||
         effects.events.length > 0;
-      const eventPayload = {
-        messageId,
-        kind: "Deliver",
-        sender: execution.workspaceId,
-        recipient: expectedRecipientWorkspaceId,
-        deliverableId: action.deliverableId,
-        correlationId: null,
-        causationId: null,
-      };
-      const exactRecord =
-        Option.isSome(effects.message) &&
-        expectedRecipientWorkspaceId !== null &&
-        effects.message.value.messageId === messageId &&
-        effects.message.value.senderWorkspaceId === execution.workspaceId &&
-        effects.message.value.sentAt !== "" &&
-        exactDeliverMessage(effects.message.value.message, {
-          recipientWorkspaceId: expectedRecipientWorkspaceId,
-          bodyRef: action.summary,
-        });
       const messageRecord = Option.isSome(effects.message)
         ? effects.message.value
         : undefined;
+      const exactRecord =
+        messageRecord !== undefined &&
+        expectedRecipientWorkspaceId !== null &&
+        messageRecord.messageId === messageId &&
+        messageRecord.senderWorkspaceId === execution.workspaceId &&
+        messageRecord.sentAt !== "" &&
+        exactDeliverMessage(messageRecord.message, {
+          recipientWorkspaceId: expectedRecipientWorkspaceId,
+          bodyRef: action.summary,
+        });
       const inboxMatchesIfPresent = (admittedAt: string) =>
         Option.isNone(effects.inbox) ||
         (effects.inbox.value.recipientWorkspaceId ===
@@ -375,153 +602,32 @@ export const deliverMessageGatewayHandler = (
           event.causedByCommandId === cause &&
           messageRecord !== undefined &&
           event.occurredAt === messageRecord.sentAt &&
-          exactObject(event.payload, eventPayload)
+          exactObject(event.payload, {
+            messageId,
+            kind: "Deliver",
+            sender: execution.workspaceId,
+            recipient: expectedRecipientWorkspaceId,
+            deliverableId: action.deliverableId,
+            correlationId: null,
+            causationId: null,
+          })
         );
       };
       const recoverableContext =
         context._tag === "ExecutionOrigin" ? context : undefined;
-      let chosenCommandId = commandId;
-      let committedReceipt:
-        | (Omit<
-            import("@arbor/domain").CommandReceipt<
-              import("@arbor/application").DeliverMessageResult,
-              unknown
-            >,
-            "resolution"
-          > & {
-            readonly resolution: Extract<
-              import("@arbor/domain").CommandReceipt<
-                import("@arbor/application").DeliverMessageResult,
-                unknown
-              >["resolution"],
-              { readonly _tag: "Committed" }
-            >;
-          })
-        | undefined;
-      let rejectedReceipt:
-        | import("@arbor/domain").CommandReceipt<unknown, unknown>
-        | undefined;
-      let fencingRejectedCommandId: CommandIdType | undefined;
-      let retryableCommandId: CommandIdType | undefined;
-      if (recoverableContext !== undefined) {
-        if (
-          dependencies.commandReceipts === undefined ||
-          dependencies.commandHandlerRegistry === undefined
-        ) {
-          return yield* Effect.fail(
-            failure("Deliver receipt recovery dependencies are unavailable"),
-          );
-        }
-        const handler =
-          dependencies.commandHandlerRegistry.lookup("DeliverMessage");
-        if (
-          Option.isNone(handler) ||
-          handler.value.commandType !== "DeliverMessage"
-        ) {
-          return yield* Effect.fail(
-            failure("DeliverMessage receipt decoder is not registered"),
-          );
-        }
-        for (
-          let priorGeneration = 0;
-          priorGeneration <= recoverableContext.fencingGeneration;
-          priorGeneration += 1
-        ) {
-          const candidateCommandId = generationScopedCommandId(
-            "deliver-command",
-            occurrence,
-            {
-              ...recoverableContext,
-              fencingGeneration: priorGeneration as LeaseGeneration,
-            },
-          );
-          const raw = yield* dependencies.tx.transact(
-            dependencies.commandReceipts.findResolution(candidateCommandId),
-          );
-          if (Option.isNone(raw)) {
-            if (
-              priorGeneration < recoverableContext.fencingGeneration &&
-              dependencies.commandReceipts.hasRetryableAttempt === undefined
-            ) {
-              return yield* Effect.fail(
-                failure(
-                  "Deliver retry-attempt lookup is required for cross-generation recovery",
-                ),
-              );
-            }
-            if (
-              dependencies.commandReceipts.hasRetryableAttempt !== undefined &&
-              (yield* dependencies.tx.transact(
-                dependencies.commandReceipts.hasRetryableAttempt(
-                  candidateCommandId,
-                ),
-              )) &&
-              retryableCommandId === undefined
-            ) {
-              retryableCommandId = candidateCommandId;
-            }
-            continue;
-          }
-          if (
-            raw.value.commandId !== candidateCommandId ||
-            raw.value.projectId !== execution.projectId ||
-            raw.value.fingerprintAlgorithmVersion !== 1
-          ) {
-            return yield* block(
-              "PriorReceiptResultMismatch",
-              candidateCommandId,
-            );
-          }
-          if (raw.value.schemaVersion !== handler.value.schemaVersion) {
-            return yield* block(
-              "PriorReceiptDecodeMismatch",
-              candidateCommandId,
-            );
-          }
-          const decoded = yield* decodeRegisteredCommandReceipt<
-            import("@arbor/application").DeliverMessageResult
-          >(raw.value, "DeliverMessage", handler.value.schemaVersion).pipe(
-            Effect.catch(() => Effect.succeed(null)),
-          );
-          if (decoded === null) {
-            return yield* block(
-              "PriorReceiptDecodeMismatch",
-              candidateCommandId,
-            );
-          }
-          // A Committed receipt from the current generation is the immutable
-          // request for this same CommandId, so its fingerprint must still
-          // match. A prior-generation receipt is a receipt-first handoff: its
-          // fingerprint binds the old request and is not compared to the
-          // current generation's candidate request. Its CommandId, trusted
-          // schema, result, and canonical effects remain verified below.
-          if (
-            priorGeneration === recoverableContext.fencingGeneration &&
-            decoded.semanticRequestFingerprint !==
-              planFor(candidateCommandId).authority.semanticRequestFingerprint
-          ) {
-            return yield* block(
-              "PriorReceiptResultMismatch",
-              candidateCommandId,
-            );
-          }
-          if (decoded.resolution._tag === "Committed") {
-            committedReceipt = decoded as typeof committedReceipt;
-            chosenCommandId = candidateCommandId;
-            break;
-          }
-          if (isFencingRejectedReceipt(decoded.resolution)) {
-            fencingRejectedCommandId = candidateCommandId;
-            continue;
-          }
-          rejectedReceipt = decoded;
-          chosenCommandId = candidateCommandId;
-          break;
-        }
-      }
-
-      if (committedReceipt !== undefined) {
-        const result = committedReceipt.resolution.result;
+      const scanned = yield* scanDeliverCommandReceipts(
+        dependencies,
+        execution,
+        action,
+        messageId,
+        occurrence,
+        commandId,
+        context,
+        block,
+      );
+      let chosenCommandId = scanned.chosenCommandId;
+      if (scanned.committedReceipt !== undefined) {
+        const result = scanned.committedReceipt.resolution.result;
         if (
           expectedRecipientWorkspaceId === null ||
           result.messageId !== messageId ||
@@ -536,40 +642,30 @@ export const deliverMessageGatewayHandler = (
         ) {
           return yield* block("PriorReceiptResultMismatch", chosenCommandId);
         }
-        return {
-          _tag: "Observation" as const,
-          source: "Runtime" as const,
-          observation: {
-            text: `DeliverableDelivered(${action.deliverableId}, ${expectedRecipientWorkspaceId})`,
-            truncated: false,
-          },
-        };
+        return deliverObservation(
+          `DeliverableDelivered(${action.deliverableId}, ${expectedRecipientWorkspaceId})`,
+        );
       }
-
-      if (rejectedReceipt !== undefined) {
+      if (scanned.rejectedReceipt !== undefined) {
         if (hasEffect) {
           return yield* block("PriorReceiptEffectConflict", chosenCommandId);
         }
-        return {
-          _tag: "Observation" as const,
-          source: "Runtime" as const,
-          observation: {
-            text: `DeliverMessage rejected: ${JSON.stringify(rejectedReceipt.resolution)}`,
-            truncated: false,
-          },
-        };
-      }
-
-      if (fencingRejectedCommandId !== undefined && hasEffect) {
-        return yield* block(
-          "RejectedReceiptEffectConflict",
-          fencingRejectedCommandId,
+        return deliverObservation(
+          `DeliverMessage rejected: ${JSON.stringify(scanned.rejectedReceipt.resolution)}`,
         );
       }
-      if (retryableCommandId !== undefined && hasEffect) {
-        return yield* block("PriorReceiptEffectConflict", retryableCommandId);
+      if (scanned.fencingRejectedCommandId !== undefined && hasEffect) {
+        return yield* block(
+          "RejectedReceiptEffectConflict",
+          scanned.fencingRejectedCommandId,
+        );
       }
-
+      if (scanned.retryableCommandId !== undefined && hasEffect) {
+        return yield* block(
+          "PriorReceiptEffectConflict",
+          scanned.retryableCommandId,
+        );
+      }
       if (
         hasEffect &&
         recoverableContext !== undefined &&
@@ -577,43 +673,24 @@ export const deliverMessageGatewayHandler = (
       ) {
         return yield* block("PriorReceiptEffectConflict");
       }
-
-      if (committedReceipt === undefined && rejectedReceipt === undefined) {
-        const legacyCommandId = parse(CommandId)(
-          `cmd_${newUuid7("deliver-command", occurrence)}`,
+      if (hasEffect) {
+        return yield* resolveLegacyDeliverOutcome(
+          action.deliverableId,
+          occurrence,
+          expectedRecipientWorkspaceId,
+          Option.isSome(effects.inbox),
+          Option.isSome(effects.message),
+          effects.events.length,
+          effects.events[0]?.occurredAt ?? "",
+          exactRecord,
+          deliverableSourceIsExact,
+          eventMatches,
+          inboxMatchesIfPresent,
+          block,
         );
-        if (hasEffect) {
-          const legacyProof =
-            exactRecord &&
-            deliverableSourceIsExact &&
-            eventMatches(legacyCommandId);
-          if (
-            Option.isSome(effects.inbox) &&
-            (!legacyProof ||
-              !inboxMatchesIfPresent(effects.events[0]?.occurredAt ?? ""))
-          ) {
-            return yield* block("LegacyInboxConflict");
-          }
-          if (effects.events.length === 0 && Option.isSome(effects.message)) {
-            return yield* block("LegacyMessageMissingEvent");
-          }
-          if (Option.isNone(effects.message) && effects.events.length > 0) {
-            return yield* block("LegacyEventMissingMessage");
-          }
-          if (!legacyProof) {
-            return yield* block("LegacyMessageBindingMismatch");
-          }
-          return {
-            _tag: "Observation" as const,
-            source: "Runtime" as const,
-            observation: {
-              text: `DeliverableDelivered(${action.deliverableId}, ${expectedRecipientWorkspaceId})`,
-              truncated: false,
-            },
-          };
-        }
-        if (retryableCommandId !== undefined)
-          chosenCommandId = retryableCommandId;
+      }
+      if (scanned.retryableCommandId !== undefined) {
+        chosenCommandId = scanned.retryableCommandId;
       }
       const plan = deliverMessagePlan({
         messageId,
@@ -627,7 +704,7 @@ export const deliverMessageGatewayHandler = (
       });
       const receipt = yield* dependencies.gateway.execute<
         import("@arbor/application").DeliverMessagePayload,
-        import("@arbor/application").DeliverMessageResult
+        DeliverMessageResult
       >(
         {
           commandType: "DeliverMessage",
@@ -645,23 +722,11 @@ export const deliverMessageGatewayHandler = (
           receipt.resolution._tag === "TerminalRejected"
             ? JSON.stringify(receipt.resolution.error)
             : "operational DeliverMessage failure";
-        return {
-          _tag: "Observation" as const,
-          source: "Runtime" as const,
-          observation: {
-            text: `DeliverMessage rejected: ${reason}`,
-            truncated: false,
-          },
-        };
+        return deliverObservation(`DeliverMessage rejected: ${reason}`);
       }
-      return {
-        _tag: "Observation" as const,
-        source: "Runtime" as const,
-        observation: {
-          text: `DeliverableDelivered(${action.deliverableId}, ${receipt.resolution.result.recipientWorkspaceId})`,
-          truncated: false,
-        },
-      };
+      return deliverObservation(
+        `DeliverableDelivered(${action.deliverableId}, ${receipt.resolution.result.recipientWorkspaceId})`,
+      );
     }).pipe(Effect.mapError(actionOperationalFailure("Deliver"))),
 });
 
@@ -688,11 +753,6 @@ export const deliverHandler = (
       const messageId = parse(MessageIdSchema)(
         `msg_${newUuid7("deliver-message", occurrence)}`,
       );
-      const sendMessage = makeSendMessageHandler({
-        workspaces: dependencies.workspaces,
-        messages: dependencies.messages,
-        inbox: dependencies.inbox,
-      });
       const submission = yield* dependencies.tx.transact(
         submitDeliver(
           {
@@ -706,13 +766,8 @@ export const deliverHandler = (
             principal: context.principal,
           },
           {
-            deliverables: dependencies.deliverables,
-            works: dependencies.works,
-            workspaces: dependencies.workspaces,
-            sendMessage,
-            inbox: dependencies.inbox,
-            journal: dependencies.journal,
-            clock: dependencies.clock,
+            ...dependencies,
+            sendMessage: makeSendMessageHandler(dependencies),
           },
         ).pipe(Effect.provideService(IdGenerator, dependencies.ids)),
       );
@@ -725,13 +780,8 @@ export const deliverHandler = (
           ),
         );
       }
-      return {
-        _tag: "Observation" as const,
-        source: "Runtime" as const,
-        observation: {
-          text: `DeliverableDelivered(${action.deliverableId}, ${submission.outcome.recipientWorkspaceId})`,
-          truncated: false,
-        },
-      };
+      return deliverObservation(
+        `DeliverableDelivered(${action.deliverableId}, ${submission.outcome.recipientWorkspaceId})`,
+      );
     }).pipe(Effect.mapError(actionOperationalFailure("Deliver"))),
 });

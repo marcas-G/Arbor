@@ -1,0 +1,399 @@
+import type { makeBlobStorePortLive } from "@arbor/blob-local";
+import {
+  EnvironmentResolverLocalLive,
+  ProjectEnvironmentPortFromResolverLive,
+} from "@arbor/environment-resolver-local";
+import {
+  DEFAULT_MODEL_CATALOG,
+  resolveModelCatalogEntry,
+} from "@arbor/model-context";
+import {
+  AcceptanceRepositoryLive,
+  AgentExecutionStateStoreLive,
+  AgentLoopStepStoreLive,
+  ArtifactMetadataRepositoryLive,
+  AssignWorkTargetBindingRepositoryLive,
+  AttentionPollStoreLive,
+  CommandStoreLive,
+  ConsumerDeadLetterStoreLive,
+  ConsumerOffsetStoreLive,
+  ControlApprovalStoreLive,
+  ConversationAttemptStoreLive,
+  ConversationCheckpointStoreLive,
+  ConversationResponseJobStoreLive,
+  DecisionRequestStoreLive,
+  DeliverableRepositoryLive,
+  DependencyRepositoryLive,
+  DomainEventJournalLive,
+  EnvironmentRevisionStoreLive,
+  EvidenceRepositoryLive,
+  ExecutableApprovalStoreLive,
+  ExecutionRepositoryLive,
+  FormationFulfillmentStoreLive,
+  FormationProposalStoreLive,
+  HumanMessageStoreLive,
+  InboxProjectionStoreLive,
+  LeaseServiceLive,
+  LocalPlanStoreLive,
+  MessageStoreLive,
+  makeAttentionProjectionStoreLive,
+  makeRecoveryAttentionFactStoreLive,
+  OutcomeUnknownDispositionStoreLive,
+  PermissionGrantRepositoryLive,
+  ProjectDirectoryLive,
+  ProjectionStoreLive,
+  ProjectRepositoryLive,
+  ProjectToolRegistryLive,
+  ProviderDeploymentBreakerLive,
+  ProviderTurnStoreLive,
+  ResourceOwnershipRepositoryLive,
+  RetryVerificationOriginRepositoryLive,
+  SandboxOutcomeReadPortLive,
+  SandboxPolicyDecisionStoreLive,
+  SandboxPolicyRequirementReadPortLive,
+  SandboxProviderUnavailableAttentionQueueLive,
+  SandboxProviderUnavailableStoreLive,
+  SchedulerTimerStoreLive,
+  SessionRepositoryLive,
+  ToolInvocationStoreLive,
+  ToolReconciliationFactStoreLive,
+  VerificationRepositoryLive,
+  VerificationSignalReconciliationStoreLive,
+  WorkBlockerStoreLive,
+  WorkContractRevisionRepositoryLive,
+  WorkReadmissionGateStoreLive,
+  WorkRepositoryLive,
+  WorkspacePermissionStoreLive,
+  WorkspaceRepositoryLive,
+  WorkspaceResourceActivationStoreLive,
+  WorkspaceSandboxAuthorizationStoreLive,
+  WorktreeStoreLive,
+  WorkWaitStoreLive,
+} from "@arbor/persistence-sqlite";
+import {
+  BlobStorePort,
+  type Clock,
+  type IdGenerator,
+  ProviderPort,
+  type ResolvedModelBinding,
+  type RuntimeClock,
+  resolveModelBinding,
+  SecretMaterial,
+  SecretStorePort,
+  SkillRegistry,
+} from "@arbor/ports";
+import { SandboxPortLive } from "@arbor/sandbox-local";
+import { makeNativePosixSandboxProcessPort } from "@arbor/sandbox-native-posix";
+import { SecretEnvLive } from "@arbor/secret-env";
+import { SecretFileLive } from "@arbor/secret-file";
+import {
+  ToolCatalogPortLive,
+  ToolDefinitionStoreLive,
+} from "@arbor/tool-runtime";
+import { Effect, Layer, Stream } from "effect";
+import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClient";
+import { CurrentSandboxAuthoritySnapshotPortLive } from "../current-sandbox-authority-snapshot-port.js";
+import { INLINE_SECRET_REF } from "../provider-config.js";
+import type { RuntimeIdentity } from "../runtime-info.js";
+import { SandboxAuthoritySnapshotLive } from "../sandbox-authority-bundle.js";
+import { probeInstalledLinuxSandbox } from "../sandbox-linux-capability.js";
+import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox-policy-candidate-boundary-read-port.js";
+import { openNetworkProxyBroker } from "../transport/network-proxy-broker.js";
+import { openNetworkProxyBrokerV2 } from "../transport/network-proxy-broker-v2.js";
+import {
+  providerRegistry,
+  type RuntimeLayerInjectionOptions,
+  type SingleWorkspaceConfig,
+  selectProviderLayer,
+} from "./config.js";
+
+export type InfraLayer = Layer.Layer<
+  SqlClientService | RuntimeIdentity | Clock | RuntimeClock | IdGenerator,
+  unknown
+>;
+
+export const buildSecretStoreLayer = (config: SingleWorkspaceConfig) => {
+  if (config.secretStore?._tag === "File") {
+    return SecretFileLive({ root: config.secretStore.root });
+  }
+  if (config.secretStore?._tag === "Inline") {
+    const material = config.secretStore.material;
+    return Layer.succeed(SecretStorePort, {
+      resolve: (ref) =>
+        ref === INLINE_SECRET_REF
+          ? Effect.succeed(SecretMaterial.of(material))
+          : Effect.fail({
+              _tag: "SecretNotFound" as const,
+              secretRef: ref,
+            }),
+    });
+  }
+  return SecretEnvLive();
+};
+
+export const resolveProviderSelection = (
+  config: SingleWorkspaceConfig,
+  options: RuntimeLayerInjectionOptions,
+) => {
+  const catalog = config.modelCatalog ?? DEFAULT_MODEL_CATALOG;
+  const modelRef = config.modelRef ?? catalog.defaultModelRef;
+  const modelEntry = resolveModelCatalogEntry(catalog, modelRef);
+  if (modelEntry === undefined) {
+    throw new Error(`model catalog: unknown modelRef "${modelRef}"`);
+  }
+  const modelAdapter = providerRegistry.find(modelEntry.adapterId);
+  if (modelAdapter === undefined) {
+    throw new Error(
+      `provider registry: unknown catalog adapterId "${modelEntry.adapterId}"`,
+    );
+  }
+  if (
+    config.provider !== undefined &&
+    config.provider.adapterId !== modelEntry.adapterId
+  ) {
+    throw new Error(
+      `provider adapter "${config.provider.adapterId}" does not serve modelRef "${modelRef}" (catalog adapter: "${modelEntry.adapterId}")`,
+    );
+  }
+  let deploymentBinding: ResolvedModelBinding | undefined;
+  if (config.deployment !== undefined) {
+    const resolved = resolveModelBinding(
+      providerRegistry,
+      catalog,
+      config.deployment,
+    );
+    if ("_tag" in resolved) {
+      throw new Error(
+        `provider deployment resolution failed: ${JSON.stringify(resolved)}`,
+      );
+    }
+    deploymentBinding = resolved;
+    if (deploymentBinding.deployment.modelRef !== modelRef) {
+      throw new Error(
+        `provider deployment "${config.deployment.deploymentId}" serves modelRef "${config.deployment.modelRef}" but the slice selects "${modelRef}"`,
+      );
+    }
+  }
+  const provider =
+    options.providerLayer !== undefined && config.requireRealProvider !== true
+      ? options.providerLayer
+      : deploymentBinding !== undefined
+        ? deploymentBinding.adapter.layerFor(deploymentBinding.deployment)
+        : config.provider !== undefined
+          ? selectProviderLayer(config.provider)
+          : Layer.succeed(ProviderPort, {
+              runTurn: () =>
+                Stream.fail({
+                  _tag: "ProviderFailure" as const,
+                  kind: "RequestRejected" as const,
+                }),
+            });
+  return {
+    catalog,
+    modelRef,
+    modelAdapter,
+    deploymentBinding,
+    provider,
+  };
+};
+
+export const buildNativePosixSandboxPort = (
+  config: SingleWorkspaceConfig,
+  blobStore: ReturnType<typeof makeBlobStorePortLive>,
+) =>
+  makeNativePosixSandboxProcessPort({
+    networkBrokerFactory: (networkPolicy, protocol = "V1") =>
+      protocol === "V2"
+        ? openNetworkProxyBrokerV2(networkPolicy)
+        : openNetworkProxyBroker(networkPolicy),
+    linuxProbe: () =>
+      probeInstalledLinuxSandbox(config.trustedHostConfigurationSource),
+    readVerificationQualificationEvidence: async (ref) => {
+      const digest = ref.slice("blob:sha256:".length);
+      try {
+        const bytes = await Effect.runPromise(
+          Effect.provide(
+            Effect.gen(function* () {
+              const blobs = yield* BlobStorePort;
+              return yield* blobs.get(digest);
+            }),
+            blobStore,
+          ),
+        );
+        return new TextDecoder().decode(bytes);
+      } catch {
+        return undefined;
+      }
+    },
+  });
+
+export const buildEmptySkillRegistryLayer = () =>
+  Layer.succeed(SkillRegistry, {
+    available: () => Effect.succeed([]),
+    load: (skillId) =>
+      Effect.fail({
+        _tag: "SkillRegistryError" as const,
+        cause: `skill not available: ${skillId}`,
+      }),
+  });
+
+export const buildBaseRepositoryLayers = (
+  config: SingleWorkspaceConfig,
+  base: Layer.Layer<SqlClientService, unknown>,
+  infra: InfraLayer,
+  blobStore: ReturnType<typeof makeBlobStorePortLive>,
+  nativeOsSupportedTupleAvailable: boolean,
+  allowTrustedLocalForFunctionalTests: boolean,
+) => {
+  const sandboxAuthoritySnapshotLayer = Layer.provide(
+    SandboxAuthoritySnapshotLive(config.trustedHostConfigurationSource),
+    infra,
+  );
+  const currentAuthoritySnapshotPortLayer = Layer.provide(
+    CurrentSandboxAuthoritySnapshotPortLive(
+      config.trustedHostConfigurationSource,
+    ),
+    infra,
+  );
+  const environmentResolver = Layer.provide(EnvironmentResolverLocalLive, base);
+  const workspaceRepositoryLayer = Layer.provide(
+    WorkspaceRepositoryLive,
+    infra,
+  );
+  const ownershipRepositoryLayer = Layer.provide(
+    ResourceOwnershipRepositoryLive,
+    infra,
+  );
+  const worktreeStoreLayer = Layer.provide(WorktreeStoreLive, infra);
+  const candidateBoundarySources = Layer.mergeAll(
+    workspaceRepositoryLayer,
+    ownershipRepositoryLayer,
+    worktreeStoreLayer,
+    environmentResolver,
+  );
+  const candidateBoundaryReadPortLayer = Layer.provide(
+    SandboxPolicyCandidateBoundaryReadPortLive,
+    candidateBoundarySources,
+  );
+  const projectEnvironment = Layer.provide(
+    ProjectEnvironmentPortFromResolverLive,
+    environmentResolver,
+  );
+  const repo = Layer.provide(ExecutionRepositoryLive, infra);
+  const projectToolRegistry = Layer.provide(ProjectToolRegistryLive, infra);
+  const toolCatalog = Layer.provide(
+    ToolCatalogPortLive({
+      ...(config.projectId !== undefined
+        ? { projectId: config.projectId }
+        : {}),
+      processExecutionMode: config.processExecutionMode ?? "Disabled",
+      nativeOsSupportedTupleAvailable,
+      testOnlyAllowTrustedLocalProcessExecution:
+        allowTrustedLocalForFunctionalTests,
+    }),
+    projectToolRegistry,
+  );
+  const domainEventJournal = Layer.provide(DomainEventJournalLive, infra);
+  const sandboxUnavailableStore = Layer.provide(
+    SandboxProviderUnavailableStoreLive,
+    Layer.mergeAll(infra, domainEventJournal),
+  );
+  const inboxProjection = Layer.provide(InboxProjectionStoreLive, infra);
+  const executableApprovalStore = Layer.provide(
+    ExecutableApprovalStoreLive,
+    Layer.mergeAll(infra, domainEventJournal, inboxProjection),
+  );
+  const baseRepos = Layer.mergeAll(
+    currentAuthoritySnapshotPortLayer,
+    Layer.provide(CommandStoreLive, infra),
+    domainEventJournal,
+    Layer.provide(ProjectRepositoryLive, infra),
+    Layer.provide(ProjectDirectoryLive, infra),
+    workspaceRepositoryLayer,
+    Layer.provide(WorkspaceResourceActivationStoreLive, infra),
+    Layer.provide(WorkRepositoryLive, infra),
+    Layer.provide(WorkContractRevisionRepositoryLive, infra),
+    Layer.provide(
+      WorkReadmissionGateStoreLive,
+      Layer.mergeAll(infra, sandboxUnavailableStore),
+    ),
+    Layer.provide(WorkBlockerStoreLive, infra),
+    Layer.provide(LocalPlanStoreLive, infra),
+    Layer.provide(SessionRepositoryLive, infra),
+    Layer.provide(AgentExecutionStateStoreLive, infra),
+    Layer.provide(AgentLoopStepStoreLive, infra),
+    Layer.provide(ProviderTurnStoreLive, infra),
+    Layer.provide(ToolInvocationStoreLive, infra),
+    Layer.provide(ToolReconciliationFactStoreLive, infra),
+    Layer.provide(SandboxOutcomeReadPortLive, infra),
+    Layer.provide(ArtifactMetadataRepositoryLive, infra),
+    Layer.provide(WorkWaitStoreLive, infra),
+    Layer.provide(SchedulerTimerStoreLive, infra),
+    ownershipRepositoryLayer,
+    worktreeStoreLayer,
+    Layer.provide(EnvironmentRevisionStoreLive, infra),
+    Layer.provide(FormationProposalStoreLive, infra),
+    Layer.provide(FormationFulfillmentStoreLive, infra),
+    Layer.provide(MessageStoreLive, infra),
+    inboxProjection,
+    executableApprovalStore,
+    Layer.provide(DependencyRepositoryLive, infra),
+    Layer.provide(DeliverableRepositoryLive, infra),
+    Layer.provide(DecisionRequestStoreLive, infra),
+    Layer.provide(VerificationRepositoryLive, infra),
+    Layer.provide(VerificationSignalReconciliationStoreLive, infra),
+    Layer.provide(RetryVerificationOriginRepositoryLive, infra),
+    Layer.provide(EvidenceRepositoryLive, infra),
+    Layer.provide(AcceptanceRepositoryLive, infra),
+    Layer.provide(PermissionGrantRepositoryLive, infra),
+    Layer.provide(SandboxPolicyDecisionStoreLive, infra),
+    Layer.provide(WorkspaceSandboxAuthorizationStoreLive, infra),
+    Layer.provide(WorkspacePermissionStoreLive, infra),
+    Layer.provide(OutcomeUnknownDispositionStoreLive, infra),
+    Layer.provide(SandboxPolicyRequirementReadPortLive, infra),
+    candidateBoundarySources,
+    candidateBoundaryReadPortLayer,
+    Layer.provide(HumanMessageStoreLive, infra),
+    Layer.provide(ConversationResponseJobStoreLive, infra),
+    Layer.provide(ConversationCheckpointStoreLive, infra),
+    Layer.provide(ControlApprovalStoreLive, infra),
+    Layer.provide(AssignWorkTargetBindingRepositoryLive, infra),
+    Layer.provide(
+      makeRecoveryAttentionFactStoreLive(
+        config.recoveryAttentionFactQualificationProbe,
+      ),
+      Layer.mergeAll(infra, Layer.provide(DomainEventJournalLive, infra)),
+    ),
+    sandboxUnavailableStore,
+    Layer.provide(SandboxProviderUnavailableAttentionQueueLive, infra),
+    Layer.provide(ConversationAttemptStoreLive, infra),
+    Layer.provide(ProviderDeploymentBreakerLive, infra),
+    Layer.provide(ConsumerOffsetStoreLive, infra),
+    Layer.provide(ConsumerDeadLetterStoreLive, infra),
+    Layer.provide(AttentionPollStoreLive, infra),
+    Layer.provide(
+      makeAttentionProjectionStoreLive(
+        config.attentionProjectionQualificationProbe,
+      ),
+      infra,
+    ),
+    Layer.provide(ProjectionStoreLive, infra),
+    repo,
+    Layer.provide(LeaseServiceLive, Layer.merge(infra, repo)),
+    projectEnvironment,
+    environmentResolver,
+    projectToolRegistry,
+    toolCatalog,
+    ToolDefinitionStoreLive,
+    SandboxPortLive,
+    blobStore,
+  );
+  return {
+    sandboxAuthoritySnapshotLayer,
+    environmentResolver,
+    candidateBoundaryReadPortLayer,
+    repo,
+    toolCatalog,
+    baseRepos,
+  };
+};

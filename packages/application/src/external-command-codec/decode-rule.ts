@@ -58,21 +58,25 @@ const addIssue = (
   issues.push({ path, rule });
 };
 
-const decodeValue = (
-  rule: Rule,
+const decodeStringRule = (
+  rule: Extract<
+    Rule,
+    {
+      readonly kind:
+        | "string"
+        | "non-empty-string"
+        | "trimmed-non-empty-string"
+        | "iso-timestamp"
+        | "bounded-string"
+        | "opaque-identifier"
+        | "canonical-identifier";
+    }
+  >,
   input: unknown,
   path: ReadonlyArray<string | number>,
   issues: IssueSink,
 ): unknown | Invalid => {
   switch (rule.kind) {
-    case "optional":
-      return input === undefined
-        ? undefined
-        : decodeValue(rule.inner, input, path, issues);
-    case "nullable":
-      return input === null
-        ? null
-        : decodeValue(rule.inner, input, path, issues);
     case "string":
       if (typeof input === "string") return input;
       addIssue(issues, path, "type");
@@ -114,6 +118,143 @@ const decodeValue = (
       }
       addIssue(issues, path, typeof input === "string" ? "format" : "type");
       return INVALID;
+    case "canonical-identifier":
+      if (
+        typeof input === "string" &&
+        /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(input)
+      ) {
+        return input;
+      }
+      addIssue(issues, path, typeof input === "string" ? "format" : "type");
+      return INVALID;
+  }
+};
+
+const decodeArrayRule = (
+  rule: Extract<Rule, { readonly kind: "array" }>,
+  input: unknown,
+  path: ReadonlyArray<string | number>,
+  issues: IssueSink,
+): unknown | Invalid => {
+  if (!Array.isArray(input)) {
+    addIssue(issues, path, "type");
+    return INVALID;
+  }
+  if (
+    (rule.minItems !== undefined && input.length < rule.minItems) ||
+    (rule.maxItems !== undefined && input.length > rule.maxItems)
+  ) {
+    addIssue(issues, path, "range");
+    return INVALID;
+  }
+  const output: unknown[] = [];
+  input.forEach((item, index) => {
+    const decoded = decodeValue(rule.item, item, [...path, index], issues);
+    if (decoded !== INVALID && decoded !== undefined) output.push(decoded);
+  });
+  return output;
+};
+
+const decodeObjectRule = (
+  rule: Extract<Rule, { readonly kind: "object" }>,
+  input: unknown,
+  path: ReadonlyArray<string | number>,
+  issues: IssueSink,
+): unknown | Invalid => {
+  if (!isRecord(input)) {
+    addIssue(issues, path, "type");
+    return INVALID;
+  }
+  const fieldNames = Object.keys(rule.fields);
+  for (const key of Object.keys(input)) {
+    if (!Object.hasOwn(rule.fields, key))
+      addIssue(issues, [...path, "<unknown-field>"], "unknown-field");
+  }
+  const output: Record<string, unknown> = {};
+  for (const key of fieldNames) {
+    const fieldRule = rule.fields[key];
+    if (fieldRule === undefined) continue;
+    if (!Object.hasOwn(input, key)) {
+      if (fieldRule.kind !== "optional")
+        addIssue(issues, [...path, key], "required");
+      continue;
+    }
+    const decoded = decodeValue(fieldRule, input[key], [...path, key], issues);
+    if (decoded !== INVALID && decoded !== undefined) {
+      Object.defineProperty(output, key, {
+        value: decoded,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  }
+  return output;
+};
+
+const decodeUnionRule = (
+  rule: Extract<Rule, { readonly kind: "union" }>,
+  input: unknown,
+  path: ReadonlyArray<string | number>,
+  issues: IssueSink,
+): unknown | Invalid => {
+  if (rule.tag === "__enum") {
+    const enumCase =
+      typeof input === "string" && Object.hasOwn(rule.cases, input)
+        ? rule.cases[input]
+        : undefined;
+    if (enumCase === undefined) {
+      addIssue(issues, path, typeof input === "string" ? "enum" : "type");
+      return INVALID;
+    }
+    return input;
+  }
+  if (!isRecord(input)) {
+    addIssue(issues, path, "type");
+    return INVALID;
+  }
+  const tagValue = input[rule.tag];
+  if (typeof tagValue !== "string") {
+    addIssue(
+      issues,
+      [...path, rule.tag],
+      Object.hasOwn(input, rule.tag) ? "type" : "required",
+    );
+    return INVALID;
+  }
+  const selected = Object.hasOwn(rule.cases, tagValue)
+    ? rule.cases[tagValue]
+    : undefined;
+  if (selected === undefined) {
+    addIssue(issues, [...path, rule.tag], "enum");
+    return INVALID;
+  }
+  return decodeValue(selected, input, path, issues);
+};
+
+const decodeValue = (
+  rule: Rule,
+  input: unknown,
+  path: ReadonlyArray<string | number>,
+  issues: IssueSink,
+): unknown | Invalid => {
+  switch (rule.kind) {
+    case "optional":
+      return input === undefined
+        ? undefined
+        : decodeValue(rule.inner, input, path, issues);
+    case "nullable":
+      return input === null
+        ? null
+        : decodeValue(rule.inner, input, path, issues);
+    case "string":
+    case "non-empty-string":
+    case "trimmed-non-empty-string":
+    case "iso-timestamp":
+    case "bounded-string":
+    case "opaque-identifier":
+    case "canonical-identifier":
+      return decodeStringRule(rule, input, path, issues);
     case "boolean":
       if (typeof input === "boolean") return input;
       addIssue(issues, path, "type");
@@ -138,15 +279,6 @@ const decodeValue = (
         return INVALID;
       }
       return input;
-    case "canonical-identifier":
-      if (
-        typeof input === "string" &&
-        /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(input)
-      ) {
-        return input;
-      }
-      addIssue(issues, path, typeof input === "string" ? "format" : "type");
-      return INVALID;
     case "id":
       try {
         return Schema.decodeUnknownSync(ID_SCHEMAS[rule.idType])(input);
@@ -169,95 +301,12 @@ const decodeValue = (
         typeof input === typeof rule.value ? "enum" : "type",
       );
       return INVALID;
-    case "array": {
-      if (!Array.isArray(input)) {
-        addIssue(issues, path, "type");
-        return INVALID;
-      }
-      if (
-        (rule.minItems !== undefined && input.length < rule.minItems) ||
-        (rule.maxItems !== undefined && input.length > rule.maxItems)
-      ) {
-        addIssue(issues, path, "range");
-        return INVALID;
-      }
-      const output: unknown[] = [];
-      input.forEach((item, index) => {
-        const decoded = decodeValue(rule.item, item, [...path, index], issues);
-        if (decoded !== INVALID && decoded !== undefined) output.push(decoded);
-      });
-      return output;
-    }
-    case "object": {
-      if (!isRecord(input)) {
-        addIssue(issues, path, "type");
-        return INVALID;
-      }
-      const fieldNames = Object.keys(rule.fields);
-      for (const key of Object.keys(input)) {
-        if (!Object.hasOwn(rule.fields, key))
-          addIssue(issues, [...path, "<unknown-field>"], "unknown-field");
-      }
-      const output: Record<string, unknown> = {};
-      for (const key of fieldNames) {
-        const fieldRule = rule.fields[key];
-        if (fieldRule === undefined) continue;
-        if (!Object.hasOwn(input, key)) {
-          if (fieldRule.kind !== "optional")
-            addIssue(issues, [...path, key], "required");
-          continue;
-        }
-        const decoded = decodeValue(
-          fieldRule,
-          input[key],
-          [...path, key],
-          issues,
-        );
-        if (decoded !== INVALID && decoded !== undefined) {
-          Object.defineProperty(output, key, {
-            value: decoded,
-            enumerable: true,
-            writable: true,
-            configurable: true,
-          });
-        }
-      }
-      return output;
-    }
-    case "union": {
-      if (rule.tag === "__enum") {
-        const enumCase =
-          typeof input === "string" && Object.hasOwn(rule.cases, input)
-            ? rule.cases[input]
-            : undefined;
-        if (enumCase === undefined) {
-          addIssue(issues, path, typeof input === "string" ? "enum" : "type");
-          return INVALID;
-        }
-        return input;
-      }
-      if (!isRecord(input)) {
-        addIssue(issues, path, "type");
-        return INVALID;
-      }
-      const tagValue = input[rule.tag];
-      if (typeof tagValue !== "string") {
-        addIssue(
-          issues,
-          [...path, rule.tag],
-          Object.hasOwn(input, rule.tag) ? "type" : "required",
-        );
-        return INVALID;
-      }
-      const selected = Object.hasOwn(rule.cases, tagValue)
-        ? rule.cases[tagValue]
-        : undefined;
-      if (selected === undefined) {
-        addIssue(issues, [...path, rule.tag], "enum");
-        return INVALID;
-      }
-      return decodeValue(selected, input, path, issues);
-    }
+    case "array":
+      return decodeArrayRule(rule, input, path, issues);
+    case "object":
+      return decodeObjectRule(rule, input, path, issues);
+    case "union":
+      return decodeUnionRule(rule, input, path, issues);
     case "record":
       if (!isRecord(input)) {
         addIssue(issues, path, "type");

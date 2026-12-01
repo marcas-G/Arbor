@@ -24,13 +24,13 @@ import {
   insertProjectRootRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Project,
   p10Root,
-  runP10,
+  runProjectionFixture,
   seedCanonical,
   setCurrentWork,
   snapshotDatabase,
@@ -212,12 +212,12 @@ const approvalInboxDeps = (
 
 describe("Inbox view (01 §1 InboxViewReq/Res; P9 05 §3.2)", () => {
   it("unconsumed entries carry the read-time journal watermark; consumed entries stay canonical but leave the view", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedBase;
         yield* seedConsistent;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
 
         const view: InboxViewRes = yield* deriveInboxView(
@@ -242,7 +242,7 @@ describe("Inbox view (01 §1 InboxViewReq/Res; P9 05 §3.2)", () => {
         const after = yield* snapshotDatabase();
         expect(after).toBe(before);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 
@@ -549,12 +549,12 @@ describe("Inbox view (01 §1 InboxViewReq/Res; P9 05 §3.2)", () => {
 
 describe("Inbox state reconciliation (04 §2 — audit face)", () => {
   it("consistent state reports zero drift; the audit pass never writes", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedBase;
         yield* seedConsistent;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
 
         const report = yield* reconcileInbox(p10Root, deps.inboxReconcile);
@@ -564,12 +564,12 @@ describe("Inbox state reconciliation (04 §2 — audit face)", () => {
         const after = yield* snapshotDatabase();
         expect(after).toBe(before);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 
   it("drift fixtures: missing / extra / duplicated shapes produce the exact report with P6-path-only repair hints", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedBase;
@@ -616,7 +616,7 @@ describe("Inbox state reconciliation (04 §2 — audit face)", () => {
           summary: "steer",
           admittedAt: "t2",
         });
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
 
         const report = yield* reconcileInbox(p10Root, deps.inboxReconcile);
@@ -706,7 +706,7 @@ describe("Inbox state reconciliation (04 §2 — audit face)", () => {
         const converged = yield* reconcileInbox(p10Root, deps.inboxReconcile);
         expect(converged.drift).toEqual([]);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 

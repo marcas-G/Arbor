@@ -9,13 +9,13 @@ import {
   insertProjectRootRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Project,
   p10Root,
-  runP10,
+  runProjectionFixture,
   seedCanonical,
   setCurrentWork,
 } from "../support/fixture-support.js";
@@ -51,11 +51,11 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
       }),
     );
 
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seed;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const service = makeQueryService(deps);
 
         const current = yield* service.query<never, CurrentWorkRes>(
@@ -131,7 +131,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         expect(forced.watermark).toBe(3);
         expect(forced.lag).toBe(0);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 });

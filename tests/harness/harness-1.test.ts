@@ -31,7 +31,7 @@ describe("harness wiring", () => {
       "./packages/ports",
       "./packages/application",
       "./adapters/persistence-sqlite",
-      "./adapters/environment-local",
+      "./adapters/environment-resolver-local",
     ]) {
       expect(root).toContain(ref);
     }

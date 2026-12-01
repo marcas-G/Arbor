@@ -15,14 +15,13 @@ const repoRoot = join(import.meta.dirname, "..", "..");
 const sourceOf = (relativePath: string): string =>
   readFileSync(join(repoRoot, relativePath), "utf8");
 
-/** The observation-only sources of CI-1: the real resolver adapter, the
- * drift probe + startup seam, and the worktree sandbox adapter. None of
- * them may carry any anchor-advancement capability. */
+/** The observation-only sources of CI-1: the real resolver adapter and the
+ * drift probe + startup seam. None of them may carry any anchor-advancement
+ * capability. */
 const CI1_OBSERVATION_ONLY_SOURCES: ReadonlyArray<string> = [
   "adapters/environment-resolver-local/src/index.ts",
   "packages/application/src/environment-drift.ts",
   "packages/application/src/environment-drift-startup.ts",
-  "adapters/sandbox-worktree/src/index.ts",
 ];
 
 /** Advancement capability tokens (the store's write faces and their
@@ -75,7 +74,7 @@ const internalDependencyKeysOf = (name: string): ReadonlyArray<string> =>
     []) as ReadonlyArray<string>;
 
 describe("-closure", () => {
-  it("CI-1 summary — resolver / drift / startup-probe / sandbox-worktree sources carry no anchor-advancement capability (advanceAnchor / lazy-init record / EnvironmentRevisionStore.record absent)", () => {
+  it("CI-1 summary — resolver / drift / startup-probe sources carry no anchor-advancement capability (advanceAnchor / lazy-init record / EnvironmentRevisionStore.record absent)", () => {
     for (const relative of CI1_OBSERVATION_ONLY_SOURCES) {
       const source = sourceOf(relative);
       for (const token of CI1_ADVANCEMENT_TOKENS) {
@@ -151,14 +150,14 @@ describe("-closure", () => {
     expect(portsIndex.includes("advanceAnchor")).toBe(false);
   });
 
-  it("dependency keys — no new edges beyond the declared whitelist (P12 `01` §7 reconciled sandbox-worktree / environment-resolver-local to domain+ports only)", () => {
+  it("dependency keys — no new edges beyond the declared whitelist (P12 `01` §7 reconciled environment-resolver-local to domain+ports only)", () => {
     // The full DAG stays legal (this re-runs the package-dag checker over
     // the live manifests — any undeclared new key fails here).
     expect(checkEdges(readPackages())).toEqual([]);
 
-    // G8/DF-16: the two P11 whitelist adapters were reconciled to the DID
+    // G8/DF-16: the P11 whitelist adapter was reconciled to the DID
     // §10.4.1 edge set (domain + ports only; no `application` edge).
-    for (const adapter of ["sandbox-worktree", "environment-resolver-local"]) {
+    for (const adapter of ["environment-resolver-local"]) {
       expect([...internalDependencyKeysOf(adapter)].sort()).toEqual([
         "domain",
         "ports",
@@ -169,7 +168,6 @@ describe("-closure", () => {
     // no additional key sneaked in anywhere.
     for (const adapter of [
       "persistence-sqlite",
-      "environment-local",
       "worker-local",
       "provider-fake",
       "sandbox-local",

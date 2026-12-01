@@ -14,15 +14,15 @@ import {
   insertVerificationRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Flagged,
   p10Leaf,
   p10Project,
   p10Root,
-  runP10,
+  runProjectionFixture,
   seedCanonical,
   snapshotDatabase,
 } from "../support/fixture-support.js";
@@ -221,11 +221,11 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
       }),
     );
 
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seed;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
         const service = makeQueryService(deps);
 
@@ -277,7 +277,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         const after = yield* snapshotDatabase();
         expect(after).toBe(before);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 });

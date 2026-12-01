@@ -159,7 +159,9 @@ export const runRecovery = (
     const gateway = yield* CommandGateway;
     const clock = yield* Clock;
     const journal = yield* DomainEventJournal;
-    const reportP41 = (event: SubmittedDecisionRecoveryQualificationEvent) =>
+    const reportSubmittedDecisionQualification = (
+      event: SubmittedDecisionRecoveryQualificationEvent,
+    ) =>
       Effect.sync(() => {
         try {
           qualificationProbe?.(event);
@@ -303,7 +305,7 @@ export const runRecovery = (
         execution.stopRequestedAt !== null ||
         submittedDecisionBindingFact !== undefined
       ) {
-        yield* reportP41({
+        yield* reportSubmittedDecisionQualification({
           boundary: "AH10P41RecoveryCandidate",
           executionId: String(execution.executionId),
           stopRequested: execution.stopRequestedAt !== null,
@@ -562,7 +564,7 @@ export const runRecovery = (
           sessions,
           recoveryAttentionFacts,
           decisionRequests,
-          reportP41,
+          reportSubmittedDecisionQualification,
         );
         if (closed._tag === "Blocked") {
           escalated.push(execution.executionId);
@@ -607,7 +609,7 @@ export const runRecovery = (
         authority,
       );
       if (submittedDecisionBindingFact !== undefined) {
-        yield* reportP41({
+        yield* reportSubmittedDecisionQualification({
           boundary: "AH10P41StopSettlement",
           executionId: String(execution.executionId),
           resolution: stopReceipt.resolution._tag,

@@ -104,8 +104,8 @@ export const makeObservationReplay = (
       });
     });
 
-  const NOT_P39_RECEIPT = { _tag: "NotP39Receipt" } as const;
-  type NotP39Receipt = typeof NOT_P39_RECEIPT;
+  const MISSING_RECONCILIATION_RECEIPT = { _tag: "NotP39Receipt" } as const;
+  type MissingReconciliationReceipt = typeof MISSING_RECONCILIATION_RECEIPT;
 
   const decodeRecordedEvidenceResult = (
     intent: ToolIntent,
@@ -134,7 +134,7 @@ export const makeObservationReplay = (
       now: string,
     ) => Effect.Effect<SandboxProcessPolicyResolution | undefined>,
   ): Effect.Effect<
-    CanonicalToolObservation | NotP39Receipt,
+    CanonicalToolObservation | MissingReconciliationReceipt,
     ToolRuntimeError
   > =>
     Effect.gen(function* () {
@@ -249,7 +249,7 @@ export const makeObservationReplay = (
         const selected = read.value.selected;
         if (Option.isNone(selected)) {
           if (terminalP39Receipt?.allowMissingSelected === true) {
-            return NOT_P39_RECEIPT;
+            return MISSING_RECONCILIATION_RECEIPT;
           }
           return yield* recordReplayFailure(
             intent,
@@ -270,11 +270,11 @@ export const makeObservationReplay = (
             yield* clock.now(),
           );
         }
-        const expectedP39Outcome = terminalP39Receipt
+        const expectedReconciliationOutcome = terminalP39Receipt
           ? selectedOutcome
           : "NotOccurred";
         const factId =
-          expectedP39Outcome === "NotOccurred"
+          expectedReconciliationOutcome === "NotOccurred"
             ? observation._tag === "ReconciledNoEffect"
               ? observation.reconciliationFactRef
               : ""
@@ -285,7 +285,7 @@ export const makeObservationReplay = (
             intent,
             context,
             factId,
-            expectedOutcome: expectedP39Outcome,
+            expectedOutcome: expectedReconciliationOutcome,
           })
         ) {
           return yield* recordReplayFailure(
@@ -338,7 +338,7 @@ export const makeObservationReplay = (
               terminalP39Receipt.profile.profileProtocol &&
             selectedEvidence.attempt.effectKey === terminalP39Receipt.effectKey;
           const observationMatchesReceipt =
-            expectedP39Outcome === "NotOccurred"
+            expectedReconciliationOutcome === "NotOccurred"
               ? observation._tag === "ReconciledNoEffect" &&
                 recorded.settlement?._tag === "ReconciledNoEffect" &&
                 observation.reconciliationFactRef ===

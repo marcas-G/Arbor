@@ -19,22 +19,17 @@ import {
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../adapters/persistence-sqlite/src/index.js";
-import { WorkerTransportLive } from "../adapters/worker-transport/src/index.js";
 import {
   CommandGatewayLive,
-  type CommandRejection,
   RemoteWorkerMediationPort,
   RemoteWorkerMediationPortLive,
 } from "../packages/application/src/index.js";
 import {
   Actor,
   CommandId,
-  type CommandReceipt,
   DecisionId,
-  type DomainError,
   type Execution,
   ExecutionId,
-  isDomainErrorTag,
   ProjectId,
   parse,
   SessionId,
@@ -50,13 +45,10 @@ import {
   type ExecutionOriginMutation,
   ExecutionRepository,
   LeaseService,
-  RemoteWorkerTransportPort,
   type TransactionOperationalFailure,
   TransactionPort,
   type TransactionPortService,
   TransactionScope,
-  type TransportVersionRejected,
-  type WorkerCommandRejection,
 } from "../packages/ports/src/index.js";
 import { NoHoldWorkReadmissionGateStoreLive } from "../packages/testkit/src/index.js";
 import { ensureLegacyProjectResourceSourceFixture } from "./support/legacy-project-resource-source.js";
@@ -313,38 +305,6 @@ const journalCount = (eventType: string) =>
     return Number(rows[0]?.count ?? 0);
   });
 
-const toWorkerRejection = (
-  rejection: CommandRejection,
-): WorkerCommandRejection => {
-  if (isDomainErrorTag(rejection._tag)) {
-    return rejection as DomainError;
-  }
-  if (
-    rejection._tag === "FencingRejected" ||
-    rejection._tag === "ExecutionStopping" ||
-    rejection._tag === "ExecutionNotFound"
-  ) {
-    return rejection;
-  }
-  return {
-    _tag: "AuthorityDenied",
-    reason: `unsupported application rejection ${rejection._tag}`,
-  };
-};
-
-const toWorkerReceipt = (
-  receipt: CommandReceipt<unknown, CommandRejection>,
-): CommandReceipt<unknown, WorkerCommandRejection> => ({
-  ...receipt,
-  resolution:
-    receipt.resolution._tag === "Committed"
-      ? receipt.resolution
-      : {
-          _tag: "TerminalRejected",
-          error: toWorkerRejection(receipt.resolution.error),
-        },
-});
-
 const runWithCounter = <A>(
   // biome-ignore lint/suspicious/noExplicitAny: test helper erases framework types
   body: (counter: { count: number }) => Effect.Effect<A, any, any>,
@@ -459,83 +419,6 @@ describe("remote worker mediation", () => {
     });
     // never delegated: the gateway was never invoked.
     expect(result.counter).toBe(0);
-  });
-
-  it("worker transport negotiates the protocol major and submits over the wire", async () => {
-    const result = await runWithCounter((counter) =>
-      Effect.gen(function* () {
-        const tx = yield* TransactionPort;
-        const leases = yield* LeaseService;
-        const mediation = yield* RemoteWorkerMediationPort;
-        const lease = yield* tx.transact(
-          leases.acquire(executionId, workerA, inc1),
-        );
-        const transport = WorkerTransportLive({
-          localVersion: { major: 1, minor: 4 },
-          peer: { workerId: workerA, workerIncarnationId: inc1 },
-          send: (peer, wireMutation) =>
-            mediation
-              .submit(peer, wireMutation)
-              .pipe(Effect.map(toWorkerReceipt)) as Effect.Effect<
-              CommandReceipt<unknown, WorkerCommandRejection>,
-              TransportVersionRejected
-            >,
-        });
-        const program = Effect.gen(function* () {
-          const port = yield* RemoteWorkerTransportPort;
-          const negotiated = yield* port.negotiate({ major: 1, minor: 2 });
-          const mismatched = yield* Effect.flip(
-            port.negotiate({ major: 2, minor: 0 }),
-          );
-          counter.count = 0;
-          const receipt = yield* port.submit(
-            mutation(workerA, inc1, lease.generation),
-          );
-          return { negotiated, mismatched, receipt, counter: counter.count };
-        });
-        return yield* Effect.provide(program, transport);
-      }),
-    );
-    expect(result.negotiated).toEqual({ major: 1, minor: 2 });
-    expect(result.mismatched).toEqual({
-      _tag: "TransportVersionRejected",
-      localMajor: 1,
-      peerMajor: 2,
-    });
-    expect(result.receipt.resolution._tag).toBe("Committed");
-    expect(result.counter).toBe(1);
-  });
-
-  it("worker transport imports no persistence and its Layer R excludes SqlClient", () => {
-    const layer: Layer.Layer<RemoteWorkerTransportPort> = WorkerTransportLive({
-      localVersion: { major: 1, minor: 0 },
-      peer: { workerId: workerA, workerIncarnationId: inc1 },
-      send: () => Effect.die("unused"),
-    });
-    expect(layer).toBeDefined();
-
-    const source = readFileSync(
-      join(repoRoot, "adapters/worker-transport/src/index.ts"),
-      "utf8",
-    );
-    const importSpecifiers = [...source.matchAll(/from\s+"([^"]+)"/g)].map(
-      (match) => match[1],
-    );
-    expect(importSpecifiers).not.toContain("@arbor/persistence-sqlite");
-    expect(importSpecifiers).not.toContain("effect/unstable/sql/SqlClient");
-    expect(importSpecifiers).not.toContain("@arbor/application");
-
-    const manifest = JSON.parse(
-      readFileSync(
-        join(repoRoot, "adapters/worker-transport/package.json"),
-        "utf8",
-      ),
-    ) as { dependencies: Record<string, string> };
-    expect(Object.keys(manifest.dependencies).sort()).toEqual([
-      "@arbor/domain",
-      "@arbor/ports",
-      "effect",
-    ]);
   });
 
   it("wire submission carries no authority fact", () => {

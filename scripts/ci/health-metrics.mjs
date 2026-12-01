@@ -1,13 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse } from "@babel/parser";
 import {
   evaluateTrackerArchiveBlockers,
   parseKnownProblems,
 } from "../governance/check-planning-archive.mjs";
+import {
+  analyzeSourceComplexity,
+  complexityFor,
+  evaluateFunctionComplexityRatchet,
+  MAX_NEW_FUNCTION_COMPLEXITY,
+} from "./health-metrics-complexity.mjs";
 import { isProductionCoveragePath } from "./merge-coverage.mjs";
 
 export { evaluateTrackerArchiveBlockers, parseKnownProblems };
@@ -15,10 +20,13 @@ export { evaluateTrackerArchiveBlockers, parseKnownProblems };
 const root = resolve(import.meta.dirname, "../..");
 const sourceRoots = ["packages", "adapters", "apps"];
 
-export const MAX_NEW_FUNCTION_COMPLEXITY = 80;
+export {
+  analyzeSourceComplexity,
+  complexityFor,
+  evaluateFunctionComplexityRatchet,
+  MAX_NEW_FUNCTION_COMPLEXITY,
+};
 export const MIN_FULL_STATEMENT_COVERAGE_PCT = 50;
-
-const toPosix = (filePath) => String(filePath).split(sep).join("/");
 
 export const isProductionSourceFile = (repoRelativePath) => {
   const posix = String(repoRelativePath).replaceAll("\\", "/");
@@ -47,145 +55,6 @@ const walk = (directory) => {
     else if (/\.(ts|tsx)$/.test(entry.name)) files.push(file);
   }
   return files;
-};
-
-const branchNodes = new Set(
-  "IfStatement ForStatement ForInStatement ForOfStatement WhileStatement DoWhileStatement SwitchCase ConditionalExpression CatchClause LogicalExpression".split(
-    " ",
-  ),
-);
-const functionNodes = new Set(
-  "FunctionDeclaration FunctionExpression ArrowFunctionExpression ObjectMethod ClassMethod ClassPrivateMethod".split(
-    " ",
-  ),
-);
-const skippedAstKeys = new Set(
-  "loc start end extra tokens comments".split(" "),
-);
-
-const inferFunctionName = (node, parent) => {
-  if (node.id?.name) return node.id.name;
-  if (node.key?.name) return node.key.name;
-  if (node.key?.id?.name) return `#${node.key.id.name}`;
-  if (typeof node.key?.value === "string") return node.key.value;
-  if (parent?.type === "VariableDeclarator" && parent.id?.name)
-    return parent.id.name;
-  if (parent?.type === "ObjectProperty") {
-    const key = parent.key?.name ?? parent.key?.value;
-    if (key !== undefined) return String(key);
-  }
-  if (parent?.type === "AssignmentExpression") {
-    return parent.left?.property?.name ?? parent.left?.name ?? "<anonymous>";
-  }
-  if (parent?.type === "CallExpression" && parent.callee) {
-    const callee = parent.callee;
-    const name =
-      callee.type === "MemberExpression"
-        ? `${callee.object?.name ?? ""}.${callee.property?.name ?? ""}`
-        : callee.name;
-    if (name && name !== ".") return `<${name}>`;
-  }
-  return "<anonymous>";
-};
-
-export const analyzeSourceComplexity = (source, filePath) => {
-  const ast = parse(source, {
-    sourceType: "module",
-    plugins: ["typescript", "jsx", "importMeta", "topLevelAwait"],
-  });
-  let complexity = 1;
-  let branches = 0;
-  let functions = 0;
-  const functionDetails = [];
-  const fnStack = [];
-  const seen = new Set();
-  const visit = (node, parent) => {
-    if (!node || typeof node !== "object" || seen.has(node)) return;
-    seen.add(node);
-    const isFn = functionNodes.has(node.type);
-    if (isFn) {
-      functions += 1;
-      const startLine = node.loc?.start?.line ?? 1;
-      const endLine = node.loc?.end?.line ?? startLine;
-      const record = {
-        file: filePath,
-        name: inferFunctionName(node, parent),
-        startLine,
-        endLine,
-        lines: endLine - startLine + 1,
-        branches: 0,
-        complexity: 1,
-      };
-      functionDetails.push(record);
-      fnStack.push(record);
-    }
-    if (branchNodes.has(node.type)) {
-      complexity += 1;
-      branches += 1;
-      const currentFn = fnStack.at(-1);
-      if (currentFn) {
-        currentFn.branches += 1;
-        currentFn.complexity += 1;
-      }
-    }
-    for (const [key, value] of Object.entries(node)) {
-      if (skippedAstKeys.has(key)) continue;
-      if (Array.isArray(value)) for (const child of value) visit(child, node);
-      else visit(value, node);
-    }
-    if (isFn) fnStack.pop();
-  };
-  visit(ast, null);
-  let maxFunctionBranches = 0;
-  for (const fn of functionDetails) {
-    if (fn.branches > maxFunctionBranches) maxFunctionBranches = fn.branches;
-  }
-  return {
-    file: filePath,
-    lines: source.split(/\r?\n/).length,
-    complexity,
-    branches,
-    functions,
-    maxFunctionBranches,
-    functionDetails,
-  };
-};
-
-export const complexityFor = (file, repoRoot = root) =>
-  analyzeSourceComplexity(
-    readFileSync(file, "utf8"),
-    toPosix(relative(repoRoot, file)),
-  );
-
-export const evaluateFunctionComplexityRatchet = (opts) => {
-  const maxAllowed = opts.maxFunctionBranches ?? MAX_NEW_FUNCTION_COMPLEXITY;
-  const findings = [];
-  for (const analysis of opts.changedFilesAnalysis) {
-    if (analysis.maxFunctionBranches <= maxAllowed) continue;
-    const byBranch = (a, b) => b.branches - a.branches || b.lines - a.lines;
-    const hottestFn = [...analysis.functionDetails].sort(byBranch)[0];
-    if (!hottestFn) continue;
-    const baselineSource = opts.getBaselineSource(analysis.file);
-    let baselineMax = null;
-    if (typeof baselineSource === "string") {
-      try {
-        const base = analyzeSourceComplexity(baselineSource, analysis.file);
-        baselineMax = base.maxFunctionBranches;
-      } catch {
-        baselineMax = null;
-      }
-    }
-    const grandfathered =
-      baselineMax !== null &&
-      baselineMax > maxAllowed &&
-      analysis.maxFunctionBranches <= baselineMax;
-    const { name: functionName, ...fnMetrics } = hottestFn;
-    findings.push({ ...fnMetrics, functionName, baselineMax, grandfathered });
-  }
-  findings.sort(
-    (a, b) => b.branches - a.branches || a.file.localeCompare(b.file),
-  );
-  return { findings, blocking: findings.filter((f) => !f.grandfathered) };
 };
 
 export const computeChangeCouplingFromHistory = (opts) => {
@@ -270,58 +139,107 @@ const readJsonFile = (file) => {
   }
 };
 
+const withPct = (v) => ({
+  ...v,
+  pct: v.total ? (v.covered / v.total) * 100 : 0,
+});
+
+const normalizeSummaryMetric = (metric) => {
+  const total = Number(metric?.total ?? 0);
+  const covered = Number(metric?.covered ?? 0);
+  return {
+    ...metric,
+    total,
+    covered,
+    pct: total > 0 ? Number(metric?.pct ?? (covered / total) * 100) : 0,
+  };
+};
+
 export const coverageFromReport = (reportRoot = root) => {
   const covDir = join(reportRoot, "coverage");
-  const summary = readJsonFile(join(covDir, "coverage-summary.json"));
-  if (summary?.total)
-    return { source: "coverage-summary.json", ...summary.total };
   const final = readJsonFile(join(covDir, "coverage-final.json"));
-  if (!final) return { source: "not-collected" };
   const zero = () => ({ total: 0, covered: 0 });
-  const totals = {
-    statements: zero(),
-    functions: zero(),
-    branches: zero(),
-    lines: zero(),
-  };
-  for (const [rawKey, file] of Object.entries(final)) {
-    if (!file || typeof file !== "object") continue;
-    if (!isProductionCoveragePath(file.path ?? rawKey, reportRoot)) continue;
-    const pairs = [
-      ["statements", file.s],
-      ["functions", file.f],
-      ["branches", file.b],
-    ];
-    for (const [key, map] of pairs) {
-      if (!map) continue;
-      const vals = Object.values(map);
-      const flat = key === "branches" ? vals.flat() : vals;
-      totals[key].total += flat.length;
-      totals[key].covered += flat.filter((v) => Number(v) > 0).length;
+  if (final && typeof final === "object") {
+    const totals = {
+      statements: zero(),
+      functions: zero(),
+      branches: zero(),
+      lines: zero(),
+    };
+    for (const [rawKey, file] of Object.entries(final)) {
+      if (!file || typeof file !== "object") continue;
+      if (!isProductionCoveragePath(file.path ?? rawKey, reportRoot)) continue;
+      const pairs = [
+        ["statements", file.s],
+        ["functions", file.f],
+        ["branches", file.b],
+      ];
+      for (const [key, map] of pairs) {
+        if (!map) continue;
+        const vals = Object.values(map);
+        const flat = key === "branches" ? vals.flat() : vals;
+        totals[key].total += flat.length;
+        totals[key].covered += flat.filter((v) => Number(v) > 0).length;
+      }
+      const lines = new Map();
+      for (const [id, loc] of Object.entries(file.statementMap ?? {})) {
+        const line = loc?.start?.line;
+        if (line === undefined) continue;
+        lines.set(
+          line,
+          Math.max(lines.get(line) ?? 0, Number(file.s?.[id] ?? 0)),
+        );
+      }
+      totals.lines.total += lines.size;
+      totals.lines.covered += [...lines.values()].filter((v) => v > 0).length;
     }
-    const lines = new Map();
-    for (const [id, loc] of Object.entries(file.statementMap ?? {})) {
-      const line = loc?.start?.line;
-      if (line === undefined) continue;
-      lines.set(
-        line,
-        Math.max(lines.get(line) ?? 0, Number(file.s?.[id] ?? 0)),
-      );
-    }
-    totals.lines.total += lines.size;
-    totals.lines.covered += [...lines.values()].filter((v) => v > 0).length;
+    return {
+      source: "coverage-final.json",
+      statements: withPct(totals.statements),
+      functions: withPct(totals.functions),
+      branches: withPct(totals.branches),
+      lines: withPct(totals.lines),
+    };
   }
-  const withPct = (v) => ({
-    ...v,
-    pct: v.total ? (v.covered / v.total) * 100 : 100,
-  });
-  return {
-    source: "coverage-final.json",
-    statements: withPct(totals.statements),
-    functions: withPct(totals.functions),
-    branches: withPct(totals.branches),
-    lines: withPct(totals.lines),
-  };
+  const summary = readJsonFile(join(covDir, "coverage-summary.json"));
+  if (!summary || typeof summary !== "object") {
+    return { source: "not-collected" };
+  }
+  const fileEntries = Object.entries(summary).filter(
+    ([key, value]) => key !== "total" && value && typeof value === "object",
+  );
+  if (fileEntries.length > 0) {
+    const totals = {
+      statements: zero(),
+      functions: zero(),
+      branches: zero(),
+      lines: zero(),
+    };
+    for (const [fileKey, entry] of fileEntries) {
+      if (!isProductionCoveragePath(fileKey, reportRoot)) continue;
+      for (const key of Object.keys(totals)) {
+        totals[key].total += Number(entry[key]?.total ?? 0);
+        totals[key].covered += Number(entry[key]?.covered ?? 0);
+      }
+    }
+    return {
+      source: "coverage-summary.json",
+      statements: withPct(totals.statements),
+      functions: withPct(totals.functions),
+      branches: withPct(totals.branches),
+      lines: withPct(totals.lines),
+    };
+  }
+  if (summary.total && typeof summary.total === "object") {
+    return {
+      source: "coverage-summary.json",
+      statements: normalizeSummaryMetric(summary.total.statements),
+      functions: normalizeSummaryMetric(summary.total.functions),
+      branches: normalizeSummaryMetric(summary.total.branches),
+      lines: normalizeSummaryMetric(summary.total.lines),
+    };
+  }
+  return { source: "not-collected" };
 };
 
 export const evaluateCoverageGate = (
@@ -329,6 +247,9 @@ export const evaluateCoverageGate = (
   mode = "full",
   minStatementsPct = MIN_FULL_STATEMENT_COVERAGE_PCT,
 ) => {
+  if (mode === "not-run") {
+    return { status: "not-collected", blockers: [], minStatementsPct };
+  }
   if (coverage.source === "not-collected") {
     const fail = mode === "full";
     return {
@@ -339,6 +260,14 @@ export const evaluateCoverageGate = (
   }
   if (mode === "focused") {
     return { status: "focused", blockers: [], minStatementsPct };
+  }
+  const stmtTotal = Number(coverage.statements?.total ?? 0);
+  if (mode === "full" && stmtTotal === 0) {
+    return {
+      status: "fail",
+      blockers: ["coverage report contains zero production src statements"],
+      minStatementsPct,
+    };
   }
   const stmtPct = Number(coverage.statements?.pct ?? 0);
   if (mode === "full" && stmtPct < minStatementsPct) {
@@ -460,7 +389,7 @@ const runCli = () => {
     ]),
   );
   const baselineInitialized = baseProblemText === null;
-  const newP0Problems = baselineInitialized
+  const newPriorityZeroProblems = baselineInitialized
     ? []
     : problems.filter(
         (p) =>
@@ -593,24 +522,24 @@ const runCli = () => {
   const coverage = coverageFromReport();
   const coverageGate = evaluateCoverageGate(coverage, coverageMode);
   const duplication = runJscpd();
-  const openP0Count = problems.filter((p) =>
+  const openPriorityZeroCount = problems.filter((p) =>
     p.priority.startsWith("P0"),
   ).length;
-  const openP1Count = problems.filter((p) =>
+  const openPriorityOneCount = problems.filter((p) =>
     p.priority.startsWith("P1"),
   ).length;
   const structuralDebt = buildStructuralDebt({
     filesOver800Lines,
     functionsOver80Branches,
-    openP0Count,
-    openP1Count,
+    openP0Count: openPriorityZeroCount,
+    openP1Count: openPriorityOneCount,
   });
 
   const blockers = [];
   if (cycles.length > 0) blockers.push(`package cycles: ${cycles.length}`);
-  if (newP0Problems.length > 0)
+  if (newPriorityZeroProblems.length > 0)
     blockers.push(
-      `new P0 problems: ${newP0Problems.map((p) => p.id).join(", ")}`,
+      `new P0 problems: ${newPriorityZeroProblems.map((p) => p.id).join(", ")}`,
     );
   if (whitespaceErrors.length > 0)
     blockers.push(`diff check errors: ${whitespaceErrors.length}`);
@@ -656,9 +585,9 @@ const runCli = () => {
           ? "fail"
           : "pass";
 
-  const newP0Ids = newP0Problems.map((p) => p.id);
+  const newPriorityZeroIds = newPriorityZeroProblems.map((p) => p.id);
   const defectStatus =
-    newP0Ids.length > 0
+    newPriorityZeroIds.length > 0
       ? "fail"
       : baselineInitialized
         ? "baseline-required"
@@ -692,10 +621,10 @@ const runCli = () => {
     pullRequest: { cycleTimeHours: prCycleTimeHours, source: prSource },
     packages: { count: packageCount, cycles },
     knownProblems: {
-      p0: openP0Count,
-      p1: openP1Count,
-      newP0: newP0Ids.length,
-      newP0Ids,
+      p0: openPriorityZeroCount,
+      p1: openPriorityOneCount,
+      newP0: newPriorityZeroIds.length,
+      newP0Ids: newPriorityZeroIds,
       baselineInitialized,
       ids: problems,
     },
@@ -712,8 +641,8 @@ const runCli = () => {
       newSevereDefects: {
         source: "docs/KNOWN_PROBLEMS.md delta",
         status: defectStatus,
-        newP0: newP0Ids.length,
-        newP0Ids,
+        newP0: newPriorityZeroIds.length,
+        newP0Ids: newPriorityZeroIds,
       },
       security: {
         source: "CodeQL + pnpm audit --prod --audit-level high",

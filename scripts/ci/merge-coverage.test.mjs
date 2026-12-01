@@ -235,6 +235,17 @@ test("buildCoverageSummary excludes scripts, tests, and packages/testkit from pr
     isProductionCoveragePath("adapters/sandbox-windows/scripts/probe.ts", null),
     false,
   );
+  assert.equal(
+    isProductionCoveragePath(
+      "apps/web/public/fonts/noto-sans-sc/index.css",
+      null,
+    ),
+    false,
+  );
+  assert.equal(
+    isProductionCoveragePath("apps/web/src/public/asset.ts", null),
+    false,
+  );
 
   const merged = mergeCoverageMaps([
     {
@@ -295,4 +306,11 @@ test("buildCoverageSummary excludes scripts, tests, and packages/testkit from pr
   assert.equal(summary.total.statements.total, 2);
   assert.equal(summary.total.statements.covered, 1);
   assert.equal(summary.total.statements.pct, 50);
+
+  const emptySummary = buildCoverageSummary({}, null);
+  assert.equal(emptySummary.total.statements.total, 0);
+  assert.equal(emptySummary.total.statements.pct, 0);
+  assert.equal(emptySummary.total.functions.pct, 0);
+  assert.equal(emptySummary.total.branches.pct, 0);
+  assert.equal(emptySummary.total.lines.pct, 0);
 });

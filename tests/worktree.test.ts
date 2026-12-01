@@ -1,7 +1,6 @@
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { ProjectEnvironmentPortLive } from "../adapters/environment-local/src/index.js";
 import {
   ClockTest,
   CommandStoreLive,
@@ -32,10 +31,12 @@ import {
 } from "../packages/application/src/index.js";
 import {
   Actor,
+  type CanonicalResourceRegion,
   CommandId,
   Principal,
   type ProjectId,
   parse,
+  type ResourceAddress,
   WorkspaceId,
 } from "../packages/domain/dist/index.js";
 import {
@@ -221,6 +222,48 @@ const WorktreeRegistryLive: Layer.Layer<
   }),
 );
 
+const resolveTestAddress = (
+  address: ResourceAddress,
+): CanonicalResourceRegion => {
+  switch (address._tag) {
+    case "FileTree":
+      return {
+        resourceSpaceId: "filesystem",
+        normalizedRegion: { kind: "FileTree", path: address.path },
+      };
+    case "GitWorktree":
+      return {
+        resourceSpaceId: "filesystem",
+        normalizedRegion: { kind: "GitWorktree", path: address.path },
+      };
+    case "DatabaseNamespace":
+      return {
+        resourceSpaceId: "database",
+        normalizedRegion: {
+          kind: "DatabaseNamespace",
+          namespace: address.namespace,
+        },
+      };
+    case "ExternalResource":
+      return {
+        resourceSpaceId: "external",
+        normalizedRegion: {
+          kind: "ExternalResource",
+          address: address.address,
+        },
+      };
+  }
+};
+
+const TestProjectEnvironmentPortLive: Layer.Layer<ProjectEnvironmentPort> =
+  Layer.succeed(ProjectEnvironmentPort, {
+    resolve: (_projectId, addresses) =>
+      Effect.succeed({
+        regions: addresses.map(resolveTestAddress),
+        observedEnvironmentRevision: "test-env-1",
+      }),
+  });
+
 const makeApp = (): Layer.Layer<
   CommandGateway | SqlClient | TransactionPort
 > => {
@@ -232,7 +275,7 @@ const makeApp = (): Layer.Layer<
       Layer.provide(WorktreeStoreTestLive, base),
       Layer.provide(WorkspaceRepositoryLive, infra),
       Layer.provide(ResourceOwnershipRepositoryLive, infra),
-      ProjectEnvironmentPortLive,
+      TestProjectEnvironmentPortLive,
     ),
   );
   const gatewayDeps = Layer.mergeAll(

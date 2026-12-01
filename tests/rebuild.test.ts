@@ -71,7 +71,7 @@ import {
   insertProjectRootRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10Deps,
+  makeProjectionFixtureDeps,
   p10Child,
   p10Project,
   p10Root,
@@ -163,7 +163,7 @@ const makeRebuildHarness = (
     const journal = yield* DomainEventJournal;
     const deadLetters = yield* ConsumerDeadLetterStore;
     const projection = yield* ProjectionStore;
-    const fixture = yield* makeP10Deps();
+    const fixture = yield* makeProjectionFixtureDeps();
 
     const prunedFloor = (projectId: ProjectId) =>
       Effect.map(

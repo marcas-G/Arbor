@@ -108,7 +108,12 @@ describe("transport forwards Commands through the composition root (EC-11)", () 
         }
       }
       // The composition root owns the resolver + gateway, never a direct write.
-      const composition = readTransport("composition.ts");
+      const composition = [
+        readTransport("composition.ts"),
+        readTransport("composition/external-submission.ts"),
+        readTransport("composition/repository-inputs-loader.ts"),
+        readTransport("composition/view-query-face.ts"),
+      ].join("\n");
       expect(composition.includes("AuthorityResolverPort")).toBe(true);
       expect(composition.includes("gateway.execute")).toBe(true);
       expect(composition.includes("activeGrants")).toBe(true);
