@@ -1,72 +1,41 @@
 # Arbor Implementation Naming Conventions
 
-## Purpose
+**Version:** 2.0
+**Depends on:** `03-detailed-implementation-design.md` (v2.0)
 
-Names must identify both the owning boundary and the thing's lifecycle. A
-reader should not need historical phase knowledge to understand a symbol.
+## 1. Purpose
 
-## Canonical domain vocabulary
+Names must identify both the owning domain boundary and the entity's exact lifecycle. Neither engineers nor agents should need chronological phase history (`P1`–`P17`, `AH*`, `F*`, `wave*`) to understand a production type, module, route, or UI label.
 
-| Name | Meaning | Do not call it |
+## 2. Canonical Domain Vocabulary
+
+| Canonical Name | Meaning | Forbidden / Retired Aliases |
 |---|---|---|
-| Project | Top-level governance and lifecycle boundary | repository, folder |
-| Workspace | Long-lived responsible identity | worktree, session, agent |
-| Work | Outcome requirement owned by a Workspace | task execution, chat |
-| Execution | Recoverable episode that performs Work or coordination | agent identity |
-| Session | Ordered durable model/runtime context history | conversation identity |
-| AgentLoop | The complete runtime algorithm for one Execution | AgentTurn |
-| AgentLoopStep | One durable recoverable loop iteration | Turn, DecisionTurn |
-| ProviderTurn | One logical model decision, possibly with retry attempts | Agent turn |
-| ModelDecision | In-process preparation/provider/decode result | durable Turn |
-| ToolInvocation | One executable tool effect attempt | control action |
-| AgentAction | Process-local typed control action | directive, wire contract |
-| ControlBasis | Trusted revision snapshot used for freshness | prompt metadata |
+| `Project` | Top-level container bound to a canonical host directory | `ConversationOnly` project, bare folder |
+| `Workspace` | Unified unit of long-lived responsibility, dual-axis permission ceiling, and isolated execution environment (`工作区` in `zh-CN`) | `Agent` entity, `分工` (noun), `责任` (UI label) |
+| `WorkspaceIsolationRoot` | Physical execution root of a Workspace (`ProjectRootDirect \| IsolatedGitWorktree \| IsolatedSnapshotCopy`) | Shared-folder `OwnershipRegion` carve-out |
+| `Work` | Phase outcome contract (`Open \| Completed \| Cancelled`, plus `SealedReadOnly` metadata) | `Task`, `Ticket`, `Accepted-but-Open` |
+| `Execution` | Recoverable episode (`ConversationResponseEpisode \| WorkEpisode \| InboxEpisode \| ExecutionBoundAgentBinding`) | `Coordination` focus, persistent `AgentId` |
+| `ReadOnlySubagent` | Temporary execution-bound read-only investigator spawned via `spawn_agent` | `Specialist`, `spawn_specialist` |
+| `IndependentVerifier` | Temporary execution-bound verifier running in an isolated copy with read-only tools + test `shell` | `VerificationRuntime` |
+| `ChangesetDeliverable` | Immutable Child Workspace output (`baseSnapshot → headSnapshot + changedPaths[]`) | Unbound tag-only deliverable |
+| `WorkspaceKnowledgeView` | Deterministic projection of workspace responsibility, decisions, and accepted outcomes | Free-form `Memory` aggregate, `MemoryId` |
+| `WorkspacePermissionMode` | Axis-2 workspace approval tier (`Plan \| Ask \| Bypass`) | Per-episode manual `DecideSandboxPolicy` |
+| `AgentLoop` | Complete runtime driver for one `Execution` | `AgentTurn` |
+| `AgentLoopStep` | One durable recoverable loop iteration | `Turn`, `DecisionTurn`, `turnNo` |
+| `ProviderTurn` | One logical model invocation (including pre-effect transient retries) | Generic `Turn` |
+| `ToolInvocation` | One executable tool call routed through Tool Runtime | `Directive`, control action |
+| `AgentAction` | Decoded control action routed to Application/settlement boundary | `Directive` |
 
-## Application/runtime vocabulary
+## 3. Code & Transport Naming Rules
 
-- `SingleWorkspace*` names the production application composition. `Slice*`
-  is a retired implementation-phase term.
-- `Legacy*` must prefix retained superseded paths that are not part of the
-  production graph.
-- `ExecutableTool*` means the path routed through Tool Runtime.
-- `ControlAction*` means the path decoded to internal `AgentAction` and routed
-  to an Application/settlement boundary.
-
-## Verb conventions
-
-| Verb | Use |
-|---|---|
-| `build` | compose a complete application/layer |
-| `make` | construct a local service/handler from supplied dependencies |
-| `resolve` | deterministically derive a trusted value from canonical inputs |
-| `record` | append or persist an already-established fact |
-| `execute` | perform an effectful action |
-| `complete` | finish a lifecycle phase after effects are committed |
-| `decode` | parse provider/model-authored data without executing it |
-
-Avoid generic verbs such as `process`, `handleThing`, or `progress` when a
-domain-specific verb exists.
-
-## Agent Runtime module names
-
-- `agent-loop-driver.ts` — top-level loop orchestration.
-- `model-decision.ts` — prepare context, call Provider, decode/repair output.
-- `model-output-journal.ts` — accept decoded output durably.
-- `agent-loop-actions.ts` — execute ordered executable/control actions.
-- `agent-loop-step-completion.ts` — commit observations, successor or settlement.
-- `agent-loop-policy.ts` — pure bounds and settlement policy.
-
-`ProviderTurn` remains reserved for Provider Runtime persistence and transport;
-these modules must not introduce another generic `Turn` abstraction.
-
-## Presentation names
-
-Internal IDs remain available for diagnostics and copy actions, but ordinary
-UI labels use Project/Workspace/Work names. A Workspace and a Git worktree are
-never presented as the same concept.
-
-## Historical evidence
-
-Old planning/result records may retain superseded symbol names because they
-describe the source tree at their recorded baseline. Current design and source
-must use this vocabulary; architecture tests enforce the forbidden aliases.
+1. **No Phase or Ticket Prefixes in New Production Identifiers**: Do not name new modules, handlers, DTOs, or enum literals after historical waves, phases, or bug IDs (e.g., avoid `v1-wave2-handlers`, `F18VerificationSignalReconciliation`, `AH19*`). Existing historical SQLite columns or event decoders keep `Legacy*` read-only compatibility adapters only.
+2. **Verb Conventions**:
+   - `build*`: compose an application or Effect Layer graph;
+   - `make*`: construct a local service or command handler from explicit dependencies;
+   - `resolve*`: deterministically derive a value (`R = never` where pure);
+   - `record*`: persist an already-established domain fact;
+   - `execute*`: perform an effectful runtime or sandbox operation;
+   - `decode*`: parse untrusted wire or model output without side effects.
+3. **UI Presentation Rules**:
+   - Never render raw internal enum strings, ticket codes, or bare UUIDs/prefixed machine IDs (`ws_*`, `wrk_*`, `exe_*`, `ver_*`) as primary titles; render localized `zh-CN` / `en` labels and collapse machine IDs into copyable badges or expandable technical details.

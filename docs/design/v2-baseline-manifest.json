@@ -1,0 +1,60 @@
+{
+  "status": "ACCEPTED_AND_APPLIED",
+  "version": "2.0",
+  "decisionRecord": "docs/decisions/2026-12-01-design-v2-convergence.md",
+  "decisionSha256": "afc9a2ae7505e6719450896cef23e8ccbb5cd096b7761f91a3c246de83904fc0",
+  "files": [
+    {
+      "path": "docs/design/00-problem-goals.md",
+      "sha256": "9bb94bdb9d67d3b1bf03a28659088fd1f28f7b1cbebf6109e708f2bf16bcc246"
+    },
+    {
+      "path": "docs/design/01-scenarios.md",
+      "sha256": "242738e1df56b590038ccd1b13b0ceb69c09d26cafa591c97141f7b38db3c873"
+    },
+    {
+      "path": "docs/design/02-system-design.md",
+      "sha256": "c5689faf3d273775f984119fbcfa57c63ce121b7a61ce3d04eb5d00b9997aed7"
+    },
+    {
+      "path": "docs/design/03-detailed-implementation-design.md",
+      "sha256": "5220a332a319b9ce7acac1c74426db46295094bd1186d6408e2026e6f86a7c56"
+    },
+    {
+      "path": "docs/design/implementation/00-naming-conventions.md",
+      "sha256": "afd0f3ac45b51e38633e453f183295be5a4f17deb98dd18d99afe8f119491eb1"
+    },
+    {
+      "path": "docs/design/implementation/README.md",
+      "sha256": "2e191fb5d5ec0f22427ff0026a87f7f9bf8c811d90ba7a42ec51790d3ca94d84"
+    },
+    {
+      "path": "docs/design/implementation/domains/01-workspace-and-isolation.md",
+      "sha256": "931a1e2c14689340f17e45183a967c622b3ad1dc328e437dcbadbf9dab0d5eda"
+    },
+    {
+      "path": "docs/design/implementation/domains/02-work-verification-acceptance.md",
+      "sha256": "76b05436484fcaabe92384634b91aeffa138d52d17dac206b2affed854bb3190"
+    },
+    {
+      "path": "docs/design/implementation/domains/03-permissions-sandbox-network.md",
+      "sha256": "e2f4c7dd02e8d5cce436db790c1aef20a8e11f782e70b91422bbec62d05d83fb"
+    },
+    {
+      "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
+      "sha256": "a9930701f65258651ffc33d402fb66fba61914b24813a870708e9a80f463fa32"
+    },
+    {
+      "path": "docs/design/implementation/domains/05-tools-and-providers.md",
+      "sha256": "4fe74724b527ce71ae65e5ddea383568db7ff97257d7d45b199e60f16da735dd"
+    },
+    {
+      "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
+      "sha256": "35c42b36c56959b16f9992b23258da8f1c446d27f4f61d442c44a749065e1550"
+    },
+    {
+      "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
+      "sha256": "db883b865e302e7162cba6b80d8132ea2f53f1a728260ca16b8b04ead9cabd17"
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 # 待项目负责人确认的问题（已全部定案归档）
 
-更新日期：2026-11-29
-状态：**`Q-001` 至 `Q-019` 已全部由项目负责人确认定案。**
-前后端完整定案文档见：
+更新日期：2026-12-01
+状态：**`Q-001` 至 `Q-019` 及设计链 `v2.0` 架构收敛决策（`D1`–`D8`）已全部由项目负责人确认定案。**
+完整定案与重构档案见：
+- 设计链 v2.0 整体收敛决策：`docs/decisions/2026-12-01-design-v2-convergence.md`
 - 后端定案：`docs/decisions/2026-11-29-v1-backend-product-decisions.md`
 - 前端定案：`docs/decisions/2026-11-29-v1-frontend-product-decisions.md`
 

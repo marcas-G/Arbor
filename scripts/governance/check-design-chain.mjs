@@ -16,11 +16,14 @@ const titles = [
   "Arbor System Design Specification",
 ];
 
+export const activeBaselineManifestPath =
+  "docs/design/v2-baseline-manifest.json";
+
 export const activeManifestSpecs = [
   {
     manifestPath:
       "docs/proposals/2026-11-29-v1-backend-contract-alignment/manifest.json",
-    verifyTargetFiles: true,
+    verifyTargetFiles: false,
     required: true,
   },
   {
@@ -33,6 +36,67 @@ export const activeManifestSpecs = [
 
 function sha256Hex(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function checkBaselineManifest(readBytes, manifestPath) {
+  const errors = [];
+  let manifest;
+  try {
+    manifest = JSON.parse(
+      Buffer.from(readBytes(manifestPath)).toString("utf8"),
+    );
+  } catch (error) {
+    return [`${manifestPath}: cannot parse manifest: ${String(error)}`];
+  }
+
+  if (manifest.status !== "ACCEPTED_AND_APPLIED") {
+    errors.push(
+      `${manifestPath}: expected status ACCEPTED_AND_APPLIED, got ${String(manifest.status)}`,
+    );
+  }
+
+  if (
+    typeof manifest.decisionRecord !== "string" ||
+    manifest.decisionRecord.length === 0 ||
+    typeof manifest.decisionSha256 !== "string" ||
+    manifest.decisionSha256.length === 0
+  ) {
+    errors.push(`${manifestPath}: missing decisionRecord or decisionSha256`);
+  } else {
+    try {
+      const actualDecisionSha = sha256Hex(readBytes(manifest.decisionRecord));
+      if (actualDecisionSha !== manifest.decisionSha256) {
+        errors.push(
+          `${manifestPath}: decisionRecord (${manifest.decisionRecord}) SHA-256 mismatch: expected ${manifest.decisionSha256}, got ${actualDecisionSha}`,
+        );
+      }
+    } catch (error) {
+      errors.push(
+        `${manifestPath}: cannot read decisionRecord (${manifest.decisionRecord}): ${String(error)}`,
+      );
+    }
+  }
+
+  if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+    errors.push(`${manifestPath}: missing files[] entries`);
+  } else {
+    for (const entry of manifest.files) {
+      try {
+        const actual = sha256Hex(readBytes(entry.path));
+        if (actual !== entry.sha256) {
+          errors.push(
+            `${manifestPath}: target ${entry.path} sha256 mismatch: expected ${entry.sha256}, got ${actual}`,
+          );
+        }
+      } catch (error) {
+        errors.push(
+          `${manifestPath}: cannot read target ${entry.path}: ${String(error)}`,
+        );
+      }
+    }
+  }
+
+  return errors;
 }
 
 export function checkProposalManifest(
@@ -154,10 +218,13 @@ export function checkDesignChain(read) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const root = fileURLToPath(new URL("../../", import.meta.url));
+  const readBytes = (path) => readFileSync(join(root, path));
   const result = checkDesignChain((path) =>
     readFileSync(join(root, path), "utf8"),
   );
-  const manifestErrors = [];
+  const manifestErrors = [
+    ...checkBaselineManifest(readBytes, activeBaselineManifestPath),
+  ];
   for (const spec of activeManifestSpecs) {
     if (!spec.required) {
       let manifestBytes;
@@ -170,9 +237,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       manifestErrors.push(
         ...checkProposalManifest(
           (path) =>
-            path === spec.manifestPath
-              ? manifestBytes
-              : readFileSync(join(root, path)),
+            path === spec.manifestPath ? manifestBytes : readBytes(path),
           spec.manifestPath,
           { verifyTargetFiles: spec.verifyTargetFiles },
         ),
@@ -180,16 +245,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       continue;
     }
     manifestErrors.push(
-      ...checkProposalManifest(
-        (path) => readFileSync(join(root, path)),
-        spec.manifestPath,
-        { verifyTargetFiles: spec.verifyTargetFiles },
-      ),
+      ...checkProposalManifest(readBytes, spec.manifestPath, {
+        verifyTargetFiles: spec.verifyTargetFiles,
+      }),
     );
   }
   const output = {
     errors: [...result.errors, ...manifestErrors],
     versions: result.versions,
+    verifiedBaseline: activeBaselineManifestPath,
     verifiedManifests: activeManifestSpecs.map((spec) => spec.manifestPath),
   };
   console.log(JSON.stringify(output, null, 2));

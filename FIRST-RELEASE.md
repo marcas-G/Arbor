@@ -36,7 +36,7 @@ Arbor 是本机单用户 coding agent，首发平台为 Linux。普通用户应�
 
 ## 用户数据、Blob 和数据库升级
 
-schema 57 是当前 SQLite 内部格式版本。用户不需要理解或手工操作 schema。
+schema 59 是当前 `v1.0.0` SQLite 内部格式基线（记录于 `arbor_release_lineage`）。用户不需要理解或手工操作 schema。
 
 正式用户数据目录必须统一保存：
 

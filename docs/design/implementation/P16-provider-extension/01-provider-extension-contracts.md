@@ -1,5 +1,8 @@
 # P16 Provider Extension Architecture — Contracts (FROZEN)
 
+> [!NOTE]
+> **历史阶段档案（Superseded by Design v2.0）**：本目录记录早期分阶段建设时期的契约快照，仅供历史溯源与既有门禁锚点查阅。当前生效的规范契约已统一归并至 [03-detailed-implementation-design.md](../../03-detailed-implementation-design.md)（v2.0）及按领域划分的 [implementation/domains/](../domains/)（总索引见 [implementation/README.md](../README.md)）。
+
 **Phase**: P16（P15 编号已被 `P15_MIGRATIONS` provider_runtime_correctness DDL 占用，phase 计数顺延）
 **Status**: Gate A — 设计合同冻结。Gate B（实现）**未授权**，须本文档闭合评审 Blocking=0 后由治理方显式授权。
 **Authorization**: 治理方直接指令（2026-09-29）："不接真实新 provider，不修改 Agent Runtime，不顺手补 cache usage/continuation。先冻结 ProtocolAdapter / ProviderProfile / ModelProfile / ModelDeployment / ResolvedModelBinding / ProviderRegistry / CapabilityQualification，然后给出新增一个兼容 Provider 不改 core 的机械验收方案。"

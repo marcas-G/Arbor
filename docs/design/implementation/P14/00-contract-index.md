@@ -1,5 +1,8 @@
 # P14 — Contract Index — Chat-First 主工作区对话面
 
+> [!NOTE]
+> **历史阶段档案（Superseded by Design v2.0）**：本目录记录早期分阶段建设时期的契约快照，仅供历史溯源与既有门禁锚点查阅。当前生效的规范契约已统一归并至 [03-detailed-implementation-design.md](../../03-detailed-implementation-design.md)（v2.0）及按领域划分的 [implementation/domains/](../domains/)（总索引见 [implementation/README.md](../README.md)）。
+
 **Phase:** P14 · **Baseline:** DID v1.16 (G-A–G-F), successors DID v1.17, v1.24/P17, v1.28 EGP and v1.40 AH7-DG-02 · **Status:** FROZEN with recorded supersessions
 
 ## Accepted AH7-DG-02 P39 startup boundary (DID v1.40)
