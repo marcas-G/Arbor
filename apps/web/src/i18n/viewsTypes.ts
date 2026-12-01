@@ -577,10 +577,15 @@ export interface ViewsMessages {
     readonly modelUnavailable: string;
     readonly modelNotConfigured: string;
     readonly manageModel: string;
+    readonly chooseModel: string;
+    readonly modelMenuHint: string;
+    readonly modelSwitchSucceeded: string;
+    readonly modelSwitchFailed: string;
     readonly capabilityLabel: string;
     readonly capabilityLoading: string;
     readonly capabilityUnavailable: string;
     readonly capabilityRevoked: string;
+    readonly manageCapability: string;
     readonly permissionModeLabel: string;
     readonly viewProcess: string;
     readonly viewProgress: string;
