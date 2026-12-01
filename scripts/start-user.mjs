@@ -27,9 +27,10 @@ import {
   sourceFingerprint,
 } from "./user-runtime.mjs";
 
-const packageVersion = "0.0.0";
-
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const packageVersion =
+  JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version ??
+  "1.0.0";
 const argumentsList = process.argv.slice(2);
 const locale = resolveCliLocale(argumentsList, process.env);
 const commands = new Set([
