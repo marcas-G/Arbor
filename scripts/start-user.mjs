@@ -23,6 +23,7 @@ import {
   matchesManagedProcess,
   readRuntime,
   recordBuild,
+  resolveUserRuntimeContext,
   sourceFingerprint,
 } from "./user-runtime.mjs";
 
@@ -79,37 +80,13 @@ const port =
   inlineValue("--port") ??
   process.env.ARBOR_HTTP_PORT ??
   "8787";
-const dataDirectory =
-  valueAfter("--data-dir") ??
-  inlineValue("--data-dir") ??
-  process.env.ARBOR_DATA_DIR;
-const homeDirectory = process.env.HOME ?? process.env.USERPROFILE;
-const defaultUserDataRoot =
-  process.platform === "win32"
-    ? (process.env.LOCALAPPDATA ??
-      process.env.APPDATA ??
-      (homeDirectory === undefined
-        ? resolve(root, ".arbor-user")
-        : resolve(homeDirectory, "AppData", "Local")))
-    : process.platform === "darwin"
-      ? resolve(
-          homeDirectory ?? resolve(root, ".arbor-user"),
-          "Library",
-          "Application Support",
-        )
-      : (process.env.XDG_DATA_HOME ??
-        resolve(
-          homeDirectory ?? resolve(root, ".arbor-user"),
-          ".local",
-          "share",
-        ));
-const databaseFile =
-  dataDirectory !== undefined
-    ? resolve(dataDirectory, "arbor.db")
-    : resolve(
-        process.env.ARBOR_DB ??
-          resolve(defaultUserDataRoot, "Arbor", "data", "arbor.db"),
-      );
+const runtimeContext = resolveUserRuntimeContext({
+  root,
+  argv: argumentsList,
+  env: process.env,
+});
+Object.assign(process.env, runtimeContext.envBindings);
+const databaseFile = runtimeContext.databaseFile;
 const configuredProjectRoot =
   valueAfter("--project-root") ??
   inlineValue("--project-root") ??
@@ -449,13 +426,7 @@ const start = async () => {
       ),
       fail: "",
     });
-    const configCandidates = [
-      process.env.ARBOR_CONFIG,
-      resolve(process.cwd(), "arbor.config.json"),
-      ...(process.env.HOME === undefined
-        ? []
-        : [resolve(process.env.HOME, ".config", "arbor", "arbor.config.json")]),
-    ].filter((value) => typeof value === "string" && value.length > 0);
+    const configCandidates = [runtimeContext.configFile];
     let providerReady = false;
     let providerMessage = formatCliMessage("cli.doctor.modelMissing", locale);
     for (const candidate of configCandidates) {
@@ -698,7 +669,7 @@ const start = async () => {
 
   const environment = {
     ...process.env,
-    ARBOR_DB: databaseFile,
+    ...runtimeContext.envBindings,
     ARBOR_BUILD_ID: build.buildId,
     ARBOR_HTTP_HOST: process.env.ARBOR_HTTP_HOST ?? "127.0.0.1",
     ARBOR_HTTP_PORT: port,

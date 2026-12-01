@@ -257,5 +257,99 @@ describe.skipIf(process.platform !== "linux")(
         code: "UnsafeRuntimeDirectory",
       });
     });
+
+    it("captures a segmented parent snapshot ignoring excluded child subtrees while rejecting symlinks into exclusions", async () => {
+      const input = await fixture();
+      await mkdir(join(input.sourceDirectory, "packages", "child-a"), {
+        recursive: true,
+      });
+      await mkdir(join(input.sourceDirectory, "nested"), { recursive: true });
+      await writeFile(
+        join(input.sourceDirectory, "parent.txt"),
+        "parent-content",
+      );
+      await writeFile(
+        join(input.sourceDirectory, "packages", "child-a", "child.txt"),
+        "child-secret",
+      );
+      await writeFile(
+        join(input.sourceDirectory, "nested", "file.txt"),
+        "excluded-file",
+      );
+      await writeFile(
+        join(input.sourceDirectory, "nested", "keep.txt"),
+        "kept-file",
+      );
+      await execFileAsync("mkfifo", [
+        join(input.sourceDirectory, "packages", "child-a", "runtime.pipe"),
+      ]);
+
+      const copy = await createVerificationInputCopy({
+        ...input,
+        exclusions: ["packages/child-a", "nested/file.txt"],
+      } as never);
+      expect(await readFile(join(copy.rootPath, "parent.txt"), "utf8")).toBe(
+        "parent-content",
+      );
+      expect(
+        await readFile(join(copy.rootPath, "nested", "keep.txt"), "utf8"),
+      ).toBe("kept-file");
+      expect(await readdir(join(copy.rootPath, "packages"))).toEqual([]);
+      expect(await readdir(join(copy.rootPath, "nested"))).toEqual([
+        "keep.txt",
+      ]);
+      const manifest = JSON.parse(copy.manifestJson) as {
+        exclusions?: string[];
+        entries: Array<{ path: string }>;
+      };
+      expect(manifest.exclusions).toEqual([
+        "nested/file.txt",
+        "packages/child-a",
+      ]);
+      expect(
+        manifest.entries.some((entry) =>
+          entry.path.startsWith("packages/child-a"),
+        ),
+      ).toBe(false);
+
+      // Mutating excluded child files does not invalidate sourceIsCurrent()
+      await writeFile(
+        join(input.sourceDirectory, "packages", "child-a", "child.txt"),
+        "mutated-child",
+      );
+      await writeFile(
+        join(input.sourceDirectory, "packages", "child-a", "new-file.txt"),
+        "added-by-child",
+      );
+      expect(await copy.sourceIsCurrent()).toBe(true);
+
+      // Mutating an included parent file invalidates sourceIsCurrent()
+      await writeFile(
+        join(input.sourceDirectory, "parent.txt"),
+        "parent-changed",
+      );
+      expect(await copy.sourceIsCurrent()).toBe(false);
+      await copy.dispose();
+
+      // Symlink targeting an excluded subpath fails closed as EscapingSymlink
+      await symlink(
+        "packages/child-a/child.txt",
+        join(input.sourceDirectory, "child-link"),
+      );
+      await expect(
+        createVerificationInputCopy({
+          ...input,
+          exclusions: ["packages/child-a"],
+        } as never),
+      ).rejects.toMatchObject({ code: "EscapingSymlink" });
+
+      // Malformed exclusions fail closed with InvalidBinding
+      await expect(
+        createVerificationInputCopy({
+          ...input,
+          exclusions: ["../escape"],
+        } as never),
+      ).rejects.toMatchObject({ code: "InvalidBinding" });
+    });
   },
 );

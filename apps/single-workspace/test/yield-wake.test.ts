@@ -33,7 +33,7 @@ import {
   createCurrentSchemaTestDatabaseFactory,
   type Schema44TestDatabaseFactory,
 } from "../../../tests/support/schema44-database.js";
-import { buildSingleWorkspaceLayer } from "../src/index.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(
@@ -205,7 +205,7 @@ describe("I0 Wait control route -> WorkWait -> wake", () => {
       Effect.gen(function* () {
         const fixture = createSchema44Case();
         schema44Cleanups.push(fixture.cleanup);
-        const app = buildSingleWorkspaceLayer({
+        const app = buildTestSingleWorkspaceLayer({
           databaseFile: fixture.databaseFilename,
           providerTurns: [waitTurn],
         });

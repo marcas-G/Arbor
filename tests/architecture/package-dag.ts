@@ -29,6 +29,8 @@ export const ALLOWED_EDGES: Record<string, ReadonlyArray<string>> = {
     "provider-runtime",
     "persistence-sqlite",
     "provider-fake",
+    "provider-testecho",
+    "sandbox-local",
     "blob-local",
   ],
   "persistence-sqlite": ["domain", "ports"],

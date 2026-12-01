@@ -61,6 +61,8 @@ describe("harness wiring", () => {
       "provider-runtime",
       "persistence-sqlite",
       "provider-fake",
+      "provider-testecho",
+      "sandbox-local",
       "blob-local",
     ]);
   });

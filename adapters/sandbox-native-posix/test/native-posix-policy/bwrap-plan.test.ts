@@ -1,12 +1,24 @@
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+
+const createUnixSocketInode = (socketPath: string): void => {
+  execFileSync("python3", [
+    "-c",
+    "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])",
+    socketPath,
+  ]);
+};
+
 import { join } from "node:path";
+import { networkBrokerControlsV2ForMode } from "@arbor/domain";
 import { describe, expect, it } from "vitest";
 import { buildBwrapPlan, buildSeatbeltProfile } from "../../src/index.js";
 import { handleFor, makeRoot, policyFor, roots } from "./support.js";
@@ -31,6 +43,9 @@ describe("native POSIX sandbox policy plans", () => {
     expect(plan.argv).toContain("--unshare-net");
     expect(plan.argv).toContain("--bind");
     expect(plan.argv).not.toContain("--share-net");
+    const runTmpfsIndex = plan.argv.indexOf("/run");
+    expect(runTmpfsIndex).toBeGreaterThan(0);
+    expect(plan.argv[runTmpfsIndex - 1]).toBe("--tmpfs");
     if (existsSync("/etc/ssl")) {
       const sslIndex = plan.argv.indexOf("/etc/ssl");
       expect(plan.argv.slice(sslIndex - 1, sslIndex + 2)).toEqual([
@@ -253,6 +268,120 @@ describe("native POSIX sandbox policy plans", () => {
         "-lc",
         "printf bare-shell-ok",
       ]);
+    },
+  );
+
+  it.each(["ReadOnly" as const, "ReadWrite" as const])(
+    "rejects pre-existing host S_IFSOCK inside a %s admitted mount",
+    (access) => {
+      const root = makeRoot();
+      writeFileSync(join(root, "bin", "tool"), "#!/bin/sh\nexit 0\n");
+      createUnixSocketInode(join(root, "work", "host.sock"));
+      const base = policyFor(root);
+      const handle = handleFor(root);
+      const plan = buildBwrapPlan({
+        policy: {
+          ...base,
+          profile: access === "ReadOnly" ? "ReadOnly" : "WorkspaceWrite",
+          admittedMounts: base.admittedMounts.map((mount) => ({
+            ...mount,
+            access,
+          })),
+        },
+        handle: {
+          ...handle,
+          mounts: handle.mounts.map((mount) => ({ ...mount, access })),
+        },
+        executable: join(root, "bin", "tool"),
+        args: [],
+        cwd: { mount: "workspace", path: "work" },
+        ambientEnvironment: {},
+      });
+      expect(plan).toMatchObject({
+        _tag: "Unavailable",
+        failureCode: "HostSocketInMount",
+      });
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "accepts declared extra broker sockets and git credential helper while rejecting undeclared socket directory entries",
+    () => {
+      const root = makeRoot();
+      writeFileSync(join(root, "bin", "tool"), "#!/bin/sh\nexit 0\n");
+      const brokerDir = mkdtempSync(
+        join(tmpdir(), "arbor-native-extra-sockets-"),
+      );
+      roots.push(brokerDir);
+      createUnixSocketInode(join(brokerDir, "egress.sock"));
+      createUnixSocketInode(join(brokerDir, "git-cred.sock"));
+      const helperPath = join(root, "bin", "net-helper.mjs");
+      const gitHelperPath = join(root, "bin", "git-helper.mjs");
+      writeFileSync(helperPath, "export {};\n");
+      writeFileSync(gitHelperPath, "export {};\n");
+      const base = policyFor(root);
+      const v2Policy = {
+        ...base,
+        kind: "OsEnforcedProcessPolicyV2" as const,
+        networkPolicy: {
+          version: 1 as const,
+          mode: "Enabled" as const,
+          destinations: [],
+        },
+        networkBrokerControls: networkBrokerControlsV2ForMode("Enabled"),
+      };
+      const ready = buildBwrapPlan({
+        policy: v2Policy,
+        handle: handleFor(root),
+        executable: join(root, "bin", "tool"),
+        args: [],
+        cwd: { mount: "workspace", path: "work" },
+        ambientEnvironment: {},
+        networkBroker: {
+          protocol: "V2",
+          socketDirectory: realpathSync(brokerDir),
+          socketPath: realpathSync(join(brokerDir, "egress.sock")),
+          helperPath: realpathSync(helperPath),
+          extraSocketNames: ["git-cred.sock"],
+          gitCredentialHelperPath: realpathSync(gitHelperPath),
+          proxyPort: 3128,
+          close: async () => undefined,
+        } as never,
+      });
+      expect(ready._tag).toBe("Ready");
+      if (ready._tag === "Ready") {
+        expect(ready.argv).toContain(
+          "/arbor/runtime/git-credential-helper.mjs",
+        );
+        expect(ready.env.GIT_TERMINAL_PROMPT).toBe("0");
+        expect(ready.env.GIT_CONFIG_KEY_0).toBe("credential.helper");
+        expect(ready.env.GIT_CONFIG_VALUE_0).toContain(
+          "/arbor/runtime/git-credential-helper.mjs",
+        );
+      }
+
+      mkdirSync(join(brokerDir, "unexpected"));
+      const rejected = buildBwrapPlan({
+        policy: v2Policy,
+        handle: handleFor(root),
+        executable: join(root, "bin", "tool"),
+        args: [],
+        cwd: { mount: "workspace", path: "work" },
+        ambientEnvironment: {},
+        networkBroker: {
+          protocol: "V2",
+          socketDirectory: realpathSync(brokerDir),
+          socketPath: realpathSync(join(brokerDir, "egress.sock")),
+          helperPath: realpathSync(helperPath),
+          extraSocketNames: ["git-cred.sock"],
+          proxyPort: 3128,
+          close: async () => undefined,
+        } as never,
+      });
+      expect(rejected).toMatchObject({
+        _tag: "Unavailable",
+        failureCode: "NetworkBrokerBindingInvalid",
+      });
     },
   );
 });

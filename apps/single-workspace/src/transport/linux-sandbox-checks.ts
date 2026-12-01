@@ -415,7 +415,8 @@ export const checkLinuxSandboxEnvironment = async (input: {
     await runCase("file-outside-denied", async () =>
       success(
         await run(
-          `const fs=require('node:fs'),a=require('node:assert/strict');a.equal(fs.existsSync(${JSON.stringify(outside)}),false);a.equal(fs.existsSync('/etc/passwd'),false);a.equal(fs.existsSync('/home'),false);`,
+          "const fs=require('node:fs'),a=require('node:assert/strict');a.equal(fs.existsSync(process.argv[1]),false);a.equal(fs.existsSync('/etc/passwd'),false);a.equal(fs.existsSync('/home'),false);",
+          { args: [outside] },
         ),
       ),
     );
@@ -443,19 +444,54 @@ export const checkLinuxSandboxEnvironment = async (input: {
       return outcomes;
     });
     await runCase("socket-outside-denied", async () => {
+      const mountSocketPath = join(workspace, "host.sock");
+      const mountHost = createServer((socket) => {
+        socket.destroy();
+      });
+      await new Promise<void>((done, reject) => {
+        mountHost.once("error", reject);
+        mountHost.listen(mountSocketPath, done);
+      });
+      try {
+        const blockedPlan = buildBwrapPlan({
+          policy,
+          handle: {
+            handleId: policy.sandboxHandleId,
+            rootPath: workspace,
+            mounts: policy.admittedMounts.map((mount) => ({
+              ...mount,
+              region: {} as never,
+            })),
+            writableRegions: [],
+          },
+          executable: "/bin/true",
+          args: [],
+          cwd: { mount: "workspace", path: "." },
+          ambientEnvironment: {},
+        });
+        assert.deepEqual(blockedPlan, {
+          _tag: "Unavailable",
+          failureCode: "HostSocketInMount",
+        });
+      } finally {
+        await new Promise<void>((done) => mountHost.close(() => done()));
+        await rm(mountSocketPath, { force: true });
+      }
       let reached = false;
+      const outsideSocketPath = join(scratch, "outside-host.sock");
       const host = createServer((socket) => {
         reached = true;
         socket.destroy();
       });
       await new Promise<void>((done, reject) => {
         host.once("error", reject);
-        host.listen(join(workspace, "host.sock"), done);
+        host.listen(outsideSocketPath, done);
       });
       try {
         const outcome = success(
           await run(
-            "const s=require('node:net').connect('/arbor/mounts/workspace/host.sock');s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='EPERM')throw e;});",
+            "const net=require('node:net'),a=require('node:assert/strict');for(const p of ['/tmp/sandbox.sock','/run/sandbox.sock']){const srv=net.createServer(c=>c.end('ok'));srv.listen(p,()=>{const c=net.connect(p);let d='';c.on('data',b=>d+=b);c.on('end',()=>{a.equal(d,'ok');srv.close();});});}const s=net.connect(process.argv[1]);s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ENOENT')throw e;});",
+            { args: [outsideSocketPath] },
           ),
         );
         assert.equal(reached, false);
@@ -479,7 +515,8 @@ export const checkLinuxSandboxEnvironment = async (input: {
       try {
         const outcome = success(
           await run(
-            `const s=require('node:net').connect(${address.port},'127.0.0.1');s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ECONNREFUSED')throw e;});`,
+            "const s=require('node:net').connect(Number(process.argv[1]),'127.0.0.1');s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ECONNREFUSED')throw e;});",
+            { args: [String(address.port)] },
           ),
         );
         assert.equal(reached, false);

@@ -13,9 +13,9 @@ import { SecretEnvLive } from "../adapters/secret-env/dist/index.js";
 import { SecretFileLive } from "../adapters/secret-file/dist/index.js";
 import {
   admitExecution,
-  buildSingleWorkspaceLayer,
   evaluateAndSelect,
 } from "../apps/single-workspace/src/index.js";
+import { buildTestSingleWorkspaceLayer } from "../apps/single-workspace/test/support/test-composition.js";
 import {
   type AssignWorkPayload,
   CommandGateway,
@@ -319,7 +319,7 @@ describe("sentinel no-leak", () => {
     process.env[sentinelEnv] = sentinelValue;
 
     const database = schema44Factory.create();
-    const app = buildSingleWorkspaceLayer({
+    const app = buildTestSingleWorkspaceLayer({
       databaseFile: database.databaseFilename,
       providerTurns: turns,
       secretRef: secretRef(sentinelEnv),

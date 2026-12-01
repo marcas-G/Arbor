@@ -17,7 +17,6 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { reconcileRestoredLeases } from "@arbor/application";
@@ -482,12 +481,7 @@ export const createUserDataBackup = async (
         ...inspectOrCopy(join(root, "arbor.db")),
       });
       for (const ref of [...blobNames].sort()) {
-        const persistentPath = join(persistent, ref);
-        const location = existsSync(persistentPath)
-          ? persistentPath
-          : options.disableTmpFallback === true
-            ? persistentPath
-            : join(tmpdir(), "arbor-blobs", ref);
+        const location = join(persistent, ref);
         if (!existsSync(location)) refuse("referenced-content-is-missing");
         canonicalDirectory(dirname(location));
         const path = `arbor.db.blobs/${ref}`;

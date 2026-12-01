@@ -58,9 +58,7 @@ describe("first-run model configuration", () => {
     const raw = readFileSync(configPath, "utf8");
     expect(raw).not.toContain(input.apiKey);
     const config = JSON.parse(raw);
-    expect(config.runtime).toEqual({
-      processExecutionMode: { version: 1, processExecutionMode: "Disabled" },
-    });
+    expect(config.runtime).toBeUndefined();
     const secret = join(
       config.provider.secret.root,
       config.provider.secret.ref,
@@ -152,5 +150,28 @@ describe("first-run model configuration", () => {
       code: "invalid-provider-response",
     });
     expect(existsSync(configPath)).toBe(false);
+  });
+
+  it("writes first-run config into ARBOR_DATA_DIR when ARBOR_CONFIG and configPath are omitted", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arbor-model-setup-datadir-"));
+    directories.push(root);
+    vi.stubEnv("ARBOR_CONFIG", "");
+    vi.stubEnv("ARBOR_DB", "");
+    vi.stubEnv("ARBOR_DATA_DIR", root);
+
+    const service = makeModelSetup({
+      configured: false,
+      loaded: undefined,
+      firstRunProcessExecutionMode: "Disabled",
+      requestRestart: vi.fn(),
+      checkConnection: async () => {},
+    });
+
+    await service.save(input);
+
+    const savedPath = join(root, "arbor.config.json");
+    expect(existsSync(savedPath)).toBe(true);
+    expect(JSON.parse(readFileSync(savedPath, "utf8")).runtime).toBeUndefined();
+    vi.unstubAllEnvs();
   });
 });

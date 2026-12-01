@@ -43,10 +43,8 @@ import {
   deliverHandler,
   produceDeliverableHandler,
 } from "../src/control-actions.js";
-import {
-  buildSingleWorkspaceLayer,
-  ProductionDaemonService,
-} from "../src/index.js";
+import { ProductionDaemonService } from "../src/index.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-012345678a31");
 const parentWorkspaceId = parse(WorkspaceId)(
@@ -95,7 +93,7 @@ describe("MAC-cross-Work deliverable closure", () => {
       Effect.gen(function* () {
         if (fixture === undefined)
           throw new Error("Schema 42 fixture is missing");
-        const app = buildSingleWorkspaceLayer({
+        const app = buildTestSingleWorkspaceLayer({
           databaseFile: fixture.databaseFilename,
           projectId,
           providerTurns: [],

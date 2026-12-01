@@ -645,10 +645,15 @@ describe("external service settings, qualification manifest & model setup unlock
         code: "invalid-request",
       }),
     );
-    expect(findArborConfigFileWithPath(rtConfigPath)?.ok).toBe(true);
+    const loadedRt = findArborConfigFileWithPath(rtConfigPath);
+    expect(loadedRt?.ok).toBe(true);
+    if (loadedRt?.ok === true) {
+      expect(
+        loadedRt.config.runtime?.processExecutionMode?.processExecutionMode,
+      ).toBe("NativeOsSupportedOnly");
+    }
     const rtStartup = productionConfigWithPath(rtConfigPath);
     expect(rtStartup.deployment?.deploymentId).toBe("dep-rt");
-    expect(rtStartup.processExecutionMode).toBe("NativeOsSupportedOnly");
   });
 
   it("blocks secret reads with storage-failed when .secrets directory permissions are weakened or symlinked", () => {

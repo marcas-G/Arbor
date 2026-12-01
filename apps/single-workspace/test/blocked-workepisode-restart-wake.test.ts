@@ -20,8 +20,8 @@ import {
   isWindowsPathQualificationEnabled,
   windowsAclQualificationAvailable,
 } from "../../../tests/support/windows-deployment-qualification.js";
-import { buildSingleWorkspaceLayer } from "../src/composition.js";
 import { runDaemonOnce } from "../src/main.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const windowsPathQualificationAvailable = isWindowsPathQualificationEnabled(
   process.platform,
@@ -128,7 +128,7 @@ const runWithDatabase = <A, R>(
     Effect.scoped(
       Effect.provide(
         program,
-        buildSingleWorkspaceLayer({
+        buildTestSingleWorkspaceLayer({
           databaseFile: filename,
           providerTurns: [],
         }),

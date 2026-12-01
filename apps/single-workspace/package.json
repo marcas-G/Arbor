@@ -28,12 +28,10 @@
     "@arbor/ports": "workspace:*",
     "@arbor/projection-runtime": "workspace:*",
     "@arbor/provider-anthropic": "workspace:*",
-    "@arbor/provider-fake": "workspace:*",
     "@arbor/provider-gemini": "workspace:*",
     "@arbor/provider-openai": "workspace:*",
     "@arbor/provider-openai-responses": "workspace:*",
     "@arbor/provider-runtime": "workspace:*",
-    "@arbor/provider-testecho": "workspace:*",
     "@arbor/sandbox-local": "workspace:*",
     "@arbor/sandbox-native-posix": "workspace:*",
     "@arbor/sandbox-windows": "workspace:*",
@@ -55,6 +53,7 @@
     "sandbox:authority-upgrade": "node dist/transport/sandbox-authority-provisioning-cli.js"
   },
   "devDependencies": {
+    "@arbor/testkit": "workspace:*",
     "@types/dns-packet": "5.6.5",
     "@types/proper-lockfile": "4.1.4",
     "@types/ws": "8.18.1"

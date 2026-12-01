@@ -521,5 +521,68 @@ describe.skipIf(process.platform !== "linux")(
         32 * 1024 ** 2,
       );
     });
+
+    it("prepares a segmented parent workspace copy excluding active child directories and ignores child mutations on revalidation", async () => {
+      const f = await fixture();
+      const childDir = join(f.source, "packages", "child-work");
+      await mkdir(childDir, { recursive: true });
+      await writeFile(join(childDir, "child.ts"), "export const x = 1;\n");
+      const claimRegion = {
+        resourceSpaceId: "filesystem",
+        normalizedRegion: { kind: "FileTree", path: f.source },
+      };
+      const childExclusion = {
+        resourceSpaceId: "filesystem",
+        normalizedRegion: { kind: "FileTree", path: childDir },
+      };
+      let claims = [
+        {
+          claimId: "clm_00000000-0000-7000-8000-000000000001",
+          projectId: f.workspace.projectId,
+          workspaceId: f.workspace.workspaceId,
+          region: claimRegion,
+          exclusions: [childExclusion],
+          resourceBoundaryRevision: f.workspace.resourceBoundaryRevision,
+          resolvedAtEnvironmentRevision: "env-1",
+          createdAt: "2026-11-16T12:00:00.000Z",
+          releasedAt: null,
+          delegatingWorkspaceId: null,
+          delegationSourceId: null,
+          claimRevision: 1,
+        },
+      ];
+      vi.spyOn(
+        f.dependencies.boundary,
+        "readCurrentForWorkspace",
+      ).mockImplementation(() =>
+        Effect.succeed({
+          workspace: f.workspace,
+          ownershipClaims: claims as never,
+          worktrees: [],
+          resolvedRegions: [claimRegion],
+          primaryResourceRegion: claimRegion,
+        }),
+      );
+
+      const prepared = await Effect.runPromise(
+        f.service.prepare(f.executionId),
+      );
+      const copyPath = prepared.mounts[0]?.address.path as string;
+      expect(await readdir(join(copyPath, "packages"))).toEqual([]);
+      expect(await Effect.runPromise(prepared.revalidate())).toBe(true);
+
+      // Child edits inside excluded directory do not invalidate parent verification
+      await writeFile(join(childDir, "child.ts"), "export const x = 2;\n");
+      await writeFile(join(childDir, "extra.ts"), "new file\n");
+      expect(await Effect.runPromise(prepared.revalidate())).toBe(true);
+
+      // Parent edits outside exclusion DO invalidate revalidation
+      await writeFile(join(f.source, "index.js"), "export const sum = 0;\n");
+      expect(await Effect.runPromise(prepared.revalidate())).toBe(false);
+
+      // Ownership claim change also fails revalidation
+      claims = [];
+      expect(await Effect.runPromise(prepared.revalidate())).toBe(false);
+    });
   },
 );

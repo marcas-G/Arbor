@@ -1,4 +1,5 @@
 import { lstat, realpath } from "node:fs/promises";
+import { isAbsolute, relative, sep } from "node:path";
 import { loadWorkspaceSandboxAuthorizationSnapshot } from "@arbor/application";
 import {
   type CanonicalResourceRegion,
@@ -135,6 +136,58 @@ const fileTreeRegion = (
   }
 };
 
+const extractSourceExclusions = (input: {
+  readonly targetWorkspaceId: string;
+  readonly resourceBoundaryRevision: number;
+  readonly ownershipClaims: ReadonlyArray<{
+    readonly workspaceId: string;
+    readonly resourceBoundaryRevision: number;
+    readonly releasedAt: string | null;
+    readonly region: CanonicalResourceRegion;
+    readonly exclusions?: ReadonlyArray<CanonicalResourceRegion>;
+  }>;
+  readonly sources: ReadonlyArray<SandboxMountBinding>;
+}): ReadonlyArray<ReadonlyArray<string>> | undefined => {
+  const bySource: Array<Set<string>> = input.sources.map(() => new Set());
+  for (const claim of input.ownershipClaims) {
+    if (claim.releasedAt !== null) continue;
+    const claimExclusions = claim.exclusions ?? [];
+    if (claimExclusions.length === 0) continue;
+    if (
+      claim.workspaceId !== input.targetWorkspaceId ||
+      claim.resourceBoundaryRevision !== input.resourceBoundaryRevision
+    ) {
+      return undefined;
+    }
+    const claimRegion = fileTreeRegion(claim.region);
+    if (claimRegion === undefined) return undefined;
+    const sourceIndex = input.sources.findIndex(
+      (source) => source.address.path === claimRegion.path,
+    );
+    if (sourceIndex < 0) return undefined;
+    const sourceRoot = input.sources[sourceIndex]?.address.path;
+    if (sourceRoot === undefined) return undefined;
+    for (const exclusionRegion of claimExclusions) {
+      const excluded = fileTreeRegion(exclusionRegion);
+      if (excluded === undefined) return undefined;
+      const rel = relative(sourceRoot, excluded.path);
+      if (
+        rel === "" ||
+        rel === "." ||
+        rel === ".." ||
+        rel.startsWith(`..${sep}`) ||
+        isAbsolute(rel)
+      ) {
+        return undefined;
+      }
+      const posixRel = rel.split(sep).join("/");
+      if (posixRel.includes("\0")) return undefined;
+      bySource[sourceIndex]?.add(posixRel);
+    }
+  }
+  return bySource.map((entries) => [...entries].sort());
+};
+
 /** Prepares input only. No policy decision, approval, Supported qualification
  * or process invocation is created by this component. A P4 consumer still has
  * to bind and qualify these exact temporary mounts before execution. */
@@ -212,14 +265,7 @@ export const makeVerificationCommandEnvironmentPreparation = (
             workspace.resourceBoundaryRevision !==
               authorization.authorization.resourceBoundaryRevision ||
             workspace.workspacePolicyRevision !==
-              authorization.authorization.workspacePolicyRevision ||
-            // Until a segmented capture exists, a broad tree containing a
-            // delegated exclusion cannot be copied as a fully admitted root.
-            boundary.ownershipClaims.some(
-              (claim) =>
-                claim.releasedAt === null &&
-                (claim.exclusions?.length ?? 0) > 0,
-            )
+              authorization.authorization.workspacePolicyRevision
           )
             return yield* rejected("SourceBoundaryUnavailable");
           const sourceBoundary = produceSandboxBoundaryV1(
@@ -297,6 +343,15 @@ export const makeVerificationCommandEnvironmentPreparation = (
               access: "ReadOnly",
             });
           }
+          const exclusionsBySource = extractSourceExclusions({
+            targetWorkspaceId: target.workspaceId,
+            resourceBoundaryRevision: workspace.resourceBoundaryRevision,
+            ownershipClaims: boundary.ownershipClaims,
+            sources,
+          });
+          if (exclusionsBySource === undefined) {
+            return yield* rejected("SourceBoundaryUnavailable");
+          }
           const grant = authorization.authorization;
           const rule = sandboxEnforcementRuleSetV2ForProvider(grant.providerId);
           if (rule === undefined || grant.providerId !== "linux-bwrap") {
@@ -369,6 +424,7 @@ export const makeVerificationCommandEnvironmentPreparation = (
           return {
             binding,
             sources,
+            exclusionsBySource,
             basisDigest: sha256Hex(basisJson),
             authorizationRevision: grant.authorizationRevision,
             networkPolicy: grant.networkPolicy,
@@ -403,7 +459,12 @@ export const makeVerificationCommandEnvironmentPreparation = (
         const before = yield* readCurrent(executionId);
         const sourceIdentities: string[] = [];
         const roots = new Set<string>();
-        for (const source of before.sources) {
+        for (let index = 0; index < before.sources.length; index++) {
+          const source = before.sources[index];
+          if (source === undefined) {
+            return yield* rejected("SourceBoundaryUnavailable");
+          }
+          const exclusions = before.exclusionsBySource[index] ?? [];
           const root = yield* Effect.tryPromise(() =>
             realpath(source.address.path),
           );
@@ -424,6 +485,7 @@ export const makeVerificationCommandEnvironmentPreparation = (
                 sourceDirectory: root,
                 runtimeDirectory: dependencies.runtimeDirectory,
                 binding: before.binding,
+                ...(exclusions.length === 0 ? {} : { exclusions }),
                 signal:
                   signal === undefined
                     ? controller.signal

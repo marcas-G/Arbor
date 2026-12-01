@@ -22,6 +22,8 @@
     "@arbor/persistence-sqlite": "workspace:*",
     "@arbor/provider-fake": "workspace:*",
     "@arbor/provider-runtime": "workspace:*",
+    "@arbor/provider-testecho": "workspace:*",
+    "@arbor/sandbox-local": "workspace:*",
     "effect": "4.0.0-rc.115"
   },
   "scripts": {

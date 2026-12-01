@@ -9,9 +9,9 @@ import {
 import { SecretEnvLive } from "../../adapters/secret-env/dist/index.js";
 import {
   admitExecution,
-  buildSingleWorkspaceLayer,
   evaluateAndSelect,
 } from "../../apps/single-workspace/src/index.js";
+import { buildTestSingleWorkspaceLayer } from "../../apps/single-workspace/test/support/test-composition.js";
 import {
   type AssignWorkPayload,
   CommandGateway,
@@ -225,7 +225,7 @@ describe("-acceptance story 4 — secret store + no-leak invariant", () => {
       const sentinelValue = `sentinel-value-${randomUUID()}`;
       process.env[sentinelEnv] = sentinelValue;
       const database = createSchema44CaseDatabase();
-      const app = buildSingleWorkspaceLayer({
+      const app = buildTestSingleWorkspaceLayer({
         databaseFile: database.databaseFilename,
         providerTurns: [
           [

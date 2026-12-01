@@ -30,10 +30,8 @@ import {
 import { ensureLegacyProjectResourceSourceFixture } from "../../../tests/support/legacy-project-resource-source.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import { acceptResultHandler } from "../src/control-actions.js";
-import {
-  buildSingleWorkspaceLayer,
-  ProductionDaemonService,
-} from "../src/index.js";
+import { ProductionDaemonService } from "../src/index.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-012345678a11");
 const parentWorkspaceId = parse(WorkspaceId)(
@@ -75,7 +73,7 @@ describe("MAC-Parent Agent acceptance", () => {
       Effect.gen(function* () {
         if (fixture === undefined)
           throw new Error("Schema 42 fixture is missing");
-        const app = buildSingleWorkspaceLayer({
+        const app = buildTestSingleWorkspaceLayer({
           databaseFile: fixture.databaseFilename,
           projectId,
           providerTurns: [],

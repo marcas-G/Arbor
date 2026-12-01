@@ -1,5 +1,3 @@
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type {
   ExecutableInvocationHandler,
   ExecutableInvocationOutcome,
@@ -61,7 +59,17 @@ import {
   materializeCurrentSandboxProcessPolicy,
   materializeIndependentVerificationProcessPolicy,
 } from "./sandbox-process-policy-materializer.js";
-import { makeVerificationCommandEnvironmentPreparation } from "./verification-command-environment.js";
+import {
+  makeVerificationCommandEnvironmentPreparation,
+  VerificationCommandEnvironmentError,
+} from "./verification-command-environment.js";
+import {
+  ensureVerificationRuntimeParentDirectory,
+  executeToolRuntimeWithPreparationGuard,
+  formatToolRuntimeOutcomeForProbe,
+  persistIndependentVerificationPreparationFailure,
+  resolveVerificationRuntimeDirectory,
+} from "./verification-runtime-directory.js";
 
 export class ExecutableToolHandler extends Context.Service<
   ExecutableToolHandler,
@@ -661,10 +669,9 @@ export const makeExecutableToolHandler = (
               },
             }),
       };
-      const invoked = yield* Effect.match(tools.invoke(intent, toolContext), {
-        onFailure: (cause) => ({ ok: false as const, cause }),
-        onSuccess: (value) => ({ ok: true as const, value }),
-      });
+      const invoked = yield* executeToolRuntimeWithPreparationGuard(
+        tools.invoke(intent, toolContext),
+      );
       if (qualificationProbe !== undefined) {
         const identity = {
           boundary: "P4ExecutableToolRuntimeOutcome" as const,
@@ -682,62 +689,15 @@ export const makeExecutableToolHandler = (
             ? {}
             : { recoveryBindingIdentity: exactRecoveryBindingIdentity }),
         };
-        const outcome = invoked.ok
-          ? {
-              ...identity,
-              outcomeTag: invoked.value._tag,
-            }
-          : (() => {
-              const cause = invoked.cause as unknown as Record<string, unknown>;
-              const nestedCause =
-                typeof cause.cause === "object" && cause.cause !== null
-                  ? (cause.cause as Record<string, unknown>)
-                  : undefined;
-              const safeDetails =
-                typeof cause.safeDetails === "object" &&
-                cause.safeDetails !== null
-                  ? (cause.safeDetails as Record<string, unknown>)
-                  : undefined;
-              const safeSourceTag = [
-                safeDetails?.sourceTag,
-                cause.sourceTag,
-                nestedCause?.sourceTag,
-              ].find(
-                (value): value is string =>
-                  typeof value === "string" &&
-                  /^[A-Za-z0-9_.:-]{1,96}$/u.test(value),
-              );
-              const nestedStage =
-                typeof nestedCause?.stage === "string"
-                  ? nestedCause.stage
-                  : undefined;
-              return {
-                ...identity,
-                ...(typeof cause._tag === "string"
-                  ? { errorTag: cause._tag }
-                  : {}),
-                ...(typeof nestedCause?._tag === "string"
-                  ? { causeTag: nestedCause._tag }
-                  : {}),
-                ...(typeof cause.stage === "string"
-                  ? { stage: cause.stage }
-                  : {}),
-                ...(typeof cause.operation === "string"
-                  ? { operation: cause.operation }
-                  : {}),
-                ...(typeof nestedCause?.repository === "string"
-                  ? { causeRepository: nestedCause.repository }
-                  : {}),
-                ...(typeof nestedCause?.operation === "string"
-                  ? { causeOperation: nestedCause.operation }
-                  : {}),
-                ...(nestedStage === undefined ? {} : { nestedStage }),
-                ...(safeSourceTag === undefined
-                  ? {}
-                  : { safeDetailsSourceTag: safeSourceTag }),
-              };
-            })();
+        const outcome = formatToolRuntimeOutcomeForProbe(identity, invoked);
         yield* Effect.promise(() => qualificationProbe(outcome));
+      }
+      if (invoked.ok === "PreparationDefect") {
+        return yield* Effect.fail({
+          _tag: "AgentActionOperationalFailure" as const,
+          operation: "ToolRuntime.SandboxPreparation",
+          cause: invoked.defect,
+        });
       }
       if (!invoked.ok) {
         if (invoked.cause._tag === "ToolObservationRecoveryBlocked") {
@@ -887,10 +847,7 @@ export const ExecutableToolHandlerLive = (
   },
   qualificationProbe?: ExecutableToolHandlerQualificationProbe,
   sandboxAuthoritySource?: TrustedHostConfigurationSourceService,
-  verificationRuntimeDirectory = join(
-    tmpdir(),
-    `arbor-verification-${process.getuid?.() ?? "user"}`,
-  ),
+  verificationRuntimeDirectory?: string,
 ): Layer.Layer<
   ExecutableToolHandler,
   never,
@@ -973,6 +930,11 @@ export const ExecutableToolHandlerLive = (
         readonly executionId: import("@arbor/domain").ExecutionId;
         readonly now: string;
       }) => {
+        const runtimeDirectory =
+          verificationRuntimeDirectory ?? resolveVerificationRuntimeDirectory();
+        if (verificationRuntimeDirectory === undefined) {
+          ensureVerificationRuntimeParentDirectory(runtimeDirectory);
+        }
         const preparation = makeVerificationCommandEnvironmentPreparation({
           transaction: tx,
           clock,
@@ -984,7 +946,7 @@ export const ExecutableToolHandlerLive = (
           boundary,
           currentHost,
           blobs,
-          runtimeDirectory: verificationRuntimeDirectory,
+          runtimeDirectory,
         });
         return preparation.prepareUnmanaged(input.executionId).pipe(
           Effect.flatMap((prepared) =>
@@ -995,7 +957,17 @@ export const ExecutableToolHandlerLive = (
             }).pipe(
               Effect.flatMap((materialized) =>
                 materialized === undefined
-                  ? prepared.dispose().pipe(Effect.as(undefined))
+                  ? prepared
+                      .dispose()
+                      .pipe(
+                        Effect.flatMap(() =>
+                          Effect.fail(
+                            new VerificationCommandEnvironmentError(
+                              "PreparationFailed",
+                            ),
+                          ),
+                        ),
+                      )
                   : Effect.succeed({
                       ...materialized,
                       dispose: prepared.dispose(),
@@ -1006,7 +978,14 @@ export const ExecutableToolHandlerLive = (
               ),
             ),
           ),
-          Effect.catch(() => Effect.succeed(undefined)),
+          Effect.tapError((cause) =>
+            persistIndependentVerificationPreparationFailure(blobs, {
+              executionId: input.executionId,
+              failureCode: cause.code,
+              recordedAt: input.now,
+            }),
+          ),
+          Effect.orDie,
         );
       };
       return ExecutableToolHandler.of(

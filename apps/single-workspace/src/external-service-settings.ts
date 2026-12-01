@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import type { ProviderExecutionPolicyOverrides } from "@arbor/ports";
 import { secretRef } from "@arbor/ports";
 import {
@@ -37,7 +36,10 @@ import {
   v1ProtocolFamilyFromModelRef,
   type WebSearchProviderKind,
 } from "./provider-adapters-v1.js";
-import type { ArborProviderSecretConfig } from "./provider-config.js";
+import {
+  type ArborProviderSecretConfig,
+  defaultArborConfigPath,
+} from "./provider-config.js";
 
 export type {
   V1ExternalServiceDisclosureDto,
@@ -347,14 +349,14 @@ const saveConfigState = (
   const def =
     next.deployments.find((d) => d.deploymentId === next.defaultDeploymentId) ??
     next.deployments[0];
+  const resolvedFirstRunMode = firstRun ?? c.opts.firstRunProcessExecutionMode;
   const runtime =
     next.runtime ??
-    (firstRun !== undefined || c.opts.firstRunProcessExecutionMode !== undefined
+    (resolvedFirstRunMode === "NativeOsSupportedOnly"
       ? {
           processExecutionMode: {
             version: 1,
-            processExecutionMode:
-              firstRun ?? c.opts.firstRunProcessExecutionMode ?? "Disabled",
+            processExecutionMode: "NativeOsSupportedOnly" as const,
           },
         }
       : undefined);
@@ -487,13 +489,7 @@ const upsertDep = (
 export const makeExternalServiceSettings = (
   options: ExternalServiceSettingsOptions = {},
 ) => {
-  const envCfg = process.env.ARBOR_CONFIG;
-  const configPath = resolve(
-    options.configPath ??
-      (envCfg && envCfg.length > 0
-        ? envCfg
-        : join(homedir(), ".config/arbor/arbor.config.json")),
-  );
+  const configPath = resolve(options.configPath ?? defaultArborConfigPath());
   const servicesPath = `${configPath}.services.json`;
   const c: Ctx = {
     configPath,
@@ -611,9 +607,7 @@ export const makeExternalServiceSettings = (
           apiKey: i.apiKey,
           setAsDefault: true,
         },
-        i.firstRunProcessExecutionMode ??
-          options.firstRunProcessExecutionMode ??
-          "Disabled",
+        i.firstRunProcessExecutionMode ?? options.firstRunProcessExecutionMode,
       );
     },
     getWebSearchSettings: (): V1WebSearchSettingsDto | null => {

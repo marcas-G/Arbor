@@ -175,42 +175,27 @@ describe.skipIf(process.platform !== "linux")(
       }
     });
 
-    it("copies referenced legacy bytes without importing into the source or sweeping unrelated legacy content", async () => {
+    it("refuses missing blobs in the installation store even if a file exists in tmpdir/arbor-blobs", async () => {
       const bytes = `legacy attachment ${randomUUID()}`;
       const ref = digest(bytes);
-      const unrelated = digest(`unrelated ${randomUUID()}`);
       const legacyRoot = join(tmpdir(), "arbor-blobs");
       mkdirSync(legacyRoot, { mode: 0o700, recursive: true });
-      for (const [name, value] of [
-        [ref, bytes],
-        [unrelated, "not this installation"],
-      ]) {
-        const path = join(legacyRoot, name as string);
-        writeFileSync(path, value as string, { flag: "wx", mode: 0o600 });
-        legacyFiles.push(path);
-      }
+      const path = join(legacyRoot, ref);
+      writeFileSync(path, bytes, { flag: "wx", mode: 0o600 });
+      legacyFiles.push(path);
       const database = new DatabaseSync(fixture.databaseFilename);
       try {
         sessionAttachment(database, ref);
       } finally {
         database.close();
       }
-      const report = await createUserDataBackup(
-        fixture.databaseFilename,
-        backupPath(),
-      );
-      expect(
-        report.files.filter((file) => file.path.startsWith("arbor.db.blobs/")),
-      ).toHaveLength(1);
-      expect(
-        readFileSync(join(backupPath(), "arbor.db.blobs", ref), "utf8"),
-      ).toBe(bytes);
-      expect(existsSync(join(`${fixture.databaseFilename}.blobs`, ref))).toBe(
-        false,
-      );
+      await expect(
+        createUserDataBackup(fixture.databaseFilename, backupPath()),
+      ).rejects.toThrow("referenced-content-is-missing");
+      expect(existsSync(join(backupPath(), "backup.json"))).toBe(false);
     });
 
-    it("includes historical verification receipts and Summary checkpoints but leaves provider continuation tokens opaque", async () => {
+    it("includes historical verification receipts and Summary checkpoints and leaves provider continuation tokens opaque", async () => {
       const receiptRef = sourceBlob("retained verification conclusion");
       const summaryRef = sourceBlob("conversation summary");
       const database = new DatabaseSync(fixture.databaseFilename);
@@ -241,20 +226,6 @@ describe.skipIf(process.platform !== "linux")(
             p7RootSession,
             JSON.stringify({ _tag: "UserMessage", text: "d".repeat(64) }),
           );
-        // Legacy fallback is required here: remove the persistent copies.
-        const legacyRoot = join(tmpdir(), "arbor-blobs");
-        mkdirSync(legacyRoot, { recursive: true, mode: 0o700 });
-        for (const [ref, bytes] of [
-          [receiptRef, "retained verification conclusion"],
-          [summaryRef, "conversation summary"],
-        ]) {
-          const file = join(legacyRoot, ref as string);
-          if (!existsSync(file)) {
-            writeFileSync(file, bytes as string, { mode: 0o600 });
-            legacyFiles.push(file);
-          }
-          unlinkSync(join(`${fixture.databaseFilename}.blobs`, ref as string));
-        }
         const report = await createUserDataBackup(
           fixture.databaseFilename,
           backupPath(),

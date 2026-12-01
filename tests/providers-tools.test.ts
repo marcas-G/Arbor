@@ -303,7 +303,7 @@ describe("model catalog / model capability", () => {
     expect(openai?.capability.modelRef).toBe("model-openai");
 
     const fake = resolveModelCatalogEntry(DEFAULT_MODEL_CATALOG, "model-fake");
-    expect(fake?.adapterId).toBe("provider-fake");
+    expect(fake).toBeUndefined();
 
     expect(
       resolveModelCatalogEntry(DEFAULT_MODEL_CATALOG, "ghost"),

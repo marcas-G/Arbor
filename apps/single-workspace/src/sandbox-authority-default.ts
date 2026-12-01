@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { TrustedHostConfigurationSourceService } from "@arbor/ports";
 import { Effect } from "effect";
 import { makeSandboxAuthorityProvisioningFileStore } from "./sandbox-authority-provisioning-file-store.js";
@@ -13,14 +13,36 @@ export interface DefaultSandboxAuthorityPaths {
   readonly sourceIdentity: string;
 }
 
-/** The ordinary launcher uses this fixed per-user location. It is deliberately
- * independent from the project directory and application database so a
- * project cannot replace the host authority source. */
+const nonEmpty = (value: string | undefined): string | undefined =>
+  value !== undefined && value.length > 0 ? value : undefined;
+
+const isFileDatabasePath = (value: string | undefined): value is string =>
+  value !== undefined &&
+  value.length > 0 &&
+  value !== ":memory:" &&
+  !value.startsWith("file::memory:");
+
+/** The ordinary launcher uses a single coherent per-installation location.
+ * Explicit context env vars (`ARBOR_SANDBOX_AUTHORITY_DIR`, `ARBOR_DATA_DIR`,
+ * `ARBOR_DB`) take strict precedence and never fall back to host user defaults. */
 export const defaultSandboxAuthorityPaths =
   (): DefaultSandboxAuthorityPaths => {
-    const dataHome =
-      process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share");
-    const protectedRoot = resolve(dataHome, "Arbor", "sandbox-authority");
+    const explicitAuthority = nonEmpty(process.env.ARBOR_SANDBOX_AUTHORITY_DIR);
+    const explicitDataDir = nonEmpty(process.env.ARBOR_DATA_DIR);
+    const explicitDb = process.env.ARBOR_DB;
+    const xdgDataHome = nonEmpty(process.env.XDG_DATA_HOME);
+    const protectedRoot =
+      explicitAuthority !== undefined
+        ? resolve(explicitAuthority)
+        : explicitDataDir !== undefined
+          ? resolve(explicitDataDir, "sandbox-authority")
+          : isFileDatabasePath(explicitDb)
+            ? resolve(dirname(resolve(explicitDb)), "sandbox-authority")
+            : resolve(
+                xdgDataHome ?? join(homedir(), ".local", "share"),
+                "Arbor",
+                "sandbox-authority",
+              );
     return {
       protectedRoot,
       sourceFile: join(protectedRoot, "authority-bundle.json"),

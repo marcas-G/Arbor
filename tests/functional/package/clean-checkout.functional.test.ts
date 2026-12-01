@@ -281,14 +281,12 @@ describe("release-functional clean committed checkout", () => {
       const installParentDir = join(temporaryRoot, "installed");
       const isolatedHomeDir = join(temporaryRoot, "isolated-home");
       const xdgDataHome = join(isolatedHomeDir, ".local", "share");
-      const xdgConfigHome = join(isolatedHomeDir, ".config");
       const dataDirectory = join(temporaryRoot, "arbor-user-data");
       const projectDirectory = join(temporaryRoot, "smoke-project");
       for (const directory of [
         archiveOutputDir,
         installParentDir,
         xdgDataHome,
-        join(xdgConfigHome, "arbor"),
         dataDirectory,
         projectDirectory,
       ]) {
@@ -393,7 +391,7 @@ describe("release-functional clean committed checkout", () => {
       const baseUrl = `http://127.0.0.1:${String(arborPort)}`;
 
       writeFileSync(
-        join(xdgConfigHome, "arbor", "arbor.config.json"),
+        join(dataDirectory, "arbor.config.json"),
         JSON.stringify({
           provider: {
             deploymentId: "dep-installed-smoke",
@@ -415,10 +413,17 @@ describe("release-functional clean committed checkout", () => {
       const installedEnv: NodeJS.ProcessEnv = {
         HOME: isolatedHomeDir,
         XDG_DATA_HOME: xdgDataHome,
-        XDG_CONFIG_HOME: xdgConfigHome,
         PATH: "/usr/bin:/bin",
         LANG: process.env.LANG ?? "C.UTF-8",
         NO_PROXY: "127.0.0.1,localhost",
+        ...(process.env.XDG_RUNTIME_DIR === undefined
+          ? {}
+          : { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR }),
+        ...(process.env.DBUS_SESSION_BUS_ADDRESS === undefined
+          ? {}
+          : {
+              DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
+            }),
       };
 
       try {

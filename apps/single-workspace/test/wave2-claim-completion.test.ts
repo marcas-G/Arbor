@@ -35,7 +35,7 @@ import {
 import { ensureLegacyProjectResourceSourceFixture } from "../../../tests/support/legacy-project-resource-source.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import { assignWorkHandler } from "../src/control-actions.js";
-import { buildSingleWorkspaceLayer } from "../src/index.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const ids = {
   project: "prj_018f2b3c-4d5e-7abc-8def-0123456789b2",
@@ -533,7 +533,7 @@ const spawnSpecialistTurn = [
 const setupApp = (turns: ReadonlyArray<ReadonlyArray<unknown>>) => {
   if (fixture === undefined) throw new Error("Schema 42 fixture is missing");
   return {
-    app: buildSingleWorkspaceLayer({
+    app: buildTestSingleWorkspaceLayer({
       databaseFile: fixture.databaseFilename,
       providerTurns: turns as never,
     }),

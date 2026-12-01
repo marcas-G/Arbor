@@ -28,7 +28,7 @@ import {
   createCurrentSchemaTestDatabaseFactory,
   type Schema44TestDatabaseFactory,
 } from "../../../tests/support/schema44-database.js";
-import { buildSingleWorkspaceLayer } from "../src/index.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 let schema44Factory: Schema44TestDatabaseFactory | undefined;
 const schema44Cleanups: Array<() => void> = [];
@@ -200,7 +200,7 @@ describe("STILL_VALID_INVARIANT — superseded CompletionClaim representation", 
       Effect.gen(function* () {
         const fixture = createSchema44Case();
         schema44Cleanups.push(fixture.cleanup);
-        const app = buildSingleWorkspaceLayer({
+        const app = buildTestSingleWorkspaceLayer({
           databaseFile: fixture.databaseFilename,
           providerTurns: [legacyAgentDirectiveTurn],
         });
