@@ -20,6 +20,10 @@ inputs:
     description: "'true' to run pnpm install --frozen-lockfile"
     required: false
     default: "true"
+  enable_task_cache:
+    description: "'true' to restore/save the content-hashed build task cache on hosted runners"
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -50,15 +54,18 @@ runs:
         chmod 700 "$ci_tmp"
         if [ "$IS_HOSTED" = "true" ]; then
           pnpm_cache="/github/home/.local/share/pnpm/cache"
+          task_cache="/github/home/.cache/arbor-task-cache"
         else
           pnpm_cache="/pnpm-store/.pnpm-cache"
+          task_cache="/pnpm-store/.arbor-task-cache"
         fi
-        mkdir -p "$pnpm_cache"
+        mkdir -p "$pnpm_cache" "$task_cache"
         echo "TMPDIR=$ci_tmp" >> "$GITHUB_ENV"
         echo "TMP=$ci_tmp" >> "$GITHUB_ENV"
         echo "TEMP=$ci_tmp" >> "$GITHUB_ENV"
         echo "pnpm_config_store_dir=$STORE_DIR" >> "$GITHUB_ENV"
         echo "pnpm_config_cache_dir=$pnpm_cache" >> "$GITHUB_ENV"
+        echo "ARBOR_TASK_CACHE_DIR=$task_cache" >> "$GITHUB_ENV"
 
     - name: Restore hosted pnpm store and metadata cache
       if: ${{ inputs.is-hosted == 'true' && inputs.install-deps == 'true' }}
@@ -70,6 +77,19 @@ runs:
         key: pnpm-store-v2-linux-${{ hashFiles('pnpm-lock.yaml') }}
         restore-keys: |
           pnpm-store-v2-linux-
+
+    - name: Restore hosted build task cache
+      if: ${{ inputs.enable_task_cache == 'true' && inputs.is-hosted == 'true' && github.event_name != 'push' }}
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          /github/home/.cache/arbor-task-cache
+          .cache/tsconfig.test.tsbuildinfo
+        key: arbor-task-cache-v1-linux-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json') }}-${{ github.job }}-${{ github.sha }}
+        restore-keys: |
+          arbor-task-cache-v1-linux-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json') }}-${{ github.job }}-
+          arbor-task-cache-v1-linux-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json') }}-
+          arbor-task-cache-v1-linux-
 
     - name: Install dependencies
       if: ${{ inputs.install-deps == 'true' }}

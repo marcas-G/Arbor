@@ -19,7 +19,7 @@ on:
 
 concurrency:
   group: arbor-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -146,6 +146,7 @@ jobs:
         with:
           is-hosted: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'true' || 'false' }}
           pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          enable_task_cache: "true"
 
       - name: Resolve comparison base
         id: comparison_base
@@ -173,8 +174,18 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Restore TS build task cache
+        run: node scripts/ci/task-cache.mjs restore --scope ts
+
       - name: Typecheck
-        run: pnpm typecheck
+        run: |
+          set -euo pipefail
+          pnpm exec tsc -b
+          mkdir -p .cache
+          pnpm exec tsc -p tsconfig.test.json --incremental --tsBuildInfoFile .cache/tsconfig.test.tsbuildinfo
+
+      - name: Save TS build task cache
+        run: node scripts/ci/task-cache.mjs save --scope ts
 
       - name: Architecture
         run: pnpm architecture
@@ -236,14 +247,27 @@ jobs:
         with:
           is-hosted: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.runner_pool != 'local')) && 'true' || 'false' }}
           pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          enable_task_cache: "true"
           verify-storage: "false"
+
+      - name: Restore build task cache
+        id: task_cache
+        run: |
+          set -euo pipefail
+          restore_json="$(node scripts/ci/task-cache.mjs restore --scope all)"
+          echo "$restore_json"
+          web_hit="$(node scripts/ci/task-cache.mjs web-hit)"
+          echo "web_hit=$web_hit" >> "$GITHUB_OUTPUT"
 
       - name: Build workspace packages
         run: pnpm build
 
       - name: Build web dist
-        if: ${{ needs.plan.outputs.build_web == 'true' }}
+        if: ${{ needs.plan.outputs.build_web == 'true' && steps.task_cache.outputs.web_hit != 'true' }}
         run: pnpm --filter @arbor/web build
+
+      - name: Save build task cache
+        run: node scripts/ci/task-cache.mjs save --scope all
 
       - name: Package build outputs
         run: |
