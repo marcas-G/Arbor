@@ -36,7 +36,7 @@ Steer 已恢复新修订执行，停在新的精确命令审批，尚未继续�
 详细包身份、失败、源码检查和实际状态见
 `docs/verification/2026-11-16-installed-workspace-command.md`。以下为此前检查点。
 
-最新生产接入：runtime schema57、离线升级/摘要/manifest/维护终态、持久工作区
+最新生产接入（当前主线运行时基线已推进至 `v1.0.0` / runtime schema `59`，含 `arbor_release_lineage`；以下 2026-11-16 实测检查点对应当时 schema `57` 接入）：离线升级/摘要/manifest/维护终态、持久工作区
 授权/撤销、自动执行策略绑定及普通浏览器入口已接入。普通人类提交与关闭重开、
 撤销/恢复、内部 Parent 分配和公开 codec 合批 63/63 通过；Web 40 文件/298 项及
 构建通过；升级/生产启动/Binder 合批 52 通过、6 既有跳过。扩大检查曾发现历史

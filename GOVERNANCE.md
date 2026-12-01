@@ -43,12 +43,15 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) and [engineering practices](docs/engin
 
 Review governance on material architecture, release, or team changes; update the owning source instead of adding competing copies.
 
-## Branch protection — enabled 2026-11-25
+## Branch protection and repository rules
 
-`master` now requires a pull request (zero approving reviews for this
-single-owner repository), forbids force pushes and deletion, and does not
-exempt administrators by default so the owner keeps an emergency direct-push
-channel. Required status checks are deliberately not configured yet; enable
-them on the `Arbor Merge Gate` and `analyze` (CodeQL) checks once the hosted-CI
-pipeline is observed green on a merge candidate. Direct pushes to `master` and
-check bypasses remain prohibited by policy regardless of tooling state.
+`master` is protected by live GitHub Branch Protection and Repository Ruleset `#28325221`:
+
+- **Pull requests & history**: Pull requests are required before merging (zero approving reviews required for this single-owner repository), `required_linear_history: true` enforces linear commit history, and force pushes and branch deletion are forbidden.
+- **Required status checks (`strict: true`)**: Branches must be up to date with `master` before merging and must pass all required checks:
+  - `analyze`
+  - `static`
+  - `Arbor Merge Gate`
+  - `CodeQL`
+- **Merge automation & hygiene**: `allow_auto_merge` and `delete_branch_on_merge` are enabled on the repository so qualifying PRs merge cleanly once checks pass and merged feature branches are cleaned up automatically.
+- **Policy invariant**: Direct pushes to `master` and check bypasses remain prohibited by policy regardless of administrator permissions.
