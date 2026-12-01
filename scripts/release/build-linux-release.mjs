@@ -57,6 +57,12 @@ export const ALLOWED_BUNDLE_SRC_TS = new Set([
   "apps/single-workspace/src/transport/network-proxy-helper.ts",
 ]);
 
+const isAllowedBundleSourceTs = (relPath) =>
+  ALLOWED_BUNDLE_SRC_TS.has(relPath) ||
+  /\/node_modules\/@arbor\/sandbox-native-posix\/src\/index\.ts$/u.test(
+    relPath,
+  );
+
 const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = `Usage: node scripts/release/build-linux-release.mjs [options]
   --platform <linux-x64|linux-arm64|all>  --output <dir>  --version <semver>
@@ -309,7 +315,7 @@ export function assertReleaseBundleClean(bundle) {
       }
       if (
         /(?:^|\/)src\/.*\.[cm]?tsx?$/u.test(relPath) &&
-        !ALLOWED_BUNDLE_SRC_TS.has(relPath)
+        !isAllowedBundleSourceTs(relPath)
       ) {
         failResidue(`unallowlisted TypeScript source ${relPath}`);
       }

@@ -27,9 +27,23 @@ import {
   sourceFingerprint,
 } from "./user-runtime.mjs";
 
-const packageVersion = "0.0.0";
-
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const readPackageVersion = (rootDirectory) => {
+  for (const filename of ["package.json", "RELEASE_MANIFEST.json"]) {
+    try {
+      const parsed = JSON.parse(
+        readFileSync(resolve(rootDirectory, filename), "utf8"),
+      );
+      if (typeof parsed?.version === "string" && parsed.version.length > 0) {
+        return parsed.version;
+      }
+    } catch {
+      // Installed preview/release bundles may omit repo-root package.json.
+    }
+  }
+  return "1.0.0";
+};
+const packageVersion = readPackageVersion(root);
 const argumentsList = process.argv.slice(2);
 const locale = resolveCliLocale(argumentsList, process.env);
 const commands = new Set([

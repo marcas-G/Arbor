@@ -91,11 +91,16 @@ if (
       requestRestart();
     },
   });
+  const runtimePaths = resolveDaemonRuntimePaths();
   const projectDirectories = makeHostProjectDirectories({
-    registryDirectory: `${resolve(resolveDaemonRuntimePaths().databaseFile)}.project-directories`,
+    registryDirectory: `${resolve(runtimePaths.databaseFile)}.project-directories`,
     startupProfiles: projectResourceProfilesFromEnvironment(),
   });
   const config: ProductionDaemonRunConfig = {
+    databaseFile: runtimePaths.databaseFile,
+    ...(runtimePaths.blobRoot !== undefined
+      ? { blobRoot: runtimePaths.blobRoot }
+      : {}),
     modelSetup,
     projectResourceProfiles: projectDirectories.profiles,
     projectDirectories,
