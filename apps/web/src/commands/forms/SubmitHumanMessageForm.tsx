@@ -12,6 +12,7 @@ import { type FormEvent, useMemo, useRef } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
+import { Icon } from "../../components/Icon.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { makeSubmitHumanMessageSchema, zodResolver } from "../schemas.js";
@@ -96,7 +97,7 @@ export function SubmitHumanMessageForm({
     <form
       className={cn(
         "arbor-command-form arbor-conversation-composer",
-        "flex flex-col gap-ui-2 [&_textarea]:min-h-[64px] [&_textarea]:rounded-sm [&_textarea]:border [&_textarea]:border-solid [&_textarea]:border-border [&_textarea]:bg-card [&_textarea]:px-ui-2 [&_textarea]:py-1.5 [&_textarea]:leading-[1.5] [&_textarea:focus]:border-primary",
+        "flex flex-col gap-1.5 rounded-md border border-solid border-border bg-card p-2 transition-colors focus-within:border-primary/70 [&_.arbor-field-label]:sr-only [&_textarea]:min-h-[52px] [&_textarea]:resize-none [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-1.5 [&_textarea]:py-1 [&_textarea]:leading-[1.55] [&_textarea:focus-visible]:outline-none",
       )}
       onSubmit={doSubmit}
     >
@@ -140,14 +141,25 @@ export function SubmitHumanMessageForm({
       <div
         className={cn(
           "arbor-composer-footer",
-          "flex items-center justify-between gap-ui-3",
+          "flex items-center justify-between gap-ui-2 border-0 border-t border-solid border-border/60 px-1.5 pt-1.5",
         )}
       >
-        <span className={cn("arbor-composer-hint", "text-subtle text-caption")}>
+        <span
+          className={cn(
+            "arbor-composer-hint",
+            "font-mono text-caption text-subtle",
+          )}
+        >
           {t("governance.forms.messageHint")}
         </span>
-        <Button variant="primary" type="submit" disabled={isLocked}>
-          {t("governance.forms.messageSubmit")}
+        <Button
+          variant="primary"
+          type="submit"
+          disabled={isLocked}
+          className="min-h-7 h-7 gap-1.5 px-3 py-0 text-caption"
+        >
+          <span>{t("governance.forms.messageSubmit")}</span>
+          <Icon name="send" size={12} />
         </Button>
       </div>
     </form>

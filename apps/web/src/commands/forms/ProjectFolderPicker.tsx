@@ -159,7 +159,7 @@ export function ProjectFolderPicker({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-ui-4 gap-y-ui-1">
+      <div className="flex flex-wrap items-center justify-start gap-x-5 gap-y-ui-1">
         <Checkbox
           label={t("governance.forms.folderCreateCheckbox")}
           checked={create}
@@ -191,7 +191,9 @@ export function ProjectFolderPicker({
                   key={crumb.target}
                   className="inline-flex items-center gap-0.5"
                 >
-                  {idx > 0 && crumb.label !== "/" ? (
+                  {idx > 0 &&
+                  crumb.label !== "/" &&
+                  breadcrumbs[idx - 1]?.label !== "/" ? (
                     <span className="text-subtle select-none">/</span>
                   ) : null}
                   <button
@@ -268,14 +270,8 @@ export function ProjectFolderPicker({
 
           {listing !== null && !loading && error === null ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-ui-2 border-b border-solid border-border px-ui-2 py-1">
-                <p
-                  className="m-0 min-w-0 flex-1 truncate font-mono text-caption text-muted-foreground"
-                  title={listing.path}
-                >
-                  {listing.path}
-                </p>
-                {listing.entries.length > 4 ? (
+              {listing.entries.length > 4 ? (
+                <div className="flex items-center justify-end border-b border-solid border-border px-ui-2 py-1">
                   <input
                     id={filterInputId}
                     type="search"
@@ -284,30 +280,32 @@ export function ProjectFolderPicker({
                     aria-label={t("governance.forms.folderFilterLabel")}
                     placeholder={t("governance.forms.folderFilterPlaceholder")}
                     onChange={(event) => setSubFilter(event.target.value)}
-                    className="h-6 w-44 rounded-sm border border-solid border-border bg-background px-2 font-sans text-caption text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-1 focus-visible:outline-ring"
+                    className="h-6 w-52 rounded-sm border border-solid border-border bg-background px-2 font-sans text-caption text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-1 focus-visible:outline-ring"
                   />
-                ) : null}
-              </div>
+                </div>
+              ) : null}
 
               {filteredEntries.length > 0 ? (
                 <ul className="m-0 grid max-h-60 list-none divide-y divide-border overflow-y-auto p-0">
                   {filteredEntries.map((entry) => (
                     <li
                       key={entry.path}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 px-1.5 py-0.5 hover:bg-surface-subtle"
+                      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 px-2 py-0.5 transition-colors hover:bg-surface-subtle"
                     >
                       <button
                         type="button"
                         disabled={disabled}
-                        className="flex min-h-7 w-full cursor-pointer items-center gap-1.5 wrap-anywhere border-0 bg-transparent px-1.5 py-1 text-left font-mono text-small text-foreground hover:text-accent-foreground"
+                        className="flex min-h-8 w-full cursor-pointer items-center gap-2 wrap-anywhere border-0 bg-transparent px-1 py-1 text-left font-mono text-small text-foreground hover:text-accent-foreground"
                         onClick={() => void browse(entry.path)}
                       >
                         <Icon
-                          name="tree"
-                          size={13}
-                          className="shrink-0 text-muted-foreground"
+                          name="folder"
+                          size={14}
+                          className="shrink-0 text-muted-foreground group-hover:text-primary"
                         />
-                        <span>{entry.name} /</span>
+                        <span>
+                          {entry.name} <span className="text-subtle">/</span>
+                        </span>
                       </button>
                       <Button
                         variant="quiet"
