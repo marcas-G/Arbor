@@ -73,41 +73,43 @@ reporter and any involved parties.
 Community leaders will follow these Community Impact Guidelines in determining
 the consequence for any action they deem in violation of this Code of Conduct:
 
-### 1. Behavior
+### 1. Correction
 
-**Community Impact**: A personal incident affecting an individual or small
-group of individuals.
+**Community Impact**: Use of inappropriate language or other behavior deemed
+unprofessional or unwelcome in the community.
 
 **Consequence**: A private, written warning from community leaders, providing
-clarity around the intended behavior and an explanation of why the behavior was
-unacceptable. A public apology may be requested.
+clarity around the nature of the violation and an explanation of why the
+behavior was inappropriate. A public apology may be requested.
 
-### 2. Harassment
+### 2. Warning
 
-**Community Impact**: Repeated or sustained violation of our standards of
-acceptable behavior.
+**Community Impact**: A violation through a single incident or series of
+actions.
 
 **Consequence**: A warning with consequences for continued behavior. No
 interaction with the people involved, including unsolicited interaction with
-those enforcing the Code of Conduct, for a period of time specified by the
-community leaders. This includes avoiding interactions in public spaces as well
-as confirming that people are not affected by this behavior. Violating these
-terms may lead to a temporary or permanent ban from appropriate community
-terms.
+those enforcing the Code of Conduct, for a specified period of time. This
+includes avoiding interactions in community spaces as well as external channels
+like social media. Violating these terms may lead to a temporary or permanent
+ban.
 
-### 3. Abuse
+### 3. Temporary Ban
 
-**Community Impact**: A pattern of repeated behavior or a serious violation of
-this Code of Conduct.
+**Community Impact**: A serious violation of community standards, including
+sustained inappropriate behavior.
 
-**Consequence**: A temporary ban from any sort of public interaction with the
-community or a permanent ban from project interaction.
+**Consequence**: A temporary ban from any sort of interaction or public
+communication with the community for a specified period of time. No public or
+private interaction with the people involved, including unsolicited interaction
+with those enforcing the Code of Conduct, is allowed during this period.
+Violating these terms may lead to a permanent ban.
 
 ### 4. Permanent Ban
 
-**Community Impact**: Demonstrating a pattern of violation of this Code of
-Conduct, including sustained harassment, abuse, or hostility toward community
-instructions.
+**Community Impact**: Demonstrating a pattern of violation of community
+standards, including sustained inappropriate behavior, harassment of an
+individual, or aggression toward or disparagement of classes of individuals.
 
 **Consequence**: A permanent ban from any sort of public interaction within the
 community.
