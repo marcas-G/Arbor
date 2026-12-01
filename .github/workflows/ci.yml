@@ -368,10 +368,14 @@ jobs:
               --shard="${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" \
               --coverage --coverage.reporter=json \
               --coverage.reportsDirectory="coverage-shard-${UNIT_SHARD}" \
+              --reporter=verbose --reporter=json \
+              --outputFile=".test-results/timings-unit-shard-${UNIT_SHARD}.json" \
               --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
           elif [ "$UNIT_SCOPE" = "full" ]; then
             pnpm exec vitest run --config vitest.config.ts \
               --shard="${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" \
+              --reporter=verbose --reporter=json \
+              --outputFile=".test-results/timings-unit-shard-${UNIT_SHARD}.json" \
               --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
           else
             files_output="$(node -e '
@@ -383,7 +387,10 @@ jobs:
               echo "Required selected unit lane resolved zero files; failing closed." >&2
               exit 1
             fi
-            pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
+            pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts \
+              --reporter=verbose --reporter=json \
+              --outputFile=".test-results/timings-unit-shard-${UNIT_SHARD}.json" \
+              --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
           fi
 
       - name: Cache coverage shard on local runner volume
@@ -407,6 +414,16 @@ jobs:
           name: arbor-coverage-shard-${{ matrix.shard }}-${{ github.sha }}
           if-no-files-found: warn
           path: coverage-shard-${{ matrix.shard }}/coverage-final.json
+          retention-days: 1
+          overwrite: true
+
+      - name: Upload unit timing shard
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: arbor-ci-timings-unit-${{ matrix.shard }}-${{ github.run_id }}
+          if-no-files-found: warn
+          path: .test-results/timings-unit-shard-${{ matrix.shard }}.json
           retention-days: 1
           overwrite: true
 
@@ -477,7 +494,19 @@ jobs:
             exit 1
           fi
           echo "running ${#FILES[@]} files"
-          pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts
+          pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts \
+            --reporter=verbose --reporter=json \
+            --outputFile=".test-results/timings-functional-shard-${FUNCTIONAL_SHARD}.json"
+
+      - name: Upload functional timing shard
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: arbor-ci-timings-functional-${{ matrix.shard }}-${{ github.run_id }}
+          if-no-files-found: warn
+          path: .test-results/timings-functional-shard-${{ matrix.shard }}.json
+          retention-days: 1
+          overwrite: true
 
   functional-ui:
     # Playwright browser specs using prebuilt root + web dist artifacts.
@@ -681,3 +710,37 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/ci/merge-gate.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Download timing shards
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: arbor-ci-timings-*-${{ github.run_id }}
+          path: telemetry-shards/
+
+      - name: CI telemetry scorecard
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p telemetry-shards telemetry-out
+          node scripts/ci/ci-telemetry.mjs \
+            --input-dir telemetry-shards \
+            --summary-out telemetry-out/ci-telemetry-summary.md \
+            --json-out "telemetry-out/arbor-ci-telemetry-${GITHUB_SHA}.json" \
+            --rebalance-out telemetry-out/ci-timings.rebalanced.json \
+            --source-run-id "$GITHUB_RUN_ID" \
+            --check-drift
+          cat telemetry-out/ci-telemetry-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CI telemetry report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: arbor-ci-telemetry-${{ github.run_id }}
+          if-no-files-found: warn
+          path: telemetry-out/
+          retention-days: 7
+          overwrite: true

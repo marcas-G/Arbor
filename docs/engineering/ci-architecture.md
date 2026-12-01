@@ -102,6 +102,22 @@ PID-reaping timing.
   execute a real HTTP + daemon-restart smoke journey against the installed
   artifact.
 
+### Implemented CI/CD Upgrades 1, 2, and 4 (2026-12-01)
+
+- **Upgrade 1 — Auto-Merge, `merge_group` Concurrency Safety & Native Merge Queue Readiness**:
+  - Enabled GitHub repository `allow_auto_merge: true` and `delete_branch_on_merge: true` so approved PRs merge automatically once required checks pass (`analyze`, `static`, `Arbor Merge Gate`, `CodeQL`) and stale head branches are cleaned up automatically under `strict: true` + `required_linear_history: true`.
+  - Fixed concurrency cancellation in both `.github/workflows/ci.yml` and `.github/workflows/codeql.yml` to `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`, ensuring in-flight `push` to `master` and `merge_group` verification runs are never cancelled mid-flight while superseded PR pushes still cancel immediately.
+  - Both `ci.yml` and `codeql.yml` already declare `merge_group:`, resolve `github.event.merge_group.base_sha`, force `PLAN_MODE='full'`, and route `merge_group` to hosted `ubuntu-24.04` runners, giving 1-click native GitHub Merge Queue activation upon future Organization transfer (GitHub restricts native `merge_queue` rulesets to Organization-owned repositories).
+- **Upgrade 2 — Content-Hashed Package & Web Task Cache (`scripts/ci/task-cache.mjs`)**:
+  - Zero-dependency pure-Node SHA-256 build cache covering all 27 TypeScript project-reference packages (`dist/` + `dist/.tsbuildinfo`) plus the `@arbor/web` Vite bundle (`apps/web/dist`), incorporating transitive internal `@arbor/*` dependency hashes, `tsconfig*.json`, `pnpm-lock.yaml`, and `process.versions.node`.
+  - `.github/actions/setup-arbor/action.yml` exposes `enable_task_cache` and `ARBOR_TASK_CACHE_DIR` (backed by pinned `actions/cache` on hosted `ubuntu-24.04` runners and `/pnpm-store/.arbor-task-cache` on local `arbor-ci` runners), with atomic temp-dir + `renameSync` writes, 3-entry per-target retention pruning, and fail-open handling on corrupt or missing cache entries.
+  - In `.github/workflows/ci.yml`, `build` restores cached `dist/` + `.tsbuildinfo` before `pnpm build` (`tsc -b` runs incrementally to verify full type/emit soundness) and skips `@arbor/web` Vite rebuilds when `task-cache.mjs web-hit` reports a hit; `static` restores TypeScript `.tsbuildinfo` and maintains incremental `.cache/tsconfig.test.tsbuildinfo`. Release qualification workflows continue building independently from source without cache.
+- **Upgrade 4 — CI Telemetry Scorecard & EMA `tests/ci-timings.json` Auto-Rebalancing (`scripts/ci/ci-telemetry.mjs`)**:
+  - Both `.github/workflows/ci.yml` and `.github/workflows/nightly.yml` emit per-shard Vitest JSON timing reports (`--reporter=verbose --reporter=json --outputFile=".test-results/timings-{unit|functional}-shard-${SHARD}.json"`) alongside verbose logs.
+  - `scripts/ci/ci-telemetry.mjs` scans shard JSON reports recursively (fail-open, zero `statSync`/`lstatSync`/`existsSync` TOCTOU), computes per-lane shard min/max/spread/skew ratios and straggler identification, lists top-10 slowest functional and unit files, flags retried/flaky/failed files, and audits `tests/manifest.json` coverage against `tests/ci-timings.json`.
+  - Appends the **CI Telemetry & Shard Skew Scorecard** to `$GITHUB_STEP_SUMMARY`, uploads structured JSON (`arbor-ci-telemetry-<sha>.json`), and with `--check-drift` computes EMA-smoothed (`alpha = 0.5`) timing updates (ignoring failed, skipped, or zero-duration runs and pruning retired manifest paths), emitting a proposed `ci-timings.rebalanced.json` artifact with simulated 10-shard LPT before/after skew whenever `functional` shard skew exceeds `1.25x` or max relative weight drift reaches `>= 20%` (for files `>= 10s`).
+  - `tests/ci-timings.json` was recalibrated from green hosted `Arbor CI` Run `46648456633` (eliminating `0.0s` phantom-weight entries and underestimated heavy suites on shards 4 and 8), cutting simulated 10-shard LPT spread on Run `46648456633` actuals from `122.12s` (`1.34x`, `356.73s–478.85s`) down to `0.51s` (`1.00x`, `403.93s–404.44s`).
+
 ## PR-CI job DAG (stage-2 target)
 
 plan → {static, build, core(×4 shards), web, integration, security} →
