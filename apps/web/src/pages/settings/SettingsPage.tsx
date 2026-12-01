@@ -261,6 +261,7 @@ function WorkbenchPreferences() {
             name="arbor-locale"
             value="zh-CN"
             checked={locale === "zh-CN"}
+            className="min-w-[12rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="languages" size={15} className="text-primary" />
@@ -274,6 +275,7 @@ function WorkbenchPreferences() {
             name="arbor-locale"
             value="en"
             checked={locale === "en"}
+            className="min-w-[12rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="languages" size={15} className="text-primary" />
@@ -295,6 +297,7 @@ function WorkbenchPreferences() {
             name="arbor-theme"
             value="system"
             checked={preference === "system"}
+            className="min-w-[12rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="monitor" size={15} className="text-primary" />
@@ -308,6 +311,7 @@ function WorkbenchPreferences() {
             name="arbor-theme"
             value="light"
             checked={preference === "light"}
+            className="min-w-[12rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="sun" size={15} className="text-primary" />
@@ -321,6 +325,7 @@ function WorkbenchPreferences() {
             name="arbor-theme"
             value="dark"
             checked={preference === "dark"}
+            className="min-w-[12rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="moon" size={15} className="text-primary" />
@@ -342,7 +347,7 @@ function WorkbenchPreferences() {
             name="workbench-order"
             value="tree-first"
             checked={layout.order === "tree-first"}
-            className="min-w-[10rem] flex-1"
+            className="min-w-[12rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="folder-tree" size={15} className="text-branch" />
@@ -355,7 +360,7 @@ function WorkbenchPreferences() {
             name="workbench-order"
             value="conversation-first"
             checked={layout.order === "conversation-first"}
-            className="min-w-[10rem] flex-1"
+            className="min-w-[12rem] flex-1"
             label={
               <span className="inline-flex items-center gap-1.5">
                 <Icon

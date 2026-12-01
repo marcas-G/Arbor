@@ -13,10 +13,11 @@ const styles = {
   depthSelect:
     "font-sans text-small text-foreground bg-card border border-solid border-border rounded-sm p-[var(--arbor-space-1)_var(--arbor-space-2)]",
   layout:
-    "grid grid-cols-1 gap-ui-4 items-start min-[80rem]:grid-cols-[minmax(0,_1fr)_320px]",
-  detail: "min-w-0 min-[80rem]:sticky min-[80rem]:top-ui-3",
+    "grid grid-cols-1 gap-ui-3 items-start min-[80rem]:grid-cols-[minmax(0,_1fr)_19rem]",
+  detail: "min-w-0 min-[80rem]:sticky min-[80rem]:top-16",
   detailBody: "flex flex-col gap-ui-3",
-  listSection: "min-w-0",
+  listSection:
+    "min-w-0 overflow-hidden rounded-md border border-solid border-border bg-card",
   list: "flex flex-col gap-0.5 m-0 pl-1 list-none",
   node: "flex flex-col gap-ui-1 w-[calc(100%_-_var(--tree-depth,0)*var(--arbor-space-4))] text-left px-ui-3 py-2.5 ms-[calc(var(--tree-depth,_0)_*_var(--arbor-space-4))] bg-transparent border-0 rounded-sm cursor-pointer transition-colors [&:hover]:border-border-strong [&:hover]:bg-surface-subtle [&:focus-visible]:[outline:2px_solid_var(--arbor-focus)] [&:focus-visible]:[outline-offset:1px]",
   nodeSelected: "aria-pressed:bg-accent",
