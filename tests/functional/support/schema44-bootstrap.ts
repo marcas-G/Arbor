@@ -27,6 +27,7 @@ import {
   preflightVerificationEvidenceSnapshot,
   runMigrations,
   splitStatements,
+  V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { backfillRetryVerificationOrigins } from "../../../apps/single-workspace/src/retry-verification-origin-backfill.js";
 import {
@@ -348,9 +349,13 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
   await Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION], {
-          allowOfflineOnly: true,
-        }),
+        runMigrations(
+          [
+            P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
+            V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
+          ],
+          { allowOfflineOnly: true },
+        ),
         layer({ filename: databaseFile }),
       ),
     ),
@@ -365,11 +370,11 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
       ).user_version,
     );
     if (
-      currentVersion !== 57 ||
+      currentVersion !== 58 ||
       currentSchema.prepare("PRAGMA foreign_key_check").all().length > 0
     ) {
       throw new Error(
-        `Functional disposable schema upgrade ended at ${currentVersion} or failed foreign_key_check; expected schema 57.`,
+        `Functional disposable schema upgrade ended at ${currentVersion} or failed foreign_key_check; expected schema 58.`,
       );
     }
   } finally {

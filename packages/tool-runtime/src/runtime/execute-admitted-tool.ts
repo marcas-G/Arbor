@@ -33,6 +33,7 @@ export const executeAdmittedTool = (
   regions: ReadonlyArray<CanonicalResourceRegion>,
   recoveredToolOutcome: ToolExecutionResult | undefined,
   runProcessFor: ReturnType<typeof makeProcessRunner>,
+  webSearch?: import("@arbor/ports").WebSearchPortService,
 ): Effect.Effect<ToolExecutionResult, ToolRuntimeError> => {
   if (recoveredToolOutcome !== undefined) {
     return Effect.succeed(recoveredToolOutcome);
@@ -102,6 +103,7 @@ export const executeAdmittedTool = (
                 ),
               }
             : {}),
+          ...(webSearch === undefined ? {} : { webSearch }),
         }),
         {
           onFailure: (cause) => ({ ok: false as const, cause }),

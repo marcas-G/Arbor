@@ -63,6 +63,10 @@ const OTHER_EVENT_V1_NAMES = [
   "ControlApprovalResolved",
   "ExecutableApprovalRequested",
   "ExecutableApprovalResolved",
+  "WorkspacePermissionModeChanged",
+  "WorkspacePermissionRuleRecorded",
+  "WorkspacePermissionRuleRevoked",
+  "OutcomeUnknownResolved",
 ] as const satisfies ReadonlyArray<
   Exclude<EventTypeName, "VerificationConcluded">
 >;

@@ -76,6 +76,9 @@ const externalOriginPolicies: Readonly<
   ResumeConversationResponse: "authenticated human external response retry",
   CancelConversationResponse:
     "authenticated human external response cancellation",
+  SetWorkspacePermissionMode: "external human governance",
+  RevokeWorkspacePermissionRule: "external human governance",
+  ResolveOutcomeUnknownAction: "external authenticated human",
 };
 
 export interface CommandInputContract {

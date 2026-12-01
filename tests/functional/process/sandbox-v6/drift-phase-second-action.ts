@@ -16,6 +16,7 @@ import {
   child,
   durableSandboxRead,
   operatorCommand,
+  requiredV6eScenarioValue,
   sandboxDecisionDebug,
   type V6eScenarioState,
 } from "./support.js";
@@ -25,13 +26,13 @@ export const v6ePhaseSecondActionDrift = async (
 ): Promise<void> => {
   const { probeLines, executableProbeLines, schedulerProbeLines, stdoutLines } =
     s;
-  const fixture = s.fixture!;
-  const client = s.client!;
-  const project = s.project!;
+  const fixture = requiredV6eScenarioValue(s.fixture, "fixture");
+  const client = requiredV6eScenarioValue(s.client, "client");
+  const project = requiredV6eScenarioValue(s.project, "project");
   const executionId = s.executionId;
   const firstInvocationId = s.firstInvocationId;
-  const initialRead = s.initialRead!;
-  const oldPayload = s.oldPayload!;
+  const initialRead = requiredV6eScenarioValue(s.initialRead, "initialRead");
+  const oldPayload = requiredV6eScenarioValue(s.oldPayload, "oldPayload");
   const firstSettled = s.firstSettled;
   expect(
     executableProbeLines.find(

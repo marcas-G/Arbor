@@ -26,6 +26,8 @@ import {
   ToolRuntimePort,
   TransactionPort,
   TrustedLocalProcessPort,
+  WebSearchPort,
+  WorkspacePermissionStore,
   WorkspaceRepository,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
@@ -128,6 +130,10 @@ export const ToolRuntimeLive = (
       const clock = yield* Clock;
       const environment = yield* ProjectEnvironmentPort;
       const workspaces = yield* Effect.serviceOption(WorkspaceRepository);
+      const webSearch = yield* Effect.serviceOption(WebSearchPort);
+      const workspacePermissions = yield* Effect.serviceOption(
+        WorkspacePermissionStore,
+      );
       const environmentRevisions = yield* Effect.serviceOption(
         EnvironmentRevisionStore,
       );
@@ -364,6 +370,8 @@ export const ToolRuntimeLive = (
             p39BindingEnabled,
             verifiedReplayBinding !== undefined,
             recordNoEffectDenial,
+            workspaces,
+            workspacePermissions,
           );
           if (authorityResolution._tag === "Terminal") {
             return authorityResolution.observation;
@@ -590,6 +598,7 @@ export const ToolRuntimeLive = (
             regions,
             recoveredToolOutcome,
             runProcessFor,
+            Option.isSome(webSearch) ? webSearch.value : undefined,
           );
           return yield* settleToolOutcome(
             intent,

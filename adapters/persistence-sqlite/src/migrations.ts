@@ -12,6 +12,7 @@ import {
   P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
   P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
 } from "./migrations/v40-v44-v54-observation-guards.js";
+import { V58_WORKSPACE_PERMISSION_MODE_MIGRATION } from "./migrations/v58-workspace-permission-mode.js";
 import { P42_PROJECT_RESOURCE_SOURCE_MIGRATION } from "./project-resource-source-migration.js";
 import { P45_RETRY_VERIFICATION_ORIGIN_MIGRATION } from "./retry-verification-origin-migration.js";
 import { P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION } from "./sandbox-policy-and-grant-provenance-migration.js";
@@ -47,10 +48,13 @@ export const P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION = {
   sql: "SELECT 1;",
 } satisfies MigrationFile & { readonly requiresUserVersion: 55 };
 
-export { P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION };
+export {
+  P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
+  V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
+};
 
 /**
- * Schema 57 is the current runtime target. P39 remains an exact privileged
+ * Schema 58 is the current runtime target. P39 remains an exact privileged
  * maintenance-only step and is deliberately absent from this registry; the
  * trusted offline coordinator applies it before this ordinary suffix.
  */
@@ -61,7 +65,7 @@ export const P43_MIGRATION = {
   sql: P43_BLOCKED_WORKEPISODE_MIGRATION.sql,
 } satisfies MigrationFile & { readonly requiresUserVersion: 42 };
 
-export const CURRENT_SCHEMA_VERSION = 57 as const;
+export const CURRENT_SCHEMA_VERSION = 58 as const;
 export const CURRENT_MIGRATIONS: ReadonlyArray<MigrationFile> = Object.freeze([
   ...P38_MIGRATIONS,
   P40_TOOL_OBSERVATION_REPLAY_MIGRATION,
@@ -82,5 +86,6 @@ export const CURRENT_MIGRATIONS: ReadonlyArray<MigrationFile> = Object.freeze([
   P55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
   P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
   P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
+  V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
 ]);
 export const CURRENT_MIGRATION_BASELINE = CURRENT_SCHEMA_VERSION;

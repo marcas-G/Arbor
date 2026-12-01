@@ -76,6 +76,10 @@ const EXPECTED_EVENTS = [
   "HumanMessageSubmitted",
   "ConversationResponseResumed",
   "ConversationResponseCancelled",
+  "WorkspacePermissionModeChanged",
+  "WorkspacePermissionRuleRecorded",
+  "WorkspacePermissionRuleRevoked",
+  "OutcomeUnknownResolved",
 ].sort();
 
 const AGGREGATE_SNAPSHOT_FIELDS = [

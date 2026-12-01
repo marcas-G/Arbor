@@ -17,6 +17,7 @@ import {
   ah10Child,
   pushProbe,
   releaseGate,
+  requiredScenarioValue,
 } from "./support.js";
 import {
   makePreBindingP32Copy,
@@ -28,10 +29,13 @@ export const ah10PhaseLeaseQualification = async (
   s: Ah10ScenarioState,
 ): Promise<void> => {
   const { crashSide, events, targetObjective, priorCommittedCommandId } = s;
-  const fixture = s.fixture!;
-  const oldAction = s.oldAction!;
-  const logicalActionId = s.logicalActionId!;
-  const callRef = s.callRef!;
+  const fixture = requiredScenarioValue(s.fixture, "fixture");
+  const oldAction = requiredScenarioValue(s.oldAction, "oldAction");
+  const logicalActionId = requiredScenarioValue(
+    s.logicalActionId,
+    "logicalActionId",
+  );
+  const callRef = requiredScenarioValue(s.callRef, "callRef");
   const liveOwnerPauseEvidence = s.liveOwnerPauseEvidence;
   const oldLeaseOwnerWorkerId = s.oldLeaseOwnerWorkerId;
   const oldLeaseOwnerIncarnationId = s.oldLeaseOwnerIncarnationId;
@@ -303,7 +307,7 @@ export const ah10PhaseLeaseQualification = async (
             }
           ).user_version,
         ),
-      ).toBe(57);
+      ).toBe(58);
       expect(
         schema57
           .prepare(
@@ -339,11 +343,17 @@ export const ah10PhaseNewGeneration = async (
     recoveryDatabaseFile,
     priorCommittedCommandId,
   } = s;
-  const fixture = s.fixture!;
-  const oldAction = s.oldAction!;
-  const providerTurnId = s.providerTurnId!;
-  const logicalActionId = s.logicalActionId!;
-  const callRef = s.callRef!;
+  const fixture = requiredScenarioValue(s.fixture, "fixture");
+  const oldAction = requiredScenarioValue(s.oldAction, "oldAction");
+  const providerTurnId = requiredScenarioValue(
+    s.providerTurnId,
+    "providerTurnId",
+  );
+  const logicalActionId = requiredScenarioValue(
+    s.logicalActionId,
+    "logicalActionId",
+  );
+  const callRef = requiredScenarioValue(s.callRef, "callRef");
   const newDaemon = await fixture.startAdditionalDaemon({
     entry: ah10Child,
     daemonEnvironment: {
@@ -382,7 +392,7 @@ export const ah10PhaseNewGeneration = async (
   }
   if (crashSide === "legacy-p32-upgrade") {
     const upgraded = readRows(recoveryDatabaseFile);
-    expect(upgraded.schemaVersion).toBe(57);
+    expect(upgraded.schemaVersion).toBe(58);
     expect(upgraded.assignWorkTargetBindings).toHaveLength(0);
     expect(
       upgraded.commands.find(

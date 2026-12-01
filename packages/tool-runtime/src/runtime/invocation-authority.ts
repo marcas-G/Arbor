@@ -1,4 +1,12 @@
-import type { CanonicalResourceRegion } from "@arbor/domain";
+import {
+  type CanonicalResourceRegion,
+  DEFAULT_WORKSPACE_PERMISSION_MODE,
+  resolveEffectiveWorkspacePermissionMode,
+  type Workspace,
+  type WorkspaceId,
+  type WorkspacePermissionLineageEntry,
+  type WorkspacePermissionMode,
+} from "@arbor/domain";
 import {
   type ExecutableApprovalRecord,
   type ExecutableApprovalStoreService,
@@ -10,11 +18,14 @@ import {
   type ToolInvocationStoreService,
   type ToolRuntimeError,
   type TransactionPortService,
+  type WorkspacePermissionStoreService,
+  type WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { actionDigestOf, matchApproval } from "../approval.js";
 import { checkInvocationAuthority } from "../authority.js";
 import { recoveryBindingIdentityMatches } from "../recovery-binding.js";
+import { classifyShellCommand } from "../shell-risk-classifier.js";
 import {
   approvalDenialCode,
   executableApprovalTerminalDenial,
@@ -22,6 +33,101 @@ import {
 } from "./errors.js";
 import type { makeNoEffectSettlement } from "./no-effect-settlement.js";
 import type { ToolExecutor } from "./types.js";
+
+const extractShellCommand = (argumentsJson: string): string | null => {
+  try {
+    const parsed = JSON.parse(argumentsJson) as { readonly command?: unknown };
+    return typeof parsed.command === "string" ? parsed.command : null;
+  } catch {
+    return null;
+  }
+};
+
+const resolveEffectivePermissionAndRules = (input: {
+  readonly context: ToolExecutionContext;
+  readonly tx: TransactionPortService;
+  readonly workspaces: Option.Option<WorkspaceRepositoryService>;
+  readonly workspacePermissions: Option.Option<WorkspacePermissionStoreService>;
+  readonly invocationId: string;
+}) =>
+  Effect.gen(function* () {
+    if (Option.isNone(input.workspacePermissions)) {
+      return {
+        effectiveMode:
+          DEFAULT_WORKSPACE_PERMISSION_MODE as WorkspacePermissionMode,
+        rememberedShellPatterns: [] as ReadonlyArray<string>,
+      };
+    }
+    const store = input.workspacePermissions.value;
+    return yield* input.tx
+      .transact(
+        Effect.gen(function* () {
+          const rules = yield* store.listRules(input.context.workspaceId);
+          const rememberedShellPatterns = rules
+            .filter(
+              (rule) =>
+                rule.toolName === "shell" && rule.commandPattern !== null,
+            )
+            .map((rule) => rule.commandPattern as string);
+          if (Option.isNone(input.workspaces)) {
+            const direct = yield* store.getMode(input.context.workspaceId);
+            return {
+              effectiveMode: Option.isSome(direct)
+                ? direct.value.mode
+                : DEFAULT_WORKSPACE_PERMISSION_MODE,
+              rememberedShellPatterns,
+            };
+          }
+          const modeRecords = yield* store.listModesByProject(
+            input.context.projectId,
+          );
+          const modesByWorkspace = new Map(
+            modeRecords.map((record) => [record.workspaceId, record.mode]),
+          );
+          const lineage: Array<WorkspacePermissionLineageEntry> = [];
+          const visited = new Set<WorkspaceId>();
+          let cursor: WorkspaceId | null = input.context.workspaceId;
+          while (cursor !== null && !visited.has(cursor)) {
+            visited.add(cursor);
+            const ws: Option.Option<Workspace> =
+              yield* input.workspaces.value.findById(cursor);
+            if (Option.isNone(ws)) break;
+            const parentWorkspaceId: WorkspaceId | null =
+              ws.value.parentWorkspaceId ?? null;
+            lineage.push({
+              workspaceId: ws.value.workspaceId,
+              parentWorkspaceId,
+              mode:
+                modesByWorkspace.get(ws.value.workspaceId) ??
+                DEFAULT_WORKSPACE_PERMISSION_MODE,
+            });
+            cursor = parentWorkspaceId;
+          }
+          if (lineage.length === 0) {
+            return {
+              effectiveMode:
+                modesByWorkspace.get(input.context.workspaceId) ??
+                DEFAULT_WORKSPACE_PERMISSION_MODE,
+              rememberedShellPatterns,
+            };
+          }
+          const resolved = resolveEffectiveWorkspacePermissionMode({
+            projectId: input.context.projectId,
+            workspaceId: input.context.workspaceId,
+            lineage,
+          });
+          return {
+            effectiveMode: resolved.effectiveMode,
+            rememberedShellPatterns,
+          };
+        }),
+      )
+      .pipe(
+        Effect.mapError(
+          operationalFailure("AuthorityResolution", input.invocationId),
+        ),
+      );
+  });
 
 /** Check existing invocation authority and approval, without consuming a new approval. */
 export const resolveInvocationAuthority = (
@@ -41,6 +147,8 @@ export const resolveInvocationAuthority = (
   recordNoEffectDenial: ReturnType<
     typeof makeNoEffectSettlement
   >["recordNoEffectDenial"],
+  workspaces: Option.Option<WorkspaceRepositoryService> = Option.none(),
+  workspacePermissions: Option.Option<WorkspacePermissionStoreService> = Option.none(),
 ) =>
   Effect.gen(function* () {
     const resolvedAuthorityFromCurrent = Option.isSome(authorityResolver)
@@ -112,7 +220,58 @@ export const resolveInvocationAuthority = (
       };
     }
 
-    const needsApproval = executor.requiresApproval(intent);
+    const { effectiveMode, rememberedShellPatterns } =
+      yield* resolveEffectivePermissionAndRules({
+        context,
+        tx,
+        workspaces,
+        workspacePermissions,
+        invocationId: String(intent.invocationId),
+      });
+    if (
+      effectiveMode === "Plan" &&
+      context.independentVerificationTarget === undefined &&
+      !hasVerifiedReplayBinding &&
+      (definition.sideEffectSemantics !== "ReadOnly" ||
+        definition.capabilityMetadata.some(
+          (capability) => capability !== "fs:read",
+        ))
+    ) {
+      return {
+        _tag: "Terminal" as const,
+        observation: yield* recordNoEffectDenial(
+          definition.sideEffectSemantics,
+          regions,
+          "InvocationAuthorityDenied",
+        ),
+      };
+    }
+
+    let needsApproval = executor.requiresApproval(intent);
+    if (
+      needsApproval &&
+      context.executableApproval === undefined &&
+      intent.approvalId === null
+    ) {
+      if (effectiveMode === "Bypass") {
+        needsApproval = false;
+      } else if (
+        effectiveMode === "Ask" &&
+        intent.toolName === "shell" &&
+        rememberedShellPatterns.length > 0
+      ) {
+        const command = extractShellCommand(intent.argumentsJson);
+        if (
+          command !== null &&
+          classifyShellCommand(command, {
+            mode: "Ask",
+            rememberedPatterns: rememberedShellPatterns,
+          }).decision === "Allow"
+        ) {
+          needsApproval = false;
+        }
+      }
+    }
     let approvalAlreadyConsumedBySelf = false;
     let currentApprovalRecord: ExecutableApprovalRecord | undefined;
     if (hasVerifiedReplayBinding) {

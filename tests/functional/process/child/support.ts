@@ -127,6 +127,15 @@ export interface Ah10ScenarioState {
   oldRejectedCommandId: string;
 }
 
+export const requiredScenarioValue = <T>(
+  value: T | undefined,
+  name: string,
+): T => {
+  if (value === undefined)
+    throw new Error(`AH10 scenario value missing: ${name}`);
+  return value;
+};
+
 export const createAh10ScenarioState = (
   rawCrashSide: Ah10CrashSide,
 ): Ah10ScenarioState => {

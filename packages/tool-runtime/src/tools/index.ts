@@ -1,18 +1,29 @@
+export * from "./delete.js";
+export * from "./edit.js";
+export * from "./fetch.js";
 export * from "./glob.js";
 export * from "./grep.js";
 export * from "./list.js";
+export * from "./move.js";
+export * from "./network-safety.js";
 export * from "./patch.js";
 export * from "./read.js";
 export * from "./shell.js";
+export * from "./websearch.js";
 export * from "./write.js";
 
 import type { ToolExecutor } from "../runtime.js";
+import { deleteExecutor } from "./delete.js";
+import { editExecutor } from "./edit.js";
+import { fetchExecutor } from "./fetch.js";
 import { globExecutor } from "./glob.js";
 import { grepExecutor } from "./grep.js";
 import { listExecutor } from "./list.js";
+import { moveExecutor } from "./move.js";
 import { patchExecutor } from "./patch.js";
 import { readExecutor } from "./read.js";
 import { shellExecutor } from "./shell.js";
+import { websearchExecutor } from "./websearch.js";
 import { writeExecutor } from "./write.js";
 
 export const BUILTIN_EXECUTORS: ReadonlyArray<ToolExecutor> = [
@@ -21,6 +32,11 @@ export const BUILTIN_EXECUTORS: ReadonlyArray<ToolExecutor> = [
   shellExecutor,
   listExecutor,
   writeExecutor,
+  editExecutor,
+  deleteExecutor,
+  moveExecutor,
   globExecutor,
   grepExecutor,
+  fetchExecutor,
+  websearchExecutor,
 ];

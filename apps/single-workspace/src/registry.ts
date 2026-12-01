@@ -20,12 +20,15 @@ import {
   makeRecordVerificationEvidenceHandler,
   makeResolveControlApprovalHandler,
   makeResolveExecutableApprovalHandler,
+  makeResolveOutcomeUnknownActionHandler,
   makeResumeConversationResponseHandler,
   makeRetryVerificationHandler,
   makeRevokePermissionHandler,
+  makeRevokeWorkspacePermissionRuleHandler,
   makeSatisfyDependencyHandler,
   makeSelectCurrentWorkHandler,
   makeSendMessageHandler,
+  makeSetWorkspacePermissionModeHandler,
   makeStartVerificationHandler,
   makeSteerWorkHandler,
   makeSubmitHumanMessageHandler,
@@ -69,6 +72,8 @@ import {
   type InboxProjectionStoreService,
   MessageStore,
   type MessageStoreService,
+  OutcomeUnknownDispositionStore,
+  type OutcomeUnknownDispositionStoreService,
   PermissionGrantRepository,
   type PermissionGrantRepositoryService,
   ProjectRepository,
@@ -86,6 +91,8 @@ import {
   WorkContractRevisionRepository,
   WorkReadmissionGateStore,
   WorkRepository,
+  WorkspacePermissionStore,
+  type WorkspacePermissionStoreService,
   WorkspaceRepository,
   WorkspaceResourceActivationStore,
   WorkspaceSandboxAuthorizationInitializationPort,
@@ -108,6 +115,26 @@ const executableApprovalStoreUnavailable: ExecutableApprovalStoreService = {
   expireDue: () => Effect.succeed([]),
   cancelForExecution: () => Effect.succeed([]),
 };
+
+const workspacePermissionStoreUnavailable: WorkspacePermissionStoreService = {
+  getMode: () => Effect.succeed(Option.none()),
+  listModesByProject: () => Effect.succeed([]),
+  setMode: () => Effect.die(new Error("WorkspacePermissionStoreUnavailable")),
+  listRules: () => Effect.succeed([]),
+  findRuleById: () => Effect.succeed(Option.none()),
+  putRule: () => Effect.die(new Error("WorkspacePermissionStoreUnavailable")),
+  revokeRule: () =>
+    Effect.die(new Error("WorkspacePermissionStoreUnavailable")),
+};
+
+const outcomeUnknownDispositionStoreUnavailable: OutcomeUnknownDispositionStoreService =
+  {
+    record: () =>
+      Effect.die(new Error("OutcomeUnknownDispositionStoreUnavailable")),
+    findByExecution: () => Effect.succeed([]),
+    listByWork: () => Effect.succeed([]),
+    listResolvedExecutionIds: () => Effect.succeed([]),
+  };
 
 /**
  * The slice's command handler registry: P1 commands (CreateProject /
@@ -203,6 +230,20 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
       const sandboxPolicyDecisions = yield* SandboxPolicyDecisionStore;
       const workspaceAuthorizations = yield* Effect.serviceOption(
         WorkspaceSandboxAuthorizationStore,
+      );
+      const workspacePermissionsService = yield* Effect.serviceOption(
+        WorkspacePermissionStore,
+      );
+      const workspacePermissions = Option.getOrElse(
+        workspacePermissionsService,
+        () => workspacePermissionStoreUnavailable,
+      );
+      const outcomeUnknownDispositionsService = yield* Effect.serviceOption(
+        OutcomeUnknownDispositionStore,
+      );
+      const outcomeUnknownDispositions = Option.getOrElse(
+        outcomeUnknownDispositionsService,
+        () => outcomeUnknownDispositionStoreUnavailable,
       );
       const workspaceAuthorizationInitialization = yield* Effect.serviceOption(
         WorkspaceSandboxAuthorizationInitializationPort,
@@ -460,6 +501,9 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         makeResolveExecutableApprovalHandler({
           approvals: executableApprovals,
           executions,
+          ...(Option.isSome(workspacePermissionsService)
+            ? { workspacePermissions: workspacePermissionsService.value }
+            : {}),
           now: Option.isSome(clock)
             ? clock.value.now
             : () => Effect.sync(() => new Date().toISOString()),
@@ -580,6 +624,36 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         makeCancelConversationResponseHandler({
           jobs: responseJobs,
         }) as unknown as CommandHandler<unknown, unknown>,
+        eraseCommandHandler(
+          makeSetWorkspacePermissionModeHandler({
+            workspaces,
+            workspacePermissions,
+            ...(Option.isSome(workspaceAuthorizations)
+              ? { authorizations: workspaceAuthorizations.value }
+              : {}),
+            clock: Option.getOrElse(clock, () => ({
+              now: () => Effect.succeed(new Date().toISOString()),
+            })),
+          }),
+        ),
+        eraseCommandHandler(
+          makeRevokeWorkspacePermissionRuleHandler({
+            workspacePermissions,
+            clock: Option.getOrElse(clock, () => ({
+              now: () => Effect.succeed(new Date().toISOString()),
+            })),
+          }),
+        ),
+        eraseCommandHandler(
+          makeResolveOutcomeUnknownActionHandler({
+            works,
+            executions,
+            dispositions: outcomeUnknownDispositions,
+            clock: Option.getOrElse(clock, () => ({
+              now: () => Effect.succeed(new Date().toISOString()),
+            })),
+          }),
+        ),
       ];
       return CommandHandlerRegistry.of({
         lookup: (commandType) => {

@@ -442,6 +442,43 @@ export const ExecutableApprovalResolved = Schema.TaggedStruct(
     reasonCode: Schema.optional(Schema.String),
   },
 );
+export const WorkspacePermissionModeChanged = Schema.TaggedStruct(
+  "WorkspacePermissionModeChanged",
+  {
+    workspaceId: Schema.String,
+    mode: Schema.Literals(["Plan", "Ask", "Bypass"]),
+    humanLocked: Schema.Boolean,
+    revision: Schema.Number,
+    reason: Schema.NullOr(Schema.String),
+  },
+);
+export const WorkspacePermissionRuleRecorded = Schema.TaggedStruct(
+  "WorkspacePermissionRuleRecorded",
+  {
+    ruleId: Schema.String,
+    workspaceId: Schema.String,
+    toolName: Schema.String,
+    commandPattern: Schema.NullOr(Schema.String),
+  },
+);
+export const WorkspacePermissionRuleRevoked = Schema.TaggedStruct(
+  "WorkspacePermissionRuleRevoked",
+  {
+    ruleId: Schema.String,
+    workspaceId: Schema.String,
+  },
+);
+export const OutcomeUnknownResolved = Schema.TaggedStruct(
+  "OutcomeUnknownResolved",
+  {
+    dispositionId: Schema.String,
+    workId: Schema.String,
+    executionId: Schema.String,
+    actionId: Schema.String,
+    disposition: Schema.Literals(["MarkCompleted", "Abandon", "ReExecute"]),
+    note: Schema.NullOr(Schema.String),
+  },
+);
 
 export const DomainEventPayload = Schema.Union([
   ProjectCreated,
@@ -504,6 +541,10 @@ export const DomainEventPayload = Schema.Union([
   ControlApprovalResolved,
   ExecutableApprovalRequested,
   ExecutableApprovalResolved,
+  WorkspacePermissionModeChanged,
+  WorkspacePermissionRuleRecorded,
+  WorkspacePermissionRuleRevoked,
+  OutcomeUnknownResolved,
 ]);
 
 export type DomainEventPayload = Schema.Schema.Type<typeof DomainEventPayload>;
@@ -568,6 +609,10 @@ export const EVENT_CATALOG = {
   ControlApprovalResolved,
   ExecutableApprovalRequested,
   ExecutableApprovalResolved,
+  WorkspacePermissionModeChanged,
+  WorkspacePermissionRuleRecorded,
+  WorkspacePermissionRuleRevoked,
+  OutcomeUnknownResolved,
 } as const;
 
 export type EventTypeName = keyof typeof EVENT_CATALOG;

@@ -7,11 +7,14 @@ export const requestedMountRefs = (
   try {
     const parsed = JSON.parse(argumentsJson) as {
       target?: { readonly mount?: unknown };
+      source?: { readonly mount?: unknown };
       cwd?: { readonly mount?: unknown };
     };
-    return [parsed.target?.mount, parsed.cwd?.mount].filter(
-      (value): value is string => typeof value === "string",
-    );
+    return [
+      parsed.target?.mount,
+      parsed.source?.mount,
+      parsed.cwd?.mount,
+    ].filter((value): value is string => typeof value === "string");
   } catch {
     return [];
   }
@@ -77,6 +80,54 @@ export const requestedFilesystemTarget = (
     };
   } catch {
     return { _tag: "Invalid" };
+  }
+};
+
+export const requestedFilesystemTargets = (
+  argumentsJson: string,
+  root: FilesystemAddress,
+): ReadonlyArray<
+  | { readonly _tag: "Invalid" }
+  | {
+      readonly _tag: "Address";
+      readonly address: Extract<ResourceAddress, { readonly _tag: "FileTree" }>;
+    }
+> => {
+  try {
+    const parsed = JSON.parse(argumentsJson) as {
+      target?: { readonly mount?: unknown; readonly path?: unknown };
+      source?: { readonly mount?: unknown; readonly path?: unknown };
+    };
+    const candidates = [parsed.source, parsed.target].filter(
+      (value): value is { readonly mount?: unknown; readonly path?: unknown } =>
+        value !== undefined,
+    );
+    return candidates.map((candidate) => {
+      if (
+        candidate.mount !== "workspace" ||
+        typeof candidate.path !== "string" ||
+        candidate.path.length === 0 ||
+        isAbsolute(candidate.path)
+      ) {
+        return { _tag: "Invalid" as const };
+      }
+      const rootPath = resolve(root.path);
+      const targetPath = resolve(rootPath, candidate.path);
+      const within = relative(rootPath, targetPath);
+      if (
+        within === ".." ||
+        within.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) ||
+        isAbsolute(within)
+      ) {
+        return { _tag: "Invalid" as const };
+      }
+      return {
+        _tag: "Address" as const,
+        address: { _tag: "FileTree" as const, path: targetPath },
+      };
+    });
+  } catch {
+    return [{ _tag: "Invalid" }];
   }
 };
 

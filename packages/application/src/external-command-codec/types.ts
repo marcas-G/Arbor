@@ -36,11 +36,14 @@ import type {
 import type { RecordDecisionPayload } from "../commands/record-decision.js";
 import type { ResolveControlApprovalPayload } from "../commands/resolve-control-approval.js";
 import type { ResolveExecutableApprovalPayload } from "../commands/resolve-executable-approval.js";
+import type { ResolveOutcomeUnknownActionPayload } from "../commands/resolve-outcome-unknown.js";
 import type { RetryVerificationPayload } from "../commands/retry-verification.js";
 import type { RevokePermissionPayload } from "../commands/revoke-permission.js";
+import type { RevokeWorkspacePermissionRulePayload } from "../commands/revoke-workspace-permission-rule.js";
 import type { SatisfyDependencyPayload } from "../commands/satisfy-dependency.js";
 import type { SelectCurrentWorkPayload } from "../commands/select-current-work.js";
 import type { SendMessagePayload } from "../commands/send-message.js";
+import type { SetWorkspacePermissionModePayload } from "../commands/set-workspace-permission-mode.js";
 import type { StartVerificationPayload } from "../commands/start-verification.js";
 import type { SteerWorkPayload } from "../commands/steer-work.js";
 import type { SubmitHumanMessagePayload } from "../commands/submit-human-message.js";
@@ -81,7 +84,10 @@ export type RegisteredCommandType =
   | "RevokePermission"
   | "SubmitHumanMessage"
   | "ResumeConversationResponse"
-  | "CancelConversationResponse";
+  | "CancelConversationResponse"
+  | "SetWorkspacePermissionMode"
+  | "RevokeWorkspacePermissionRule"
+  | "ResolveOutcomeUnknownAction";
 
 /** Server-selected wire contract, independent of Handler schema and receipt
  * fingerprint algorithm versions. It is never persisted in a receipt. */
@@ -179,6 +185,9 @@ export interface ExternalCommandPayloadMap {
   readonly SubmitHumanMessage: SubmitHumanMessagePayload;
   readonly ResumeConversationResponse: ResumeConversationResponsePayload;
   readonly CancelConversationResponse: CancelConversationResponsePayload;
+  readonly SetWorkspacePermissionMode: SetWorkspacePermissionModePayload;
+  readonly RevokeWorkspacePermissionRule: RevokeWorkspacePermissionRulePayload;
+  readonly ResolveOutcomeUnknownAction: ResolveOutcomeUnknownActionPayload;
 }
 
 type ExternalCompletedResult = Exclude<

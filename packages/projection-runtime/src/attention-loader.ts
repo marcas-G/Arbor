@@ -56,6 +56,7 @@ import {
   type WorkOwnerFact,
   type WorkspaceVacancyFact,
 } from "./attention.js";
+import { filterUnresolvedOutcomeUnknownEvents } from "./attention-loader-outcome-unknown.js";
 import type {
   ProjectionIntegrityFailure,
   ProjectionReadError,
@@ -1203,20 +1204,17 @@ export const loadAttentionFacts = (
         allowWorkspaceEpisode: true,
       });
     }
-
     const activeExecutions = yield* activeWorkBoundExecutions(
       projectId,
       sourceReferences,
       deps,
     );
-
     const executionSettlements: ReadonlyArray<ExecutionSettlementFact> =
       executionFacts.map((fact) => ({
         executionId: fact.executionId,
         settled: fact.settlement !== null,
         settledAt: fact.settledAt,
       }));
-
     const openVerificationFacts: Array<OpenVerificationFact> = [];
     for (const verification of openVerifications) {
       if (verification.state.status !== "Open") {
@@ -1254,15 +1252,17 @@ export const loadAttentionFacts = (
       deps.listAnyProducerSettledWaits === undefined
         ? []
         : yield* deps.listAnyProducerSettledWaits(projectId);
-
     return {
       unfulfillableEvents,
       deadlockEvents,
       safetyStopSettlements: safetyStopSettlements.filter((fact) =>
         activeExecutions.has(fact.executionId),
       ),
-      reconciliationEscalatedEvents: escalationEvents.filter((fact) =>
-        activeExecutions.has(fact.executionId),
+      reconciliationEscalatedEvents: filterUnresolvedOutcomeUnknownEvents(
+        events,
+        projectId,
+        escalationEvents,
+        activeExecutions,
       ),
       assignWorkBindingFailureEvents: assignWorkBindingFailureEvents.filter(
         (fact) => activeExecutions.has(fact.executionId),

@@ -416,6 +416,33 @@ export type VerifiedCommandAuthority =
       readonly semanticRequestFingerprint: SemanticRequestFingerprint;
       readonly projectId: ProjectId;
       readonly permissionGrantId: PermissionGrantId;
+    }
+  | {
+      readonly _tag: "SetWorkspacePermissionModeAuthority";
+      readonly principal: Principal;
+      readonly commandId: CommandId;
+      readonly semanticRequestFingerprint: SemanticRequestFingerprint;
+      readonly projectId: ProjectId;
+      readonly workspaceId: WorkspaceId;
+    }
+  | {
+      readonly _tag: "RevokeWorkspacePermissionRuleAuthority";
+      readonly principal: Principal;
+      readonly commandId: CommandId;
+      readonly semanticRequestFingerprint: SemanticRequestFingerprint;
+      readonly projectId: ProjectId;
+      readonly workspaceId: WorkspaceId;
+      readonly ruleId: string;
+    }
+  | {
+      readonly _tag: "ResolveOutcomeUnknownAuthority";
+      readonly principal: Principal;
+      readonly commandId: CommandId;
+      readonly semanticRequestFingerprint: SemanticRequestFingerprint;
+      readonly projectId: ProjectId;
+      readonly workId: WorkId;
+      readonly executionId: ExecutionId;
+      readonly actionId: string;
     };
 
 /**

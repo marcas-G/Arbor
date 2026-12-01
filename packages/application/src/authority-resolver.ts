@@ -17,6 +17,7 @@ import type {
   VerificationId,
   WorkId,
   WorkspaceId,
+  WorkspacePermissionMode,
   WorkspacePolicy,
   WorkspaceSandboxAuthorizationSnapshot,
 } from "@arbor/domain";
@@ -33,6 +34,11 @@ import type {
 } from "@arbor/ports";
 import { Context, Effect, Layer } from "effect";
 import type { CommandAuthorityFact } from "./authority.js";
+import { authorizeInvocation } from "./authority-resolver-invocation.js";
+import {
+  checkWorkspacePermissionModeInvocation,
+  resolveWorkspacePermissionModeCommandFact,
+} from "./authority-resolver-workspace-modes.js";
 import type { GatewayEnvelope } from "./gateway.js";
 
 /**
@@ -114,6 +120,13 @@ export interface CanonicalAuthorityFacts {
     readonly state: string;
     readonly revision: number;
   };
+  readonly workspacePermission?: {
+    readonly workspaceId: WorkspaceId;
+    readonly effectiveMode: WorkspacePermissionMode;
+    readonly parentEffectiveCeiling: WorkspacePermissionMode;
+    readonly humanLocked: boolean;
+    readonly sandboxRevoked: boolean;
+  };
 }
 
 /** P12 `02` §2: parent/child/user override facts (SD §8.1 authority model).
@@ -188,6 +201,7 @@ export interface InvocationDecisionInput {
    * This is standing capability, not a synthetic PermissionGrant and not an
    * exact-action approval. */
   readonly workspaceAuthorizationCapabilities?: ReadonlyArray<string>;
+  readonly workspacePermissionMode?: WorkspacePermissionMode;
   readonly governance: ParentUserGovernanceFacts;
   readonly policy: ProjectPolicy | WorkspacePolicy;
   readonly delegationDepth: number;
@@ -497,6 +511,12 @@ const externalRuntimeFact = (
     executionId,
   });
 };
+
+const workspacePermissionModeCommandTypes = new Set([
+  "SetWorkspacePermissionMode",
+  "RevokeWorkspacePermissionRule",
+  "ResolveOutcomeUnknownAction",
+]);
 
 const governanceCommandFact = (
   input: AuthorityDecisionInput,
@@ -1336,80 +1356,37 @@ const resolve = (
     }
     return externalRuntimeFact(input, commandType);
   }
+  if (workspacePermissionModeCommandTypes.has(commandType)) {
+    return resolveWorkspacePermissionModeCommandFact(input, {
+      isAuthenticatedHuman,
+      governanceAuthorizes,
+      denyCommand,
+    });
+  }
   return governanceCommandFact(input);
 };
 
-const authorizeInvocation = (
-  input: InvocationDecisionInput,
-): Effect.Effect<ReadonlyArray<string>, InvocationResolutionError, never> => {
-  const requested = input.intent.requestedCapabilities;
-  const ceiling = readPolicyNumber(input.policy, "delegationCeiling", 0);
-  if (input.executionRole !== "Verifier" && input.delegationDepth > ceiling) {
-    return Effect.fail({
-      _tag: "DelegationCeilingExceeded",
-      delegationDepth: input.delegationDepth,
-      ceiling,
+const authorizeInvocationForInput = (input: InvocationDecisionInput) =>
+  Effect.gen(function* () {
+    yield* checkWorkspacePermissionModeInvocation(input);
+    return yield* authorizeInvocation(input, {
+      readPolicyNumber,
+      isAuthenticatedHuman,
+      hasMatchingGrant: (candidate, capability) =>
+        matchGrant(candidate.grants, capability, candidate.workspaceId, {
+          principal: candidate.principal,
+          workspaceId: candidate.workspaceId,
+          executionId: candidate.executionId,
+          now: candidate.now,
+        }) === "Match",
     });
-  }
-  if (input.executionRole === "Verifier") {
-    const verifierCapabilities = new Set(["fs:read", "shell:exec"]);
-    const allowed = requested.filter((capability) =>
-      verifierCapabilities.has(capability),
-    );
-    if (allowed.length !== requested.length) {
-      return Effect.fail({
-        _tag: "CapabilityCeilingExceeded",
-        requested,
-        allowed,
-      });
-    }
-    return Effect.succeed(allowed);
-  }
-  if (isAuthenticatedHuman(input)) {
-    return Effect.succeed([...requested]);
-  }
-  if (requested.every((capability) => capability === "fs:read")) {
-    return Effect.succeed([...requested]);
-  }
-  const covered = new Set(input.workspaceAuthorizationCapabilities ?? []);
-  if (requested.every((capability) => covered.has(capability))) {
-    return Effect.succeed([...requested]);
-  }
-  if (input.grants.length === 0) {
-    return Effect.fail({
-      _tag: "NoApplicableGrant",
-      principal: input.principal,
-      toolName: input.intent.toolName,
-    });
-  }
-  for (const requestedCapability of requested) {
-    if (
-      matchGrant(input.grants, requestedCapability, input.workspaceId, {
-        principal: input.principal,
-        workspaceId: input.workspaceId,
-        executionId: input.executionId,
-        now: input.now,
-      }) === "Match"
-    ) {
-      covered.add(requestedCapability);
-    }
-  }
-  const allowed = requested.filter((capability) => covered.has(capability));
-  if (allowed.length !== requested.length) {
-    return Effect.fail({
-      _tag: "CapabilityCeilingExceeded",
-      requested,
-      allowed,
-    });
-  }
-  return Effect.succeed(allowed);
-};
+  });
 
 const resolveInvocation = (
   input: InvocationDecisionInput,
 ): Effect.Effect<InvocationAuthority, InvocationResolutionError, never> =>
   Effect.gen(function* () {
-    const allowedCapabilities = yield* authorizeInvocation(input);
+    const allowedCapabilities = yield* authorizeInvocationForInput(input);
     const ttl = readPolicyNumber(input.policy, "authorityTtlSeconds", 900);
     return {
       principal: input.principal,
@@ -1454,7 +1431,7 @@ const resolveApproval = (
   input: InvocationDecisionInput,
 ): Effect.Effect<InvocationApproval, InvocationResolutionError, never> =>
   Effect.gen(function* () {
-    yield* authorizeInvocation(input);
+    yield* authorizeInvocationForInput(input);
     const ttl = readPolicyNumber(input.policy, "authorityTtlSeconds", 900);
     return {
       approvalId: deterministicApprovalId(input),

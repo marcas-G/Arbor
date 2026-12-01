@@ -580,6 +580,15 @@ export interface V6eScenarioState {
   freshOldPayload: ReturnType<typeof policyPayload> | undefined;
 }
 
+export const requiredV6eScenarioValue = <T>(
+  value: T | undefined,
+  name: string,
+): T => {
+  if (value === undefined)
+    throw new Error(`V6-E scenario value missing: ${name}`);
+  return value;
+};
+
 export const createV6eScenarioState = (): V6eScenarioState => {
   const marker = `V6-E-${crypto.randomUUID().slice(0, 8)}`;
   const daemonEnvironment: Record<string, string> = {};

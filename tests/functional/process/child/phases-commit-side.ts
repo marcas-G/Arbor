@@ -12,6 +12,7 @@ import {
   ah10Child,
   releaseGate,
   removeBindingForLegacyFixture,
+  requiredScenarioValue,
   retargetBindingToSibling,
   retireTargetAfterCommit,
 } from "./support.js";
@@ -41,10 +42,13 @@ export const ah10PhasePinOldAction = async (
     childWorkspaceId,
     parentWorkId,
   } = s;
-  const fixture = s.fixture!;
-  const client = s.client!;
-  const project = s.project!;
-  const seedParentWork = s.seedParentWork!;
+  const fixture = requiredScenarioValue(s.fixture, "fixture");
+  const client = requiredScenarioValue(s.client, "client");
+  const project = requiredScenarioValue(s.project, "project");
+  const seedParentWork = requiredScenarioValue(
+    s.seedParentWork,
+    "seedParentWork",
+  );
   await fixture.crash();
   await fixture.restart({
     entry: ah10Child,
@@ -239,13 +243,19 @@ export const ah10PhaseCommitSide = async (
     grantRows,
     assignmentGrantId,
   } = s;
-  const fixture = s.fixture!;
-  const client = s.client!;
-  const project = s.project!;
-  const oldAction = s.oldAction!;
-  const providerTurnId = s.providerTurnId!;
-  const logicalActionId = s.logicalActionId!;
-  const callRef = s.callRef!;
+  const fixture = requiredScenarioValue(s.fixture, "fixture");
+  const client = requiredScenarioValue(s.client, "client");
+  const project = requiredScenarioValue(s.project, "project");
+  const oldAction = requiredScenarioValue(s.oldAction, "oldAction");
+  const providerTurnId = requiredScenarioValue(
+    s.providerTurnId,
+    "providerTurnId",
+  );
+  const logicalActionId = requiredScenarioValue(
+    s.logicalActionId,
+    "logicalActionId",
+  );
+  const callRef = requiredScenarioValue(s.callRef, "callRef");
   if (
     crashSide === "committed" ||
     crashSide === "corrupt-sibling" ||

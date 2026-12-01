@@ -255,4 +255,31 @@ describe("shell tool + policy", () => {
       }
     }
   });
+
+  it("settles timedOut shell execution as OutcomeUnknown instead of RuntimeFailure", async () => {
+    const timedOutProcess: SandboxProcessRunner = () =>
+      Effect.succeed({
+        _tag: "Completed" as const,
+        exitCode: 124,
+        stdout: "partial",
+        stderr: "",
+        timedOut: true,
+        truncated: false,
+      });
+
+    const result = await Effect.runPromise(
+      diagnosticShellExecutor.execute({
+        intent: intent("pnpm test"),
+        definition: {} as never,
+        context,
+        sandbox,
+        regions: [],
+        runProcess: timedOutProcess,
+      }),
+    );
+    expect(result.settlement).toEqual({
+      _tag: "OutcomeUnknown",
+      reconciliationRefs: ["tin_x"],
+    });
+  });
 });

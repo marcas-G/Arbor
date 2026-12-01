@@ -519,6 +519,7 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
     expectedRevision: revision,
     decision: enumRule("Approve", "Reject"),
     reason: nullable(string),
+    rememberForWorkspace: optional(boolean),
   }),
   SteerWork: object({
     workId: id("WorkId"),
@@ -675,5 +676,22 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
   CancelConversationResponse: object({
     messageId: id("MessageId"),
     expectedJobRevision: revision,
+  }),
+  SetWorkspacePermissionMode: object({
+    workspaceId: id("WorkspaceId"),
+    permissionMode: enumRule("Plan", "Ask", "Bypass"),
+    expectedRevision: optional(revision),
+    reason: optional(nullable(string)),
+  }),
+  RevokeWorkspacePermissionRule: object({
+    workspaceId: id("WorkspaceId"),
+    ruleId: nonEmptyString,
+  }),
+  ResolveOutcomeUnknownAction: object({
+    workId: id("WorkId"),
+    executionId: id("ExecutionId"),
+    actionId: nonEmptyString,
+    disposition: enumRule("MarkCompleted", "Abandon", "ReExecute"),
+    note: optional(nullable(string)),
   }),
 };

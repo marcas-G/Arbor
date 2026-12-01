@@ -100,6 +100,7 @@ import {
   makeP39RecoveryEvidenceStoreLive,
   makeRecoveryAttentionFactStoreLive,
   makeTransactionPortLive,
+  OutcomeUnknownDispositionStoreLive,
   OwnershipWriteServiceLive,
   OwnershipWriteServiceWithQualificationProbe,
   P12_MIGRATIONS,
@@ -143,6 +144,7 @@ import {
   WorkContractRevisionRepositoryLive,
   WorkReadmissionGateStoreLive,
   WorkRepositoryLive,
+  WorkspacePermissionStoreLive,
   WorkspaceRepositoryLive,
   type WorkspaceResourceActivationQualificationProbe,
   WorkspaceResourceActivationStoreLive,
@@ -175,6 +177,7 @@ import {
   type ModelDeployment,
   makeProviderRegistry,
   makeToolReconciliationProfileRegistry,
+  type OutcomeUnknownDispositionStore,
   OwnershipWriteService,
   type PermissionGrantRepository,
   type PersistenceHealthProbe,
@@ -214,6 +217,7 @@ import {
   type WorkReadmissionGateStore,
   WorkRepository,
   type WorkspaceKnowledgePort,
+  type WorkspacePermissionStore,
   type WorkspacePlacementPort,
   WorkspaceRepository,
   WorkspaceSandboxAuthorizationStore,
@@ -240,7 +244,6 @@ import { SecretEnvLive } from "@arbor/secret-env";
 import { SecretFileLive } from "@arbor/secret-file";
 import {
   ArtifactServiceLive,
-  BUILTIN_EXECUTORS,
   ReconciliationSourceLive,
   ResourceAdmissionLive,
   ToolCatalogPortLive,
@@ -292,6 +295,7 @@ import {
   type TransportBoundary,
   TransportBoundaryLive,
 } from "./production.js";
+import { productionToolExecutors } from "./production-tool-executors.js";
 import { makeProjectResourceProfilePort } from "./project-resource-profiles.js";
 import { ProjectionQueryPortLive } from "./projection-query.js";
 import { INLINE_SECRET_REF } from "./provider-config.js";
@@ -323,6 +327,10 @@ import { openNetworkProxyBroker } from "./transport/network-proxy-broker.js";
 import { openNetworkProxyBrokerV2 } from "./transport/network-proxy-broker-v2.js";
 import { assertNoIncompleteRestore } from "./user-data-restore-guard.js";
 import { WorkspaceKnowledgePortLive } from "./workspace-knowledge.js";
+import {
+  type WorkspacePermissionService,
+  WorkspacePermissionServiceLive,
+} from "./workspace-permission-service.js";
 import { WorkspacePlacementPortLive } from "./workspace-placement.js";
 import { makeWorkspaceSandboxPolicyBindingService } from "./workspace-sandbox-policy-binding.js";
 
@@ -563,6 +571,9 @@ export type SingleWorkspaceServices =
   | SnapshotRetention
   | RuntimeIdentity
   | WorkspaceKnowledgePort
+  | WorkspacePermissionService
+  | WorkspacePermissionStore
+  | OutcomeUnknownDispositionStore
   | WorkspacePlacementPort;
 
 /** One production construction path shared by composition and qualification
@@ -936,6 +947,8 @@ const buildSingleWorkspaceLayerInternal = (
     Layer.provide(PermissionGrantRepositoryLive, infra),
     Layer.provide(SandboxPolicyDecisionStoreLive, infra),
     Layer.provide(WorkspaceSandboxAuthorizationStoreLive, infra),
+    Layer.provide(WorkspacePermissionStoreLive, infra),
+    Layer.provide(OutcomeUnknownDispositionStoreLive, infra),
     Layer.provide(SandboxPolicyRequirementReadPortLive, infra),
     candidateBoundarySources,
     candidateBoundaryReadPortLayer,
@@ -1040,7 +1053,7 @@ const buildSingleWorkspaceLayerInternal = (
   );
   const toolRuntime = Layer.provide(
     ToolRuntimeLive(
-      config.testOnlyToolReconciliation?.executors ?? BUILTIN_EXECUTORS,
+      config.testOnlyToolReconciliation?.executors ?? productionToolExecutors,
       {
         processExecutionMode: config.processExecutionMode ?? "Disabled",
         nativeOsSupportedTupleAvailable,
@@ -1307,7 +1320,6 @@ const buildSingleWorkspaceLayerInternal = (
     WorkflowSignalConsumerLive,
     Layer.mergeAll(repos, scheduler),
   );
-
   const coreAll = Layer.mergeAll(
     infra,
     repos,
@@ -1337,15 +1349,6 @@ const buildSingleWorkspaceLayerInternal = (
     projectResourceProfilePort,
     nativeSandboxProcessPort,
   );
-
-  // --- B-7 production deployment surfaces (composition-root wiring) ---------
-  //
-  // The authority resolver is the pure fact producer; the remote-worker
-  // mediation is the control-plane fenced submission entry point; the
-  // projection query port binds the P10 read faces; the transport boundary
-  // assembles the P12 shells over the composition-root submission face; the
-  // production daemon drives migrate -> T1 recovery -> offset consumer loops;
-  // health/usage are the operational plane (B-8).
   const recordEnvironmentChange = Layer.provide(
     RecordEnvironmentChangeLive,
     Layer.mergeAll(infra, repos),
@@ -1374,8 +1377,7 @@ const buildSingleWorkspaceLayerInternal = (
   );
   const transportBoundary = Layer.provide(
     TransportBoundaryLive(
-      // Local single-user form: no configured authenticator = localhost
-      // desktop process (every request is the local principal, no login).
+      // Local single-user form: every request is the localhost principal.
       config.authenticator ?? makeLocalAuthenticator(),
       governance,
       config.authenticator !== undefined,
@@ -1461,8 +1463,11 @@ const buildSingleWorkspaceLayerInternal = (
     SnapshotRetentionLive(blobRoot),
     coreAll,
   );
+  const workspacePermissionService = Layer.provide(
+    WorkspacePermissionServiceLive,
+    Layer.mergeAll(coreAll, authorityResolver),
+  );
   const usage = UsageServiceLive;
-
   const all = Layer.mergeAll(
     coreAll,
     retireWorkspaceService,
@@ -1477,6 +1482,7 @@ const buildSingleWorkspaceLayerInternal = (
     productionDaemon,
     recordEnvironmentChange,
     snapshotRetention,
+    workspacePermissionService,
     usage,
   );
   const latestSupportedSchema = CURRENT_MIGRATION_BASELINE;
@@ -1485,9 +1491,7 @@ const buildSingleWorkspaceLayerInternal = (
       Effect.gen(function* () {
         try {
           config.startupDiagnosticProbe?.("p39.schema-validation.before");
-        } catch {
-          // Test-only startup diagnostics are non-authoritative.
-        }
+        } catch {}
         if (preparedDatabase !== undefined) {
           const lock = databaseWriterLockFilename(primaryDatabaseFilename);
           if (
@@ -1528,7 +1532,6 @@ const buildSingleWorkspaceLayerInternal = (
     ),
     base,
   );
-
   if (preparedDatabase === undefined) {
     return Layer.provide(
       all,
@@ -1549,7 +1552,6 @@ const buildSingleWorkspaceLayerInternal = (
     p39StartupGate,
   ) as Layer.Layer<SingleWorkspaceServices>;
 };
-
 /** Production composition has no TrustedLocal escape hatch. */
 export const buildSingleWorkspaceLayer = (
   config: SingleWorkspaceConfig,
@@ -1557,7 +1559,6 @@ export const buildSingleWorkspaceLayer = (
   assertNoIncompleteRestore(config.databaseFile);
   return buildSingleWorkspaceLayerInternal(config, false);
 };
-
 /** Internal functional-qualification seam. This is intentionally not re-exported
  * from the package entry point and is only used by tests/functional fixtures. */
 export const buildFunctionalTestSingleWorkspaceLayer = (
@@ -1568,7 +1569,6 @@ export const buildFunctionalTestSingleWorkspaceLayer = (
     config,
     allowTrustedLocalForFunctionalTests,
   );
-
 export {
   CURRENT_MIGRATIONS,
   P12_MIGRATIONS,

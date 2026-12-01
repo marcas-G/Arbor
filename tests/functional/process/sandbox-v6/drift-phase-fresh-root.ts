@@ -25,6 +25,7 @@ import {
   freshWorkspacePurpose,
   insertProductionPrimaryWorktree,
   policyPayload,
+  requiredV6eScenarioValue,
   type V6eScenarioState,
   type WorkspaceDetailForSandbox,
 } from "./support.js";
@@ -33,7 +34,7 @@ export const v6ePhaseFirstOutcome = async (
   s: V6eScenarioState,
 ): Promise<void> => {
   const { executableProbeLines, schedulerProbeLines, stdoutLines } = s;
-  const fixture = s.fixture!;
+  const fixture = requiredV6eScenarioValue(s.fixture, "fixture");
   const executionId = s.executionId;
   const firstInvocationId = s.firstInvocationId;
   await fixture.crash();
@@ -137,12 +138,15 @@ export const v6ePhaseFreshRootPreDrift = async (
   s: V6eScenarioState,
 ): Promise<void> => {
   const { marker, probeLines, scriptedProviderTrace, diagnosticState } = s;
-  const fixture = s.fixture!;
-  const client = s.client!;
-  const _project = s.project!;
+  const fixture = requiredV6eScenarioValue(s.fixture, "fixture");
+  const client = requiredV6eScenarioValue(s.client, "client");
+  const _project = requiredV6eScenarioValue(s.project, "project");
   const executionId = s.executionId;
-  const firstSettled = s.firstSettled!;
-  const firstStepState = s.firstStepState!;
+  const firstSettled = requiredV6eScenarioValue(s.firstSettled, "firstSettled");
+  const firstStepState = requiredV6eScenarioValue(
+    s.firstStepState,
+    "firstStepState",
+  );
   const firstActionState = s.firstActionState;
   expect(firstActionState).toMatchObject({
     state: "TerminalRejected",
