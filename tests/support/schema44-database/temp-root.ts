@@ -72,10 +72,13 @@ export const defaultSupportedTempParent = (): string => {
     return tmpdir();
   }
   // P39 report sidecar validation explicitly rejects paths inside os.tmpdir(),
-  // so Linux test roots must live outside tmpdir() under the workspace .ci-tmp.
-  const ciTmp = ensurePrivateDirectory(join(process.cwd(), ".ci-tmp"));
+  // and CI sets TMPDIR=$GITHUB_WORKSPACE/.ci-tmp in static jobs, so Linux test
+  // roots must live in a sibling workspace directory outside .ci-tmp/tmpdir().
+  const p39Base = ensurePrivateDirectory(
+    join(process.cwd(), ".arbor-p39-test-tmp"),
+  );
   const fallbackParent = ensurePrivateDirectory(
-    join(ciTmp, `schema42-${process.pid}`),
+    join(p39Base, `schema42-${process.pid}`),
   );
   if (!registeredFallbackParents.has(fallbackParent)) {
     registeredFallbackParents.add(fallbackParent);

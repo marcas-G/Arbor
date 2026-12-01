@@ -328,12 +328,21 @@ export const runInboxRebuild = async (
                 activeRecords = latestRecords;
               }
               if (activeRecords.length === 0) {
-                if (!existsSync(manifestPath)) {
+                try {
                   const descriptor = openSync(manifestPath, "wx", 0o600);
                   try {
                     fsyncSync(descriptor);
                   } finally {
                     closeSync(descriptor);
+                  }
+                } catch (error) {
+                  if (
+                    typeof error !== "object" ||
+                    error === null ||
+                    !("code" in error) ||
+                    error.code !== "EEXIST"
+                  ) {
+                    throw error;
                   }
                 }
                 const binding = {

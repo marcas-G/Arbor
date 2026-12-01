@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Stream } from "effect";
@@ -383,17 +383,20 @@ describe("production composition (B-6 / B-7 / B-8)", () => {
   );
 
   it("B-7: production no longer references the P5 provisional runnable source", () => {
-    const source = readFileSync(
-      join(
-        import.meta.dirname,
-        "..",
-        "apps",
-        "single-workspace",
-        "src",
-        "composition.ts",
-      ),
-      "utf8",
+    const srcDir = join(
+      import.meta.dirname,
+      "..",
+      "apps",
+      "single-workspace",
+      "src",
     );
+    const compositionDir = join(srcDir, "composition");
+    const source = [
+      readFileSync(join(srcDir, "composition.ts"), "utf8"),
+      ...readdirSync(compositionDir)
+        .filter((name) => name.endsWith(".ts"))
+        .map((name) => readFileSync(join(compositionDir, name), "utf8")),
+    ].join("\n");
     expect(source).toContain("DependencyAwareRunnableWorkSourceLive");
     expect(source).not.toContain("ProvisionalRunnableWorkSourceLive");
     expect(source).toContain("AuthorityResolverPortLive");

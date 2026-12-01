@@ -24,12 +24,13 @@ const environmentKeys = [
 ] as const;
 
 // P39 report sidecar validation explicitly rejects paths inside os.tmpdir(),
-// so Linux test roots must live outside tmpdir() under the workspace .ci-tmp.
+// and CI sets TMPDIR=$GITHUB_WORKSPACE/.ci-tmp in static jobs, so Linux test
+// roots must live in a sibling workspace directory outside .ci-tmp/tmpdir().
 const createLinuxInvocationTempRoot = (): string => {
-  const ciTmp = join(process.cwd(), ".ci-tmp");
-  mkdirSync(ciTmp, { recursive: true, mode: 0o700 });
-  chmodSync(ciTmp, 0o700);
-  const directory = join(ciTmp, `vitest-${process.pid}-${randomUUID()}`);
+  const p39Base = join(process.cwd(), ".arbor-p39-test-tmp");
+  mkdirSync(p39Base, { recursive: true, mode: 0o700 });
+  chmodSync(p39Base, 0o700);
+  const directory = join(p39Base, `vitest-${process.pid}-${randomUUID()}`);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
   return directory;

@@ -19,6 +19,7 @@ import { functionalTestMain } from "./functional-test-composition.mjs";
 import { buildTestReconciliationConfig } from "./process-child-reconciliation.mjs";
 
 const role = process.env.ARBOR_AH10_ROLE;
+const reconciliationMode = process.env.ARBOR_AH7_TEST_RECONCILIATION_MODE;
 if (role !== "old" && role !== "new") {
   throw new Error("AH10 test child needs role=old|new");
 }
