@@ -1,7 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
-  lstatSync,
+  constants as fsConstants,
+  fstatSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -443,6 +446,18 @@ export const finishRealProviderFixture = async (
   };
 };
 
+const MAX_EVIDENCE_BYTES = 4 * 1024 * 1024;
+
+const toBoundedUtf8Bytes = (text: string): Uint8Array => {
+  const raw = Buffer.from(text, "utf8");
+  const length = Math.min(raw.length, MAX_EVIDENCE_BYTES);
+  const out = new Uint8Array(length);
+  for (let index = 0; index < length; index += 1) {
+    out[index] = (raw[index] ?? 0) & 0xff;
+  }
+  return out;
+};
+
 export const writeRealProviderEvidence = (input: {
   readonly run: StartedRealProviderFixture;
   readonly journeyId: string;
@@ -456,55 +471,54 @@ export const writeRealProviderEvidence = (input: {
     `${input.journeyId}-${new Date().toISOString().replaceAll(":", "-")}.json`,
   );
   createP39PrivateTestFile(outputPath);
-  writeFileSync(
-    `${outputPath}`,
-    `${JSON.stringify(
-      {
-        schemaVersion: "arbor-real-public-journey-evidence-v1",
-        journeyId: input.journeyId,
-        recordedAt: new Date().toISOString(),
-        status: input.status,
-        providerMode: "REAL",
-        provider: {
-          configPath: input.config.path,
-          deploymentId: input.config.deploymentId,
-          modelRef: input.config.modelRef,
-          wireModelName: input.config.wireModelName,
-          secretStoreKind: input.config.secretKind,
-          credentialsRecorded: false,
-        },
-        fixture: {
-          directory:
-            input.run.fixtureArchiveDirectory ?? input.run.fixture.directory,
-          databaseFile: input.run.fixtureArchiveDirectory
-            ? join(
-                input.run.fixtureArchiveDirectory,
-                basename(input.run.fixture.databaseFile),
-              )
-            : input.run.fixture.databaseFile,
-          workspaceDirectory: input.run.fixtureArchiveDirectory
-            ? join(
-                input.run.fixtureArchiveDirectory,
-                basename(input.run.fixture.workspaceDirectory),
-              )
-            : input.run.fixture.workspaceDirectory,
-          daemonExited: input.run.fixture.daemonsExited(),
-          daemonErrors: input.run.fixture.daemonErrors.map(
-            redactRealProviderDiagnostic,
-          ),
-        },
-        captureFile: input.run.captureFile,
-        captures: readProviderCaptures(input.run.captureFile),
-        state: input.state,
-        ...(input.error === undefined
-          ? {}
-          : { error: redactRealProviderDiagnostic(input.error) }),
+  const serialized = `${JSON.stringify(
+    {
+      schemaVersion: "arbor-real-public-journey-evidence-v1",
+      journeyId: input.journeyId,
+      recordedAt: new Date().toISOString(),
+      status: input.status,
+      providerMode: "REAL",
+      provider: {
+        configPath: input.config.path,
+        deploymentId: input.config.deploymentId,
+        modelRef: input.config.modelRef,
+        wireModelName: input.config.wireModelName,
+        secretStoreKind: input.config.secretKind,
+        credentialsRecorded: false,
       },
-      null,
-      2,
-    )}\n`,
-    { encoding: "utf8", mode: 0o600 },
-  );
+      fixture: {
+        directory:
+          input.run.fixtureArchiveDirectory ?? input.run.fixture.directory,
+        databaseFile: input.run.fixtureArchiveDirectory
+          ? join(
+              input.run.fixtureArchiveDirectory,
+              basename(input.run.fixture.databaseFile),
+            )
+          : input.run.fixture.databaseFile,
+        workspaceDirectory: input.run.fixtureArchiveDirectory
+          ? join(
+              input.run.fixtureArchiveDirectory,
+              basename(input.run.fixture.workspaceDirectory),
+            )
+          : input.run.fixture.workspaceDirectory,
+        daemonExited: input.run.fixture.daemonsExited(),
+        daemonErrors: input.run.fixture.daemonErrors.map(
+          redactRealProviderDiagnostic,
+        ),
+      },
+      captureFile: input.run.captureFile,
+      captures: readProviderCaptures(input.run.captureFile),
+      state: input.state,
+      ...(input.error === undefined
+        ? {}
+        : { error: redactRealProviderDiagnostic(input.error) }),
+    },
+    null,
+    2,
+  )}\n`;
+  writeFileSync(`${outputPath}`, toBoundedUtf8Bytes(serialized), {
+    mode: 0o600,
+  });
   return outputPath;
 };
 
@@ -587,25 +601,47 @@ export const captureWorkspaceSnapshot = (
       const absolutePath = join(directory, name);
       const relativePath =
         relativeDirectory.length === 0 ? name : `${relativeDirectory}/${name}`;
-      const stat = lstatSync(absolutePath);
-      if (stat.isSymbolicLink()) {
-        throw new Error(`workspace snapshot refuses symlink ${relativePath}`);
-      }
-      if (stat.isDirectory()) {
-        entries[relativePath] = { kind: "directory" };
-        visit(absolutePath, relativePath);
-      } else if (stat.isFile()) {
-        const bytes = readFileSync(absolutePath);
-        entries[relativePath] = {
-          kind: "file",
-          size: bytes.length,
-          sha256: createHash("sha256").update(bytes).digest("hex"),
-          bytesBase64: bytes.toString("base64"),
-        };
-      } else {
-        throw new Error(
-          `workspace snapshot refuses non-file entry ${relativePath}`,
+      let fd: number;
+      try {
+        fd = openSync(
+          absolutePath,
+          fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0),
         );
+      } catch (error) {
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          error.code === "ELOOP"
+        ) {
+          throw new Error(`workspace snapshot refuses symlink ${relativePath}`);
+        }
+        throw error;
+      }
+      let isDirectory = false;
+      try {
+        const stat = fstatSync(fd);
+        if (stat.isDirectory()) {
+          entries[relativePath] = { kind: "directory" };
+          isDirectory = true;
+        } else if (stat.isFile()) {
+          const bytes = readFileSync(fd);
+          entries[relativePath] = {
+            kind: "file",
+            size: bytes.length,
+            sha256: createHash("sha256").update(bytes).digest("hex"),
+            bytesBase64: bytes.toString("base64"),
+          };
+        } else {
+          throw new Error(
+            `workspace snapshot refuses non-file entry ${relativePath}`,
+          );
+        }
+      } finally {
+        closeSync(fd);
+      }
+      if (isDirectory) {
+        visit(absolutePath, relativePath);
       }
     }
   };

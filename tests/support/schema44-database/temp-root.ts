@@ -68,10 +68,11 @@ export const ensurePrivateDirectory = (directory: string): string => {
 };
 
 export const defaultSupportedTempParent = (): string => {
-  const systemTemp = tmpdir();
-  if (process.platform === "win32" || isSupportedLocalFilesystem(systemTemp)) {
-    return systemTemp;
+  if (process.platform === "win32") {
+    return tmpdir();
   }
+  // P39 report sidecar validation explicitly rejects paths inside os.tmpdir(),
+  // so Linux test roots must live outside tmpdir() under the workspace .ci-tmp.
   const ciTmp = ensurePrivateDirectory(join(process.cwd(), ".ci-tmp"));
   const fallbackParent = ensurePrivateDirectory(
     join(ciTmp, `schema42-${process.pid}`),

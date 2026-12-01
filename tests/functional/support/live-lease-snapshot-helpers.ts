@@ -144,13 +144,28 @@ export const attachEvidenceError = (
   report.evidenceError = [...prior, `${label}: ${evidenceErrorMessage(error)}`];
 };
 
+const MAX_EVIDENCE_BYTES = 4 * 1024 * 1024;
+
+const toBoundedEvidenceBytes = (text: string): Uint8Array => {
+  const raw = Buffer.from(text, "utf8");
+  const length = Math.min(raw.length, MAX_EVIDENCE_BYTES);
+  const out = new Uint8Array(length);
+  for (let index = 0; index < length; index += 1) {
+    out[index] = (raw[index] ?? 0) & 0xff;
+  }
+  return out;
+};
+
 export const writeEvidenceSafely = (
   path: string,
   report: Record<string, unknown>,
 ) => {
   try {
     mkdirSync(resolve(".test-results"), { recursive: true });
-    writeFileSync(path, JSON.stringify(report, null, 2), "utf8");
+    writeFileSync(
+      path,
+      toBoundedEvidenceBytes(JSON.stringify(report, null, 2)),
+    );
   } catch (error) {
     attachEvidenceError(report, `write ${path}`, error);
     reportEvidenceFailure(`write ${path}`, error);

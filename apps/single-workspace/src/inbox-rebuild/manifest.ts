@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   closeSync,
-  existsSync,
   fstatSync,
   fsyncSync,
   openSync,
@@ -143,8 +142,19 @@ export const validateInboxManifestText = (text: string): Envelope[] => {
 };
 
 export const manifestRecords = (filename: string): Envelope[] => {
-  if (!existsSync(filename)) return [];
-  return validateInboxManifestText(readFileSync(filename, "utf8"));
+  try {
+    return validateInboxManifestText(readFileSync(filename, "utf8"));
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      return [];
+    }
+    throw error;
+  }
 };
 
 export const appendRecord = (
@@ -164,11 +174,7 @@ export const appendRecord = (
     records.at(-1)?.hash ?? null,
     record,
   );
-  const descriptor = openSync(
-    filename,
-    existsSync(filename) ? "a" : "wx",
-    0o600,
-  );
+  const descriptor = openSync(filename, "a", 0o600);
   try {
     const stat = fstatSync(descriptor, { bigint: true });
     if (

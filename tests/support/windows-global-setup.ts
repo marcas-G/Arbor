@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CURRENT_SCHEMA_TEMPLATE_DIR_ENV,
-  isSupportedLocalFilesystem,
   P39_TEST_TEMP_ROOT_ENV,
   prepareCurrentSchemaTemplateDirectory,
 } from "./schema44-database.js";
@@ -25,13 +23,9 @@ const environmentKeys = [
   CURRENT_SCHEMA_TEMPLATE_DIR_ENV,
 ] as const;
 
+// P39 report sidecar validation explicitly rejects paths inside os.tmpdir(),
+// so Linux test roots must live outside tmpdir() under the workspace .ci-tmp.
 const createLinuxInvocationTempRoot = (): string => {
-  const systemTemp = tmpdir();
-  if (isSupportedLocalFilesystem(systemTemp)) {
-    const directory = mkdtempSync(join(systemTemp, "arbor-vitest-p39-"));
-    chmodSync(directory, 0o700);
-    return directory;
-  }
   const ciTmp = join(process.cwd(), ".ci-tmp");
   mkdirSync(ciTmp, { recursive: true, mode: 0o700 });
   chmodSync(ciTmp, 0o700);
