@@ -11,7 +11,7 @@ const vitestEntry = require.resolve("vitest");
 const vitestCli = join(dirname(vitestEntry), "vitest.mjs");
 export const DEFAULT_BATCH_SIZE = 10;
 export const BATCH_SIZE_ENV = "ARBOR_CORE_TEST_BATCH_SIZE";
-export const P39_TEST_TEMP_ROOT_ENV = "ARBOR_P39_TEST_TEMP_ROOT";
+export const PRIVATE_TEST_TEMP_ROOT_ENV = "ARBOR_P39_TEST_TEMP_ROOT";
 export const CURRENT_SCHEMA_TEMPLATE_DIR_ENV =
   "ARBOR_CURRENT_SCHEMA_TEMPLATE_DIR";
 
@@ -79,7 +79,7 @@ export function runCoreTests({
 
   let ownedTempRoot;
   let ownedTemplateDir;
-  const presetTempRoot = env[P39_TEST_TEMP_ROOT_ENV]?.trim();
+  const presetTempRoot = env[PRIVATE_TEST_TEMP_ROOT_ENV]?.trim();
   const presetTemplateDir = env[CURRENT_SCHEMA_TEMPLATE_DIR_ENV]?.trim();
 
   try {
@@ -115,7 +115,7 @@ export function runCoreTests({
     // deployment checks continue to exercise the caller's real TMPDIR.
     const childEnv = {
       ...env,
-      [P39_TEST_TEMP_ROOT_ENV]: effectiveTempRoot,
+      [PRIVATE_TEST_TEMP_ROOT_ENV]: effectiveTempRoot,
       [CURRENT_SCHEMA_TEMPLATE_DIR_ENV]: effectiveTemplateDir,
     };
 

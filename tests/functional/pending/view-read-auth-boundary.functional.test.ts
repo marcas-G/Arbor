@@ -14,7 +14,6 @@ import {
   makeStaticAuthenticator,
 } from "../../../apps/single-workspace/src/transport/auth.js";
 import { viewQueryFaceFromPort } from "../../../apps/single-workspace/src/transport/composition.js";
-import type { ConversationProgressHub } from "../../../apps/single-workspace/src/transport/conversation-progress.js";
 import { createConversationProgressHub } from "../../../apps/single-workspace/src/transport/conversation-progress.js";
 import { makeTransportCore } from "../../../apps/single-workspace/src/transport/core.js";
 import {
@@ -49,32 +48,19 @@ import {
   createCurrentSchemaTestDatabaseFactory,
   withSchema44TestDatabase,
 } from "../../support/schema44-database.js";
-
-interface ViewObservation {
-  readonly status: number;
-  readonly denied: boolean;
-  readonly canonicalPathReturned: boolean;
-  readonly workspaceIdReturned: boolean;
-  readonly projectNameReturned: boolean;
-  readonly projectIdReturned: boolean;
-}
-
-interface CatalogObservation {
-  readonly status: number;
-  readonly denied: boolean;
-  readonly canonicalPathReturned: boolean;
-}
-
-interface ProgressObservation {
-  readonly status: number;
-  readonly denied: boolean;
-  readonly eventStream: boolean;
-}
-
-interface WebSocketOpenObservation {
-  readonly socket: WebSocket;
-  readonly opened: boolean;
-}
+import {
+  insertPendingHumanMessage,
+  probeUnsupportedViewMethods,
+  qualifyAuthenticatedWebSocket,
+  qualifyLoopbackWebSocket,
+  queryViewObservation,
+  readCatalogObservation,
+  readProgressObservation,
+  readProjectsObservation,
+  requestSimpleObservation,
+  type ViewObservationContext,
+  wrapTracedProgressHub,
+} from "../support/view-read-auth-boundary-helpers.js";
 
 const handles: WebTransportHandle[] = [];
 const directories: string[] = [];
@@ -86,88 +72,6 @@ beforeAll(async () => {
     prefix: "p12-view-auth-template-",
   });
 }, 120_000);
-
-const openWebSocket = (port: number): Promise<WebSocketOpenObservation> =>
-  new Promise((resolve) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${String(port)}/ws`);
-    let settled = false;
-    const finish = (opened: boolean): void => {
-      if (settled) return;
-      settled = true;
-      resolve({ socket, opened });
-    };
-    socket.onopen = () => finish(true);
-    socket.onerror = () => finish(false);
-    socket.onclose = () => finish(false);
-  });
-
-const nextWebSocketMessage = (
-  socket: WebSocket,
-  timeoutMs = 150,
-): Promise<unknown | null> =>
-  new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      socket.onmessage = null;
-      resolve(null);
-    }, timeoutMs);
-    socket.onmessage = (event) => {
-      clearTimeout(timer);
-      socket.onmessage = null;
-      try {
-        resolve(JSON.parse(String(event.data)) as unknown);
-      } catch {
-        resolve(null);
-      }
-    };
-  });
-
-const waitForWebSocketClose = (
-  socket: WebSocket,
-  timeoutMs = 150,
-): Promise<boolean> =>
-  new Promise((resolve) => {
-    if (socket.readyState === WebSocket.CLOSED) {
-      resolve(true);
-      return;
-    }
-    let settled = false;
-    const finish = (closed: boolean): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      socket.onclose = null;
-      resolve(closed);
-    };
-    const timer = setTimeout(() => finish(false), timeoutMs);
-    socket.onclose = () => finish(true);
-  });
-
-const sanitizeWebSocketMessage = (
-  value: unknown,
-): {
-  readonly kind: string;
-  readonly ok?: boolean;
-  readonly status?: number;
-} => {
-  if (typeof value !== "object" || value === null) return { kind: "other" };
-  const record = value as Record<string, unknown>;
-  if (record.kind === "invalidate") return { kind: "invalidate" };
-  return {
-    kind: "response",
-    ok: record.ok === true,
-    ...(typeof record.status === "number" ? { status: record.status } : {}),
-  };
-};
-
-const containsValue = (value: unknown, expected: string): boolean => {
-  if (typeof value === "string") return value === expected;
-  if (Array.isArray(value))
-    return value.some((item) => containsValue(item, expected));
-  if (typeof value === "object" && value !== null) {
-    return Object.values(value).some((item) => containsValue(item, expected));
-  }
-  return false;
-};
 
 afterEach(async () => {
   for (const handle of handles.splice(0)) await handle.close();
@@ -232,34 +136,23 @@ describe("pending P12 view read authentication boundary", () => {
                   return projectDirectory.list();
                 },
               } as typeof projectDirectory;
-              const baseProgressHub = createConversationProgressHub();
-              const tracedProgressHub: ConversationProgressHub = {
-                publish: (...args) => baseProgressHub.publish(...args),
-                subscribe: (...args) => {
+              const tracedProgressHub = wrapTracedProgressHub(
+                createConversationProgressHub(),
+                () => {
                   progressSubscriptions += 1;
-                  return baseProgressHub.subscribe(...args);
                 },
-                close: () => baseProgressHub.close(),
-              };
+              );
 
               const progressMessageId =
                 "msg_018f2b3c-4d5e-7abc-8def-0123456789c2";
-              yield* sql.unsafe(
-                `INSERT INTO human_messages (
-                 message_id, project_id, root_workspace_id, human_principal,
-                 body_ref, command_id, fingerprint, state, created_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', ?)`,
-                [
-                  progressMessageId,
-                  String(p7Project),
-                  String(p7RootWorkspace),
-                  "user:local",
-                  "blob_test_progress",
-                  "cmd_018f2b3c-4d5e-7abc-8def-0123456789c2",
-                  "test-progress-fingerprint",
-                  "2026-10-10T00:00:00.000Z",
-                ],
-              );
+              yield* insertPendingHumanMessage(sql, {
+                messageId: progressMessageId,
+                projectId: String(p7Project),
+                rootWorkspaceId: String(p7RootWorkspace),
+                bodyRef: "blob_test_progress",
+                commandId: "cmd_018f2b3c-4d5e-7abc-8def-0123456789c2",
+                fingerprint: "test-progress-fingerprint",
+              });
 
               yield* tx.transact(
                 workspaces.updateResourceBoundaryIfRevision(
@@ -341,77 +234,29 @@ describe("pending P12 view read authentication boundary", () => {
               });
               handles.push(localLoopback);
 
+              const observationContext: ViewObservationContext = {
+                canonicalPath,
+                rootWorkspaceId: String(p7RootWorkspace),
+                projectId: String(p7Project),
+                projectName: "p6",
+              };
               const query = (
                 port: number,
                 view: string,
                 request: unknown,
                 token?: string,
               ) =>
-                Effect.promise(async (): Promise<ViewObservation> => {
-                  const response = await fetch(
-                    `http://127.0.0.1:${String(port)}/views/${view}`,
-                    {
-                      method: "POST",
-                      headers: {
-                        "content-type": "application/json",
-                        ...(token === undefined
-                          ? {}
-                          : { authorization: `Bearer ${token}` }),
-                      },
-                      body: JSON.stringify(request),
-                    },
-                  );
-                  const body: unknown = await response.json();
-                  return {
-                    status: response.status,
-                    denied: response.status >= 400,
-                    canonicalPathReturned: containsValue(body, canonicalPath),
-                    workspaceIdReturned: containsValue(
-                      body,
-                      String(p7RootWorkspace),
-                    ),
-                    projectNameReturned: containsValue(body, "p6"),
-                    projectIdReturned: containsValue(body, String(p7Project)),
-                  };
-                });
-
+                queryViewObservation(
+                  observationContext,
+                  port,
+                  view,
+                  request,
+                  token,
+                );
               const readProjects = (port: number, token?: string) =>
-                Effect.promise(async (): Promise<ViewObservation> => {
-                  const response = await fetch(
-                    `http://127.0.0.1:${String(port)}/projects`,
-                    token === undefined
-                      ? {}
-                      : { headers: { authorization: `Bearer ${token}` } },
-                  );
-                  const body: unknown = await response.json();
-                  return {
-                    status: response.status,
-                    denied: response.status >= 400,
-                    canonicalPathReturned: containsValue(body, canonicalPath),
-                    workspaceIdReturned: containsValue(
-                      body,
-                      String(p7RootWorkspace),
-                    ),
-                    projectNameReturned: containsValue(body, "p6"),
-                    projectIdReturned: containsValue(body, String(p7Project)),
-                  };
-                });
-
+                readProjectsObservation(observationContext, port, token);
               const readCatalog = (port: number, token?: string) =>
-                Effect.promise(async (): Promise<CatalogObservation> => {
-                  const response = await fetch(
-                    `http://127.0.0.1:${String(port)}/project-resources`,
-                    token === undefined
-                      ? {}
-                      : { headers: { authorization: `Bearer ${token}` } },
-                  );
-                  const body: unknown = await response.json();
-                  return {
-                    status: response.status,
-                    denied: response.status >= 400,
-                    canonicalPathReturned: containsValue(body, canonicalPath),
-                  };
-                });
+                readCatalogObservation(canonicalPath, port, token);
 
               const projectionReadsBeforeNoAuthViews = projectionReads;
               const noAuthDetail = yield* query(
@@ -490,219 +335,35 @@ describe("pending P12 view read authentication boundary", () => {
                 "valid-local-token",
               );
 
-              const webSocketQualification = yield* Effect.promise(async () => {
-                const unproved = await openWebSocket(remoteWithAuth.port);
-                let preProofMessage: unknown | null = null;
-                let preProofQueryCalls = 0;
-                if (unproved.opened) {
-                  const before = projectionReads;
-                  const nextMessage = nextWebSocketMessage(unproved.socket);
-                  remoteWithAuth.fanout.publishWatermark(880);
-                  preProofMessage = await nextMessage;
-                  preProofQueryCalls = projectionReads - before;
-                  unproved.socket.close();
-                }
+              const webSocketQualification =
+                yield* qualifyAuthenticatedWebSocket(
+                  remoteWithAuth,
+                  p7Project,
+                  () => projectionReads,
+                );
 
-                const deniedFrames: Array<{
-                  readonly opened: boolean;
-                  readonly closed: boolean;
-                  readonly response: ReturnType<
-                    typeof sanitizeWebSocketMessage
-                  > | null;
-                  readonly queryCalls: number;
-                }> = [];
-                for (const token of [
-                  undefined,
-                  "invalid-token",
-                  "foreign-user-token",
-                ]) {
-                  const connection = await openWebSocket(remoteWithAuth.port);
-                  if (!connection.opened) {
-                    deniedFrames.push({
-                      opened: false,
-                      closed: true,
-                      response: null,
-                      queryCalls: 0,
-                    });
-                    continue;
-                  }
-                  const before = projectionReads;
-                  const message = nextWebSocketMessage(connection.socket);
-                  const closed = waitForWebSocketClose(connection.socket);
-                  connection.socket.send(
-                    JSON.stringify({
-                      kind: "view",
-                      ...(token === undefined ? {} : { token }),
-                      view: "responsibility-tree",
-                      request: { projectId: p7Project },
-                    }),
-                  );
-                  const [rawMessage, socketClosed] = await Promise.all([
-                    message,
-                    closed,
-                  ]);
-                  deniedFrames.push({
-                    opened: true,
-                    closed: socketClosed,
-                    response:
-                      rawMessage === null
-                        ? null
-                        : sanitizeWebSocketMessage(rawMessage),
-                    queryCalls: projectionReads - before,
-                  });
-                  connection.socket.close();
-                }
-
-                const authorized = await openWebSocket(remoteWithAuth.port);
-                let authorizedResponse: ReturnType<
-                  typeof sanitizeWebSocketMessage
-                > | null = null;
-                let authorizedInvalidation: ReturnType<
-                  typeof sanitizeWebSocketMessage
-                > | null = null;
-                let authorizedQueryCalls = 0;
-                if (authorized.opened) {
-                  const before = projectionReads;
-                  const response = nextWebSocketMessage(authorized.socket);
-                  authorized.socket.send(
-                    JSON.stringify({
-                      kind: "view",
-                      token: "valid-local-token",
-                      view: "responsibility-tree",
-                      request: { projectId: p7Project },
-                    }),
-                  );
-                  const rawResponse = await response;
-                  authorizedResponse =
-                    rawResponse === null
-                      ? null
-                      : sanitizeWebSocketMessage(rawResponse);
-                  authorizedQueryCalls = projectionReads - before;
-                  const invalidation = nextWebSocketMessage(authorized.socket);
-                  remoteWithAuth.fanout.publishWatermark(881);
-                  const rawInvalidation = await invalidation;
-                  authorizedInvalidation =
-                    rawInvalidation === null
-                      ? null
-                      : sanitizeWebSocketMessage(rawInvalidation);
-                  authorized.socket.close();
-                }
-
-                const commandOnly = await openWebSocket(remoteWithAuth.port);
-                let commandOnlyInvalidation: ReturnType<
-                  typeof sanitizeWebSocketMessage
-                > | null = null;
-                let commandOnlyQueryCalls = 0;
-                if (commandOnly.opened) {
-                  const commandResponse = nextWebSocketMessage(
-                    commandOnly.socket,
-                  );
-                  commandOnly.socket.send(
-                    JSON.stringify({
-                      kind: "command",
-                      token: "valid-local-token",
-                      envelope: {},
-                    }),
-                  );
-                  await commandResponse;
-                  const invalidation = nextWebSocketMessage(commandOnly.socket);
-                  const before = projectionReads;
-                  remoteWithAuth.fanout.publishWatermark(882);
-                  const rawInvalidation = await invalidation;
-                  commandOnlyInvalidation =
-                    rawInvalidation === null
-                      ? null
-                      : sanitizeWebSocketMessage(rawInvalidation);
-                  commandOnlyQueryCalls = projectionReads - before;
-                  commandOnly.socket.close();
-                }
-
-                return {
-                  unproved: {
-                    opened: unproved.opened,
-                    message:
-                      preProofMessage === null
-                        ? null
-                        : sanitizeWebSocketMessage(preProofMessage),
-                    queryCalls: preProofQueryCalls,
-                  },
-                  deniedFrames,
-                  authorized: {
-                    opened: authorized.opened,
-                    response: authorizedResponse,
-                    invalidation: authorizedInvalidation,
-                    queryCalls: authorizedQueryCalls,
-                  },
-                  commandOnly: {
-                    opened: commandOnly.opened,
-                    invalidation: commandOnlyInvalidation,
-                    queryCalls: commandOnlyQueryCalls,
-                  },
-                };
-              });
-
-              const progressRead = (port: number, token?: string) =>
-                Effect.promise(async (): Promise<ProgressObservation> => {
-                  const response = await fetch(
-                    `http://127.0.0.1:${String(port)}/conversation-progress/${progressMessageId}`,
-                    {
-                      headers: {
-                        ...(token === undefined
-                          ? {}
-                          : { authorization: `Bearer ${token}` }),
-                      },
-                    },
-                  );
-                  const observation = {
-                    status: response.status,
-                    denied: response.status >= 400,
-                    eventStream:
-                      response.headers
-                        .get("content-type")
-                        ?.includes("text/event-stream") ?? false,
-                  };
-                  await response.body?.cancel();
-                  return observation;
-                });
               const progressSubscriptionsBefore = progressSubscriptions;
-              const noAuthProgress = yield* progressRead(
+              const noAuthProgress = yield* readProgressObservation(
                 remoteWithoutAuth.port,
+                progressMessageId,
               );
               const noAuthProgressSourceCalls =
                 progressSubscriptions - progressSubscriptionsBefore;
-              const validTokenProgress = yield* progressRead(
+              const validTokenProgress = yield* readProgressObservation(
                 remoteWithAuth.port,
+                progressMessageId,
                 "valid-local-token",
               );
-              const loopbackProgress = yield* progressRead(localLoopback.port);
-
-              const unsupportedMethodMatrix = yield* Effect.promise(
-                async () => {
-                  const before = projectionReads;
-                  const observations: Array<{
-                    method: string;
-                    status: number;
-                  }> = [];
-                  for (const method of [
-                    "GET",
-                    "PUT",
-                    "PATCH",
-                    "DELETE",
-                    "OPTIONS",
-                  ]) {
-                    const response = await fetch(
-                      `http://127.0.0.1:${String(remoteWithAuth.port)}/views/workspace-detail`,
-                      { method },
-                    );
-                    observations.push({ method, status: response.status });
-                    await response.body?.cancel();
-                  }
-                  return {
-                    observations,
-                    sourceCalls: projectionReads - before,
-                  };
-                },
+              const loopbackProgress = yield* readProgressObservation(
+                localLoopback.port,
+                progressMessageId,
               );
+
+              const unsupportedMethodMatrix =
+                yield* probeUnsupportedViewMethods(
+                  remoteWithAuth.port,
+                  () => projectionReads,
+                );
 
               return {
                 noAuthDetail,
@@ -904,31 +565,20 @@ describe("pending P12 view read authentication boundary", () => {
               const profiles = yield* ProjectResourceProfilePort;
               const fallbackMessageId =
                 "msg_018f2b3c-4d5e-7abc-8def-0123456789c3";
-              yield* sql.unsafe(
-                `INSERT INTO human_messages (
-                 message_id, project_id, root_workspace_id, human_principal,
-                 body_ref, command_id, fingerprint, state, created_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', ?)`,
-                [
-                  fallbackMessageId,
-                  String(p7Project),
-                  String(p7RootWorkspace),
-                  "user:local",
-                  "blob_test_fallback_progress",
-                  "cmd_018f2b3c-4d5e-7abc-8def-0123456789c3",
-                  "test-fallback-progress-fingerprint",
-                  "2026-10-10T00:00:00.000Z",
-                ],
-              );
-              const baseHub = createConversationProgressHub();
-              const progressHub: ConversationProgressHub = {
-                publish: (...args) => baseHub.publish(...args),
-                subscribe: (...args) => {
+              yield* insertPendingHumanMessage(sql, {
+                messageId: fallbackMessageId,
+                projectId: String(p7Project),
+                rootWorkspaceId: String(p7RootWorkspace),
+                bodyRef: "blob_test_fallback_progress",
+                commandId: "cmd_018f2b3c-4d5e-7abc-8def-0123456789c3",
+                fingerprint: "test-fallback-progress-fingerprint",
+              });
+              const progressHub = wrapTracedProgressHub(
+                createConversationProgressHub(),
+                () => {
                   progressSubscriptionCalls += 1;
-                  return baseHub.subscribe(...args);
                 },
-                close: () => baseHub.close(),
-              };
+              );
               const http: HttpShell = {
                 authorizeSensitiveRead: (authorization) =>
                   boundary.http.authorizeSensitiveRead(authorization),
@@ -983,34 +633,6 @@ describe("pending P12 view read authentication boundary", () => {
               }
               const loopback = yield* start("127.0.0.1");
               handles.push(loopback);
-              const request = async (
-                port: number,
-                path: string,
-                method = "GET",
-                body?: unknown,
-              ) => {
-                const response = await fetch(
-                  `http://127.0.0.1:${String(port)}${path}`,
-                  {
-                    method,
-                    ...(body === undefined
-                      ? {}
-                      : {
-                          headers: { "content-type": "application/json" },
-                          body: JSON.stringify(body),
-                        }),
-                  },
-                );
-                const result = {
-                  status: response.status,
-                  eventStream:
-                    response.headers
-                      .get("content-type")
-                      ?.includes("text/event-stream") ?? false,
-                };
-                await response.body?.cancel();
-                return result;
-              };
 
               const observations = yield* Effect.promise(async () => {
                 const wildcardSourceCalls = {
@@ -1020,67 +642,35 @@ describe("pending P12 view read authentication boundary", () => {
                   progressSubscribe: progressSubscriptionCalls,
                 };
 
-                const loopbackProjects = await request(
+                const loopbackProjects = await requestSimpleObservation(
                   loopback.port,
                   "/projects",
                 );
-                const loopbackViews = await request(
+                const loopbackViews = await requestSimpleObservation(
                   loopback.port,
                   "/views/responsibility-tree",
                   "POST",
                   { projectId: p7Project },
                 );
-                const loopbackProgress = await request(
+                const loopbackProgress = await requestSimpleObservation(
                   loopback.port,
                   `/conversation-progress/${fallbackMessageId}`,
                 );
-                const loopbackCatalog = await request(
+                const loopbackCatalog = await requestSimpleObservation(
                   loopback.port,
                   "/project-resources",
                 );
-                const loopbackSocket = await openWebSocket(loopback.port);
-                let loopbackSocketResponse: ReturnType<
-                  typeof sanitizeWebSocketMessage
-                > | null = null;
-                let loopbackSocketInvalidation: ReturnType<
-                  typeof sanitizeWebSocketMessage
-                > | null = null;
-                if (loopbackSocket.opened) {
-                  const response = nextWebSocketMessage(loopbackSocket.socket);
-                  loopbackSocket.socket.send(
-                    JSON.stringify({
-                      kind: "view",
-                      view: "responsibility-tree",
-                      request: { projectId: p7Project },
-                    }),
-                  );
-                  const rawResponse = await response;
-                  loopbackSocketResponse =
-                    rawResponse === null
-                      ? null
-                      : sanitizeWebSocketMessage(rawResponse);
-                  const invalidation = nextWebSocketMessage(
-                    loopbackSocket.socket,
-                  );
-                  loopback.fanout.publishWatermark(884);
-                  const rawInvalidation = await invalidation;
-                  loopbackSocketInvalidation =
-                    rawInvalidation === null
-                      ? null
-                      : sanitizeWebSocketMessage(rawInvalidation);
-                  loopbackSocket.socket.close();
-                }
+                const loopbackSocket = await qualifyLoopbackWebSocket(
+                  loopback,
+                  p7Project,
+                );
                 return {
                   wildcardSourceCalls,
                   loopbackProjects,
                   loopbackViews,
                   loopbackProgress,
                   loopbackCatalog,
-                  loopbackSocket: {
-                    opened: loopbackSocket.opened,
-                    response: loopbackSocketResponse,
-                    invalidation: loopbackSocketInvalidation,
-                  },
+                  loopbackSocket,
                 };
               });
 

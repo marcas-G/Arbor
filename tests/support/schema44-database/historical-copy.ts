@@ -14,7 +14,7 @@ const quoteSqliteIdentifier = (identifier: string) =>
  * forward only rows/columns that exist in both images. This is for disposable
  * historical qualification fixtures; it never reverse-edits a newer schema
  * or rewrites user_version. */
-export const createP32HistoricalTestImage = async (input: {
+export const createHistoricalSchema32TestImage = async (input: {
   readonly sourceFilename: string;
   readonly targetFilename: string;
 }): Promise<void> => {
@@ -99,7 +99,7 @@ export const createP32HistoricalTestImage = async (input: {
  * identities fail closed. Only the migration-created P10 singleton is
  * replaced, and only by an exact UPDATE of its existing singleton key.
  */
-export const copySchema44RowsIntoP38Seed = async (
+export const copySchema44RowsIntoSchema38Seed = async (
   sourceFilename: string,
   targetFilename: string,
 ): Promise<void> => {
@@ -241,7 +241,7 @@ export const copySchema44RowsIntoP38Seed = async (
 };
 
 /** Builds a pristine P32 migration-prefix database for exact schema checks. */
-export const createP32MigrationBaseline = async (
+export const createSchema32MigrationBaseline = async (
   filename: string,
 ): Promise<void> => {
   await runPrimary(

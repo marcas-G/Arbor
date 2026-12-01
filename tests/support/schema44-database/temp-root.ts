@@ -17,7 +17,7 @@ import {
   setPrivateWindowsAcl,
 } from "../windows-deployment-qualification.js";
 
-export const P39_TEST_TEMP_ROOT_ENV = "ARBOR_P39_TEST_TEMP_ROOT";
+export const PRIVATE_TEST_TEMP_ROOT_ENV = "ARBOR_P39_TEST_TEMP_ROOT";
 export const CURRENT_SCHEMA_TEMPLATE_DIR_ENV =
   "ARBOR_CURRENT_SCHEMA_TEMPLATE_DIR";
 const CURRENT_SCHEMA_TEMPLATE_METADATA_FILE = "template-metadata.json";
@@ -89,7 +89,7 @@ export const resolveSchema42TempParent = (explicitParent?: string): string => {
   if (explicitParent !== undefined && explicitParent.trim().length > 0) {
     return explicitParent;
   }
-  const envRoot = process.env[P39_TEST_TEMP_ROOT_ENV]?.trim();
+  const envRoot = process.env[PRIVATE_TEST_TEMP_ROOT_ENV]?.trim();
   if (envRoot !== undefined && envRoot.length > 0) {
     return ensurePrivateDirectory(envRoot);
   }

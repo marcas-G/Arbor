@@ -7,7 +7,7 @@ import {
   BATCH_SIZE_ENV,
   CURRENT_SCHEMA_TEMPLATE_DIR_ENV,
   DEFAULT_BATCH_SIZE,
-  P39_TEST_TEMP_ROOT_ENV,
+  PRIVATE_TEST_TEMP_ROOT_ENV,
   parseBatchSize,
   runCoreTests,
   sortAndBatchFiles,
@@ -53,7 +53,7 @@ test("runner invokes listed root files sequentially with isolated temp root and 
       env: { [BATCH_SIZE_ENV]: "2", TMPDIR: "/tmp" },
       run: (executable, args, options) => {
         if (calls.length === 1) {
-          observedTempRoot = options.env[P39_TEST_TEMP_ROOT_ENV];
+          observedTempRoot = options.env[PRIVATE_TEST_TEMP_ROOT_ENV];
           observedTemplateDir = options.env[CURRENT_SCHEMA_TEMPLATE_DIR_ENV];
           assert.equal(existsSync(observedTempRoot), true);
           assert.equal(existsSync(observedTemplateDir), true);
@@ -101,7 +101,7 @@ test("runner stops on the first failed batch, propagates its status, and cleans 
       cwd: workspace,
       env: { [BATCH_SIZE_ENV]: "1" },
       run: (_executable, args, options) => {
-        observedTempRoot = options.env[P39_TEST_TEMP_ROOT_ENV];
+        observedTempRoot = options.env[PRIVATE_TEST_TEMP_ROOT_ENV];
         calls.push(args);
         return calls.length === 1
           ? { status: 0, stdout: "a.test.ts\nb.test.ts\n" }
@@ -128,7 +128,7 @@ test("runner preserves caller-provided temp root and template directories", () =
       cwd: workspace,
       env: {
         [BATCH_SIZE_ENV]: "1",
-        [P39_TEST_TEMP_ROOT_ENV]: customRoot,
+        [PRIVATE_TEST_TEMP_ROOT_ENV]: customRoot,
         [CURRENT_SCHEMA_TEMPLATE_DIR_ENV]: customTemplate,
       },
       run: (_executable, _args, options) => {
@@ -139,7 +139,7 @@ test("runner preserves caller-provided temp root and template directories", () =
       error: () => {},
     });
     assert.equal(status, 0);
-    assert.equal(seenEnv[P39_TEST_TEMP_ROOT_ENV], customRoot);
+    assert.equal(seenEnv[PRIVATE_TEST_TEMP_ROOT_ENV], customRoot);
     assert.equal(seenEnv[CURRENT_SCHEMA_TEMPLATE_DIR_ENV], customTemplate);
     assert.equal(existsSync(customRoot), true);
     assert.equal(existsSync(customTemplate), true);

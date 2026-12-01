@@ -10,7 +10,6 @@ import type {
   WorkspaceVacancyFact,
 } from "./attention.js";
 import { extractEventAttentionFacts } from "./attention-loader/event-facts.js";
-import { filterUnresolvedOutcomeUnknownEvents } from "./attention-loader-outcome-unknown.js";
 import {
   activeWorkBoundExecutions,
   integrityFailure,
@@ -21,6 +20,7 @@ import type {
   AttentionReadDeps,
   ExecutionSettlementReadFact,
 } from "./attention-loader/types.js";
+import { filterUnresolvedOutcomeUnknownEvents } from "./attention-loader-outcome-unknown.js";
 import type { ProjectionReadResultError } from "./errors.js";
 
 export { deriveProjectAttention } from "./attention-loader/derive.js";

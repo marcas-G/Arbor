@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -333,17 +333,20 @@ describe("-region-encoding frozen object encoding (EC-10 / B1)", () => {
   });
 
   it("production composition wires the real resolver, not the fake (EC-10)", () => {
-    const source = readFileSync(
-      join(
-        import.meta.dirname,
-        "..",
-        "apps",
-        "single-workspace",
-        "src",
-        "composition.ts",
-      ),
-      "utf8",
+    const srcDir = join(
+      import.meta.dirname,
+      "..",
+      "apps",
+      "single-workspace",
+      "src",
     );
+    const compositionDir = join(srcDir, "composition");
+    const source = [
+      readFileSync(join(srcDir, "composition.ts"), "utf8"),
+      ...readdirSync(compositionDir)
+        .filter((name) => name.endsWith(".ts"))
+        .map((name) => readFileSync(join(compositionDir, name), "utf8")),
+    ].join("\n");
     expect(source.includes("EnvironmentResolverLocalLive")).toBe(true);
     expect(source.includes("@arbor/environment-resolver-local")).toBe(true);
     expect(source.includes("ProjectEnvironmentPortLive")).toBe(false);

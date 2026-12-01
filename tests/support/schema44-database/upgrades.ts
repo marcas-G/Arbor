@@ -33,7 +33,7 @@ import { backfillRetryVerificationOrigins } from "../../../apps/single-workspace
 import { HISTORICAL_SCHEMA42_SUFFIX_MIGRATIONS } from "../schema-prefix-contract.js";
 import { Schema42TestDatabaseSetupError } from "./temp-root.js";
 
-export type BeforeP39MaintenanceHook = (input: {
+export type BeforeOfflineMaintenanceHook = (input: {
   readonly databaseFilename: string;
   readonly p39ReportFilename: string;
 }) => void;
@@ -75,7 +75,7 @@ export const checkpointSqlite = (filename: string) =>
 const failureValue = (exit: Exit.Failure<unknown, unknown>) =>
   Option.getOrNull(Cause.findErrorOption(exit.cause));
 
-const isUnsupportedP39Deployment = (value: unknown) =>
+const isUnsupportedMaintenanceDeployment = (value: unknown) =>
   typeof value === "object" &&
   value !== null &&
   "code" in value &&
@@ -87,7 +87,7 @@ const isUnsupportedP39Deployment = (value: unknown) =>
 export const upgradeSchema42TestDatabase = async (input: {
   readonly databaseFilename: string;
   readonly p39ReportFilename: string;
-  readonly beforeP39Maintenance?: BeforeP39MaintenanceHook | undefined;
+  readonly beforeP39Maintenance?: BeforeOfflineMaintenanceHook | undefined;
 }): Promise<void> => {
   await runPrimary(
     input.databaseFilename,
@@ -118,7 +118,7 @@ export const upgradeSchema42TestDatabase = async (input: {
   );
   if (Exit.isFailure(p39)) {
     const reason = failureValue(p39);
-    if (isUnsupportedP39Deployment(reason)) {
+    if (isUnsupportedMaintenanceDeployment(reason)) {
       throw new Schema42TestDatabaseSetupError(
         "P39_UNSUPPORTED_DEPLOYMENT",
         `P39 maintenance is unsupported for this test environment; the disposable database remains at schema 38 and schema 42 was not fabricated.`,
@@ -192,7 +192,7 @@ const upgradeSchema44Suffix = async (
 export const upgradeSchema44TestDatabase = async (input: {
   readonly databaseFilename: string;
   readonly p39ReportFilename: string;
-  readonly beforeP39Maintenance?: BeforeP39MaintenanceHook | undefined;
+  readonly beforeP39Maintenance?: BeforeOfflineMaintenanceHook | undefined;
 }): Promise<void> => {
   await upgradeSchema42TestDatabase(input);
   await upgradeSchema44Suffix(input.databaseFilename);

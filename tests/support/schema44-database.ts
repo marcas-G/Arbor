@@ -16,7 +16,7 @@ import {
   writeCurrentSchemaTemplateFiles,
 } from "./schema44-database/temp-root.js";
 import {
-  type BeforeP39MaintenanceHook,
+  type BeforeOfflineMaintenanceHook,
   readUserVersion,
   runPrimary,
   upgradeSchema42TestDatabase,
@@ -43,15 +43,15 @@ import {
 } from "./windows-deployment-qualification.js";
 
 export {
-  copySchema44RowsIntoP38Seed,
-  createP32HistoricalTestImage,
-  createP32MigrationBaseline,
+  copySchema44RowsIntoSchema38Seed as copySchema44RowsIntoP38Seed,
+  createHistoricalSchema32TestImage as createP32HistoricalTestImage,
+  createSchema32MigrationBaseline as createP32MigrationBaseline,
 } from "./schema44-database/historical-copy.js";
 export {
   CURRENT_SCHEMA_TEMPLATE_DIR_ENV,
   createSchema42PrivateTestDirectory,
   isSupportedLocalFilesystem,
-  P39_TEST_TEMP_ROOT_ENV,
+  PRIVATE_TEST_TEMP_ROOT_ENV as P39_TEST_TEMP_ROOT_ENV,
   resolveSchema42TempParent,
   Schema42TestDatabaseSetupError,
 } from "./schema44-database/temp-root.js";
@@ -75,7 +75,7 @@ export interface Schema42TestDatabaseOptions {
   /** Optional private parent used by invocation-wide functional templates. */
   readonly parentDirectory?: string;
   /** Test-only pre-P39 path qualification hook for unusually constrained fixtures. */
-  readonly beforeP39Maintenance?: BeforeP39MaintenanceHook;
+  readonly beforeP39Maintenance?: BeforeOfflineMaintenanceHook;
   /** Internal target selector for a current schema-44 runtime fixture. */
   readonly targetSchemaVersion?:
     | 42
