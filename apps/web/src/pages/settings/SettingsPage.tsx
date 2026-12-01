@@ -221,7 +221,11 @@ function ProjectSection({
                 </div>
               </div>
             ) : (
-              <Button variant="danger" onClick={() => setCloseConfirming(true)}>
+              <Button
+                variant="danger"
+                className="self-start"
+                onClick={() => setCloseConfirming(true)}
+              >
                 {t("settings.project.archiveButton")}
               </Button>
             )}
@@ -348,7 +352,7 @@ function SessionSection() {
       <div className={styles.stack}>
         <p className={styles.note}>{t("settings.session.connectedBody")}</p>
         <p className={styles.note}>{t("settings.session.refreshHint")}</p>
-        <Button variant="danger" onClick={clearSession}>
+        <Button variant="danger" className="self-start" onClick={clearSession}>
           {t("settings.session.disconnectButton")}
         </Button>
       </div>

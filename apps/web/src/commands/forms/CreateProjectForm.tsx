@@ -490,15 +490,18 @@ export function CreateProjectForm({
           onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
         />
       )}
-      <Button
-        variant="primary"
-        type="submit"
-        disabled={resourceChoiceLocked || !canCreate}
-      >
-        {quickStart
-          ? t("governance.forms.createSubmitQuick")
-          : t("governance.forms.createSubmit")}
-      </Button>
+      <div className="flex justify-end pt-1">
+        <Button
+          variant="primary"
+          type="submit"
+          className="px-5"
+          disabled={resourceChoiceLocked || !canCreate}
+        >
+          {quickStart
+            ? t("governance.forms.createSubmitQuick")
+            : t("governance.forms.createSubmit")}
+        </Button>
+      </div>
     </form>
   );
   return embedded ? (

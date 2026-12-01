@@ -174,25 +174,43 @@ function ResponseStatusPanel({
                     : t("views.conversationTab.stageAnalyzing");
     return (
       <div
-        className="mb-2 grid gap-1.5 border-0 border-l-2 border-solid border-l-attention bg-[color-mix(in_srgb,var(--arbor-attention)_6%,transparent)] px-ui-3 py-ui-2 text-caption text-muted-foreground [&_strong]:text-foreground"
+        className="mb-3 grid gap-2 rounded-sm border border-solid border-border border-l-2 border-l-primary bg-surface-subtle/60 px-3.5 py-2.5 text-caption text-muted-foreground [&_strong]:text-foreground"
         role="status"
       >
-        <div className="flex flex-wrap items-center gap-2 font-mono">
-          <strong>
-            {t("views.conversationTab.attemptStatus", {
-              attempt: status.attemptNo + 1,
-            })}
-          </strong>
-          <span aria-hidden="true">·</span>
-          <span
-            className={
-              progress?.stage === "error"
-                ? "text-destructive"
-                : "text-muted-foreground"
-            }
-          >
-            {stageLabel}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 font-mono">
+            <span
+              className="size-1.5 shrink-0 rounded-full bg-accent-foreground motion-safe:animate-pulse"
+              aria-hidden="true"
+            />
+            <strong>
+              {t("views.conversationTab.attemptStatus", {
+                attempt: status.attemptNo + 1,
+              })}
+            </strong>
+            <span className="text-border-strong" aria-hidden="true">
+              ·
+            </span>
+            <span
+              className={
+                progress?.stage === "error"
+                  ? "text-destructive"
+                  : "text-muted-foreground"
+              }
+            >
+              {stageLabel}
+            </span>
+          </div>
+          <div className="[&_.arbor-button]:min-h-6 [&_.arbor-button]:h-6 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
+            <StopExecutionForm
+              triggerVariant="quiet"
+              actor={actor}
+              token={token}
+              projectId={projectId}
+              executionId={status.executionId}
+              onSubmitted={onChanged}
+            />
+          </div>
         </div>
         {progress?.toolNames.map((toolName) => (
           <span
@@ -207,21 +225,13 @@ function ResponseStatusPanel({
           </span>
         ))}
         {progress?.text ? (
-          <span
-            className="max-h-40 overflow-auto whitespace-pre-wrap border-0 border-l-2 border-solid border-accent-foreground bg-background px-2.5 py-1.5 font-mono text-caption text-foreground"
+          <div
+            className="max-h-64 overflow-auto rounded-sm border border-solid border-border/80 bg-card px-3 py-2 text-body text-foreground"
             aria-live="polite"
           >
-            {progress.text}
-          </span>
+            <MarkdownContent content={progress.text} />
+          </div>
         ) : null}
-        <StopExecutionForm
-          triggerVariant="quiet"
-          actor={actor}
-          token={token}
-          projectId={projectId}
-          executionId={status.executionId}
-          onSubmitted={onChanged}
-        />
       </div>
     );
   }
@@ -573,7 +583,7 @@ export function ConversationTab({
         <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
       </div>
       {isRoot ? (
-        <div className="mt-auto border-0 border-t border-solid border-border bg-surface-subtle px-ui-4 py-ui-3 transition-colors focus-within:bg-card [&_.arbor-field-label]:text-caption [&_.arbor-field-label]:font-semibold [&_.arbor-field-label]:text-muted-foreground [&_.arbor-button-primary]:min-w-[72px]">
+        <div className="mt-auto bg-card px-ui-4 pt-2 pb-3">
           <SubmitHumanMessageForm
             actor={actor ?? ""}
             token={token ?? undefined}
