@@ -44,8 +44,8 @@ the proposal hash, decision record and consistency review must remain auditable.
 
 These are constraints for the current Linux single-user release target:
 
-- Runtime schema is 57. The offline copy upgrader accepts disposable
-  qualification sources 36–38 and 44–57. Preserved user databases remain
+- Runtime schema is 58. The offline copy upgrader accepts disposable
+  qualification sources 36–38 and 44–58. Preserved user databases remain
   unsupported until their migration and recovery contract is qualified.
 - A qualified Linux release defaults process execution to `NativeOsSupportedOnly`
   and initializes each new Workspace with its bounded `WorkspaceWrite × Enabled`

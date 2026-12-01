@@ -440,6 +440,7 @@ jobs:
       - name: Functional journey (shard ${{ matrix.shard }}/10)
         env:
           FUNCTIONAL_SHARD: ${{ matrix.shard }}
+          ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
         run: |
           set -euo pipefail
           files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${FUNCTIONAL_SHARD}/10" --files-only)"
@@ -492,6 +493,8 @@ jobs:
           verify-storage: "false"
 
       - name: Functional UI journey
+        env:
+          ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
         run: pnpm exec playwright test --config tests/configs/playwright.functional.config.ts --retries=0
 
   web:
