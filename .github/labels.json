@@ -272,6 +272,12 @@
       "namespace": "github-default"
     },
     {
+      "name": "dependencies",
+      "color": "0366d6",
+      "description": "Pull requests that update a dependency file",
+      "namespace": "github-default"
+    },
+    {
       "name": "documentation",
       "color": "0075ca",
       "description": "Improvements or additions to documentation",
@@ -290,6 +296,12 @@
       "namespace": "github-default"
     },
     {
+      "name": "github_actions",
+      "color": "000000",
+      "description": "Pull requests that update GitHub Actions code",
+      "namespace": "github-default"
+    },
+    {
       "name": "good first issue",
       "color": "7057ff",
       "description": "Good for newcomers",
@@ -305,6 +317,12 @@
       "name": "invalid",
       "color": "e4e669",
       "description": "This doesn't seem right",
+      "namespace": "github-default"
+    },
+    {
+      "name": "javascript",
+      "color": "168700",
+      "description": "Pull requests that update javascript code",
       "namespace": "github-default"
     },
     {

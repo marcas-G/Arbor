@@ -2,8 +2,8 @@ name: Arbor Nightly
 
 on:
   schedule:
-    # Daily full-depth regression + clean-checkout package qualification at 19:17 UTC (03:17 CST).
-    - cron: "17 19 * * *"
+    # Daily full-depth regression + clean-checkout package qualification at 21:23 UTC (05:23 CST).
+    - cron: "23 21 * * *"
   workflow_dispatch:
     inputs:
       runner_pool:
@@ -28,14 +28,12 @@ defaults:
 
 env:
   NODE_USE_ENV_PROXY: "1"
-  PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-  pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-  pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
 
 jobs:
   plan:
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -115,6 +113,7 @@ jobs:
   static:
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -196,6 +195,7 @@ jobs:
     if: ${{ needs.plan.outputs.run_build == 'true' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -256,6 +256,7 @@ jobs:
     if: ${{ needs.plan.outputs.run_unit == 'true' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -346,6 +347,7 @@ jobs:
     if: ${{ needs.plan.outputs.run_functional == 'true' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -397,6 +399,7 @@ jobs:
       - name: Functional journey (shard ${{ matrix.shard }}/10)
         env:
           FUNCTIONAL_SHARD: ${{ matrix.shard }}
+          ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
         run: |
           set -euo pipefail
           files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${FUNCTIONAL_SHARD}/10" --files-only)"
@@ -413,6 +416,7 @@ jobs:
     if: ${{ needs.plan.outputs.run_functional_ui == 'true' }}
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -450,6 +454,8 @@ jobs:
           verify-storage: "false"
 
       - name: Functional UI journey
+        env:
+          ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
         run: pnpm exec playwright test --config tests/configs/playwright.functional.config.ts --retries=0
 
   web:
@@ -493,6 +499,7 @@ jobs:
     needs: [plan]
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -549,6 +556,7 @@ jobs:
     if: always()
     runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
       pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
       npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}

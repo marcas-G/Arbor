@@ -34,6 +34,10 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      # AST architecture checks couple to @babel/parser major AST node shapes.
+      - dependency-name: "@babel/parser"
+        update-types:
+          - "version-update:semver-major"
       # Node 24 LTS baseline (`engines.node: 24.21.0`).
       - dependency-name: "@types/node"
         update-types:
@@ -48,12 +52,16 @@ updates:
       - dependency-name: "@vitejs/plugin-react"
       - dependency-name: "class-variance-authority"
       - dependency-name: "clsx"
+      - dependency-name: "diff"
       - dependency-name: "jsdom"
       - dependency-name: "lucide-react"
+      - dependency-name: "prism-react-renderer"
       - dependency-name: "react"
       - dependency-name: "react-dom"
       - dependency-name: "react-hook-form"
+      - dependency-name: "react-markdown"
       - dependency-name: "react-virtuoso"
+      - dependency-name: "remark-gfm"
       - dependency-name: "tailwind-merge"
       - dependency-name: "tailwindcss"
       - dependency-name: "vite"
