@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { ProjectEnvironmentPortLive } from "../adapters/environment-local/src/index.js";
 import {
   ClockTest,
   CommandStoreLive,
@@ -41,8 +40,6 @@ import {
 import {
   activateWorkspaceBoundary,
   enforceRetirePreconditions,
-  type ReleaseClaimsInRegionsDependencies,
-  type ReleaseShrunkRegionsDependencies,
   releaseClaimsInRegions,
   releaseShrunkRegions,
 } from "../packages/application/src/ownership-wiring.js";
@@ -71,10 +68,8 @@ import {
   ProjectEnvironmentPort,
   type ProjectEnvironmentPortService,
   ResourceOwnershipRepository,
-  type ResourceOwnershipRepositoryService,
   SessionRepository,
   TransactionPort,
-  type TransactionPortService,
   WorkspaceRepository,
   WorktreeStore,
 } from "../packages/ports/src/index.js";
@@ -105,28 +100,24 @@ const cmd = (suffix: string) =>
 
 interface ScriptedEnvironment
   extends Pick<ProjectEnvironmentPortService, "resolve"> {
-  readonly setSteadyRevision: (revision: string) => void;
   readonly enqueue: (...revisions: ReadonlyArray<string>) => void;
   readonly callCount: () => number;
 }
 
 const makeScriptedEnvironment = (): ScriptedEnvironment => {
-  let steady = "rev-1";
+  const steady = "rev-1";
   let calls = 0;
   const queue: string[] = [];
   return {
     resolve: (_projectId, addresses) =>
       Effect.sync(() => {
         calls += 1;
-        const observed = queue.length > 0 ? (queue.shift() as string) : steady;
         return {
           regions: addresses.map(regionOf),
-          observedEnvironmentRevision: observed,
+          observedEnvironmentRevision:
+            queue.length > 0 ? (queue.shift() as string) : steady,
         };
       }),
-    setSteadyRevision: (revision) => {
-      steady = revision;
-    },
     enqueue: (...revisions) => {
       queue.push(...revisions);
     },
@@ -188,7 +179,7 @@ type AppEnv =
   | ResourceOwnershipRepository;
 
 const makeApp = (
-  environmentLayer: Layer.Layer<ProjectEnvironmentPort> = ProjectEnvironmentPortLive,
+  environmentLayer: Layer.Layer<ProjectEnvironmentPort>,
 ): Layer.Layer<AppEnv> => {
   const base = layer({ filename: ":memory:" });
   const infra = Layer.mergeAll(base, ClockTest("t"), IdGeneratorLive);
@@ -221,13 +212,40 @@ const makeApp = (
   ) as Layer.Layer<AppEnv>;
 };
 
-const run = <A, E>(
-  program: Effect.Effect<A, E, AppEnv>,
-  environmentLayer?: Layer.Layer<ProjectEnvironmentPort>,
-): Promise<A> =>
-  Effect.runPromise(
-    Effect.scoped(Effect.provide(program, makeApp(environmentLayer))),
+const runScripted = <A, E>(
+  fn: (scripted: ScriptedEnvironment) => Effect.Effect<A, E, AppEnv>,
+): Promise<A> => {
+  const scripted = makeScriptedEnvironment();
+  return Effect.runPromise(
+    Effect.scoped(
+      Effect.provide(
+        fn(scripted),
+        makeApp(Layer.succeed(ProjectEnvironmentPort, scripted)),
+      ),
+    ),
   );
+};
+
+const activate = (
+  environment: ScriptedEnvironment,
+  workspaceId: WorkspaceId,
+  boundaryRevision: number,
+  addresses: ReadonlyArray<ResourceAddress>,
+) =>
+  Effect.gen(function* () {
+    const ownershipWrite = yield* OwnershipWriteService;
+    return yield* activateWorkspaceBoundary(
+      {
+        projectId: PROJECT_A,
+        workspaceId,
+        resourceBoundaryRevision: parse(ResourceBoundaryRevision)(
+          boundaryRevision,
+        ),
+        addresses,
+      },
+      { environment, ownershipWrite, clock: testClock, ids: makeIds() },
+    );
+  });
 
 // --- seed: sessions -> project -> root workspace (FK-safe) ------------------
 
@@ -272,33 +290,16 @@ const testClock: Pick<ClockService, "now"> = {
   now: () => Effect.succeed("tr"),
 };
 
-const shrinkDeps = (
-  environment: Pick<ProjectEnvironmentPortService, "resolve">,
-  ownership: Pick<
-    ResourceOwnershipRepositoryService,
-    "listActiveByWorkspace" | "loadActiveConflicts" | "releaseClaim"
-  >,
-  tx: Pick<TransactionPortService, "transact">,
-): ReleaseShrunkRegionsDependencies => ({
-  environment,
-  ownership,
-  tx,
-  clock: testClock,
-});
-
-const regionsDeps = (
-  ownership: Pick<
-    ResourceOwnershipRepositoryService,
-    "loadActiveConflicts" | "releaseClaim"
-  >,
-  tx: Pick<TransactionPortService, "transact">,
-): ReleaseClaimsInRegionsDependencies => ({
-  ownership,
-  tx,
-  clock: testClock,
-});
-
 // --- command submission -----------------------------------------------------
+
+const emptyResponsibility = {
+  purpose: "p",
+  ownedResponsibilities: [],
+  obligations: [],
+  includes: [],
+  excludes: [],
+  interfaces: [],
+};
 
 const childPayload = (
   boundaryAddresses: ReadonlyArray<ResourceAddress>,
@@ -310,14 +311,7 @@ const childPayload = (
     contextEpoch: parse(ContextEpochNumber)(0),
   },
   name: "child",
-  responsibilityDefinition: {
-    purpose: "p",
-    ownedResponsibilities: [],
-    obligations: [],
-    includes: [],
-    excludes: [],
-    interfaces: [],
-  },
+  responsibilityDefinition: emptyResponsibility,
   responsibilityRevision: parse(ResponsibilityRevision)(0),
   resourceBoundary: {
     basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
@@ -332,97 +326,86 @@ const childPayload = (
 
 const submitChild = (
   gw: CommandGatewayService,
-  args: {
-    readonly commandId: CommandId;
-    readonly payload: CreateChildWorkspacePayload;
-  },
+  commandId: CommandId,
+  payload: CreateChildWorkspacePayload,
 ) =>
   gw.execute(
     {
       commandType: "CreateChildWorkspace",
-      commandId: args.commandId,
+      commandId,
       projectId: PROJECT_A,
       actor,
       issuedAt: "t0",
-      payload: args.payload,
+      payload,
     },
     { _tag: "External", principal },
     {
       _tag: "CreateChildWorkspaceAuthority",
       principal,
-      commandId: args.commandId,
+      commandId,
       semanticRequestFingerprint: semanticRequestFingerprint({
         commandType: "CreateChildWorkspace",
         projectId: PROJECT_A,
         actor,
         schemaVersion: "1",
-        payload: args.payload,
+        payload,
       }),
       projectId: PROJECT_A,
-      parentWorkspaceId: args.payload.parentWorkspaceId,
+      parentWorkspaceId: payload.parentWorkspaceId,
     },
   );
 
-const worktreeCreatePayload = (
-  overrides: Partial<CreateWorktreePayload> = {},
-): CreateWorktreePayload => ({
+const worktreeCreatePayload = (): CreateWorktreePayload => ({
   worktreeId: "wt_0001",
   projectId: PROJECT_A,
   workspaceId: WS_A,
   address: { _tag: "GitWorktree", path: "/repo/wt-0001" },
-  ...overrides,
 });
 
-const worktreeRetirePayload = (
-  overrides: Partial<RetireWorktreePayload> = {},
-): RetireWorktreePayload => ({
+const worktreeRetirePayload = (): RetireWorktreePayload => ({
   worktreeId: "wt_0001",
   expectedState: "Active",
-  ...overrides,
 });
 
 type GatewayAuthority = Parameters<CommandGatewayService["execute"]>[2];
 
 const submitWorktree = <P>(
   gw: CommandGatewayService,
-  args: {
-    readonly commandType: "CreateWorktree" | "RetireWorktree";
-    readonly commandId: CommandId;
-    readonly payload: P;
-  },
+  commandType: "CreateWorktree" | "RetireWorktree",
+  commandId: CommandId,
+  payload: P,
 ) =>
   gw.execute(
     {
-      commandType: args.commandType,
-      commandId: args.commandId,
+      commandType,
+      commandId,
       projectId: PROJECT_A,
       actor,
       issuedAt: "t9",
-      payload: args.payload,
+      payload,
     },
     { _tag: "External", principal },
     {
       _tag:
-        args.commandType === "CreateWorktree"
+        commandType === "CreateWorktree"
           ? "CreateWorktreeAuthority"
           : "RetireWorktreeAuthority",
       principal,
-      commandId: args.commandId,
+      commandId,
       semanticRequestFingerprint: semanticRequestFingerprint({
-        commandType: args.commandType,
+        commandType,
         projectId: PROJECT_A,
         actor,
         schemaVersion: "1",
-        payload: args.payload,
+        payload,
       }),
       projectId: PROJECT_A,
-      ...(args.commandType === "CreateWorktree"
+      ...(commandType === "CreateWorktree"
         ? {
-            targetWorkspaceId: (args.payload as CreateWorktreePayload)
-              .workspaceId,
-            worktreeId: (args.payload as CreateWorktreePayload).worktreeId,
+            targetWorkspaceId: (payload as CreateWorktreePayload).workspaceId,
+            worktreeId: (payload as CreateWorktreePayload).worktreeId,
           }
-        : { worktreeId: (args.payload as RetireWorktreePayload).worktreeId }),
+        : { worktreeId: (payload as RetireWorktreePayload).worktreeId }),
     } as GatewayAuthority,
   );
 
@@ -463,42 +446,27 @@ const storedRevision = (sql: SqlClient, projectId: ProjectId) =>
 // --- the suite --------------------------------------------------------------
 
 describe("-ownership-wiring", () => {
-  it("claim call site: CreateChildWorkspace commits, then activateWorkspaceBoundary writes claims anchored at the observed environment revision", async () => {
-    const scripted = makeScriptedEnvironment();
-    const envLayer = Layer.succeed(ProjectEnvironmentPort, scripted);
-    await run(
+  it("claim call site: CreateChildWorkspace commits, then activateWorkspaceBoundary writes claims anchored at the observed environment revision", () =>
+    runScripted((scripted) =>
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
         const sql = yield* SqlClient;
-        const ownershipWrite = yield* OwnershipWriteService;
 
         const boundaryAddresses: ReadonlyArray<ResourceAddress> = [
           { _tag: "FileTree", path: "/repo/child" },
           { _tag: "GitWorktree", path: "/repo/child-wt" },
         ];
-        const receipt = yield* submitChild(gw, {
-          commandId: cmd("0001"),
-          payload: childPayload(boundaryAddresses),
-        });
+        const receipt = yield* submitChild(
+          gw,
+          cmd("0001"),
+          childPayload(boundaryAddresses),
+        );
         expect(receipt.resolution._tag).toBe("Committed");
 
         // Post-commit wiring (the `10` call site): the P1 CAS sequence
         // becomes live against the freshly created child boundary.
-        const outcome = yield* activateWorkspaceBoundary(
-          {
-            projectId: PROJECT_A,
-            workspaceId: WS_C,
-            resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-            addresses: boundaryAddresses,
-          },
-          {
-            environment: scripted,
-            ownershipWrite,
-            clock: testClock,
-            ids: makeIds(),
-          },
-        );
+        const outcome = yield* activate(scripted, WS_C, 0, boundaryAddresses);
         expect(outcome._tag).toBe("ClaimsWritten");
         if (outcome._tag !== "ClaimsWritten") {
           return;
@@ -529,18 +497,13 @@ describe("-ownership-wiring", () => {
           path: "/repo/child-wt",
         });
       }),
-      envLayer,
-    );
-  });
+    ));
 
-  it("ResourceResolutionStale: one bounded re-resolve converges (claims anchored at the re-observed revision)", async () => {
-    const scripted = makeScriptedEnvironment();
-    const envLayer = Layer.succeed(ProjectEnvironmentPort, scripted);
-    await run(
+  it("ResourceResolutionStale: one bounded re-resolve converges (claims anchored at the re-observed revision)", () =>
+    runScripted((scripted) =>
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient;
-        const ownershipWrite = yield* OwnershipWriteService;
         // the store holds a moved counter; the environment observation walks
         // past it twice, then re-observes the stored value
         yield* sql.unsafe(
@@ -549,20 +512,9 @@ describe("-ownership-wiring", () => {
         );
         scripted.enqueue("s1", "s2", "rev-old", "rev-old");
 
-        const outcome = yield* activateWorkspaceBoundary(
-          {
-            projectId: PROJECT_A,
-            workspaceId: WS_A,
-            resourceBoundaryRevision: parse(ResourceBoundaryRevision)(1),
-            addresses: [{ _tag: "FileTree", path: "/repo/a" }],
-          },
-          {
-            environment: scripted,
-            ownershipWrite,
-            clock: testClock,
-            ids: makeIds(),
-          },
-        );
+        const outcome = yield* activate(scripted, WS_A, 1, [
+          { _tag: "FileTree", path: "/repo/a" },
+        ]);
         expect(outcome).toEqual({
           _tag: "ClaimsWritten",
           claims: [
@@ -582,45 +534,30 @@ describe("-ownership-wiring", () => {
         expect(rows[0]?.resolved_at_environment_revision).toBe("rev-old");
         expect(yield* storedRevision(sql, PROJECT_A)).toBe("rev-old");
       }),
-      envLayer,
-    );
-  });
+    ));
 
-  it("ResourceResolutionStale twice: typed abandonment — workspace stays created, claims stay absent", async () => {
-    const scripted = makeScriptedEnvironment();
-    const envLayer = Layer.succeed(ProjectEnvironmentPort, scripted);
-    await run(
+  it("ResourceResolutionStale twice: typed abandonment — workspace stays created, claims stay absent", () =>
+    runScripted((scripted) =>
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
         const sql = yield* SqlClient;
-        const ownershipWrite = yield* OwnershipWriteService;
         yield* sql.unsafe(
           "INSERT INTO environment_revisions (project_id, revision, updated_at) VALUES (?, 'rev-old', 't')",
           [PROJECT_A],
         );
-        const receipt = yield* submitChild(gw, {
-          commandId: cmd("0002"),
-          payload: childPayload([{ _tag: "FileTree", path: "/repo/child" }]),
-        });
+        const receipt = yield* submitChild(
+          gw,
+          cmd("0002"),
+          childPayload([{ _tag: "FileTree", path: "/repo/child" }]),
+        );
         expect(receipt.resolution._tag).toBe("Committed");
 
         // never re-observes the stored revision: both attempts stay stale
         scripted.enqueue("s1", "s2", "s3", "s4");
-        const outcome = yield* activateWorkspaceBoundary(
-          {
-            projectId: PROJECT_A,
-            workspaceId: WS_C,
-            resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-            addresses: [{ _tag: "FileTree", path: "/repo/child" }],
-          },
-          {
-            environment: scripted,
-            ownershipWrite,
-            clock: testClock,
-            ids: makeIds(),
-          },
-        );
+        const outcome = yield* activate(scripted, WS_C, 0, [
+          { _tag: "FileTree", path: "/repo/child" },
+        ]);
         // typed give-up: claims are governance objects, creation is not
         // blocked and the workspace row remains
         expect(outcome).toEqual({
@@ -636,39 +573,21 @@ describe("-ownership-wiring", () => {
         );
         expect(child[0]?.lifecycle).toBe("Active");
       }),
-      envLayer,
-    );
-  });
+    ));
 
-  it("release call site (boundary shrink): only the claims overlapping the removed regions are released", async () => {
-    const scripted = makeScriptedEnvironment();
-    const envLayer = Layer.succeed(ProjectEnvironmentPort, scripted);
-    await run(
+  it("release call site (boundary shrink): only the claims overlapping the removed regions are released", () =>
+    runScripted((scripted) =>
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient;
-        const ownershipWrite = yield* OwnershipWriteService;
         const environment = yield* ProjectEnvironmentPort;
         const ownership = yield* ResourceOwnershipRepository;
         const tx = yield* TransactionPort;
 
-        const outcome = yield* activateWorkspaceBoundary(
-          {
-            projectId: PROJECT_A,
-            workspaceId: WS_A,
-            resourceBoundaryRevision: parse(ResourceBoundaryRevision)(1),
-            addresses: [
-              { _tag: "FileTree", path: "/repo/keep" },
-              { _tag: "FileTree", path: "/repo/shrink-me" },
-            ],
-          },
-          {
-            environment: scripted,
-            ownershipWrite,
-            clock: testClock,
-            ids: makeIds(),
-          },
-        );
+        const outcome = yield* activate(scripted, WS_A, 1, [
+          { _tag: "FileTree", path: "/repo/keep" },
+          { _tag: "FileTree", path: "/repo/shrink-me" },
+        ]);
         expect(outcome._tag).toBe("ClaimsWritten");
 
         const released = yield* releaseShrunkRegions(
@@ -677,7 +596,7 @@ describe("-ownership-wiring", () => {
             workspaceId: WS_A,
             removedAddresses: [{ _tag: "FileTree", path: "/repo/shrink-me" }],
           },
-          shrinkDeps(environment, ownership, tx),
+          { environment, ownership, tx, clock: testClock },
         );
         expect(released).toEqual({ releasedClaimIds: ["clm_02"] });
 
@@ -688,36 +607,20 @@ describe("-ownership-wiring", () => {
         expect(kept?.released_at).toBeNull();
         expect(removed?.released_at).toBe("tr");
       }),
-      envLayer,
-    );
-  });
+    ));
 
-  it("enforceRetirePreconditions (§1.4A enforce-not-bypass): active claims refuse typed pointing at the release paths; clean passes and feeds the frozen domain transition", async () => {
-    const scripted = makeScriptedEnvironment();
-    const envLayer = Layer.succeed(ProjectEnvironmentPort, scripted);
-    await run(
+  it("enforceRetirePreconditions (§1.4A enforce-not-bypass): active claims refuse typed pointing at the release paths; clean passes and feeds the frozen domain transition", () =>
+    runScripted((scripted) =>
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient;
-        const ownershipWrite = yield* OwnershipWriteService;
         const environment = yield* ProjectEnvironmentPort;
         const ownership = yield* ResourceOwnershipRepository;
         const tx = yield* TransactionPort;
 
-        yield* activateWorkspaceBoundary(
-          {
-            projectId: PROJECT_A,
-            workspaceId: WS_A,
-            resourceBoundaryRevision: parse(ResourceBoundaryRevision)(1),
-            addresses: [{ _tag: "FileTree", path: "/repo/a" }],
-          },
-          {
-            environment: scripted,
-            ownershipWrite,
-            clock: testClock,
-            ids: makeIds(),
-          },
-        );
+        yield* activate(scripted, WS_A, 1, [
+          { _tag: "FileTree", path: "/repo/a" },
+        ]);
 
         const blocked = yield* enforceRetirePreconditions(WS_A, {
           ownership,
@@ -736,14 +639,7 @@ describe("-ownership-wiring", () => {
           projectId: PROJECT_A,
           parentWorkspaceId: null,
           name: "root",
-          responsibilityDefinition: {
-            purpose: "p",
-            ownedResponsibilities: [],
-            obligations: [],
-            includes: [],
-            excludes: [],
-            interfaces: [],
-          },
+          responsibilityDefinition: emptyResponsibility,
           responsibilityRevision: parse(ResponsibilityRevision)(1),
           resourceBoundary: {
             basisResponsibilityRevision: parse(ResponsibilityRevision)(1),
@@ -789,7 +685,7 @@ describe("-ownership-wiring", () => {
             workspaceId: WS_A,
             removedAddresses: [{ _tag: "FileTree", path: "/repo/a" }],
           },
-          shrinkDeps(environment, ownership, tx),
+          { environment, ownership, tx, clock: testClock },
         );
         const clean = yield* enforceRetirePreconditions(WS_A, {
           ownership,
@@ -806,55 +702,39 @@ describe("-ownership-wiring", () => {
         }
         expect(yield* claimRows(sql, WS_A)).toHaveLength(1);
       }),
-      envLayer,
-    );
-  });
+    ));
 
-  it("releaseClaimsInRegions: worktree-region claims released → the P11-008 RetireWorktree precondition passes (non-overlapping claim untouched)", async () => {
-    const scripted = makeScriptedEnvironment();
-    const envLayer = Layer.succeed(ProjectEnvironmentPort, scripted);
-    await run(
+  it("releaseClaimsInRegions: worktree-region claims released → the P11-008 RetireWorktree precondition passes (non-overlapping claim untouched)", () =>
+    runScripted((scripted) =>
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
         const sql = yield* SqlClient;
-        const ownershipWrite = yield* OwnershipWriteService;
         const environment = yield* ProjectEnvironmentPort;
         const ownership = yield* ResourceOwnershipRepository;
         const tx = yield* TransactionPort;
 
-        const created = yield* submitWorktree(gw, {
-          commandType: "CreateWorktree",
-          commandId: cmd("0010"),
-          payload: worktreeCreatePayload(),
-        });
+        const created = yield* submitWorktree(
+          gw,
+          "CreateWorktree",
+          cmd("0010"),
+          worktreeCreatePayload(),
+        );
         expect(created.resolution._tag).toBe("Committed");
 
         // boundary claims: one inside the worktree region, one elsewhere
-        yield* activateWorkspaceBoundary(
-          {
-            projectId: PROJECT_A,
-            workspaceId: WS_A,
-            resourceBoundaryRevision: parse(ResourceBoundaryRevision)(1),
-            addresses: [
-              { _tag: "GitWorktree", path: "/repo/wt-0001/sub" },
-              { _tag: "FileTree", path: "/elsewhere" },
-            ],
-          },
-          {
-            environment: scripted,
-            ownershipWrite,
-            clock: testClock,
-            ids: makeIds(),
-          },
-        );
+        yield* activate(scripted, WS_A, 1, [
+          { _tag: "GitWorktree", path: "/repo/wt-0001/sub" },
+          { _tag: "FileTree", path: "/elsewhere" },
+        ]);
 
         // P11-008 handler: retirement refused while claims are active
-        const blocked = yield* submitWorktree(gw, {
-          commandType: "RetireWorktree",
-          commandId: cmd("0011"),
-          payload: worktreeRetirePayload(),
-        });
+        const blocked = yield* submitWorktree(
+          gw,
+          "RetireWorktree",
+          cmd("0011"),
+          worktreeRetirePayload(),
+        );
         expect(blocked.resolution._tag).toBe("TerminalRejected");
         if (blocked.resolution._tag === "TerminalRejected") {
           expect(
@@ -867,10 +747,11 @@ describe("-ownership-wiring", () => {
         const resolved = yield* environment.resolve(PROJECT_A, [
           { _tag: "GitWorktree", path: "/repo/wt-0001" },
         ]);
-        const released = yield* releaseClaimsInRegions(
-          resolved.regions,
-          regionsDeps(ownership, tx),
-        );
+        const released = yield* releaseClaimsInRegions(resolved.regions, {
+          ownership,
+          tx,
+          clock: testClock,
+        });
         expect(released).toEqual({ releasedClaimIds: ["clm_01"] });
 
         const rows = yield* claimRows(sql, WS_A);
@@ -882,11 +763,12 @@ describe("-ownership-wiring", () => {
         ).toBeNull();
 
         // retirement now commits
-        const retired = yield* submitWorktree(gw, {
-          commandType: "RetireWorktree",
-          commandId: cmd("0012"),
-          payload: worktreeRetirePayload(),
-        });
+        const retired = yield* submitWorktree(
+          gw,
+          "RetireWorktree",
+          cmd("0012"),
+          worktreeRetirePayload(),
+        );
         expect(retired.resolution._tag).toBe("Committed");
         const worktreeRow = yield* sql.unsafe<{ state: string }>(
           "SELECT state FROM worktrees WHERE worktree_id = ?",
@@ -894,9 +776,7 @@ describe("-ownership-wiring", () => {
         );
         expect(worktreeRow[0]?.state).toBe("Retired");
       }),
-      envLayer,
-    );
-  });
+    ));
 
   it("scope fence (P11 `10` §2 verbatim OUT): the wiring source carries none of the fenced vocabulary", () => {
     const source = readFileSync(

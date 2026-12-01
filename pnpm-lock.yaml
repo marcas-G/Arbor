@@ -213,18 +213,6 @@ importers:
         specifier: 4.0.0-rc.115
         version: 4.0.0-rc.115
 
-  adapters/environment-local:
-    dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
-      '@arbor/ports':
-        specifier: workspace:*
-        version: link:../../packages/ports
-      effect:
-        specifier: 4.0.0-rc.115
-        version: 4.0.0-rc.115
-
   adapters/environment-resolver-local:
     dependencies:
       '@arbor/domain':
@@ -380,18 +368,6 @@ importers:
         specifier: 4.0.0-rc.115
         version: 4.0.0-rc.115
 
-  adapters/sandbox-worktree:
-    dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
-      '@arbor/ports':
-        specifier: workspace:*
-        version: link:../../packages/ports
-      effect:
-        specifier: 4.0.0-rc.115
-        version: 4.0.0-rc.115
-
   adapters/secret-env:
     dependencies:
       '@arbor/domain':
@@ -417,18 +393,6 @@ importers:
         version: 4.0.0-rc.115
 
   adapters/worker-local:
-    dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
-      '@arbor/ports':
-        specifier: workspace:*
-        version: link:../../packages/ports
-      effect:
-        specifier: 4.0.0-rc.115
-        version: 4.0.0-rc.115
-
-  adapters/worker-transport:
     dependencies:
       '@arbor/domain':
         specifier: workspace:*

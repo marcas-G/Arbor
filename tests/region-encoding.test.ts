@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, describe, expect, it } from "vitest";
-import { ProjectEnvironmentPortLive } from "../adapters/environment-local/src/index.js";
 import {
   EnvironmentResolverLocalLive,
   ProjectEnvironmentPortFromResolverLive,
@@ -21,7 +20,6 @@ import {
   TransactionPortLive,
   WorkWaitStoreLive,
 } from "../adapters/persistence-sqlite/src/index.js";
-import { resolveSandboxWrite } from "../adapters/sandbox-worktree/src/index.js";
 import { evaluateEnvironmentImpact } from "../packages/application/src/environment-impact.js";
 import { verificationFreshness } from "../packages/application/src/environment-staleness.js";
 import type {
@@ -35,10 +33,7 @@ import {
   parseSnapshotBlob,
   snapshotBlobContent,
 } from "../packages/domain/src/index.js";
-import type {
-  EnvironmentObservation,
-  SandboxHandle,
-} from "../packages/ports/src/index.js";
+import type { EnvironmentObservation } from "../packages/ports/src/index.js";
 import {
   EnvironmentResolverPort,
   ProjectEnvironmentPort,
@@ -254,30 +249,7 @@ describe("-region-encoding frozen object encoding (EC-10 / B1)", () => {
       assertProducerRegion(region, "resolver changedRegions");
     }
 
-    // -- 2. fake environment-local (object-encoded fixtures) --
-    const fakeRegions = await Effect.runPromise(
-      Effect.gen(function* () {
-        const environment = yield* ProjectEnvironmentPort;
-        const resolved = yield* environment.resolve(PROJECT, [
-          { _tag: "FileTree", path: dir },
-          { _tag: "GitWorktree", path: dir },
-          { _tag: "DatabaseNamespace", namespace: "n" },
-          { _tag: "ExternalResource", address: "https://example.test" },
-        ]);
-        return resolved.regions;
-      }).pipe(Effect.provide(ProjectEnvironmentPortLive)),
-    );
-    for (const region of fakeRegions) {
-      assertProducerRegion(region, "environment-local fake");
-    }
-    expect(fakeRegions.map((region) => region.resourceSpaceId)).toEqual([
-      "filesystem",
-      "filesystem",
-      "database",
-      "external",
-    ]);
-
-    // -- 3. production projection: ProjectEnvironmentPort over the real resolver --
+    // -- 2. production projection: ProjectEnvironmentPort over the real resolver --
     const bridgeRegions = await Effect.runPromise(
       Effect.scoped(
         Effect.provide(
@@ -303,31 +275,7 @@ describe("-region-encoding frozen object encoding (EC-10 / B1)", () => {
       assertProducerRegion(region, "project-environment bridge");
     }
 
-    // -- 4. sandbox-worktree consumer: object guard + pathOfRegion --
-    const handle: SandboxHandle = {
-      handleId: "sbx_producer",
-      rootPath: join(root, "sbx-root"),
-      writableRegions: [fileRegion(dir)],
-    };
-    const resolvedWrite = resolveSandboxWrite(handle, join(dir, "file.txt"));
-    expect(resolvedWrite._tag).toBe("Resolved");
-    if (resolvedWrite._tag === "Resolved") {
-      assertProducerRegion(resolvedWrite.region, "sandbox-worktree region");
-    }
-    const rawStringHandle: SandboxHandle = {
-      ...handle,
-      writableRegions: [
-        {
-          resourceSpaceId: "filesystem",
-          normalizedRegion: dir as never,
-        },
-      ],
-    };
-    expect(
-      resolveSandboxWrite(rawStringHandle, join(dir, "file.txt"))._tag,
-    ).toBe("OutsideWritableRegions");
-
-    // -- 5. snapshot-identity blob parse -> object region --
+    // -- 3. snapshot-identity blob parse -> object region --
     const probe: SnapshotProbe = {
       kind: "FileTree",
       exists: true,
