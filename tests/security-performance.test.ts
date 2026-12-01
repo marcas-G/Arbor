@@ -7,10 +7,6 @@ import {
   SANDBOX_ENV_ALLOWLIST as localAllowlist,
   sandboxEnvironment as localProjection,
 } from "../adapters/sandbox-local/src/index.js";
-import {
-  SANDBOX_ENV_ALLOWLIST as worktreeAllowlist,
-  sandboxEnvironment as worktreeProjection,
-} from "../adapters/sandbox-worktree/src/index.js";
 import { makeProductionWindowsSandboxProcessPort } from "../apps/single-workspace/src/composition.js";
 import {
   assessStorage,
@@ -357,13 +353,11 @@ describe("§2 Information Trust Plane at the context boundary", () => {
 describe("§3 sandbox trajectory + env allow-list", () => {
   it("keeps the exact accepted adapter set, shared env projection, and Windows fail-closed production status", async () => {
     expect(localAllowlist).toEqual(SANDBOX_ENV_ALLOWLIST);
-    expect(worktreeAllowlist).toEqual(SANDBOX_ENV_ALLOWLIST);
     const sample: NodeJS.ProcessEnv = {
       PATH: "/usr/bin:/bin",
       HOME: "/home/op",
     };
     expect(localProjection(sample)).toEqual(sandboxEnvironment(sample));
-    expect(worktreeProjection(sample)).toEqual(sandboxEnvironment(sample));
 
     const sandboxAdapters = readdirSync(join(repoRoot, "adapters"))
       .filter((entry) => entry.startsWith("sandbox-"))
@@ -372,7 +366,6 @@ describe("§3 sandbox trajectory + env allow-list", () => {
       "sandbox-local",
       "sandbox-native-posix",
       "sandbox-windows",
-      "sandbox-worktree",
     ]);
 
     for (const adapter of sandboxAdapters.filter(
@@ -423,11 +416,7 @@ describe("§3 sandbox trajectory + env allow-list", () => {
       [sentinelKey]: "must-not-leak",
     };
 
-    for (const project of [
-      sandboxEnvironment,
-      localProjection,
-      worktreeProjection,
-    ]) {
+    for (const project of [sandboxEnvironment, localProjection]) {
       const projected = project(ambient);
       expect(sentinelKey in projected).toBe(false);
       expect(

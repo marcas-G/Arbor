@@ -22,14 +22,14 @@ import {
   insertSessionEntryRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Leaf,
   p10Project,
   p10Root,
-  runP10,
+  runProjectionFixture,
   seedCanonical,
   setCurrentWork,
   snapshotDatabase,
@@ -141,11 +141,11 @@ const seedTranscriptUsage = seedCanonical(
 
 describe("Transcript — production read path over session_entries", () => {
   it("pages across sessions in the deterministic (sessionId, sequence) order with replay-stable cursors", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedTranscriptUsage;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
 
         // root sees its primary session (ses:ws..root) + execution session
@@ -206,16 +206,16 @@ describe("Transcript — production read path over session_entries", () => {
         const after = yield* snapshotDatabase();
         expect(after).toBe(before);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 
   it("sessionId scope restricts the page; malformed cursor and non-positive limit are typed read failures", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedTranscriptUsage;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
 
         const scoped: TranscriptRes = yield* deriveTranscriptPage(
           {
@@ -250,7 +250,7 @@ describe("Transcript — production read path over session_entries", () => {
         );
         expect(zeroLimit._tag).toBe("ProjectionReadFailure");
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 });
@@ -282,11 +282,11 @@ describe("Usage — observe-only aggregation over provider_turns.usage_json (inv
   });
 
   it("groupBy workspace / subtree / project are mechanical sums; Tree usageSummary is the same aggregation", async () => {
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seedTranscriptUsage;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
 
         // root: 150 + 18 = 168 tokens / 2 turns (unsettled 1000 excluded);
@@ -371,7 +371,7 @@ describe("Usage — observe-only aggregation over provider_turns.usage_json (inv
         const after = yield* snapshotDatabase();
         expect(after).toBe(before);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 });

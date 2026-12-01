@@ -13,13 +13,13 @@ import {
   insertWaitRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Project,
   p10Root,
-  runP10,
+  runProjectionFixture,
   seedCanonical,
   setCurrentWork,
   snapshotDatabase,
@@ -49,7 +49,7 @@ const deriveAnyProducerAttention = async (
       | "terminal-rejected";
   } = {},
 ): Promise<ReadonlyArray<AttentionRow>> =>
-  runP10(
+  runProjectionFixture(
     Effect.gen(function* () {
       yield* migrate;
       yield* seedCanonical(
@@ -211,13 +211,13 @@ const deriveAnyProducerAttention = async (
         }),
       );
 
-      const deps = yield* makeP10Deps();
+      const deps = yield* makeProjectionFixtureDeps();
       const before = yield* snapshotDatabase();
       const rows = yield* deriveProjectAttention(projectId, deps.attention);
       expect(yield* snapshotDatabase()).toBe(before);
       return rows;
     }),
-    makeP10App(),
+    makeProjectionFixtureApp(),
   );
 
 describe("S3 APW-3 settled AnyProducer Attention projection", () => {

@@ -15,8 +15,8 @@ import {
   insertWaitRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Flagged,
@@ -24,7 +24,7 @@ import {
   p10Project,
   p10Retired,
   p10Root,
-  runP10,
+  runProjectionFixture,
   seedCanonical,
   setCurrentWork,
   snapshotDatabase,
@@ -146,11 +146,11 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
       };
     }
 
-    await runP10(
+    await runProjectionFixture(
       Effect.gen(function* () {
         yield* migrate;
         yield* seed;
-        const deps = yield* makeP10Deps();
+        const deps = yield* makeProjectionFixtureDeps();
         const before = yield* snapshotDatabase();
         const service = makeQueryService(deps);
 
@@ -213,14 +213,14 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         const after = yield* snapshotDatabase();
         expect(after).toBe(before);
       }),
-      makeP10App(),
+      makeProjectionFixtureApp(),
     );
   });
 
   it.each(malformedTreeCases)(
     "rejects a malformed responsibility hierarchy: $label",
     async ({ arrange }) => {
-      await runP10(
+      await runProjectionFixture(
         Effect.gen(function* () {
           yield* migrate;
           yield* seedCanonical(
@@ -248,7 +248,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
               );
             }),
           );
-          const deps = yield* makeP10Deps();
+          const deps = yield* makeProjectionFixtureDeps();
           const canonical =
             yield* deps.tree.listWorkspacesByProject(p10Project);
           const attempted = yield* Effect.exit(
@@ -268,7 +268,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
             });
           }
         }),
-        makeP10App(),
+        makeProjectionFixtureApp(),
       );
     },
   );

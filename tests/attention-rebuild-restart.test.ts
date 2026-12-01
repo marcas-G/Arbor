@@ -22,9 +22,9 @@ import {
   insertProjectRootRow,
   insertSessionRow,
   insertWorkspaceRow,
-  makeP10App,
-  makeP10Deps,
-  runP10,
+  makeProjectionFixtureApp,
+  makeProjectionFixtureDeps,
+  runProjectionFixture,
   seedCanonical,
 } from "./support/fixture-support.js";
 import { createCurrentSchemaTestDatabase } from "./support/schema44-database.js";
@@ -50,7 +50,7 @@ describe("Attention rebuild after SQLite reopen", () => {
       causedByCommandId: null,
     };
     try {
-      await runP10(
+      await runProjectionFixture(
         Effect.gen(function* () {
           const sql = yield* SqlClient;
           yield* seedCanonical(
@@ -86,7 +86,7 @@ describe("Attention rebuild after SQLite reopen", () => {
             }),
           );
         }),
-        makeP10App(filename),
+        makeProjectionFixtureApp(filename),
       );
 
       const database = new DatabaseSync(filename, { readOnly: true });
@@ -113,7 +113,7 @@ describe("Attention rebuild after SQLite reopen", () => {
         database.close();
       }
 
-      const first = await runP10(
+      const first = await runProjectionFixture(
         Effect.gen(function* () {
           const tx = yield* TransactionPort;
           const facts = yield* RecoveryAttentionFactStore;
@@ -149,7 +149,7 @@ describe("Attention rebuild after SQLite reopen", () => {
           const wrongWorkspaceFailure = yield* tx.transact(
             Effect.exit(projection.apply([wrongWorkspaceEvent])),
           );
-          const deps = yield* makeP10Deps();
+          const deps = yield* makeProjectionFixtureDeps();
           const rows = yield* deriveProjectAttention(projectId, {
             ...deps.attention,
             findSubmittedDecisionBindingFailure: (attentionFactId) =>
@@ -171,7 +171,7 @@ describe("Attention rebuild after SQLite reopen", () => {
           });
           return { rows, fact, wrongWorkspaceFailure };
         }),
-        makeP10App(filename, {
+        makeProjectionFixtureApp(filename, {
           includeSubmittedDecisionFactStore: true,
           includeSubmittedDecisionMarkerStore: true,
         }),
@@ -207,11 +207,11 @@ describe("Attention rebuild after SQLite reopen", () => {
         corruptEvent.close();
       }
 
-      const integrityFailure = await runP10(
+      const integrityFailure = await runProjectionFixture(
         Effect.gen(function* () {
           const tx = yield* TransactionPort;
           const facts = yield* RecoveryAttentionFactStore;
-          const deps = yield* makeP10Deps();
+          const deps = yield* makeProjectionFixtureDeps();
           return yield* Effect.exit(
             deriveProjectAttention(projectId, {
               ...deps.attention,
@@ -226,7 +226,7 @@ describe("Attention rebuild after SQLite reopen", () => {
             }),
           );
         }),
-        makeP10App(filename, {
+        makeProjectionFixtureApp(filename, {
           includeSubmittedDecisionFactStore: true,
           includeSubmittedDecisionMarkerStore: true,
         }),
@@ -253,11 +253,11 @@ describe("Attention rebuild after SQLite reopen", () => {
       } finally {
         missingFactEvent.close();
       }
-      const missingFactFailure = await runP10(
+      const missingFactFailure = await runProjectionFixture(
         Effect.gen(function* () {
           const tx = yield* TransactionPort;
           const facts = yield* RecoveryAttentionFactStore;
-          const deps = yield* makeP10Deps();
+          const deps = yield* makeProjectionFixtureDeps();
           return yield* Effect.exit(
             deriveProjectAttention(projectId, {
               ...deps.attention,
@@ -272,7 +272,7 @@ describe("Attention rebuild after SQLite reopen", () => {
             }),
           );
         }),
-        makeP10App(filename, {
+        makeProjectionFixtureApp(filename, {
           includeSubmittedDecisionFactStore: true,
           includeSubmittedDecisionMarkerStore: true,
         }),
@@ -288,7 +288,7 @@ describe("Attention rebuild after SQLite reopen", () => {
         pruneEvent.close();
       }
 
-      const rebuiltRows = await runP10(
+      const rebuiltRows = await runProjectionFixture(
         Effect.gen(function* () {
           const tx = yield* TransactionPort;
           const facts = yield* RecoveryAttentionFactStore;
@@ -299,7 +299,7 @@ describe("Attention rebuild after SQLite reopen", () => {
             attentionRows,
           );
           yield* tx.transact(projection.reset());
-          const deps = yield* makeP10Deps();
+          const deps = yield* makeProjectionFixtureDeps();
           return yield* deriveProjectAttention(projectId, {
             ...deps.attention,
             findSubmittedDecisionBindingFailure: (attentionFactId) =>
@@ -320,7 +320,7 @@ describe("Attention rebuild after SQLite reopen", () => {
                 .pipe(Effect.mapError(projectionReadError)),
           });
         }),
-        makeP10App(filename, {
+        makeProjectionFixtureApp(filename, {
           includeSubmittedDecisionFactStore: true,
           includeSubmittedDecisionMarkerStore: true,
         }),

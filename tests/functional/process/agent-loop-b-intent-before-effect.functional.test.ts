@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  isObservationForExecution,
+  readActionObservations,
+  readPinnedProviderTurn,
+  readWorkWait,
+  toolResultPayload,
+} from "../support/agent-loop-b-recovery-helpers.js";
 import { durableSnapshot } from "../support/ah-durable-snapshot.js";
 import {
   type AhProbeHit,
@@ -24,126 +30,6 @@ const fixtures: ProductionFixture[] = [];
 const crashChild = resolve("tests/functional/support/ah-crash-child.mjs");
 const actionResultBoundary = "AH7AfterActionResultCommit";
 const toolIntentBoundary = "AH7AfterToolIntentCommit";
-
-const toolResultPayload = (
-  value: unknown,
-): { readonly callRef?: string; readonly invocationId?: string } => {
-  if (typeof value !== "string") {
-    throw new Error("AH7 sourced ToolResult payload is not JSON text");
-  }
-  return JSON.parse(value) as {
-    readonly callRef?: string;
-    readonly invocationId?: string;
-  };
-};
-
-const isObservationForExecution = (
-  sourceRef: unknown,
-  executionId: unknown,
-): boolean =>
-  typeof sourceRef === "string" &&
-  typeof executionId === "string" &&
-  sourceRef.startsWith(`observation_${executionId}_`);
-
-const readPinnedProviderTurn = (
-  databaseFile: string,
-  providerTurnId: string,
-) => {
-  const db = new DatabaseSync(databaseFile, { readOnly: true });
-  try {
-    const entries = db
-      .prepare(
-        `SELECT source_kind, source_ref, entry_kind, item_type, payload_json
-           FROM session_entries
-          WHERE source_kind IN ('ProviderTurn', 'ProviderTurnCall')
-          ORDER BY sequence`,
-      )
-      .all() as Array<{
-      source_kind: string;
-      source_ref: string;
-      entry_kind: string;
-      item_type: string | null;
-      payload_json: string;
-    }>;
-    const modelOutputs = entries.filter(
-      (entry) =>
-        entry.source_kind === "ProviderTurn" &&
-        ((entry.entry_kind === "ModelOutput" &&
-          entry.source_ref === providerTurnId) ||
-          (entry.item_type === "AssistantMessage" &&
-            entry.source_ref === `${providerTurnId}:assistant`)),
-    );
-    const typedCalls = entries
-      .filter(
-        (entry) =>
-          entry.source_kind === "ProviderTurnCall" &&
-          entry.source_ref.startsWith(`${providerTurnId}:`),
-      )
-      .map(
-        (entry) =>
-          JSON.parse(entry.payload_json) as {
-            callRef?: string;
-            toolRef?: string;
-          },
-      );
-    const legacyCalls =
-      typedCalls.length > 0 || modelOutputs.length !== 1
-        ? []
-        : ((
-            JSON.parse(modelOutputs[0]?.payload_json ?? "{}") as {
-              toolInvocations?: Array<{ callRef?: string; toolName?: string }>;
-            }
-          ).toolInvocations ?? []);
-    const calls =
-      typedCalls.length > 0
-        ? typedCalls.map((call) => ({
-            callRef: call.callRef,
-            toolRef: call.toolRef,
-          }))
-        : legacyCalls.map((call) => ({
-            callRef: call.callRef,
-            toolRef: call.toolName,
-          }));
-    return {
-      modelOutputs,
-      calls,
-    };
-  } finally {
-    db.close();
-  }
-};
-
-const readActionObservations = (databaseFile: string) => {
-  const db = new DatabaseSync(databaseFile, { readOnly: true });
-  try {
-    return db
-      .prepare(
-        `SELECT source_ref, payload_json
-           FROM session_entries
-          WHERE source_kind = 'AgentLoopAction'
-            AND entry_kind = 'Observation'
-          ORDER BY sequence`,
-      )
-      .all() as Array<{ source_ref: string; payload_json: string }>;
-  } finally {
-    db.close();
-  }
-};
-
-const readWorkWait = (databaseFile: string, workId: string) => {
-  const db = new DatabaseSync(databaseFile, { readOnly: true });
-  try {
-    return db
-      .prepare(
-        "SELECT work_id, wait_mode, conditions_json FROM work_waits WHERE work_id = ?",
-      )
-      .get(workId) as
-      | { work_id: string; wait_mode: string; conditions_json: string }
-      | undefined;
-  } finally {
-    db.close();
-  }
-};
 
 afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.stop();

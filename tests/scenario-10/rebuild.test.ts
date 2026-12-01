@@ -65,7 +65,7 @@ import {
   insertProjectRootRow,
   insertWorkRow,
   insertWorkspaceRow,
-  makeP10Deps,
+  makeProjectionFixtureDeps,
   migrate,
   p10Child,
   p10Project,
@@ -138,7 +138,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         const journal = yield* DomainEventJournal;
         const deadLetters = yield* ConsumerDeadLetterStore;
         const projection = yield* ProjectionStore;
-        const fixture = yield* makeP10Deps();
+        const fixture = yield* makeProjectionFixtureDeps();
 
         const prunedFloor = (projectId: typeof p10Project) =>
           Effect.map(

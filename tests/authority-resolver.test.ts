@@ -1,24 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  layer,
   P12_MIGRATIONS,
   P29_MIGRATIONS,
-  PermissionGrantRepositoryLive,
   runMigrations,
-  TransactionPortLive,
 } from "../adapters/persistence-sqlite/src/index.js";
 import { resolveCompositionGovernance } from "../apps/single-workspace/src/composition.js";
 import { makeStaticAuthenticator } from "../apps/single-workspace/src/transport/auth.js";
 import { validateCommandAuthority } from "../packages/application/src/authority.js";
 import {
-  type AuthorityDecisionInput,
   AuthorityResolverPort,
   AuthorityResolverPortLive,
-  type InvocationDecisionInput,
 } from "../packages/application/src/authority-resolver.js";
 import {
   type AssignWorkPayload,
@@ -28,20 +23,9 @@ import { makeGrantPermissionHandler } from "../packages/application/src/commands
 import { makeRevokePermissionHandler } from "../packages/application/src/commands/revoke-permission.js";
 import {
   Actor,
-  CommandId,
-  type CommandSubmissionContext,
-  ExecutionId,
   makeProjectPolicy,
-  type PermissionGrant,
-  PermissionGrantId,
-  type PermissionGrantLifecycle,
   Principal,
-  ProjectId,
   parse,
-  SemanticRequestFingerprint,
-  type VerificationId,
-  type WorkId,
-  WorkspaceId,
 } from "../packages/domain/dist/index.js";
 import {
   PermissionGrantRepository,
@@ -65,194 +49,32 @@ import {
  *    revoked grant is absent -> `NoApplicableGrant` (never default-allow);
  *  - `GrantPermission` / `RevokePermission` are the only durable writers (CI-1).
  */
-
-const repoRoot = join(import.meta.dirname, "..");
-
-const HUMAN = parse(Principal)("user:governance");
-const AGENT = parse(Principal)("agent:worker");
-const OTHER_AGENT = parse(Principal)("agent:other");
-const PROJECT = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789c1");
-const WORKSPACE = parse(WorkspaceId)("ws_018f2b3c-4d5e-7abc-8def-0123456789a1");
-const OTHER_WORKSPACE = parse(WorkspaceId)(
-  "ws_018f2b3c-4d5e-7abc-8def-0123456789a2",
-);
-const EXECUTION = parse(ExecutionId)(
-  "exe_018f2b3c-4d5e-7abc-8def-0123456789b1",
-);
-const COMMAND = parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789d1");
-const OTHER_COMMAND = parse(CommandId)(
-  "cmd_018f2b3c-4d5e-7abc-8def-0123456789d2",
-);
-const FINGERPRINT = parse(SemanticRequestFingerprint)("fp-authority-resolver");
-const OTHER_FINGERPRINT = parse(SemanticRequestFingerprint)(
-  "fp-authority-resolver-other",
-);
-const GRANT = parse(PermissionGrantId)(
-  "pgr_018f2b3c-4d5e-7abc-8def-0123456789e1",
-);
-const ACTOR = parse(Actor)("agent:worker");
-const ISSUED_AT = "2026-09-22T00:00:00.000Z";
-
-const makeGrant = (
-  scope: string,
-  state: PermissionGrantLifecycle = "Active",
-): PermissionGrant => {
-  const [capability = scope, target] = scope.split("@", 2);
-  return {
-    permissionGrantId: GRANT,
-    scope,
-    issuer: HUMAN,
-    lifetime: "PT1H",
-    subject: { _tag: "WorkspaceAgent", workspaceId: WORKSPACE },
-    capability,
-    target: target ?? null,
-    validFrom: "2026-09-21T00:00:00.000Z",
-    expiresAt: "2026-09-23T00:00:00.000Z",
-    revision: 0,
-    state,
-  };
-};
-
-const externalContext = (principal: Principal): CommandSubmissionContext => ({
-  _tag: "External",
-  principal,
-});
-
-const decisionInput = (
-  overrides: Partial<AuthorityDecisionInput> = {},
-): AuthorityDecisionInput => ({
-  principal: AGENT,
-  submissionContext: externalContext(AGENT),
-  envelope: {
-    commandType: "AssignWork",
-    commandId: COMMAND,
-    projectId: PROJECT,
-    actor: ACTOR,
-    issuedAt: ISSUED_AT,
-    payload: { workspaceId: WORKSPACE },
-  },
-  semanticRequestFingerprint: FINGERPRINT,
-  canonicalFacts: {
-    projectId: PROJECT,
-    workspace: {
-      workspaceId: WORKSPACE,
-      projectId: PROJECT,
-      parentWorkspaceId: null,
-    },
-  },
-  grants: [],
-  governance: { authenticatedHumans: [], directParentOf: [] },
-  policy: makeProjectPolicy({}),
-  ...overrides,
-});
-
-const invocationInput = (
-  overrides: Partial<InvocationDecisionInput> = {},
-): InvocationDecisionInput => ({
-  principal: AGENT,
-  workspaceId: WORKSPACE,
-  executionId: EXECUTION,
-  intent: {
-    toolName: "read-file",
-    toolVersion: "1",
-    argumentsJson: JSON.stringify({ path: "a.txt" }),
-    actionDigest: "action-digest-1",
-    requestedCapabilities: ["fs.read"],
-    resolvedRegions: ["filesystem"],
-  },
-  controlBasisDigest: "control-basis-1",
-  grants: [makeGrant("fs.read")],
-  governance: { authenticatedHumans: [], directParentOf: [] },
-  policy: makeProjectPolicy({ delegationCeiling: 2, authorityTtlSeconds: 600 }),
-  delegationDepth: 0,
-  now: ISSUED_AT,
-  ...overrides,
-});
-
-const resolveFact = (input: AuthorityDecisionInput) =>
-  Effect.gen(function* () {
-    const resolver = yield* AuthorityResolverPort;
-    return yield* resolver.resolve(input);
-  });
-
-const resolveError = (input: AuthorityDecisionInput) =>
-  Effect.flip(resolveFact(input));
-
-const runResolver = <A>(
-  program: Effect.Effect<A, unknown, AuthorityResolverPort>,
-): Promise<A> =>
-  Effect.runPromise(Effect.provide(program, AuthorityResolverPortLive));
-
-type AppServices = SqlClient | TransactionPort | PermissionGrantRepository;
-
-const makeApp = (): Layer.Layer<AppServices> => {
-  const base = layer({ filename: ":memory:" });
-  return Layer.mergeAll(
-    base,
-    Layer.provide(TransactionPortLive, base),
-    Layer.provide(PermissionGrantRepositoryLive, base),
-  ) as Layer.Layer<AppServices>;
-};
-
-const run = <A>(program: Effect.Effect<A, unknown, AppServices>): Promise<A> =>
-  Effect.runPromise(Effect.scoped(Effect.provide(program, makeApp())));
-
-const retryAuthorityInput = (
-  principal: Principal,
-  ownerWorkspaceId: WorkspaceId,
-  overrides: Partial<AuthorityDecisionInput> = {},
-): AuthorityDecisionInput => ({
-  ...decisionInput(),
-  principal,
-  submissionContext: externalContext(principal),
-  envelope: {
-    commandType: "RetryVerification",
-    commandId: COMMAND,
-    projectId: PROJECT,
-    actor: ACTOR,
-    issuedAt: ISSUED_AT,
-    payload: {
-      workId: "wrk_018f2b3c-4d5e-7abc-8def-0123456789b2" as WorkId,
-      verificationId:
-        "ver_018f2b3c-4d5e-7abc-8def-0123456789b3" as VerificationId,
-      expectedWorkRevision: 3,
-      summaryContent: "reason",
-      successorVerificationId:
-        "ver_018f2b3c-4d5e-7abc-8def-0123456789b4" as VerificationId,
-      verifierExecutionId: EXECUTION,
-    },
-  },
-  canonicalFacts: {
-    projectId: PROJECT,
-    project: { rootWorkspaceId: WORKSPACE },
-    work: {
-      workId: "wrk_018f2b3c-4d5e-7abc-8def-0123456789b2",
-      projectId: PROJECT,
-      workspaceId: ownerWorkspaceId,
-      lifecycle: "Open",
-      revision: 3,
-    },
-    retryVerification: {
-      verificationId:
-        "ver_018f2b3c-4d5e-7abc-8def-0123456789b3" as VerificationId,
-      workId: "wrk_018f2b3c-4d5e-7abc-8def-0123456789b2" as WorkId,
-      targetWorkRevision: 3,
-      state: "Open",
-      ownerWorkspaceId,
-      verifierExecutions: [
-        {
-          executionId: EXECUTION,
-          projectId: PROJECT,
-          workspaceId: ownerWorkspaceId,
-          status: "Settled",
-          executionBound: true,
-          boundToVerification: true,
-        },
-      ],
-    },
-  },
-  ...overrides,
-});
+import {
+  ACTOR,
+  AGENT,
+  COMMAND,
+  decisionInput,
+  EXECUTION,
+  externalContext,
+  FINGERPRINT,
+  GRANT,
+  HUMAN,
+  ISSUED_AT,
+  invocationInput,
+  makeGrant,
+  OTHER_AGENT,
+  OTHER_COMMAND,
+  OTHER_FINGERPRINT,
+  OTHER_WORKSPACE,
+  PROJECT,
+  repoRoot,
+  resolveError,
+  resolveFact,
+  retryAuthorityInput,
+  run,
+  runResolver,
+  WORKSPACE,
+} from "./support/authority-resolver-support.js";
 
 describe("authority resolver production plane", () => {
   it("resolves RetryVerification only for Root-local human or exact child Parent human", async () => {

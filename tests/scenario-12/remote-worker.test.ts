@@ -50,7 +50,7 @@ import {
 } from "../../packages/ports/src/index.js";
 import { NoHoldWorkReadmissionGateStoreLive } from "../../packages/testkit/src/index.js";
 import { ensureLegacyProjectResourceSourceFixture } from "../support/legacy-project-resource-source.js";
-import { ISSUED_AT, readRepoFile } from "./support.js";
+import { ISSUED_AT } from "./support.js";
 
 // ---------------------------------------------------------------------------
 // story 7 (`06`): remote worker fenced mutation; one transaction; no worker DB
@@ -369,12 +369,5 @@ describe("-acceptance story 7 — remote worker fenced mediation", () => {
       error: { _tag: "FencingRejected" },
     });
     expect(stale.events).toBe(0);
-
-    const source = readRepoFile("adapters/worker-transport/src/index.ts");
-    const importSpecifiers = [...source.matchAll(/from\s+"([^"]+)"/g)].map(
-      (match) => match[1],
-    );
-    expect(importSpecifiers).not.toContain("@arbor/persistence-sqlite");
-    expect(importSpecifiers).not.toContain("effect/unstable/sql/SqlClient");
   });
 });

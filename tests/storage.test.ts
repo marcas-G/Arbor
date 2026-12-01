@@ -433,7 +433,6 @@ describe("§5.1 TR-1 advanceAnchor public-surface absence", () => {
     "packages/application/src/environment-impact.ts",
     "packages/application/src/environment-impact-wake.ts",
     "adapters/environment-resolver-local/src/index.ts",
-    "adapters/sandbox-worktree/src/index.ts",
   ];
 
   it("the public ports surface exposes no advancement capability", () => {

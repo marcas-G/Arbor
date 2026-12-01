@@ -67,10 +67,10 @@ import { ensureLegacyProjectResourceSourceFixture } from "./support/legacy-proje
 //   (verbatim scenario, plus the anchor-uninitialized case).
 // - CI-3 (worktree terminal closure) → gateway half in
 //   tests/worktree.test.ts (release-first precondition with full-error
-//   toEqual + the WorktreeRetired event payload); sandbox ephemeral half
-//   in tests/sandbox-handoff.test.ts (B3c: same retire chain asserted
-//   plus the written-back file contents). The release call site itself is
-//   proven live in tests/ownership-wiring.test.ts (releaseClaimsInRegions).
+//   toEqual + the WorktreeRetired event payload); sandbox env allowlist
+//   projection in tests/security-performance.test.ts. The release call
+//   site itself is proven live in tests/ownership-wiring.test.ts
+//   (releaseClaimsInRegions).
 // - CI-5 (verdict immutability + staleness prohibitions) →
 //   tests/staleness.test.ts (the mirrored original, stronger: it also
 //   covers narrow-overlap CURRENT, null-target CURRENT, staleAttentionRow).
@@ -303,14 +303,13 @@ const concludedVerification = (
 
 describe("-acceptance (P11 00 CI-1..CI-5 + end-to-end story)", () => {
   it("CI-1 single advancement path — observation-only sources (mechanical) + observe 100x moves nothing; only governed REC advances 1 -> 2", async () => {
-    // Mechanical half: the four observation-only sources carry no
+    // Mechanical half: the three observation-only sources carry no
     // advancement capability (extends the tests/resolver.test.ts
-    // architecture assertion to drift/startup/sandbox).
+    // architecture assertion to drift/startup).
     for (const relative of [
       "adapters/environment-resolver-local/src/index.ts",
       "packages/application/src/environment-drift.ts",
       "packages/application/src/environment-drift-startup.ts",
-      "adapters/sandbox-worktree/src/index.ts",
     ]) {
       const source = readFileSync(
         join(import.meta.dirname, "..", relative),
@@ -382,10 +381,7 @@ describe("-acceptance (P11 00 CI-1..CI-5 + end-to-end story)", () => {
   // CI-3 SLIMMED: covered by tests/worktree.test.ts (gateway half —
   // "RetireWorktree precondition (P11 09 §3 / CI-3, §1.4A release-first)"
   // asserts the same refusal/release/commit closure with the full
-  // ActiveClaimsExist error payload via toEqual) and
-  // tests/sandbox-handoff.test.ts (sandbox half — B3c ephemeral retire
-  // at close asserts the same Governance write-back + retire chain plus
-  // the persisted write-back file contents).
+  // ActiveClaimsExist error payload via toEqual).
 
   it("CI-4 drift convergence — probe -> Drift -> governed REC -> NoDrift; NoDrift never submits; a second conflict stops at Attention", async () => {
     const dir = join(suiteTmp, "ci4-tree");
@@ -643,12 +639,11 @@ describe("-acceptance (P11 00 CI-1..CI-5 + end-to-end story)", () => {
         phase,
       ).toBe(true);
     }
-    // the DAG edge table (with the declared P11 whitelist edges) is present
+    // the DAG edge table (with the declared P11 whitelist edge) is present
     const dag = readFileSync(
       join(import.meta.dirname, "architecture", "package-dag.ts"),
       "utf8",
     );
-    expect(dag.includes('"sandbox-worktree"')).toBe(true);
     expect(dag.includes('"environment-resolver-local"')).toBe(true);
   });
 });

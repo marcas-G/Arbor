@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  captureP37LeaseOwnerProcessAnchor,
-  expireP37LeaseForQualification,
+  captureLeaseOwnerProcessAnchor,
+  expireLeaseForQualification,
   type ProcessProbe,
 } from "./functional/support/deliver-process-fixture.js";
 
@@ -120,7 +120,7 @@ const anchorAndExitOwner = async (input: {
   readonly probes: ProcessProbe[];
   readonly owner: ReturnType<typeof ownerController>;
 }) => {
-  const ownerAnchor = captureP37LeaseOwnerProcessAnchor({
+  const ownerAnchor = captureLeaseOwnerProcessAnchor({
     executionId: "exe_p37_owner_test",
     probes: input.probes,
     daemon: input.owner.controller,
@@ -139,7 +139,7 @@ describe("exited-owner lease qualification", () => {
       probes.push(acquiredProbe({ generation: 4 }));
     }, 25);
     try {
-      const result = await expireP37LeaseForQualification({
+      const result = await expireLeaseForQualification({
         databaseFile,
         executionId: "exe_p37_owner_test",
         daemon: owner.controller,
@@ -173,7 +173,7 @@ describe("exited-owner lease qualification", () => {
     const owner = ownerController();
     const probes = [acquiredProbe({ generation: 2 })];
     const ownerAnchor = await anchorAndExitOwner({ probes, owner });
-    const result = await expireP37LeaseForQualification({
+    const result = await expireLeaseForQualification({
       databaseFile,
       executionId: "exe_p37_owner_test",
       daemon: owner.controller,
@@ -211,7 +211,7 @@ describe("exited-owner lease qualification", () => {
     }, 15);
     try {
       await expect(
-        expireP37LeaseForQualification({
+        expireLeaseForQualification({
           databaseFile,
           executionId: "exe_p37_owner_test",
           daemon: owner.controller,
@@ -237,7 +237,7 @@ describe("exited-owner lease qualification", () => {
     const ownerAnchor = await anchorAndExitOwner({ probes, owner });
     probes.push(acquiredProbe({ processId: 654, generation: 4 }));
     await expect(
-      expireP37LeaseForQualification({
+      expireLeaseForQualification({
         databaseFile,
         executionId: "exe_p37_owner_test",
         daemon: owner.controller,
@@ -268,7 +268,7 @@ describe("exited-owner lease qualification", () => {
       const ownerAnchor = await anchorAndExitOwner({ probes, owner });
       probes.push(conflict);
       await expect(
-        expireP37LeaseForQualification({
+        expireLeaseForQualification({
           databaseFile,
           executionId: "exe_p37_owner_test",
           daemon: owner.controller,
@@ -292,7 +292,7 @@ describe("exited-owner lease qualification", () => {
     const databaseFile = seedLease();
     const owner = ownerController();
     expect(() =>
-      captureP37LeaseOwnerProcessAnchor({
+      captureLeaseOwnerProcessAnchor({
         executionId: "exe_p37_owner_test",
         probes: [],
         daemon: owner.controller,
@@ -305,7 +305,7 @@ describe("exited-owner lease qualification", () => {
   it("fails to capture an anchor when a live PID has conflicting owner identities", () => {
     const owner = ownerController();
     expect(() =>
-      captureP37LeaseOwnerProcessAnchor({
+      captureLeaseOwnerProcessAnchor({
         executionId: "exe_p37_owner_test",
         probes: [
           acquiredProbe({ generation: 3 }),
@@ -338,7 +338,7 @@ describe("exited-owner lease qualification", () => {
     };
 
     await expect(
-      expireP37LeaseForQualification({
+      expireLeaseForQualification({
         databaseFile,
         executionId: "exe_p37_owner_test",
         daemon: controllerB,
@@ -374,7 +374,7 @@ describe("exited-owner lease qualification", () => {
     );
 
     await expect(
-      expireP37LeaseForQualification({
+      expireLeaseForQualification({
         databaseFile,
         executionId: "exe_p37_owner_test",
         daemon: owner.controller,
@@ -406,7 +406,7 @@ describe("exited-owner lease qualification", () => {
     const ownerAnchor = await anchorAndExitOwner({ probes, owner });
 
     await expect(
-      expireP37LeaseForQualification({
+      expireLeaseForQualification({
         databaseFile,
         executionId: "exe_p37_owner_test",
         daemon: owner.controller,
@@ -443,7 +443,7 @@ describe("exited-owner lease qualification", () => {
       probes.splice(0, probes.length, invalidProbe);
 
       await expect(
-        expireP37LeaseForQualification({
+        expireLeaseForQualification({
           databaseFile,
           executionId: "exe_p37_owner_test",
           daemon: owner.controller,
