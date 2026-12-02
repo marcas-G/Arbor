@@ -14,7 +14,7 @@ import {
   isWave2V1Route,
   PreviewPortUnavailableError,
   type Wave2V1TransportConfig,
-} from "../src/transport/v1-wave2-handlers.js";
+} from "../src/transport/v1-runtime-preview-handlers.js";
 
 const wsId = parse(WorkspaceId)("ws_00000000-0000-7000-8000-000000000044");
 

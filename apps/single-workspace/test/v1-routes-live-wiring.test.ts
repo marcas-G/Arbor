@@ -13,12 +13,12 @@ import {
   startWebTransport,
   type WebTransportHandle,
 } from "../src/transport/server.js";
+import { makeV1Wave4Handlers } from "../src/transport/v1-external-service-handlers.js";
 import {
   createEnvironmentRecheckService,
   makeWorkspacePreviewGateway,
   type WorkspacePreviewGateway,
-} from "../src/transport/v1-wave2-handlers.js";
-import { makeV1Wave4Handlers } from "../src/transport/v1-wave4-handlers.js";
+} from "../src/transport/v1-runtime-preview-handlers.js";
 import { makeWebSocketShell } from "../src/transport/websocket.js";
 
 const UUID = "00000000-0000-7000-8000-0000000000aa";

@@ -59,7 +59,7 @@ import {
   resolveProviderSelection,
 } from "./composition/provider-and-repos.js";
 import { assembleDaemonAndTransportLayers } from "./composition/runtime-layers.js";
-import { DependencyAwareRunnableWorkSourceLive } from "./runnable-source-p7.js";
+import { DependencyAwareRunnableWorkSourceLive } from "./dependency-aware-runnable-work-source.js";
 import { makeRuntimeInfo, RuntimeIdentity } from "./runtime-info.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox-linux-qualification.js";
 import { ToolAuthorityResolverLive } from "./tool-authority-resolver.js";

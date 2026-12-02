@@ -49,8 +49,8 @@
       "tests/functional/process/live-lease-acquisition.functional.test.ts",
       "tests/functional/process/dense-sse-lease-renewal.functional.test.ts",
       "tests/functional/process/agent-loop-direct-control-effects.functional.test.ts",
-      "tests/functional/process/provider-success-ah3.functional.test.ts",
-      "tests/functional/process/provider-failure-ah4.functional.test.ts"
+      "tests/functional/process/provider-success-lifecycle.functional.test.ts",
+      "tests/functional/process/provider-failure-recovery.functional.test.ts"
     ],
     "package": ["tests/functional/package/clean-checkout.functional.test.ts"],
     "functionalVitest": [
@@ -104,7 +104,7 @@
       "tests/functional/process/f23-receipt-tuple-ordering.functional.test.ts",
       "tests/functional/process/f23-retry-verification-permanent-replay.functional.test.ts",
       "tests/functional/process/human-steer.functional.test.ts",
-      "tests/functional/process/model-output-ah6.functional.test.ts",
+      "tests/functional/process/model-output-handling.functional.test.ts",
       "tests/functional/process/native-sandbox-first-release-disabled.functional.test.ts",
       "tests/functional/process/network-proxy-broker.functional.test.ts",
       "tests/functional/process/network-proxy-streaming.functional.test.ts",
@@ -122,8 +122,8 @@
       "tests/functional/process/dense-sse-lease-renewal.functional.test.ts",
       "tests/functional/process/production-fixture-port-handshake.functional.test.ts",
       "tests/functional/process/production-fixture-startup-cleanup.functional.test.ts",
-      "tests/functional/process/provider-failure-ah4.functional.test.ts",
-      "tests/functional/process/provider-success-ah3.functional.test.ts",
+      "tests/functional/process/provider-failure-recovery.functional.test.ts",
+      "tests/functional/process/provider-success-lifecycle.functional.test.ts",
       "tests/functional/process/rai-readmission-hold.functional.test.ts",
       "tests/functional/process/rai-terminal-provider-crash-matrix.functional.test.ts",
       "tests/functional/process/recovery-verdicts.functional.test.ts",

@@ -14,7 +14,8 @@ Status: Active (enforced alongside live GitHub Branch Protection and Repository 
 | docs/PROJECT_INTENT.md | Product-facing summary; not normative |
 | docs/ARCHITECTURE.md | Current implementation map; not normative |
 | docs/CURRENT_STATE.md | Current implementation and evidence limits |
-| docs/KNOWN_PROBLEMS.md | Historical `KP-000`–`KP-021` redirect index; active defects are tracked in GitHub Issues |
+| docs/KNOWN_PROBLEMS.md | Frozen historical `KP-000`–`KP-021` migration index (read-only stub; no new inline `KP-` blocks) |
+| GitHub Issues & Milestones | Active defect inventory, release blockers (`priority/p0`), and technical-debt tracking (migrated via #71) |
 | docs/OPEN_QUESTIONS.md | Outstanding decisions, not implicit authorization |
 | docs/reports/RELEASE_PROGRESS.md | Release progress and exact qualification limits |
 | AGENTS.md | Agent entry point and existing hard rules |

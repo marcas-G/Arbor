@@ -12,7 +12,7 @@ import {
   type WebTransportHandle,
 } from "../src/transport/server.js";
 import { handleV1Request } from "../src/transport/v1-routes.js";
-import { createWorkspacePreviewLifecycle } from "../src/transport/v1-wave2-handlers.js";
+import { createWorkspacePreviewLifecycle } from "../src/transport/v1-runtime-preview-handlers.js";
 import { makeWebSocketShell } from "../src/transport/websocket.js";
 
 const UUID = "00000000-0000-7000-8000-000000000001";
