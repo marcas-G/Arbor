@@ -19,7 +19,6 @@ import {
 import {
   CommandGateway,
   CommandGatewayLive,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
   semanticRequestFingerprint,
   type VerifiedRuntimeCommandAuthority,
@@ -36,13 +35,16 @@ import {
   WorkId,
   WorkspaceId,
 } from "../../../packages/domain/dist/index.js";
-import {
-  type AdmitExecutionPayload,
-  P2CommandHandlerRegistryLive,
-  type StopExecutionPayload,
+import type {
+  AdmitExecutionPayload,
+  StopExecutionPayload,
 } from "../../../packages/execution-runtime/src/index.js";
 import { ExecutableApprovalStore } from "../../../packages/ports/dist/index.js";
-import { NoHoldWorkReadmissionGateStoreLive } from "../../../packages/testkit/src/index.js";
+import {
+  FenceStopCheckInertLive,
+  NoHoldWorkReadmissionGateStoreLive,
+} from "../../../packages/testkit/src/index.js";
+import { ExecutionLifecycleCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import {
   seedCurrentOpenWork,
   workEpisode,
@@ -86,7 +88,7 @@ const makeApp = () => {
     infra,
     repos,
     FenceStopCheckInertLive,
-    Layer.provide(P2CommandHandlerRegistryLive, repos),
+    Layer.provide(ExecutionLifecycleCommandRegistryTestLayer, repos),
   );
   return Layer.mergeAll(all, Layer.provide(CommandGatewayLive, all));
 };

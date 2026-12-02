@@ -37,10 +37,7 @@ import {
   WorkerIncarnationId,
   WorkspaceId,
 } from "../../../packages/domain/src/index.js";
-import {
-  FenceStopCheckLive,
-  P2CommandHandlerRegistryLive,
-} from "../../../packages/execution-runtime/src/index.js";
+import { FenceStopCheckLive } from "../../../packages/execution-runtime/src/index.js";
 import {
   type ExecutionOriginMutation,
   ExecutionRepository,
@@ -51,6 +48,7 @@ import {
   TransactionScope,
 } from "../../../packages/ports/src/index.js";
 import { NoHoldWorkReadmissionGateStoreLive } from "../../../packages/testkit/src/index.js";
+import { ExecutionLifecycleCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import { ensureLegacyProjectResourceSourceFixture } from "../../support/legacy-project-resource-source.js";
 
 /**
@@ -181,7 +179,7 @@ const buildApp = (dbFile: string, counter: { count: number }) => {
   const projects = Layer.provide(ProjectRepositoryLive, infra);
   const workspaces = Layer.provide(WorkspaceRepositoryLive, infra);
   const registry = Layer.provide(
-    P2CommandHandlerRegistryLive,
+    ExecutionLifecycleCommandRegistryTestLayer,
     Layer.mergeAll(
       projects,
       workspaces,

@@ -52,7 +52,7 @@ import {
   FenceStopCheckLive,
   LEASE_RENEW_INTERVAL_MS,
   LEASE_TTL_MS,
-  makeP2CommandHandlers,
+  makeExecutionLifecycleCommandHandlers,
   preDispatchCheck,
   type SettleExecutionPayload,
 } from "../../../packages/execution-runtime/src/index.js";
@@ -129,7 +129,7 @@ const makeStoryCApp = (filename: string) => {
       CommandHandlerRegistry,
       Effect.gen(function* () {
         const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-          ...makeP2CommandHandlers({
+          ...makeExecutionLifecycleCommandHandlers({
             projects: yield* ProjectRepository,
             workspaces: yield* WorkspaceRepository,
             sessions: yield* SessionRepository,

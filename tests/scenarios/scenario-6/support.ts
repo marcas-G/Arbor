@@ -2,7 +2,6 @@ import { realpathSync } from "node:fs";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
-  ClockTest,
   CommandStoreLive,
   DomainEventJournalLive,
   ExecutionRepositoryLive,
@@ -27,8 +26,7 @@ import {
   CommandGatewayLive,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
-  makeP1CommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
   runFormationConsumer,
   semanticRequestFingerprint,
 } from "../../../packages/application/src/index.js";
@@ -54,7 +52,7 @@ import {
   WorkRevision,
   WorkspaceId,
 } from "../../../packages/domain/dist/index.js";
-import { makeP2CommandHandlers } from "../../../packages/execution-runtime/src/index.js";
+import { makeExecutionLifecycleCommandHandlers } from "../../../packages/execution-runtime/src/index.js";
 import {
   type Clock,
   DomainEventJournal,
@@ -72,7 +70,11 @@ import {
   WorkspaceResourceActivationStore,
   WorkWaitStore,
 } from "../../../packages/ports/src/index.js";
-import { NoHoldWorkReadmissionGateStoreService } from "../../../packages/testkit/src/index.js";
+import {
+  ClockTest,
+  FenceStopCheckInertLive,
+  NoHoldWorkReadmissionGateStoreService,
+} from "../../../packages/testkit/src/index.js";
 import {
   seedCurrentOpenWork,
   workEpisode,
@@ -215,7 +217,7 @@ export const AcceptanceRegistryLive: Layer.Layer<
     const activations = yield* WorkspaceResourceActivationStore;
     const projectResourceProfiles = yield* ProjectResourceProfilePort;
     const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-      ...makeP1CommandHandlers({
+      ...makeWorkspaceWorkCommandHandlers({
         projects,
         workspaces,
         sessions,
@@ -223,7 +225,7 @@ export const AcceptanceRegistryLive: Layer.Layer<
         works,
         projectResourceProfiles,
       }),
-      ...makeP2CommandHandlers({
+      ...makeExecutionLifecycleCommandHandlers({
         projects,
         workspaces,
         sessions,

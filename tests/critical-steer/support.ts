@@ -1,7 +1,6 @@
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
-  ClockTest,
   CommandStoreLive,
   DomainEventJournalLive,
   ExecutionRepositoryLive,
@@ -37,8 +36,7 @@ import {
   type CommandHandler,
   CommandHandlerRegistry,
   commandErr,
-  FenceStopCheckInertLive,
-  makeP1CommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
   semanticRequestFingerprint,
 } from "../../packages/application/src/index.js";
 import {
@@ -52,7 +50,7 @@ import {
   WorkRevision,
 } from "../../packages/domain/dist/index.js";
 import {
-  makeP2CommandHandlers,
+  makeExecutionLifecycleCommandHandlers,
   makeStopExecutionHandler,
   type StopExecutionPayload,
   type StopExecutionResult,
@@ -67,7 +65,11 @@ import {
   WorkspaceRepository,
   WorkWaitStore,
 } from "../../packages/ports/src/index.js";
-import { NoHoldWorkReadmissionGateStoreService } from "../../packages/testkit/src/index.js";
+import {
+  ClockTest,
+  FenceStopCheckInertLive,
+  NoHoldWorkReadmissionGateStoreService,
+} from "../../packages/testkit/src/index.js";
 import { workEpisode } from "../support/execution-episode-fixtures.js";
 import {
   p6Project,
@@ -149,7 +151,7 @@ const makeCriticalSteerRegistryLive = (
       const inbox = yield* InboxProjectionStore;
       const executions = yield* ExecutionRepository;
       const workWaits = yield* WorkWaitStore;
-      const p2Handlers = makeP2CommandHandlers({
+      const p2Handlers = makeExecutionLifecycleCommandHandlers({
         projects,
         workspaces,
         sessions,
@@ -165,7 +167,12 @@ const makeCriticalSteerRegistryLive = (
         stopHandlerOverride?.(defaultStopHandler) ?? defaultStopHandler;
       const steerHandler = makeSteerWorkHandler({ works, inbox });
       const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-        ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+        ...makeWorkspaceWorkCommandHandlers({
+          projects,
+          workspaces,
+          sessions,
+          works,
+        }),
         ...p2Handlers,
         stopHandler as unknown as CommandHandler<unknown, unknown>,
         makeCriticalSteerCommandHandler({

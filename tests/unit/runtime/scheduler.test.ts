@@ -20,7 +20,6 @@ import {
 import {
   ExecutionSchedulerLive,
   orderRunnableWorkDeterministically,
-  RunnableWorkSourceStubLive,
   selectDeterministicNextWork,
 } from "../../../packages/execution-runtime/src/index.js";
 import {
@@ -29,6 +28,7 @@ import {
   type RunnableWorkSourceService,
   type SchedulerDecision,
 } from "../../../packages/ports/src/index.js";
+import { RunnableWorkSourceStubLive } from "../../../packages/testkit/src/index.js";
 
 const workspaceId = parse(WorkspaceId)(
   "ws_018f2b3c-4d5e-7abc-8def-0123456789a1",

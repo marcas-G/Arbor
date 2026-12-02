@@ -1,9 +1,10 @@
 {
   "auditMetadata": {
-    "commit": "1ebb5e1f4a3851c7e3def0e9b97398e73b311042",
-    "shortCommit": "1ebb5e1f",
-    "branch": "feat/knip-reachability-analysis",
-    "generatedAt": "2026-12-02T11:06:00.194Z",
+    "commit": "538ba9587e42d267714c36ef053480d28244ad54",
+    "shortCommit": "538ba958",
+    "branch": "refactor/architecture-convergence-batch-1",
+    "gitDirty": false,
+    "generatedAt": "2026-12-02T11:56:24.770Z",
     "reproduceCommand": "pnpm audit:architecture",
     "scope": {
       "includedProductionGlobs": [
@@ -33,21 +34,11 @@
         "apps/single-workspace/src/main.ts",
         "apps/single-workspace/src/index.ts",
         "apps/single-workspace/src/schema-upgrade.ts",
-        "apps/single-workspace/src/retry-verification-origin-backfill.ts",
         "apps/single-workspace/src/maintenance/restore-drill.ts",
         "apps/single-workspace/src/maintenance/storage-assessment-harness.ts",
         "apps/single-workspace/src/maintenance/inbox-rebuild-operator.ts",
-        "apps/single-workspace/src/maintenance/user-db-migrator.ts",
-        "apps/single-workspace/src/maintenance/user-data-backup.ts",
         "apps/single-workspace/src/runtime/resource-boundary-shrink-ops.ts",
-        "apps/single-workspace/src/sandbox/sandbox-linux-capability.ts",
-        "apps/single-workspace/src/sandbox/sandbox-authority-default.ts",
-        "apps/single-workspace/src/settings/external-service-settings.ts",
-        "apps/single-workspace/src/settings/provider-config.ts",
-        "apps/single-workspace/src/transport/linux-environment-install.ts",
-        "apps/single-workspace/src/transport/linux-sandbox-checks.ts",
         "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
-        "apps/single-workspace/src/transport/network-proxy-helper.ts",
         "apps/single-workspace/src/transport/network-proxy-helper.mjs",
         "apps/single-workspace/src/transport/git-credential-helper.mjs",
         "apps/web/src/main.tsx",
@@ -60,17 +51,17 @@
       "babelParser": "7.29.15",
       "biome": "2.5.14",
       "jscpd": "5.4.3",
-      "knip": "^6.49.0",
+      "knip": "6.49.0",
       "revDep": "rev-dep version 3.4.0",
       "astGrep": "ast-grep 0.51.3"
     },
     "coverage": {
-      "totalTrackedFiles": 2495,
-      "totalCodeFiles": 2203,
-      "parsedCodeFiles": 2203,
-      "totalProdSrcFiles": 963,
-      "prodFileReachableSrcFiles": 940,
-      "declaredProdEntrypoints": 22,
+      "totalTrackedFiles": 2502,
+      "totalCodeFiles": 2210,
+      "parsedCodeFiles": 2210,
+      "totalProdSrcFiles": 962,
+      "prodFileReachableSrcFiles": 939,
+      "declaredProdEntrypoints": 12,
       "missingProdEntrypoints": 0
     },
     "diagnostics": {
@@ -83,16 +74,82 @@
           "specifier": "../../../node_modules/effect/dist/Effect.js"
         }
       ],
-      "dynamicNonLiteralImportCount": 16
+      "dynamicNonLiteralImportCount": 16,
+      "dynamicNonLiteralImports": [
+        {
+          "filePath": "scripts/cli/daemon-cli.mjs",
+          "line": 362
+        },
+        {
+          "filePath": "scripts/cli/daemon-cli.mjs",
+          "line": 371
+        },
+        {
+          "filePath": "scripts/cli/models-cli.mjs",
+          "line": 51
+        },
+        {
+          "filePath": "scripts/cli/sandbox-cli.mjs",
+          "line": 67
+        },
+        {
+          "filePath": "scripts/cli/sandbox-cli.mjs",
+          "line": 76
+        },
+        {
+          "filePath": "scripts/cli/sandbox-cli.mjs",
+          "line": 131
+        },
+        {
+          "filePath": "scripts/cli/sandbox-cli.mjs",
+          "line": 145
+        },
+        {
+          "filePath": "scripts/cli/start-user.mjs",
+          "line": 306
+        },
+        {
+          "filePath": "scripts/cli/start-user.mjs",
+          "line": 316
+        },
+        {
+          "filePath": "scripts/cli/start-user.mjs",
+          "line": 324
+        },
+        {
+          "filePath": "scripts/cli/start-user.mjs",
+          "line": 387
+        },
+        {
+          "filePath": "scripts/cli/upgrade-cli.mjs",
+          "line": 98
+        },
+        {
+          "filePath": "scripts/cli/upgrade-cli.mjs",
+          "line": 99
+        },
+        {
+          "filePath": "scripts/cli/upgrade-cli.mjs",
+          "line": 337
+        },
+        {
+          "filePath": "tests/capability/real-provider/public-s3-response-gate-harness.test.ts",
+          "line": 87
+        },
+        {
+          "filePath": "tests/functional/support/native-daemon-child.mjs",
+          "line": 3
+        }
+      ]
     }
   },
   "schema": "arbor/architecture-audit/state-machines/v2",
   "summary": {
     "totalStateMachines": 10,
     "totalStates": 41,
-    "totalUnreachableStates": 6,
-    "totalUnknownStates": 0,
-    "multiRuntimeSqlOwnerMachines": ["Verification"]
+    "totalUnreachableStates": 0,
+    "totalUnknownStates": 41,
+    "multiRuntimeSqlOwnerMachines": ["Verification", "ExecutableApproval"]
   },
   "methodology": {
     "reachabilityRule": "3-valued logic (Reachable / Unreachable / Unknown). Reachable requires an explicit property/SQL write of the state literal in a production-reachable module or domain transition; Unknown is assigned when dynamic/parameterized writes prevent static proof; bare string mentions in comparisons or comments are NEVER used as proof of reachability."
@@ -190,6 +247,8 @@
           "hasDynamicStateWrite": false
         }
       ],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": ["Cancelled", "Completed", "Open"],
       "sqlWriters": {
         "runtime": ["adapters/persistence-sqlite/src/work-repository.ts"],
         "migrationsAndDrills": [
@@ -227,16 +286,16 @@
         "Workspace"
       ],
       "stateReachability": {
-        "Open": "Reachable",
-        "Completed": "Reachable",
-        "Cancelled": "Reachable"
+        "Open": "Unknown",
+        "Completed": "Unknown",
+        "Cancelled": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 3,
+        "reachable": 0,
         "unreachable": 0,
-        "unknown": 0,
+        "unknown": 3,
         "unreachableStates": [],
-        "unknownStates": []
+        "unknownStates": ["Open", "Completed", "Cancelled"]
       }
     },
     {
@@ -331,6 +390,8 @@
           "hasDynamicStateWrite": false
         }
       ],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": ["Active", "Retired"],
       "sqlWriters": {
         "runtime": ["adapters/persistence-sqlite/src/workspace-repository.ts"],
         "migrationsAndDrills": [
@@ -357,15 +418,15 @@
       "singleRuntimePersistenceOwner": true,
       "crossMachineDependencies": ["Execution", "Work"],
       "stateReachability": {
-        "Active": "Reachable",
-        "Retired": "Reachable"
+        "Active": "Unknown",
+        "Retired": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 2,
+        "reachable": 0,
         "unreachable": 0,
-        "unknown": 0,
+        "unknown": 2,
         "unreachableStates": [],
-        "unknownStates": []
+        "unknownStates": ["Active", "Retired"]
       }
     },
     {
@@ -420,6 +481,8 @@
           "hasDynamicStateWrite": false
         }
       ],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": ["Active", "Settled"],
       "sqlWriters": {
         "runtime": ["adapters/persistence-sqlite/src/execution.ts"],
         "migrationsAndDrills": [
@@ -441,15 +504,15 @@
       "singleRuntimePersistenceOwner": true,
       "crossMachineDependencies": ["Work", "Workspace"],
       "stateReachability": {
-        "Active": "Reachable",
-        "Settled": "Reachable"
+        "Active": "Unknown",
+        "Settled": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 2,
+        "reachable": 0,
         "unreachable": 0,
-        "unknown": 0,
+        "unknown": 2,
         "unreachableStates": [],
-        "unknownStates": []
+        "unknownStates": ["Active", "Settled"]
       }
     },
     {
@@ -472,6 +535,17 @@
       "initialStates": [],
       "terminalStates": [],
       "transitions": [],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": [
+        "ActionsInProgress",
+        "NextStepReady",
+        "OutputAccepted",
+        "OutputRejected",
+        "Prepared",
+        "ProviderResultAvailable",
+        "SettlementProposed",
+        "StepEffectsCommitted"
+      ],
       "sqlWriters": {
         "runtime": ["adapters/persistence-sqlite/src/agent-loop-steps.ts"],
         "migrationsAndDrills": []
@@ -500,21 +574,30 @@
       "singleRuntimePersistenceOwner": true,
       "crossMachineDependencies": ["Execution"],
       "stateReachability": {
-        "Prepared": "Reachable",
-        "ProviderResultAvailable": "Reachable",
-        "OutputRejected": "Reachable",
-        "OutputAccepted": "Reachable",
-        "ActionsInProgress": "Reachable",
-        "StepEffectsCommitted": "Reachable",
-        "NextStepReady": "Reachable",
-        "SettlementProposed": "Reachable"
+        "Prepared": "Unknown",
+        "ProviderResultAvailable": "Unknown",
+        "OutputRejected": "Unknown",
+        "OutputAccepted": "Unknown",
+        "ActionsInProgress": "Unknown",
+        "StepEffectsCommitted": "Unknown",
+        "NextStepReady": "Unknown",
+        "SettlementProposed": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 8,
+        "reachable": 0,
         "unreachable": 0,
-        "unknown": 0,
+        "unknown": 8,
         "unreachableStates": [],
-        "unknownStates": []
+        "unknownStates": [
+          "Prepared",
+          "ProviderResultAvailable",
+          "OutputRejected",
+          "OutputAccepted",
+          "ActionsInProgress",
+          "StepEffectsCommitted",
+          "NextStepReady",
+          "SettlementProposed"
+        ]
       }
     },
     {
@@ -569,6 +652,8 @@
           "hasDynamicStateWrite": false
         }
       ],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": ["Concluded", "Open"],
       "sqlWriters": {
         "runtime": [
           "adapters/persistence-sqlite/src/verification-evidence-snapshot-migration.ts",
@@ -592,15 +677,15 @@
       "singleRuntimePersistenceOwner": false,
       "crossMachineDependencies": ["Execution", "Work", "Workspace"],
       "stateReachability": {
-        "Open": "Reachable",
-        "Concluded": "Reachable"
+        "Open": "Unknown",
+        "Concluded": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 2,
+        "reachable": 0,
         "unreachable": 0,
-        "unknown": 0,
+        "unknown": 2,
         "unreachableStates": [],
-        "unknownStates": []
+        "unknownStates": ["Open", "Concluded"]
       }
     },
     {
@@ -608,7 +693,7 @@
       "location": "packages/ports/src/executable-approval.ts:47",
       "stateTypeName": "ExecutableApprovalState",
       "stateField": "state",
-      "sqlTable": "action_approvals_p38",
+      "sqlTable": "action_approvals",
       "stateCount": 6,
       "states": [
         "Pending",
@@ -621,31 +706,52 @@
       "initialStates": [],
       "terminalStates": [],
       "transitions": [],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": [
+        "Approved",
+        "Cancelled",
+        "Consumed",
+        "Expired",
+        "Pending"
+      ],
       "sqlWriters": {
         "runtime": [
-          "adapters/persistence-sqlite/src/executable-approval-migration.ts"
+          "adapters/persistence-sqlite/src/control-approval.ts",
+          "adapters/persistence-sqlite/src/executable-approval.ts",
+          "adapters/persistence-sqlite/src/executable-approval/lifecycle.ts"
         ],
-        "migrationsAndDrills": []
+        "migrationsAndDrills": [
+          "adapters/persistence-sqlite/src/migrations/v31-v39-and-v41.ts"
+        ]
       },
       "prodWriterFiles": [
-        "adapters/persistence-sqlite/src/executable-approval-migration.ts"
+        "adapters/persistence-sqlite/src/control-approval.ts",
+        "adapters/persistence-sqlite/src/executable-approval.ts",
+        "adapters/persistence-sqlite/src/executable-approval/lifecycle.ts"
       ],
-      "singleRuntimePersistenceOwner": true,
+      "singleRuntimePersistenceOwner": false,
       "crossMachineDependencies": [],
       "stateReachability": {
-        "Pending": "Unreachable",
-        "Approved": "Unreachable",
-        "Rejected": "Unreachable",
-        "Consumed": "Reachable",
-        "Expired": "Unreachable",
-        "Cancelled": "Reachable"
+        "Pending": "Unknown",
+        "Approved": "Unknown",
+        "Rejected": "Unknown",
+        "Consumed": "Unknown",
+        "Expired": "Unknown",
+        "Cancelled": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 2,
-        "unreachable": 4,
-        "unknown": 0,
-        "unreachableStates": ["Pending", "Approved", "Rejected", "Expired"],
-        "unknownStates": []
+        "reachable": 0,
+        "unreachable": 0,
+        "unknown": 6,
+        "unreachableStates": [],
+        "unknownStates": [
+          "Pending",
+          "Approved",
+          "Rejected",
+          "Consumed",
+          "Expired",
+          "Cancelled"
+        ]
       }
     },
     {
@@ -659,6 +765,8 @@
       "initialStates": [],
       "terminalStates": [],
       "transitions": [],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": ["Approved", "Consumed", "Expired", "Pending"],
       "sqlWriters": {
         "runtime": ["adapters/persistence-sqlite/src/control-approval.ts"],
         "migrationsAndDrills": []
@@ -670,18 +778,24 @@
       "singleRuntimePersistenceOwner": true,
       "crossMachineDependencies": [],
       "stateReachability": {
-        "Pending": "Reachable",
-        "Approved": "Reachable",
-        "Rejected": "Unreachable",
-        "Consumed": "Reachable",
-        "Expired": "Reachable"
+        "Pending": "Unknown",
+        "Approved": "Unknown",
+        "Rejected": "Unknown",
+        "Consumed": "Unknown",
+        "Expired": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 4,
-        "unreachable": 1,
-        "unknown": 0,
-        "unreachableStates": ["Rejected"],
-        "unknownStates": []
+        "reachable": 0,
+        "unreachable": 0,
+        "unknown": 5,
+        "unreachableStates": [],
+        "unknownStates": [
+          "Pending",
+          "Approved",
+          "Rejected",
+          "Consumed",
+          "Expired"
+        ]
       }
     },
     {
@@ -695,6 +809,8 @@
       "initialStates": [],
       "terminalStates": [],
       "transitions": [],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": ["Open", "Resolved", "Superseded"],
       "sqlWriters": {
         "runtime": ["adapters/persistence-sqlite/src/work-blocker.ts"],
         "migrationsAndDrills": []
@@ -708,16 +824,16 @@
       "singleRuntimePersistenceOwner": true,
       "crossMachineDependencies": ["Execution", "Work", "Workspace"],
       "stateReachability": {
-        "Open": "Reachable",
-        "Resolved": "Reachable",
-        "Superseded": "Reachable"
+        "Open": "Unknown",
+        "Resolved": "Unknown",
+        "Superseded": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 3,
+        "reachable": 0,
         "unreachable": 0,
-        "unknown": 0,
+        "unknown": 3,
         "unreachableStates": [],
-        "unknownStates": []
+        "unknownStates": ["Open", "Resolved", "Superseded"]
       }
     },
     {
@@ -780,6 +896,13 @@
           "hasDynamicStateWrite": false
         }
       ],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": [
+        "Satisfied",
+        "Unfulfillable",
+        "Unsatisfied",
+        "Withdrawn"
+      ],
       "sqlWriters": {
         "runtime": ["adapters/persistence-sqlite/src/dependency-store.ts"],
         "migrationsAndDrills": []
@@ -793,17 +916,22 @@
       "singleRuntimePersistenceOwner": true,
       "crossMachineDependencies": ["Work", "Workspace"],
       "stateReachability": {
-        "Unsatisfied": "Reachable",
-        "Satisfied": "Reachable",
-        "Withdrawn": "Reachable",
-        "Unfulfillable": "Reachable"
+        "Unsatisfied": "Unknown",
+        "Satisfied": "Unknown",
+        "Withdrawn": "Unknown",
+        "Unfulfillable": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 4,
+        "reachable": 0,
         "unreachable": 0,
-        "unknown": 0,
+        "unknown": 4,
         "unreachableStates": [],
-        "unknownStates": []
+        "unknownStates": [
+          "Unsatisfied",
+          "Satisfied",
+          "Withdrawn",
+          "Unfulfillable"
+        ]
       }
     },
     {
@@ -824,6 +952,14 @@
       "initialStates": [],
       "terminalStates": [],
       "transitions": [],
+      "hasCompleteTransitionModel": false,
+      "writeEvidenceStates": [
+        "Answered",
+        "Cancelled",
+        "Queued",
+        "RetryScheduled",
+        "Running"
+      ],
       "sqlWriters": {
         "runtime": ["adapters/persistence-sqlite/src/conversation-response.ts"],
         "migrationsAndDrills": [
@@ -837,19 +973,26 @@
       "singleRuntimePersistenceOwner": true,
       "crossMachineDependencies": [],
       "stateReachability": {
-        "Queued": "Reachable",
-        "Running": "Reachable",
-        "RetryScheduled": "Reachable",
-        "NeedsAttention": "Unreachable",
-        "Answered": "Reachable",
-        "Cancelled": "Reachable"
+        "Queued": "Unknown",
+        "Running": "Unknown",
+        "RetryScheduled": "Unknown",
+        "NeedsAttention": "Unknown",
+        "Answered": "Unknown",
+        "Cancelled": "Unknown"
       },
       "reachabilitySummary": {
-        "reachable": 5,
-        "unreachable": 1,
-        "unknown": 0,
-        "unreachableStates": ["NeedsAttention"],
-        "unknownStates": []
+        "reachable": 0,
+        "unreachable": 0,
+        "unknown": 6,
+        "unreachableStates": [],
+        "unknownStates": [
+          "Queued",
+          "Running",
+          "RetryScheduled",
+          "NeedsAttention",
+          "Answered",
+          "Cancelled"
+        ]
       }
     }
   ]

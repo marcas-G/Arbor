@@ -56,7 +56,7 @@ export const STATE_MACHINE_SPECS = [
     stateTypeName: "ExecutableApprovalState",
     interfaceName: "ExecutableApprovalRecord",
     stateField: "state",
-    sqlTable: "action_approvals_p38",
+    sqlTable: "action_approvals",
   },
   {
     name: "ControlApproval",
@@ -367,11 +367,17 @@ export function extractStateMachines({ rootDir, trackedFiles, reachability }) {
     }
 
     // Infer initial states & terminal states from transition structure
-    const initialStates = transitions
-      .filter((t) =>
-        /^(?:create|declare|open|start|enqueue|record|make|new)/iu.test(t.name),
-      )
-      .flatMap((t) => t.writtenStates);
+    const initialStates = [
+      ...new Set(
+        transitions
+          .filter((t) =>
+            /^(?:create|declare|open|start|enqueue|record|make|new)/iu.test(
+              t.name,
+            ),
+          )
+          .flatMap((t) => t.writtenStates),
+      ),
+    ];
     const outgoingFrom = new Set(transitions.flatMap((t) => t.guardedStates));
     const terminalStates =
       transitions.length > 0
@@ -381,15 +387,52 @@ export function extractStateMachines({ rootDir, trackedFiles, reachability }) {
         : [];
 
     // Strict 3-valued state reachability: Reachable | Unreachable | Unknown
-    // NEVER uses bare string occurrence count!
+    // Explicit state writes ONLY prove write evidence (writeEvidenceStates), NOT reachability!
+    // Only judge Reachable / Unreachable when a complete domain transition graph is statically extracted;
+    // otherwise mark Unknown. Never recommend deleting states from static analysis alone.
+    const hasCompleteTransitionModel =
+      transitions.length > 0 &&
+      initialStates.length > 0 &&
+      !hasDynamicProdStateWrite &&
+      transitions.every(
+        (t) =>
+          t.writtenStates.length > 0 &&
+          (t.guardedStates.length > 0 ||
+            /^(?:create|declare|open|start|enqueue|record|make|new)/iu.test(
+              t.name,
+            )),
+      );
+
+    const bfsReachable = new Set();
+    if (hasCompleteTransitionModel) {
+      const queue = [...initialStates];
+      while (queue.length > 0) {
+        const cur = queue.pop();
+        if (bfsReachable.has(cur)) continue;
+        bfsReachable.add(cur);
+        for (const t of transitions) {
+          if (t.guardedStates.includes(cur)) {
+            for (const nxt of t.writtenStates) {
+              if (!bfsReachable.has(nxt)) queue.push(nxt);
+            }
+          }
+        }
+      }
+    }
+
+    const writeEvidenceStates = [...prodConstructedStates].sort();
     const stateReachability = {};
     for (const st of states) {
-      if (prodConstructedStates.has(st)) {
-        stateReachability[st] = "Reachable";
-      } else if (hasDynamicProdStateWrite) {
-        stateReachability[st] = "Unknown";
+      if (hasCompleteTransitionModel) {
+        if (bfsReachable.has(st)) {
+          stateReachability[st] = "Reachable";
+        } else if (!prodConstructedStates.has(st)) {
+          stateReachability[st] = "Unreachable";
+        } else {
+          stateReachability[st] = "Unknown";
+        }
       } else {
-        stateReachability[st] = "Unreachable";
+        stateReachability[st] = "Unknown";
       }
     }
 
@@ -411,9 +454,11 @@ export function extractStateMachines({ rootDir, trackedFiles, reachability }) {
       sqlTable: spec.sqlTable,
       stateCount: states.length,
       states,
-      initialStates: [...new Set(initialStates)],
+      initialStates,
       terminalStates,
       transitions,
+      hasCompleteTransitionModel,
+      writeEvidenceStates,
       sqlWriters: {
         runtime: runtimeSqlWriters.sort(),
         migrationsAndDrills: allSqlWriters

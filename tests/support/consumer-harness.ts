@@ -30,7 +30,6 @@ import {
   CommandGatewayLive,
   type CommandHandler,
   type FenceStopCheck,
-  FenceStopCheckInertLive,
   semanticRequestFingerprint,
 } from "../../packages/application/src/index.js";
 import {
@@ -65,6 +64,7 @@ import {
   type WorkspaceRepository,
   type WorkspaceRepositoryService,
 } from "../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../packages/testkit/src/index.js";
 import { ReconciliationSourceLive } from "../../packages/tool-runtime/src/index.js";
 import {
   gatewayEventTypes,

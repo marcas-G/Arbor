@@ -1,17 +1,5 @@
-import {
-  type CommandHandler,
-  CommandHandlerRegistry,
-} from "@arbor/application";
-import {
-  ExecutableApprovalStore,
-  ExecutionRepository,
-  ProjectRepository,
-  SessionRepository,
-  WorkReadmissionGateStore,
-  WorkspaceRepository,
-  WorkWaitStore,
-} from "@arbor/ports";
-import { Effect, Layer, Option } from "effect";
+import type { CommandHandler } from "@arbor/application";
+import { Effect } from "effect";
 import {
   type AdmitExecutionDependencies,
   makeAdmitExecutionHandler,
@@ -46,11 +34,11 @@ export interface ExecutionCommandDependencies {
   readonly conversationResponse?: AdmitExecutionDependencies["conversationResponse"];
 }
 
-export const makeP2CommandHandlers = (
+export const makeExecutionLifecycleCommandHandlers = (
   dependencies: ExecutionCommandDependencies,
 ): ReadonlyArray<CommandHandler<unknown, unknown>> => {
   const executableApprovals = dependencies.executableApprovals ?? {
-    // Test/legacy compositions without the P38 port fail closed on Stop;
+    // Test compositions without the ExecutableApprovalStore fail closed on Stop;
     // production SingleWorkspace composition always supplies the real store.
     cancelForExecution: () =>
       Effect.fail({
@@ -59,7 +47,7 @@ export const makeP2CommandHandlers = (
         operation: "StopExecution.ExecutableApprovalCancellation",
         retryDisposition: "non-retryable" as const,
         sourceTag: "ExecutableApprovalStoreUnavailable",
-        cause: "ordered P38 store is not registered",
+        cause: "ordered ExecutableApprovalStore is not registered",
       }),
   };
   return [
@@ -83,49 +71,3 @@ export const makeP2CommandHandlers = (
     >,
   ];
 };
-
-export const P2CommandHandlerRegistryLive: Layer.Layer<
-  CommandHandlerRegistry,
-  never,
-  | ProjectRepository
-  | WorkspaceRepository
-  | SessionRepository
-  | ExecutionRepository
-  | WorkReadmissionGateStore
-  | WorkWaitStore
-> = Layer.effect(
-  CommandHandlerRegistry,
-  Effect.gen(function* () {
-    const projects = yield* ProjectRepository;
-    const workspaces = yield* WorkspaceRepository;
-    const sessions = yield* SessionRepository;
-    const executions = yield* ExecutionRepository;
-    const readmissionGate = yield* WorkReadmissionGateStore;
-    const workWaits = yield* WorkWaitStore;
-    const executableApprovals = yield* Effect.serviceOption(
-      ExecutableApprovalStore,
-    );
-    // P38 remains absent from production composition until 0037→0038 is
-    // registered. When the ordered store is supplied, StopExecution composes
-    // its cancellation in the same Gateway TransactionScope.
-    const handlers = makeP2CommandHandlers({
-      projects,
-      workspaces,
-      sessions,
-      executions,
-      readmissionGate,
-      workWaits,
-      ...(Option.isSome(executableApprovals)
-        ? { executableApprovals: executableApprovals.value }
-        : {}),
-    });
-    return CommandHandlerRegistry.of({
-      lookup: (commandType) => {
-        const handler = handlers.find(
-          (candidate) => candidate.commandType === commandType,
-        );
-        return handler === undefined ? Option.none() : Option.some(handler);
-      },
-    });
-  }),
-);

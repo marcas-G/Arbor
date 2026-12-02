@@ -31,7 +31,7 @@ import {
   ToolInvocationStore,
   TransactionPort,
 } from "@arbor/ports";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option } from "effect";
 import { RECOVERY_WORKER_INCARNATION_ID } from "./process-identity.js";
 import {
   fencedTakeover,
@@ -723,9 +723,4 @@ export const runRecovery = (
       }
     }
     return { invalidated, settled, escalated };
-  });
-
-export const ReconciliationSourceStubLive: Layer.Layer<ReconciliationSource> =
-  Layer.succeed(ReconciliationSource, {
-    pending: () => Effect.succeed([]),
   });

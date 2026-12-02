@@ -38,8 +38,6 @@ import {
 import {
   type AdmitExecutionPayload,
   FenceStopCheckLive,
-  P2CommandHandlerRegistryLive,
-  ReconciliationSourceStubLive,
   runRecovery,
 } from "../../../packages/execution-runtime/src/index.js";
 import {
@@ -47,7 +45,11 @@ import {
   LeaseService,
   TransactionPort,
 } from "../../../packages/ports/src/index.js";
-import { NoHoldWorkReadmissionGateStoreLive } from "../../../packages/testkit/src/index.js";
+import {
+  NoHoldWorkReadmissionGateStoreLive,
+  ReconciliationSourceStubLive,
+} from "../../../packages/testkit/src/index.js";
+import { ExecutionLifecycleCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import {
   seedCurrentOpenWork,
   workEpisode,
@@ -91,7 +93,7 @@ const makeApp = () => {
     repos,
     fence,
     ReconciliationSourceStubLive,
-    Layer.provide(P2CommandHandlerRegistryLive, repos),
+    Layer.provide(ExecutionLifecycleCommandRegistryTestLayer, repos),
   );
   return Layer.mergeAll(all, Layer.provide(CommandGatewayLive, all));
 };

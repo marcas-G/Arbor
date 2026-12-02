@@ -1,34 +1,25 @@
-import {
-  type AssignWorkTargetBindingRepositoryService,
-  Clock,
-  type ClockService,
-  type ControlApprovalStoreService,
-  type ConversationResponseJobStoreService,
-  type ExecutableApprovalStoreService,
-  type ExecutionRepositoryService,
-  type InboxProjectionStoreService,
-  type PermissionGrantRepositoryService,
-  ProjectRepository,
-  type ProjectRepositoryService,
-  ProjectResourceProfilePort,
-  type ProjectResourceProfilePortService,
-  type ProjectToolRegistryService,
-  type ResourceOwnershipRepositoryService,
-  SessionRepository,
-  type SessionRepositoryService,
-  WorkContractRevisionRepository,
-  type WorkContractRevisionRepositoryService,
-  WorkRepository,
-  type WorkRepositoryService,
-  WorkspaceRepository,
-  type WorkspaceRepositoryService,
-  WorkspaceResourceActivationStore,
-  type WorkspaceResourceActivationStoreService,
-  type WorkspaceSandboxAuthorizationInitializationPortService,
-  type WorkspaceSandboxAuthorizationStoreService,
+import type {
+  AssignWorkTargetBindingRepositoryService,
+  ClockService,
+  ControlApprovalStoreService,
+  ConversationResponseJobStoreService,
+  ExecutableApprovalStoreService,
+  ExecutionRepositoryService,
+  InboxProjectionStoreService,
+  PermissionGrantRepositoryService,
+  ProjectRepositoryService,
+  ProjectResourceProfilePortService,
+  ProjectToolRegistryService,
+  ResourceOwnershipRepositoryService,
+  SessionRepositoryService,
+  WorkContractRevisionRepositoryService,
+  WorkRepositoryService,
+  WorkspaceRepositoryService,
+  WorkspaceResourceActivationStoreService,
+  WorkspaceSandboxAuthorizationInitializationPortService,
+  WorkspaceSandboxAuthorizationStoreService,
 } from "@arbor/ports";
-import { Effect, Layer, Option } from "effect";
-import { type CommandHandler, CommandHandlerRegistry } from "../gateway.js";
+import type { CommandHandler } from "../gateway.js";
 import { makeAssignWorkHandler } from "./assign-work.js";
 import { makeCreateChildWorkspaceHandler } from "./create-child-workspace.js";
 import { makeCreateProjectHandler } from "./create-project.js";
@@ -71,7 +62,7 @@ export interface CommandExecutionDependencies {
   >;
 }
 
-export const makeP1CommandHandlers = (
+export const makeWorkspaceWorkCommandHandlers = (
   dependencies: CommandExecutionDependencies,
 ): ReadonlyArray<CommandHandler<unknown, unknown>> => [
   makeCreateProjectHandler(dependencies) as unknown as CommandHandler<
@@ -112,7 +103,7 @@ export interface GovernanceCommandDependencies {
   >;
 }
 
-export const makeP15CommandHandlers = (
+export const makeProjectGovernanceCommandHandlers = (
   dependencies: GovernanceCommandDependencies,
 ): ReadonlyArray<CommandHandler<unknown, unknown>> => [
   makeRenameProjectHandler({
@@ -127,67 +118,17 @@ export const makeP15CommandHandlers = (
   }) as unknown as CommandHandler<unknown, unknown>,
 ];
 
-export const P1CommandHandlerRegistryLive: Layer.Layer<
-  CommandHandlerRegistry,
-  never,
-  ProjectRepository | WorkspaceRepository | SessionRepository | WorkRepository
-> = Layer.effect(
-  CommandHandlerRegistry,
-  Effect.gen(function* () {
-    const projects = yield* ProjectRepository;
-    const workspaces = yield* WorkspaceRepository;
-    const sessions = yield* SessionRepository;
-    const activations = yield* Effect.serviceOption(
-      WorkspaceResourceActivationStore,
-    );
-    const works = yield* WorkRepository;
-    const workContractRevisions = yield* Effect.serviceOption(
-      WorkContractRevisionRepository,
-    );
-    const projectResourceProfiles = yield* Effect.serviceOption(
-      ProjectResourceProfilePort,
-    );
-    const clock = yield* Effect.serviceOption(Clock);
-    const handlers = makeP1CommandHandlers({
-      ...(Option.isSome(clock) ? { clock: clock.value } : {}),
-      projects,
-      workspaces,
-      sessions,
-      ...(Option.isSome(activations) ? { activations: activations.value } : {}),
-      works,
-      ...(Option.isSome(projectResourceProfiles)
-        ? { projectResourceProfiles: projectResourceProfiles.value }
-        : {}),
-      ...(Option.isSome(workContractRevisions)
-        ? { workContractRevisions: workContractRevisions.value }
-        : {}),
-    });
-    return CommandHandlerRegistry.of({
-      lookup: (commandType) => {
-        const handler = handlers.find(
-          (candidate) => candidate.commandType === commandType,
-        );
-        return handler === undefined ? Option.none() : Option.some(handler);
-      },
-    });
-  }),
-);
-
-/** P12 `01` §5 + `02` §5: the Project-tool registration and permission
- * governance commands. Kept as a separate factory so the frozen P1 registry
- * dependency set is unchanged (registration is wired where the P12 plane
- * composes). */
+/** Project-tool registration and permission governance command handlers. */
 export interface ExternalCommandDependencies {
   readonly projectToolRegistry: ProjectToolRegistryService;
   readonly clock?: Pick<ClockService, "now">;
   readonly workspaces?: Pick<WorkspaceRepositoryService, "findById">;
-  /** P12 `02` §5 (CI-1): when provided, the `GrantPermission` /
-   * `RevokePermission` handlers are registered; they are the only durable
-   * writers of the grant store. */
+  /** When provided, the `GrantPermission` / `RevokePermission` handlers are
+   * registered; they are the only durable writers of the grant store. */
   readonly permissionGrantRepository?: PermissionGrantRepositoryService;
 }
 
-export const makeP12CommandHandlers = (
+export const makeExternalToolPermissionCommandHandlers = (
   dependencies: ExternalCommandDependencies,
 ): ReadonlyArray<CommandHandler<unknown, unknown>> => {
   const handlers: Array<CommandHandler<unknown, unknown>> = [

@@ -150,9 +150,3 @@ export const ExecutionSchedulerLive: Layer.Layer<
     });
   }),
 );
-
-export const RunnableWorkSourceStubLive: Layer.Layer<RunnableWorkSource> =
-  Layer.succeed(RunnableWorkSource, {
-    classify: (_workspaceId: WorkspaceId) =>
-      Effect.succeed({ current: Option.none(), runnable: [] }),
-  });

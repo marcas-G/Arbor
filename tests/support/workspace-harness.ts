@@ -22,7 +22,6 @@ import {
   type CommandGateway,
   CommandGatewayLive,
   type CommandHandler,
-  FenceStopCheckInertLive,
 } from "../../packages/application/src/index.js";
 import {
   Actor,
@@ -46,6 +45,7 @@ import {
   type WorkspaceRepository,
   type WorkspaceRepositoryService,
 } from "../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../packages/testkit/src/index.js";
 import {
   gatewayEventTypes,
   makeGovernanceCommandHandlers,

@@ -37,21 +37,11 @@ export const DEFAULT_PRODUCTION_ENTRYPOINTS = [
   "apps/single-workspace/src/main.ts",
   "apps/single-workspace/src/index.ts",
   "apps/single-workspace/src/schema-upgrade.ts",
-  "apps/single-workspace/src/retry-verification-origin-backfill.ts",
   "apps/single-workspace/src/maintenance/restore-drill.ts",
   "apps/single-workspace/src/maintenance/storage-assessment-harness.ts",
   "apps/single-workspace/src/maintenance/inbox-rebuild-operator.ts",
-  "apps/single-workspace/src/maintenance/user-db-migrator.ts",
-  "apps/single-workspace/src/maintenance/user-data-backup.ts",
   "apps/single-workspace/src/runtime/resource-boundary-shrink-ops.ts",
-  "apps/single-workspace/src/sandbox/sandbox-linux-capability.ts",
-  "apps/single-workspace/src/sandbox/sandbox-authority-default.ts",
-  "apps/single-workspace/src/settings/external-service-settings.ts",
-  "apps/single-workspace/src/settings/provider-config.ts",
-  "apps/single-workspace/src/transport/linux-environment-install.ts",
-  "apps/single-workspace/src/transport/linux-sandbox-checks.ts",
   "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
-  "apps/single-workspace/src/transport/network-proxy-helper.ts",
   "apps/single-workspace/src/transport/network-proxy-helper.mjs",
   "apps/single-workspace/src/transport/git-credential-helper.mjs",
   "apps/web/src/main.tsx",
@@ -239,6 +229,7 @@ export function analyzeRepository({
   }
 
   // Level 3: Effect DI Assembly reachability
+  // Explicitly distinguishes: declared vs imported vs composition-referenced vs runtime-instantiated
   const allPorts = [];
   const allLayers = [];
   const prodConsumers = new Set();
@@ -246,6 +237,26 @@ export function analyzeRepository({
   const testConsumers = new Set();
   const testProviders = new Set();
   const prodComposedLayerRefs = new Set();
+  const prodRuntimeRootLayers = new Set();
+  const prodLayerAdj = new Map(); // layerName -> Set<referencedLayerName>
+  const prodDynamicFiles = new Set();
+
+  // Helper to resolve a local/imported layer identifier through barrel re-export aliases to its canonical symbol name
+  const resolveCanonicalLayerName = (filePath, mod, ident) => {
+    const alias = mod.localAliasToImported?.get(ident);
+    if (!alias || alias.imported === "*" || alias.imported === "default") {
+      return ident;
+    }
+    const target = resolveSpec(filePath, alias.source);
+    if (!target) return alias.imported;
+    const origin = resolveExportOrigin(
+      target,
+      alias.imported,
+      modules,
+      resolveSpec,
+    );
+    return origin ? origin.symbol : alias.imported;
+  };
 
   for (const [filePath, mod] of modules) {
     const inProd = prodFileReachable.has(filePath);
@@ -254,17 +265,47 @@ export function analyzeRepository({
     for (const l of mod.effectLayers) {
       allLayers.push({ ...l, fileInProd: inProd });
       if (inProd) {
-        for (const r of l.composedLayers) prodComposedLayerRefs.add(r);
+        if (!prodLayerAdj.has(l.name)) prodLayerAdj.set(l.name, new Set());
+        for (const r of l.composedLayers) {
+          const canonical = resolveCanonicalLayerName(filePath, mod, r);
+          prodComposedLayerRefs.add(canonical);
+          prodLayerAdj.get(l.name).add(canonical);
+        }
       }
     }
     if (inProd) {
       for (const c of mod.serviceConsumers) prodConsumers.add(c);
       for (const p of mod.serviceProviders) prodProviders.add(p);
+      for (const r of mod.runtimeRootLayers ?? []) {
+        prodRuntimeRootLayers.add(resolveCanonicalLayerName(filePath, mod, r));
+      }
+      for (const df of mod.dynamicLayerConfigPorts ?? [])
+        prodDynamicFiles.add(df);
     } else if (inTest) {
       for (const c of mod.serviceConsumers) testConsumers.add(c);
       for (const p of mod.serviceProviders) testProviders.add(p);
     }
   }
+
+  // BFS from production runtime instantiation roots through composition edges
+  // Also include files directly inside apps/*/src/composition* that construct inline layers
+  const prodRuntimeAssembledNames = new Set();
+  const layerQueue = [...prodRuntimeRootLayers];
+  while (layerQueue.length > 0) {
+    const cur = layerQueue.pop();
+    if (prodRuntimeAssembledNames.has(cur)) continue;
+    prodRuntimeAssembledNames.add(cur);
+    for (const nxt of prodLayerAdj.get(cur) ?? []) {
+      if (!prodRuntimeAssembledNames.has(nxt)) layerQueue.push(nxt);
+    }
+  }
+
+  // Inline layers declared inside production composition files that are themselves called by runtime roots
+  const isProdCompositionFile = (fp) =>
+    prodFileReachable.has(fp) &&
+    (fp.includes("/composition") ||
+      fp.includes("/main/") ||
+      validProdEntries.includes(fp));
 
   const isExcludedPkg = (f) =>
     DEFAULT_EXCLUDED_PACKAGES.some((prefix) => f.startsWith(`${prefix}/`));
@@ -298,15 +339,35 @@ export function analyzeRepository({
       const symKey = `${l.filePath}::${l.name}`;
       const importedAsValueInProd = prodValueSymbols.has(symKey);
       const referencedInComposition = prodComposedLayerRefs.has(l.name);
-      const isEntrypointLayer = validProdEntries.includes(l.filePath);
+      const runtimeInstantiatedInProd =
+        l.fileInProd &&
+        (prodRuntimeAssembledNames.has(l.name) ||
+          (l.isInline && isProdCompositionFile(l.filePath)));
+      // Never treat merely being imported in a prod-reachable file as Assembled!
+      let assemblyStatus;
+      if (
+        runtimeInstantiatedInProd ||
+        (l.fileInProd && referencedInComposition)
+      ) {
+        assemblyStatus = "Assembled";
+      } else if (
+        l.dynamic ||
+        (l.fileInProd &&
+          (prodDynamicFiles.has(l.filePath) || importedAsValueInProd))
+      ) {
+        // Imported in prod or uses dynamic Layer.unwrap/suspend without a static composition edge -> Unknown
+        assemblyStatus = "Unknown";
+      } else {
+        assemblyStatus = "Unassembled";
+      }
       return {
         ...l,
-        assembledInProd:
-          l.fileInProd &&
-          (importedAsValueInProd ||
-            referencedInComposition ||
-            isEntrypointLayer),
+        declared: true,
         importedAsValueInProd,
+        referencedInComposition,
+        runtimeInstantiatedInProd,
+        assemblyStatus,
+        assembledInProd: assemblyStatus === "Assembled",
         importedAsValueInTest: testValueSymbols.has(symKey),
       };
     });

@@ -39,7 +39,6 @@ import {
 } from "../../../packages/domain/dist/index.js";
 import {
   FenceStopCheckLive,
-  P2CommandHandlerRegistryLive,
   runRecovery,
   type SettleExecutionPayload,
 } from "../../../packages/execution-runtime/src/index.js";
@@ -52,6 +51,7 @@ import {
 } from "../../../packages/ports/src/index.js";
 import { NoHoldWorkReadmissionGateStoreLive } from "../../../packages/testkit/src/index.js";
 import { ReconciliationSourceLive } from "../../../packages/tool-runtime/src/index.js";
+import { ExecutionLifecycleCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import { yieldedSettlement } from "../../support/execution-episode-fixtures.js";
 import { labeled } from "../../support/harness-api.js";
 import { ensureLegacyProjectResourceSourceFixture } from "../../support/legacy-project-resource-source.js";
@@ -109,7 +109,7 @@ const makeApp = () => {
   const all = Layer.mergeAll(
     infra,
     stores,
-    Layer.provide(P2CommandHandlerRegistryLive, stores),
+    Layer.provide(ExecutionLifecycleCommandRegistryTestLayer, stores),
   );
   return Layer.mergeAll(all, Layer.provide(CommandGatewayLive, all));
 };

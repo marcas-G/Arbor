@@ -32,7 +32,7 @@ import {
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
-import { SingleWorkspaceCommandHandlerRegistryLive } from "../../../apps/single-workspace/src/registry.js";
+import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../../../apps/single-workspace/src/registry.js";
 import {
   isViewId,
   makeCliShell,
@@ -62,7 +62,6 @@ import {
   type ConsumerLoopResult,
   type CreateProjectPayload,
   type DriftReport,
-  FenceStopCheckInertLive,
 } from "../../../packages/application/dist/index.js";
 import {
   type AuthorityResolverPort,
@@ -106,6 +105,7 @@ import type {
   WorkspaceRepository,
   WorkWaitStore,
 } from "../../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 import {
   createSchema44CaseDatabase,
   HUMAN,
@@ -278,7 +278,7 @@ const transportApp = (
     deps,
     FenceStopCheckInertLive,
     Layer.provide(
-      SingleWorkspaceCommandHandlerRegistryLive,
+      makeSingleWorkspaceCommandHandlerRegistryLive(),
       Layer.mergeAll(deps, infra),
     ),
     AuthorityResolverPortLive,

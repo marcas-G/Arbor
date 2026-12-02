@@ -10,7 +10,7 @@ import {
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { validateCommandAuthority } from "../../../packages/application/src/authority.js";
 import { makeRegisterProjectToolHandler } from "../../../packages/application/src/commands/register-project-tool.js";
-import { makeP12CommandHandlers } from "../../../packages/application/src/commands/registry.js";
+import { makeExternalToolPermissionCommandHandlers } from "../../../packages/application/src/commands/registry.js";
 import {
   CommandId,
   checkPluginSdkCompatibility,
@@ -379,7 +379,7 @@ describe("project-tool explicit registration", () => {
         ).toBe(true);
 
         // the handler is registered in the P12 command registry
-        const handlers = makeP12CommandHandlers({
+        const handlers = makeExternalToolPermissionCommandHandlers({
           projectToolRegistry: registry,
         });
         const registered = handlers.find(

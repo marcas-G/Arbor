@@ -15,7 +15,6 @@ import { makeSendMessageHandler } from "../../../packages/application/src/comman
 import {
   CommandGateway,
   FenceStopCheck,
-  FenceStopCheckInertLive,
   semanticRequestFingerprint,
   sendMessagePlan,
 } from "../../../packages/application/src/index.js";
@@ -45,6 +44,7 @@ import {
   WorkRepository,
   WorkspaceRepository,
 } from "../../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 import {
   makeP7App,
   p7Project,

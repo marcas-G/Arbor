@@ -4,7 +4,6 @@ import {
   CommandHandlerRegistryLive,
   type DecideSandboxPolicyPayload,
   type DecideSandboxPolicyPreparation,
-  FenceStopCheckInertLive,
   makeCommandGatewayLive,
   makeDecideSandboxPolicyHandler as makeDecisionHandler,
   semanticRequestFingerprint,
@@ -70,6 +69,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 import { makeSandboxPolicyDecisionPreparation } from "../src/sandbox/sandbox-policy-decision-preparation.js";
 
 export const projectId = parse(ProjectId)(

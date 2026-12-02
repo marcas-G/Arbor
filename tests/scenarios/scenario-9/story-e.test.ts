@@ -25,7 +25,6 @@ import {
   CommandGatewayLive,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
 } from "../../../packages/application/src/index.js";
 import {
   Actor,
@@ -39,7 +38,7 @@ import {
   WorkspaceId,
 } from "../../../packages/domain/dist/index.js";
 import {
-  makeP2CommandHandlers,
+  makeExecutionLifecycleCommandHandlers,
   runRecovery,
 } from "../../../packages/execution-runtime/src/index.js";
 import {
@@ -59,7 +58,10 @@ import {
   WorkspaceRepository,
   WorkWaitStore,
 } from "../../../packages/ports/src/index.js";
-import { NoHoldWorkReadmissionGateStoreService } from "../../../packages/testkit/src/index.js";
+import {
+  FenceStopCheckInertLive,
+  NoHoldWorkReadmissionGateStoreService,
+} from "../../../packages/testkit/src/index.js";
 import {
   ReconciliationSourceLive,
   type ToolExecutor,
@@ -259,7 +261,7 @@ const makeStoryEApp = (
       CommandHandlerRegistry,
       Effect.gen(function* () {
         const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> =
-          makeP2CommandHandlers({
+          makeExecutionLifecycleCommandHandlers({
             projects: yield* ProjectRepository,
             workspaces: yield* WorkspaceRepository,
             sessions: yield* SessionRepository,

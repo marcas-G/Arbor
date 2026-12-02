@@ -1,7 +1,6 @@
 import {
   CommandGateway,
   CommandHandlerRegistryLive,
-  FenceStopCheckInertLive,
   makeCommandGatewayLive,
   makeDecideSandboxPolicyHandler,
   semanticRequestFingerprint,
@@ -48,6 +47,7 @@ import {
   WorktreeStore,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 import { makeSandboxPolicyDecisionPreparation } from "../dist/sandbox/sandbox-policy-decision-preparation.js";
 
 const [

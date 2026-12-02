@@ -20,10 +20,8 @@ import {
   CommandGatewayLive,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
-  makeP1CommandHandlers,
-  makeP15CommandHandlers,
-  P1CommandHandlerRegistryLive,
+  makeProjectGovernanceCommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
 } from "../../packages/application/src/index.js";
 import {
   Actor,
@@ -47,6 +45,8 @@ import {
   WorkRepository,
   WorkspaceRepository,
 } from "../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../packages/testkit/src/index.js";
+import { WorkspaceWorkCommandRegistryTestLayer } from "./command-registry-test-layers.js";
 import {
   gatewayEventTypes,
   seedProjectViaGateway,
@@ -90,8 +90,13 @@ export const makeP1App = (
       const responseJobs = yield* ConversationResponseJobStore;
       const inbox = yield* InboxProjectionStore;
       const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-        ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
-        ...makeP15CommandHandlers({
+        ...makeWorkspaceWorkCommandHandlers({
+          projects,
+          workspaces,
+          sessions,
+          works,
+        }),
+        ...makeProjectGovernanceCommandHandlers({
           projects,
           executions,
           responseJobs,
@@ -113,7 +118,7 @@ export const makeP1App = (
   );
   const registry = includeP15
     ? Layer.provide(combinedRegistry, deps)
-    : Layer.provide(P1CommandHandlerRegistryLive, deps);
+    : Layer.provide(WorkspaceWorkCommandRegistryTestLayer, deps);
   const all = Layer.mergeAll(infra, deps, FenceStopCheckInertLive, registry);
   return Layer.mergeAll(
     all,

@@ -1,9 +1,4 @@
-import type {
-  AgentBinding,
-  ContextEpochNumber,
-  SessionId,
-  WorkspaceId,
-} from "@arbor/domain";
+import type { AgentBinding, WorkspaceId } from "@arbor/domain";
 import { Context, type Effect } from "effect";
 import type { ModelCapabilityError, SkillRegistryError } from "../errors.js";
 import type { SideEffectSemantics } from "../tool.js";
@@ -93,41 +88,6 @@ export class SkillRegistry extends Context.Service<
   SkillRegistry,
   SkillRegistryService
 >()("arbor/SkillRegistry") {}
-
-/** DID §7.7 port catalog (ModelContext package, §10.4.1): the declared
- * session-entry source surface. Frozen catalog surface — reserved for the
- * ModelContext context-assembly boundary; no production Layer provisions it
- * yet, so it is retained as a declared (not silently deleted) port. */
-export interface AgentContextSourcePortService {
-  readonly sessionEntryRefs: (
-    sessionId: SessionId,
-    epoch: ContextEpochNumber,
-  ) => Effect.Effect<ReadonlyArray<string>>;
-}
-
-export class AgentContextSourcePort extends Context.Service<
-  AgentContextSourcePort,
-  AgentContextSourcePortService
->()("arbor/AgentContextSourcePort") {}
-
-/** DID §7.7 port catalog (ModelContext package, §10.4.1): the declared
- * knowledge-retrieval surface. Frozen catalog surface — reserved for the
- * ModelContext context-assembly boundary; no production Layer provisions it
- * yet, so it is retained as a declared (not silently deleted) port. */
-export interface KnowledgeQueryPortService {
-  readonly retrieve: (input: {
-    readonly query: string;
-    readonly workspaceId: WorkspaceId;
-    readonly limit: number;
-  }) => Effect.Effect<
-    ReadonlyArray<{ readonly ref: string; readonly text: string }>
-  >;
-}
-
-export class KnowledgeQueryPort extends Context.Service<
-  KnowledgeQueryPort,
-  KnowledgeQueryPortService
->()("arbor/KnowledgeQueryPort") {}
 
 export interface ToolDefinitionRef {
   readonly name: string;

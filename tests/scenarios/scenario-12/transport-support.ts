@@ -33,7 +33,7 @@ import {
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
-import { SingleWorkspaceCommandHandlerRegistryLive } from "../../../apps/single-workspace/src/registry.js";
+import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../../../apps/single-workspace/src/registry.js";
 import type { ViewQueryFace } from "../../../apps/single-workspace/src/transport/index.js";
 import type {
   TreeViewRes,
@@ -50,7 +50,6 @@ import {
   AuthorityResolverPort,
   AuthorityResolverPortLive,
   CommandGatewayLive,
-  FenceStopCheckInertLive,
 } from "../../../packages/application/src/index.js";
 import {
   Actor,
@@ -88,6 +87,7 @@ import type {
   WorkspaceRepository,
   WorkWaitStore,
 } from "../../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 
 /**
  * P12-010 (`10` §1–§5; EC-11). Mechanical evidence:
@@ -347,7 +347,7 @@ export const makeApp = (databaseFile = ":memory:"): Layer.Layer<DbServices> => {
     deps,
     FenceStopCheckInertLive,
     Layer.provide(
-      SingleWorkspaceCommandHandlerRegistryLive,
+      makeSingleWorkspaceCommandHandlerRegistryLive(),
       Layer.mergeAll(deps, infra),
     ),
     CountingResolverLive,

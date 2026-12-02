@@ -9,7 +9,7 @@ import {
   CommandGateway,
   type CommandHandler,
   type CreateProjectPayload,
-  makeP1CommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
   semanticRequestFingerprint,
   type VerifiedCommandAuthority,
 } from "../../packages/application/src/index.js";
@@ -28,7 +28,7 @@ import {
   type SessionId,
   type WorkspaceId,
 } from "../../packages/domain/dist/index.js";
-import { makeP2CommandHandlers } from "../../packages/execution-runtime/src/index.js";
+import { makeExecutionLifecycleCommandHandlers } from "../../packages/execution-runtime/src/index.js";
 import {
   DeliverableRepository,
   type DeliverableRepositoryService,
@@ -207,8 +207,13 @@ export const makeGovernanceCommandRegistryLive = (options: {
       const messages = yield* MessageStore;
       const deliverables = yield* DeliverableRepository;
       const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-        ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
-        ...makeP2CommandHandlers({
+        ...makeWorkspaceWorkCommandHandlers({
+          projects,
+          workspaces,
+          sessions,
+          works,
+        }),
+        ...makeExecutionLifecycleCommandHandlers({
           projects,
           workspaces,
           sessions,

@@ -35,11 +35,6 @@ export interface TrustedHostConfigurationSourceService {
   ) => Effect.Effect<string | undefined, SandboxAuthorityLoadErrorV1>;
 }
 
-export class TrustedHostConfigurationSource extends Context.Service<
-  TrustedHostConfigurationSource,
-  TrustedHostConfigurationSourceService
->()("arbor/TrustedHostConfigurationSource") {}
-
 /** Operator-only offline mutation boundary for the one-time V1→V2 source and
  * high-water transition. This port is deliberately not part of composition
  * root/daemon wiring. Implementations must atomically replace the protected

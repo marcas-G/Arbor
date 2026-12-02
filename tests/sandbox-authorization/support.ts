@@ -2,7 +2,6 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect, Layer, Option } from "effect";
 import { afterAll, beforeAll, expect } from "vitest";
 import {
-  ClockTest,
   CommandStoreLive,
   DomainEventJournalLive,
   ExecutionRepositoryLive,
@@ -71,6 +70,7 @@ import {
   WorkspaceRepository,
   WorkspaceSandboxAuthorizationStore,
 } from "../../packages/ports/src/index.js";
+import { ClockTest } from "../../packages/testkit/src/index.js";
 import {
   type CurrentSchemaTestDatabaseFactory,
   createSchema42TestDatabaseFactory,

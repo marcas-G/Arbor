@@ -191,7 +191,7 @@ export function extractBusinessCallChains({
 
       const txSites = (
         txt.match(
-          /(?:tx|transaction)\.(?:run|inTransaction)\s*\(|withinTransaction\s*\(/gu,
+          /\.(?:transact|withTransaction|inTransaction)\s*\(|withinTransaction\s*\(/gu,
         ) || []
       ).length;
       const sqlSites = (txt.match(/\bsql\.unsafe\s*\(|\bsql`/gu) || []).length;
@@ -219,10 +219,10 @@ export function extractBusinessCallChains({
     return {
       id: spec.id,
       name: spec.name,
-      evidenceType: "static-inferred",
+      evidenceType: "static-path",
       hops: hopDetails,
       staticMetrics: {
-        callDepth: spec.hops.length,
+        staticPathNodeCount: spec.hops.length,
         packageHops: packages.size,
         distinctDirectServices: directServices.size,
         staticTransactionCallSites: staticTransactionSites,
@@ -232,6 +232,7 @@ export function extractBusinessCallChains({
       },
       runtimeMetrics: {
         status: "Unknown (not runtime-traced in static audit run)",
+        measuredCallDepth: "Unknown",
         measuredSqlQueries: "Unknown",
         measuredTransactions: "Unknown",
         measuredWallTimeMs: "Unknown",
@@ -248,7 +249,7 @@ export function extractBusinessCallChains({
     },
     methodology: {
       staticVsRuntime:
-        "All 14 chains are statically verified against existing files (fail-closed) and measured from AST/source call sites. Runtime SQL/transaction counts are explicitly marked Unknown rather than fabricated.",
+        "All 14 chains are statically curated business paths verified against existing files (fail-closed). staticPathNodeCount is the curated static path node count (NOT runtime call depth). Static transaction call sites match Arbor's Effect wrappers (`.transact(`, `.withTransaction(`). File-level references, function-level calls, static paths, and runtime traces are explicitly separated; runtime metrics remain Unknown.",
     },
     chains,
   };
@@ -312,8 +313,10 @@ export function buildResponsibilityOverlaps({
     });
   }
 
-  // Finding 3: Unwired / declaration-only Ports
-  const unwiredPortList = portInventory.ports.filter((p) => !p.productionWired);
+  // Finding 3: Unassembled Ports (explicitly excluding Unknown dynamic assembly)
+  const unwiredPortList = portInventory.ports.filter(
+    (p) => p.productionAssemblyStatus === "Unassembled",
+  );
   if (unwiredPortList.length > 0) {
     findings.push({
       id: "ARCH-03",
@@ -324,49 +327,39 @@ export function buildResponsibilityOverlaps({
         .map((p) => p.location)
         .join(", "),
       method:
-        "Port Inventory + Production Assembly Graph + Method-Level Consumer Matrix",
-      evidence: `packages/ports/src/ 共 ${portInventory.summary.totalPortsInPackagesPorts} 个 Port，其中 ${portInventory.summary.unwiredPorts} 个无生产装配实现（含 RemoteWorkerTransportPort、TrustedHostConfigurationSource Tag、AgentContextSourcePort、KnowledgeQueryPort 等）。`,
+        "Port Inventory + Production Assembly Graph + AST Receiver-Bound Method Matrix",
+      evidence: `packages/ports/src/ 共 ${portInventory.summary.totalPortsInPackagesPorts} 个 Port，其中 ${portInventory.summary.unwiredPorts} 个确认未装配（Unassembled），${portInventory.summary.unknownAssemblyPorts} 个动态/未知装配（Unknown）。`,
       confidence: "High",
       limitations:
-        "部分 Port 的 *Service 接口仍以普通参数传递（如 TrustedHostConfigurationSourceService），仅其 Context.Service Tag 未装配。",
+        "部分 Port 的 *Service 接口仍以普通参数传递（如 TrustedHostConfigurationSourceService），仅其 Context.Service Tag 未装配；动态注入的 Port 已单独标为 Unknown。",
       recommendation:
         "逐一区分“远期预留接口”与“仅参数传递的接口”：保留仍在使用的 *Service 接口，清理确认废弃的 Context.Service Tag。",
-      risks:
-        "若误删仍被架构测试断言 .key 的预留 Port（如 tests/agent-ports.test.ts），会导致架构门禁失败。",
+      risks: "若误删仍被架构测试断言 .key 的预留 Port，会导致架构门禁失败。",
     });
   }
 
-  // Finding 4: Low-cohesion wide Ports (based on method-level consumer cohesion, NOT raw count alone!)
-  const lowCohesion = portInventory.ports.filter(
-    (p) =>
-      p.methodCount >= 8 &&
-      p.consumerCohesion !== null &&
-      p.consumerCohesion < 0.35,
+  // Finding 4: Ports with uncalled or test-only methods (never splits/merges by utilization alone!)
+  const unusedMethodPorts = portInventory.ports.filter(
+    (p) => p.uncalledMethods.length > 0 || p.testOnlyMethods.length > 0,
   );
-  if (lowCohesion.length > 0) {
+  if (unusedMethodPorts.length > 0) {
     findings.push({
       id: "ARCH-04",
-      category: "low-cohesion-ports",
-      title: "部分宽 Port 接口方法级消费者内聚度偏低（混合读写/多职责）",
-      location: lowCohesion
+      category: "port-method-usage",
+      title: "部分 Port 存在未调用或仅测试调用的方法（需按业务语义人工复核）",
+      location: unusedMethodPorts
         .slice(0, 6)
         .map((p) => `${p.location} (${p.port})`)
         .join(", "),
-      method: "Method-Level Consumer Matrix & Consumer Cohesion Metric",
-      evidence: `共 ${lowCohesion.length} 个 ≥8 方法的 Port 平均单消费者方法使用率 < 35%，如 ${lowCohesion
-        .slice(0, 4)
-        .map(
-          (p) =>
-            `${p.port}(${p.methodCount} 方法, cohesion=${p.consumerCohesion})`,
-        )
-        .join("、")}。`,
+      method: "AST Receiver-Bound Method-Level Consumer Matrix",
+      evidence: `共 ${portInventory.summary.portsWithUncalledMethods} 个 Port 含未调用方法、${portInventory.summary.portsWithTestOnlyMethods} 个 Port 含仅测试调用方法（已通过 AST 变量绑定避免跨 Repository 同名方法误归类）。`,
       confidence: "Medium",
       limitations:
-        "方法调用统计基于 `.method(` 静态模式，解构赋值或动态调用可能略微拉低计算出的 cohesion 值。",
+        "静态接收者绑定不追踪高阶函数透传或动态属性访问；averageConsumerMethodUtilization 仅作观察指标，不构成拆分或合并依据。",
       recommendation:
-        "优先对读写消费者天然分离的 Store（如 AttentionProjectionStore）按 CQRS 拆分为 WritePort 与 ReadPort。",
+        "结合领域边界与事务所有权逐项复核仅测试调用的方法，不单纯依据方法数、消费者数或使用率做机械拆分/合并。",
       risks:
-        "过度拆分会增加 Layer 装配与事务边界复杂度；仅应在读写消费者明确分离时拆分。",
+        "机械拆分会增加 Layer 装配与事务边界复杂度；误删通过间接封装调用的方法会破坏编译或测试。",
     });
   }
 
@@ -417,24 +410,22 @@ export function buildResponsibilityOverlaps({
     });
   }
 
-  // Finding 7: Root package.json stale dist script paths after #193
-  findings.push({
-    id: "ARCH-07",
-    category: "stale-cli-script-paths",
-    title:
-      "根 package.json 中 drill:restore 与 assess:storage 仍指向 #193 重构前的旧 dist 路径",
-    location: "package.json:66, package.json:67",
-    method:
-      "Fail-Closed Entrypoint Verification against #193 Reorganized Layout",
-    evidence:
-      "源文件已迁移至 apps/single-workspace/src/maintenance/{restore-drill,storage-assessment-harness}.ts，但根 package.json 仍指向 apps/single-workspace/dist/{restore-drill,storage-assessment-harness}.js。",
-    confidence: "High",
-    limitations: "仅静态核对了 package.json 脚本路径与源文件位置映射。",
-    recommendation:
-      "在独立修复 PR 中将两处脚本更新为 apps/single-workspace/dist/maintenance/*.js。",
-    risks:
-      "低风险；修复前直接执行 pnpm drill:restore 或 pnpm assess:storage 会报 MODULE_NOT_FOUND。",
-  });
+  // Finding 7: Root package.json stale dist script paths check (dynamic, not hardcoded!)
+  // Checked only if rootDir is provided via reachability or caller
+  if (reachability?.staleCliScriptPaths?.length > 0) {
+    findings.push({
+      id: "ARCH-07",
+      category: "stale-cli-script-paths",
+      title: "根 package.json 存在指向已迁移 dist 路径的失效脚本",
+      location: reachability.staleCliScriptPaths.join(", "),
+      method: "Fail-Closed Script Path Verification against Source Layout",
+      evidence: `检测到指向不存在源文件的脚本路径：${reachability.staleCliScriptPaths.join(", ")}。`,
+      confidence: "High",
+      limitations: "仅静态核对了 package.json 脚本路径与源文件位置映射。",
+      recommendation: "将脚本更新为重构后的实际 dist 路径。",
+      risks: "低风险；修复前直接执行会报 MODULE_NOT_FOUND。",
+    });
+  }
 
   return {
     schema: "arbor/architecture-audit/responsibility-overlaps/v2",

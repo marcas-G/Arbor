@@ -1,13 +1,11 @@
 import type {
   CommandEnvelope,
-  CommandReceipt,
   DomainError,
   ExecutionId,
   LeaseGeneration,
   WorkerId,
   WorkerIncarnationId,
 } from "@arbor/domain";
-import { Context, type Effect } from "effect";
 
 /**
  * P12 `06` §4 — Remote Worker transport surface (G6).
@@ -67,20 +65,3 @@ export interface ExecutionOriginMutation {
   readonly fencingGeneration: LeaseGeneration;
   readonly envelope: WireCommandEnvelope<unknown>;
 }
-
-export interface RemoteWorkerTransportPortService {
-  readonly negotiate: (
-    peer: WorkerTransportProtocolVersion,
-  ) => Effect.Effect<WorkerTransportProtocolVersion, TransportVersionRejected>;
-  readonly submit: (
-    mutation: ExecutionOriginMutation,
-  ) => Effect.Effect<
-    CommandReceipt<unknown, WorkerCommandRejection>,
-    TransportVersionRejected
-  >;
-}
-
-export class RemoteWorkerTransportPort extends Context.Service<
-  RemoteWorkerTransportPort,
-  RemoteWorkerTransportPortService
->()("arbor/RemoteWorkerTransportPort") {}

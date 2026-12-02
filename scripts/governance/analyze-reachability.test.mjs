@@ -114,11 +114,12 @@ test("analyzeRepository resolves barrel exports, aliases, declared vs assembled 
       `import { Layer } from "effect";
        import { UsedPort } from "@arbor/ports";
        export const AssembledLive = Layer.succeed(UsedPort, {});
+       export const ImportedOnlyLive = Layer.succeed(UsedPort, {});
        export const UnassembledStubLive = Layer.succeed(UsedPort, {});`,
     );
     writeFileSync(
       join(dir, "adapters/demo/src/index.ts"),
-      `export { AssembledLive as ExportedAssembledLive, UnassembledStubLive } from "./layers.js";`,
+      `export { AssembledLive as ExportedAssembledLive, ImportedOnlyLive, UnassembledStubLive } from "./layers.js";`,
     );
 
     writeFileSync(
@@ -136,9 +137,10 @@ test("analyzeRepository resolves barrel exports, aliases, declared vs assembled 
       join(dir, "apps/single-workspace/src/main.ts"),
       `import { Effect, Layer } from "effect";
        import { UsedPort } from "@arbor/ports";
-       import { ExportedAssembledLive } from "@arbor/demo";
+       import { ExportedAssembledLive, ImportedOnlyLive } from "@arbor/demo";
        export const AppLayer = Layer.mergeAll(ExportedAssembledLive);
-       export const prog = Effect.gen(function* () { yield* UsedPort; });`,
+       export const prog = Effect.gen(function* () { yield* UsedPort; }).pipe(Effect.provide(AppLayer));
+       void ImportedOnlyLive;`,
     );
     writeFileSync(
       join(dir, "apps/single-workspace/src/test-only-helper.ts"),
@@ -192,12 +194,20 @@ test("analyzeRepository resolves barrel exports, aliases, declared vs assembled 
       ["DeadPort"],
     );
 
-    // Barrel + alias resolved: AssembledLive is assembledInProd=true, UnassembledStubLive is assembledInProd=false!
+    // Barrel + alias resolved: AssembledLive is Assembled, ImportedOnlyLive is Unknown (NOT Assembled!), UnassembledStubLive is Unassembled
     const assembled = report.layers.find((l) => l.name === "AssembledLive");
+    const importedOnly = report.layers.find(
+      (l) => l.name === "ImportedOnlyLive",
+    );
     const unassembled = report.layers.find(
       (l) => l.name === "UnassembledStubLive",
     );
+    assert.equal(assembled?.assemblyStatus, "Assembled");
     assert.equal(assembled?.assembledInProd, true);
+    assert.equal(importedOnly?.importedAsValueInProd, true);
+    assert.equal(importedOnly?.assembledInProd, false);
+    assert.equal(importedOnly?.assemblyStatus, "Unknown");
+    assert.equal(unassembled?.assemblyStatus, "Unassembled");
     assert.equal(unassembled?.assembledInProd, false);
     assert.equal(unassembled?.importedAsValueInTest, true);
   } finally {

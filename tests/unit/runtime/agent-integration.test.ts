@@ -68,7 +68,6 @@ import {
 import {
   type AdmitExecutionPayload,
   FenceStopCheckLive,
-  P2CommandHandlerRegistryLive,
   RuntimeSafetyGateLive,
   runExecution,
 } from "../../../packages/execution-runtime/src/index.js";
@@ -89,6 +88,7 @@ import {
   NoPendingControlApprovalStoreLive,
   NoPendingExecutableApprovalStoreLive,
 } from "../../../packages/testkit/src/index.js";
+import { ExecutionLifecycleCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import { ensureLegacyProjectResourceSourceFixture } from "../../support/legacy-project-resource-source.js";
 import { makeP41OptionalTestServices } from "../../support/optional-test-services.js";
 
@@ -299,7 +299,7 @@ const makeApp = () => {
     capability,
     skills,
     tools,
-    Layer.provide(P2CommandHandlerRegistryLive, repos),
+    Layer.provide(ExecutionLifecycleCommandRegistryTestLayer, repos),
   );
   return Layer.mergeAll(all, Layer.provide(CommandGatewayLive, all));
 };
