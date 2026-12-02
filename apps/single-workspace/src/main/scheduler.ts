@@ -17,9 +17,10 @@ import {
   WorkRepository,
   WorkspaceRepository,
 } from "@arbor/ports";
-import { Effect, Option } from "effect";
+import { Effect, Option, type Scope } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
+  isTransientSqliteLock,
   type ProductionDaemonRunConfig,
   type SchedulerQualificationEvent,
   schedulerWorkspaceTargets,
@@ -87,11 +88,21 @@ const buildActiveCandidateSummary = (
   };
 };
 
+export interface SchedulerTickOptions {
+  readonly executionScope?: Scope.Scope;
+  readonly inFlightWorkspaces?: Set<WorkspaceId>;
+}
+
 export const makeSchedulerTick = (
   config: ProductionDaemonRunConfig,
   principal: Principal,
+  options?: SchedulerTickOptions,
 ) => {
   let schedulerTickSequence = 0;
+  let pendingFatalError: unknown;
+  const executionScope = options?.executionScope;
+  const inFlightWorkspaces =
+    options?.inFlightWorkspaces ?? new Set<WorkspaceId>();
   const reportSchedulerEvent = (event: SchedulerQualificationEvent) => {
     try {
       config.schedulerQualificationProbe?.(event);
@@ -190,21 +201,63 @@ export const makeSchedulerTick = (
       ).pipe(Effect.catchTag("LeaseFencingRejected", () => Effect.void));
     });
 
+  const runWorkspaceStep = (workspaceId: WorkspaceId, tickSequence: number) =>
+    Effect.gen(function* () {
+      yield* consumeWorkspaceWake(
+        workspaceId,
+        { _tag: "Recovery" },
+        principal,
+        config.executionSettlementQualificationProbe,
+        config.executionLeaseQualificationProbe,
+      );
+      yield* resumeActiveExecution(workspaceId, tickSequence);
+    });
+
+  const dispatchWorkspace = (
+    workspaceId: WorkspaceId,
+    tickSequence: number,
+  ) => {
+    if (executionScope === undefined) {
+      return runWorkspaceStep(workspaceId, tickSequence);
+    }
+    if (inFlightWorkspaces.has(workspaceId)) {
+      return Effect.void;
+    }
+    inFlightWorkspaces.add(workspaceId);
+    const task = runWorkspaceStep(workspaceId, tickSequence).pipe(
+      Effect.tapError((cause) =>
+        Effect.sync(() => {
+          if (
+            !isTransientSqliteLock(cause) &&
+            pendingFatalError === undefined
+          ) {
+            pendingFatalError = cause;
+          }
+        }),
+      ),
+      Effect.catchIf(isTransientSqliteLock, () => Effect.void),
+      Effect.ensuring(
+        Effect.sync(() => {
+          inFlightWorkspaces.delete(workspaceId);
+        }),
+      ),
+    );
+    return Effect.forkIn(task, executionScope).pipe(Effect.asVoid);
+  };
+
   return Effect.gen(function* () {
+    if (pendingFatalError !== undefined) {
+      const error = pendingFatalError;
+      pendingFatalError = undefined;
+      return yield* Effect.fail(error);
+    }
     const tickSequence = ++schedulerTickSequence;
     reportSchedulerEvent({
       boundary: "SchedulerTickEnter",
       tickSequence,
     });
     if (config.workspaceId !== undefined) {
-      yield* consumeWorkspaceWake(
-        config.workspaceId,
-        { _tag: "Recovery" },
-        principal,
-        config.executionSettlementQualificationProbe,
-        config.executionLeaseQualificationProbe,
-      );
-      yield* resumeActiveExecution(config.workspaceId, tickSequence);
+      yield* dispatchWorkspace(config.workspaceId, tickSequence);
       return;
     }
     const sql = yield* SqlClient;
@@ -223,14 +276,7 @@ export const makeSchedulerTick = (
       workspaceIds,
     });
     for (const workspaceId of workspaceIds) {
-      yield* consumeWorkspaceWake(
-        workspaceId,
-        { _tag: "Recovery" },
-        principal,
-        config.executionSettlementQualificationProbe,
-        config.executionLeaseQualificationProbe,
-      );
-      yield* resumeActiveExecution(workspaceId, tickSequence);
+      yield* dispatchWorkspace(workspaceId, tickSequence);
     }
   });
 };

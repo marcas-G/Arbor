@@ -246,14 +246,10 @@ describe("STILL_VALID_INVARIANT — superseded CompletionClaim representation", 
           unknown,
           never
         >;
-        expect(result.settlement).toMatchObject({
-          _tag: "Interrupted",
-          result: {
-            _tag: "ControlledInterruption",
-            reason: "UnknownTool",
-          },
-        });
-        expect(result.settlementKind).toBe("Interrupted");
+        // UnknownTool is now returned as a recoverable ToolResult error to the
+        // model instead of immediately killing the Execution, leaving the Work
+        // Open without waits or completion.
+        expect(result.settlement._tag).not.toBe("CompletionClaimed");
         expect(result.workLifecycle).toBe("Open");
         expect(result.waits).toBe(0);
       }),

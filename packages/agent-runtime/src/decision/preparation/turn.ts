@@ -29,8 +29,13 @@ import {
   runtimeSafetyFragment,
   safetyStop,
 } from "../../agent-loop-policy.js";
+import { runConversationCheckpointCompaction } from "../../checkpoint/conversation/compaction.js";
 import { runCompaction } from "../../compaction-coordinator.js";
-import { workExecutionLoopFragmentsFor } from "../../prompt-assets.js";
+import {
+  GENERIC_INSTRUCTION_ASSETS,
+  workExecutionLoopFragmentsFor,
+} from "../../prompt-assets.js";
+import { loadRolePromptProgramFragments } from "../../prompt-programs.js";
 import type { AgentStepContext } from "../../step-context.js";
 import type { ModelDecisionDependencies } from "../contract.js";
 import type { ConversationDecisionContextResult } from "../conversation-context.js";
@@ -182,11 +187,22 @@ export const prepareTurnForDecision = (
     const workExecutionLoopFragments = workExecutionLoopFragmentsFor(
       turnProfile.purpose,
     );
+    instructionContents.set(
+      GENERIC_INSTRUCTION_ASSETS.runtimeSafety.contentRef,
+      GENERIC_INSTRUCTION_ASSETS.runtimeSafety.text,
+    );
     if (workExecutionLoopFragments.length > 0) {
       instructionContents.set(
         workExecutionLoopAsset.contentRef,
         workExecutionLoopAsset.text,
       );
+    }
+    const rolePromptPrograms =
+      capability.contextWindow - capability.outputCeiling >= 3000
+        ? loadRolePromptProgramFragments(turnProfile.purpose)
+        : { fragments: [], contents: new Map<string, string>() };
+    for (const [ref, text] of rolePromptPrograms.contents) {
+      instructionContents.set(ref, text);
     }
     const prepared = yield* Effect.match(
       modelContext.prepareTurn({
@@ -202,6 +218,7 @@ export const prepareTurnForDecision = (
           runtimeSafetyFragment,
           ...workContext.fragments,
           ...workExecutionLoopFragments,
+          ...rolePromptPrograms.fragments,
           ...conversationActionFragments,
           ...repairFragments,
         ],
@@ -274,35 +291,97 @@ export const prepareTurnForDecision = (
         capability.portableRequestCompatibility?.operationKinds.includes(
           "CompactionNative",
         ) === true;
-      const compacted = yield* runCompaction(
-        {
-          execution: input.execution,
-          logicalStepNo: loopStep?.identity.logicalStepNo ?? turn,
-          ...(loopStep === undefined
-            ? {}
-            : {
-                sourceAgentLoopStep: {
-                  executionId: String(loopStep.identity.executionId),
-                  logicalStepNo: loopStep.identity.logicalStepNo,
-                  repairAttempt: loopStep.identity.repairAttempt,
-                  providerTurnId: String(loopStep.providerTurnId),
-                },
-              }),
-          currentEpoch: stepContext.contextEpoch,
-          modelRef: capability.modelRef,
-          ...(options.secretRef === undefined
-            ? {}
-            : { secretRef: options.secretRef }),
-          bindingFingerprint: stepContext.bindingFingerprint,
-          inputFrontier: stepContext.inputFrontier,
-          contextRefs: messageContextRefs,
-          inputItems,
-          ...compactionWorkPinning,
-          fence: loopStepFence,
-          nativeSupported,
-        },
-        compactionDependencies,
-      );
+      const compacted = conversationExecution
+        ? yield* Effect.gen(function* () {
+            const {
+              conversationOwner,
+              conversationProjection,
+              conversationCurrentJob,
+              exactConversation,
+            } = phase.conversation;
+            if (
+              conversationOwner === undefined ||
+              conversationProjection === undefined ||
+              conversationCurrentJob === undefined ||
+              dependencies.conversationCheckpoints === undefined ||
+              dependencies.blobs === undefined ||
+              dependencies.providerTurns === undefined
+            ) {
+              return yield* Effect.fail<TurnPreparationError>({
+                _tag: "ConversationCheckpointRuntimeUnavailable",
+              });
+            }
+            const sources = [
+              ...conversationProjection.coveredAnswered,
+              ...conversationProjection.uncoveredAnswered,
+            ];
+            const latest = sources.at(-1);
+            const coveredThrough =
+              latest === undefined
+                ? conversationProjection.checkpoint.coveredThrough
+                : {
+                    createdAt: latest.message.createdAt,
+                    messageId: latest.message.messageId,
+                  };
+            return yield* runConversationCheckpointCompaction(
+              {
+                execution: input.execution,
+                logicalStepNo: loopStep?.identity.logicalStepNo ?? turn,
+                owner: conversationOwner,
+                sources,
+                coveredThrough,
+                currentMessageId: exactConversation?.messageId ?? "",
+                currentResponseJob: conversationCurrentJob,
+                checkpointKind: nativeSupported ? "ProviderNative" : "Summary",
+                bindingFingerprint: currentBindingFingerprint,
+                modelRef: capability.modelRef,
+                ...(options.secretRef === undefined
+                  ? {}
+                  : { secretRef: options.secretRef }),
+                fence: loopStepFence,
+                updatedAt: yield* dependencies.now(),
+                ...(options.qualificationProbe === undefined
+                  ? {}
+                  : { qualificationProbe: options.qualificationProbe }),
+              },
+              {
+                ...compactionDependencies,
+                checkpointStore: dependencies.conversationCheckpoints,
+                providerTurns: dependencies.providerTurns,
+                blobs: dependencies.blobs,
+                tx: dependencies.tx,
+              },
+            );
+          })
+        : yield* runCompaction(
+            {
+              execution: input.execution,
+              logicalStepNo: loopStep?.identity.logicalStepNo ?? turn,
+              ...(loopStep === undefined
+                ? {}
+                : {
+                    sourceAgentLoopStep: {
+                      executionId: String(loopStep.identity.executionId),
+                      logicalStepNo: loopStep.identity.logicalStepNo,
+                      repairAttempt: loopStep.identity.repairAttempt,
+                      providerTurnId: String(loopStep.providerTurnId),
+                    },
+                  }),
+              currentEpoch: stepContext.contextEpoch,
+              modelRef: capability.modelRef,
+              ...(options.secretRef === undefined
+                ? {}
+                : { secretRef: options.secretRef }),
+              bindingFingerprint: stepContext.bindingFingerprint,
+              inputFrontier: stepContext.inputFrontier,
+              contextRefs: messageContextRefs,
+              inputItems,
+              ...compactionWorkPinning,
+              fence: loopStepFence,
+              nativeSupported,
+            },
+            compactionDependencies,
+          );
       if ("_tag" in compacted) {
         return yield* proposeSettlement(safetyStop("RuntimeSafetyStop"));
       }

@@ -38,7 +38,7 @@ export const DEFAULT_RUNTIME_SAFETY_POLICY: RuntimeSafetyPolicy = {
   maxRetries: 3,
   maxRepeatedFingerprints: 3,
   maxRecursionDepth: 8,
-  maxNoProgressTurns: 24,
+  maxNoProgressTurns: 12,
   concurrencyCeiling: 16,
   rateLimit: 1_000,
   rateWindowMs: 60_000,

@@ -424,29 +424,30 @@ describe("prepareTurn", () => {
   );
 
   it.effect(
-    "keeps Conversation history fixed until its cross-response checkpoint owner is governed",
+    "triggers NeedsCompaction when Conversation history exceeds availableTokens (S-05(2))",
     () =>
       Effect.gen(function* () {
-        const exit = yield* Effect.exit(
-          Effect.provide(
-            Effect.gen(function* () {
-              const modelContext = yield* ModelContext;
-              return yield* modelContext.prepareTurn(
-                input({
-                  conversationMessages: [
-                    { role: "user", text: "older conversation ".repeat(500) },
-                    { role: "assistant", text: "prior response" },
-                    { role: "user", text: "current input" },
-                  ],
-                  contextFragments: [],
-                }) as never,
-              );
-            }),
-            app,
-          ) as Effect.Effect<unknown, unknown, never>,
-        );
+        const result = (yield* Effect.provide(
+          Effect.gen(function* () {
+            const modelContext = yield* ModelContext;
+            return yield* modelContext.prepareTurn(
+              input({
+                conversationMessages: [
+                  { role: "user", text: "older conversation ".repeat(500) },
+                  { role: "assistant", text: "prior response" },
+                  { role: "user", text: "current input" },
+                ],
+                contextFragments: [],
+              }) as never,
+            );
+          }),
+          app,
+        )) as { _tag: string; reason?: string };
 
-        expect(exit._tag).toBe("Failure");
+        expect(result).toEqual({
+          _tag: "NeedsCompaction",
+          reason: "BudgetPressure",
+        });
       }),
   );
 });

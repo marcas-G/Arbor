@@ -18,6 +18,10 @@ import {
 } from "@arbor/ports";
 import { Context, Effect, Layer, type Option } from "effect";
 import {
+  computeTokenCalibrationFactor,
+  resolveBudgetEvidence,
+} from "./budget-evidence.js";
+import {
   type ControlBasis,
   compileTurn,
   type PreparedModelTurn,
@@ -102,6 +106,12 @@ export interface PrepareTurnInput {
    * compiled instructions carry the resolved text instead of the bare
    * reference (P3 `05` compile semantics). */
   readonly instructionContents?: ReadonlyMap<string, string>;
+  /** Optional real-usage calibration evidence from a prior provider turn. */
+  readonly budgetCalibration?: {
+    readonly providerObservedTokens?: number;
+    readonly priorEstimatedTokens?: number;
+    readonly calibrationFactor?: number;
+  };
 }
 
 export interface ModelContextService {
@@ -158,7 +168,24 @@ export const ModelContextLive: Layer.Layer<
         const messages = input.messages ?? input.conversationMessages ?? [];
         const inputItems = input.inputItems ?? [];
         const availableTokens = contextBudget(input.budget);
-        const fixedTokens = estimateFixedRequestTokens({
+        const calibrationFactor =
+          input.budgetCalibration === undefined
+            ? 1
+            : input.budgetCalibration.providerObservedTokens !== undefined &&
+                input.budgetCalibration.priorEstimatedTokens !== undefined
+              ? computeTokenCalibrationFactor({
+                  estimatedTokens: input.budgetCalibration.priorEstimatedTokens,
+                  providerObservedTokens:
+                    input.budgetCalibration.providerObservedTokens,
+                  ...(input.budgetCalibration.calibrationFactor === undefined
+                    ? {}
+                    : {
+                        previousFactor:
+                          input.budgetCalibration.calibrationFactor,
+                      }),
+                })
+              : (input.budgetCalibration.calibrationFactor ?? 1);
+        const estimatedFixedTokens = estimateFixedRequestTokens({
           instructions: resolved.effective,
           ...(input.instructionContents === undefined
             ? {}
@@ -172,7 +199,12 @@ export const ModelContextLive: Layer.Layer<
               }),
           tools,
           controlTools,
+          calibrationFactor,
         });
+        const fixedTokens = resolveBudgetEvidence({
+          modelEstimate: estimatedFixedTokens,
+          fallbackText: "",
+        }).tokens;
         const planned = planContext(input.contextFragments, {
           modelWindow: availableTokens - fixedTokens,
           outputReserve: 0,
@@ -185,11 +217,38 @@ export const ModelContextLive: Layer.Layer<
               fragment.retention === "Pinned" ||
               fragment.retention === "Protected",
           );
+          const hardTokens = hard.reduce(
+            (sum, fragment) => sum + fragment.tokens,
+            0,
+          );
+          if (
+            input.messages === undefined &&
+            input.conversationMessages !== undefined &&
+            input.conversationMessages.length > 1 &&
+            inputItems.length === 0
+          ) {
+            const latestConversationMessage =
+              input.conversationMessages.slice(-1);
+            const minimalFixedTokens = estimateFixedRequestTokens({
+              instructions: resolved.effective,
+              ...(input.instructionContents === undefined
+                ? {}
+                : { instructionContents: input.instructionContents }),
+              messages: latestConversationMessage,
+              inputItems,
+              tools,
+              controlTools,
+            });
+            if (minimalFixedTokens + hardTokens <= availableTokens) {
+              return {
+                _tag: "NeedsCompaction",
+                reason: "BudgetPressure",
+              } as TurnPreparation;
+            }
+          }
           return yield* Effect.fail<ContextUnsatisfiable>({
             _tag: "ContextUnsatisfiable",
-            requiredTokens:
-              fixedTokens +
-              hard.reduce((sum, fragment) => sum + fragment.tokens, 0),
+            requiredTokens: fixedTokens + hardTokens,
             availableTokens,
           });
         }

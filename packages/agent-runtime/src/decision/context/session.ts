@@ -354,9 +354,6 @@ export const loadDecisionSessionContext = (
     const compressibleHistoryIndexes: number[] = [];
     const sessionInputOffset =
       conversationCheckpointItems.length + conversationMessages.length;
-    // Conversation checkpoint/suffix/current input remains independently
-    // owned by the RootWorkspace P14 owner. Only Work's bound Session
-    // frontier participates in C3 Session-history compression.
     if (!conversationExecution) {
       const latestInputIndex = latestSessionInputIndex(
         sessionProjection.inputItems,
@@ -369,6 +366,14 @@ export const loadDecisionSessionContext = (
         if (index !== latestInputIndex) {
           compressibleHistoryIndexes.push(sessionInputOffset + index);
         }
+      }
+    } else if (conversationMessages.length > 1) {
+      // Keep the latest human message pinned while allowing earlier answered
+      // RootConversation turns to participate in C3 budget planning so
+      // pre-turn compaction triggers before overflowing the context window.
+      const checkpointOffset = conversationCheckpointItems.length;
+      for (let index = 0; index < conversationMessages.length - 1; index += 1) {
+        compressibleHistoryIndexes.push(checkpointOffset + index);
       }
     }
     const historyContext = projectCompressibleHistory({

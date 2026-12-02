@@ -2,108 +2,70 @@ export const WAIT_SCHEMA = JSON.stringify({
   type: "object",
   additionalProperties: false,
   properties: {
-    disposition: { enum: ["Yielded", "Blocked"] },
-    reason: { type: "string", minLength: 1 },
+    disposition: {
+      type: "string",
+      enum: ["Yielded", "Blocked"],
+      description:
+        "Use Yielded with reason and waitSpec, or Blocked with request.",
+    },
+    reason: {
+      type: "string",
+      minLength: 1,
+      description: "Required when disposition is Yielded.",
+    },
     request: {
       type: "string",
       minLength: 1,
       maxLength: 2000,
       description:
-        "For Blocked, explain the specific change or evidence needed; the Runtime binds the exact denied actions and wake conditions.",
+        "Required when disposition is Blocked. Explain the specific change or evidence needed; the Runtime binds the exact denied actions and wake conditions.",
     },
     waitSpec: {
       type: "object",
       additionalProperties: false,
+      description: "Required when disposition is Yielded.",
       required: ["mode", "conditions"],
       properties: {
-        mode: { const: "Any" },
+        mode: { type: "string", enum: ["Any"] },
         conditions: {
           type: "array",
           minItems: 1,
           items: {
-            oneOf: [
-              {
-                type: "object",
-                additionalProperties: false,
-                required: ["_tag", "dependencyId", "observedRevision"],
-                properties: {
-                  _tag: { const: "DependencyChanged" },
-                  dependencyId: { type: "string", pattern: "^dep_" },
-                  observedRevision: { type: "integer", minimum: 0 },
-                },
+            type: "object",
+            additionalProperties: false,
+            required: ["_tag"],
+            properties: {
+              _tag: {
+                type: "string",
+                enum: [
+                  "DependencyChanged",
+                  "DecisionChanged",
+                  "VerificationChanged",
+                  "InboxAdvanced",
+                  "EnvironmentChanged",
+                  "TimeReached",
+                  "Manual",
+                ],
               },
-              {
-                type: "object",
-                additionalProperties: false,
-                required: ["_tag", "decisionId", "observedRevision"],
-                properties: {
-                  _tag: { const: "DecisionChanged" },
-                  decisionId: { type: "string", pattern: "^dec_" },
-                  observedRevision: { type: "integer", minimum: 0 },
-                },
+              dependencyId: { type: "string", pattern: "^dep_" },
+              decisionId: { type: "string", pattern: "^dec_" },
+              workId: { type: "string", pattern: "^wrk_" },
+              workspaceId: { type: "string", pattern: "^ws_" },
+              targetWorkRevision: { type: "integer", minimum: 0 },
+              observedRevision: {
+                description:
+                  "Integer revision for DependencyChanged/DecisionChanged, or string revision for EnvironmentChanged.",
               },
-              {
-                type: "object",
-                additionalProperties: false,
-                required: ["_tag", "workId", "targetWorkRevision"],
-                properties: {
-                  _tag: { const: "VerificationChanged" },
-                  workId: { type: "string", pattern: "^wrk_" },
-                  targetWorkRevision: { type: "integer", minimum: 0 },
-                },
-              },
-              {
-                type: "object",
-                additionalProperties: false,
-                required: ["_tag", "workspaceId", "observedSequence"],
-                properties: {
-                  _tag: { const: "InboxAdvanced" },
-                  workspaceId: { type: "string", pattern: "^ws_" },
-                  observedSequence: { type: "integer", minimum: 0 },
-                },
-              },
-              {
-                type: "object",
-                additionalProperties: false,
-                required: ["_tag", "environmentRef", "observedRevision"],
-                properties: {
-                  _tag: { const: "EnvironmentChanged" },
-                  environmentRef: { type: "string", minLength: 1 },
-                  observedRevision: { type: "string", minLength: 1 },
-                },
-              },
-              {
-                type: "object",
-                additionalProperties: false,
-                required: ["_tag", "instant"],
-                properties: {
-                  _tag: { const: "TimeReached" },
-                  instant: { type: "string", format: "date-time" },
-                },
-              },
-              {
-                type: "object",
-                additionalProperties: false,
-                required: ["_tag"],
-                properties: { _tag: { const: "Manual" } },
-              },
-            ],
+              observedSequence: { type: "integer", minimum: 0 },
+              environmentRef: { type: "string", minLength: 1 },
+              instant: { type: "string", format: "date-time" },
+            },
           },
         },
       },
     },
   },
   required: ["disposition"],
-  oneOf: [
-    {
-      properties: { disposition: { const: "Yielded" } },
-      required: ["disposition", "reason", "waitSpec"],
-    },
-    {
-      properties: { disposition: { const: "Blocked" } },
-      required: ["disposition", "request"],
-    },
-  ],
 });
 
 export const RESOLVE_WORK_BLOCKER_SCHEMA = JSON.stringify({

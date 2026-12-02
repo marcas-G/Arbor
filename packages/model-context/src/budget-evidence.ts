@@ -1,4 +1,9 @@
-import { estimateTextTokens } from "./request-budget.js";
+import {
+  computeTokenCalibrationFactor,
+  estimateTextTokens,
+} from "./request-budget.js";
+
+export { computeTokenCalibrationFactor };
 
 export type BudgetEvidence =
   | { readonly kind: "ProviderObserved"; readonly tokens: number }
@@ -11,6 +16,7 @@ export const resolveBudgetEvidence = (input: {
   readonly modelEstimate?: number;
   readonly adapterEstimate?: number;
   readonly fallbackText: string;
+  readonly calibrationFactor?: number;
 }): BudgetEvidence => {
   if (input.providerObserved !== undefined)
     return { kind: "ProviderObserved", tokens: input.providerObserved };
@@ -20,7 +26,7 @@ export const resolveBudgetEvidence = (input: {
     return { kind: "AdapterEstimator", tokens: input.adapterEstimate };
   return {
     kind: "CharsPerFourFallback",
-    tokens: estimateTextTokens(input.fallbackText),
+    tokens: estimateTextTokens(input.fallbackText, input.calibrationFactor),
   };
 };
 

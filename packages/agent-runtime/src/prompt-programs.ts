@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { InstructionFragment } from "@arbor/model-context";
 import { Effect } from "effect";
+import { CANONICAL_TRUST } from "./prompt-assets.js";
 
 /** P6 `05` §1 (D4). The four Prompt Program families P6 owns, plus the two
  * P8 families (P9 Verification `02` §4, P14 Query/Inspection `05` §2).
@@ -485,3 +487,86 @@ export const assertProgramGate = (): Effect.Effect<
       ? Effect.succeed({ results, passed: true })
       : Effect.fail({ _tag: "ProgramGateError", failures });
   });
+
+const ROLE_PROGRAM_FAMILIES: Readonly<
+  Record<string, ReadonlyArray<ProgramFamilyId>>
+> = {
+  Verifier: ["p8-verification"],
+  RootConversation: ["p6-formation", "p6-human-steer"],
+  WorkspaceWork: ["p6-communication", "p6-human-steer"],
+  WorkspaceInput: ["p6-communication"],
+  ExecutionBoundSpecialist: ["p8-query-inspection"],
+};
+
+const loadedProgramCache = new Map<ProgramFamilyId, LoadedProgram | null>();
+
+const loadProgramCachedSync = (
+  familyId: ProgramFamilyId,
+): LoadedProgram | null => {
+  if (loadedProgramCache.has(familyId)) {
+    return loadedProgramCache.get(familyId) ?? null;
+  }
+  const entry = registryEntry(familyId);
+  if (entry === undefined) {
+    loadedProgramCache.set(familyId, null);
+    return null;
+  }
+  try {
+    const content = readFileSync(programFilePath(entry), "utf8");
+    const parsed = parseProgramDocument(content);
+    if (
+      !parsed.ok ||
+      parsed.header.familyId !== familyId ||
+      sha256Hex(parsed.body) !== parsed.header.textHash
+    ) {
+      loadedProgramCache.set(familyId, null);
+      return null;
+    }
+    const loaded: LoadedProgram = { text: parsed.body, meta: parsed.header };
+    loadedProgramCache.set(familyId, loaded);
+    return loaded;
+  } catch {
+    loadedProgramCache.set(familyId, null);
+    return null;
+  }
+};
+
+/**
+ * Load verified role-specific Markdown prompt programs as Stable (cacheable)
+ * A4 instruction fragments for the static system-prompt prefix.
+ */
+export const loadRolePromptProgramFragments = (
+  purpose: string,
+): {
+  readonly fragments: ReadonlyArray<InstructionFragment>;
+  readonly contents: ReadonlyMap<string, string>;
+} => {
+  const familyIds = ROLE_PROGRAM_FAMILIES[purpose] ?? [];
+  const fragments: InstructionFragment[] = [];
+  const contents = new Map<string, string>();
+  for (const familyId of familyIds) {
+    const loaded = loadProgramCachedSync(familyId);
+    if (loaded === null) continue;
+    const contentRef = `prompt:program:${familyId}:v${loaded.meta.textVersion}`;
+    fragments.push({
+      identity: `prompt-program:${familyId}`,
+      revision: loaded.meta.textVersion,
+      hash: loaded.meta.textHash,
+      semanticKind: "RolePromptProgram",
+      source: "Canonical",
+      scope: `prompt-program:${familyId}`,
+      authorityRole: "A4",
+      strength: "Soft",
+      compositionMode: "Extend",
+      activationCondition: "always",
+      lifetime: "Protected",
+      cacheClass: "Stable",
+      budgetClass: "protocol",
+      modelCompatibility: [],
+      contentRef,
+      provenance: CANONICAL_TRUST,
+    });
+    contents.set(contentRef, loaded.text);
+  }
+  return { fragments, contents };
+};
