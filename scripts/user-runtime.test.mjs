@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { resolveUserRuntimeContext } from "./user-runtime.mjs";
 
+const withTempDir = (fn) => {
+  const dir = mkdtempSync(join(tmpdir(), "arbor-user-runtime-test-"));
+  try {
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 describe("single user runtime context resolution", () => {
-  it("derives all six coherent environment variables from --data-dir", () => {
+  it("derives coherent normalized XDG environment variables from --data-dir", () => {
     const context = resolveUserRuntimeContext({
       root: "/repo/arbor",
       argv: ["start", "--data-dir", "/tmp/arbor-ctx"],
@@ -11,6 +23,7 @@ describe("single user runtime context resolution", () => {
         HOME: "/home/alice",
         XDG_DATA_HOME: "/home/alice/.local/share",
         XDG_CONFIG_HOME: "/home/alice/.config",
+        XDG_STATE_HOME: "/home/alice/.local/state",
       },
       platform: "linux",
     });
@@ -18,23 +31,28 @@ describe("single user runtime context resolution", () => {
     assert.equal(context.dataDir, "/tmp/arbor-ctx");
     assert.equal(context.databaseFile, "/tmp/arbor-ctx/arbor.db");
     assert.equal(context.xdgDataHome, "/tmp/arbor-ctx");
-    assert.equal(context.blobDir, "/tmp/arbor-ctx/.blobs");
+    assert.equal(context.blobDir, "/tmp/arbor-ctx/blobs");
     assert.equal(
       context.sandboxAuthorityDir,
       "/tmp/arbor-ctx/sandbox-authority",
     );
-    assert.equal(context.configFile, "/tmp/arbor-ctx/arbor.config.json");
+    assert.equal(context.configFile, "/tmp/arbor-ctx/config.json");
+    assert.equal(context.servicesFile, "/tmp/arbor-ctx/services.json");
+    assert.equal(context.secretsDir, "/tmp/arbor-ctx/secrets");
+    assert.equal(context.stateDir, "/tmp/arbor-ctx/state");
+    assert.equal(context.logsDir, "/tmp/arbor-ctx/state/logs");
     assert.deepEqual(context.envBindings, {
       ARBOR_DATA_DIR: "/tmp/arbor-ctx",
       XDG_DATA_HOME: "/tmp/arbor-ctx",
       ARBOR_DB: "/tmp/arbor-ctx/arbor.db",
-      ARBOR_BLOB_DIR: "/tmp/arbor-ctx/.blobs",
+      ARBOR_BLOB_DIR: "/tmp/arbor-ctx/blobs",
       ARBOR_SANDBOX_AUTHORITY_DIR: "/tmp/arbor-ctx/sandbox-authority",
-      ARBOR_CONFIG: "/tmp/arbor-ctx/arbor.config.json",
+      ARBOR_CONFIG: "/tmp/arbor-ctx/config.json",
+      ARBOR_STATE_DIR: "/tmp/arbor-ctx/state",
     });
   });
 
-  it("derives isolated authority, config, and blob paths from ARBOR_DB without falling back to host user defaults", () => {
+  it("derives isolated authority, config, state, and blob paths from ARBOR_DB without falling back to host user defaults", () => {
     const context = resolveUserRuntimeContext({
       root: "/repo/arbor",
       argv: ["doctor"],
@@ -50,23 +68,24 @@ describe("single user runtime context resolution", () => {
     assert.equal(context.dataDir, "/var/lib/arbor-test");
     assert.equal(context.databaseFile, "/var/lib/arbor-test/custom.db");
     assert.equal(context.xdgDataHome, "/var/lib/arbor-test");
-    assert.equal(context.blobDir, "/var/lib/arbor-test/.blobs");
+    assert.equal(context.blobDir, "/var/lib/arbor-test/blobs");
     assert.equal(
       context.sandboxAuthorityDir,
       "/var/lib/arbor-test/sandbox-authority",
     );
-    assert.equal(context.configFile, "/var/lib/arbor-test/arbor.config.json");
+    assert.equal(context.configFile, "/var/lib/arbor-test/config.json");
+    assert.equal(context.stateDir, "/var/lib/arbor-test/state");
     assert.equal(
       context.envBindings.ARBOR_SANDBOX_AUTHORITY_DIR,
       "/var/lib/arbor-test/sandbox-authority",
     );
     assert.equal(
       context.envBindings.ARBOR_CONFIG,
-      "/var/lib/arbor-test/arbor.config.json",
+      "/var/lib/arbor-test/config.json",
     );
   });
 
-  it("fails closed when ARBOR_DATA_DIR and ARBOR_DB conflict", () => {
+  it("fails closed with exitCode 5 when ARBOR_DATA_DIR and ARBOR_DB conflict", () => {
     assert.throws(
       () =>
         resolveUserRuntimeContext({
@@ -79,7 +98,9 @@ describe("single user runtime context resolution", () => {
           },
           platform: "linux",
         }),
-      /ARBOR_DATA_DIR.*ARBOR_DB|context/iu,
+      (error) =>
+        /ARBOR_DATA_DIR.*ARBOR_DB|context/iu.test(error?.message ?? "") &&
+        error?.exitCode === 5,
     );
   });
 
@@ -97,7 +118,7 @@ describe("single user runtime context resolution", () => {
 
     assert.equal(context.databaseFile, "/tmp/arbor-data/custom.db");
     assert.equal(context.dataDir, "/tmp/arbor-data");
-    assert.equal(context.blobDir, "/tmp/arbor-data/.blobs");
+    assert.equal(context.blobDir, "/tmp/arbor-data/blobs");
   });
 
   it("treats :memory: as a non-file database while honoring ARBOR_DATA_DIR", () => {
@@ -135,7 +156,7 @@ describe("single user runtime context resolution", () => {
     );
   });
 
-  it("uses XDG defaults when no explicit database or data directory is set", () => {
+  it("uses normalized lowercase XDG defaults when no explicit database or data directory is set", () => {
     const context = resolveUserRuntimeContext({
       root: "/repo/arbor",
       argv: ["start"],
@@ -143,38 +164,99 @@ describe("single user runtime context resolution", () => {
         HOME: "/home/alice",
         XDG_DATA_HOME: "/xdg/data",
         XDG_CONFIG_HOME: "/xdg/config",
+        XDG_STATE_HOME: "/xdg/state",
+        XDG_CACHE_HOME: "/xdg/cache",
       },
       platform: "linux",
     });
 
-    assert.equal(context.databaseFile, "/xdg/data/Arbor/data/arbor.db");
-    assert.equal(context.dataDir, "/xdg/data/Arbor/data");
+    assert.equal(context.databaseFile, "/xdg/data/arbor/arbor.db");
+    assert.equal(context.dataDir, "/xdg/data/arbor");
     assert.equal(context.xdgDataHome, "/xdg/data");
+    assert.equal(context.blobDir, "/xdg/data/arbor/blobs");
     assert.equal(
       context.sandboxAuthorityDir,
-      "/xdg/data/Arbor/sandbox-authority",
+      "/xdg/data/arbor/sandbox-authority",
     );
-    assert.equal(context.configFile, "/xdg/config/arbor/arbor.config.json");
+    assert.equal(context.configFile, "/xdg/config/arbor/config.json");
+    assert.equal(context.servicesFile, "/xdg/config/arbor/services.json");
+    assert.equal(context.secretsDir, "/xdg/config/arbor/secrets");
+    assert.equal(context.stateDir, "/xdg/state/arbor");
+    assert.equal(context.logsDir, "/xdg/state/arbor/logs");
+    assert.equal(context.cacheDir, "/xdg/cache/arbor");
+    assert.equal(context.legacyDataDirDetected, false);
   });
 
-  it("resolves relative --project-root and ARBOR_PROJECT_ROOT against cwd", () => {
-    const cliContext = resolveUserRuntimeContext({
+  it("falls back to legacy Arbor/data, .blobs, arbor.config.json, and legacy services/secrets when legacy exists and new does not", () => {
+    withTempDir((tmp) => {
+      const xdgData = join(tmp, "xdg-data");
+      const xdgConfig = join(tmp, "xdg-config");
+      const legacyDataDir = join(xdgData, "Arbor", "data");
+      const legacyAuthDir = join(xdgData, "Arbor", "sandbox-authority");
+      const configDir = join(xdgConfig, "arbor");
+      mkdirSync(join(legacyDataDir, ".blobs"), { recursive: true });
+      mkdirSync(legacyAuthDir, { recursive: true });
+      mkdirSync(join(configDir, "arbor.config.json.secrets"), {
+        recursive: true,
+      });
+      writeFileSync(join(legacyDataDir, "arbor.db"), "");
+      writeFileSync(join(configDir, "arbor.config.json"), "{}");
+      writeFileSync(join(configDir, "arbor.config.json.services.json"), "{}");
+
+      const context = resolveUserRuntimeContext({
+        root: "/repo/arbor",
+        argv: ["status"],
+        env: {
+          HOME: tmp,
+          XDG_DATA_HOME: xdgData,
+          XDG_CONFIG_HOME: xdgConfig,
+        },
+        platform: "linux",
+      });
+
+      assert.equal(context.databaseFile, join(legacyDataDir, "arbor.db"));
+      assert.equal(context.dataDir, legacyDataDir);
+      assert.equal(context.legacyDataDirDetected, true);
+      assert.equal(context.blobDir, join(legacyDataDir, ".blobs"));
+      assert.equal(context.sandboxAuthorityDir, legacyAuthDir);
+      assert.equal(context.configFile, join(configDir, "arbor.config.json"));
+      assert.equal(
+        context.servicesFile,
+        join(configDir, "arbor.config.json.services.json"),
+      );
+      assert.equal(
+        context.secretsDir,
+        join(configDir, "arbor.config.json.secrets"),
+      );
+    });
+  });
+
+  it("honors -c/--config, -C/--cd, --project-root, and ARBOR_STATE_DIR", () => {
+    const context = resolveUserRuntimeContext({
       root: "/repo/arbor",
       argv: [
         "start",
         "--data-dir",
         "/tmp/arbor-proj",
-        "--project-root",
+        "-c",
+        "./custom-config.json",
+        "-C",
         "./app",
       ],
-      env: { HOME: "/home/alice" },
+      env: {
+        HOME: "/home/alice",
+        ARBOR_STATE_DIR: "/var/tmp/arbor-state",
+      },
       platform: "linux",
       cwd: "/workspace/monorepo",
     });
 
-    assert.equal(cliContext.projectRoot, "/workspace/monorepo/app");
+    assert.equal(context.projectRoot, "/workspace/monorepo/app");
+    assert.equal(context.configFile, "/workspace/monorepo/custom-config.json");
+    assert.equal(context.stateDir, "/var/tmp/arbor-state");
+    assert.equal(context.envBindings.ARBOR_STATE_DIR, "/var/tmp/arbor-state");
     assert.equal(
-      cliContext.envBindings.ARBOR_PROJECT_ROOT,
+      context.envBindings.ARBOR_PROJECT_ROOT,
       "/workspace/monorepo/app",
     );
 

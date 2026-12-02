@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import type { ProviderExecutionPolicyOverrides } from "@arbor/ports";
 import { secretRef } from "@arbor/ports";
@@ -7,7 +6,10 @@ import {
   ExternalServiceSettingsError,
   type ExternalServiceSettingsErrorCode,
   failSettingsError as fail,
+  pathExistsSync,
+  readJsonObjectOrMissing as readJsonObject,
   readSecret,
+  resolveSiblingConfigPaths,
   unlinkIfExists,
   unlinkOwnedSecret,
   writeConfigAtomically,
@@ -154,19 +156,6 @@ const parseDep = (raw: unknown): StoredDep | undefined => {
     reasoning: rec(r.reasoning) as V1ProviderReasoningConfig | undefined,
   });
 };
-const readJsonObject = (
-  filePath: string,
-  label: string,
-): Record<string, unknown> | undefined => {
-  if (!existsSync(filePath)) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(filePath, "utf8"));
-  } catch {
-    fail("storage-failed", `invalid ${label} json`);
-  }
-  return rec(parsed) ?? fail("storage-failed", `invalid ${label} root`);
-};
 const parseWebSearch = (raw: unknown): StoredWs | undefined => {
   const rs = rec(raw);
   const sk = rs?.providerKind;
@@ -197,9 +186,17 @@ const parseGitCredentials = (raw: unknown): ReadonlyArray<StoredGit> =>
           : [];
       })
     : [];
-const readState = (configPath: string, servicesPath: string): ConfigState => {
+const readState = (
+  configPath: string,
+  servicesPath: string,
+  legacyServicesPath?: string,
+): ConfigState => {
   const configRoot = readJsonObject(configPath, "config");
-  const servicesRoot = readJsonObject(servicesPath, "services");
+  const servicesRoot =
+    readJsonObject(servicesPath, "services") ??
+    (legacyServicesPath
+      ? readJsonObject(legacyServicesPath, "services")
+      : undefined);
   const rawDeps = Array.isArray(configRoot?.deployments)
     ? configRoot.deployments
         .map(parseDep)
@@ -309,7 +306,9 @@ export interface ExternalServiceSettingsOptions {
 interface Ctx {
   readonly configPath: string;
   readonly servicesPath: string;
+  readonly legacyServicesPath?: string | undefined;
   readonly secretRoot: string;
+  readonly legacySecretRoot?: string | undefined;
   readonly opts: ExternalServiceSettingsOptions;
 }
 
@@ -328,7 +327,7 @@ const saveConfigState = (
   }
   if (
     next.hasLegacyServicesInConfig &&
-    !existsSync(c.servicesPath) &&
+    !pathExistsSync(c.servicesPath) &&
     (next.webSearch !== undefined || next.gitCredentials.length > 0)
   ) {
     writeConfigAtomically(
@@ -415,7 +414,7 @@ const upsertDep = (
   input: V1UpsertModelDeploymentInput,
   firstRun?: "Disabled" | "NativeOsSupportedOnly",
 ): V1ModelDeploymentDto => {
-  const s = readState(c.configPath, c.servicesPath);
+  const s = readState(c.configPath, c.servicesPath, c.legacyServicesPath);
   const isUpd = targetId !== undefined;
   const id =
     targetId ??
@@ -501,19 +500,32 @@ export const makeExternalServiceSettings = (
   options: ExternalServiceSettingsOptions = {},
 ) => {
   const configPath = resolve(options.configPath ?? defaultArborConfigPath());
-  const servicesPath = `${configPath}.services.json`;
+  const { servicesPath, legacyServicesPath, secretRoot, legacySecretRoot } =
+    resolveSiblingConfigPaths(configPath);
   const c: Ctx = {
     configPath,
     servicesPath,
-    secretRoot: `${configPath}.secrets`,
+    legacyServicesPath,
+    secretRoot,
+    legacySecretRoot,
     opts: options,
+  };
+  const loadState = () =>
+    readState(configPath, servicesPath, legacyServicesPath);
+  const unlinkSecret = (
+    secret: ArborProviderSecretConfig | undefined,
+    remaining: ReadonlyArray<{ readonly secret?: ArborProviderSecretConfig }>,
+  ) => {
+    unlinkOwnedSecret(c.secretRoot, secret, remaining);
+    if (c.legacySecretRoot)
+      unlinkOwnedSecret(c.legacySecretRoot, secret, remaining);
   };
   return {
     configPath,
     servicesPath,
     secretRoot: c.secretRoot,
     listModelDeployments: () => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       if (s.deployments.length === 0) {
         const envUrl = process.env.ARBOR_MODEL_BASE_URL?.trim();
         const envModel = process.env.ARBOR_MODEL_NAME?.trim();
@@ -555,7 +567,7 @@ export const makeExternalServiceSettings = (
       };
     },
     getModelDeployment: (id: string) => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       const f = s.deployments.find((d) => d.deploymentId === id);
       return f ? toDto(f, s.defaultDeploymentId, options.manifest) : undefined;
     },
@@ -564,7 +576,7 @@ export const makeExternalServiceSettings = (
     updateModelDeployment: (id: string, i: V1UpsertModelDeploymentInput) =>
       upsertDep(c, id, i),
     deleteModelDeployment: (id: string) => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       const t =
         s.deployments.find((d) => d.deploymentId === id) ??
         fail("not-found", `deployment ${id} not found`);
@@ -579,7 +591,7 @@ export const makeExternalServiceSettings = (
         cfgOf(s),
         s.defaultDeploymentId,
       );
-      unlinkOwnedSecret(c.secretRoot, t.secret, deps);
+      unlinkSecret(t.secret, deps);
       return {
         deleted: true as const,
         deploymentId: id,
@@ -587,7 +599,7 @@ export const makeExternalServiceSettings = (
       };
     },
     setDefaultModelDeployment: (id: string) => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       const t =
         s.deployments.find((d) => d.deploymentId === id) ??
         fail("not-found", `deployment ${id} not found`);
@@ -603,7 +615,7 @@ export const makeExternalServiceSettings = (
       id: string | undefined,
       i: V1TestModelDeploymentInput = {},
     ): Promise<V1ProbeDeploymentResult> => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       const saved =
         id !== undefined
           ? s.deployments.find((d) => d.deploymentId === id)
@@ -655,13 +667,13 @@ export const makeExternalServiceSettings = (
       );
     },
     getWebSearchSettings: (): V1WebSearchSettingsDto | null => {
-      const ws = readState(configPath, servicesPath).webSearch;
+      const ws = loadState().webSearch;
       return ws ? wsDto(ws) : null;
     },
     upsertWebSearchSettings: (
       i: V1UpsertWebSearchSettingsInput,
     ): V1WebSearchSettingsDto => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       const ep = i.endpoint !== undefined ? normUrl(i.endpoint) : undefined;
       if (i.providerKind === "custom-json" && i.enabled && ep === undefined)
         fail(
@@ -687,18 +699,18 @@ export const makeExternalServiceSettings = (
       return wsDto(ws);
     },
     deleteWebSearchSettings: (): { readonly deleted: true } => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       const existingSecret = s.webSearch?.secret;
       saveServicesState(c, { ...s, webSearch: undefined });
-      unlinkOwnedSecret(c.secretRoot, existingSecret, []);
+      unlinkSecret(existingSecret, []);
       return { deleted: true as const };
     },
     listGitCredentials: (): ReadonlyArray<V1GitHttpsCredentialDto> =>
-      readState(configPath, servicesPath).gitCredentials.map(gitDto),
+      loadState().gitCredentials.map(gitDto),
     upsertGitCredential: (
       i: V1UpsertGitHttpsCredentialInput,
     ): V1GitHttpsCredentialDto => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       const pid = normPid(i.projectId);
       const host = normHost(i.host);
       const username = normOpt(i.username, "username");
@@ -729,7 +741,7 @@ export const makeExternalServiceSettings = (
       readonly projectId: string;
       readonly host: string;
     }) => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       const pid = normPid(projectId);
       const h = normHost(host);
       const t =
@@ -739,20 +751,19 @@ export const makeExternalServiceSettings = (
         (g) => !(g.projectId === pid && g.host === h),
       );
       saveServicesState(c, { ...s, gitCredentials: remaining });
-      unlinkOwnedSecret(c.secretRoot, t.secret, remaining);
+      unlinkSecret(t.secret, remaining);
       return { deleted: true as const, projectId: pid, host: h };
     },
     resolveGitCredential: (pid: string, host: string) => {
-      const e = readState(configPath, servicesPath).gitCredentials.find(
+      const e = loadState().gitCredentials.find(
         (g) => g.projectId === normPid(pid) && g.host === normHost(host),
       );
       const token = readSecret(e?.secret);
       return e && token ? clean({ username: e.username, token }) : undefined;
     },
-    resolveWebSearchApiKey: () =>
-      readSecret(readState(configPath, servicesPath).webSearch?.secret),
+    resolveWebSearchApiKey: () => readSecret(loadState().webSearch?.secret),
     getExternalServiceDisclosure: (): V1ExternalServiceDisclosureDto => {
-      const s = readState(configPath, servicesPath);
+      const s = loadState();
       return {
         providers: s.deployments.map((d) => {
           const x = toDto(d, s.defaultDeploymentId, options.manifest);

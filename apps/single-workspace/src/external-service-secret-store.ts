@@ -8,10 +8,11 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { ArborProviderSecretConfig } from "./provider-config.js";
 
 export type ExternalServiceSettingsErrorCode =
@@ -179,4 +180,76 @@ export const readSecret = (
     if (error instanceof ExternalServiceSettingsError) throw error;
     return undefined;
   }
+};
+
+export const pathExistsSync = (targetPath: string): boolean => {
+  try {
+    statSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const readJsonObjectOrMissing = (
+  filePath: string,
+  label: string,
+): Record<string, unknown> | undefined => {
+  let raw = "";
+  try {
+    raw = readFileSync(filePath, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return undefined;
+    return failSettingsError("storage-failed", `unreadable ${label} json`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    failSettingsError("storage-failed", `invalid ${label} json`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    failSettingsError("storage-failed", `invalid ${label} root`);
+  }
+  return parsed as Record<string, unknown>;
+};
+
+export interface SiblingConfigPaths {
+  readonly servicesPath: string;
+  readonly legacyServicesPath?: string;
+  readonly secretRoot: string;
+  readonly legacySecretRoot?: string;
+}
+
+export const resolveSiblingConfigPaths = (
+  configPath: string,
+): SiblingConfigPaths => {
+  const dir = dirname(configPath);
+  const base = basename(configPath);
+  if (base === "config.json") {
+    return {
+      servicesPath: join(dir, "services.json"),
+      legacyServicesPath: join(dir, "arbor.config.json.services.json"),
+      secretRoot: join(dir, "secrets"),
+      legacySecretRoot: join(dir, "arbor.config.json.secrets"),
+    };
+  }
+  if (base === "arbor.config.json") {
+    const normSvc = join(dir, "services.json");
+    const normSec = join(dir, "secrets");
+    const hasNormSvc = pathExistsSync(normSvc);
+    const hasNormSec = pathExistsSync(normSec);
+    return {
+      servicesPath: hasNormSvc ? normSvc : `${configPath}.services.json`,
+      ...(hasNormSvc
+        ? { legacyServicesPath: `${configPath}.services.json` }
+        : {}),
+      secretRoot: hasNormSec ? normSec : `${configPath}.secrets`,
+      ...(hasNormSec ? { legacySecretRoot: `${configPath}.secrets` } : {}),
+    };
+  }
+  return {
+    servicesPath: `${configPath}.services.json`,
+    secretRoot: `${configPath}.secrets`,
+  };
 };

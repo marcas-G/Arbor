@@ -8,9 +8,37 @@ import {
   readFileSync,
   readlinkSync,
   readSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+
+export const CLI_SCRIPT_FILES = [
+  "scripts/start-user.mjs",
+  "scripts/user-runtime.mjs",
+  "scripts/cli/cli-parser.mjs",
+  "scripts/cli/config-cli.mjs",
+  "scripts/cli/daemon-cli.mjs",
+  "scripts/cli/i18n-cli.mjs",
+  "scripts/cli/models-cli.mjs",
+  "scripts/cli/sandbox-cli.mjs",
+  "scripts/cli/upgrade-cli.mjs",
+];
+
+const pathExists = (targetPath) => {
+  try {
+    statSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const pickWithLegacyFallback = (primaryPath, legacyPath) => {
+  if (pathExists(primaryPath)) return { path: primaryPath, isLegacy: false };
+  if (pathExists(legacyPath)) return { path: legacyPath, isLegacy: true };
+  return { path: primaryPath, isLegacy: false };
+};
 
 const digestFiles = (root, files) => {
   const hash = createHash("sha256");
@@ -79,13 +107,10 @@ export const sourceFingerprint = (root) => {
     "pnpm-workspace.yaml",
     "tsconfig.json",
     "tsconfig.base.json",
-    "scripts/start-user.mjs",
-    "scripts/user-runtime.mjs",
-    "scripts/cli/i18n-cli.mjs",
-    "scripts/cli/upgrade-cli.mjs",
+    ...CLI_SCRIPT_FILES,
   ]) {
     const filename = join(root, name);
-    if (existsSync(filename)) files.push(filename);
+    if (pathExists(filename)) files.push(filename);
   }
   for (const directory of packageDirectories(root)) {
     collect(join(directory, "src"), files);
@@ -117,14 +142,9 @@ const artifactFingerprint = (root) => {
       if (existsSync(manifest)) files.push(manifest);
     }
   }
-  for (const filename of [
-    "scripts/start-user.mjs",
-    "scripts/user-runtime.mjs",
-    "scripts/cli/i18n-cli.mjs",
-    "scripts/cli/upgrade-cli.mjs",
-  ]) {
+  for (const filename of CLI_SCRIPT_FILES) {
     const path = join(root, filename);
-    if (existsSync(path)) files.push(path);
+    if (pathExists(path)) files.push(path);
   }
   if (deployed) {
     collect(join(root, "bin"), files);
@@ -248,12 +268,15 @@ export const matchesManagedProcess = (
   );
 };
 
-const flagValue = (argv, flag) => {
-  const index = argv.indexOf(flag);
-  if (index >= 0 && index + 1 < argv.length) return argv[index + 1];
-  const prefix = `${flag}=`;
-  const inline = argv.find((value) => value.startsWith(prefix));
-  return inline?.slice(prefix.length);
+const flagValue = (argv, ...flags) => {
+  for (const flag of flags) {
+    const index = argv.indexOf(flag);
+    if (index >= 0 && index + 1 < argv.length) return argv[index + 1];
+    const prefix = `${flag}=`;
+    const inline = argv.find((value) => value.startsWith(prefix));
+    if (inline !== undefined) return inline.slice(prefix.length);
+  }
+  return undefined;
 };
 
 const nonEmpty = (value) =>
@@ -271,9 +294,13 @@ export const resolveUserRuntimeContext = ({
   env = process.env,
   platform = process.platform,
   cwd = process.cwd(),
+  projectRootOverride,
 }) => {
   const cliDataDir = nonEmpty(flagValue(argv, "--data-dir"));
-  const cliProjectRoot = nonEmpty(flagValue(argv, "--project-root"));
+  const cliConfigFile = nonEmpty(flagValue(argv, "--config", "-c"));
+  const cliProjectRoot =
+    nonEmpty(projectRootOverride) ??
+    nonEmpty(flagValue(argv, "--cd", "-C", "--project-root"));
   const envDataDir = nonEmpty(env.ARBOR_DATA_DIR);
   const envDatabaseFile = nonEmpty(env.ARBOR_DB);
   const envProjectRoot = nonEmpty(env.ARBOR_PROJECT_ROOT);
@@ -283,9 +310,12 @@ export const resolveUserRuntimeContext = ({
     isFileDatabase(envDatabaseFile) &&
     dirname(resolve(envDatabaseFile)) !== resolve(envDataDir)
   ) {
-    throw new Error(
+    const error = new Error(
       `Runtime context mismatch: ARBOR_DATA_DIR (${resolve(envDataDir)}) does not match dirname(ARBOR_DB) (${dirname(resolve(envDatabaseFile))})`,
     );
+    error.code = "RUNTIME_CONTEXT_CONFLICT";
+    error.exitCode = 5;
+    throw error;
   }
   const dataDirectory = cliDataDir ?? envDataDir;
   const homeDirectory = nonEmpty(env.HOME) ?? nonEmpty(env.USERPROFILE);
@@ -318,35 +348,79 @@ export const resolveUserRuntimeContext = ({
     dataDirectory !== undefined
       ? (explicitDatabase ?? resolve(dataDirectory, "arbor.db"))
       : undefined;
-  const databaseFile =
-    databaseFromDataDirectory !== undefined
-      ? databaseFromDataDirectory
-      : (explicitDatabase ??
-        resolve(defaultUserDataRoot, "Arbor", "data", "arbor.db"));
+  let databaseFile;
+  let legacyDataDirDetected = false;
+  if (databaseFromDataDirectory !== undefined) {
+    databaseFile = databaseFromDataDirectory;
+  } else if (explicitDatabase !== undefined) {
+    databaseFile = explicitDatabase;
+  } else {
+    const primaryDb = resolve(defaultUserDataRoot, "arbor", "arbor.db");
+    const legacyDb = resolve(defaultUserDataRoot, "Arbor", "data", "arbor.db");
+    const pickedDb = pickWithLegacyFallback(primaryDb, legacyDb);
+    databaseFile = pickedDb.path;
+    legacyDataDirDetected = pickedDb.isLegacy;
+  }
   const dataDir = dirname(databaseFile);
   const xdgDataHome = explicitContext ? dataDir : resolve(defaultUserDataRoot);
   const explicitBlobDir = nonEmpty(env.ARBOR_BLOB_DIR);
   const blobDir =
     explicitBlobDir !== undefined
       ? resolve(explicitBlobDir)
-      : resolve(dataDir, ".blobs");
+      : pickWithLegacyFallback(
+          resolve(dataDir, "blobs"),
+          resolve(dataDir, ".blobs"),
+        ).path;
   const explicitAuthorityDir = nonEmpty(env.ARBOR_SANDBOX_AUTHORITY_DIR);
   const sandboxAuthorityDir =
     explicitAuthorityDir !== undefined
       ? resolve(explicitAuthorityDir)
       : explicitContext
         ? resolve(dataDir, "sandbox-authority")
-        : resolve(xdgDataHome, "Arbor", "sandbox-authority");
+        : pickWithLegacyFallback(
+            resolve(xdgDataHome, "arbor", "sandbox-authority"),
+            resolve(xdgDataHome, "Arbor", "sandbox-authority"),
+          ).path;
   const defaultConfigRoot =
     nonEmpty(env.XDG_CONFIG_HOME) ??
     resolve(homeDirectory ?? resolve(root, ".arbor-user"), ".config");
-  const explicitConfigFile = nonEmpty(env.ARBOR_CONFIG);
+  const explicitConfigFile = cliConfigFile ?? nonEmpty(env.ARBOR_CONFIG);
+  const defaultConfigDir = explicitContext
+    ? dataDir
+    : resolve(defaultConfigRoot, "arbor");
   const configFile =
     explicitConfigFile !== undefined
-      ? resolve(explicitConfigFile)
+      ? resolve(cwd, explicitConfigFile)
+      : pickWithLegacyFallback(
+          resolve(defaultConfigDir, "config.json"),
+          resolve(defaultConfigDir, "arbor.config.json"),
+        ).path;
+  const configDir = dirname(configFile);
+  const servicesFile = pickWithLegacyFallback(
+    resolve(configDir, "services.json"),
+    resolve(configDir, "arbor.config.json.services.json"),
+  ).path;
+  const secretsDir = pickWithLegacyFallback(
+    resolve(configDir, "secrets"),
+    resolve(configDir, "arbor.config.json.secrets"),
+  ).path;
+  const explicitStateDir = nonEmpty(env.ARBOR_STATE_DIR);
+  const defaultStateRoot =
+    nonEmpty(env.XDG_STATE_HOME) ??
+    resolve(homeDirectory ?? resolve(root, ".arbor-user"), ".local", "state");
+  const stateDir =
+    explicitStateDir !== undefined
+      ? resolve(cwd, explicitStateDir)
       : explicitContext
-        ? resolve(dataDir, "arbor.config.json")
-        : resolve(defaultConfigRoot, "arbor", "arbor.config.json");
+        ? resolve(dataDir, "state")
+        : resolve(defaultStateRoot, "arbor");
+  const logsDir = resolve(stateDir, "logs");
+  const defaultCacheRoot =
+    nonEmpty(env.XDG_CACHE_HOME) ??
+    resolve(homeDirectory ?? resolve(root, ".arbor-user"), ".cache");
+  const cacheDir = explicitContext
+    ? resolve(dataDir, "cache")
+    : resolve(defaultCacheRoot, "arbor");
   const rawProjectRoot = cliProjectRoot ?? envProjectRoot;
   const projectRoot =
     rawProjectRoot !== undefined ? resolve(cwd, rawProjectRoot) : undefined;
@@ -357,6 +431,12 @@ export const resolveUserRuntimeContext = ({
     blobDir,
     sandboxAuthorityDir,
     configFile,
+    servicesFile,
+    secretsDir,
+    stateDir,
+    logsDir,
+    cacheDir,
+    legacyDataDirDetected,
     ...(projectRoot !== undefined ? { projectRoot } : {}),
     envBindings: {
       ARBOR_DATA_DIR: dataDir,
@@ -365,6 +445,7 @@ export const resolveUserRuntimeContext = ({
       ARBOR_BLOB_DIR: blobDir,
       ARBOR_SANDBOX_AUTHORITY_DIR: sandboxAuthorityDir,
       ARBOR_CONFIG: configFile,
+      ARBOR_STATE_DIR: stateDir,
       ...(projectRoot !== undefined ? { ARBOR_PROJECT_ROOT: projectRoot } : {}),
     },
   };
