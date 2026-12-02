@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-issue-forms.json
 name: Bug Report
 description: Report a reproducible defect, regression, or non-sensitive security/performance bug in shipped behavior.
 title: "[Bug]: "
@@ -10,23 +11,64 @@ body:
       value: |
         Report defects against observable behavior and the governing contract (`docs/design/**`).
         Do **not** report sensitive security vulnerabilities here; use Private Vulnerability Reporting instead.
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: Concise summary of the observable failure, including error tags, HTTP status codes, logs, or durable state left behind.
+      placeholder: Describe what broke and paste any relevant error output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_behavior
+    attributes:
+      label: Expected behavior
+      description: What should happen instead (cite `docs/design/**` or a test specification if known).
+    validations:
+      required: true
+  - type: textarea
+    id: steps_to_reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands, actions, or failing test case that reproduces the issue.
+      placeholder: |
+        1. Run `...`
+        2. Observe `...`
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: "Paste your commit SHA/version, provider mode, and output of `uname -orsm && node -v && pnpm -v`."
+      placeholder: |
+        - Arbor version / commit SHA:
+        - `uname -orsm && node -v && pnpm -v`:
+        - Provider / sandbox mode:
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        ---
+        **Optional triage details** — feel free to leave the fields below blank; maintainers will triage them.
   - type: dropdown
     id: bug_kind
     attributes:
-      label: Defect Category
-      description: Select the primary defect classification.
+      label: Defect Category (optional)
+      description: Primary defect classification (maintainer-triaged if omitted).
       options:
         - Confirmed defect in shipped behavior (type/bug)
         - Regression in previously working behavior (type/regression)
         - Performance problem or regression (type/performance)
         - Non-sensitive security hardening defect (type/security)
     validations:
-      required: true
+      required: false
   - type: dropdown
     id: area
     attributes:
-      label: Subsystem Area
-      description: Primary repository boundary affected by this defect.
+      label: Subsystem Area (optional)
+      description: Primary repository boundary affected by this defect (maintainer-triaged if omitted).
       options:
         - area/domain
         - area/application
@@ -44,74 +86,39 @@ body:
         - area/testing
         - area/governance
     validations:
-      required: true
+      required: false
   - type: dropdown
     id: severity
     attributes:
-      label: Severity
-      description: User or system damage level before prioritization.
+      label: Severity (optional)
+      description: User or system damage level before prioritization (maintainer-triaged if omitted).
       options:
         - severity/critical (Data loss, security bypass, core unusable)
         - severity/major (Major damage with workaround)
         - severity/minor (Minor damage)
     validations:
-      required: true
-  - type: textarea
-    id: problem
-    attributes:
-      label: Problem
-      description: Concise statement of what is broken and under what runtime context.
-      placeholder: Describe the observable failure in one paragraph.
-    validations:
-      required: true
-  - type: textarea
-    id: current_behavior
-    attributes:
-      label: Current Behavior
-      description: What actually happens today, including error tags, HTTP status codes, or durable state left behind.
-    validations:
-      required: true
-  - type: textarea
-    id: expected_behavior
-    attributes:
-      label: Expected Behavior
-      description: What must happen instead, citing the governing contract (`docs/design/**`) or test specification.
-    validations:
-      required: true
-  - type: textarea
-    id: evidence
-    attributes:
-      label: Evidence & Reproduction Steps
-      description: Exact commit SHA, OS/Node environment, minimal reproduction steps, commands run, and failure logs.
-      placeholder: |
-        - Commit SHA:
-        - Environment (OS, runner/local, provider mode):
-        - Steps to reproduce:
-        - Observed output / failing test:
-    validations:
-      required: true
+      required: false
   - type: textarea
     id: impact
     attributes:
-      label: Impact
+      label: Impact (optional)
       description: Who or what is affected (release gate, user data, workspace isolation, CI stability, Known Problem KP-*).
     validations:
-      required: true
+      required: false
   - type: textarea
     id: acceptance_criteria
     attributes:
-      label: Acceptance Criteria
-      description: Concrete, testable conditions and escape-analysis test coverage required to close this issue.
+      label: Acceptance Criteria (optional)
+      description: Concrete, testable conditions and regression coverage expected to close this issue.
       placeholder: |
         - [ ] Failing regression test reproduces the defect before the fix and passes after.
-        - [ ] Escape analysis recorded in PR description.
     validations:
-      required: true
+      required: false
   - type: textarea
     id: non_goals
     attributes:
-      label: Non-Goals
+      label: Non-Goals (optional)
       description: Adjacent changes explicitly excluded from this issue to keep review scope bounded.
       placeholder: "- None / list explicit exclusions"
     validations:
-      required: true
+      required: false

@@ -37,6 +37,21 @@ export const REQUIRED_FORM_FIELD_IDS = [
   "non_goals",
 ];
 
+export const BUG_REPORT_REQUIRED_FIELD_IDS = [
+  "what_happened",
+  "expected_behavior",
+  "steps_to_reproduce",
+  "environment",
+];
+
+export const REQUIRED_FORM_FIELD_IDS_BY_FORM = {
+  "bug_report.yml": BUG_REPORT_REQUIRED_FIELD_IDS,
+  "feature_or_proposal.yml": REQUIRED_FORM_FIELD_IDS,
+  "technical_debt.yml": REQUIRED_FORM_FIELD_IDS,
+};
+
+export const OPTIONAL_AREA_FORMS = new Set(["bug_report.yml"]);
+
 function stripQuotes(raw) {
   const trimmed = raw.trim();
   if (
@@ -297,7 +312,10 @@ export function validateIssueTemplates({ labelsManifest, templates }) {
         .map((field) => [field.id, field]),
     );
 
-    for (const requiredId of REQUIRED_FORM_FIELD_IDS) {
+    const requiredIds =
+      REQUIRED_FORM_FIELD_IDS_BY_FORM[filename] ?? REQUIRED_FORM_FIELD_IDS;
+
+    for (const requiredId of requiredIds) {
       const field = fieldsById.get(requiredId);
       if (!field) {
         errors.push(`${filename}: missing required field '${requiredId}'`);
@@ -309,8 +327,13 @@ export function validateIssueTemplates({ labelsManifest, templates }) {
     }
 
     const areaField = fieldsById.get("area");
-    if (!areaField?.required) {
-      errors.push(`${filename}: must include a required 'area' dropdown`);
+    const areaRequired = !OPTIONAL_AREA_FORMS.has(filename);
+    if (!areaField || (areaRequired && !areaField.required)) {
+      errors.push(
+        areaRequired
+          ? `${filename}: must include a required 'area' dropdown`
+          : `${filename}: must include an 'area' dropdown`,
+      );
     } else {
       const formAreas = [...areaField.options].sort();
       if (

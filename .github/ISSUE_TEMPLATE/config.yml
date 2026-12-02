@@ -1,5 +1,9 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-issue-config.json
 blank_issues_enabled: false
 contact_links:
+  - name: Documentation & Support
+    url: https://github.com/marcas-G/Arbor/blob/master/SUPPORT.md
+    about: Browse SUPPORT.md and docs/README.md for setup guides, troubleshooting, and architecture docs before opening an issue.
   - name: Security Vulnerability Disclosure
     url: https://github.com/marcas-G/Arbor/security/advisories/new
     about: Report sensitive security vulnerabilities privately instead of opening a public issue.
