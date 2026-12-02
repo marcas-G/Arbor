@@ -218,7 +218,6 @@ export const makeModelSetup = (options: {
               }
             : {}),
         });
-        notifyConfiguredChange(true);
       } catch (error) {
         if (error instanceof ModelSetupError) throw error;
         throw new ModelSetupError("configuration-write-failed");
