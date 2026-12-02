@@ -11,6 +11,7 @@ import {
   Actor,
   CommandId,
   encodeExecutionEpisodeBinding,
+  encodeNetworkPolicyV1,
   encodeSandboxEnforcementRuleSetV2,
   executionEpisode,
   isIsoTimestamp,
@@ -173,34 +174,26 @@ export const makeWorkspaceSandboxPolicyBindingService = (
                 target.workspaceId,
                 executionId,
               );
-            if (
-              Option.isSome(committed) &&
-              (yield* dependencies.unavailable.findByExecutionAndRevision(
-                executionId,
-                committed.value.decision.policyRevision,
-              )) === undefined &&
-              (yield* workspaceSandboxPolicyBindingIsAuthorized(dependencies, {
-                ...committed.value,
-                now,
-              }))
-            ) {
+            if (Option.isSome(committed)) {
               const { decision, result } = committed.value;
               const policy = result.effectivePolicySnapshot;
               const episode = executionEpisode(target);
               const bundle = host.snapshot.bundle;
-              if (
+              const unavailableFact =
+                yield* dependencies.unavailable.findByExecutionAndRevision(
+                  executionId,
+                  decision.policyRevision,
+                );
+              const environmentAndAuthorizationUnchanged =
                 policy.version === 2 &&
-                episode !== undefined &&
-                encodeExecutionEpisodeBinding(decision.episodeBinding) ===
-                  encodeExecutionEpisodeBinding(episode) &&
-                decision.expectedExecutionRevision === revision.value &&
-                policy.workspaceRevision === boundary.workspace.revision &&
-                policy.resourceBoundaryRevision ===
-                  boundary.workspace.resourceBoundaryRevision &&
-                policy.resourceBoundaryDigest ===
-                  produced.resourceBoundaryDigest &&
-                policy.sandboxHandleBindingDigest ===
-                  produced.sandboxHandleBindingDigest &&
+                decision.authorityKind === "WorkspaceAuthorization" &&
+                decision.workspaceAuthorizationRevision ===
+                  authorization.authorizationRevision &&
+                decision.profile === authorization.profile &&
+                decision.providerId === authorization.providerId &&
+                decision.networkPolicy.kind === "OsEnforced" &&
+                encodeNetworkPolicyV1(decision.networkPolicy.policy) ===
+                  encodeNetworkPolicyV1(authorization.networkPolicy) &&
                 policy.authorityBundleRevision === bundle.bundleRevision &&
                 policy.authorityBundleDigest === host.snapshot.bundleDigest &&
                 policy.operatorConfigRevision ===
@@ -214,12 +207,37 @@ export const makeWorkspaceSandboxPolicyBindingService = (
                 policy.capabilityRevision === entry.capabilityRevision &&
                 policy.osBuild === entry.osBuild &&
                 policy.qualificationEvidenceRef ===
-                  entry.qualificationEvidenceRef
-              )
+                  entry.qualificationEvidenceRef;
+              if (unavailableFact !== undefined) {
+                if (environmentAndAuthorizationUnchanged) {
+                  return { _tag: "Unavailable" } as const;
+                }
+              } else if (
+                (yield* workspaceSandboxPolicyBindingIsAuthorized(
+                  dependencies,
+                  {
+                    ...committed.value,
+                    now,
+                  },
+                )) &&
+                environmentAndAuthorizationUnchanged &&
+                episode !== undefined &&
+                encodeExecutionEpisodeBinding(decision.episodeBinding) ===
+                  encodeExecutionEpisodeBinding(episode) &&
+                decision.expectedExecutionRevision === revision.value &&
+                policy.workspaceRevision === boundary.workspace.revision &&
+                policy.resourceBoundaryRevision ===
+                  boundary.workspace.resourceBoundaryRevision &&
+                policy.resourceBoundaryDigest ===
+                  produced.resourceBoundaryDigest &&
+                policy.sandboxHandleBindingDigest ===
+                  produced.sandboxHandleBindingDigest
+              ) {
                 return {
                   _tag: "Ready",
                   policyRevision: policy.policyRevision,
                 } as const;
+              }
             }
             return {
               _tag: "Prepare" as const,

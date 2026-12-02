@@ -83,12 +83,16 @@ export const resolveCurrentWorkspaceSandboxAuthorization = (
  * current Workspace baseline. */
 export const workspaceSandboxAuthorizationCapabilities = (
   resolution: WorkspaceSandboxAuthorizationResolution,
-): ReadonlyArray<string> | undefined =>
-  resolution._tag !== "Authorized"
-    ? undefined
-    : resolution.authorization.profile === "WorkspaceWrite"
+): ReadonlyArray<string> | undefined => {
+  if (resolution._tag !== "Authorized") return undefined;
+  const base =
+    resolution.authorization.profile === "WorkspaceWrite"
       ? ["fs:read", "fs:write", "shell:exec"]
       : ["fs:read"];
+  return resolution.authorization.networkPolicy.mode === "Enabled"
+    ? [...base, "net:read"]
+    : base;
+};
 
 /** A committed policy is historical evidence, never standing authority by
  * itself. Call inside the same transaction as the policy/current resource read.

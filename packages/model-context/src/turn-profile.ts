@@ -77,6 +77,19 @@ const verifierControls = new Set([
   "core.control.conclude-verification",
 ]);
 
+/** BE-P0-13 / CONV-01: Independent Verifier is strictly restricted to read-only
+ * inspection tools plus test `shell` — never source-write tools (`write`,
+ * `edit`, `patch`, `delete`, `move`). */
+const verifierExecutableTools = new Set([
+  "read",
+  "list",
+  "glob",
+  "grep",
+  "fetch",
+  "websearch",
+  "shell",
+]);
+
 const decisionControls = new Set(["core.control.select-current-work"]);
 
 const workControls = new Set([
@@ -138,11 +151,22 @@ export const makeTurnProfileResolver = (dependencies: {
         ? "Verifier"
         : purposeOf(execution, conversation);
       const executableTools: ModelFacingToolDefinition[] = [];
-      if (purpose === "WorkspaceWork" || purpose === "Verifier") {
+      if (purpose === "WorkspaceWork") {
         for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
           executableTools.push(
             yield* dependencies.toolCatalog.resolveForModel(ref),
           );
+        }
+      } else if (purpose === "Verifier") {
+        for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
+          if (!verifierExecutableTools.has(ref.name)) continue;
+          const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
+          if (
+            resolved.sideEffectSemantics === "ReadOnly" ||
+            resolved.name === "shell"
+          ) {
+            executableTools.push(resolved);
+          }
         }
       }
       const allControls =

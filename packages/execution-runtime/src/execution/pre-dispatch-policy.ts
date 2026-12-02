@@ -1,8 +1,12 @@
-import { workspaceSandboxPolicyBindingIsAuthorized } from "@arbor/application";
+import {
+  resolveCurrentWorkspaceSandboxAuthorization,
+  workspaceSandboxPolicyBindingIsAuthorized,
+} from "@arbor/application";
 import {
   type Execution,
   type ExecutionId,
   encodeExecutionEpisodeBinding,
+  encodeNetworkPolicyV1,
   executionEpisode,
   type SandboxAuthorityBundleSnapshotCurrent,
 } from "@arbor/domain";
@@ -16,6 +20,7 @@ import {
   type SandboxPolicyRequirementReadPortService,
   type SandboxProviderUnavailableStoreService,
   type TransactionPortService,
+  WorkReadmissionGateStore,
   type WorkspaceRepositoryService,
   type WorkspaceSandboxAuthorizationStoreService,
   WorkspaceSandboxPolicyBindingPort,
@@ -93,6 +98,135 @@ const sandboxPolicyDecisionIsCurrentForRequirement = (input: {
   );
 };
 
+const checkActiveSandboxUnavailableFact = (input: {
+  readonly execution: Execution;
+  readonly executionId: ExecutionId;
+  readonly tx: TransactionPortService;
+  readonly sandboxUnavailableStore: SandboxProviderUnavailableStoreService;
+  readonly sandboxPolicyDecisions: SandboxPolicyDecisionStoreService;
+}) =>
+  Effect.gen(function* () {
+    const currentPolicy = yield* input.tx.transact(
+      input.sandboxPolicyDecisions.findCurrentForExecution(
+        input.execution.projectId,
+        input.execution.workspaceId,
+        input.executionId,
+      ),
+    );
+    if (Option.isNone(currentPolicy)) return undefined;
+    const decision = currentPolicy.value.decision;
+    const snapshot = currentPolicy.value.result.effectivePolicySnapshot;
+    const fact = yield* input.tx.transact(
+      input.sandboxUnavailableStore.findByExecutionAndRevision(
+        input.executionId,
+        decision.policyRevision,
+      ),
+    );
+    if (fact === undefined) return undefined;
+    if (
+      snapshot.kind !== "OsEnforced" ||
+      fact.projectId !== decision.projectId ||
+      fact.workspaceId !== decision.workspaceId ||
+      encodeExecutionEpisodeBinding(fact.episodeBinding) !==
+        encodeExecutionEpisodeBinding(decision.episodeBinding) ||
+      fact.policyDigest !== decision.policyDigest ||
+      fact.profileId !== snapshot.profile ||
+      fact.providerId !== snapshot.providerId ||
+      fact.providerVersion !== snapshot.providerVersion
+    ) {
+      return yield* Effect.fail({
+        _tag: "SandboxProviderUnavailableFactInvariantConflict" as const,
+        reason:
+          "current policy head conflicts with its immutable unavailable fact",
+      });
+    }
+    return { committed: currentPolicy.value, fact } as const;
+  });
+
+const environmentOrAuthorizationChangedSinceUnavailable = (input: {
+  readonly execution: Execution;
+  readonly committed: CommittedSandboxPolicyDecisionV1;
+  readonly tx: TransactionPortService;
+  readonly clock: ClockService;
+  readonly currentAuthoritySnapshotPort: Option.Option<CurrentSandboxAuthoritySnapshotPortService>;
+  readonly workspaceAuthorizations: Option.Option<WorkspaceSandboxAuthorizationStoreService>;
+  readonly policyWorkspaces: Option.Option<WorkspaceRepositoryService>;
+}) =>
+  Effect.gen(function* () {
+    const { decision, result } = input.committed;
+    const snapshot = result.effectivePolicySnapshot;
+    if (snapshot.version !== 2) return false;
+    if (Option.isNone(input.currentAuthoritySnapshotPort)) return false;
+    const host =
+      yield* input.currentAuthoritySnapshotPort.value.loadCurrentVerifiedV2();
+    if (host._tag !== "Available" || host.currentHost.osFamily !== "Linux") {
+      return false;
+    }
+    const bundle = host.snapshot.bundle;
+    const bundleChanged =
+      snapshot.authorityBundleRevision !== bundle.bundleRevision ||
+      snapshot.authorityBundleDigest !== host.snapshot.bundleDigest ||
+      snapshot.operatorConfigRevision !== bundle.operatorConfigRevision ||
+      snapshot.operatorConfigDigest !== bundle.operatorConfigDigest ||
+      snapshot.providerRegistryRevision !== bundle.providerRegistryRevision ||
+      snapshot.providerRegistryDigest !== bundle.providerRegistryDigest ||
+      snapshot.osBuild !== host.currentHost.osBuild;
+    if (bundleChanged) return true;
+    const matchingEntries = bundle.providerRegistry.entries.filter(
+      (entry) =>
+        entry.status === "Supported" &&
+        entry.providerId === snapshot.providerId &&
+        entry.osFamily === "Linux" &&
+        entry.osBuild === host.currentHost.osBuild &&
+        entry.tuple.profile === snapshot.profile &&
+        entry.tuple.networkMode === snapshot.networkPolicy.mode &&
+        entry.qualificationEvidenceRef !== null,
+    );
+    const entry = matchingEntries[0];
+    if (
+      matchingEntries.length === 1 &&
+      entry !== undefined &&
+      (snapshot.providerVersion !== entry.providerVersion ||
+        snapshot.capabilityRevision !== entry.capabilityRevision ||
+        snapshot.qualificationEvidenceRef !== entry.qualificationEvidenceRef)
+    ) {
+      return true;
+    }
+    if (
+      decision.authorityKind === "WorkspaceAuthorization" &&
+      Option.isSome(input.workspaceAuthorizations) &&
+      Option.isSome(input.policyWorkspaces)
+    ) {
+      const now = yield* input.clock.now();
+      const auth = yield* input.tx.transact(
+        resolveCurrentWorkspaceSandboxAuthorization(
+          {
+            workspaces: input.policyWorkspaces.value,
+            authorizations: input.workspaceAuthorizations.value,
+          },
+          {
+            projectId: input.execution.projectId,
+            workspaceId: input.execution.workspaceId,
+            now,
+          },
+        ),
+      );
+      if (
+        auth._tag === "Authorized" &&
+        (auth.authorization.authorizationRevision !==
+          decision.workspaceAuthorizationRevision ||
+          auth.authorization.profile !== decision.profile ||
+          auth.authorization.providerId !== decision.providerId ||
+          decision.networkPolicy.kind !== "OsEnforced" ||
+          encodeNetworkPolicyV1(auth.authorization.networkPolicy) !==
+            encodeNetworkPolicyV1(decision.networkPolicy.policy))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+
 /** The pre-dispatch policy gate never grants authority or admits a tool effect. */
 export const checkExecutionPolicyBeforeDispatch = (
   execution: Execution,
@@ -109,13 +243,81 @@ export const checkExecutionPolicyBeforeDispatch = (
   sandboxUnavailableStore: Option.Option<SandboxProviderUnavailableStoreService>,
 ) =>
   Effect.gen(function* () {
+    // Check for an active SandboxProviderUnavailable fact BEFORE attempting to
+    // bind or renew a workspace sandbox policy. Without this guard, each
+    // scheduler tick would auto-mint policyRevision + 1 under the same broken
+    // environment and loop indefinitely.
+    const activeUnavailableBeforeBind =
+      Option.isSome(sandboxUnavailableStore) &&
+      Option.isSome(sandboxPolicyDecisions)
+        ? yield* checkActiveSandboxUnavailableFact({
+            execution,
+            executionId,
+            tx,
+            sandboxUnavailableStore: sandboxUnavailableStore.value,
+            sandboxPolicyDecisions: sandboxPolicyDecisions.value,
+          })
+        : undefined;
+    let allowPolicyBind = true;
+    if (activeUnavailableBeforeBind !== undefined) {
+      const canAttemptRebind =
+        yield* environmentOrAuthorizationChangedSinceUnavailable({
+          execution,
+          committed: activeUnavailableBeforeBind.committed,
+          tx,
+          clock,
+          currentAuthoritySnapshotPort,
+          workspaceAuthorizations,
+          policyWorkspaces,
+        });
+      if (!canAttemptRebind) {
+        return { _tag: "RecoveryBlocked" as const };
+      }
+      const readmissionGate = yield* Effect.serviceOption(
+        WorkReadmissionGateStore,
+      );
+      const currentEpisode = executionEpisode(execution);
+      if (
+        Option.isSome(readmissionGate) &&
+        currentEpisode?._tag === "WorkEpisode"
+      ) {
+        const holdResult = yield* Effect.result(
+          tx.transact(
+            readmissionGate.value.hasBlockingSource({
+              projectId: execution.projectId,
+              workspaceId: execution.workspaceId,
+              workId: currentEpisode.workId,
+              workRevision: currentEpisode.targetWorkRevision,
+            }),
+          ),
+        );
+        if (
+          holdResult._tag === "Success" &&
+          Option.isSome(holdResult.success) &&
+          holdResult.success.value.sourceKind !==
+            "SandboxProviderUnavailableFact"
+        ) {
+          allowPolicyBind = false;
+        }
+      }
+      if (!allowPolicyBind) {
+        return { _tag: "RecoveryBlocked" as const };
+      }
+    }
     // Standing authority is converted to an exact execution snapshot before
     // any policy-dependent recovery gate can block the same admitted episode.
     const workspacePolicyBinding = yield* Effect.serviceOption(
       WorkspaceSandboxPolicyBindingPort,
     );
     if (Option.isSome(workspacePolicyBinding)) {
-      yield* workspacePolicyBinding.value.ensureForExecution(executionId);
+      const bindingOutcome =
+        yield* workspacePolicyBinding.value.ensureForExecution(executionId);
+      if (
+        bindingOutcome._tag === "Unavailable" &&
+        activeUnavailableBeforeBind !== undefined
+      ) {
+        return { _tag: "RecoveryBlocked" as const };
+      }
     }
     if (Option.isSome(sandboxPolicyRequirements)) {
       const pendingRequirement = yield* tx.transact(
@@ -214,42 +416,16 @@ export const checkExecutionPolicyBeforeDispatch = (
       Option.isSome(sandboxUnavailableStore) &&
       Option.isSome(sandboxPolicyDecisions)
     ) {
-      const currentPolicy = yield* tx.transact(
-        sandboxPolicyDecisions.value.findCurrentForExecution(
-          execution.projectId,
-          execution.workspaceId,
+      const activeUnavailableAfterBind =
+        yield* checkActiveSandboxUnavailableFact({
+          execution,
           executionId,
-        ),
-      );
-      if (Option.isSome(currentPolicy)) {
-        const decision = currentPolicy.value.decision;
-        const snapshot = currentPolicy.value.result.effectivePolicySnapshot;
-        const fact = yield* tx.transact(
-          sandboxUnavailableStore.value.findByExecutionAndRevision(
-            executionId,
-            decision.policyRevision,
-          ),
-        );
-        if (fact !== undefined) {
-          if (
-            snapshot.kind !== "OsEnforced" ||
-            fact.projectId !== decision.projectId ||
-            fact.workspaceId !== decision.workspaceId ||
-            encodeExecutionEpisodeBinding(fact.episodeBinding) !==
-              encodeExecutionEpisodeBinding(decision.episodeBinding) ||
-            fact.policyDigest !== decision.policyDigest ||
-            fact.profileId !== snapshot.profile ||
-            fact.providerId !== snapshot.providerId ||
-            fact.providerVersion !== snapshot.providerVersion
-          ) {
-            return yield* Effect.fail({
-              _tag: "SandboxProviderUnavailableFactInvariantConflict" as const,
-              reason:
-                "current policy head conflicts with its immutable unavailable fact",
-            });
-          }
-          return { _tag: "RecoveryBlocked" as const };
-        }
+          tx,
+          sandboxUnavailableStore: sandboxUnavailableStore.value,
+          sandboxPolicyDecisions: sandboxPolicyDecisions.value,
+        });
+      if (activeUnavailableAfterBind !== undefined) {
+        return { _tag: "RecoveryBlocked" as const };
       }
     }
     return undefined;

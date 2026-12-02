@@ -35,6 +35,7 @@ import {
 } from "@arbor/domain";
 import {
   ClockLive,
+  CommandStoreLive,
   DomainEventJournalLive,
   IdGeneratorLive,
   ProjectRepositoryLive,
@@ -46,6 +47,7 @@ import {
 } from "@arbor/persistence-sqlite";
 import {
   Clock,
+  type CommandStore,
   DomainEventJournal,
   IdGenerator,
   ProjectRepository,
@@ -55,7 +57,7 @@ import {
   WorkSealingStore,
   WorkspaceRepository,
 } from "@arbor/ports";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
   createManagedBackup,
@@ -63,6 +65,7 @@ import {
   type ManagedBackupRecord,
   verifyManagedBackup,
 } from "./backup-manager.js";
+import { dispatchWave5CommandWithReceipt } from "./maintenance-command-dispatch.js";
 import type { HostProjectDirectories } from "./project-directories.js";
 import { referencedBlobs } from "./user-data-backup.js";
 
@@ -410,11 +413,15 @@ export interface MaintenanceService {
     readonly workId: string;
     readonly reasonCode: SealedRecordReasonCode;
     readonly auditSummary: string;
+    readonly commandId?: string;
+    readonly principal?: Principal;
   }) => Promise<Wave5WorkCommandOutcome<{ readonly workId: string }>>;
   readonly createReplacementWork: (input: {
     readonly sealedWorkId: string;
     readonly objective?: string;
     readonly confirmFromSealed: boolean;
+    readonly commandId?: string;
+    readonly principal?: Principal;
   }) => Promise<
     Wave5WorkCommandOutcome<{
       readonly workId: string;
@@ -431,6 +438,8 @@ export interface MaintenanceService {
     readonly expectedRevision: number;
     readonly confirmRebind: boolean;
     readonly auditSummary?: string;
+    readonly commandId?: string;
+    readonly principal?: Principal;
   }) => Promise<
     RebindProjectDirectoryOutcome<{
       readonly projectId: string;
@@ -458,6 +467,7 @@ export const makeMaintenanceService = (config: {
   const runtimeLayer = Layer.mergeAll(
     infra,
     Layer.provide(TransactionPortLive, sqlLayer),
+    Layer.provide(CommandStoreLive, infra),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(WorkRepositoryLive, infra),
@@ -471,6 +481,7 @@ export const makeMaintenanceService = (config: {
       A,
       E,
       | TransactionPort
+      | CommandStore
       | ProjectRepository
       | WorkspaceRepository
       | WorkRepository
@@ -510,125 +521,218 @@ export const makeMaintenanceService = (config: {
       }),
     sealWorkRecord: (input) =>
       runWithDeps(
-        Effect.gen(function* () {
-          const tx = yield* TransactionPort;
-          const works = yield* WorkRepository;
-          const workspaces = yield* WorkspaceRepository;
-          const sealingStore = yield* WorkSealingStore;
-          const clock = yield* Clock;
-          return yield* executeSealWorkReadOnly(
-            { tx, works, workspaces, sealingStore, clock },
-            {
-              workId: parse(WorkId)(input.workId),
-              reasonCode: input.reasonCode,
-              auditSummary: input.auditSummary,
-              authorized: true,
-            },
-          );
+        dispatchWave5CommandWithReceipt({
+          commandType: "SealWorkReadOnly",
+          ...(input.commandId !== undefined
+            ? { rawCommandId: input.commandId }
+            : {}),
+          ...(input.principal !== undefined
+            ? { principal: input.principal }
+            : {}),
+          operatorPrincipal,
+          operatorActor,
+          payload: {
+            workId: input.workId,
+            reasonCode: input.reasonCode,
+            auditSummary: input.auditSummary,
+          },
+          resolveProjectId: Effect.gen(function* () {
+            const tx = yield* TransactionPort;
+            const works = yield* WorkRepository;
+            return Option.map(
+              yield* tx.transact(works.findById(parse(WorkId)(input.workId))),
+              (w) => w.projectId,
+            );
+          }),
+          execute: (authorized) =>
+            Effect.gen(function* () {
+              return yield* executeSealWorkReadOnly(
+                {
+                  tx: yield* TransactionPort,
+                  works: yield* WorkRepository,
+                  workspaces: yield* WorkspaceRepository,
+                  sealingStore: yield* WorkSealingStore,
+                  clock: yield* Clock,
+                },
+                {
+                  workId: parse(WorkId)(input.workId),
+                  reasonCode: input.reasonCode,
+                  auditSummary: input.auditSummary,
+                  authorized,
+                },
+              );
+            }),
         }),
-      ),
+      ) as Promise<Wave5WorkCommandOutcome<{ readonly workId: string }>>,
     createReplacementWork: (input) =>
       runWithDeps(
-        Effect.gen(function* () {
-          const tx = yield* TransactionPort;
-          const works = yield* WorkRepository;
-          const workspaces = yield* WorkspaceRepository;
-          const sealingStore = yield* WorkSealingStore;
-          const revisions = yield* WorkContractRevisionRepository;
-          const journal = yield* DomainEventJournal;
-          const clock = yield* Clock;
-          const idGen = yield* IdGenerator;
-          const newWorkId = parse(WorkId)(
-            `wrk_${newUuid7("create-replacement-work", input.sealedWorkId)}`,
-          );
-          return yield* executeCreateReplacementWork(
-            {
-              tx,
-              works,
-              workspaces,
-              sealingStore,
-              revisions,
-              journal,
-              clock,
-              idGen,
-            },
-            {
-              sealedWorkId: parse(WorkId)(input.sealedWorkId),
-              newWorkId,
-              ...(input.objective !== undefined
-                ? { objective: input.objective }
-                : {}),
-              confirmFromSealed: input.confirmFromSealed,
-              authorized: true,
-              actor: operatorActor,
-              selectAsCurrentWork: true,
-            },
-          );
+        dispatchWave5CommandWithReceipt({
+          commandType: "CreateReplacementWork",
+          ...(input.commandId !== undefined
+            ? { rawCommandId: input.commandId }
+            : {}),
+          ...(input.principal !== undefined
+            ? { principal: input.principal }
+            : {}),
+          operatorPrincipal,
+          operatorActor,
+          payload: {
+            sealedWorkId: input.sealedWorkId,
+            ...(input.objective !== undefined
+              ? { objective: input.objective }
+              : {}),
+            confirmFromSealed: input.confirmFromSealed,
+          },
+          resolveProjectId: Effect.gen(function* () {
+            const tx = yield* TransactionPort;
+            const works = yield* WorkRepository;
+            return Option.map(
+              yield* tx.transact(
+                works.findById(parse(WorkId)(input.sealedWorkId)),
+              ),
+              (w) => w.projectId,
+            );
+          }),
+          execute: (authorized, actor) =>
+            Effect.gen(function* () {
+              return yield* executeCreateReplacementWork(
+                {
+                  tx: yield* TransactionPort,
+                  works: yield* WorkRepository,
+                  workspaces: yield* WorkspaceRepository,
+                  sealingStore: yield* WorkSealingStore,
+                  revisions: yield* WorkContractRevisionRepository,
+                  journal: yield* DomainEventJournal,
+                  clock: yield* Clock,
+                  idGen: yield* IdGenerator,
+                },
+                {
+                  sealedWorkId: parse(WorkId)(input.sealedWorkId),
+                  newWorkId: parse(WorkId)(
+                    `wrk_${newUuid7("create-replacement-work", input.sealedWorkId)}`,
+                  ),
+                  ...(input.objective !== undefined
+                    ? { objective: input.objective }
+                    : {}),
+                  confirmFromSealed: input.confirmFromSealed,
+                  authorized,
+                  actor,
+                  selectAsCurrentWork: true,
+                },
+              );
+            }),
         }),
-      ),
+      ) as Promise<
+        Wave5WorkCommandOutcome<{
+          readonly workId: string;
+          readonly replacedSealedWorkId: string;
+          readonly workspaceId: string;
+          readonly projectId: string;
+          readonly lifecycle: "Open";
+          readonly revision: number;
+        }>
+      >,
     rebindProjectDirectory: (input) =>
       runWithDeps(
-        Effect.gen(function* () {
-          const tx = yield* TransactionPort;
-          const projects = yield* ProjectRepository;
-          const workspaces = yield* WorkspaceRepository;
-          const journal = yield* DomainEventJournal;
-          const clock = yield* Clock;
-          const idGen = yield* IdGenerator;
-          return yield* executeRebindProjectDirectory(
-            {
-              tx,
-              projects,
-              workspaces,
-              journal,
-              clock,
-              idGen,
-              prepareProjectDirectory: (directoryPath) =>
-                Effect.tryPromise({
-                  try: async () => {
-                    if (config.projectDirectories === undefined) {
-                      const canonical = resolve(directoryPath);
-                      if (!existsSync(canonical)) {
-                        throw new Error(`Directory not found: ${canonical}`);
-                      }
-                      return {
-                        path: canonical,
-                        resourceSource: {
-                          _tag: "Profile" as const,
-                          resourceProfileRef: `dir:${createHash("sha256").update(canonical).digest("hex").slice(0, 16)}`,
-                          version: "v1",
-                        },
-                      };
-                    }
-                    const prepared = await config.projectDirectories.prepare(
-                      directoryPath,
-                      false,
-                    );
-                    return {
-                      path: prepared.path,
-                      resourceSource: prepared.selection,
-                    };
-                  },
-                  catch: (error) => ({
-                    reason:
-                      error instanceof Error ? error.message : String(error),
-                  }),
-                }),
-            },
-            {
-              projectId: parse(ProjectId)(input.projectId),
-              directoryPath: input.directoryPath,
-              expectedRevision: parse(Revision)(input.expectedRevision),
-              confirmRebind: input.confirmRebind,
-              authorized: true,
-              actor: operatorActor,
-              principal: operatorPrincipal,
-              ...(input.auditSummary !== undefined
-                ? { auditSummary: input.auditSummary }
-                : {}),
-            },
-          );
+        dispatchWave5CommandWithReceipt({
+          commandType: "RebindProjectDirectory",
+          ...(input.commandId !== undefined
+            ? { rawCommandId: input.commandId }
+            : {}),
+          ...(input.principal !== undefined
+            ? { principal: input.principal }
+            : {}),
+          operatorPrincipal,
+          operatorActor,
+          payload: {
+            projectId: input.projectId,
+            directoryPath: input.directoryPath,
+            expectedRevision: input.expectedRevision,
+            confirmRebind: input.confirmRebind,
+            ...(input.auditSummary !== undefined
+              ? { auditSummary: input.auditSummary }
+              : {}),
+          },
+          resolveProjectId: Effect.gen(function* () {
+            const tx = yield* TransactionPort;
+            const projects = yield* ProjectRepository;
+            return Option.map(
+              yield* tx.transact(
+                projects.findById(parse(ProjectId)(input.projectId)),
+              ),
+              (p) => p.projectId,
+            );
+          }),
+          execute: (authorized, actor) =>
+            Effect.gen(function* () {
+              return yield* executeRebindProjectDirectory(
+                {
+                  tx: yield* TransactionPort,
+                  projects: yield* ProjectRepository,
+                  workspaces: yield* WorkspaceRepository,
+                  journal: yield* DomainEventJournal,
+                  clock: yield* Clock,
+                  idGen: yield* IdGenerator,
+                  prepareProjectDirectory: (directoryPath) =>
+                    Effect.tryPromise({
+                      try: async () => {
+                        if (config.projectDirectories === undefined) {
+                          const canonical = resolve(directoryPath);
+                          if (!existsSync(canonical)) {
+                            throw new Error(
+                              `Directory not found: ${canonical}`,
+                            );
+                          }
+                          return {
+                            path: canonical,
+                            resourceSource: {
+                              _tag: "Profile" as const,
+                              resourceProfileRef: `dir:${createHash("sha256").update(canonical).digest("hex").slice(0, 16)}`,
+                              version: "v1",
+                            },
+                          };
+                        }
+                        const prepared =
+                          await config.projectDirectories.prepare(
+                            directoryPath,
+                            false,
+                          );
+                        return {
+                          path: prepared.path,
+                          resourceSource: prepared.selection,
+                        };
+                      },
+                      catch: (error) => ({
+                        reason:
+                          error instanceof Error
+                            ? error.message
+                            : String(error),
+                      }),
+                    }),
+                },
+                {
+                  projectId: parse(ProjectId)(input.projectId),
+                  directoryPath: input.directoryPath,
+                  expectedRevision: parse(Revision)(input.expectedRevision),
+                  confirmRebind: input.confirmRebind,
+                  authorized,
+                  actor,
+                  principal: input.principal ?? operatorPrincipal,
+                  ...(input.auditSummary !== undefined
+                    ? { auditSummary: input.auditSummary }
+                    : {}),
+                },
+              );
+            }),
         }),
-      ),
+      ) as Promise<
+        RebindProjectDirectoryOutcome<{
+          readonly projectId: string;
+          readonly revision: number;
+          readonly directoryPath: string;
+          readonly resourceSource: NewProjectResourceSource;
+          readonly resourceBoundaryRevision: number;
+        }>
+      >,
   };
 };

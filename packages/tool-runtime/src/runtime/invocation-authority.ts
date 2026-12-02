@@ -234,7 +234,7 @@ export const resolveInvocationAuthority = (
       !hasVerifiedReplayBinding &&
       (definition.sideEffectSemantics !== "ReadOnly" ||
         definition.capabilityMetadata.some(
-          (capability) => capability !== "fs:read",
+          (capability) => capability !== "fs:read" && capability !== "net:read",
         ))
     ) {
       return {

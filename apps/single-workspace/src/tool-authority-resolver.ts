@@ -196,7 +196,9 @@ export const ToolAuthorityResolverLive = (
               workspaceSandbox.heads.length > 0 &&
               (ceiling?._tag !== "Authorized" ||
                 (ceiling.authorization.profile === "ReadOnly" &&
-                  input.definition.capabilityMetadata.includes("fs:write")))
+                  input.definition.capabilityMetadata.includes("fs:write")) ||
+                (ceiling.authorization.networkPolicy.mode !== "Enabled" &&
+                  input.definition.capabilityMetadata.includes("net:read")))
             ) {
               return yield* Effect.fail({
                 _tag: "ToolAuthorityDenied" as const,

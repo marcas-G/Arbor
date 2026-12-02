@@ -11,6 +11,7 @@ import type {
   ClockService,
   ExecutionRepositoryService,
   SandboxPolicyDecisionStoreService,
+  SandboxProviderUnavailableStoreService,
 } from "@arbor/ports";
 import { sha256Hex } from "@arbor/ports";
 import { Effect, Option } from "effect";
@@ -47,6 +48,10 @@ export interface BindWorkspaceSandboxPolicyDependencies
     "findById" | "findEpisodeRevision"
   >;
   readonly decisions: SandboxPolicyDecisionStoreService;
+  readonly unavailable?: Pick<
+    SandboxProviderUnavailableStoreService,
+    "findByExecutionAndRevision"
+  >;
   readonly preparation: DecideSandboxPolicyPreparation;
   readonly clock: Pick<ClockService, "now">;
 }
@@ -216,6 +221,51 @@ export const makeBindWorkspaceSandboxPolicyHandler = (
         snapshot,
       );
       if (snapshotMismatch !== undefined) return commandErr(snapshotMismatch);
+      if (Option.isSome(latest) && dependencies.unavailable !== undefined) {
+        const unavailableLookup = yield* Effect.result(
+          dependencies.unavailable.findByExecutionAndRevision(
+            payload.executionId,
+            currentRevision,
+          ),
+        );
+        if (unavailableLookup._tag === "Failure") {
+          return commandErr({ _tag: "SandboxAuthorityUnavailable" });
+        }
+        if (unavailableLookup.success !== undefined) {
+          const prevDecision = latest.value.decision;
+          const prevSnapshot = latest.value.result.effectivePolicySnapshot;
+          const environmentAndAuthorizationUnchanged =
+            prevSnapshot.version === 2 &&
+            prevDecision.authorityKind === "WorkspaceAuthorization" &&
+            prevDecision.workspaceAuthorizationRevision ===
+              authorization.authorizationRevision &&
+            prevDecision.profile === payload.profile &&
+            prevDecision.providerId === payload.providerId &&
+            prevDecision.networkPolicy.kind === "OsEnforced" &&
+            encodeNetworkPolicyV1(prevDecision.networkPolicy.policy) ===
+              encodeNetworkPolicyV1(payload.networkPolicy.policy) &&
+            prevSnapshot.authorityBundleRevision ===
+              snapshot.authorityBundleRevision &&
+            prevSnapshot.authorityBundleDigest ===
+              snapshot.authorityBundleDigest &&
+            prevSnapshot.operatorConfigRevision ===
+              snapshot.operatorConfigRevision &&
+            prevSnapshot.operatorConfigDigest ===
+              snapshot.operatorConfigDigest &&
+            prevSnapshot.providerRegistryRevision ===
+              snapshot.providerRegistryRevision &&
+            prevSnapshot.providerRegistryDigest ===
+              snapshot.providerRegistryDigest &&
+            prevSnapshot.providerVersion === snapshot.providerVersion &&
+            prevSnapshot.capabilityRevision === snapshot.capabilityRevision &&
+            prevSnapshot.osBuild === snapshot.osBuild &&
+            prevSnapshot.qualificationEvidenceRef ===
+              snapshot.qualificationEvidenceRef;
+          if (environmentAndAuthorizationUnchanged) {
+            return commandErr({ _tag: "SandboxAuthorityUnavailable" });
+          }
+        }
+      }
       const result: SandboxPolicyDecisionCommittedInternalV3 = {
         version: 3,
         workspaceAuthorizationRevision: authorization.authorizationRevision,

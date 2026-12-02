@@ -39,14 +39,16 @@ export const checkWorkspacePermissionModeInvocation = (
   const nonReadOnlySemantics =
     input.intent.sideEffectSemantics !== undefined &&
     input.intent.sideEffectSemantics !== "ReadOnly";
+  const isPlanAllowedCapability = (capability: string): boolean =>
+    capability === "fs:read" || capability === "net:read";
   const hasRestrictedCapability = requested.some(
-    (capability) => capability !== "fs:read",
+    (capability) => !isPlanAllowedCapability(capability),
   );
   if (nonReadOnlySemantics || hasRestrictedCapability) {
     return Effect.fail({
       _tag: "CapabilityCeilingExceeded",
       requested,
-      allowed: requested.filter((capability) => capability === "fs:read"),
+      allowed: requested.filter(isPlanAllowedCapability),
     });
   }
   return Effect.void;

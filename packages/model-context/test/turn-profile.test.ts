@@ -334,4 +334,131 @@ describe("TurnProfileResolver", () => {
         ]);
       }),
   );
+
+  it.effect(
+    "strictly locks Verifier to read-only tools plus shell@3 and strips all source-write tools (BE-P0-13)",
+    () =>
+      Effect.gen(function* () {
+        const allTools = [
+          {
+            name: "read",
+            version: "2",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "list",
+            version: "2",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "glob",
+            version: "1",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "grep",
+            version: "1",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "fetch",
+            version: "1",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "websearch",
+            version: "1",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "shell",
+            version: "3",
+            sideEffectSemantics: "Reconcilable" as const,
+          },
+          {
+            name: "write",
+            version: "1",
+            sideEffectSemantics: "Idempotent" as const,
+          },
+          {
+            name: "edit",
+            version: "1",
+            sideEffectSemantics: "Idempotent" as const,
+          },
+          {
+            name: "patch",
+            version: "2",
+            sideEffectSemantics: "Idempotent" as const,
+          },
+          {
+            name: "delete",
+            version: "1",
+            sideEffectSemantics: "Idempotent" as const,
+          },
+          {
+            name: "move",
+            version: "1",
+            sideEffectSemantics: "Idempotent" as const,
+          },
+        ];
+        const fullResolver = makeTurnProfileResolver({
+          toolCatalog: {
+            visibleRefs: () =>
+              Effect.succeed(
+                allTools.map((t) => ({
+                  name: t.name,
+                  version: t.version,
+                  hash: `${t.name}-hash`,
+                })),
+              ),
+            resolveForModel: (ref) => {
+              const found = allTools.find((t) => t.name === ref.name);
+              return Effect.succeed({
+                name: ref.name,
+                description: ref.name,
+                schemaJson: "{}",
+                version: ref.version,
+                hash: ref.hash,
+                capabilityMetadata: [],
+                sideEffectSemantics:
+                  found?.sideEffectSemantics ?? "Reconcilable",
+              });
+            },
+          },
+          verificationForExecution: () =>
+            Effect.succeed(
+              Option.some({} as import("@arbor/domain").Verification),
+            ),
+        });
+        const profile = yield* fullResolver.resolve({
+          conversation: false,
+          execution: {
+            ...base,
+            executionId: parse(ExecutionId)(
+              "exe_018f2b3c-4d5e-7abc-8def-0123456789a2",
+            ),
+            binding: {
+              _tag: "ExecutionBoundAgentBinding",
+              parentExecutionId: base.executionId,
+              mission: "verify the bound work",
+            },
+          },
+        });
+        expect(profile.purpose).toBe("Verifier");
+        expect(profile.executableTools.map((t) => t.name)).toEqual([
+          "read",
+          "list",
+          "glob",
+          "grep",
+          "fetch",
+          "websearch",
+          "shell",
+        ]);
+        for (const forbidden of ["write", "edit", "patch", "delete", "move"]) {
+          expect(profile.executableTools.map((t) => t.name)).not.toContain(
+            forbidden,
+          );
+        }
+      }),
+  );
 });

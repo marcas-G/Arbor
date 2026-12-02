@@ -23,7 +23,11 @@ import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
 import { repositoryFailure } from "../repository-error.js";
-import { listResolvedOutcomeUnknownExecutionIds } from "./outcome-unknown.js";
+import {
+  areAllInvocationRefsResolvedForReadmission,
+  extractOutcomeUnknownInvocationRefs,
+  listOutcomeUnknownDispositionsByExecution,
+} from "./outcome-unknown.js";
 import {
   decodeJson,
   type EventRow,
@@ -540,21 +544,53 @@ export const findFactOrEventBlockingSource = (
       candidates,
     );
 
-    const resolvedOutcomeUnknownIds = yield* run(
-      listResolvedOutcomeUnknownExecutionIds(
+    const dispositionsByExecution = yield* run(
+      listOutcomeUnknownDispositionsByExecution(
         sql,
         input.projectId,
         input.workspaceId,
       ),
     );
+    const isCandidateResolvedByAction = (candidate: Candidate): boolean => {
+      const dispositions = dispositionsByExecution.get(candidate.executionId);
+      if (dispositions === undefined) return false;
+      if (candidate.kind === "OutcomeUnknownSettlement") {
+        const execution = executionsById.get(candidate.executionId);
+        if (execution === undefined) return false;
+        try {
+          const refs = extractOutcomeUnknownInvocationRefs(
+            execution.settlement_kind,
+            execution.settlement_json,
+            execution.settled_at,
+          );
+          return (
+            refs !== null &&
+            areAllInvocationRefsResolvedForReadmission(refs, dispositions)
+          );
+        } catch {
+          return false;
+        }
+      }
+      if (candidate.kind === "ReconciliationEscalationEvent") {
+        if (candidate.event === undefined) return false;
+        try {
+          const payload = record(decodeJson(candidate.event.payload_json));
+          const rawRefs = payload?.refs;
+          if (!Array.isArray(rawRefs) || rawRefs.length === 0) return false;
+          const refs = rawRefs.filter(
+            (ref): ref is string => typeof ref === "string" && ref.length > 0,
+          );
+          if (refs.length !== rawRefs.length) return false;
+          return areAllInvocationRefsResolvedForReadmission(refs, dispositions);
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    };
     const seen = new Set<string>();
     for (const candidate of candidates.filter(
-      (candidate) =>
-        !(
-          resolvedOutcomeUnknownIds.has(candidate.executionId) &&
-          (candidate.kind === "OutcomeUnknownSettlement" ||
-            candidate.kind === "ReconciliationEscalationEvent")
-        ),
+      (candidate) => !isCandidateResolvedByAction(candidate),
     )) {
       const candidateKey = `${candidate.executionId}:${candidate.kind}:${candidate.event?.event_id ?? candidate.fact?.attention_fact_id ?? "settlement"}`;
       if (seen.has(candidateKey)) continue;
