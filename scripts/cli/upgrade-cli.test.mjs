@@ -73,7 +73,7 @@ test("i18n-cli resolves --lang > ARBOR_LANG > LC_ALL > LANG and formats all CLI_
 
 test("upgrade-cli refuses when daemon is running unless stopped, and reports --check and abort recovery guidance bilingually", async () => {
   const { runUpgradeCli } = await import("./upgrade-cli.mjs");
-  const { databaseFingerprint } = await import("../user-runtime.mjs");
+  const { databaseFingerprint } = await import("./user-runtime.mjs");
 
   const dataDir = scratchDir("upgrade");
   const dbFile = join(dataDir, "arbor.db");
@@ -175,7 +175,7 @@ test("start-user.mjs supports bilingual status, doctor, help, and upgrade comman
   const statusEn = spawnSync(
     process.execPath,
     [
-      join(root, "scripts/start-user.mjs"),
+      join(root, "scripts/cli/start-user.mjs"),
       "status",
       "--data-dir",
       dataDir,
@@ -190,7 +190,7 @@ test("start-user.mjs supports bilingual status, doctor, help, and upgrade comman
   const statusZh = spawnSync(
     process.execPath,
     [
-      join(root, "scripts/start-user.mjs"),
+      join(root, "scripts/cli/start-user.mjs"),
       "status",
       "--data-dir",
       dataDir,
@@ -203,7 +203,7 @@ test("start-user.mjs supports bilingual status, doctor, help, and upgrade comman
 
   const helpEn = spawnSync(
     process.execPath,
-    [join(root, "scripts/start-user.mjs"), "--help", "--lang", "en"],
+    [join(root, "scripts/cli/start-user.mjs"), "--help", "--lang", "en"],
     { encoding: "utf8" },
   );
   assert.equal(helpEn.status, 0);

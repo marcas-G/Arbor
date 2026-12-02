@@ -32,7 +32,6 @@ test("includes implementation, tests and scripts; excludes non-source assets", (
     "a/dist/x.js",
     "node_modules/x/index.js",
     "apps/web/public/fonts/noto-sans-sc/index.css",
-    "adapters/sandbox-windows/src/native/WindowsSandboxBridgeHarness.cs",
   ]) {
     assert.equal(isSource(path), false);
   }

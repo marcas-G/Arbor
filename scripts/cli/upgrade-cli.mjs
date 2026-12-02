@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readRuntime } from "../user-runtime.mjs";
 import { EXIT_CODES } from "./cli-parser.mjs";
 import { formatCliMessage } from "./i18n-cli.mjs";
+import { readRuntime } from "./user-runtime.mjs";
 
 const pathExists = (p) => {
   try {

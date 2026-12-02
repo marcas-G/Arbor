@@ -323,7 +323,11 @@ describe("release-functional clean committed checkout", () => {
 
       const packageStdout = run(
         process.execPath,
-        ["scripts/build-linux-preview.mjs", "--output", archiveOutputDir],
+        [
+          "scripts/release/build-linux-preview.mjs",
+          "--output",
+          archiveOutputDir,
+        ],
         checkout,
         300_000,
         pnpmEnv,

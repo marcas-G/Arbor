@@ -14,8 +14,8 @@ import {
 import { dirname, join, relative, resolve } from "node:path";
 
 export const CLI_SCRIPT_FILES = [
-  "scripts/start-user.mjs",
-  "scripts/user-runtime.mjs",
+  "scripts/cli/start-user.mjs",
+  "scripts/cli/user-runtime.mjs",
   "scripts/cli/cli-parser.mjs",
   "scripts/cli/config-cli.mjs",
   "scripts/cli/daemon-cli.mjs",

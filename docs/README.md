@@ -9,13 +9,13 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 | [PROJECT_INTENT.md](PROJECT_INTENT.md) | Product-facing purpose and target boundaries (non-normative) |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Current executable implementation state, schema `59` baseline, and qualification limits |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Current implementation map, package DAG, and runtime wiring |
-| [RELEASE_PROGRESS.md](RELEASE_PROGRESS.md) | Linux delivery goals, verification checkpoints, and release qualification limits |
+| [reports/RELEASE_PROGRESS.md](reports/RELEASE_PROGRESS.md) | Linux delivery goals, verification checkpoints, and release qualification limits |
 | [KNOWN_PROBLEMS.md](KNOWN_PROBLEMS.md) | Historical `KP-000`–`KP-021` index mapped to active GitHub Issues |
 | [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | Outstanding product and engineering questions (not implicit authorization) |
-| [ENGINEERING_HEALTH.md](ENGINEERING_HEALTH.md) | Health metrics, coverage, complexity, and quality-gate baselines |
-| [BACKUP_RESTORE.md](BACKUP_RESTORE.md) | User-data backup, verification, and restore procedures |
-| [NETWORK_REQUIREMENTS.md](NETWORK_REQUIREMENTS.md) | Controlled network egress and sandboxed proxy requirements |
-| [USER_JOURNEY_ACCEPTANCE.md](USER_JOURNEY_ACCEPTANCE.md) | End-to-end user journey acceptance criteria |
+| [reports/ENGINEERING_HEALTH.md](reports/ENGINEERING_HEALTH.md) | Health metrics, coverage, complexity, and quality-gate baselines |
+| [guides/BACKUP_RESTORE.md](guides/BACKUP_RESTORE.md) | User-data backup, verification, and restore procedures |
+| [guides/NETWORK_REQUIREMENTS.md](guides/NETWORK_REQUIREMENTS.md) | Controlled network egress and sandboxed proxy requirements |
+| [reports/USER_JOURNEY_ACCEPTANCE.md](reports/USER_JOURNEY_ACCEPTANCE.md) | End-to-end user journey acceptance criteria |
 
 ## 2. Frozen Normative Design Chain (`v2.0`)
 
@@ -67,4 +67,4 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 - [SUPPORT.md](../SUPPORT.md) — Support and issue routing
 - [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — Contributor Covenant v2.1
 - [CHANGELOG.md](../CHANGELOG.md) — Release notes
-- [FIRST-RELEASE.md](../FIRST-RELEASE.md) — Linux first-release user delivery contract (中文)
+- [FIRST-RELEASE.md](FIRST-RELEASE.md) — Linux first-release user delivery contract (中文)

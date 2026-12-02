@@ -86,7 +86,7 @@
 git clone https://github.com/marcas-G/Arbor.git && cd Arbor
 pnpm install --frozen-lockfile
 pnpm build && pnpm --filter @arbor/web build
-node scripts/start-user.mjs open
+node scripts/cli/start-user.mjs open
 ```
 
 > [!TIP]
@@ -97,10 +97,10 @@ node scripts/start-user.mjs open
 
 ```bash
 # 后台服务生命周期与环境诊断
-node scripts/start-user.mjs start   # 后台启动服务
-node scripts/start-user.mjs status  # 查看运行状态
-node scripts/start-user.mjs stop    # 停止后台服务
-node scripts/start-user.mjs doctor  # 检查 Linux 沙箱与本地环境就绪状态
+node scripts/cli/start-user.mjs start   # 后台启动服务
+node scripts/cli/start-user.mjs status  # 查看运行状态
+node scripts/cli/start-user.mjs stop    # 停止后台服务
+node scripts/cli/start-user.mjs doctor  # 检查 Linux 沙箱与本地环境就绪状态
 
 # 前台运行与开发模式
 pnpm start                          # 前台启动服务
@@ -118,7 +118,7 @@ pnpm check:release                  # 贡献者完整发布验证门禁
 - **Linux 系统级强制沙箱** — 使用 `bwrap` + seccomp 隔离 Agent 命令执行，结合持久化工作区权限上限（`Plan` / `Ask` / `Bypass`）与默认 fail-closed 策略。
 - **注意力优先的治理机制** — 常规编码任务自主完成，只在越界操作审批、未知阻塞决策与最终 Diff 验收时生成聚焦待办队列。
 - **独立验证与显式验收** — 在临时隔离副本中仅使用只读工具与测试命令验证改动；测试通过绝不绕过上级或人工验收流程。
-- **多模型接入与本地可恢复运行时** — 原生支持 OpenAI、Anthropic、Google Gemini 与 OpenAI 兼容端点，配合本地 SQLite 持久化、崩溃原地恢复及[备份与恢复](docs/BACKUP_RESTORE.md)。
+- **多模型接入与本地可恢复运行时** — 原生支持 OpenAI、Anthropic、Google Gemini 与 OpenAI 兼容端点，配合本地 SQLite 持久化、崩溃原地恢复及[备份与恢复](docs/guides/BACKUP_RESTORE.md)。
 
 ---
 

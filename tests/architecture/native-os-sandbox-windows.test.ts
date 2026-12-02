@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -18,13 +18,7 @@ describe("Windows native sandbox boundary", () => {
     expect(composition).toContain("nativeSandboxProcessPort");
   });
 
-  it("contains no arbitrary process or network spawn path", () => {
-    const adapter = source("adapters/sandbox-windows/src/index.ts");
-    const artifact = source("adapters/sandbox-windows/src/native-artifact.ts");
-    expect(adapter).not.toMatch(/node:child_process|node:net/u);
-    expect(adapter).not.toMatch(/\bspawn\s*\(|\bexecFile\s*\(/u);
-    expect(adapter).not.toMatch(/CreateProcess(?:AsUser)?W/u);
-    expect(artifact).not.toMatch(/node:child_process|node:net/u);
-    expect(artifact).not.toMatch(/\bspawn\s*\(|\bexecFile\s*\(/u);
+  it("removes the retired adapters/sandbox-windows package from the repository", () => {
+    expect(existsSync(join(repoRoot, "adapters/sandbox-windows"))).toBe(false);
   });
 });

@@ -31,8 +31,6 @@ const p39SpawnModule = "adapters/persistence-sqlite/src/windows-security.ts";
 const trustedLocalSpawnModule =
   "adapters/sandbox-local/src/trusted-local-process.ts";
 const nativePosixSpawnModule = "adapters/sandbox-native-posix/src/index.ts";
-const windowsNativeBuildModule =
-  "adapters/sandbox-windows/scripts/build-native-host.mjs";
 const p39QueryCallers = new Set([
   "adapters/persistence-sqlite/src/report-database.ts",
   "adapters/persistence-sqlite/src/windows-security.ts",
@@ -180,9 +178,8 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
   const isP39 = path === p39SpawnModule;
   const isTrustedLocal = path === trustedLocalSpawnModule;
   const isNativePosix = path === nativePosixSpawnModule;
-  const isWindowsNativeBuild = path === windowsNativeBuildModule;
   const nativeSpecifierIndex =
-    isP39 || isTrustedLocal || isNativePosix || isWindowsNativeBuild
+    isP39 || isTrustedLocal || isNativePosix
       ? tokens.findIndex(
           (token) =>
             token.value === "node:child_process" &&
@@ -205,7 +202,7 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
       ].includes(token.kind) &&
       forbiddenNativeModuleFragment.test(token.value) &&
       !(
-        (isP39 || isTrustedLocal || isNativePosix || isWindowsNativeBuild) &&
+        (isP39 || isTrustedLocal || isNativePosix) &&
         index === nativeSpecifierIndex
       ) &&
       !(
@@ -332,7 +329,6 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
       nativeSpawnIdentifiers.has(callName) &&
       isCall &&
       !(isP39 && callName === "execFileSync") &&
-      !(isWindowsNativeBuild && callName === "execFileSync") &&
       !(isTrustedLocal && callName === "execFile") &&
       !(isNativePosix && callName === "execFile")
     ) {
@@ -681,12 +677,7 @@ describe("SandboxProcessPort architecture boundary", () => {
       .map(normalized)
       .sort();
     expect(directNativeModules).toEqual(
-      [
-        p39SpawnModule,
-        nativePosixSpawnModule,
-        trustedLocalSpawnModule,
-        windowsNativeBuildModule,
-      ].sort(),
+      [p39SpawnModule, nativePosixSpawnModule, trustedLocalSpawnModule].sort(),
     );
     const source = readFileSync(
       join(repoRoot, trustedLocalSpawnModule),

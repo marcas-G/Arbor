@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveUserRuntimeContext } from "./user-runtime.mjs";
+import { resolveUserRuntimeContext } from "../cli/user-runtime.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 
 const run = (command, args, env = process.env) =>

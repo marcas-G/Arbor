@@ -12,7 +12,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { CLI_SCRIPT_FILES, recordDeploymentBuild } from "../user-runtime.mjs";
+import {
+  CLI_SCRIPT_FILES,
+  recordDeploymentBuild,
+} from "../cli/user-runtime.mjs";
 import {
   ALLOWED_BUNDLE_SRC_TS,
   ARBOR_BIN_WRAPPER,
@@ -512,7 +515,7 @@ test("bin/arbor wrapper dereferences absolute and relative symlinks to locate AR
     const binDir = join(root, "local/bin");
     mkdirSync(join(installRoot, "bin"), { recursive: true });
     mkdirSync(join(installRoot, "runtime/bin"), { recursive: true });
-    mkdirSync(join(installRoot, "scripts"), { recursive: true });
+    mkdirSync(join(installRoot, "scripts/cli"), { recursive: true });
     mkdirSync(binDir, { recursive: true });
 
     writeFileSync(join(installRoot, "bin/arbor"), ARBOR_BIN_WRAPPER, {
@@ -523,7 +526,7 @@ test("bin/arbor wrapper dereferences absolute and relative symlinks to locate AR
       '#!/bin/sh\nprintf "SCRIPT=%s ARGS=%s\\n" "$1" "$2"\n',
       { mode: 0o755 },
     );
-    writeFileSync(join(installRoot, "scripts/start-user.mjs"), "// stub\n");
+    writeFileSync(join(installRoot, "scripts/cli/start-user.mjs"), "// stub\n");
 
     const absLink = join(binDir, "arbor-abs");
     symlinkSync(join(installRoot, "bin/arbor"), absLink);
@@ -532,7 +535,7 @@ test("bin/arbor wrapper dereferences absolute and relative symlinks to locate AR
     }).trim();
     assert.equal(
       absOut,
-      `SCRIPT=${join(installRoot, "scripts/start-user.mjs")} ARGS=--version`,
+      `SCRIPT=${join(installRoot, "scripts/cli/start-user.mjs")} ARGS=--version`,
     );
 
     const relLink = join(binDir, "arbor-rel");
@@ -542,7 +545,7 @@ test("bin/arbor wrapper dereferences absolute and relative symlinks to locate AR
     }).trim();
     assert.equal(
       relOut,
-      `SCRIPT=${join(installRoot, "scripts/start-user.mjs")} ARGS=--help`,
+      `SCRIPT=${join(installRoot, "scripts/cli/start-user.mjs")} ARGS=--help`,
     );
   });
 });

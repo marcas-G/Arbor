@@ -11,8 +11,7 @@ export function isSource(path) {
     ) &&
     !/(?:^|\/)(?:node_modules|dist|coverage|\.git|public\/fonts)(?:\/|$)/u.test(
       path,
-    ) &&
-    !/^adapters\/sandbox-windows\//u.test(path)
+    )
   );
 }
 

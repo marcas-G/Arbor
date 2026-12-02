@@ -141,7 +141,7 @@
       "lanes": ["ui"]
     },
     {
-      "pattern": "scripts/start-local.mjs",
+      "pattern": "scripts/dev/start-local.mjs",
       "lanes": ["process", "package"]
     },
     {

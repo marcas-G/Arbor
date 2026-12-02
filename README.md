@@ -86,7 +86,7 @@ Permission grants persist across tasks and restarts, and a child workspace can n
 git clone https://github.com/marcas-G/Arbor.git && cd Arbor
 pnpm install --frozen-lockfile
 pnpm build && pnpm --filter @arbor/web build
-node scripts/start-user.mjs open
+node scripts/cli/start-user.mjs open
 ```
 
 > [!TIP]
@@ -97,10 +97,10 @@ node scripts/start-user.mjs open
 
 ```bash
 # Background daemon lifecycle & diagnostics
-node scripts/start-user.mjs start   # Start background daemon
-node scripts/start-user.mjs status  # Check daemon status
-node scripts/start-user.mjs stop    # Stop background daemon
-node scripts/start-user.mjs doctor  # Check Linux sandbox & runtime readiness
+node scripts/cli/start-user.mjs start   # Start background daemon
+node scripts/cli/start-user.mjs status  # Check daemon status
+node scripts/cli/start-user.mjs stop    # Stop background daemon
+node scripts/cli/start-user.mjs doctor  # Check Linux sandbox & runtime readiness
 
 # Foreground & development modes
 pnpm start                          # Foreground daemon
@@ -118,7 +118,7 @@ pnpm check:release                  # Full contributor release verification gate
 - **OS-Enforced Linux Sandboxes** — Confine agent commands inside `bwrap` + seccomp sandboxes with persistent per-workspace permission ceilings (`Plan`, `Ask`, or `Bypass`) and fail-closed defaults.
 - **Attention-First Governance** — Execute routine engineering work autonomously and surface a focused queue only for out-of-bounds approvals, unresolved blockers, or final diff acceptance.
 - **Independent Verification & Explicit Acceptance** — Check finished work in an isolated temporary copy with read-only tools and tests only; passing checks never bypass parent or human sign-off.
-- **Multi-Provider & Crash-Safe Local Runtime** — Connect OpenAI, Anthropic, Google Gemini, or OpenAI-compatible models backed by durable local SQLite state, in-place recovery, and [backup & restore](docs/BACKUP_RESTORE.md).
+- **Multi-Provider & Crash-Safe Local Runtime** — Connect OpenAI, Anthropic, Google Gemini, or OpenAI-compatible models backed by durable local SQLite state, in-place recovery, and [backup & restore](docs/guides/BACKUP_RESTORE.md).
 
 ---
 

@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   SANDBOX_ENV_ALLOWLIST as localAllowlist,
   sandboxEnvironment as localProjection,
 } from "../adapters/sandbox-local/src/index.js";
-import { makeWindowsSandboxProcessPort } from "../adapters/sandbox-windows/src/index.js";
 import {
   assessStorage,
   ENVELOPE_DIMENSIONS,
@@ -362,50 +360,15 @@ describe("§3 sandbox trajectory + env allow-list", () => {
     const sandboxAdapters = readdirSync(join(repoRoot, "adapters"))
       .filter((entry) => entry.startsWith("sandbox-"))
       .sort();
-    expect(sandboxAdapters).toEqual([
-      "sandbox-local",
-      "sandbox-native-posix",
-      "sandbox-windows",
-    ]);
+    expect(sandboxAdapters).toEqual(["sandbox-local", "sandbox-native-posix"]);
 
-    for (const adapter of sandboxAdapters.filter(
-      (entry) => entry !== "sandbox-windows",
-    )) {
+    for (const adapter of sandboxAdapters) {
       const source = readRepoFile(`adapters/${adapter}/src/index.ts`);
       expect(source, adapter).toContain("SANDBOX_ENV_ALLOWLIST");
       expect(source, adapter).toContain("sandboxEnvironment");
       // The allow-list is inherited from @arbor/ports, never re-declared.
       expect(source, adapter).not.toContain('"HOME"');
     }
-
-    const windowsPackage = JSON.parse(
-      readRepoFile("adapters/sandbox-windows/package.json"),
-    ) as { readonly dependencies?: Readonly<Record<string, string>> };
-    expect(windowsPackage.dependencies).toEqual({
-      "@arbor/domain": "workspace:*",
-      "@arbor/ports": "workspace:*",
-      effect: "4.0.0-rc.115",
-    });
-    const windowsSource = readRepoFile("adapters/sandbox-windows/src/index.ts");
-    expect(windowsSource).toContain('status: "Experimental"');
-    expect(windowsSource).not.toContain('status: "Supported"');
-    expect(windowsSource).toContain('return "ProviderNotRegistered"');
-    expect(windowsSource).not.toMatch(/node:child_process|\bspawn\s*\(/u);
-
-    const productionCapabilities = await Effect.runPromise(
-      makeWindowsSandboxProcessPort(undefined).capabilities(),
-    );
-    expect(productionCapabilities).toHaveLength(3);
-    expect(
-      productionCapabilities.every(
-        (capability) => capability.status === "Experimental",
-      ),
-    ).toBe(true);
-    expect(
-      productionCapabilities.some(
-        (capability) => capability.status === "Supported",
-      ),
-    ).toBe(false);
   });
 
   it("keeps a sentinel ambient secret unreachable: spawned env is a subset of the allow-list", () => {

@@ -7,10 +7,6 @@ import {
 import type { EnvironmentResolverService } from "@arbor/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import {
-  fixedWindowsNativeProductionArtifactPaths,
-  type WindowsNativeQualificationIo,
-} from "../../../adapters/sandbox-windows/src/index.js";
 import { sandboxPolicyCurrentHostV1 } from "../src/current-sandbox-authority-snapshot-port.js";
 import {
   authority,
@@ -19,7 +15,6 @@ import {
   fixture,
   hash,
   limits,
-  makeSignedWindowsAuthority,
   osPayload,
   outcomeOf,
   payload,
@@ -100,109 +95,6 @@ describe("production sandbox decision materializer", () => {
           ),
         ),
       ).rejects.toMatchObject({ _tag: "TransactionOperationalFailure" });
-    },
-  );
-
-  it.skipIf(process.platform !== "win32")(
-    "selects one exact Supported OS tuple only after V3 signed evidence verifies",
-    async () => {
-      const signed = makeSignedWindowsAuthority();
-      const { preparation, transaction } = fixture(
-        undefined,
-        resolver,
-        signed.snapshot,
-        signed.io,
-      );
-      const request = osPayload({
-        providerId: signed.row.providerId,
-        providerVersion: signed.row.providerVersion,
-        capabilityRevision: signed.row.capabilityRevision,
-        expectedProviderRegistryRevision: 3,
-        expectedProviderRegistryDigest: "3".repeat(64),
-      });
-      const prepared = await Effect.runPromise(
-        preparation.prepare(request, authority),
-      );
-      expect(prepared).toMatchObject({
-        kind: "OsEnforced",
-        providerId: signed.row.providerId,
-        providerVersion: signed.row.providerVersion,
-        capabilityRevision: signed.row.capabilityRevision,
-        osFamily: signed.host.osFamily,
-        osBuild: signed.host.osBuild,
-        qualificationEvidenceRef: signed.row.qualificationEvidenceRef,
-        providerRegistryRevision: 3,
-        providerRegistryDigest: "3".repeat(64),
-        networkPolicy: request.networkPolicy.policy,
-      });
-      expect(decodeEffectivePolicySummaryV1(prepared, hash)).toEqual(prepared);
-      expect(JSON.stringify(prepared)).not.toContain("/repo/workspace");
-      const current = await Effect.runPromise(
-        transaction.transact(preparation.currentPreconditions(request)),
-      );
-      expect(current.kind).toBe("OsEnforced");
-      expect(current.sandboxHandleBindingDigest).toBe(
-        prepared.sandboxHandleBindingDigest,
-      );
-    },
-  );
-
-  it.skipIf(process.platform !== "win32")(
-    "rejects absent, duplicate, non-Supported, and mismatched exact tuples",
-    async () => {
-      const signed = makeSignedWindowsAuthority();
-      const exactRow = signed.row;
-      const request = osPayload({
-        providerId: signed.row.providerId,
-        providerVersion: signed.row.providerVersion,
-        capabilityRevision: signed.row.capabilityRevision,
-      });
-      const cases = [
-        [],
-        [{ ...exactRow, status: "Experimental" as const }],
-        [exactRow, { ...exactRow }],
-        [{ ...exactRow, qualificationEvidenceRef: null }],
-        [{ ...exactRow, providerVersion: "other-version" }],
-      ];
-      for (const entries of cases) {
-        const snapshot = {
-          ...signed.snapshot,
-          bundle: {
-            ...signed.snapshot.bundle,
-            providerRegistry: { version: 1 as const, revision: 3, entries },
-          },
-        } satisfies SandboxAuthorityBundleSnapshotCurrent;
-        const { preparation } = fixture(
-          undefined,
-          resolver,
-          snapshot,
-          signed.io,
-        );
-        await expect(
-          Effect.runPromise(preparation.prepare(request, authority)),
-        ).rejects.toMatchObject({
-          _tag: "TransactionOperationalFailure",
-        });
-      }
-      const paths = fixedWindowsNativeProductionArtifactPaths();
-      const badSignatureIo: WindowsNativeQualificationIo = {
-        ...signed.io,
-        read: (path) =>
-          path === paths.signature
-            ? Buffer.from("tampered signature")
-            : signed.io.read(path),
-      };
-      const { preparation } = fixture(
-        undefined,
-        resolver,
-        signed.snapshot,
-        badSignatureIo,
-      );
-      await expect(
-        Effect.runPromise(preparation.prepare(request, authority)),
-      ).rejects.toMatchObject({
-        _tag: "TransactionOperationalFailure",
-      });
     },
   );
 

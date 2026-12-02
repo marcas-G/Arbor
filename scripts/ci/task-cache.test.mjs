@@ -553,11 +553,11 @@ describe("task-cache", () => {
     assert.equal(run(["web-hit"]), "true");
   });
 
-  it("8. discovers all 28 packages in the real Arbor workspace in topological order", () => {
+  it("8. discovers all 27 packages in the real Arbor workspace in topological order", () => {
     const packages = discoverWorkspacePackages(realRepoRoot);
     const tsPackages = packages.filter((p) => p.scope === "ts");
     const webPackages = packages.filter((p) => p.scope === "web");
-    assert.equal(tsPackages.length, 27);
+    assert.equal(tsPackages.length, 26);
     assert.equal(webPackages.length, 1);
     assert.equal(webPackages[0].name, "@arbor/web");
     assert.ok(webPackages[0].transitiveDeps.includes("@arbor/api-contracts"));

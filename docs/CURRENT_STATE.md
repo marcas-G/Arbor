@@ -178,7 +178,7 @@ Project/Workspace 初始化自动建立当前 Workspace 边界内的
 
 - 2026-11-12，运行中目录选择的浏览器完整旅程通过：输入/浏览中文及空格目录，保留已有文件，通过所选目录的文件读取和独立验证，不重启创建第二个目录项目，再选原目录直接打开原项目，重启后两条路径及项目仍在。该旅程使用隔离的脚本 Provider；不把它扩大为真实模型的新一轮发布资格。精确合同见 DID §4.1D 和 `docs/decisions/2026-11-11-project-directory-selection.md`。
 - 本次目录接入验证：相关后端 22 项、Web 36 个文件 / 289 项、目录相关浏览器三条旅程通过。该次记录的架构门禁为 197 项；当前工作树的架构门禁已推进到 38 个文件 / 198 项通过。完整 `pnpm check` 在核心第 7/48 批主动中止，不是完整通过记录。已用受影响后端及完整 Web 回归核验本次接入。同一构建已在本机 18787 服务启用，只读浏览器确认目录控件和已有项目操作可用，原项目及 schema 55 保留。记录位于 `.test-results/project-directory-research-20261111/`。
-- 2026-11-11，按实际用户操作复验：本机已接入用户授权复用的 Codex 模型服务 `codex/gpt-5.6-sol`。普通 production 的真实对话、浏览器消息和刷新历史，以及真实模型文件目标、审批、创建文件、独立验证、验收和重启读取通过。真实 S2 普通纠错、关键纠错和停止 3/3 通过；真实 S3 父子协作、子工作区写入授权、越界拒绝、交付唤醒、子独立验证/Parent 接收、父独立验证/最终验收通过；本次未触发逐次可执行写入审批。真实 S4-A 在响应 headers 修正后重新通过，S4-B 属于普通 production 明确禁用的进程能力。公开流程定向 5/5、恢复/拒绝/交付等 13/13、浏览器 7/7 通过。首次启动器的新目录初始化、`ARBOR_DB`、状态、停止、重启及旧库不自动升级均已实测。完整 `pnpm check` exit 0：架构 197 项、核心 479 个文件、Web 279 项通过；后续小改动另补 lint/typecheck。完整发布功能套件尚未重跑。证据见 `docs/USER_JOURNEY_ACCEPTANCE.md`。
+- 2026-11-11，按实际用户操作复验：本机已接入用户授权复用的 Codex 模型服务 `codex/gpt-5.6-sol`。普通 production 的真实对话、浏览器消息和刷新历史，以及真实模型文件目标、审批、创建文件、独立验证、验收和重启读取通过。真实 S2 普通纠错、关键纠错和停止 3/3 通过；真实 S3 父子协作、子工作区写入授权、越界拒绝、交付唤醒、子独立验证/Parent 接收、父独立验证/最终验收通过；本次未触发逐次可执行写入审批。真实 S4-A 在响应 headers 修正后重新通过，S4-B 属于普通 production 明确禁用的进程能力。公开流程定向 5/5、恢复/拒绝/交付等 13/13、浏览器 7/7 通过。首次启动器的新目录初始化、`ARBOR_DB`、状态、停止、重启及旧库不自动升级均已实测。完整 `pnpm check` exit 0：架构 197 项、核心 479 个文件、Web 279 项通过；后续小改动另补 lint/typecheck。完整发布功能套件尚未重跑。证据见 `docs/reports/USER_JOURNEY_ACCEPTANCE.md`。
 - 2026-11-14，当前首次模型配置流程的架构门禁为 38 个文件 / 198 项通过；自动重载生命周期先在隔离本地 OpenAI-compatible Provider 上通过，随后在独立安装包与外部真实模型上通过；后者也验证了真实助手回复及重启历史。文件型 coding 旅程已在 2026-11-15 的最终字体包上重新通过；仍尚未证明包含命令、构建和测试的 coding 任务已交付。
 - 2026-11-09，当前工作树曾完整执行 `pnpm check` 并以 exit 0 结束：Biome 检查 1453 个文件，TypeScript 检查通过，架构测试 38 个文件 / 197 项通过，核心测试 479 个文件全部通过，Web production build 成功，Web 测试 34 个文件 / 278 项通过。之后首次模型配置和 Native 候选实现继续增加门禁；完整 `pnpm check` 需在本轮变更稳定后重新取得同基线结果。
 - 2026-11-14，已处理对话响应 admission 的中间崩溃边界：生产 admission 在同一事务中写入 Execution、Attempt 和 Running Job；对旧的 Active Execution + Queued Job + 缺失 Attempt 半状态，启动/周期恢复会结束旧 Execution、写入 `AdmissionInterrupted` Attempt 并将 Job 置为 `NeedsAttention`。用户可以点击“再次尝试”，系统通过 `ResumeConversationResponse` 创建新的 Attempt/Execution，不复用旧身份。schema 55 可丢弃夹具、P17 命令/runtime、Web 对话页定向验证通过。
@@ -384,7 +384,7 @@ CONNECT 504 失败；独立 npm 安装和 C 编译候选已通过，
 
 ### 可安装发行物
 
-根 `package.json` 版本现已推进至 `1.0.0`（SQLite schema `59` 公开基线），仓库具备 Linux 自包含发行打包脚本（`scripts/release/build-linux-release.mjs`）与发布流水线（`.github/workflows/release.yml`、`release-qualification.yml`）。历史 2026-11-16 `0.0.0-preview-*` 预览包仅作早期验证记录，不代表当前 `v1.0.0` 正式发行资格；最终 `releaseQualified: true` 仍需以当前整合头的 clean-checkout 打包烟测、全量门禁和真实 Provider 资格证据为准。详见 `docs/RELEASE_PROGRESS.md`。
+根 `package.json` 版本现已推进至 `1.0.0`（SQLite schema `59` 公开基线），仓库具备 Linux 自包含发行打包脚本（`scripts/release/build-linux-release.mjs`）与发布流水线（`.github/workflows/release.yml`、`release-qualification.yml`）。历史 2026-11-16 `0.0.0-preview-*` 预览包仅作早期验证记录，不代表当前 `v1.0.0` 正式发行资格；最终 `releaseQualified: true` 仍需以当前整合头的 clean-checkout 打包烟测、全量门禁和真实 Provider 资格证据为准。详见 `docs/reports/RELEASE_PROGRESS.md`。
 
 结论：安装包、用户数据目录、首次启动、模型配置和升级路径是发布 P0，不能把源码能启动等同于项目可发布。
 
@@ -396,7 +396,7 @@ Linux 普通安装现已增加 `arbor backup --to`、`arbor verify-backup --from
 `arbor restore --from … --data-dir …`。它们复用 SQLite 官方备份 API、既有 P39
 维护锁和恢复租约重整函数；同时处理数据库、内容文件和项目目录登记，恢复只接受
 新目录，未完成的恢复会阻止普通启动。历史附件、验证回执和摘要中已识别的内容引用
-会核对完整性，仍存在的旧临时内容只按引用复制。操作说明见 `docs/BACKUP_RESTORE.md`。
+会核对完整性，仍存在的旧临时内容只按引用复制。操作说明见 `docs/guides/BACKUP_RESTORE.md`。
 
 结论：已补手动联合备份/校验/恢复入口，定向验证见
 `docs/verification/2026-11-15-user-data-backup.md`。自动备份、设置页入口、缺失内容的
@@ -432,7 +432,7 @@ Web 发布物内置 Noto Sans SC 的开源字体子集，静态服务同时提�
 - production composition 不再硬编码该布尔值；它只在默认用户级 authority registry
   含有当前 Linux、精确 provider/version/capability/OS build、规则摘要和 evidence
   的 Supported 行时开放 catalog。当前环境缺少该材料，所以实际仍为不可用。
-- daemon / 前台入口的默认数据库路径是 `./arbor-slice.db`，默认监听 `127.0.0.1`。后台 `scripts/start-user.mjs` 使用 `ARBOR_DB`，或由 `--data-dir` 指定的目录；未指定时使用本机数据目录下的 `Arbor/data/arbor.db`，缺失数据库通过独立离线 `fresh` 初始化。
+- daemon / 前台入口的默认数据库路径是 `./arbor-slice.db`，默认监听 `127.0.0.1`。后台 `scripts/cli/start-user.mjs` 使用 `ARBOR_DB`，或由 `--data-dir` 指定的目录；未指定时使用本机数据目录下的 `Arbor/data/arbor.db`，缺失数据库通过独立离线 `fresh` 初始化。
 - 普通可执行入口在未配置真实 Provider 时已进入首次模型配置门禁（`ModelSetupGate`），阻止业务 API（返回 503）、WebSocket 和后台任务，不再回退到 `model-fake` / `provider-fake` 回答用户；`provider-fake` / `provider-testecho` 仅保留给显式测试注入，真实 Provider 的完整编程任务与公开支持矩阵见 KP-005。
 - 本机用户通过专用 host 接口确认目录；CreateProject 仍只接收稳定引用，事务中不执行文件系统 I/O。兼容的预设列表仍不包含路径。
 

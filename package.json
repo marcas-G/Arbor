@@ -27,15 +27,15 @@
   ],
   "packageManager": "pnpm@12.4.2",
   "bin": {
-    "arbor": "scripts/start-user.mjs"
+    "arbor": "scripts/cli/start-user.mjs"
   },
   "engines": {
     "node": "24.21.0"
   },
   "scripts": {
     "build": "tsc -b",
-    "dev": "node scripts/dev.mjs",
-    "start": "node scripts/start-local.mjs",
+    "dev": "node scripts/dev/dev.mjs",
+    "start": "node scripts/dev/start-local.mjs",
     "typecheck": "tsc -b && tsc -p tsconfig.test.json",
     "test": "node scripts/testing/run-core-tests.mjs",
     "test:coverage": "vitest run --coverage --config vitest.config.ts --maxWorkers=4",

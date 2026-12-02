@@ -7,7 +7,7 @@
 # repository and a host pnpm store so nothing is persisted in the container.
 #
 # Usage:
-#   source env.sh
+#   source scripts/dev/env.sh
 #   arbor pnpm install
 #   arbor pnpm check
 #   arbor-shell        # interactive shell inside the container

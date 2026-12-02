@@ -75,7 +75,7 @@ jobs:
           set -euo pipefail
           pnpm build
           pnpm --filter @arbor/web build
-          node -e 'import("./scripts/user-runtime.mjs").then((m) => m.recordBuild(process.cwd(), m.sourceFingerprint(process.cwd())))'
+          node -e 'import("./scripts/cli/user-runtime.mjs").then((m) => m.recordBuild(process.cwd(), m.sourceFingerprint(process.cwd())))'
 
       - name: Warm deployed supply-chain metadata cache
         run: |
@@ -88,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-evidence/packages
-          node scripts/build-linux-preview.mjs --output release-evidence/packages | tee release-evidence/package-build.json
+          node scripts/release/build-linux-preview.mjs --output release-evidence/packages | tee release-evidence/package-build.json
           (cd release-evidence/packages && sha256sum -c ./*.sha256)
 
       - name: Clean-checkout packaging and installed-artifact smoke qualification

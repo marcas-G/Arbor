@@ -16,7 +16,7 @@ Status: Active (enforced alongside live GitHub Branch Protection and Repository 
 | docs/CURRENT_STATE.md | Current implementation and evidence limits |
 | docs/KNOWN_PROBLEMS.md | Historical `KP-000`–`KP-021` redirect index; active defects are tracked in GitHub Issues |
 | docs/OPEN_QUESTIONS.md | Outstanding decisions, not implicit authorization |
-| docs/RELEASE_PROGRESS.md | Release progress and exact qualification limits |
+| docs/reports/RELEASE_PROGRESS.md | Release progress and exact qualification limits |
 | AGENTS.md | Agent entry point and existing hard rules |
 | docs/engineering/ | Repository engineering practices; may not change product contracts |
 | GitHub Issues and CI/release artifacts | Active work tracking and commit-scoped verification evidence (historical `planning/` archives are preserved in git history / `v0.1.0`) |

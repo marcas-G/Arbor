@@ -49,14 +49,6 @@ export const ALLOWED_EDGES: Record<string, ReadonlyArray<string>> = {
   "blob-local": ["domain", "ports"],
 };
 
-/** Retired cross-platform adapters still present on disk for historical
- * reference only; excluded from ALLOWED_EDGES and production composition. */
-const ARCHIVED_LEGACY_ADAPTERS: Readonly<
-  Record<string, ReadonlyArray<string>>
-> = {
-  "sandbox-windows": ["domain", "ports"],
-};
-
 export interface PackageManifest {
   readonly name: string;
   readonly internalDependencies: ReadonlyArray<string>;
@@ -68,11 +60,7 @@ export const checkEdges = (
 ): ReadonlyArray<string> => {
   const violations: string[] = [];
   for (const pkg of packages) {
-    const allowedDeps =
-      allowed[pkg.name] ??
-      (allowed === ALLOWED_EDGES
-        ? ARCHIVED_LEGACY_ADAPTERS[pkg.name]
-        : undefined);
+    const allowedDeps = allowed[pkg.name];
     if (allowedDeps === undefined) {
       violations.push(`unknown package: ${pkg.name}`);
       continue;
@@ -100,11 +88,7 @@ export const checkPackageSourceImports = (
 ): ReadonlyArray<string> => {
   const violations: string[] = [];
   for (const file of files) {
-    const allowedDeps =
-      allowed[file.packageName] ??
-      (allowed === ALLOWED_EDGES
-        ? ARCHIVED_LEGACY_ADAPTERS[file.packageName]
-        : undefined);
+    const allowedDeps = allowed[file.packageName];
     if (allowedDeps === undefined) {
       violations.push(`${file.path}: unknown package "${file.packageName}"`);
       continue;

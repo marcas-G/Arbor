@@ -11,7 +11,7 @@ import {
   recordBuild,
   recordDeploymentBuild,
   sourceFingerprint,
-} from "../user-runtime.mjs";
+} from "../cli/user-runtime.mjs";
 import { resolveAndInstallNode } from "./build-linux-release-node.mjs";
 
 const {
@@ -492,7 +492,7 @@ while [ -L "$SOURCE" ]; do
   esac
 done
 ARBOR_INSTALL_ROOT=$(CDPATH= cd -- "$(dirname -- "$SOURCE")/.." && pwd) || exit 1
-exec "$ARBOR_INSTALL_ROOT/runtime/bin/node" "$ARBOR_INSTALL_ROOT/scripts/start-user.mjs" "$@"
+exec "$ARBOR_INSTALL_ROOT/runtime/bin/node" "$ARBOR_INSTALL_ROOT/scripts/cli/start-user.mjs" "$@"
 `;
 
 function copyCommonBundleFiles(bundle, deployed, root) {
