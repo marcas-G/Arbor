@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -46,13 +47,21 @@ describe("native POSIX sandbox policy plans", () => {
     const runTmpfsIndex = plan.argv.indexOf("/run");
     expect(runTmpfsIndex).toBeGreaterThan(0);
     expect(plan.argv[runTmpfsIndex - 1]).toBe("--tmpfs");
-    if (existsSync("/etc/ssl")) {
-      const sslIndex = plan.argv.indexOf("/etc/ssl");
-      expect(plan.argv.slice(sslIndex - 1, sslIndex + 2)).toEqual([
-        "--ro-bind",
-        "/etc/ssl",
-        "/etc/ssl",
-      ]);
+    for (const hostPath of [
+      "/etc/ssl",
+      "/etc/pki",
+      "/etc/ca-certificates",
+      "/etc/passwd",
+      "/etc/hosts",
+    ]) {
+      if (existsSync(hostPath)) {
+        const idx = plan.argv.indexOf(hostPath);
+        expect(plan.argv.slice(idx - 1, idx + 2)).toEqual([
+          "--ro-bind",
+          hostPath,
+          hostPath,
+        ]);
+      }
     }
     expect(plan.env).toEqual({
       PATH: "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -271,38 +280,59 @@ describe("native POSIX sandbox policy plans", () => {
     },
   );
 
-  it.each(["ReadOnly" as const, "ReadWrite" as const])(
-    "rejects pre-existing host S_IFSOCK inside a %s admitted mount",
-    (access) => {
-      const root = makeRoot();
-      writeFileSync(join(root, "bin", "tool"), "#!/bin/sh\nexit 0\n");
-      createUnixSocketInode(join(root, "work", "host.sock"));
-      const base = policyFor(root);
-      const handle = handleFor(root);
+  it("rejects pre-existing host S_IFSOCK inside a ReadOnly admitted mount", () => {
+    const root = makeRoot();
+    writeFileSync(join(root, "bin", "tool"), "#!/bin/sh\nexit 0\n");
+    createUnixSocketInode(join(root, "work", "host.sock"));
+    const base = policyFor(root);
+    const handle = handleFor(root);
+    const plan = buildBwrapPlan({
+      policy: {
+        ...base,
+        profile: "ReadOnly",
+        admittedMounts: base.admittedMounts.map((mount) => ({
+          ...mount,
+          access: "ReadOnly" as const,
+        })),
+      },
+      handle: {
+        ...handle,
+        mounts: handle.mounts.map((mount) => ({
+          ...mount,
+          access: "ReadOnly" as const,
+        })),
+      },
+      executable: join(root, "bin", "tool"),
+      args: [],
+      cwd: { mount: "workspace", path: "work" },
+      ambientEnvironment: {},
+    });
+    expect(plan).toMatchObject({
+      _tag: "Unavailable",
+      failureCode: "HostSocketInMount",
+    });
+  });
+
+  it("does not block ReadWrite workspace mounts on stray sockets or chmod 000 subdirectories (BE-P1-09)", () => {
+    const root = makeRoot();
+    writeFileSync(join(root, "bin", "tool"), "#!/bin/sh\nexit 0\n");
+    createUnixSocketInode(join(root, "work", "stray.sock"));
+    const locked = join(root, "work", "unreadable");
+    mkdirSync(locked, { mode: 0o000 });
+    try {
       const plan = buildBwrapPlan({
-        policy: {
-          ...base,
-          profile: access === "ReadOnly" ? "ReadOnly" : "WorkspaceWrite",
-          admittedMounts: base.admittedMounts.map((mount) => ({
-            ...mount,
-            access,
-          })),
-        },
-        handle: {
-          ...handle,
-          mounts: handle.mounts.map((mount) => ({ ...mount, access })),
-        },
+        policy: policyFor(root),
+        handle: handleFor(root),
         executable: join(root, "bin", "tool"),
         args: [],
         cwd: { mount: "workspace", path: "work" },
         ambientEnvironment: {},
       });
-      expect(plan).toMatchObject({
-        _tag: "Unavailable",
-        failureCode: "HostSocketInMount",
-      });
-    },
-  );
+      expect(plan._tag).toBe("Ready");
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+  });
 
   it.skipIf(process.platform !== "linux")(
     "accepts declared extra broker sockets and git credential helper while rejecting undeclared socket directory entries",

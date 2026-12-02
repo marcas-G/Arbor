@@ -1,6 +1,6 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type {
   BlobStorePortService,
   CanonicalToolObservation,
@@ -8,6 +8,45 @@ import type {
 } from "@arbor/ports";
 import { Cause, Effect, Exit, Result } from "effect";
 import { VerificationCommandEnvironmentError } from "./verification-command-environment.js";
+
+/** Maximum number of automatic startup retries for an orphaned verification
+ * before escalating to human Attention (Domain 02 §4.4 / BE-P1-06). */
+export const MAX_ORPHAN_VERIFICATION_RETRIES = 2;
+
+export const shouldAutoRetryOrphanedVerification = (
+  priorOrphanRetryCount: number,
+): boolean => priorOrphanRetryCount < MAX_ORPHAN_VERIFICATION_RETRIES;
+
+const isManagedVerificationRunDirName = (name: string): boolean =>
+  name.startsWith("ver_") || name.startsWith("verification-");
+
+/** Remove stale verification run directories under `runtimeDirectory` that do
+ * not belong to any currently active verification. Never follows symlinks. */
+export const cleanupOrphanVerificationDirectories = (
+  runtimeDirectory: string,
+  activeVerificationIds: ReadonlySet<string> = new Set(),
+): ReadonlyArray<string> => {
+  let entries: ReadonlyArray<import("node:fs").Dirent>;
+  try {
+    entries = readdirSync(runtimeDirectory, { withFileTypes: true });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "ENOENT") return [];
+    throw error;
+  }
+  const removed: string[] = [];
+  for (const entry of entries) {
+    if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+    if (!isManagedVerificationRunDirName(entry.name)) continue;
+    if (activeVerificationIds.has(entry.name)) continue;
+    rmSync(join(runtimeDirectory, entry.name), {
+      recursive: true,
+      force: true,
+    });
+    removed.push(entry.name);
+  }
+  return removed;
+};
 
 export const resolveVerificationRuntimeDirectory = (
   env: NodeJS.ProcessEnv = process.env,
@@ -73,7 +112,19 @@ export const executeToolRuntimeWithPreparationGuard = (
     const exit = yield* Effect.exit(invokeEffect);
     if (Exit.isSuccess(exit)) return { ok: true, value: exit.value };
     const typed = Cause.findError(exit.cause);
-    if (Result.isSuccess(typed)) return { ok: false, cause: typed.success };
+    if (Result.isSuccess(typed)) {
+      if (
+        (typed.success as unknown) instanceof
+        VerificationCommandEnvironmentError
+      ) {
+        return {
+          ok: "PreparationDefect",
+          defect:
+            typed.success as unknown as VerificationCommandEnvironmentError,
+        };
+      }
+      return { ok: false, cause: typed.success };
+    }
     const defect = Cause.findDefect(exit.cause);
     if (
       Result.isSuccess(defect) &&

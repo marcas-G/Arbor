@@ -80,6 +80,11 @@ describe.skipIf(process.platform !== "linux")(
       await symlink("src/index.js", join(input.sourceDirectory, "current.js"));
       await symlink("missing.txt", join(input.sourceDirectory, "dangling"));
       const copy = await createVerificationInputCopy(input);
+      expect(
+        copy.rootPath.startsWith(
+          join(input.runtimeDirectory, input.binding.verificationId),
+        ),
+      ).toBe(true);
       expect(await readFile(join(copy.rootPath, "untracked.txt"), "utf8")).toBe(
         "not in any commit",
       );

@@ -149,7 +149,14 @@ export const createManagedBackup = async (
   const schemaVersion = input.expectedSchemaVersion ?? CURRENT_SCHEMA_VERSION;
   const createdAt = input.createdAt ?? new Date().toISOString();
   const stamp = createdAt.replace(/[:.]/gu, "-");
-  const backupId = `${input.kind}_${stamp}_${randomUUID().slice(0, 8)}`;
+  const sanitizedFrom =
+    input.fromVersion !== undefined
+      ? input.fromVersion.replace(/[^A-Za-z0-9._-]/gu, "-")
+      : undefined;
+  const backupId =
+    input.kind === "auto" && sanitizedFrom !== undefined
+      ? `auto-${stamp}-from-v${sanitizedFrom}-${randomUUID().slice(0, 8)}`
+      : `${input.kind}_${stamp}_${randomUUID().slice(0, 8)}`;
   const targetDir = join(kindRoot, backupId);
 
   const manifest: UserDataBackupManifest = await createUserDataBackup(
@@ -289,7 +296,11 @@ export const pruneAutoBackups = (
     });
   }
 
-  autoEntries.sort((left, right) => right.timestampMs - left.timestampMs);
+  autoEntries.sort((left, right) => {
+    const timeDiff = right.timestampMs - left.timestampMs;
+    if (timeDiff !== 0) return timeDiff;
+    return right.backupId.localeCompare(left.backupId);
+  });
 
   const prunedBackupIds: string[] = [];
   const kept: typeof autoEntries = [];

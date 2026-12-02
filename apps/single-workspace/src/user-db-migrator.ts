@@ -470,24 +470,27 @@ export const migrateUserDatabase = async (
     });
   }
 
-  const backupRecord = await createManagedBackup({
-    databaseFile,
-    kind: "auto",
-    fromVersion: inspection.releaseVersion ?? String(inspection.userVersion),
-    expectedSchemaVersion: inspection.userVersion,
-    label: `pre-upgrade-s${inspection.userVersion}-to-s${targetSchemaVersion}`,
-    createdAt: now,
-  });
-  verifyManagedBackup(backupRecord.directory, {
-    expectedSchemaVersion: inspection.userVersion,
-  });
-  pruneAutoBackups(databaseFile, {
-    maxCount: options.maxAutoBackups ?? 5,
-    maxAgeDays: options.maxAutoBackupAgeDays ?? 30,
-  });
-
+  let backupRecord: Awaited<ReturnType<typeof createManagedBackup>> | undefined;
   try {
     await withMaintenance(databaseFile, async () => {
+      const createdBackup = await createManagedBackup({
+        databaseFile,
+        kind: "auto",
+        fromVersion:
+          inspection.releaseVersion ?? String(inspection.userVersion),
+        expectedSchemaVersion: inspection.userVersion,
+        label: `pre-upgrade-s${inspection.userVersion}-to-s${targetSchemaVersion}`,
+        createdAt: now,
+        online: true,
+      });
+      backupRecord = createdBackup;
+      verifyManagedBackup(createdBackup.directory, {
+        expectedSchemaVersion: inspection.userVersion,
+      });
+      pruneAutoBackups(databaseFile, {
+        maxCount: options.maxAutoBackups ?? 5,
+        maxAgeDays: options.maxAutoBackupAgeDays ?? 30,
+      });
       await applyStagedMigrations({
         databaseFile,
         pending,
@@ -499,16 +502,30 @@ export const migrateUserDatabase = async (
       });
     });
   } catch (cause) {
+    if (backupRecord !== undefined) {
+      throw new UserDbMigrationError("backup/migration-aborted", {
+        message: `Database migration aborted safely; original database and backup ${backupRecord.backupId} were preserved.`,
+        fromVersion: inspection.userVersion,
+        targetSchemaVersion,
+        backupId: backupRecord.backupId,
+        backupDirectory: backupRecord.directory,
+        cause,
+        recoveryGuidance: {
+          en: `Migration failed and aborted losslessly. Original database is unchanged and verified backup ${backupRecord.backupId} is preserved at ${backupRecord.directory}.`,
+          "zh-CN": `数据库升级已安全中止，原数据库保持不变，已校验备份 ${backupRecord.backupId} 保留在 ${backupRecord.directory}。`,
+        },
+      });
+    }
+    throw cause;
+  }
+  if (backupRecord === undefined) {
     throw new UserDbMigrationError("backup/migration-aborted", {
-      message: `Database migration aborted safely; original database and backup ${backupRecord.backupId} were preserved.`,
+      message: "Pre-upgrade backup did not complete.",
       fromVersion: inspection.userVersion,
       targetSchemaVersion,
-      backupId: backupRecord.backupId,
-      backupDirectory: backupRecord.directory,
-      cause,
       recoveryGuidance: {
-        en: `Migration failed and aborted losslessly. Original database is unchanged and verified backup ${backupRecord.backupId} is preserved at ${backupRecord.directory}.`,
-        "zh-CN": `数据库升级已安全中止，原数据库保持不变，已校验备份 ${backupRecord.backupId} 保留在 ${backupRecord.directory}。`,
+        en: "Pre-upgrade backup did not complete; original database was left unchanged.",
+        "zh-CN": "升级前备份未完成，原数据库保持不变。",
       },
     });
   }

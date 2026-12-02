@@ -113,7 +113,6 @@ import type { RuntimeIdentity } from "../runtime-info.js";
 import { SandboxAuthoritySnapshotLive } from "../sandbox-authority-bundle.js";
 import { probeInstalledLinuxSandbox } from "../sandbox-linux-capability.js";
 import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox-policy-candidate-boundary-read-port.js";
-import { openNetworkProxyBroker } from "../transport/network-proxy-broker.js";
 import { openNetworkProxyBrokerV2 } from "../transport/network-proxy-broker-v2.js";
 import {
   type ProviderHotReloadController,
@@ -384,10 +383,12 @@ export const buildNativePosixSandboxPort = (
   blobStore: ReturnType<typeof makeBlobStorePortLive>,
 ) =>
   makeNativePosixSandboxProcessPort({
-    networkBrokerFactory: (networkPolicy, protocol = "V1") =>
-      protocol === "V2"
-        ? openNetworkProxyBrokerV2(networkPolicy)
-        : openNetworkProxyBroker(networkPolicy),
+    networkBrokerFactory: (networkPolicy, protocol = "V2") => {
+      if (protocol !== "V2") {
+        throw new Error("sandbox/network-v1-retired");
+      }
+      return openNetworkProxyBrokerV2(networkPolicy);
+    },
     linuxProbe: () =>
       probeInstalledLinuxSandbox(config.trustedHostConfigurationSource),
     readVerificationQualificationEvidence: async (ref) => {
@@ -468,7 +469,11 @@ export const buildBaseRepositoryLayers = (
       ...(config.projectId !== undefined
         ? { projectId: config.projectId }
         : {}),
-      processExecutionMode: config.processExecutionMode ?? "Disabled",
+      processExecutionMode:
+        config.processExecutionMode ??
+        (nativeOsSupportedTupleAvailable
+          ? "NativeOsSupportedOnly"
+          : "Disabled"),
       nativeOsSupportedTupleAvailable,
       testOnlyAllowTrustedLocalProcessExecution:
         allowTrustedLocalForFunctionalTests,

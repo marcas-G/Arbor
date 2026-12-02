@@ -74,6 +74,7 @@ import {
   makeDriftWatcherDeps,
   makeExpireExecutableApprovals,
   makeFormationRecovery,
+  makeOrphanVerificationRecovery,
   makeVerificationSignalReconciler,
   processConversationProjectsTick,
   spawnOpenVerifiersEffect,
@@ -521,6 +522,16 @@ export const ProductionDaemonServiceLive = (
         workspaces,
         formationDeps,
       });
+      const recoverOrphanVerifications = makeOrphanVerificationRecovery({
+        sql,
+        tx,
+        verifications,
+        executions,
+        gateway,
+        clock,
+        ids,
+        principal: config.principal,
+      }).pipe(Effect.asVoid);
 
       const recovery: RecoveryDaemon<ProductionDaemonServices> = {
         startup: Effect.gen(function* () {
@@ -555,6 +566,7 @@ export const ProductionDaemonServiceLive = (
           });
           yield* recoverProjectResourceActivations;
           yield* recoverIncompleteFormations;
+          yield* recoverOrphanVerifications;
           yield* t1.markComplete;
         }),
         sweep: Effect.asVoid(

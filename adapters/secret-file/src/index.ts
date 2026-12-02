@@ -1,5 +1,12 @@
-import { readFileSync } from "node:fs";
-import { isAbsolute, relative, resolve as resolvePath } from "node:path";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
 import {
   SecretMaterial,
   type SecretRef,
@@ -7,6 +14,16 @@ import {
   SecretStorePort,
 } from "@arbor/ports";
 import { Effect, Layer } from "effect";
+
+const isWithinRoot = (base: string, target: string): boolean => {
+  const rel = relative(base, target);
+  return (
+    rel !== "" &&
+    rel !== ".." &&
+    !rel.startsWith(`..${sep}`) &&
+    !isAbsolute(rel)
+  );
+};
 
 /** P12 `03` §3: the restricted-path secret adapter. A `SecretRef`'s value
  * names a file inside a configured root; path escapes are `SecretInaccessible`
@@ -70,26 +87,35 @@ export const SecretFileLive = (
     ): Effect.Effect<SecretMaterial, SecretStoreError> =>
       Effect.suspend(() => {
         const candidate = resolvePath(root, ref);
-        const rel = relative(root, candidate);
-        if (rel !== "" && (rel.startsWith("..") || isAbsolute(rel))) {
+        if (!isWithinRoot(root, candidate)) {
           return Effect.fail<SecretStoreError>({
             _tag: "SecretInaccessible",
             secretRef: ref,
             reason: "path escapes restricted root",
           });
         }
-        let raw: string;
+        const openFlags =
+          constants.O_RDONLY |
+          (typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0);
+        let fd: number;
         try {
-          raw = readFileSync(candidate, "utf8");
+          fd = openSync(candidate, openFlags);
         } catch (cause) {
-          if (
-            typeof cause === "object" &&
-            cause !== null &&
-            (cause as { readonly code?: unknown }).code === "ENOENT"
-          ) {
+          const code =
+            typeof cause === "object" && cause !== null
+              ? (cause as { readonly code?: unknown }).code
+              : undefined;
+          if (code === "ENOENT") {
             return Effect.fail<SecretStoreError>({
               _tag: "SecretNotFound",
               secretRef: ref,
+            });
+          }
+          if (code === "ELOOP") {
+            return Effect.fail<SecretStoreError>({
+              _tag: "SecretInaccessible",
+              secretRef: ref,
+              reason: "symlink escape rejected",
             });
           }
           return Effect.fail<SecretStoreError>({
@@ -97,6 +123,35 @@ export const SecretFileLive = (
             secretRef: ref,
             reason: ioReason(cause),
           });
+        }
+        let raw: string;
+        try {
+          const fdStat = fstatSync(fd);
+          if (!fdStat.isFile()) {
+            return Effect.fail<SecretStoreError>({
+              _tag: "SecretInaccessible",
+              secretRef: ref,
+              reason: "secret path is not a regular file",
+            });
+          }
+          const canonicalRoot = realpathSync.native(root);
+          const canonicalCandidate = realpathSync.native(candidate);
+          if (!isWithinRoot(canonicalRoot, canonicalCandidate)) {
+            return Effect.fail<SecretStoreError>({
+              _tag: "SecretInaccessible",
+              secretRef: ref,
+              reason: "path escapes restricted root",
+            });
+          }
+          raw = readFileSync(fd, "utf8");
+        } catch (cause) {
+          return Effect.fail<SecretStoreError>({
+            _tag: "SecretInaccessible",
+            secretRef: ref,
+            reason: ioReason(cause),
+          });
+        } finally {
+          closeSync(fd);
         }
         const envelope = parseEnvelope(raw);
         if (envelope === undefined) {

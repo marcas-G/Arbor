@@ -38,11 +38,17 @@ const hostToolchainRoots = [
   "/usr/local",
   // Debian-family tool selectors (cc, c++, java, ...) point through here.
   // The fixed symlink catalog is read-only; their targets must still exist
-  // within the mounted toolchain. No other /etc content is admitted.
+  // within the mounted toolchain.
   "/etc/alternatives",
   // V2 keeps TLS end-to-end and deliberately does not mount a generated CA.
   // Public clients therefore need the host's system trust store, read-only.
   "/etc/ssl",
+  "/etc/pki",
+  "/etc/ca-certificates",
+  // Standard read-only NSS and host-resolver tables needed by git, curl, and
+  // language runtimes inside --unshare-user / --unshare-net.
+  "/etc/passwd",
+  "/etc/hosts",
 ] as const;
 
 const hostExecutableRoots = ["/usr/bin", "/bin", "/usr/local/bin"] as const;
