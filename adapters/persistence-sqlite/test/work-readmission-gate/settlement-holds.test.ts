@@ -288,7 +288,7 @@ describe("WorkReadmissionGateStore", () => {
       }),
     ));
 
-  it("fails closed when StopRequested source has no Episode state", () =>
+  it("keeps legacy StopRequested rows without Episode state outside the gate", () =>
     runDb(
       Effect.gen(function* () {
         yield* seed({ _tag: "Interrupted", result: { _tag: "StopRequested" } });
@@ -300,13 +300,7 @@ describe("WorkReadmissionGateStore", () => {
             [executionId],
           ),
         );
-        const exit = yield* Effect.exit(query());
-        expect(exit._tag).toBe("Failure");
-        if (exit._tag === "Failure") {
-          expect(JSON.stringify(exit.cause)).toContain(
-            '"reasonCode":"SourceEpisodeStateMissing"',
-          );
-        }
+        expect(Option.isNone(yield* query())).toBe(true);
       }),
     ));
 

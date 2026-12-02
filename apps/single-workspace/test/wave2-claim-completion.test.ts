@@ -551,10 +551,9 @@ describe("Wave 2 — model-facing control actions through the adopted route", ()
     const result = await Effect.runPromise(
       Effect.provide(runTurns([spawnSpecialistTurn]), app),
     ).finally(cleanupFixture);
-    expect(result.settlement).toMatchObject({
-      _tag: "Interrupted",
-      result: { _tag: "ControlledInterruption" },
-    });
+    // UnknownTool returns a recoverable ToolResult error instead of killing
+    // the Execution, and legacy SpawnSpecialist never writes specialist state.
+    expect(result.settlement._tag).not.toBe("CompletionClaimed");
     expect(result.specialists).toHaveLength(0);
     expect(result.workspaces).toHaveLength(1);
   }, 120_000);

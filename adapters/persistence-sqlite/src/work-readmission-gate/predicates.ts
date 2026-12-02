@@ -250,7 +250,10 @@ export const runtimeSafetyStop = (row: ExecutionRow): boolean => {
     if (row.stop_requested_at === null) {
       throw new Error("SettlementMalformed");
     }
-    return true;
+    // Hold readmission for durable WorkEpisode StopRequested settlements, while
+    // keeping legacy StopRequested rows without agent_execution_state outside
+    // the gate so restart continuity does not fail closed with missing episode state.
+    return row.episode_json !== null;
   }
   if (
     result?._tag !== "ControlledInterruption" ||

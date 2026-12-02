@@ -99,6 +99,7 @@ export const makeSchedulerTick = (
   options?: SchedulerTickOptions,
 ) => {
   let schedulerTickSequence = 0;
+  let pendingFatalError: unknown;
   const executionScope = options?.executionScope;
   const inFlightWorkspaces =
     options?.inFlightWorkspaces ?? new Set<WorkspaceId>();
@@ -224,6 +225,16 @@ export const makeSchedulerTick = (
     }
     inFlightWorkspaces.add(workspaceId);
     const task = runWorkspaceStep(workspaceId, tickSequence).pipe(
+      Effect.tapError((cause) =>
+        Effect.sync(() => {
+          if (
+            !isTransientSqliteLock(cause) &&
+            pendingFatalError === undefined
+          ) {
+            pendingFatalError = cause;
+          }
+        }),
+      ),
       Effect.catchIf(isTransientSqliteLock, () => Effect.void),
       Effect.ensuring(
         Effect.sync(() => {
@@ -235,6 +246,11 @@ export const makeSchedulerTick = (
   };
 
   return Effect.gen(function* () {
+    if (pendingFatalError !== undefined) {
+      const error = pendingFatalError;
+      pendingFatalError = undefined;
+      return yield* Effect.fail(error);
+    }
     const tickSequence = ++schedulerTickSequence;
     reportSchedulerEvent({
       boundary: "SchedulerTickEnter",
