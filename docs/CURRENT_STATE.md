@@ -44,5 +44,5 @@
 ## 4. 未闭合边界与开放事项
 
 - **正式发行资格**：干净检出 Linux `x64`/`arm64` 发行包端到端验收（含真实 Provider、命令构建测试、独立验证、人工验收与跨重启恢复）与 `v1.0.0` 正式发布仍在进行中，进展见 [`docs/reports/RELEASE_PROGRESS.md`](reports/RELEASE_PROGRESS.md)。
-- **待人工裁决 Design Gaps**：`R1-01`（`DeliverableId` 前缀 `dlv_` vs `del_`）与 `R1-02`（备份清单文件名 `backup-manifest.json` vs `backup.json`）登记在 [`docs/OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md)，待人工治理者裁决。
+- **Design Gaps**：`R1-01`（`del_`）与 `R1-02`（`backup.json`）已于 2026-12-02 裁决闭合，当前无未裁决 Design Gap（见 [`docs/decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md`](decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md)）。
 - **后续架构收敛（Batch 2）**：剩余 12 个仅测试可达生产文件（`ARCH-06`）、9 个未装配 Port 所有权分类（`ARCH-03`）、核心编排函数职责边界（`ARCH-05`）及存量历史阶段命名清零按计划分批推进。
