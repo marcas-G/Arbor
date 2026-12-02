@@ -43,7 +43,7 @@ const PINNED_DEV = {
   tailwindcss: "4.3.5",
   typescript: "7.0.2",
   vite: "8.3.8",
-  vitest: "5.0.1",
+  vitest: "5.0.3",
 } as const;
 
 describe("EC-12 dependency pins", () => {
