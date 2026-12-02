@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
@@ -195,7 +195,25 @@ export type ProviderConfigError = {
   readonly reason: string;
 };
 
-const DEFAULT_CONFIG_FILENAME = "arbor.config.json";
+const PRIMARY_CONFIG_FILENAME = "config.json";
+const LEGACY_CONFIG_FILENAME = "arbor.config.json";
+
+const pathExists = (targetPath: string): boolean => {
+  try {
+    statSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const pickConfigInDir = (configDir: string): string => {
+  const primary = resolve(configDir, PRIMARY_CONFIG_FILENAME);
+  if (pathExists(primary)) return primary;
+  const legacy = resolve(configDir, LEGACY_CONFIG_FILENAME);
+  if (pathExists(legacy)) return legacy;
+  return primary;
+};
 
 const nonEmptyEnv = (value: string | undefined): string | undefined =>
   value !== undefined && value.length > 0 ? value : undefined;
@@ -214,25 +232,20 @@ export const defaultArborConfigPath = (
     return resolve(explicit);
   }
   if (isFileDatabaseEnv(overrideDatabaseFile)) {
-    return resolve(
-      dirname(resolve(overrideDatabaseFile)),
-      DEFAULT_CONFIG_FILENAME,
-    );
+    return pickConfigInDir(dirname(resolve(overrideDatabaseFile)));
   }
   const dataDir = nonEmptyEnv(process.env.ARBOR_DATA_DIR);
   if (dataDir !== undefined) {
-    return resolve(dataDir, DEFAULT_CONFIG_FILENAME);
+    return pickConfigInDir(resolve(dataDir));
   }
   const dbPath = process.env.ARBOR_DB;
   if (isFileDatabaseEnv(dbPath)) {
-    return resolve(dirname(resolve(dbPath)), DEFAULT_CONFIG_FILENAME);
+    return pickConfigInDir(dirname(resolve(dbPath)));
   }
   const xdgConfigHome = nonEmptyEnv(process.env.XDG_CONFIG_HOME);
   const home = nonEmptyEnv(process.env.HOME) ?? homedir();
-  return resolve(
-    xdgConfigHome ?? join(home, ".config"),
-    "arbor",
-    DEFAULT_CONFIG_FILENAME,
+  return pickConfigInDir(
+    resolve(xdgConfigHome ?? join(home, ".config"), "arbor"),
   );
 };
 
@@ -246,25 +259,37 @@ const candidatePaths = (
     return [resolve(explicit)];
   }
   if (isFileDatabaseEnv(overrideDatabaseFile)) {
+    const dir = dirname(resolve(overrideDatabaseFile));
     return [
-      resolve(dirname(resolve(overrideDatabaseFile)), DEFAULT_CONFIG_FILENAME),
+      resolve(dir, PRIMARY_CONFIG_FILENAME),
+      resolve(dir, LEGACY_CONFIG_FILENAME),
     ];
   }
   const dataDir = nonEmptyEnv(process.env.ARBOR_DATA_DIR);
   if (dataDir !== undefined) {
-    return [resolve(dataDir, DEFAULT_CONFIG_FILENAME)];
+    return [
+      resolve(dataDir, PRIMARY_CONFIG_FILENAME),
+      resolve(dataDir, LEGACY_CONFIG_FILENAME),
+    ];
   }
   const dbPath = process.env.ARBOR_DB;
   if (isFileDatabaseEnv(dbPath)) {
-    return [resolve(dirname(resolve(dbPath)), DEFAULT_CONFIG_FILENAME)];
+    const dir = dirname(resolve(dbPath));
+    return [
+      resolve(dir, PRIMARY_CONFIG_FILENAME),
+      resolve(dir, LEGACY_CONFIG_FILENAME),
+    ];
   }
-  const paths: string[] = [resolve(process.cwd(), DEFAULT_CONFIG_FILENAME)];
+  const paths: string[] = [resolve(process.cwd(), LEGACY_CONFIG_FILENAME)];
   const xdgConfigHome = nonEmptyEnv(process.env.XDG_CONFIG_HOME);
   const home = nonEmptyEnv(process.env.HOME);
   const configRoot =
     xdgConfigHome ?? (home !== undefined ? join(home, ".config") : undefined);
   if (configRoot !== undefined) {
-    paths.push(resolve(configRoot, "arbor", DEFAULT_CONFIG_FILENAME));
+    paths.push(
+      resolve(configRoot, "arbor", PRIMARY_CONFIG_FILENAME),
+      resolve(configRoot, "arbor", LEGACY_CONFIG_FILENAME),
+    );
   }
   return paths;
 };
@@ -282,12 +307,25 @@ export const findArborConfigFile = (
   overrideDatabaseFile?: string,
 ): ArborConfigFileResult | undefined => {
   for (const path of candidatePaths(overrideDatabaseFile)) {
-    if (!existsSync(path)) {
-      continue;
+    let raw: string;
+    try {
+      raw = readFileSync(path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        continue;
+      }
+      return {
+        ok: false,
+        error: {
+          _tag: "ProviderConfigInvalid",
+          path,
+          reason: "Config file could not be read",
+        },
+      };
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(readFileSync(path, "utf8"));
+      parsed = JSON.parse(raw);
     } catch {
       return {
         ok: false,

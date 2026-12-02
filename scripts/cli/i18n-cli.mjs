@@ -23,9 +23,12 @@ const EXTRA_KEYS = {
     "cli.doctor.modelCredMissing": "模型配置存在，但凭据不可用",
     "cli.doctor.modelEnvConfigured":
       "已检测到环境中的模型配置；网络连接尚未验证",
+    "cli.doctor.legacyDataHint":
+      "检测到旧数据目录 {legacyDir}；当前已自动兼容读取，建议在停止服务后迁移至 {primaryDir}。",
+    "cli.deprecation.hint": "提示：`{legacy}` 已弃用，请改用 `{replacement}`。",
     "cli.backup.linuxOnly": "用户数据备份恢复目前仅支持 Linux。",
     "cli.backup.missingArgs":
-      "请明确指定备份目录；恢复还需要 --data-dir 指定一个尚不存在的新目录。运行 arbor --help 查看用法。",
+      "请明确指定备份目录；恢复还需要 --data-dir 指定一个尚不存在的新目录。运行 arbor backup --help 查看用法。",
     "cli.backup.buildNotReady": "应用文件尚未准备好，请检查安装或构建错误。",
     "cli.backup.verified":
       "备份校验通过：{count} 个文件及数据库内容引用均已核对。",
@@ -35,6 +38,7 @@ const EXTRA_KEYS = {
       "项目源码、模型凭据和沙箱授权文件需要另外恢复。保持原实例停止，配置模型后使用此数据目录启动 Arbor；启动时会执行正常恢复检查。",
     "cli.backup.failed":
       "备份/恢复未完成（{code}）。请停止 Arbor，检查目录、文件完整性和权限；已有目标目录不会被覆盖。",
+    "cli.backup.listEmpty": "受管备份目录中暂无历史快照（{dir}）。",
     "cli.upgrade.daemonRunning":
       "Arbor 正在运行，请先运行 arbor stop 停止服务后再执行升级（或传入 --stop）。",
     "cli.upgrade.checkFresh":
@@ -48,35 +52,41 @@ const EXTRA_KEYS = {
     "cli.upgrade.newerThanBinary":
       "当前数据库版本（schema {fromSchema}）高于程序支持版本（schema {targetSchema}）。",
     "cli.upgrade.buildFailed": "应用构建尚未就绪，无法执行升级。",
+    "cli.logs.missing": "未找到守护进程日志文件（{logFile}）。",
     "cli.help.text": `Arbor — 长期运行项目工作区
 
 用法：
-  arbor [command] [options]
+  arbor [path] [options]
+  arbor <command> [options]
 
-命令：
-  open                   启动 Arbor 并打开应用（默认）
-  start                  在后台启动 Arbor
-  status                 显示 Arbor 运行状态
-  stop                   停止本地 Arbor 服务
-  doctor                 检查 Arbor 运行环境就绪状态
-  upgrade                自动备份并升级本地 v1.0.0+ 用户数据库
-  check-environment      运行 Linux 隔离/网络真实环境检查（约 3 分钟）
-  install-environment    检查并安装本机 Linux 命令隔离环境
-  reinstall-environment  在 Arbor 或 Provider 升级后重新资格化
-  backup                 创建一致性用户数据备份（--to <目录>）
-  verify-backup          校验备份完整性（--from <目录>）
-  restore                从备份恢复到新数据目录（--from <目录> --data-dir <新目录>）
+核心服务：
+  open [path]              启动 Arbor 并打开 Web 工作台（默认）
+  start [path]             在后台启动守护进程
+  stop                     优雅停止本地守护进程
+  restart                  重启本地守护进程
+  status                   显示服务状态、端口与数据上下文
+  logs                     查看守护进程日志
+  doctor                   全链路就绪诊断（产物、数据、沙箱、模型、服务）
+  upgrade                  自动备份并升级本地 v1.0.0+ 用户数据库
 
-选项：
-  --port <port>          本地 Web 端口（默认：8787）
-  --data-dir <path>      本地数据目录（覆盖 ARBOR_DB）
-  --project-root <path>  初始承认的项目目录
-  --lang <zh-CN|en>      CLI 输出语言（zh-CN 或 en）
-  --check                仅检查升级状态，不写入修改
-  --stop                 若服务正在运行，先停止后再升级
-  --no-open              启动但不自动打开浏览器
-  --help                 显示帮助信息
-  --version              显示 Arbor 版本
+管理命令组：
+  sandbox <subcommand>     管理 Linux 沙箱环境（status | check | setup）
+  backup <subcommand>      管理数据备份与恢复（create | verify | restore | list）
+  config <subcommand>      查看与校验配置（path | show | validate）
+  models <subcommand>      查看与测试模型部署（list | test）
+
+全局选项：
+  -C, --cd <path>          指定项目目录（等同于位置参数 [path]）
+  -p, --port <port>        本地 HTTP 端口（默认：8787）
+  -c, --config <path>      显式指定主配置文件路径
+      --data-dir <path>    指定隔离数据目录（所有状态与配置收口于此）
+      --lang <zh-CN|en>    输出语言（默认跟随 ARBOR_LANG / LANG）
+      --json               以结构化 JSON 输出到 stdout
+  -q, --quiet              静默模式，仅输出必要结果或错误
+  -h, --help               显示帮助信息
+  -v, --version            显示 Arbor 版本
+
+运行 "arbor <command> --help" 查看子命令详情。
 `,
   },
   en: {
@@ -97,10 +107,14 @@ const EXTRA_KEYS = {
       "Model configuration exists, but credentials are unavailable",
     "cli.doctor.modelEnvConfigured":
       "Environment model configuration detected; network check not yet run",
+    "cli.doctor.legacyDataHint":
+      "Legacy data directory detected at {legacyDir}; dual-read compatibility is active. Consider migrating to {primaryDir} after stopping Arbor.",
+    "cli.deprecation.hint":
+      "Deprecated: `{legacy}` is deprecated; use `{replacement}` instead.",
     "cli.backup.linuxOnly":
       "User data backup and restore currently support Linux only.",
     "cli.backup.missingArgs":
-      "Specify backup directories explicitly; restore also requires --data-dir pointing to a non-existent directory. Run arbor --help for usage.",
+      "Specify backup directories explicitly; restore also requires --data-dir pointing to a non-existent directory. Run arbor backup --help for usage.",
     "cli.backup.buildNotReady":
       "Application artifacts are not ready; check installation or build errors.",
     "cli.backup.verified":
@@ -111,6 +125,7 @@ const EXTRA_KEYS = {
       "Project source files, model credentials, and sandbox authority files require separate backups. Keep the original instance stopped and start Arbor against this data directory.",
     "cli.backup.failed":
       "Backup/restore failed ({code}). Stop Arbor and verify directory paths, integrity, and permissions; existing targets are never overwritten.",
+    "cli.backup.listEmpty": "No managed backup snapshots found in {dir}.",
     "cli.upgrade.daemonRunning":
       "Arbor is currently running. Run arbor stop before upgrading (or pass --stop).",
     "cli.upgrade.checkFresh":
@@ -125,36 +140,73 @@ const EXTRA_KEYS = {
       "Database schema {fromSchema} is newer than this Arbor binary (schema {targetSchema}).",
     "cli.upgrade.buildFailed":
       "Application build is not ready; unable to perform upgrade.",
+    "cli.logs.missing": "Daemon log file not found ({logFile}).",
     "cli.help.text": `Arbor — long-running project workspace
 
 Usage:
-  arbor [command] [options]
+  arbor [path] [options]
+  arbor <command> [options]
 
-Commands:
-  open                   Start Arbor and open the app (default)
-  start                  Start Arbor in the background
-  status                 Show whether Arbor is running
-  stop                   Stop the local Arbor service
-  doctor                 Check whether Arbor is ready to run
-  upgrade                Auto-backup and upgrade local v1.0.0+ user database
-  check-environment      Run real Linux isolation/network checks (about 3 minutes)
-  install-environment    Check and install Linux command environment for this user
-  reinstall-environment  Requalify after an Arbor/provider upgrade; keep the previous authority
-  backup                 Create a consistent user data backup (--to <dir>)
-  verify-backup          Verify backup integrity (--from <dir>)
-  restore                Restore backup to a new data directory (--from <dir> --data-dir <new-dir>)
+Core Service:
+  open [path]              Start Arbor and open the Web workbench (default)
+  start [path]             Start Arbor daemon in the background
+  stop                     Gracefully stop the local daemon
+  restart                  Restart the local daemon
+  status                   Show service status, port, and data context
+  logs                     View daemon logs
+  doctor                   Run full readiness diagnostics
+  upgrade                  Auto-backup and upgrade local v1.0.0+ user database
 
-Options:
-  --port <port>          Local web port (default: 8787)
-  --data-dir <path>      Local data directory (overrides ARBOR_DB)
-  --project-root <path>  Directory admitted as the project files Profile
-  --lang <zh-CN|en>      CLI output language (zh-CN or en)
-  --check                Inspect upgrade readiness without modifying the database
-  --stop                 Stop a running Arbor service before upgrading
-  --no-open              Start without opening a browser
-  --help                 Show this help
-  --version              Show the Arbor version
+Command Groups:
+  sandbox <subcommand>     Manage Linux sandbox (status | check | setup)
+  backup <subcommand>      Manage data backups (create | verify | restore | list)
+  config <subcommand>      Inspect and validate config (path | show | validate)
+  models <subcommand>      List and test model deployments (list | test)
+
+Global Options:
+  -C, --cd <path>          Project directory (equivalent to positional [path])
+  -p, --port <port>        Local HTTP port (default: 8787)
+  -c, --config <path>      Explicit primary config file path
+      --data-dir <path>    Isolated data directory (contains all state & config)
+      --lang <zh-CN|en>    Output language (defaults to ARBOR_LANG / LANG)
+      --json               Output structured JSON to stdout
+  -q, --quiet              Quiet mode; print only essential output or errors
+  -h, --help               Show help for the current command
+  -v, --version            Show Arbor version
+
+Run "arbor <command> --help" for subcommand options.
 `,
+  },
+};
+
+const SUBCOMMAND_HELP = {
+  "zh-CN": {
+    open: `用法：arbor open [path] [options]\n\n启动 Arbor 服务并打开 Web 工作台。\n\n选项：\n      --no-browser         仅启动服务，不自动打开浏览器\n`,
+    start: `用法：arbor start [path] [options]\n\n启动 Arbor 守护进程（默认后台运行）。\n\n选项：\n      --foreground         在前台运行（适配 systemd 等进程管理器）\n`,
+    stop: `用法：arbor stop [options]\n\n向当前上下文管理的 Arbor 守护进程发送 SIGTERM 并等待退出。\n`,
+    restart: `用法：arbor restart [options]\n\n优雅停止当前守护进程并重新在后台启动。\n`,
+    status: `用法：arbor status [options]\n\n显示守护进程运行状态、端口、数据目录与状态目录。\n`,
+    logs: `用法：arbor logs [options]\n\n查看守护进程日志。\n\n选项：\n  -f, --follow             持续跟踪新日志输出\n  -n, --lines <N>          显示的末尾行数（默认：50）\n`,
+    doctor: `用法：arbor doctor [options]\n\n执行全链路就绪诊断（构建产物、数据目录、沙箱、模型与服务状态）。\n`,
+    upgrade: `用法：arbor upgrade [options]\n\n自动备份并升级本地 v1.0.0+ 数据库。\n\n选项：\n      --check              仅检查升级状态，不写入修改\n      --stop               若服务正在运行，先停止后再升级\n`,
+    sandbox: `用法：arbor sandbox <subcommand> [options]\n\n管理本机 Linux 沙箱隔离环境。\n\n子命令：\n  status                   快速查看沙箱资格状态（秒级）\n  check                    运行 22 项真实 Linux 隔离与网络检查（约 3 分钟）\n  setup [--force]          初始化或强制重资格化沙箱权威\n`,
+    backup: `用法：arbor backup <subcommand> [options]\n\n管理一致性用户数据备份与恢复。\n\n子命令：\n  create <dir>             创建 DB + Blobs 一致性快照与 SHA-256 清单\n  verify <dir>             离线校验备份完整性与哈希\n  restore <dir> --data-dir <new-dir>  恢复至全新空目录并失效旧租约\n  list                     列出受管备份目录中的历史快照\n`,
+    config: `用法：arbor config <subcommand> [options]\n\n查看与校验生效的 Arbor 配置。\n\n子命令：\n  path                     打印所有生效的配置/数据/状态目录与文件路径\n  show                     打印脱敏后的生效配置（绝不输出明文密钥）\n  validate                 校验配置 Schema、0700/0600 权限与 SecretRef 可达性\n`,
+    models: `用法：arbor models <subcommand> [options]\n\n查看与测试已配置的模型部署。\n\n子命令：\n  list                     列出已配置的模型部署、L3 徽章与默认项\n  test [deployment-id]     执行单次最小连通性探活\n`,
+  },
+  en: {
+    open: `Usage: arbor open [path] [options]\n\nStart Arbor and open the Web workbench.\n\nOptions:\n      --no-browser         Start the server without opening a browser\n`,
+    start: `Usage: arbor start [path] [options]\n\nStart the Arbor daemon (background by default).\n\nOptions:\n      --foreground         Run in the foreground (for systemd / supervisors)\n`,
+    stop: `Usage: arbor stop [options]\n\nSend SIGTERM to the managed Arbor daemon and wait for shutdown.\n`,
+    restart: `Usage: arbor restart [options]\n\nStop the managed daemon (if running) and start it again in the background.\n`,
+    status: `Usage: arbor status [options]\n\nShow daemon status, port, data context, and state directory.\n`,
+    logs: `Usage: arbor logs [options]\n\nView daemon log output.\n\nOptions:\n  -f, --follow             Follow log output\n  -n, --lines <N>          Number of trailing lines to show (default: 50)\n`,
+    doctor: `Usage: arbor doctor [options]\n\nRun full readiness diagnostics (artifacts, data, sandbox, models, service).\n`,
+    upgrade: `Usage: arbor upgrade [options]\n\nAuto-backup and upgrade local v1.0.0+ user database.\n\nOptions:\n      --check              Inspect upgrade readiness without modifying the database\n      --stop               Stop a running Arbor service before upgrading\n`,
+    sandbox: `Usage: arbor sandbox <subcommand> [options]\n\nManage the local Linux sandbox environment.\n\nSubcommands:\n  status                   Quickly inspect Linux sandbox qualification status\n  check                    Run 22 real Linux isolation/network checks (~3 minutes)\n  setup [--force]          Initialize or force-requalify the sandbox authority\n`,
+    backup: `Usage: arbor backup <subcommand> [options]\n\nManage consistent user data backups and restores.\n\nSubcommands:\n  create <dir>             Create a DB + Blobs snapshot with SHA-256 manifest\n  verify <dir>             Verify backup integrity and checksums offline\n  restore <dir> --data-dir <new-dir>  Restore into a fresh directory\n  list                     List managed historical backup snapshots\n`,
+    config: `Usage: arbor config <subcommand> [options]\n\nInspect and validate effective Arbor configuration.\n\nSubcommands:\n  path                     Print all effective config, data, and state paths\n  show                     Print redacted effective configuration (never raw secrets)\n  validate                 Validate schema, 0700/0600 permissions, and SecretRef reachability\n`,
+    models: `Usage: arbor models <subcommand> [options]\n\nList and test configured model deployments.\n\nSubcommands:\n  list                     List configured deployments, L3 badges, and default\n  test [deployment-id]     Run a single minimal connectivity probe\n`,
   },
 };
 
@@ -219,15 +271,35 @@ export const formatCliMessage = (key, locale = "en", params = {}) => {
   );
 };
 
+export const formatCliHelp = (topic = "root", locale = "en") => {
+  const safeLocale = locale === "zh-CN" ? "zh-CN" : "en";
+  if (topic === "root" || !Object.hasOwn(SUBCOMMAND_HELP[safeLocale], topic)) {
+    return formatCliMessage("cli.help.text", safeLocale);
+  }
+  return SUBCOMMAND_HELP[safeLocale][topic];
+};
+
+export const shouldUseColor = (stream = process.stdout, env = process.env) => {
+  if (env.NO_COLOR !== undefined && env.NO_COLOR !== "") return false;
+  if (env.TERM === "dumb") return false;
+  return Boolean(stream?.isTTY);
+};
+
 const CLI_VALUE_FLAGS = new Set([
   "--lang",
+  "-p",
   "--port",
   "--data-dir",
+  "-C",
+  "--cd",
   "--project-root",
   "--from",
   "--to",
   "--db",
+  "-c",
   "--config",
+  "-n",
+  "--lines",
 ]);
 
 export const resolveCliCommand = (argv, commands) => {

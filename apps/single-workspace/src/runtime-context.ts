@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -8,6 +9,25 @@ import {
 
 const nonEmpty = (value: string | undefined): string | undefined =>
   value !== undefined && value.length > 0 ? value : undefined;
+
+const pathExists = (targetPath: string): boolean => {
+  try {
+    statSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const pickWithLegacyFallback = (
+  primaryPath: string,
+  legacyPath: string,
+): string =>
+  pathExists(primaryPath)
+    ? primaryPath
+    : pathExists(legacyPath)
+      ? legacyPath
+      : primaryPath;
 
 const isFileDatabase = (value: string | undefined): value is string =>
   value !== undefined &&
@@ -57,7 +77,10 @@ export const resolveDaemonRuntimePaths = (
     explicitBlobDir !== undefined
       ? resolve(explicitBlobDir)
       : isFileDatabase(databaseFile) || envDataDir !== undefined
-        ? resolve(dataDir, ".blobs")
+        ? pickWithLegacyFallback(
+            resolve(dataDir, "blobs"),
+            resolve(dataDir, ".blobs"),
+          )
         : undefined;
   return {
     databaseFile,
@@ -74,6 +97,23 @@ export const resolveArborConfigDir = (): string => {
   const xdgConfigHome = nonEmpty(process.env.XDG_CONFIG_HOME);
   const home = nonEmpty(process.env.HOME) ?? homedir();
   return resolve(xdgConfigHome ?? join(home, ".config"), "arbor");
+};
+
+/**
+ * Resolve the volatile runtime state directory honoring `ARBOR_STATE_DIR`,
+ * explicit `dataDir` isolation, then `XDG_STATE_HOME` / `$HOME/.local/state/arbor`.
+ */
+export const resolveArborStateDir = (dataDir?: string): string => {
+  const explicitStateDir = nonEmpty(process.env.ARBOR_STATE_DIR);
+  if (explicitStateDir !== undefined) {
+    return resolve(explicitStateDir);
+  }
+  if (dataDir !== undefined && dataDir.length > 0) {
+    return resolve(dataDir, "state");
+  }
+  const xdgStateHome = nonEmpty(process.env.XDG_STATE_HOME);
+  const home = nonEmpty(process.env.HOME) ?? homedir();
+  return resolve(xdgStateHome ?? join(home, ".local", "state"), "arbor");
 };
 
 /**
@@ -101,10 +141,10 @@ export const resolveVerificationRuntimeDirectory = (
     return resolve(dirname(resolve(envDatabaseFile)), "verification-runs");
   }
   const xdgDataHome = nonEmpty(process.env.XDG_DATA_HOME);
-  return resolve(
-    xdgDataHome ?? join(homedir(), ".local", "share"),
-    "Arbor",
-    "verification-runs",
+  const baseDataHome = xdgDataHome ?? join(homedir(), ".local", "share");
+  return pickWithLegacyFallback(
+    resolve(baseDataHome, "arbor", "verification-runs"),
+    resolve(baseDataHome, "Arbor", "verification-runs"),
   );
 };
 
