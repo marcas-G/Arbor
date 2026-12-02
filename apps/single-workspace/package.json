@@ -13,7 +13,9 @@
   "files": [
     "dist",
     "src/transport/network-proxy-helper.ts",
-    "src/transport/network-proxy-helper.mjs"
+    "src/transport/network-proxy-helper.mjs",
+    "src/transport/git-credential-helper.mjs",
+    "src/qualified-models.manifest.json"
   ],
   "dependencies": {
     "@arbor/agent-runtime": "workspace:*",
@@ -34,7 +36,6 @@
     "@arbor/provider-runtime": "workspace:*",
     "@arbor/sandbox-local": "workspace:*",
     "@arbor/sandbox-native-posix": "workspace:*",
-    "@arbor/sandbox-windows": "workspace:*",
     "@arbor/secret-env": "workspace:*",
     "@arbor/secret-file": "workspace:*",
     "@arbor/tool-runtime": "workspace:*",

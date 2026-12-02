@@ -28,6 +28,7 @@ import {
   P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
   P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
   V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
+  V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
 } from "@arbor/persistence-sqlite";
 import { canonicalWorkContractJson, sha256Hex } from "@arbor/ports";
 import { SchemaUpgradeRefusal } from "../schema-upgrade-manifest.js";
@@ -104,6 +105,8 @@ export const migrationDescriptorByVersion = (
       return P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION;
     case 58:
       return V58_WORKSPACE_PERMISSION_MODE_MIGRATION;
+    case 59:
+      return V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION;
     default:
       return undefined;
   }

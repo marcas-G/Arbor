@@ -13,7 +13,7 @@ import {
   sqliteSchemaSignature,
   verifyP39ReportEvidence,
 } from "../schema-upgrade-manifest.js";
-import { PINNED_SCHEMA58_SIGNATURE } from "../schema-upgrade-pins.js";
+import { PINNED_SCHEMA59_SIGNATURE } from "../schema-upgrade-pins.js";
 import { validateWorkContractRevisionState } from "./descriptors.js";
 import { manifestStepState } from "./manifest-state.js";
 import { assertSourceUnchanged } from "./paths-and-source.js";
@@ -23,7 +23,7 @@ type PrimarySqlClient = Parameters<
   Parameters<typeof runP39SqliteMaintenanceWithPermit>[1]
 >[0];
 
-export const verifyFinalSchema58Invariants = (
+export const verifyFinalSchema59Invariants = (
   primary: PrimarySqlClient,
   manifest: SchemaUpgradeManifest,
   targetPath: string,
@@ -35,15 +35,15 @@ export const verifyFinalSchema58Invariants = (
         "PRAGMA user_version",
       ))[0]?.user_version,
     );
-    if (finalVersion !== 58)
+    if (finalVersion !== 59)
       throw new SchemaUpgradeRefusal(
-        `schema upgrade ended at ${finalVersion}, expected 58`,
+        `schema upgrade ended at ${finalVersion}, expected 59`,
       );
     validateWorkContractRevisionState(targetPath);
     const violations = yield* primary.unsafe("PRAGMA foreign_key_check");
     if (violations.length > 0)
       throw new SchemaUpgradeRefusal(
-        "schema version 58 failed foreign_key_check",
+        "schema version 59 failed foreign_key_check",
       );
     const reconciliationTables = yield* primary.unsafe<{ name: string }>(
       `SELECT name FROM sqlite_master WHERE type='table' AND name IN (
@@ -131,11 +131,11 @@ export const verifyFinalSchema58Invariants = (
       );
     const finalDigest = logicalSqliteDigest(targetPath);
     if (finalDigest.length !== 64)
-      throw new SchemaUpgradeRefusal("version 58 logical digest is invalid");
+      throw new SchemaUpgradeRefusal("version 59 logical digest is invalid");
     if (source !== undefined) assertSourceUnchanged(source);
-    if (finalVersion === 58 && manifestStepState(manifest).version < 58) {
+    if (finalVersion === 59 && manifestStepState(manifest).version < 59) {
       throw new SchemaUpgradeRefusal(
-        "version 58 target lacks its final committed provenance record",
+        "version 59 target lacks its final committed provenance record",
       );
     }
   });
@@ -434,15 +434,15 @@ export const verifyReadOnlyNoOpTarget = async (
     validateWorkContractRevisionState(targetPath);
   }
   const digest = logicalSqliteDigest(targetPath);
-  const expectedVersion = 58;
-  const expectedSignature = PINNED_SCHEMA58_SIGNATURE;
+  const expectedVersion = 59;
+  const expectedSignature = PINNED_SCHEMA59_SIGNATURE;
   const signature = prefixSignatureForDigest(
     expectedVersion,
     descriptorHashesThrough(expectedVersion),
     digest,
   );
   if (
-    version !== 58 ||
+    version !== 59 ||
     state.version !== expectedVersion ||
     state.pending !== undefined ||
     state.isolated ||
@@ -455,7 +455,7 @@ export const verifyReadOnlyNoOpTarget = async (
     );
   }
   hooks.afterLatestVersionNoOpVerification?.({
-    userVersion: 58,
+    userVersion: 59,
     reopenedReadOnly: true,
   });
 };

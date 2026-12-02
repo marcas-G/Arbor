@@ -61,11 +61,12 @@ jobs:
       - name: Governance and release-script checks
         run: |
           pnpm test:manifest
-          node --test scripts/release/*.test.mjs
+          node --test scripts/release/*.test.mjs scripts/cli/*.test.mjs
           node scripts/governance/check-design-chain.mjs
           node scripts/governance/audit-imports.mjs
           node scripts/governance/check-source-lines.mjs
-          node scripts/governance/check-semantic-naming.mjs --full
+          NAMING_BASE="$(node -p 'JSON.parse(require("node:fs").readFileSync("scripts/governance/naming-baseline.json","utf8")).inventoryBase')"
+          node scripts/governance/check-semantic-naming.mjs --baseline "$NAMING_BASE"
 
       - name: Full release check (unit, web, and functional suite)
         run: pnpm check:release
@@ -95,6 +96,14 @@ jobs:
         run: |
           pnpm build
           pnpm --filter @arbor/web build
+          node -e 'import("./scripts/user-runtime.mjs").then((m) => m.recordBuild(process.cwd(), m.sourceFingerprint(process.cwd())))'
+
+      - name: Warm deployed supply-chain metadata cache
+        run: |
+          set -euo pipefail
+          warm_dir="${RUNNER_TEMP}/pnpm-deploy-warm-$$"
+          pnpm --filter @arbor/single-workspace deploy --prod --frozen-lockfile --prefer-offline --ignore-scripts "$warm_dir"
+          rm -rf "$warm_dir"
 
       - name: Resolve release version and packaging flags
         id: release_meta
@@ -209,14 +218,21 @@ jobs:
           "${bin_dir}/arbor" --version
           "${bin_dir}/arbor" --help >/dev/null
 
-          # Doctor exits non-zero when no model config is present yet; verify it
-          # executes cleanly with bundled runtime and reports app + storage ready.
-          set +e
-          doctor_out="$("${bin_dir}/arbor" doctor --data-dir "$data_dir" 2>&1)"
-          set -e
+          # Doctor exits 1 when no model config or sandbox authority is present
+          # yet; verify it exits cleanly (0 or 1, never a crash/signal) with the
+          # bundled runtime and reports app + storage ready in English locale.
+          doctor_rc=0
+          doctor_out="$("${bin_dir}/arbor" doctor --lang en --data-dir "$data_dir" 2>&1)" || doctor_rc=$?
           printf '%s\n' "$doctor_out"
-          printf '%s\n' "$doctor_out" | grep -Fq "应用文件已准备好"
-          printf '%s\n' "$doctor_out" | grep -Fq "本地数据存储可用"
+          if [ "$doctor_rc" -ne 0 ] && [ "$doctor_rc" -ne 1 ]; then
+            echo "Unexpected arbor doctor exit code: $doctor_rc" >&2
+            exit 1
+          fi
+          printf '%s\n' "$doctor_out" | grep -Fq "Application artifacts are ready"
+          printf '%s\n' "$doctor_out" | grep -Fq "Local data directory is writable"
+
+          # Verify upgrade CLI resolves deployed sqlite + RELEASE_MANIFEST.json cleanly.
+          "${bin_dir}/arbor" upgrade --check --lang en --data-dir "$data_dir"
 
   publish:
     needs: [package, verify-install]

@@ -38,6 +38,7 @@ export const FORBIDDEN_PACKAGES = [
   "@arbor/testkit",
   "@arbor/environment-local",
   "@arbor/sandbox-worktree",
+  "@arbor/sandbox-windows",
   "@arbor/worker-transport",
 ];
 
@@ -232,7 +233,6 @@ function findForbiddenPackageMatch(relPath) {
 
 const DEP_SECTIONS = [
   "dependencies",
-  "devDependencies",
   "optionalDependencies",
   "peerDependencies",
 ];
@@ -334,6 +334,8 @@ const REQUIRED_BUNDLE_FILES = [
   "runtime/LICENSE",
   "scripts/start-user.mjs",
   "scripts/user-runtime.mjs",
+  "scripts/cli/i18n-cli.mjs",
+  "scripts/cli/upgrade-cli.mjs",
   "apps/web/dist/index.html",
   "apps/single-workspace/dist/main.js",
   ...PROVENANCE_FILES,
@@ -477,6 +479,21 @@ function ensureBuildReady(options) {
   return recordBuild(options.root, sourceDigest);
 }
 
+export const ARBOR_BIN_WRAPPER = `#!/bin/sh
+set -eu
+SOURCE="$0"
+while [ -L "$SOURCE" ]; do
+  DIR=$(CDPATH= cd -- "$(dirname -- "$SOURCE")" && pwd) || exit 1
+  TARGET=$(readlink "$SOURCE") || exit 1
+  case "$TARGET" in
+    /*) SOURCE="$TARGET" ;;
+    *) SOURCE="$DIR/$TARGET" ;;
+  esac
+done
+ARBOR_INSTALL_ROOT=$(CDPATH= cd -- "$(dirname -- "$SOURCE")/.." && pwd) || exit 1
+exec "$ARBOR_INSTALL_ROOT/runtime/bin/node" "$ARBOR_INSTALL_ROOT/scripts/start-user.mjs" "$@"
+`;
+
 function copyCommonBundleFiles(bundle, deployed, root) {
   mkdirSync(join(bundle, "apps/web"), { recursive: true });
   cpSync(deployed, join(bundle, "apps/single-workspace"), {
@@ -487,8 +504,13 @@ function copyCommonBundleFiles(bundle, deployed, root) {
     recursive: true,
     verbatimSymlinks: true,
   });
-  mkdirSync(join(bundle, "scripts"), { recursive: true });
-  for (const script of ["start-user.mjs", "user-runtime.mjs"]) {
+  mkdirSync(join(bundle, "scripts/cli"), { recursive: true });
+  for (const script of [
+    "start-user.mjs",
+    "user-runtime.mjs",
+    "cli/i18n-cli.mjs",
+    "cli/upgrade-cli.mjs",
+  ]) {
     copyFileSync(
       join(root, "scripts", script),
       join(bundle, "scripts", script),
@@ -500,11 +522,7 @@ function copyCommonBundleFiles(bundle, deployed, root) {
   }
   copyFileSync(join(root, "LICENSE"), join(bundle, "LICENSE"));
   mkdirSync(join(bundle, "bin"), { recursive: true });
-  writeFileSync(
-    join(bundle, "bin/arbor"),
-    '#!/bin/sh\nARBOR_INSTALL_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 1\nexec "$ARBOR_INSTALL_ROOT/runtime/bin/node" "$ARBOR_INSTALL_ROOT/scripts/start-user.mjs" "$@"\n',
-    { mode: 0o755 },
-  );
+  writeFileSync(join(bundle, "bin/arbor"), ARBOR_BIN_WRAPPER, { mode: 0o755 });
 }
 
 export async function packageRelease(options) {

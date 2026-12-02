@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -209,4 +209,30 @@ test("start-user.mjs supports bilingual status, doctor, help, and upgrade comman
   assert.equal(helpEn.status, 0);
   assert.match(helpEn.stdout, /upgrade/u);
   assert.match(helpEn.stdout, /--lang/u);
+});
+
+test("upgrade-cli resolves deployed node_modules/@arbor/persistence-sqlite and RELEASE_MANIFEST.json", async () => {
+  const { readTargetVersion, resolvePersistenceSqliteDistPath } = await import(
+    "./upgrade-cli.mjs"
+  );
+  const bundleRoot = scratchDir("deployed-bundle");
+  const deployedSqlite = join(
+    bundleRoot,
+    "apps/single-workspace/node_modules/@arbor/persistence-sqlite/dist/index.js",
+  );
+  mkdirSync(
+    join(
+      bundleRoot,
+      "apps/single-workspace/node_modules/@arbor/persistence-sqlite/dist",
+    ),
+    { recursive: true },
+  );
+  writeFileSync(deployedSqlite, "export const CURRENT_SCHEMA_VERSION = 59;\n");
+  writeFileSync(
+    join(bundleRoot, "RELEASE_MANIFEST.json"),
+    JSON.stringify({ version: "1.2.3" }),
+  );
+
+  assert.equal(readTargetVersion(bundleRoot), "1.2.3");
+  assert.equal(resolvePersistenceSqliteDistPath(bundleRoot), deployedSqlite);
 });

@@ -14,23 +14,17 @@ import type {
   SandboxProcessPolicy,
   TrustedHostConfigurationSourceService,
 } from "@arbor/ports";
-import { SANDBOX_ENV_ALLOWLIST, sha256Hex } from "@arbor/ports";
-import {
-  fixedWindowsNativeProductionArtifactPaths,
-  inspectWindowsNativeQualificationForRegistryEntryV3,
-  type WindowsNativeQualificationIo,
-} from "@arbor/sandbox-windows";
+import { sha256Hex } from "@arbor/ports";
 import { Effect } from "effect";
 import { sandboxPolicyCurrentHostV1 } from "../current-sandbox-authority-snapshot-port.js";
-import { loadSandboxAuthorityBundleSnapshotCurrent } from "../sandbox-authority-bundle.js";
 
 export interface MaterializedSandboxProcessPolicy {
   readonly policy: SandboxProcessPolicy;
   readonly mounts: ReadonlyArray<SandboxMountBinding>;
 }
 
-/** Pre-effect identity gate. Reopens current source/high-water and every fixed
- * installed artifact; a previous capability probe is not enough. */
+/** Windows native sandbox is retired from Linux-only v1.0.0 production
+ * composition (CONV-06) and always fails closed as Unavailable. */
 export const inspectWindowsQualificationAtSandboxAdmission = (input: {
   readonly source: TrustedHostConfigurationSourceService | undefined;
   readonly now: string;
@@ -45,47 +39,21 @@ export const inspectWindowsQualificationAtSandboxAdmission = (input: {
     | "profile"
     | "networkPolicy"
   >;
-  readonly io?: WindowsNativeQualificationIo;
-}) =>
-  Effect.gen(function* () {
+  readonly io?: unknown;
+}): Effect.Effect<{
+  readonly _tag: "Unavailable" | "ManifestVerified";
+  readonly reason?: string;
+}> =>
+  Effect.sync(() => {
+    void input;
     const currentHost = sandboxPolicyCurrentHostV1();
-    if (currentHost === undefined || currentHost.osFamily !== "Windows")
+    if (currentHost === undefined || currentHost.osFamily !== "Windows") {
       return { _tag: "Unavailable" as const, reason: "WindowsHostRequired" };
-    const current = yield* loadSandboxAuthorityBundleSnapshotCurrent(
-      input.source,
-      input.now,
-      SANDBOX_ENV_ALLOWLIST,
-    );
-    if (current._tag !== "Available" || current.snapshot.bundle.version !== 3)
-      return {
-        _tag: "Unavailable" as const,
-        reason: "TrustCurrentnessMismatch",
-      };
-    const row = current.snapshot.bundle.providerRegistry.entries.find(
-      (entry) =>
-        entry.providerId === input.summary.providerId &&
-        entry.providerVersion === input.summary.providerVersion &&
-        entry.capabilityRevision === input.summary.capabilityRevision &&
-        entry.osFamily === input.summary.osFamily &&
-        entry.osBuild === input.summary.osBuild &&
-        entry.tuple.profile === input.summary.profile &&
-        entry.tuple.networkMode === input.summary.networkPolicy.mode &&
-        entry.qualificationEvidenceRef ===
-          input.summary.qualificationEvidenceRef,
-    );
-    if (row === undefined)
-      return {
-        _tag: "Unavailable" as const,
-        reason: "RegistryQualificationBindingMismatch",
-      };
-    return inspectWindowsNativeQualificationForRegistryEntryV3(
-      fixedWindowsNativeProductionArtifactPaths(),
-      row,
-      current.snapshot,
-      currentHost,
-      input.now,
-      input.io,
-    );
+    }
+    return {
+      _tag: "Unavailable" as const,
+      reason: "WindowsSandboxUnsupportedInLinuxRelease",
+    };
   });
 
 export const exactSupportedOsProviderEntry = (

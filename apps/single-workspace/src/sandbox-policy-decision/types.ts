@@ -30,7 +30,6 @@ import type {
   WorktreeStoreError,
   WorktreeStoreService,
 } from "@arbor/ports";
-import type { WindowsNativeQualificationIo } from "@arbor/sandbox-windows";
 import { Effect, type Option } from "effect";
 
 export type DecisionAuthority = SandboxPolicyPreparationAuthority;
@@ -92,7 +91,7 @@ export interface SandboxPolicyDecisionPreparationDependencies {
   readonly clock: Pick<ClockService, "now">;
   readonly authoritySnapshot: SandboxAuthorityBundleSnapshotCurrent | undefined;
   /** Test-only filesystem seam. Production uses the verifier's fixed paths. */
-  readonly qualificationIo?: WindowsNativeQualificationIo;
+  readonly qualificationIo?: unknown;
   /** Process-local qualification observer. It is absent in production and
    * never participates in a decision, persistence, or wire contract. */
   readonly qualificationProbe?: SandboxPolicyDecisionPreparationQualificationProbe;

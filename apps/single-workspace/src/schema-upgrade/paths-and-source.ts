@@ -196,7 +196,7 @@ export const validatePathSet = (
 export const assertSourcePrefix = (version: number): void => {
   if (!SUPPORTED_SOURCE_VERSIONS.includes(version))
     throw new SchemaUpgradeRefusal(
-      `copy source schema ${version} is unsupported; expected 36–38 or 44–58`,
+      `copy source schema ${version} is unsupported; expected 36–38 or 44–59`,
     );
 };
 
@@ -204,7 +204,7 @@ const verifySourcePrefixSchema = async (
   filename: string,
   version: number,
 ): Promise<void> => {
-  if (version >= 44 && version <= 58) {
+  if (version >= 44 && version <= 59) {
     const expected = PINNED_SCHEMA_SIGNATURES[version] ?? "";
     if (
       expected.length !== 64 ||

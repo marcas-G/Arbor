@@ -14,6 +14,7 @@ import {
   CURRENT_MIGRATIONS,
   CURRENT_SCHEMA_VERSION,
 } from "@arbor/persistence-sqlite";
+import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createManagedBackup,
@@ -239,6 +240,67 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
         )
         .get();
       expect(table).toEqual({ name: "v101_notes" });
+    } finally {
+      postDb.close();
+    }
+  }, 60_000);
+
+  it("honors foreignKeysOff and onApply during staged user database migrations", async () => {
+    const dir = makeScratchDir("upgrade-fk-onapply");
+    const dbFile = join(dir, "arbor.db");
+    await migrateUserDatabase({
+      databaseFile: dbFile,
+      reportDatabaseFile: join(dir, "p39-report.db"),
+    });
+
+    let onApplyCapturedAt: string | undefined;
+    const migrationsWithHooks = [
+      ...CURRENT_MIGRATIONS,
+      {
+        id: 60,
+        name: "synthetic_v1_1_fk_and_onapply",
+        requiresUserVersion: 59,
+        foreignKeysOff: true,
+        sql: "CREATE TABLE v110_hook_audit (id TEXT PRIMARY KEY, captured_at TEXT NOT NULL);",
+        onApply: (sql: unknown, context?: { readonly capturedAt?: string }) =>
+          Effect.gen(function* () {
+            onApplyCapturedAt = context?.capturedAt;
+            const client = sql as {
+              readonly unsafe: (
+                statement: string,
+                params?: ReadonlyArray<unknown>,
+              ) => Effect.Effect<ReadonlyArray<unknown>, never>;
+            };
+            yield* client.unsafe(
+              `INSERT INTO v110_hook_audit (id, captured_at) VALUES ('row-1', '${context?.capturedAt ?? "missing"}')`,
+            );
+          }),
+      },
+    ];
+
+    const result = await migrateUserDatabase({
+      databaseFile: dbFile,
+      migrations: migrationsWithHooks,
+      targetSchemaVersion: 60,
+      targetReleaseVersion: "1.1.0",
+      now: () => "2026-12-02T00:00:00.000Z",
+    });
+
+    expect(result.status).toBe("migrated");
+    expect(result.schemaVersion).toBe(60);
+    expect(onApplyCapturedAt).toBe("2026-12-02T00:00:00.000Z");
+
+    const postDb = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      const row = postDb
+        .prepare(
+          "SELECT id, captured_at FROM v110_hook_audit WHERE id = 'row-1'",
+        )
+        .get() as { id: string; captured_at: string } | undefined;
+      expect(row).toEqual({
+        id: "row-1",
+        captured_at: "2026-12-02T00:00:00.000Z",
+      });
     } finally {
       postDb.close();
     }
