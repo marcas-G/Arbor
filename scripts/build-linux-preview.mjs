@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  CLI_SCRIPT_FILES,
   currentBuild,
   recordBuild,
   recordDeploymentBuild,
@@ -87,16 +88,8 @@ try {
     verbatimSymlinks: true,
   });
   mkdirSync(join(bundle, "scripts/cli"), { recursive: true });
-  for (const script of [
-    "start-user.mjs",
-    "user-runtime.mjs",
-    "cli/i18n-cli.mjs",
-    "cli/upgrade-cli.mjs",
-  ])
-    copyFileSync(
-      join(root, "scripts", script),
-      join(bundle, "scripts", script),
-    );
+  for (const script of CLI_SCRIPT_FILES)
+    copyFileSync(join(root, script), join(bundle, script));
   // The offline upgrader checks the accepted typed backfill source pins.
   // Ship those exact audit inputs; never bypass the pins in a distribution.
   const provenanceFiles = [

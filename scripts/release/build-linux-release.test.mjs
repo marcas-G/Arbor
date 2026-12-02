@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { recordDeploymentBuild } from "../user-runtime.mjs";
+import { CLI_SCRIPT_FILES, recordDeploymentBuild } from "../user-runtime.mjs";
 import {
   ALLOWED_BUNDLE_SRC_TS,
   ARBOR_BIN_WRAPPER,
@@ -47,10 +47,7 @@ function createCleanBundleFixture(bundle) {
     "RELEASE_MANIFEST.json",
     "runtime/bin/node",
     "runtime/LICENSE",
-    "scripts/start-user.mjs",
-    "scripts/user-runtime.mjs",
-    "scripts/cli/i18n-cli.mjs",
-    "scripts/cli/upgrade-cli.mjs",
+    ...CLI_SCRIPT_FILES,
     "apps/web/dist/index.html",
     "apps/single-workspace/dist/main.js",
     ...ALLOWED_BUNDLE_SRC_TS,
@@ -491,11 +488,12 @@ function sha256FileForTest(file) {
     .split(/\s+/u)[0];
 }
 
-test("assertReleaseBundleStructure requires scripts/cli/{i18n-cli,upgrade-cli}.mjs", () => {
-  for (const requiredCli of [
-    "scripts/cli/i18n-cli.mjs",
-    "scripts/cli/upgrade-cli.mjs",
-  ]) {
+test("assertReleaseBundleStructure requires all scripts/cli/*.mjs modules", () => {
+  const requiredCliFiles = CLI_SCRIPT_FILES.filter((f) =>
+    f.startsWith("scripts/cli/"),
+  );
+  assert.ok(requiredCliFiles.length >= 6);
+  for (const requiredCli of requiredCliFiles) {
     withTempDir((dir) => {
       createCleanBundleFixture(dir);
       rmSync(join(dir, requiredCli));

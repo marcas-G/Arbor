@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { TrustedHostConfigurationSourceService } from "@arbor/ports";
@@ -16,6 +16,15 @@ export interface DefaultSandboxAuthorityPaths {
 const nonEmpty = (value: string | undefined): string | undefined =>
   value !== undefined && value.length > 0 ? value : undefined;
 
+const pathExists = (targetPath: string): boolean => {
+  try {
+    statSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const isFileDatabasePath = (value: string | undefined): value is string =>
   value !== undefined &&
   value.length > 0 &&
@@ -31,6 +40,17 @@ export const defaultSandboxAuthorityPaths =
     const explicitDataDir = nonEmpty(process.env.ARBOR_DATA_DIR);
     const explicitDb = process.env.ARBOR_DB;
     const xdgDataHome = nonEmpty(process.env.XDG_DATA_HOME);
+    const baseDataHome = xdgDataHome ?? join(homedir(), ".local", "share");
+    const primaryDefaultRoot = resolve(
+      baseDataHome,
+      "arbor",
+      "sandbox-authority",
+    );
+    const legacyDefaultRoot = resolve(
+      baseDataHome,
+      "Arbor",
+      "sandbox-authority",
+    );
     const protectedRoot =
       explicitAuthority !== undefined
         ? resolve(explicitAuthority)
@@ -38,11 +58,9 @@ export const defaultSandboxAuthorityPaths =
           ? resolve(explicitDataDir, "sandbox-authority")
           : isFileDatabasePath(explicitDb)
             ? resolve(dirname(resolve(explicitDb)), "sandbox-authority")
-            : resolve(
-                xdgDataHome ?? join(homedir(), ".local", "share"),
-                "Arbor",
-                "sandbox-authority",
-              );
+            : !pathExists(primaryDefaultRoot) && pathExists(legacyDefaultRoot)
+              ? legacyDefaultRoot
+              : primaryDefaultRoot;
     return {
       protectedRoot,
       sourceFile: join(protectedRoot, "authority-bundle.json"),
@@ -64,10 +82,10 @@ export const defaultSandboxAuthoritySource = ():
   | undefined => {
   const paths = defaultSandboxAuthorityPaths();
   if (
-    !existsSync(paths.protectedRoot) ||
-    !existsSync(paths.sourceFile) ||
-    !existsSync(paths.highWaterFile) ||
-    !existsSync(paths.forensicDirectory)
+    !pathExists(paths.protectedRoot) ||
+    !pathExists(paths.sourceFile) ||
+    !pathExists(paths.highWaterFile) ||
+    !pathExists(paths.forensicDirectory)
   )
     return undefined;
   try {

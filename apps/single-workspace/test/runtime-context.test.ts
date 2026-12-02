@@ -66,6 +66,12 @@ describe("single daemon runtime context resolution", () => {
     vi.stubEnv("ARBOR_DATA_DIR", "");
     vi.stubEnv("ARBOR_DB", "");
     expect(defaultSandboxAuthorityPaths().protectedRoot).toBe(
+      resolve(xdgData, "arbor", "sandbox-authority"),
+    );
+
+    // Dual-read fallback when legacy Arbor/sandbox-authority exists and new does not
+    mkdirSync(join(xdgData, "Arbor", "sandbox-authority"), { recursive: true });
+    expect(defaultSandboxAuthorityPaths().protectedRoot).toBe(
       resolve(xdgData, "Arbor", "sandbox-authority"),
     );
   });
@@ -95,16 +101,12 @@ describe("single daemon runtime context resolution", () => {
     vi.stubEnv("ARBOR_DB", join(isolatedDir, "arbor.db"));
 
     expect(findArborConfigFile()).toBeUndefined();
-    expect(defaultArborConfigPath()).toBe(
-      resolve(isolatedDir, "arbor.config.json"),
-    );
+    expect(defaultArborConfigPath()).toBe(resolve(isolatedDir, "config.json"));
 
     vi.stubEnv("ARBOR_DB", "");
     vi.stubEnv("ARBOR_DATA_DIR", isolatedDir);
     expect(findArborConfigFile()).toBeUndefined();
-    expect(defaultArborConfigPath()).toBe(
-      resolve(isolatedDir, "arbor.config.json"),
-    );
+    expect(defaultArborConfigPath()).toBe(resolve(isolatedDir, "config.json"));
   });
 
   it("fails closed when ARBOR_DATA_DIR and ARBOR_DB disagree and honors ARBOR_BLOB_DIR", () => {
@@ -157,7 +159,7 @@ describe("single daemon runtime context resolution", () => {
     );
 
     expect(resolveVerificationRuntimeDirectory(":memory:")).toBe(
-      resolve(xdgData, "Arbor", "verification-runs"),
+      resolve(xdgData, "arbor", "verification-runs"),
     );
   });
 
@@ -201,7 +203,7 @@ describe("single daemon runtime context resolution", () => {
     }
   });
 
-  it("honors overrides.databaseFile and unifies default blobRoot to .blobs", () => {
+  it("honors overrides.databaseFile and unifies default blobRoot to blobs with .blobs fallback", () => {
     const root = makeTempDir("arbor-ctx-override-db-");
     const overrideDir = join(root, "override-ctx");
     const xdgConfig = join(root, "xdg-config");
@@ -224,16 +226,22 @@ describe("single daemon runtime context resolution", () => {
     const paths = resolveDaemonRuntimePaths(overrideDb);
     expect(paths.databaseFile).toBe(overrideDb);
     expect(paths.dataDir).toBe(resolve(overrideDir));
-    expect(paths.blobRoot).toBe(resolve(overrideDir, ".blobs"));
+    expect(paths.blobRoot).toBe(resolve(overrideDir, "blobs"));
     expect(findArborConfigFile(overrideDb)).toBeUndefined();
     expect(defaultArborConfigPath(overrideDb)).toBe(
-      resolve(overrideDir, "arbor.config.json"),
+      resolve(overrideDir, "config.json"),
     );
     const config = productionSingleWorkspaceConfig({
       databaseFile: overrideDb,
     });
     expect(config.databaseFile).toBe(overrideDb);
-    expect(config.blobRoot).toBe(resolve(overrideDir, ".blobs"));
+    expect(config.blobRoot).toBe(resolve(overrideDir, "blobs"));
     expect(config.deployment).toBeUndefined();
+
+    // Legacy .blobs directory is honored when blobs/ does not exist
+    mkdirSync(join(overrideDir, ".blobs"), { recursive: true });
+    expect(resolveDaemonRuntimePaths(overrideDb).blobRoot).toBe(
+      resolve(overrideDir, ".blobs"),
+    );
   });
 });

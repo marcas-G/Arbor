@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  CLI_SCRIPT_FILES,
   currentBuild,
   recordBuild,
   recordDeploymentBuild,
@@ -332,10 +333,7 @@ const REQUIRED_BUNDLE_FILES = [
   "RELEASE_MANIFEST.json",
   "runtime/bin/node",
   "runtime/LICENSE",
-  "scripts/start-user.mjs",
-  "scripts/user-runtime.mjs",
-  "scripts/cli/i18n-cli.mjs",
-  "scripts/cli/upgrade-cli.mjs",
+  ...CLI_SCRIPT_FILES,
   "apps/web/dist/index.html",
   "apps/single-workspace/dist/main.js",
   ...PROVENANCE_FILES,
@@ -505,16 +503,8 @@ function copyCommonBundleFiles(bundle, deployed, root) {
     verbatimSymlinks: true,
   });
   mkdirSync(join(bundle, "scripts/cli"), { recursive: true });
-  for (const script of [
-    "start-user.mjs",
-    "user-runtime.mjs",
-    "cli/i18n-cli.mjs",
-    "cli/upgrade-cli.mjs",
-  ]) {
-    copyFileSync(
-      join(root, "scripts", script),
-      join(bundle, "scripts", script),
-    );
+  for (const script of CLI_SCRIPT_FILES) {
+    copyFileSync(join(root, script), join(bundle, script));
   }
   for (const name of PROVENANCE_FILES) {
     mkdirSync(dirname(join(bundle, name)), { recursive: true });

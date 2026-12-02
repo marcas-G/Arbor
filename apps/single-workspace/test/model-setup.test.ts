@@ -169,7 +169,7 @@ describe("first-run model configuration", () => {
 
     await service.save(input);
 
-    const savedPath = join(root, "arbor.config.json");
+    const savedPath = join(root, "config.json");
     expect(existsSync(savedPath)).toBe(true);
     const saved = JSON.parse(readFileSync(savedPath, "utf8"));
     expect(saved.runtime).toBeUndefined();
