@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  BUG_REPORT_REQUIRED_FIELD_IDS,
   checkRepositoryGovernanceLabels,
   diffLiveLabels,
   loadTemplatesFromDisk,
+  parseIssueFormMetadata,
   syncLiveLabels,
   validateIssueTemplates,
   validateLabelManifest,
@@ -55,6 +57,33 @@ test("validateLabelManifest rejects duplicates, invalid hex colors, and namespac
   );
 });
 
+test("bug_report.yml requires only 4 core fields and keeps triage fields optional", () => {
+  const templates = loadTemplatesFromDisk();
+  const parsed = parseIssueFormMetadata(templates.get("bug_report.yml"));
+  const requiredFieldIds = parsed.fields
+    .filter((field) => field.id !== null && field.required)
+    .map((field) => field.id);
+  assert.deepEqual(requiredFieldIds, BUG_REPORT_REQUIRED_FIELD_IDS);
+
+  const optionalIds = new Set(
+    parsed.fields
+      .filter((field) => field.id !== null && !field.required)
+      .map((field) => field.id),
+  );
+  for (const triageField of [
+    "area",
+    "severity",
+    "impact",
+    "acceptance_criteria",
+    "non_goals",
+  ]) {
+    assert.ok(
+      optionalIds.has(triageField),
+      `expected '${triageField}' to be optional in bug_report.yml`,
+    );
+  }
+});
+
 test("validateIssueTemplates rejects undeclared labels, blank_issues_enabled: true, and missing required fields", () => {
   const templates = loadTemplatesFromDisk();
   templates.set(
@@ -68,6 +97,12 @@ test("validateIssueTemplates rejects undeclared labels, blank_issues_enabled: tr
     templates
       .get("bug_report.yml")
       .replace('"type/bug"', '"type/nonexistent"')
+      .replace("id: steps_to_reproduce", "id: optional_notes"),
+  );
+  templates.set(
+    "technical_debt.yml",
+    templates
+      .get("technical_debt.yml")
       .replace("id: non_goals", "id: optional_notes"),
   );
 
@@ -88,7 +123,14 @@ test("validateIssueTemplates rejects undeclared labels, blank_issues_enabled: tr
   );
   assert.ok(
     result.errors.some((error) =>
-      error.includes("missing required field 'non_goals'"),
+      error.includes(
+        "bug_report.yml: missing required field 'steps_to_reproduce'",
+      ),
+    ),
+  );
+  assert.ok(
+    result.errors.some((error) =>
+      error.includes("technical_debt.yml: missing required field 'non_goals'"),
     ),
   );
 });

@@ -1,0 +1,44 @@
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - wontfix
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking-change
+    - title: Features
+      labels:
+        - type/feature
+        - type/enhancement
+    - title: Bug Fixes & Regressions
+      labels:
+        - type/bug
+        - type/regression
+    - title: Security
+      labels:
+        - type/security
+    - title: Performance
+      labels:
+        - type/performance
+    - title: Documentation
+      labels:
+        - type/documentation
+    - title: Dependencies
+      labels:
+        - dependencies
+        - github_actions
+        - javascript
+    - title: CI, Build & Maintenance
+      labels:
+        - type/ci
+        - type/build
+        - type/refactor
+        - type/testing
+        - type/technical-debt
+        - type/governance
+        - area/governance
+    - title: Other Changes
+      labels:
+        - "*"
