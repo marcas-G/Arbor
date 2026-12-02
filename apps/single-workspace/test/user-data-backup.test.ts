@@ -436,5 +436,51 @@ describe.skipIf(process.platform !== "linux")(
         createUserDataBackup(fixture.databaseFilename, backupPath()),
       ).resolves.toBeDefined();
     });
+
+    it("backs up, verifies, and restores CAS blobs stored in <dataDir>/blobs matching user-runtime", async () => {
+      const runtimeBlobDir = join(fixture.directory, "blobs");
+      mkdirSync(runtimeBlobDir, { mode: 0o700, recursive: true });
+      const content = "real daemon CAS blob written under <dataDir>/blobs";
+      const ref = digest(content);
+      writeFileSync(join(runtimeBlobDir, ref), content, { mode: 0o600 });
+      const database = new DatabaseSync(fixture.databaseFilename);
+      try {
+        sessionAttachment(database, ref);
+      } finally {
+        database.close();
+      }
+      // 1. Auto-resolves <dirname(source)>/blobs when blobDir is omitted.
+      const autoBackupDir = join(fixture.directory, "backup-auto");
+      const autoReport = await createUserDataBackup(
+        fixture.databaseFilename,
+        autoBackupDir,
+      );
+      expect(
+        autoReport.files.some((file) => file.path === `arbor.db.blobs/${ref}`),
+      ).toBe(true);
+      expect(verifyUserDataBackup(autoBackupDir)).toEqual(autoReport);
+
+      // 2. Explicit blobDir threads through create -> verify -> restore into <restoredDataDir>/blobs.
+      const explicitBackupDir = join(fixture.directory, "backup-explicit");
+      const explicitReport = await createUserDataBackup(
+        fixture.databaseFilename,
+        explicitBackupDir,
+        { blobDir: runtimeBlobDir },
+      );
+      expect(
+        explicitReport.files.some(
+          (file) => file.path === `arbor.db.blobs/${ref}`,
+        ),
+      ).toBe(true);
+      expect(verifyUserDataBackup(explicitBackupDir)).toEqual(explicitReport);
+
+      const restoredDir = restoredPath();
+      const restoredBlobDir = join(restoredDir, "blobs");
+      await restoreUserDataBackup(explicitBackupDir, restoredDir, {
+        blobDir: restoredBlobDir,
+      });
+      expect(readFileSync(join(restoredBlobDir, ref), "utf8")).toBe(content);
+      expect(existsSync(join(restoredDir, "arbor.db.blobs"))).toBe(false);
+    });
   },
 );

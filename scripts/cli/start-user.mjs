@@ -395,6 +395,7 @@ const launchDaemon = async ({ background }) => {
     try {
       const migrated = await migrateUserDatabase({
         databaseFile,
+        blobDir: runtimeContext.blobDir,
         reportDatabaseFile: `${databaseFile}.initialization-report.db`,
         targetReleaseVersion: packageVersion,
       });
@@ -576,6 +577,7 @@ const run = async () => {
       root,
       command: subcommand,
       databaseFile,
+      blobDir: runtimeContext.blobDir,
       locale,
       to: subcommand === "create" ? (args[0] ?? flags.to) : flags.to,
       from:
@@ -619,6 +621,7 @@ const run = async () => {
     return runUpgradeCli({
       root,
       databaseFile,
+      blobDir: runtimeContext.blobDir,
       url,
       locale,
       checkOnly: flags.check,

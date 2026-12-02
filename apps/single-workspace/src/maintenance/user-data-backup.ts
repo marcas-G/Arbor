@@ -423,10 +423,47 @@ const directoryEntries = (directory: string, pattern: RegExp): string[] => {
     .sort();
 };
 
+const pathExistsNoFollow = (path: string): boolean => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw cause;
+  }
+};
+
+const nonEmptyPath = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
+};
+
+const resolveSourceBlobDir = (
+  source: string,
+  explicitBlobDir?: string,
+): string => {
+  const explicit = nonEmptyPath(explicitBlobDir);
+  if (explicit !== undefined) return resolve(explicit);
+  const fromEnv = nonEmptyPath(process.env.ARBOR_BLOB_DIR);
+  if (fromEnv !== undefined) return resolve(fromEnv);
+  const dataDir = dirname(source);
+  const primary = join(dataDir, "blobs");
+  if (pathExistsNoFollow(primary)) return primary;
+  const legacyHidden = join(dataDir, ".blobs");
+  if (pathExistsNoFollow(legacyHidden)) return legacyHidden;
+  return `${source}.blobs`;
+};
+
 export interface UserDataBackupOptions {
   readonly expectedSchemaVersion?: number;
   readonly disableTmpFallback?: boolean;
   readonly online?: boolean;
+  readonly blobDir?: string;
+}
+
+export interface UserDataRestoreOptions {
+  readonly expectedSchemaVersion?: number;
+  readonly blobDir?: string;
 }
 
 /** Stopped-service backup (or online daemon backup when `options.online` is true). */
@@ -447,7 +484,7 @@ export const createUserDataBackup = async (
     try {
       validateDatabase(database, expectedSchemaVersion);
       const refs = referencedBlobs(database);
-      const persistent = `${source}.blobs`;
+      const persistent = resolveSourceBlobDir(source, options.blobDir);
       const blobNames = new Set([
         ...directoryEntries(persistent, casPattern),
         ...refs,
@@ -630,7 +667,7 @@ export const verifyUserDataBackup = (
 export const restoreUserDataBackup = async (
   directory: string,
   destination: string,
-  options: { readonly expectedSchemaVersion?: number } = {},
+  options: UserDataRestoreOptions = {},
 ): Promise<{ readonly invalidatedLeases: number }> => {
   const expectedSchemaVersion =
     options.expectedSchemaVersion ?? CURRENT_SCHEMA_VERSION;
@@ -642,13 +679,21 @@ export const restoreUserDataBackup = async (
     "Restore incomplete; do not start Arbor here.\n",
   );
   syncDirectory(target);
-  mkdirSync(join(target, "arbor.db.blobs"), { mode: 0o700 });
+  const explicitBlobDir = nonEmptyPath(options.blobDir);
+  const restoredBlobDir =
+    explicitBlobDir !== undefined
+      ? newDirectory(explicitBlobDir)
+      : (() => {
+          const defaultBlobDir = join(target, "arbor.db.blobs");
+          mkdirSync(defaultBlobDir, { mode: 0o700 });
+          return defaultBlobDir;
+        })();
   mkdirSync(join(target, "arbor.db.project-directories"), { mode: 0o700 });
   for (const file of manifest.files) {
-    const info = inspectOrCopy(
-      join(source, file.path),
-      join(target, file.path),
-    );
+    const destinationPath = file.path.startsWith("arbor.db.blobs/")
+      ? join(restoredBlobDir, file.path.slice("arbor.db.blobs/".length))
+      : join(target, file.path);
+    const info = inspectOrCopy(join(source, file.path), destinationPath);
     if (info.bytes !== file.bytes || info.sha256 !== file.sha256)
       refuse("backup-changed-during-restore");
   }
@@ -703,7 +748,7 @@ export const restoreUserDataBackup = async (
     },
     5000,
   );
-  syncDirectory(join(target, "arbor.db.blobs"));
+  syncDirectory(restoredBlobDir);
   syncDirectory(join(target, "arbor.db.project-directories"));
   unlinkSync(join(target, RESTORE_INCOMPLETE_MARKER));
   syncDirectory(target);

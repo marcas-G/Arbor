@@ -40,6 +40,7 @@ export interface ManagedBackupRecord extends ManagedBackupMeta {
 
 export interface CreateManagedBackupInput {
   readonly databaseFile: string;
+  readonly blobDir?: string;
   readonly kind: ManagedBackupKind;
   readonly fromVersion?: string;
   readonly expectedSchemaVersion?: number;
@@ -165,6 +166,7 @@ export const createManagedBackup = async (
     {
       expectedSchemaVersion: schemaVersion,
       disableTmpFallback: true,
+      ...(input.blobDir !== undefined ? { blobDir: input.blobDir } : {}),
       ...(input.online !== undefined ? { online: input.online } : {}),
     },
   );
@@ -247,7 +249,10 @@ export const verifyManagedBackup = (
 export const restoreManagedBackup = async (
   directory: string,
   destination: string,
-  options: { readonly expectedSchemaVersion?: number } = {},
+  options: {
+    readonly expectedSchemaVersion?: number;
+    readonly blobDir?: string;
+  } = {},
 ): Promise<{ readonly invalidatedLeases: number }> => {
   const resolvedDir = resolve(directory);
   const meta = readMetaFile(resolvedDir, "manual");
@@ -257,6 +262,7 @@ export const restoreManagedBackup = async (
     CURRENT_SCHEMA_VERSION;
   return restoreUserDataBackup(resolvedDir, destination, {
     expectedSchemaVersion,
+    ...(options.blobDir !== undefined ? { blobDir: options.blobDir } : {}),
   });
 };
 
