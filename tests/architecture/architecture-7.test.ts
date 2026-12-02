@@ -52,7 +52,7 @@ const P7_ADAPTER_MODULES: ReadonlyArray<string> = [
 ];
 
 const P7_APPS_MODULES: ReadonlyArray<string> = [
-  "apps/single-workspace/src/runnable-source-p7.ts",
+  "apps/single-workspace/src/dependency-aware-runnable-work-source.ts",
   "apps/single-workspace/src/legacy-governance-directive-handler.ts",
 ];
 

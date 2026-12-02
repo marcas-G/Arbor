@@ -19,7 +19,7 @@ import {
   makeBasicAuthenticator,
   makeStaticAuthenticator,
 } from "../transport/auth.js";
-import type { WorkspacePreviewLifecycle } from "../transport/v1-wave2-handlers.js";
+import type { WorkspacePreviewLifecycle } from "../transport/v1-runtime-preview-handlers.js";
 
 export interface SchedulerQualificationEvent {
   readonly boundary:

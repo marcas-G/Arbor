@@ -7,7 +7,7 @@ import {
   isPreSetupWave4SettingsPath,
   makeV1Wave4Handlers,
   startWave4SettingsServer,
-} from "../src/transport/v1-wave4-handlers.js";
+} from "../src/transport/v1-external-service-handlers.js";
 
 const tempDirs: string[] = [];
 const servers: Array<{ readonly close: () => Promise<void> }> = [];

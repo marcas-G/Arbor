@@ -38,7 +38,7 @@ import {
   spawnSpecialistTurn,
   workId,
   workspaceId,
-} from "./wave2-claim-completion-support.js";
+} from "./claim-completion-support.js";
 
 let fixtureFactory:
   | Awaited<ReturnType<typeof createCurrentSchemaTestDatabaseFactory>>

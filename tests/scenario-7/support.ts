@@ -19,7 +19,7 @@ import {
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../adapters/persistence-sqlite/src/index.js";
-import { DependencyAwareRunnableWorkSourceLive } from "../../apps/single-workspace/src/runnable-source-p7.js";
+import { DependencyAwareRunnableWorkSourceLive } from "../../apps/single-workspace/src/dependency-aware-runnable-work-source.js";
 import {
   type DeclareDependencyPayload,
   type DeclareDependencyResult,

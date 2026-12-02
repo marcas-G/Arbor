@@ -18,13 +18,13 @@ import {
   type EnvironmentSnapshotResponse,
   type LinuxSandboxProbeResult,
   type SandboxEnvironmentStatus,
-} from "./v1-wave2-environment-handlers.js";
+} from "./v1-environment-handlers.js";
 import {
   handleWave2PreviewRoute,
   StartPreviewBodySchema,
   StopPreviewBodySchema,
   type Wave2PreviewRouteConfig,
-} from "./v1-wave2-preview-handlers.js";
+} from "./v1-preview-handlers.js";
 import {
   createWorkspacePreviewBridgeRegistry,
   makeWorkspacePreviewGateway,

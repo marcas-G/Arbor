@@ -4,7 +4,7 @@ import { parse, WorkspaceId } from "@arbor/domain";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { LOCAL_PRINCIPAL } from "../src/transport/auth.js";
-import { handleWave2PreviewRoute } from "../src/transport/v1-wave2-preview-handlers.js";
+import { handleWave2PreviewRoute } from "../src/transport/v1-preview-handlers.js";
 import {
   makeWorkspacePreviewGateway,
   PreviewPortUnavailableError,

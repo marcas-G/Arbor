@@ -23,26 +23,29 @@ import {
 } from "./errors.js";
 import type { HttpShell } from "./http.js";
 import {
+  handleWave4SettingsRequest,
+  isPreSetupWave4SettingsPath,
+  isWave4V1Route,
+  makeV1Wave4Handlers,
+  type V1Wave4Handlers,
+} from "./v1-external-service-handlers.js";
+import {
+  handleWave5V1Request,
+  isWave5V1Route,
+} from "./v1-maintenance-sealing-handlers.js";
+import {
+  handleWave3V1Request,
+  isWave3V1Route,
+  type WorkDiffProvider,
+} from "./v1-permission-diff-handlers.js";
+import {
   type EnvironmentRecheckDependencies,
   type EnvironmentRecheckService,
   handleWave2V1Route,
   isWave2V1Route,
   type WorkspacePreviewGateway,
   type WorkspacePreviewLifecycle,
-} from "./v1-wave2-handlers.js";
-import {
-  handleWave3V1Request,
-  isWave3V1Route,
-  type WorkDiffProvider,
-} from "./v1-wave3-handlers.js";
-import {
-  handleWave4SettingsRequest,
-  isPreSetupWave4SettingsPath,
-  isWave4V1Route,
-  makeV1Wave4Handlers,
-  type V1Wave4Handlers,
-} from "./v1-wave4-handlers.js";
-import { handleWave5V1Request, isWave5V1Route } from "./v1-wave5-handlers.js";
+} from "./v1-runtime-preview-handlers.js";
 
 export interface V1TransportConfig {
   readonly authenticator?: AuthenticatorService | undefined;
