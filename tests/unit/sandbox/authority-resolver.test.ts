@@ -4,9 +4,9 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P12_MIGRATIONS,
-  P29_MIGRATIONS,
   runMigrations,
+  V12_MIGRATIONS,
+  V29_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { resolveCompositionGovernance } from "../../../apps/single-workspace/src/composition.js";
 import { makeStaticAuthenticator } from "../../../apps/single-workspace/src/transport/auth.js";
@@ -540,7 +540,7 @@ describe("authority resolver production plane", () => {
   it("permission_grants migration 12 + repository: only Active grants are loaded; revoke removes the fact", async () => {
     await run(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const sql = yield* SqlClient;
         const version = yield* sql.unsafe<{ user_version: number }>(
           "PRAGMA user_version",
@@ -586,7 +586,7 @@ describe("authority resolver production plane", () => {
   it("GrantPermission / RevokePermission handlers are the only durable writers (CI-1) and emit PermissionChanged", async () => {
     await run(
       Effect.gen(function* () {
-        yield* runMigrations(P29_MIGRATIONS);
+        yield* runMigrations(V29_MIGRATIONS);
         const tx = yield* TransactionPort;
         const repo = yield* PermissionGrantRepository;
         const grantHandler = makeGrantPermissionHandler({ grants: repo });

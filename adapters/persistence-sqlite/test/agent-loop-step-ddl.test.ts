@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { layer, P17_MIGRATIONS, runMigrations } from "../src/index.js";
+import { layer, runMigrations, V17_MIGRATIONS } from "../src/index.js";
 
 const withClient = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
   Effect.runPromise(Effect.provide(program, layer({ filename: ":memory:" })));
@@ -10,7 +10,7 @@ describe("AgentLoopStep migration", () => {
   it("adds the step/action tables and sourced-session evidence at version 17", async () => {
     const result = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         const sql = yield* SqlClient;
         const version = yield* sql.unsafe<{ user_version: number }>(
           "PRAGMA user_version",
@@ -59,7 +59,7 @@ describe("AgentLoopStep migration", () => {
   it("rejects partially populated source identity", async () => {
     const exit = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         const sql = yield* SqlClient;
         yield* sql.unsafe("PRAGMA foreign_keys = OFF");
         return yield* sql

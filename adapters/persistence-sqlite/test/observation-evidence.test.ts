@@ -24,18 +24,18 @@ import * as migrationExports from "../src/migrations.js";
 
 const p40Migration = (
   migrationExports as typeof migrationExports & {
-    readonly P40_TOOL_OBSERVATION_REPLAY_MIGRATION?: {
+    readonly V40_TOOL_OBSERVATION_REPLAY_MIGRATION?: {
       readonly id: number;
       readonly name: string;
       readonly sql: string;
     };
   }
-).P40_TOOL_OBSERVATION_REPLAY_MIGRATION;
+).V40_TOOL_OBSERVATION_REPLAY_MIGRATION;
 const p36Migrations = (
   migrationExports as typeof migrationExports & {
-    readonly P36_MIGRATIONS?: ReadonlyArray<{ readonly id: number }>;
+    readonly V36_MIGRATIONS?: ReadonlyArray<{ readonly id: number }>;
   }
-).P36_MIGRATIONS;
+).V36_MIGRATIONS;
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(

@@ -10,11 +10,11 @@ import {
   IdGeneratorLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -54,7 +54,7 @@ import {
   seedCurrentOpenWork,
   workEpisode,
 } from "../../support/execution-episode-fixtures.js";
-import { makeP41OptionalTestServices } from "../../support/optional-test-services.js";
+import { makeV41OptionalTestServices } from "../../support/optional-test-services.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(
@@ -79,7 +79,7 @@ const makeApp = () => {
     NoHoldWorkReadmissionGateStoreLive,
     Layer.provide(CommandStoreLive, infra),
     journal,
-    makeP41OptionalTestServices(Layer.merge(infra, journal)),
+    makeV41OptionalTestServices(Layer.merge(infra, journal)),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),
@@ -210,7 +210,7 @@ describe("recovery skeleton", () => {
   it("invalidates expired leases and settles deterministic stop outcomes", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* bootstrap;
       const result = yield* runRecovery(principal);

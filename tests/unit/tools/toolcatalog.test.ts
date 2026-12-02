@@ -3,10 +3,10 @@ import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P12_MIGRATIONS,
   ProjectToolRegistryLive,
   runMigrations,
   TransactionPortLive,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   ContextEpochNumber,
@@ -383,7 +383,7 @@ describe("catalog union (builtins ∪ committed registered project tools)", () =
   it("builtins remain visible; one registration contributing multiple tools exposes all after commit", async () => {
     await runUnion(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const tx = yield* TransactionPort;
         const registry = yield* ProjectToolRegistry;
         const catalog = yield* ToolCatalogPort;
@@ -433,7 +433,7 @@ describe("catalog union (builtins ∪ committed registered project tools)", () =
   it("an unregistered project tool is absent from visibleRefs and unresolved (typed ToolNotRegistered)", async () => {
     await runUnion(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const catalog = yield* ToolCatalogPort;
 
         const unregistered: ToolDefinitionRef = {
@@ -460,7 +460,7 @@ describe("catalog union (builtins ∪ committed registered project tools)", () =
   it("project scoping: another project's committed registrations are not visible", async () => {
     await runUnion(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const tx = yield* TransactionPort;
         const registry = yield* ProjectToolRegistry;
         const catalog = yield* ToolCatalogPort;
@@ -484,7 +484,7 @@ describe("catalog union (builtins ∪ committed registered project tools)", () =
   it("plugin registration identity and ToolDefinitionRef remain distinct without collision", async () => {
     await runUnion(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const tx = yield* TransactionPort;
         const registry = yield* ProjectToolRegistry;
         const catalog = yield* ToolCatalogPort;

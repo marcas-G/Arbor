@@ -5,10 +5,10 @@ import {
   ClockLive,
   ExecutionRepositoryLive,
   layer,
-  P2_MIGRATIONS,
   runMigrations,
   SchedulerTimerStoreLive,
   TransactionPortLive,
+  V2_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
@@ -69,7 +69,7 @@ const evaluate = async (
   Effect.runPromise(
     Effect.provide(
       Effect.gen(function* () {
-        yield* runMigrations(P2_MIGRATIONS);
+        yield* runMigrations(V2_MIGRATIONS);
         const scheduler = yield* ExecutionScheduler;
         return yield* scheduler.reevaluate(workspaceId, wake);
       }),

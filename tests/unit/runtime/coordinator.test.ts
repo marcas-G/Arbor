@@ -9,11 +9,11 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P7_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V7_MIGRATIONS,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -92,7 +92,7 @@ const expectedOf = (
   }) as ExpectedDeliverable;
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   const consumer = yield* p7SeedWork(WORK_C, ASSIGN_CMD_C);
   expect(consumer.resolution._tag).toBe("Committed");

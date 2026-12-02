@@ -8,12 +8,12 @@ import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
   readEffectAttempts,
-  readP4InvocationApprovalBinding,
   readReconciliationFacts,
   readTestExternalEffects,
   readTestReconciliationCalls,
   readTestReconciliationSourceReturns,
   readToolResultForCall,
+  readV4InvocationApprovalBinding,
   reconciliationChild,
   waitForOldReconciliationCallReturn,
 } from "./support.js";
@@ -191,7 +191,7 @@ export const runAh7G0G1TakeoverRecovery = async (
         ),
       45_000,
     );
-    const bindingBeforeStaleReturn = readP4InvocationApprovalBinding(
+    const bindingBeforeStaleReturn = readV4InvocationApprovalBinding(
       fixture.databaseFile,
       targetExecutionId,
       targetInvocationId,
@@ -227,10 +227,10 @@ export const runAh7G0G1TakeoverRecovery = async (
       result_ref: null,
       observation_json: null,
     });
-    const toolResultsAtP3Commit = p3CommittedByGen1.toolResults.filter((row) =>
+    const toolResultsAtV3Commit = p3CommittedByGen1.toolResults.filter((row) =>
       readToolResultForCall([row], hit?.callRef ?? ""),
     );
-    expect(toolResultsAtP3Commit).toHaveLength(1);
+    expect(toolResultsAtV3Commit).toHaveLength(1);
     const targetToolResult = readToolResultForCall(
       p3CommittedByGen1.toolResults,
       hit?.callRef ?? "",
@@ -344,7 +344,7 @@ export const runAh7G0G1TakeoverRecovery = async (
       (row) => readToolResultForCall([row], hit?.callRef ?? ""),
     );
     expect(toolResultsBeforeStaleReturn).toHaveLength(1);
-    expect(toolResultsBeforeStaleReturn).toEqual(toolResultsAtP3Commit);
+    expect(toolResultsBeforeStaleReturn).toEqual(toolResultsAtV3Commit);
     writeFileSync(
       join(fixture.directory, "ah10-gates", "old-reconciliation-io.release"),
       "release stale gen0 source result",
@@ -469,7 +469,7 @@ export const runAh7G0G1TakeoverRecovery = async (
       readEffectAttempts(fixture.databaseFile, targetInvocationId),
     ).toEqual(attemptsBeforeStaleReturn);
     expect(
-      readP4InvocationApprovalBinding(
+      readV4InvocationApprovalBinding(
         fixture.databaseFile,
         targetExecutionId,
         targetInvocationId,

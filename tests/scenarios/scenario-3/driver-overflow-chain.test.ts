@@ -2,8 +2,8 @@ import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P19_MIGRATIONS,
-  P20_MIGRATIONS,
+  V19_MIGRATIONS,
+  V20_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   ProviderRuntime,
@@ -27,7 +27,7 @@ describe("agent driver", () => {
     const app = makeApp([]);
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         const inferenceProviderTurnId = `ptn_${executionId}_0`;
@@ -99,7 +99,7 @@ describe("agent driver", () => {
     const app = makeApp([]);
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         const inferenceProviderTurnId = `ptn_${executionId}_0`;
@@ -173,7 +173,7 @@ describe("agent driver", () => {
     });
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         const providerTurnId = `ptn_${executionId}_0`;
@@ -218,7 +218,7 @@ describe("agent driver", () => {
     const app = makeApp([], { providerFailures: ["ContextLimitExceeded"] });
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         return yield* Effect.exit(drive(allowGate));
       }),
@@ -294,7 +294,7 @@ describe("agent driver", () => {
     };
     const app = makeApp([], { providerRuntime });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P20_MIGRATIONS);
+      yield* runMigrations(V20_MIGRATIONS);
       yield* seed;
       const settlement = yield* drive(gate);
       const sql = yield* SqlClient;
@@ -335,7 +335,7 @@ describe("agent driver", () => {
     ]);
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P20_MIGRATIONS);
+        yield* runMigrations(V20_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         const inferenceProviderTurnId = `ptn_${executionId}_0`;

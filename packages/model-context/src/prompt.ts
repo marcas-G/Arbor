@@ -195,7 +195,7 @@ export const COMPACTION_PROGRAM: PromptProgram = program({
   evalSetRef: "eval/compaction-program",
 });
 
-export const P3_PROGRAMS: ReadonlyArray<PromptProgram> = [
+export const V3_PROGRAMS: ReadonlyArray<PromptProgram> = [
   BASE_AGENT_PROTOCOL,
   RESPONSIBILITY_BOUND_PROTOCOL,
   WORK_EXECUTION_PROGRAM,

@@ -7,9 +7,9 @@ import {
   prepareCurrentSchemaTemplateDirectory,
 } from "./schema44-database.js";
 import {
-  createP39PrivateTestTempRoot,
-  removeP39PrivateTestDirectory,
-  removeP39PrivateTestTempRoot,
+  createV39PrivateTestTempRoot,
+  removeV39PrivateTestDirectory,
+  removeV39PrivateTestTempRoot,
   setPrivateWindowsAcl,
   windowsTestEnvironment,
 } from "./windows-deployment-qualification.js";
@@ -42,7 +42,7 @@ export default async function p39WindowsGlobalSetup() {
   const previousEnvironment = new Map(
     environmentKeys.map((key) => [key, process.env[key]]),
   );
-  const privateTempRoot = createP39PrivateTestTempRoot();
+  const privateTempRoot = createV39PrivateTestTempRoot();
   let ownedP39TempRoot: string | undefined;
   let ownedTemplateDir: string | undefined;
   let cleaned = false;
@@ -62,13 +62,13 @@ export default async function p39WindowsGlobalSetup() {
     process.removeListener("SIGTERM", onSignal);
     try {
       if (ownedTemplateDir !== undefined) {
-        removeP39PrivateTestDirectory(ownedTemplateDir);
+        removeV39PrivateTestDirectory(ownedTemplateDir);
       }
       if (ownedP39TempRoot !== undefined) {
-        removeP39PrivateTestDirectory(ownedP39TempRoot);
+        removeV39PrivateTestDirectory(ownedP39TempRoot);
       }
       if (privateTempRoot !== null) {
-        removeP39PrivateTestTempRoot(privateTempRoot);
+        removeV39PrivateTestTempRoot(privateTempRoot);
       }
     } finally {
       restoreEnvironment();

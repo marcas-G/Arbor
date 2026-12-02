@@ -3,7 +3,7 @@ import type {
   CanonicalToolObservation,
   ClockService,
   RecoveryEvidenceStoreService,
-  SelectedP39RecoveryEvidence,
+  SelectedV39RecoveryEvidence,
   ToolExecutionContext,
   ToolIntent,
   ToolInvocationStoreService,
@@ -12,7 +12,7 @@ import type {
   TransactionPortService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
-import { matchesAuthenticatedP39Evidence } from "../recovery-binding.js";
+import { matchesAuthenticatedV39Evidence } from "../recovery-binding.js";
 import {
   denied,
   getFullObservationText,
@@ -66,7 +66,7 @@ export const settleToolOutcome = (
       );
     }
 
-    let authenticatedRecoveryEvidence: SelectedP39RecoveryEvidence | undefined;
+    let authenticatedRecoveryEvidence: SelectedV39RecoveryEvidence | undefined;
     if (outcome.settlement._tag === "ReconciledNoEffect") {
       const rejectUnverifiedSelection = (
         cause: unknown,
@@ -117,7 +117,7 @@ export const settleToolOutcome = (
         }
         const selected = selectedRead.value.value;
         if (
-          !matchesAuthenticatedP39Evidence({
+          !matchesAuthenticatedV39Evidence({
             selected,
             intent,
             context,

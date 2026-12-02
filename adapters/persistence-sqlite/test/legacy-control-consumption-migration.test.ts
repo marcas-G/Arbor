@@ -4,7 +4,7 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P37_MIGRATIONS, P38_MIGRATIONS } from "../src/migrations.js";
+import { V37_MIGRATIONS, V38_MIGRATIONS } from "../src/migrations.js";
 
 describe("legacy Control approval migration boundary", () => {
   it.effect(
@@ -14,7 +14,7 @@ describe("legacy Control approval migration boundary", () => {
         const db = layer({ filename: ":memory:" });
         const result = yield* Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P37_MIGRATIONS);
+            yield* runMigrations(V37_MIGRATIONS);
             const sql = yield* SqlClient;
             yield* sql.unsafe(
               `INSERT INTO action_approvals (
@@ -37,7 +37,7 @@ describe("legacy Control approval migration boundary", () => {
             );
 
             const migrationFailure = yield* Effect.match(
-              runMigrations(P38_MIGRATIONS),
+              runMigrations(V38_MIGRATIONS),
               {
                 onFailure: (cause) => {
                   const error = cause as {

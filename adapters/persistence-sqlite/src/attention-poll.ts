@@ -8,7 +8,7 @@ import {
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
-import { P10_ATTENTION_CONSUMER_ID } from "./consumer.js";
+import { V10_ATTENTION_CONSUMER_ID } from "./consumer.js";
 import { repositoryFailure } from "./repository-error.js";
 
 interface DispatchRow {
@@ -195,7 +195,7 @@ export const AttentionPollStoreLive: Layer.Layer<
                          AND seq.last_sequence > COALESCE(off.last_sequence, 0)
                     )
                   )`,
-              [input.now, P10_ATTENTION_CONSUMER_ID],
+              [input.now, V10_ATTENTION_CONSUMER_ID],
             ),
           );
           const eligible = yield* run(
@@ -218,7 +218,7 @@ export const AttentionPollStoreLive: Layer.Layer<
                   )
                 ORDER BY state.last_attempt_sequence, state.project_id
                 LIMIT 1`,
-              [input.now, P10_ATTENTION_CONSUMER_ID],
+              [input.now, V10_ATTENTION_CONSUMER_ID],
             ),
           );
           const projectId = eligible[0]?.project_id;

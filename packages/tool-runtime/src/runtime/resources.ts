@@ -21,9 +21,9 @@ import {
   requestedMountRefs,
 } from "../requested-resources.js";
 import {
-  isP39ResourceResolutionStale,
+  isV39ResourceResolutionStale,
   operationalFailure,
-  P39_RESOURCE_RESOLUTION_STALE,
+  V39_RESOURCE_RESOLUTION_STALE,
 } from "./errors.js";
 import type { makeNoEffectSettlement } from "./no-effect-settlement.js";
 import type { ToolExecutor } from "./types.js";
@@ -236,7 +236,7 @@ export const resolveInvocationResources = (
     const validateCapturedSnapshot = () =>
       Effect.gen(function* () {
         if (Option.isNone(workspaces)) {
-          return yield* Effect.fail(P39_RESOURCE_RESOLUTION_STALE);
+          return yield* Effect.fail(V39_RESOURCE_RESOLUTION_STALE);
         }
         const currentWorkspace = yield* workspaces.value.findById(
           context.workspaceId,
@@ -249,7 +249,7 @@ export const resolveInvocationResources = (
           JSON.stringify(currentWorkspace.value.resourceBoundary.addresses) !==
             JSON.stringify(capturedWorkspace.resourceBoundary.addresses)
         ) {
-          return yield* Effect.fail(P39_RESOURCE_RESOLUTION_STALE);
+          return yield* Effect.fail(V39_RESOURCE_RESOLUTION_STALE);
         }
         if (p39BindingEnabled) {
           if (Option.isNone(environmentRevisions)) {
@@ -277,7 +277,7 @@ export const resolveInvocationResources = (
             (Option.isNone(currentEnvironment) &&
               resolved.observedEnvironmentRevision !== "0")
           ) {
-            return yield* Effect.fail(P39_RESOURCE_RESOLUTION_STALE);
+            return yield* Effect.fail(V39_RESOURCE_RESOLUTION_STALE);
           }
         }
         return undefined;
@@ -297,7 +297,7 @@ export const resolveInvocationResources = (
         .transact(validateCapturedSnapshotAndAdmit())
         .pipe(
           Effect.mapError((cause) =>
-            isP39ResourceResolutionStale(cause)
+            isV39ResourceResolutionStale(cause)
               ? cause
               : operationalFailure(
                   "ResourceAdmission",

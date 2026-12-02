@@ -1,8 +1,8 @@
 /** P4 owner DDL for user_version 39. This descriptor is intentionally not
- * appended to P36_MIGRATIONS/CURRENT_MIGRATIONS: 0039 is valid only after the
+ * appended to V36_MIGRATIONS/CURRENT_MIGRATIONS: 0039 is valid only after the
  * ordered 0036→0037→0038 prefix, and user_version 39 is maintenance-only until
  * P40 installs the canonical Observation evidence branch. */
-export const P39_RECONCILIATION_DDL = `
+export const V39_RECONCILIATION_DDL = `
 ALTER TABLE tool_invocations RENAME TO tool_invocations_legacy_p39;
 
 CREATE TABLE tool_invocations (

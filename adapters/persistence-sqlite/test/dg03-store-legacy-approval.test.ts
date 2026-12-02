@@ -12,10 +12,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 import {
   approvalId,
@@ -46,7 +46,7 @@ import {
 describe("SQLite store contract — legacy approval & authority fence", () => {
   it("keeps binding-proven approvals out of the legacy find/consume route", async () => {
     const migration31 = earlyMigrations();
-    const migration36 = P36_MIGRATIONS;
+    const migration36 = V36_MIGRATIONS;
     const app = makeApp();
     const result = await Effect.runPromise(
       Effect.provide(

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CURRENT_SCHEMA_VERSION } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
-  removeP39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   setPrivateWindowsAcl,
 } from "../windows-deployment-qualification.js";
 
@@ -106,7 +106,7 @@ export const createSchema42PrivateTestDirectory = (
   prefix: string,
   setPrivateDirectoryAcl: (directory: string) => void = (directory) =>
     setPrivateWindowsAcl(directory, "directory"),
-  removeDirectory: (directory: string) => void = removeP39PrivateTestDirectory,
+  removeDirectory: (directory: string) => void = removeV39PrivateTestDirectory,
 ): string => {
   const directory = mkdtempSync(join(parent, prefix));
   try {

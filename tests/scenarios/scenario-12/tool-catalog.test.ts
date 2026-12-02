@@ -2,10 +2,10 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P12_MIGRATIONS,
   ProjectToolRegistryLive,
   runMigrations,
   TransactionPortLive,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   ContextEpochNumber,
@@ -144,7 +144,7 @@ describe("-acceptance story 8 — model-facing tool catalog in the compiled requ
     const prepared = await Effect.runPromise(
       Effect.provide(
         Effect.gen(function* () {
-          yield* runMigrations(P12_MIGRATIONS);
+          yield* runMigrations(V12_MIGRATIONS);
           yield* ensureLegacyProjectResourceSourceFixture();
           const txPort = yield* TransactionPort;
           const reg = yield* ProjectToolRegistry;

@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { workspaceBound } from "../../../packages/domain/dist/index.js";
 import { p7SeedProject } from "../../support/consumer-harness.js";
@@ -38,7 +38,7 @@ export const storyFClassifyOnlyRunnableAuthority = async (): Promise<void> => {
   await runStory(
     app,
     Effect.gen(function* () {
-      yield* runMigrations(P7_MIGRATIONS);
+      yield* runMigrations(V7_MIGRATIONS);
       yield* p7SeedProject;
       yield* seedWorks([
         [WORK_F_WAIT, cmd("89f0000000f1")],

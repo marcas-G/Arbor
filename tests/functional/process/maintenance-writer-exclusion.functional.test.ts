@@ -12,9 +12,9 @@ import {
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   isWindowsPathQualificationEnabled,
-  makeP39PrivateTestDirectory,
+  makeV39PrivateTestDirectory,
   p39TestTempRoot,
-  removeP39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   windowsAclQualificationAvailable,
 } from "../../support/windows-deployment-qualification.js";
 import {
@@ -52,7 +52,7 @@ describe.skipIf(!windowsPathQualificationAvailable)(
     });
 
     it("starts the acquire deadline when the Effect runs and can run the same Effect twice", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-lock-deferred-acquire-",
       );
@@ -72,12 +72,12 @@ describe.skipIf(!windowsPathQualificationAvailable)(
           ),
         );
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
 
     it("tries a free lock once when the configured wait budget is zero", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-lock-zero-budget-free-",
       );
@@ -93,12 +93,12 @@ describe.skipIf(!windowsPathQualificationAvailable)(
           ),
         );
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
 
     it("refuses a contended zero-budget lock without retrying", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-lock-zero-budget-busy-",
       );
@@ -127,12 +127,12 @@ describe.skipIf(!windowsPathQualificationAvailable)(
           await exited;
         }
         if (holder !== undefined) await stopHolder(holder);
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
 
     it("keeps a constructed-but-unrun release tracked for layer shutdown", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-release-effect-construction-",
       );
@@ -169,12 +169,12 @@ describe.skipIf(!windowsPathQualificationAvailable)(
           holder.kill();
           await exited;
         }
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
 
     it("retains same-layer shared permits until each matching release", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-same-layer-permits-",
       );
@@ -240,12 +240,12 @@ describe.skipIf(!windowsPathQualificationAvailable)(
           );
         }
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
 
     it("keeps the event loop responsive and acquires when maintenance releases before the deadline", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-lock-early-release-",
       );
@@ -288,12 +288,12 @@ describe.skipIf(!windowsPathQualificationAvailable)(
           await exited;
         }
         if (holder !== undefined) await stopHolder(holder);
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
 
     it("cancels a pending retry, closes its connection, then permits a fresh acquisition", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-lock-cancel-",
       );
@@ -333,12 +333,12 @@ describe.skipIf(!windowsPathQualificationAvailable)(
           await exited;
         }
         if (holder !== undefined) await stopHolder(holder);
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
 
     it("does not retry a non-busy invalid lock database", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-lock-invalid-schema-",
       );
@@ -371,12 +371,12 @@ describe.skipIf(!windowsPathQualificationAvailable)(
           contender.kill();
           await exited;
         }
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
 
     it("releases a crashed daemon's shared permit through the SQLite VFS handle", async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         p39TestTempRoot(),
         "arbor-p39-lock-crash-",
       );
@@ -406,7 +406,7 @@ describe.skipIf(!windowsPathQualificationAvailable)(
         );
       } finally {
         if (child !== undefined) await stopHolder(child);
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     });
   },

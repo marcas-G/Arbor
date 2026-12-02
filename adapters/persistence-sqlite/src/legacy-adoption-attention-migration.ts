@@ -1,7 +1,7 @@
 import type { MigrationFile } from "./migrate.js";
 
 /** P9 immutable AH14 evidence and the rebuildable P10 Attention marker. */
-export const P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION = {
+export const V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION = {
   id: 47,
   name: "ah14_legacy_adoption_evidence_attention",
   requiresUserVersion: 46,

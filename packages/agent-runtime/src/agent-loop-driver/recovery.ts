@@ -17,7 +17,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import {
-  isP20OverflowReplacementManifestBound,
+  isV20OverflowReplacementManifestBound,
   p20OverflowReplacementManifestBindingFailures,
   resolveOverflowReplacementChain,
   submittedDecisionManifestMismatchOutcome,
@@ -229,7 +229,7 @@ export const recoverAgentLoopFrontier = (
               { concurrency: 1 },
             ).pipe(Effect.mapError(failure));
             const replacementManifestBound =
-              isP20OverflowReplacementManifestBound({
+              isV20OverflowReplacementManifestBound({
                 step: current,
                 sessionId: String(input.execution.sessionId),
                 chain,

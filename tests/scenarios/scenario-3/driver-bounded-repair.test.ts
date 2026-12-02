@@ -1,7 +1,7 @@
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P17_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
+import { V17_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { AgentActionHandler } from "../../../packages/agent-runtime/src/index.js";
 import type { CanonicalProviderEvent } from "../../../packages/ports/src/index.js";
 import { EnvironmentRevisionStore } from "../../../packages/ports/src/index.js";
@@ -50,7 +50,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
   it("repairs an empty provider turn and continues to a registered control action", async () => {
     const app = makeApp([invalidTurn, sendMessageTurn("recovered")]);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       const driven = yield* driveAndCount(allowGate);
       const sql = yield* SqlClient;
@@ -95,7 +95,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
   it("settles Failed after bounded repair attempts are exhausted", async () => {
     const app = makeApp([invalidTurn, invalidTurn, invalidTurn]);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       const driven = yield* driveAndCount(allowGate);
       const sql = yield* SqlClient;
@@ -149,7 +149,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
       },
     );
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       const driven = yield* driveAndCount(allowGate);
       const sql = yield* SqlClient;

@@ -6,10 +6,10 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P11_MIGRATIONS,
   RecordEnvironmentChangeLive,
   runMigrations,
   TransactionPortLive,
+  V11_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
@@ -103,7 +103,7 @@ const run = <A, E>(
   );
 
 const withEnv = Effect.gen(function* () {
-  yield* runMigrations(P11_MIGRATIONS);
+  yield* runMigrations(V11_MIGRATIONS);
   const sql = yield* SqlClient;
   const rec = yield* RecordEnvironmentChange;
   const tx = yield* TransactionPort;

@@ -40,7 +40,6 @@ import {
   ExecutionRepositoryLive,
   IdGeneratorLive,
   layer,
-  P39_MAINTENANCE_MIGRATIONS,
   PermissionGrantRepositoryLive,
   ProjectRepositoryLive,
   ResourceOwnershipRepositoryLive,
@@ -49,6 +48,7 @@ import {
   SandboxPolicyRequirementReadPortLive,
   splitStatements,
   TransactionPortLive,
+  V39_MAINTENANCE_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorktreeStoreLive,
 } from "@arbor/persistence-sqlite";
@@ -543,7 +543,7 @@ export const seedSchema50AndGrant = Effect.gen(function* () {
   yield* runMigrations(
     CURRENT_MIGRATIONS.filter((migration) => migration.id < 39),
   );
-  const p39 = P39_MAINTENANCE_MIGRATIONS.find(
+  const p39 = V39_MAINTENANCE_MIGRATIONS.find(
     (migration) => migration.id === 39,
   );
   if (p39 === undefined) throw new Error("P39 test fixture migration missing");

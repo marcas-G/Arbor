@@ -1,7 +1,6 @@
 import type { ExecutionId, ToolInvocationId } from "@arbor/domain";
 import {
   type NoEffectDenialCode,
-  P4_TOOL_OBSERVATION_FORMAT_V1,
   TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS,
   type ToolExecutionContext,
   type ToolInvocationIntent,
@@ -13,6 +12,7 @@ import {
   type ToolObservationReplayFailureCode,
   type ToolObservationSettlement,
   TransactionScope,
+  V4_TOOL_OBSERVATION_FORMAT_V1,
 } from "@arbor/ports";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
@@ -416,7 +416,7 @@ export const ToolObservationEvidenceStoreLive: Layer.Layer<
           }
           if (terminal) {
             yield* verifyReconciledNoEffect(row, {
-              formatVersion: P4_TOOL_OBSERVATION_FORMAT_V1,
+              formatVersion: V4_TOOL_OBSERVATION_FORMAT_V1,
               bytes: row.observation_json ?? new Uint8Array(),
               sha256: row.observation_sha256 ?? "",
               observation,
@@ -678,7 +678,7 @@ export const ToolObservationEvidenceStoreLive: Layer.Layer<
                 candidate.settlement._tag,
                 JSON.stringify(candidate.settlement),
                 resultRef,
-                P4_TOOL_OBSERVATION_FORMAT_V1,
+                V4_TOOL_OBSERVATION_FORMAT_V1,
                 encoded.evidence.bytes,
                 encoded.evidence.sha256,
                 settlementProvenance,

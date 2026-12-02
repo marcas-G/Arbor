@@ -3,8 +3,8 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   DomainEventJournalLive,
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type DeliverDependencies,
@@ -46,13 +46,13 @@ import {
 } from "../../../packages/ports/src/index.js";
 import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const CHILD = parse(WorkspaceId)("ws_018f2b3c-4d5e-7abc-8def-0123456789d2");
@@ -86,14 +86,14 @@ const REPORT_CMD = cmd("f1");
 
 const KIND = "report" as never as DeliverableKind;
 
-/** makeP7App runtime-includes IdGenerator; the journal service is added on
+/** makeV7App runtime-includes IdGenerator; the journal service is added on
  * top of the same SqlClient so Deliver's journal append shares the DB (and
  * the caller's transaction). */
 const makeDeliverApp = (
   filename = ":memory:",
   fenceStopCheck: Layer.Layer<FenceStopCheck> = FenceStopCheckInertLive,
 ): Layer.Layer<CommandGateway | SqlClient | DomainEventJournal> => {
-  const base = makeP7App(filename, fenceStopCheck);
+  const base = makeV7App(filename, fenceStopCheck);
   const journal = Layer.provide(
     DomainEventJournalLive,
     base as unknown as Layer.Layer<SqlClient | IdGenerator>,
@@ -252,7 +252,7 @@ const seedDependency = Effect.gen(function* () {
 });
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   yield* seedChildWorkspace;
   yield* seedWorkOn(CHILD, CHILD_WORK, ASSIGN_CHILD_CMD);
@@ -418,7 +418,7 @@ const submitReport = Effect.gen(function* () {
 
 describe("-deliver-primitive", () => {
   it("Deliver commits at one boundary: MessageSent(kind Deliver, deliverableId), exactly one parent Inbox 'Message' entry with a deliverable-referencing summary, ChildDelivered wake in the Result, MessageStore row", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -483,7 +483,7 @@ describe("-deliver-primitive", () => {
   });
 
   it("Deliver never satisfies a Dependency: a structurally matching AnyProducer dependency stays Unsatisfied (G2: delivery is not matching)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedDependency;
@@ -514,7 +514,7 @@ describe("-deliver-primitive", () => {
   });
 
   it("rejects the frozen Deliver table (02 §4): deliverable not found / sender is not the source-work owner / root sender has no parent", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -592,7 +592,7 @@ describe("-deliver-primitive", () => {
             : "Pass",
         ),
     });
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const rejected = yield* submitDeliverThroughGateway(DELIVER_CMD, 0);
@@ -664,7 +664,7 @@ describe("-deliver-primitive", () => {
   });
 
   it("Report channel regression (P6 D2 continuation): Report to parent commits with zero Dependency events and no dependency-state change", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedDependency;

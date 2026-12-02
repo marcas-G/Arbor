@@ -9,12 +9,12 @@ import {
   IdGeneratorLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -196,7 +196,7 @@ const seed = Effect.gen(function* () {
 });
 
 const boot = Effect.gen(function* () {
-  yield* runMigrations(P12_MIGRATIONS);
+  yield* runMigrations(V12_MIGRATIONS);
   yield* seed;
 });
 

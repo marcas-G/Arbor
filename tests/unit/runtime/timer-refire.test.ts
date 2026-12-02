@@ -7,10 +7,10 @@ import { describe, expect, it } from "vitest";
 import {
   ClockLive,
   layer,
-  P8_MIGRATIONS,
   runMigrations,
   SchedulerTimerStoreLive,
   TransactionPortLive,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   Principal,
@@ -31,11 +31,11 @@ import {
   type SchedulerTimer,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7SeedProject,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
-import { faultingTransactionP9 } from "../../support/fault-transaction.js";
+import { faultingTransactionV9 } from "../../support/fault-transaction.js";
 
 const principal = parse(Principal)("user:gov");
 
@@ -74,7 +74,7 @@ const makeSchedulerStub = () => {
 };
 
 const makeTimerApp = () => {
-  const base = makeP7App();
+  const base = makeV7App();
   const scheduler = makeSchedulerStub();
   const timers = Layer.provide(SchedulerTimerStoreLive, base);
   return {
@@ -152,9 +152,9 @@ const seedBaseWorkspace = Effect.gen(function* () {
 describe("durable timer re-drive (fire + clear one tx, D4)", () => {
   it("sweep fires the due timer (row cleared + workspace reevaluate with Recovery reason) and leaves the not-yet-due row intact (D4)", async () => {
     const { calls, app } = makeTimerApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_TIMER("tmr_p9_due", DUE_AT);
         yield* INSERT_TIMER("tmr_p9_future", NOT_DUE_AT);
@@ -173,9 +173,9 @@ describe("durable timer re-drive (fire + clear one tx, D4)", () => {
 
   it("repeated sweep is idempotent: the cleared timer never re-fires and no duplicate wake is recorded", async () => {
     const { calls, app } = makeTimerApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_TIMER("tmr_p9_due", DUE_AT);
         yield* INSERT_TIMER("tmr_p9_future", NOT_DUE_AT);
@@ -197,7 +197,7 @@ describe("durable timer re-drive (fire + clear one tx, D4)", () => {
     const faulting = Layer.mergeAll(
       faultBase,
       ClockLive,
-      Layer.provide(faultingTransactionP9("fail-on-commit", 1), faultBase),
+      Layer.provide(faultingTransactionV9("fail-on-commit", 1), faultBase),
       Layer.provide(SchedulerTimerStoreLive, faultBase),
       first.stub,
     );
@@ -205,7 +205,7 @@ describe("durable timer re-drive (fire + clear one tx, D4)", () => {
       Effect.scoped(
         Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P8_MIGRATIONS);
+            yield* runMigrations(V8_MIGRATIONS);
             yield* seedBaseWorkspace;
             yield* INSERT_TIMER("tmr_p9_atomic", DUE_AT);
             // Kill before COMMIT: the fire transaction rolls back — the row
@@ -250,9 +250,9 @@ describe("durable timer re-drive (fire + clear one tx, D4)", () => {
 
   it("startupRecovery (T1) also drives due timers after the nine-step pass", async () => {
     const { calls, app } = makeTimerApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_TIMER("tmr_p9_t1", DUE_AT);
         const pass = yield* startupRecovery(principal);

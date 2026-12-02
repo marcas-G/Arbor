@@ -30,7 +30,7 @@ import { checkInvocationAuthority } from "../../authority.js";
 import {
   bounded,
   isLeaseFencingRejected,
-  isP39ResourceResolutionStale,
+  isV39ResourceResolutionStale,
   operationalFailure,
   reconciliationRetryDenialReasonCode,
 } from "../errors.js";
@@ -296,7 +296,7 @@ export const reconcileAdmittedInvocation = (
                 }),
                 {
                   onFailure: (cause) =>
-                    isP39ResourceResolutionStale(cause)
+                    isV39ResourceResolutionStale(cause)
                       ? { _tag: "ResourceSnapshotChanged" as const }
                       : { _tag: "Failure" as const, cause },
                   onSuccess: (value) =>

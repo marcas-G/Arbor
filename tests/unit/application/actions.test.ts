@@ -4,8 +4,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandGateway,
@@ -34,14 +34,14 @@ import {
   submitQueryRequest,
 } from "../../../packages/projection-runtime/src/actions.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 import {
   insertWorkspaceRow,
@@ -63,7 +63,7 @@ const agentPrincipal = parse(Principal)("agent:bot");
 const agentActor = parse(Actor)("agent:bot");
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -99,7 +99,7 @@ const yield_refusal = <A>(
 
 describe("Query surface (message-mediated, BLK-2 fix)", () => {
   it("submits a Query Message through the gateway: it lands the target Inbox and is consumable; no execution is admitted by the surface", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
@@ -174,7 +174,7 @@ describe("Query surface (message-mediated, BLK-2 fix)", () => {
           ),
         ).toHaveLength(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
@@ -341,7 +341,7 @@ describe("Steer / Stop-request / Governance surfaces (gateway-only)", () => {
   });
 
   it("stopRequest through the real gateway takes the typed path: external human principal is TerminalRejected (frozen P2 validation; no resolver here)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
@@ -370,7 +370,7 @@ describe("Steer / Stop-request / Governance surfaces (gateway-only)", () => {
         );
         expect(Number(rows[0]?.count ?? 0)).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 

@@ -2,8 +2,8 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   makeProduceDeliverableHandler,
@@ -31,14 +31,14 @@ import {
   WorkRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const DEL_1 = parse(DeliverableId)("del_00000000-0000-7000-8000-000000000001");
@@ -106,7 +106,7 @@ const CONTEXT = {
 } as const;
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -163,7 +163,7 @@ const produceEventPayloads = Effect.gen(function* () {
 
 describe("-produce-deliverable", () => {
   it("commits the immutable fact: No.49 revision binding, artifact roles, DeliverableProduced", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -200,12 +200,12 @@ describe("-produce-deliverable", () => {
           artifactRoles: ["summary", "body"],
         });
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("same deliverableId + same content replays Committed without a second event; moved revision conflicts", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -269,12 +269,12 @@ describe("-produce-deliverable", () => {
         }
         expect(yield* produceEventCount).toBe(1);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects the frozen rejection table (§3): WorkNotFound / Cancelled source", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -321,12 +321,12 @@ describe("-produce-deliverable", () => {
 
         expect(yield* produceEventCount).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("revision mismatch is a RevisionConflict; empty kind is AuthorityDenied (Open source)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -375,12 +375,12 @@ describe("-produce-deliverable", () => {
 
         expect(yield* produceEventCount).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("a Completed source Work still produces (G2: result fact, not verified result)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -402,7 +402,7 @@ describe("-produce-deliverable", () => {
         expect(Option.isSome(stored)).toBe(true);
         expect(yield* produceEventCount).toBe(1);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 

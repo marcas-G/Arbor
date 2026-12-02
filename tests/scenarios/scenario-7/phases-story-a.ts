@@ -1,8 +1,8 @@
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { CommandHandlerRegistry } from "../../../packages/application/src/index.js";
 import {
@@ -52,7 +52,7 @@ export const storyADeclareYieldQuiescence = async (): Promise<void> => {
         );
       }
 
-      yield* runMigrations(P7_MIGRATIONS);
+      yield* runMigrations(V7_MIGRATIONS);
       yield* p7SeedProject;
       yield* seedWorks([
         [WORK_A_CHILD, cmd("89a0000000a1")],

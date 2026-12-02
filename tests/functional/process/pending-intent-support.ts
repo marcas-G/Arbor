@@ -314,7 +314,7 @@ export const ah7PendingIntentScenarios = [
     expectedSettlement: "ExpectedFailure" as const,
   },
 ] as const;
-export interface RawP4InvocationRow {
+export interface RawV4InvocationRow {
   readonly invocation_id: string;
   readonly execution_id: string;
   readonly workspace_id: string;
@@ -340,23 +340,23 @@ export interface RawP4InvocationRow {
   readonly observation_sha256: string | null;
 }
 
-export const readRawP4InvocationRows = (
+export const readRawV4InvocationRows = (
   databaseFile: string,
   executionId: string,
-): ReadonlyArray<RawP4InvocationRow> => {
+): ReadonlyArray<RawV4InvocationRow> => {
   const db = new DatabaseSync(databaseFile, { readOnly: true });
   try {
     return db
       .prepare(
         "SELECT * FROM tool_invocations WHERE execution_id = ? ORDER BY invocation_id",
       )
-      .all(executionId) as unknown as ReadonlyArray<RawP4InvocationRow>;
+      .all(executionId) as unknown as ReadonlyArray<RawV4InvocationRow>;
   } finally {
     db.close();
   }
 };
 
-export const p4ImmutableBinding = (row: RawP4InvocationRow) => ({
+export const p4ImmutableBinding = (row: RawV4InvocationRow) => ({
   invocationId: row.invocation_id,
   executionId: row.execution_id,
   workspaceId: row.workspace_id,

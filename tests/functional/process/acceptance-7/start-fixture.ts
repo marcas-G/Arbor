@@ -14,7 +14,7 @@ import type {
   makePublicClient,
   waitForApproval,
 } from "../../support/public-client.js";
-import { createTrustedLocalP11FixtureEnvironment } from "../../support/trusted-local-fixture.js";
+import { createTrustedLocalV11FixtureEnvironment } from "../../support/trusted-local-fixture.js";
 import { readAh7FailureSnapshot } from "./failure-snapshot.js";
 import {
   type Ah7ScenarioFlags,
@@ -26,9 +26,9 @@ import {
   crashChild,
   type readEffectAttempts,
   type readExecutionProviderTurns,
-  type readP39RecoveryBinding,
   readTestReconciliationCalls,
   readTestReconciliationSourceReturns,
+  type readV39RecoveryBinding,
   type waitForExactShellApproval,
 } from "./support.js";
 
@@ -77,10 +77,10 @@ export interface Ah7ScenarioContext {
   readonly steeredShellRequestObserved: Promise<void>;
   fixture: ProductionFixture;
   readonly p11Fixture: ReturnType<
-    typeof createTrustedLocalP11FixtureEnvironment
+    typeof createTrustedLocalV11FixtureEnvironment
   >;
   readonly daemonEnvironment: ReturnType<
-    typeof createTrustedLocalP11FixtureEnvironment
+    typeof createTrustedLocalV11FixtureEnvironment
   >["daemonEnvironment"];
 }
 
@@ -94,7 +94,7 @@ export interface Ah7AdmittedContext extends Ah7ScenarioContext {
   >;
   readonly sandboxPolicyGrantExpiresAt: string;
   readonly pregrantedExecutionId: string;
-  readonly commitCurrentP11Policy: (executionId: string) => Promise<void>;
+  readonly commitCurrentV11Policy: (executionId: string) => Promise<void>;
 }
 
 export interface Ah7CrashContext extends Ah7AdmittedContext {
@@ -106,7 +106,7 @@ export interface Ah7CrashContext extends Ah7AdmittedContext {
   readonly targetExecutionId: string;
   readonly targetCallRef: string;
   readonly targetInvocationId: string;
-  readonly bindingBeforeRecovery: ReturnType<typeof readP39RecoveryBinding>;
+  readonly bindingBeforeRecovery: ReturnType<typeof readV39RecoveryBinding>;
   readonly attemptsBeforeRecovery: ReturnType<typeof readEffectAttempts>;
   readonly crashed: ReturnType<typeof durableSnapshot>;
   readonly crashedActions: ReturnType<typeof durableSnapshot>["actions"];
@@ -156,7 +156,7 @@ export const startAh7Fixture = async (
   const steeredShellRequestObserved = new Promise<void>((resolveObserved) => {
     observeSteeredShellRequest = resolveObserved;
   });
-  const p11Fixture = createTrustedLocalP11FixtureEnvironment();
+  const p11Fixture = createTrustedLocalV11FixtureEnvironment();
   const daemonEnvironment = p11Fixture.daemonEnvironment;
   Object.assign(daemonEnvironment, {
     ARBOR_AH_BOUNDARY: reconciliationMode === undefined ? boundary : "disabled",

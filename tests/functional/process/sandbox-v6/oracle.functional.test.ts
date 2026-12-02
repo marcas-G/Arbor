@@ -3,7 +3,7 @@ import { sha256Hex } from "../../../../packages/ports/src/index.js";
 import {
   type ActionRow,
   type InvocationRow,
-  isP9SandboxUnavailableTerminal,
+  isV9SandboxUnavailableTerminal,
   type OutcomeProbe,
   p9ActionStepForProbe,
   p9NoEffectEvidenceForProbe,
@@ -105,7 +105,7 @@ describe("V6 P9 action oracle tracks the exact P4 source Step", () => {
     });
     expect(exact?.step).toEqual(steps[0]);
     expect(
-      isP9SandboxUnavailableTerminal({
+      isV9SandboxUnavailableTerminal({
         probe,
         invocation,
         action: exact?.action,
@@ -177,7 +177,7 @@ describe("V6 P9 action oracle tracks the exact P4 source Step", () => {
       ],
     });
     expect(
-      isP9SandboxUnavailableTerminal({
+      isV9SandboxUnavailableTerminal({
         probe,
         invocation,
         action: exact?.action,
@@ -207,7 +207,7 @@ describe("V6 P9 action oracle tracks the exact P4 source Step", () => {
       if (effectDisposition === undefined) delete unavailable.effectDisposition;
       else unavailable.effectDisposition = effectDisposition;
       expect(
-        isP9SandboxUnavailableTerminal({
+        isV9SandboxUnavailableTerminal({
           ...evidence,
           invocation: {
             ...evidence.invocation,
@@ -224,7 +224,7 @@ describe("V6 P9 action oracle tracks the exact P4 source Step", () => {
   it("requires matching immutable P9 attempt/fact identity and no artifact result", () => {
     const evidence = p9NoEffectEvidenceForProbe(probe);
     expect(
-      isP9SandboxUnavailableTerminal({
+      isV9SandboxUnavailableTerminal({
         ...evidence,
         effectAttempts: evidence.effectAttempts.map((attempt) => ({
           ...attempt,
@@ -233,7 +233,7 @@ describe("V6 P9 action oracle tracks the exact P4 source Step", () => {
       }),
     ).toBe(false);
     expect(
-      isP9SandboxUnavailableTerminal({
+      isV9SandboxUnavailableTerminal({
         ...evidence,
         unavailableFact: {
           ...evidence.unavailableFact,
@@ -242,7 +242,7 @@ describe("V6 P9 action oracle tracks the exact P4 source Step", () => {
       }),
     ).toBe(false);
     expect(
-      isP9SandboxUnavailableTerminal({
+      isV9SandboxUnavailableTerminal({
         ...evidence,
         artifacts: [
           { artifact_id: "art_v6-oracle", invocation_id: probe.invocationId },
@@ -253,7 +253,7 @@ describe("V6 P9 action oracle tracks the exact P4 source Step", () => {
 
   it("accepts the canonical MayHaveStarted plus typed P9 NoEffect terminal", () => {
     expect(
-      isP9SandboxUnavailableTerminal(p9NoEffectEvidenceForProbe(probe)),
+      isV9SandboxUnavailableTerminal(p9NoEffectEvidenceForProbe(probe)),
     ).toBe(true);
   });
 

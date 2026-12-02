@@ -11,8 +11,8 @@ import {
   CURRENT_MIGRATIONS,
   CURRENT_SCHEMA_VERSION,
   layer,
-  P42_PROJECT_RESOURCE_SOURCE_MIGRATION,
   runMigrations,
+  V42_PROJECT_RESOURCE_SOURCE_MIGRATION,
 } from "../src/index.js";
 
 const projectId = "prj_p42_migration";
@@ -20,7 +20,7 @@ const workspaceId = "ws_p42_migration";
 const sessionId = "ses_p42_migration";
 const executionId = "exe_p42_migration";
 
-const seedP38Project = (filename: string) =>
+const seedV38Project = (filename: string) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.provide(
@@ -78,7 +78,7 @@ const seedP38Project = (filename: string) =>
 
 describe("FT-DG-01 ProjectResourceSource migration descriptor", () => {
   it("pins migration 0042 in the historical schema-42 prefix and current catalog", () => {
-    expect(P42_PROJECT_RESOURCE_SOURCE_MIGRATION).toMatchObject({
+    expect(V42_PROJECT_RESOURCE_SOURCE_MIGRATION).toMatchObject({
       id: 42,
       name: "project_resource_source_attribution",
       requiresUserVersion: 41,
@@ -105,7 +105,7 @@ describe("FT-DG-01 ProjectResourceSource migration descriptor", () => {
 
   it("backfills only LegacyUnknown and preserves all prior Project columns", async () => {
     const database = await createSchema42TestDatabase({
-      seedP38: seedP38Project,
+      seedV38: seedV38Project,
     });
     try {
       const result = await Effect.runPromise(
@@ -114,7 +114,7 @@ describe("FT-DG-01 ProjectResourceSource migration descriptor", () => {
             Effect.gen(function* () {
               const sql = yield* SqlClient;
               const replayed = yield* runMigrations([
-                P42_PROJECT_RESOURCE_SOURCE_MIGRATION,
+                V42_PROJECT_RESOURCE_SOURCE_MIGRATION,
               ]);
               const rows = yield* sql.unsafe<{
                 project_id: string;

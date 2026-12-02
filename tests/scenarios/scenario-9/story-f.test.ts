@@ -4,9 +4,9 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P12_MIGRATIONS,
   rebuildProjection,
   runConsumerBatch,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   dependencyCoordinatorLoop,
@@ -15,9 +15,9 @@ import {
 import {
   commitGate,
   gatedTransactionPort,
-  makeP9ConsumerApp,
+  makeV9ConsumerApp,
   p9Boot,
-  runP9Consumer,
+  runV9Consumer,
 } from "../../support/consumer-app-support.js";
 import {
   p7Project,
@@ -62,7 +62,7 @@ describe("-acceptance", () => {
     ).toBe("crash-injected");
     const filename = durableFile("f");
     const gate = commitGate();
-    const expected = await runP9Consumer(
+    const expected = await runV9Consumer(
       Effect.gen(function* () {
         yield* p9Boot;
         yield* p7SeedProject;
@@ -144,7 +144,7 @@ describe("-acceptance", () => {
           consumer_offsets: yield* countRows("consumer_offsets"),
         };
       }),
-      makeP9ConsumerApp({
+      makeV9ConsumerApp({
         filename,
         transaction: gatedTransactionPort(gate),
       }),
@@ -161,7 +161,7 @@ describe("-acceptance", () => {
     expect(evidence.journalMode.toLowerCase()).toBe("wal");
     expect(evidence.integrity).toBe("ok");
     expect(evidence.version).toBe(
-      P12_MIGRATIONS.reduce((max, migration) => Math.max(max, migration.id), 0),
+      V12_MIGRATIONS.reduce((max, migration) => Math.max(max, migration.id), 0),
     );
     expect(evidence.counts.works).toBe(expected.works);
     expect(evidence.counts.executions).toBe(expected.executions);
@@ -170,7 +170,7 @@ describe("-acceptance", () => {
     expect(evidence.counts.consumer_offsets).toBe(expected.consumer_offsets);
     // Restart (fresh app on the same durable file): rebuild semantics +
     // the GQ2 P10 boundary negative assertion.
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         const businessProjectionSurface =
           /InboxProjection[S]tore|Attention[P]rojection|Attention[V]iew|Waitgraph[V]iew|rebuild[I]nbox|rebuild[A]ttention|rebuild[W]aitGraph/;
@@ -284,7 +284,7 @@ describe("-acceptance", () => {
         );
         expect(projectionAgain).toEqual(projection);
       }),
-      makeP9ConsumerApp({ filename }),
+      makeV9ConsumerApp({ filename }),
     );
   });
 });

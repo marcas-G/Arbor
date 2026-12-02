@@ -4,16 +4,16 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P24_MIGRATIONS, P25_MIGRATIONS } from "../src/migrations.js";
+import { V24_MIGRATIONS, V25_MIGRATIONS } from "../src/migrations.js";
 
 describe("DID v1.28 migration 0025 legacy focus retirement", () => {
   it.effect(
     "physically removes focus columns and leaves foreign keys valid",
     () =>
       Effect.gen(function* () {
-        yield* runMigrations(P24_MIGRATIONS);
-        const applied = yield* runMigrations(P25_MIGRATIONS);
-        const second = yield* runMigrations(P25_MIGRATIONS);
+        yield* runMigrations(V24_MIGRATIONS);
+        const applied = yield* runMigrations(V25_MIGRATIONS);
+        const second = yield* runMigrations(V25_MIGRATIONS);
         const sql = yield* SqlClient;
         const columns = yield* sql.unsafe<{ name: string }>(
           "PRAGMA table_info(executions)",

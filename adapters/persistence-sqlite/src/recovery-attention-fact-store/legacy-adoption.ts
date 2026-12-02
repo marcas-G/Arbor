@@ -15,9 +15,9 @@ import {
   legacyAdoptionAttentionFactIdV1,
   legacyAdoptionEvidenceDigestV1,
   legacyAdoptionResolutionFactIdV1,
-  P4_TOOL_OBSERVATION_FORMAT_V1,
   sha256Hex,
   TransactionScope,
+  V4_TOOL_OBSERVATION_FORMAT_V1,
   verifyRecoveryBindingV1,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
@@ -369,9 +369,9 @@ export const makeLegacyAdoptionFacts = (
             row.observation_json,
           );
           if (
-            row.observation_format_version !== P4_TOOL_OBSERVATION_FORMAT_V1 ||
+            row.observation_format_version !== V4_TOOL_OBSERVATION_FORMAT_V1 ||
             sha256Hex(
-              `${P4_TOOL_OBSERVATION_FORMAT_V1}\n${observationText}`,
+              `${V4_TOOL_OBSERVATION_FORMAT_V1}\n${observationText}`,
             ) !== row.observation_sha256
           ) {
             return yield* Effect.fail<RecoveryAttentionFactStoreError>({

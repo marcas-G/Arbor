@@ -19,7 +19,7 @@ export type ReconciliationScenario = {
 // test-only Reconcilable profile is available only in scenarios that inject
 // a reconciliationMode through reconciliationChild below.
 
-export const AH7_SCENARIOS: ReadonlyArray<ReconciliationScenario> = [
+export const Case7_SCENARIOS: ReadonlyArray<ReconciliationScenario> = [
   // 1. NonIdempotent ambiguous effect must never replay after crash
   {
     boundary: "AH7AfterToolEffectBeforeSettlement",
@@ -208,4 +208,4 @@ export const ah7ScenarioFamily = (
 export const ah7FamilyScenarios = (
   family: Ah7ScenarioFamily,
 ): ReadonlyArray<ReconciliationScenario> =>
-  AH7_SCENARIOS.filter((scenario) => ah7ScenarioFamily(scenario) === family);
+  Case7_SCENARIOS.filter((scenario) => ah7ScenarioFamily(scenario) === family);

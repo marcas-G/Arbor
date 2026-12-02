@@ -56,7 +56,7 @@ import { ensureLegacyProjectResourceSourceFixture } from "./legacy-project-resou
 export const testActor = parse(Actor)("user:test");
 export const testPrincipal = parse(Principal)("user:test");
 
-export const makeP1App = (
+export const makeV1App = (
   filename = ":memory:",
   transaction?: Layer.Layer<TransactionPort, never, SqlClient>,
   includeP15 = false,
@@ -126,7 +126,7 @@ export const makeP1App = (
   ) as Layer.Layer<CommandGateway | SqlClient>;
 };
 
-export const runP1 = <A>(
+export const runV1 = <A>(
   program: Effect.Effect<A, unknown, CommandGateway | SqlClient>,
   app: Layer.Layer<CommandGateway | SqlClient>,
 ): Promise<A> => Effect.runPromise(Effect.provide(program, app));

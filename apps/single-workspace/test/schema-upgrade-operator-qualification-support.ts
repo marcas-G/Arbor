@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 import {
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
   existingPathIdentity,
@@ -37,7 +37,7 @@ import {
 export const runExhaustiveResumeAndTamperQualification = async (previewCache: {
   template: SchemaUpgradePreviewTemplate | undefined;
 }): Promise<void> => {
-  const directory = makeP39PrivateTestDirectory(
+  const directory = makeV39PrivateTestDirectory(
     process.cwd(),
     ".schema-upgrade-cli-",
   );
@@ -258,13 +258,13 @@ export const runExhaustiveResumeAndTamperQualification = async (previewCache: {
       sourceDigest,
     );
   } finally {
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 };
 
 export const runCompetingCliResumeRaceQualification =
   async (): Promise<void> => {
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".schema-upgrade-race-",
     );
@@ -323,7 +323,7 @@ export const runCompetingCliResumeRaceQualification =
       failure = cause;
     }
     try {
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     } catch (cleanupCause) {
       failure =
         failure === undefined
@@ -340,7 +340,7 @@ export const runSchema51BackfillQualification = async (
   sourceFixture: DisposableDatabaseFixture,
   createSchema58Source: () => Promise<DisposableDatabaseFixture>,
 ): Promise<void> => {
-  const directory = makeP39PrivateTestDirectory(
+  const directory = makeV39PrivateTestDirectory(
     process.cwd(),
     ".schema-upgrade-50-noop-",
   );
@@ -452,7 +452,7 @@ export const runSchema51BackfillQualification = async (
     }
   } finally {
     sourceFixture.cleanup();
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 };
 
@@ -460,7 +460,7 @@ export const runSchema57InterruptedResumeQualification = async (
   source: DisposableDatabaseFixture,
   boundary: "before" | "after",
 ): Promise<void> => {
-  const directory = makeP39PrivateTestDirectory(
+  const directory = makeV39PrivateTestDirectory(
     process.cwd(),
     ".schema58-copy-resume-",
   );
@@ -512,12 +512,12 @@ export const runSchema57InterruptedResumeQualification = async (
     expect(logicalSqliteDigest(source.databaseFilename)).toBe(sourceDigest);
   } finally {
     source.cleanup();
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 };
 
 export const runBlockedCopyIsolationQualification = async (): Promise<void> => {
-  const directory = makeP39PrivateTestDirectory(
+  const directory = makeV39PrivateTestDirectory(
     process.cwd(),
     ".schema-upgrade-isolated-",
   );
@@ -563,6 +563,6 @@ export const runBlockedCopyIsolationQualification = async (): Promise<void> => {
     expect(readUserVersion(args.database)).toBe(38);
     expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
   } finally {
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 };

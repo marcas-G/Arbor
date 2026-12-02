@@ -30,10 +30,10 @@ import {
   waitForPublic,
 } from "../support/public-client.js";
 import {
-  commitTrustedLocalP11Policy,
-  createTrustedLocalP11FixtureEnvironment,
-  grantTrustedLocalP11Permission,
-  initializeTrustedLocalP11Worktree,
+  commitTrustedLocalV11Policy,
+  createTrustedLocalV11FixtureEnvironment,
+  grantTrustedLocalV11Permission,
+  initializeTrustedLocalV11Worktree,
 } from "../support/trusted-local-fixture.js";
 
 afterEach(async () => {
@@ -79,7 +79,7 @@ describe("effect-admission generation takeover", () => {
       const shellRequestObserved = new Promise<void>((resolveObserved) => {
         observeShellRequest = resolveObserved;
       });
-      const p11Fixture = createTrustedLocalP11FixtureEnvironment();
+      const p11Fixture = createTrustedLocalV11FixtureEnvironment();
       const daemonEnvironment = p11Fixture.daemonEnvironment;
       Object.assign(daemonEnvironment, {
         ARBOR_P4_FENCE_ROLE: "old",
@@ -194,7 +194,7 @@ describe("effect-admission generation takeover", () => {
         `AH7 effect admission ${marker}`,
         { resourceSelection: "Profile" },
       );
-      await initializeTrustedLocalP11Worktree({
+      await initializeTrustedLocalV11Worktree({
         databaseFile: fixture.databaseFile,
         projectId: project.projectId,
         workspaceId: project.rootWorkspaceId,
@@ -284,7 +284,7 @@ describe("effect-admission generation takeover", () => {
         throw new Error("P4 effect-admission Current Work omitted Execution");
       }
       const p11ExpiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
-      await grantTrustedLocalP11Permission({
+      await grantTrustedLocalV11Permission({
         client,
         projectId: project.projectId,
         executionId: policyExecutionId,
@@ -405,7 +405,7 @@ describe("effect-admission generation takeover", () => {
         45_000,
       );
       const { snapshot: sandboxPolicySnapshot } =
-        await commitTrustedLocalP11Policy({
+        await commitTrustedLocalV11Policy({
           client,
           baseUrl: fixture.baseUrl,
           databaseFile: fixture.databaseFile,

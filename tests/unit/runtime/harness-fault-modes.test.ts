@@ -3,13 +3,13 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { TransactionPort } from "../../../packages/ports/src/index.js";
 import {
   type FaultMode,
-  faultingTransactionP9 as faultTx,
+  faultingTransactionV9 as faultTx,
 } from "../../support/fault-transaction.js";
 import { labeled } from "../../support/harness-api.js";
 
@@ -28,7 +28,7 @@ describe("PB1/PB2/PB3 (transaction fault modes)", () => {
       Effect.scoped(
         Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P8_MIGRATIONS);
+            yield* runMigrations(V8_MIGRATIONS);
             const sql = yield* SqlClient;
             const tx = yield* TransactionPort;
             const first = yield* tx
@@ -65,7 +65,7 @@ describe("PB1/PB2/PB3 (transaction fault modes)", () => {
       Effect.scoped(
         Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P8_MIGRATIONS);
+            yield* runMigrations(V8_MIGRATIONS);
             const tx = yield* TransactionPort;
             const nested = yield* tx
               .transact(tx.transact(Effect.void) as never)
@@ -86,7 +86,7 @@ describe("PB1/PB2/PB3 (transaction fault modes)", () => {
       Effect.scoped(
         Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P8_MIGRATIONS);
+            yield* runMigrations(V8_MIGRATIONS);
             const tx = yield* TransactionPort;
             const failure = yield* tx.transact(Effect.void).pipe(Effect.flip);
             expect(failure._tag).toBe("TransactionOperationalFailure");

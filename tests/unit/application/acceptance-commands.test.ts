@@ -2,8 +2,8 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type AcceptWorkOutcomePayload,
@@ -35,14 +35,14 @@ import {
   WorkspaceRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_1 = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
@@ -63,7 +63,7 @@ const mission: VerificationMission = {
 };
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -212,7 +212,7 @@ const refineWorkBySql = Effect.gen(function* () {
 
 describe("-acceptance-commands", () => {
   it("AcceptWorkOutcome commits the acceptance, emits WorkOutcomeAccepted, and the record is queryable", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1), "Pass");
@@ -263,12 +263,12 @@ describe("-acceptance-commands", () => {
           expect(found.value.verificationId).toBe(VER(1));
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("AcceptWorkOutcome rejects VerificationAcceptanceMismatch on Fail verdict, stale revision, and Open verification", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1), "Fail");
@@ -317,12 +317,12 @@ describe("-acceptance-commands", () => {
           (yield* tx.transact(acceptances.findByWorkRevision(WORK_1, 0)))._tag,
         ).toBe("None");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("AcceptWorkOutcome rejects VerificationNotFound and WorkNotFound", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -352,12 +352,12 @@ describe("-acceptance-commands", () => {
         );
         expectRejected(unknownWork, "WorkNotFound");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("same-acceptanceId and same-revision replays both reject AcceptanceAlreadyExists (double uniqueness)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1), "Pass");
@@ -411,12 +411,12 @@ describe("-acceptance-commands", () => {
           expect(found.value.acceptanceId).toBe(ACC(1));
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("CompleteWork completes the Work, emits WorkCompleted, and atomically clears currentWorkId", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1), "Pass");
@@ -462,12 +462,12 @@ describe("-acceptance-commands", () => {
         expect(workRow.revision).toBe(0);
         expect(yield* storedCurrentWorkId).toBe(null);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("CompleteWork keeps currentWorkId untouched when it points at another Work", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const otherWork = parse(WorkId)(
@@ -505,12 +505,12 @@ describe("-acceptance-commands", () => {
         expect(outcome.ok).toBe(true);
         expect(yield* storedCurrentWorkId).toBe(otherWork);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("CompleteWork rejects VerificationAcceptanceMismatch without an acceptance", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1), "Pass");
@@ -529,12 +529,12 @@ describe("-acceptance-commands", () => {
         const workRow = yield* storedWorkRow;
         expect(workRow.lifecycle).toBe("Open");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("CompleteWork rejects VerificationAcceptanceMismatch for an acceptance bound to a Fail verification", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(2), "Fail");
@@ -569,12 +569,12 @@ describe("-acceptance-commands", () => {
         const workRow = yield* storedWorkRow;
         expect(workRow.lifecycle).toBe("Open");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("CompleteWork rejects VerificationAcceptanceMismatch when the Work revision moved forward past the acceptance", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1), "Pass");
@@ -620,12 +620,12 @@ describe("-acceptance-commands", () => {
         expect(workRow.lifecycle).toBe("Open");
         expect(workRow.revision).toBe(1);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("replaying CompleteWork after Completed rejects TerminalLifecycleMutation", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1), "Pass");
@@ -675,7 +675,7 @@ describe("-acceptance-commands", () => {
         const workRow = yield* storedWorkRow;
         expect(workRow.lifecycle).toBe("Completed");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

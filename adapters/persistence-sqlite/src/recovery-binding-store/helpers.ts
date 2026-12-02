@@ -1,8 +1,8 @@
 import type { ToolInvocationId } from "@arbor/domain";
 import {
   type RepositoryFailure,
-  type SelectedP39EffectAttempt,
-  type SelectedP39RecoveryEvidence,
+  type SelectedV39EffectAttempt,
+  type SelectedV39RecoveryEvidence,
   verifyRecoveryBindingV1,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
@@ -129,7 +129,7 @@ export const decodeLatestAttemptRow = (
   invocationId: ToolInvocationId,
   row: LatestAttemptRow | undefined,
 ): Effect.Effect<
-  Option.Option<SelectedP39EffectAttempt>,
+  Option.Option<SelectedV39EffectAttempt>,
   RecoveryEvidenceStoreError
 > => {
   if (row === undefined) return Effect.succeed(Option.none());
@@ -189,10 +189,10 @@ export const decodeLatestAttemptRow = (
       effectKey: row.effect_key,
       admittedAt: row.admitted_at,
       admissionSource:
-        row.admission_source as SelectedP39EffectAttempt["admissionSource"],
+        row.admission_source as SelectedV39EffectAttempt["admissionSource"],
       admissionTimePrecision:
-        row.admission_time_precision as SelectedP39EffectAttempt["admissionTimePrecision"],
-    } satisfies SelectedP39EffectAttempt),
+        row.admission_time_precision as SelectedV39EffectAttempt["admissionTimePrecision"],
+    } satisfies SelectedV39EffectAttempt),
   );
 };
 
@@ -200,7 +200,7 @@ export const decodeSelectedRecoveryRow = (
   invocationId: ToolInvocationId,
   row: SelectedRecoveryRow | undefined,
 ): Effect.Effect<
-  Option.Option<SelectedP39RecoveryEvidence>,
+  Option.Option<SelectedV39RecoveryEvidence>,
   RecoveryEvidenceStoreError
 > => {
   if (row === undefined) return Effect.succeed(Option.none());

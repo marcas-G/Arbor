@@ -19,8 +19,8 @@ import {
 } from "@arbor/application";
 import {
   layer,
-  P12_MIGRATIONS,
   runMigrations,
+  V12_MIGRATIONS,
 } from "@arbor/persistence-sqlite";
 import { Duration, Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
@@ -145,7 +145,7 @@ const measure = (
     dbFile,
     Effect.gen(function* () {
       const sql = yield* SqlClient;
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
 
       // -- 1. command latency (one committed transaction per command) --------
       const commandLatencies: number[] = [];

@@ -11,11 +11,11 @@ import {
   IdGeneratorLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -72,7 +72,7 @@ import {
   workEpisode,
   yieldedSettlement,
 } from "../../support/execution-episode-fixtures.js";
-import { makeP41OptionalTestServices } from "../../support/optional-test-services.js";
+import { makeV41OptionalTestServices } from "../../support/optional-test-services.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(
@@ -204,7 +204,7 @@ const makeApp = (
     NoHoldWorkReadmissionGateStoreLive,
     Layer.provide(CommandStoreLive, infra),
     journal,
-    makeP41OptionalTestServices(Layer.merge(infra, journal)),
+    makeV41OptionalTestServices(Layer.merge(infra, journal)),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),
@@ -384,7 +384,7 @@ describe("lease renewal loop (L2/L3) + soft release", () => {
     const trace = { v: null as DriveTrace | null };
     const app = makeApp(slowDriver(25, trace));
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const _tx = yield* TransactionPort;
@@ -431,7 +431,7 @@ describe("lease renewal loop (L2/L3) + soft release", () => {
   it("L2 (direct): renewLeaseOnce extends expiry, keeps generation, and a stale worker/owner fails with LeaseLost", async () => {
     const app = makeApp(slowDriver(1, { v: null }));
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const tx = yield* TransactionPort;
@@ -467,7 +467,7 @@ describe("lease renewal loop (L2/L3) + soft release", () => {
     const epoch = Date.parse("2026-10-14T00:00:00.000Z");
     const app = makeApp(slowDriver(1, { v: null }), effectTestClockLeaseLayer);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       yield* TestClock.setTime(epoch);
@@ -541,7 +541,7 @@ describe("lease renewal loop (L2/L3) + soft release", () => {
     const acquiredAt = "2026-10-14T01:02:03.000Z";
     const app = makeApp(slowDriver(1, { v: null }), ClockTest(acquiredAt));
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const tx = yield* TransactionPort;
@@ -569,7 +569,7 @@ describe("lease renewal loop (L2/L3) + soft release", () => {
   it("L3: renewal failure after takeover → LeaseLost, durable mutation stops (no settle command), no ordinary retry; stale fence write is FencingRejected", async () => {
     const app = makeApp(stealingDriver(60));
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const tx = yield* TransactionPort;

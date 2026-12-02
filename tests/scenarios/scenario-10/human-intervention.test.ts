@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type AcceptWorkOutcomePayload,
@@ -50,14 +50,14 @@ import {
   WorkRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 describe("-acceptance (P10 07 Stories A–G)", () => {
@@ -88,7 +88,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
     const agentActor = parse(Actor)("agent:bot");
 
     const seed = Effect.gen(function* () {
-      yield* runMigrations(P8_MIGRATIONS);
+      yield* runMigrations(V8_MIGRATIONS);
       yield* p7SeedProject;
       const receipt = yield* p7SeedWork(work, assignCmd);
       expect(receipt.resolution._tag).toBe("Committed");
@@ -110,7 +110,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         }));
       });
 
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
@@ -521,7 +521,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
           allInterventions.filter((event) => event.payload.kind === "Stop"),
         ).toHaveLength(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

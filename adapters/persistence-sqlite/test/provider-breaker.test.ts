@@ -5,10 +5,10 @@ import { Effect, Layer } from "effect";
 import { describe, expect } from "vitest";
 import {
   layer,
-  P21_MIGRATIONS,
   ProviderDeploymentBreakerLive,
   runMigrations,
   TransactionPortLive,
+  V21_MIGRATIONS,
 } from "../src/index.js";
 
 const firstExecution = parse(ExecutionId)(
@@ -31,7 +31,7 @@ describe("provider deployment breaker", () => {
           base,
         );
         const program = Effect.gen(function* () {
-          yield* runMigrations(P21_MIGRATIONS);
+          yield* runMigrations(V21_MIGRATIONS);
           const breaker = yield* ProviderDeploymentBreaker;
           const tx = yield* TransactionPort;
           for (const second of [1, 2, 3]) {

@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P1_MIGRATIONS,
   runMigrations,
+  V1_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type AssignWorkPayload,
@@ -24,8 +24,8 @@ import {
 } from "../../../packages/domain/dist/index.js";
 import {
   eventTypes,
-  makeP1App,
-  runP1,
+  makeV1App,
+  runV1,
   seedProject,
   testActor,
   testPrincipal,
@@ -96,7 +96,7 @@ const withSeed = <A>(
   body: Effect.Effect<A, unknown, CommandGateway | SqlClient>,
 ) =>
   Effect.gen(function* () {
-    yield* runMigrations(P1_MIGRATIONS);
+    yield* runMigrations(V1_MIGRATIONS);
     yield* seedProject({
       projectId: projectA,
       rootWorkspaceId: rootWorkspace,
@@ -108,7 +108,7 @@ const withSeed = <A>(
 
 describe("AssignWork", () => {
   it("creates an Open work bound to the workspace and emits WorkAssigned", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const commandId = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789c2",
     );
@@ -129,7 +129,7 @@ describe("AssignWork", () => {
         return { receipt, work, events: yield* eventTypes };
       }),
     );
-    const { receipt, work, events } = await runP1(program, app);
+    const { receipt, work, events } = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("Committed");
     if (receipt.resolution._tag === "Committed") {
       expect(receipt.resolution.result).toEqual({
@@ -144,7 +144,7 @@ describe("AssignWork", () => {
   });
 
   it("rejects a workspace in another project with AuthorityDenied", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const commandId = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789c3",
     );
@@ -159,7 +159,7 @@ describe("AssignWork", () => {
         );
       }),
     );
-    const receipt = await runP1(program, app);
+    const receipt = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("TerminalRejected");
     if (receipt.resolution._tag === "TerminalRejected") {
       expect(receipt.resolution.error._tag).toBe("AuthorityDenied");
@@ -167,7 +167,7 @@ describe("AssignWork", () => {
   });
 
   it("rejects a closed project with TerminalLifecycleMutation", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const commandId = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789c4",
     );
@@ -187,7 +187,7 @@ describe("AssignWork", () => {
         );
       }),
     );
-    const receipt = await runP1(program, app);
+    const receipt = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("TerminalRejected");
     if (receipt.resolution._tag === "TerminalRejected") {
       expect(receipt.resolution.error._tag).toBe("TerminalLifecycleMutation");
@@ -198,7 +198,7 @@ describe("AssignWork", () => {
   });
 
   it("rejects a retired workspace with TerminalLifecycleMutation", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const commandId = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789c5",
     );
@@ -218,7 +218,7 @@ describe("AssignWork", () => {
         );
       }),
     );
-    const receipt = await runP1(program, app);
+    const receipt = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("TerminalRejected");
     if (receipt.resolution._tag === "TerminalRejected") {
       expect(receipt.resolution.error._tag).toBe("TerminalLifecycleMutation");
@@ -229,7 +229,7 @@ describe("AssignWork", () => {
   });
 
   it("rejects a stale workspace revision with RevisionConflict", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const commandId = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789c6",
     );
@@ -246,7 +246,7 @@ describe("AssignWork", () => {
         );
       }),
     );
-    const receipt = await runP1(program, app);
+    const receipt = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("TerminalRejected");
     if (receipt.resolution._tag === "TerminalRejected") {
       expect(receipt.resolution.error._tag).toBe("RevisionConflict");
@@ -254,7 +254,7 @@ describe("AssignWork", () => {
   });
 
   it("replays the existing receipt for the same logical request", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const commandId = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789c7",
     );
@@ -280,7 +280,7 @@ describe("AssignWork", () => {
         return { first, replay, count: Number(works[0]?.count ?? 0) };
       }),
     );
-    const { first, replay, count } = await runP1(program, app);
+    const { first, replay, count } = await runV1(program, app);
     expect(first.resolution._tag).toBe("Committed");
     expect(replay.resolution._tag).toBe("Committed");
     expect(count).toBe(1);

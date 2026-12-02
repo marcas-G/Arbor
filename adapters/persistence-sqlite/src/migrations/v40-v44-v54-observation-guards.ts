@@ -2,7 +2,7 @@ import type { MigrationFile } from "../migrate.js";
 
 /** P40 owner DDL; the descriptor below is executable only after trusted P39
  * maintenance has committed version 39. */
-const P40_VALID_ARTIFACT_REF_SQL = `
+const V40_VALID_ARTIFACT_REF_SQL = `
 length(NEW.result_ref) = 40 AND substr(NEW.result_ref, 1, 4) = 'art_' AND
 substr(NEW.result_ref, 13, 1) = '-' AND substr(NEW.result_ref, 18, 1) = '-' AND
 substr(NEW.result_ref, 23, 1) = '-' AND substr(NEW.result_ref, 28, 1) = '-' AND
@@ -14,7 +14,7 @@ lower(substr(NEW.result_ref, 29, 12)) NOT GLOB '*[^0-9a-f]*' AND
 substr(NEW.result_ref, 19, 1) = '7' AND
 lower(substr(NEW.result_ref, 24, 1)) IN ('8','9','a','b')`;
 
-const P40_SETTLEMENT_PROVENANCE_SQL = `(
+const V40_SETTLEMENT_PROVENANCE_SQL = `(
   (NEW.settlement_provenance = 'Ordinary'
    AND NEW.selected_attempt_no IS NULL AND NEW.selected_fact_id IS NULL)
   OR
@@ -24,7 +24,7 @@ const P40_SETTLEMENT_PROVENANCE_SQL = `(
    AND NEW.selected_attempt_no IS NOT NULL AND NEW.selected_fact_id IS NOT NULL)
 )`;
 
-export const P40_TOOL_OBSERVATION_REPLAY_DDL = `
+export const V40_TOOL_OBSERVATION_REPLAY_DDL = `
 ALTER TABLE tool_invocations ADD COLUMN observation_format_version TEXT
   CHECK (observation_format_version IS NULL OR
          observation_format_version = 'p4-canonical-tool-observation-v1');
@@ -71,7 +71,7 @@ WHEN COALESCE(CASE
     CASE NEW.settlement_kind
       WHEN 'Success' THEN
         NEW.effect_admission_state = 'MayHaveStarted' AND
-        ${P40_SETTLEMENT_PROVENANCE_SQL} AND
+        ${V40_SETTLEMENT_PROVENANCE_SQL} AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.text') = 'text' AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.truncated') IN ('true','false') AND
         ((NEW.result_ref IS NULL AND
@@ -79,10 +79,10 @@ WHEN COALESCE(CASE
          (NEW.result_ref IS NOT NULL AND
           json_type(CAST(NEW.observation_json AS TEXT), '$.resultRef') = 'text' AND
           json_extract(CAST(NEW.observation_json AS TEXT), '$.resultRef') = NEW.result_ref AND
-          ${P40_VALID_ARTIFACT_REF_SQL}))
+          ${V40_VALID_ARTIFACT_REF_SQL}))
       WHEN 'ExpectedFailure' THEN
         NEW.effect_admission_state = 'MayHaveStarted' AND
-        ${P40_SETTLEMENT_PROVENANCE_SQL} AND
+        ${V40_SETTLEMENT_PROVENANCE_SQL} AND
         NEW.result_ref IS NULL AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.text') = 'text' AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.truncated') IN ('true','false')
@@ -132,7 +132,7 @@ WHEN COALESCE(CASE
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.truncated') IN ('true','false') AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.resultRef') = 'text' AND
         json_extract(CAST(NEW.observation_json AS TEXT), '$.resultRef') = NEW.result_ref AND
-        ${P40_VALID_ARTIFACT_REF_SQL} AND
+        ${V40_VALID_ARTIFACT_REF_SQL} AND
         EXISTS (
           SELECT 1 FROM tool_reconciliation_facts AS f
            WHERE f.fact_id = NEW.selected_fact_id
@@ -189,14 +189,14 @@ WHEN (OLD.settled_at IS NULL AND COALESCE(CASE
     CASE NEW.settlement_kind
       WHEN 'Success' THEN
         NEW.effect_admission_state = 'MayHaveStarted' AND
-        ${P40_SETTLEMENT_PROVENANCE_SQL} AND
+        ${V40_SETTLEMENT_PROVENANCE_SQL} AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.text') = 'text' AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.truncated') IN ('true','false') AND
         ((NEW.result_ref IS NULL AND json_type(CAST(NEW.observation_json AS TEXT), '$.resultRef') IS 'null') OR
          (NEW.result_ref IS NOT NULL AND json_extract(CAST(NEW.observation_json AS TEXT), '$.resultRef') = NEW.result_ref AND
-          ${P40_VALID_ARTIFACT_REF_SQL}))
+          ${V40_VALID_ARTIFACT_REF_SQL}))
       WHEN 'ExpectedFailure' THEN NEW.effect_admission_state = 'MayHaveStarted' AND
-        ${P40_SETTLEMENT_PROVENANCE_SQL} AND NEW.result_ref IS NULL AND
+        ${V40_SETTLEMENT_PROVENANCE_SQL} AND NEW.result_ref IS NULL AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.text') = 'text' AND
         json_type(CAST(NEW.observation_json AS TEXT), '$.observation.truncated') IN ('true','false')
       WHEN 'Interrupted' THEN NEW.effect_admission_state IN ('NotAdmitted','MayHaveStarted') AND
@@ -333,23 +333,23 @@ CREATE INDEX tool_observation_replay_row_target
     (project_id, target_workspace_id, occurred_at);
 `;
 
-export const P40_TOOL_OBSERVATION_REPLAY_MIGRATION: MigrationFile = {
+export const V40_TOOL_OBSERVATION_REPLAY_MIGRATION: MigrationFile = {
   id: 40,
   name: "tool_observation_replay_evidence",
-  sql: P40_TOOL_OBSERVATION_REPLAY_DDL,
+  sql: V40_TOOL_OBSERVATION_REPLAY_DDL,
   requiresUserVersion: 39,
 };
 
-const p40InvocationObservationGuardsForP44 = (() => {
+const v40InvocationObservationGuardsForV44 = (() => {
   const startMarker =
     "CREATE TRIGGER tool_invocations_observation_insert_guard";
   const endMarker = "CREATE TABLE tool_observation_replay_attention_facts";
-  const start = P40_TOOL_OBSERVATION_REPLAY_DDL.indexOf(startMarker);
-  const end = P40_TOOL_OBSERVATION_REPLAY_DDL.indexOf(endMarker, start);
+  const start = V40_TOOL_OBSERVATION_REPLAY_DDL.indexOf(startMarker);
+  const end = V40_TOOL_OBSERVATION_REPLAY_DDL.indexOf(endMarker, start);
   if (start < 0 || end < 0) {
     throw new Error("P40 invocation observation guards are unavailable.");
   }
-  const source = P40_TOOL_OBSERVATION_REPLAY_DDL.slice(start, end).trim();
+  const source = V40_TOOL_OBSERVATION_REPLAY_DDL.slice(start, end).trim();
   const oldAllowlistEntry =
     "'InvocationAuthorityDenied','ApprovalRequired','ApprovalNotFound',";
   if (source.split(oldAllowlistEntry).length - 1 !== 2) {
@@ -364,39 +364,39 @@ const p40InvocationObservationGuardsForP44 = (() => {
 /** P4 approval rejection is a frozen terminal no-effect Denied outcome. This
  * one-way repair preserves the P40 trigger predicates and adds only its reason
  * code. */
-export const P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION = {
+export const V44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION = {
   id: 44,
   name: "approval_rejected_no_effect_denial",
   requiresUserVersion: 43,
   sql: `
 DROP TRIGGER tool_invocations_observation_insert_guard;
 DROP TRIGGER tool_invocations_observation_update_guard;
-${p40InvocationObservationGuardsForP44}
+${v40InvocationObservationGuardsForV44}
 `,
 } satisfies MigrationFile & { readonly requiresUserVersion: 43 };
 
-const p40InvocationObservationGuardsForP54 = (() => {
+const v40InvocationObservationGuardsForV54 = (() => {
   const allowlist =
     "'ResourceResolutionDenied','ResourceAdmissionDenied','ApprovalNoLongerAuthorized'";
-  if (p40InvocationObservationGuardsForP44.split(allowlist).length - 1 !== 2) {
+  if (v40InvocationObservationGuardsForV44.split(allowlist).length - 1 !== 2) {
     throw new Error(
       "P40 Denied guard allowlists changed; refusing Native V2 derivation.",
     );
   }
-  return p40InvocationObservationGuardsForP44.replaceAll(
+  return v40InvocationObservationGuardsForV44.replaceAll(
     allowlist,
     "'ResourceResolutionDenied','ResourceAdmissionDenied','ApprovalNoLongerAuthorized','ProcessExecutionDisabled','NativeOsTupleUnavailable'",
   );
 })();
 
 /** Native V2 adds only two closed P4 Denied codes to the current P40 guards. */
-export const P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION = {
+export const V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION = {
   id: 54,
   name: "native_process_mode_no_effect_denial",
   requiresUserVersion: 53,
   sql: `
 DROP TRIGGER tool_invocations_observation_insert_guard;
 DROP TRIGGER tool_invocations_observation_update_guard;
-${p40InvocationObservationGuardsForP54}
+${v40InvocationObservationGuardsForV54}
 `,
 } satisfies MigrationFile & { readonly requiresUserVersion: 53 };

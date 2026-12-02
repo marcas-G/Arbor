@@ -3,7 +3,7 @@ import type { MigrationFile } from "./migrate.js";
 /** S3 carve-out representation and exact delegation provenance. Existing
  * claims remain unchanged except for the neutral empty-exclusion value; no
  * Child ownership or Parent exclusion is inferred. */
-export const P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION: MigrationFile = {
+export const V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION: MigrationFile = {
   id: 53,
   name: "canonical_ownership_carveouts",
   requiresUserVersion: 52,

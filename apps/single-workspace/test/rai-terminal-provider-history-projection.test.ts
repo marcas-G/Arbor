@@ -22,7 +22,7 @@ import {
   expect,
   it,
 } from "vitest";
-import { P10_ATTENTION_CONSUMER_ID } from "../../../adapters/persistence-sqlite/src/index.js";
+import { V10_ATTENTION_CONSUMER_ID } from "../../../adapters/persistence-sqlite/src/index.js";
 import { insertWorkRow } from "../../../tests/support/fixture-support.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import { buildSingleWorkspaceLayer } from "../src/index.js";
@@ -357,7 +357,7 @@ describe("RAI-DG-02 production terminal history projection", () => {
           ON CONFLICT (consumer_id, project_id) DO UPDATE SET
             last_sequence = excluded.last_sequence,
             updated_at = excluded.updated_at`,
-          [P10_ATTENTION_CONSUMER_ID, projectId],
+          [V10_ATTENTION_CONSUMER_ID, projectId],
         );
         const afterAck = yield* readViews();
         return { views, afterAck, blocking };

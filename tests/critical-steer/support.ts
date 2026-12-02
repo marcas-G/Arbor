@@ -7,11 +7,11 @@ import {
   IdGeneratorLive,
   InboxProjectionStoreLive,
   layer,
-  P6_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V6_MIGRATIONS,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
@@ -98,7 +98,6 @@ export {
   makeCriticalSteerRegistryLive,
   makeStopExecutionHandler,
   Option,
-  P6_MIGRATIONS,
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
@@ -116,6 +115,7 @@ export {
   semanticRequestFingerprint,
   submitCriticalSteer,
   TransactionPort,
+  V6_MIGRATIONS,
   WorkRevision,
   workEpisode,
   workId,
@@ -271,7 +271,7 @@ export const assignWorkPayload: AssignWorkPayload = {
 };
 
 export const seedWork = Effect.gen(function* () {
-  yield* runMigrations(P6_MIGRATIONS);
+  yield* runMigrations(V6_MIGRATIONS);
   yield* p6SeedProject;
   const gw = yield* CommandGateway;
   const receipt = yield* gw.execute(

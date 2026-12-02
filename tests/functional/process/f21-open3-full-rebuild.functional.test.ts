@@ -9,9 +9,9 @@ import {
   ClockLive,
   IdGeneratorLive,
   layer,
-  P35_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V35_MIGRATIONS,
   WorkspaceResourceActivationStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { buildSingleWorkspaceLayer } from "../../../apps/single-workspace/src/index.js";
@@ -66,7 +66,7 @@ const seedDatabase = async (databaseFile: string, pinnedRoot: string) => {
   mkdirSync(pinnedRoot, { recursive: true });
   const app = setupLayer(databaseFile);
   const setup = Effect.gen(function* () {
-    yield* runMigrations(P35_MIGRATIONS);
+    yield* runMigrations(V35_MIGRATIONS);
     const sql = yield* SqlClient;
     const tx = yield* TransactionPort;
     const intents = yield* WorkspaceResourceActivationStore;
@@ -409,12 +409,12 @@ test("Story L rebuild rolls back snapshot/offset rewind on kill and linearizes a
     await killWorker(p11);
     p11 = undefined;
 
-    const afterP11 = inspectState(databaseFile);
-    expect(afterP11.offset.last_sequence).toBe(3);
-    expect(afterP11.rows).toEqual([]);
-    expect(afterP11.intent.status).toBe("Active");
-    expect(afterP11.claims.count).toBe(1);
-    expect(afterP11.activationStatuses).toEqual(["Active"]);
+    const afterV11 = inspectState(databaseFile);
+    expect(afterV11.offset.last_sequence).toBe(3);
+    expect(afterV11.rows).toEqual([]);
+    expect(afterV11.intent.status).toBe("Active");
+    expect(afterV11.claims.count).toBe(1);
+    expect(afterV11.activationStatuses).toEqual(["Active"]);
 
     const activeRebuild = startWorker(
       databaseFile,

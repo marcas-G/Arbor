@@ -10,8 +10,8 @@ import {
   SandboxPort,
   SandboxProcessPort,
   type SandboxProcessPortService,
-  type SelectedP39EffectAttempt,
-  type SelectedP39RecoveryEvidence,
+  type SelectedV39EffectAttempt,
+  type SelectedV39RecoveryEvidence,
   type ToolInvocationIntent,
   type ToolInvocationRecord,
   ToolInvocationStore,
@@ -74,7 +74,7 @@ export interface PipelineTrace {
     readonly verifiedBinding: NonNullable<
       ReturnType<typeof verifyRecoveryBindingV1>
     >;
-    readonly attempt: SelectedP39EffectAttempt;
+    readonly attempt: SelectedV39EffectAttempt;
     readonly authority: import("@arbor/ports").InvocationAuthority;
     readonly result: ToolReconciliationResult;
     readonly factId: string;
@@ -91,7 +91,7 @@ export interface PipelineTrace {
   reconciliationRequests?: Array<ToolReconciliationRequest>;
   rejectFenceAfterReconciliation?: boolean;
   qualificationEvents?: Array<ToolRuntimeQualificationEvent>;
-  p39SelectedEvidence?: SelectedP39RecoveryEvidence;
+  p39SelectedEvidence?: SelectedV39RecoveryEvidence;
   p39SelectedFenceReject?: boolean;
   p40ReadInvocations?: Array<ToolInvocationIntent>;
   p40ReadFences?: Array<
@@ -174,7 +174,7 @@ export const retryHarness = (fixture: {
   readonly verifiedBinding: NonNullable<
     ReturnType<typeof verifyRecoveryBindingV1>
   >;
-  readonly attempt: SelectedP39EffectAttempt;
+  readonly attempt: SelectedV39EffectAttempt;
   readonly authority: import("@arbor/ports").InvocationAuthority;
   readonly result: ToolReconciliationResult;
   readonly factId: string;

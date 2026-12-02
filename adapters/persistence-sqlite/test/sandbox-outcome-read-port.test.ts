@@ -2,12 +2,12 @@ import { ExecutionId, parse } from "@arbor/domain";
 import {
   canonicalArgumentsDigestV1,
   canonicalizeRecoveryBindingV1,
-  P4_TOOL_OBSERVATION_FORMAT_V1,
   type RecoveryBindingV1,
   recoveryBindingV1Digest,
   SandboxOutcomeReadPort,
   sha256Hex,
   TransactionPort,
+  V4_TOOL_OBSERVATION_FORMAT_V1,
 } from "@arbor/ports";
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -74,7 +74,7 @@ const binding: RecoveryBindingV1 = {
   effectKey: "effect-p4-sandbox",
 };
 
-const seedP4Rows = (
+const seedV4Rows = (
   sql: SqlClientService,
   evidence: { readonly bytes: Uint8Array; readonly sha256: string },
   admissionState: "MayHaveStarted" | "NotAdmitted",
@@ -136,7 +136,7 @@ const seedP4Rows = (
         "2026-10-19T00:00:00.000Z",
         "ExpectedFailure",
         null,
-        P4_TOOL_OBSERVATION_FORMAT_V1,
+        V4_TOOL_OBSERVATION_FORMAT_V1,
         evidence.bytes,
         evidence.sha256,
         "Bound",
@@ -198,7 +198,7 @@ describe("sandbox outcome read port", () => {
         const result = yield* Effect.provide(
           Effect.gen(function* () {
             const sql = yield* SqlClient;
-            yield* seedP4Rows(sql, encoded.evidence, "MayHaveStarted");
+            yield* seedV4Rows(sql, encoded.evidence, "MayHaveStarted");
             const tx = yield* TransactionPort;
             const port = yield* SandboxOutcomeReadPort;
             return yield* tx.transact(
@@ -253,7 +253,7 @@ describe("sandbox outcome read port", () => {
         );
         const result = yield* Effect.gen(function* () {
           const sql = yield* SqlClient;
-          yield* seedP4Rows(sql, encoded.evidence, "NotAdmitted");
+          yield* seedV4Rows(sql, encoded.evidence, "NotAdmitted");
           const tx = yield* TransactionPort;
           const port = yield* SandboxOutcomeReadPort;
           return yield* tx.transact(

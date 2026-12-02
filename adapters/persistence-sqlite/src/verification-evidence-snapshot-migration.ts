@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MigrationFile } from "./migrate.js";
 
-export const P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION = {
+export const V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION = {
   id: 46,
   name: "verification_evidence_snapshot",
   requiresUserVersion: 45,

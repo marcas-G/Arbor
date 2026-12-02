@@ -3,10 +3,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P12_MIGRATIONS,
   ProjectToolRegistryLive,
   runMigrations,
   TransactionPortLive,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { validateCommandAuthority } from "../../../packages/application/src/authority.js";
 import { makeRegisterProjectToolHandler } from "../../../packages/application/src/commands/register-project-tool.js";
@@ -130,7 +130,7 @@ describe("project-tool explicit registration", () => {
   it("installs project_tool_registry at P12 migration id 13 (TR-7: user_version == max applied id)", async () => {
     await run(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const sql = yield* SqlClient;
         const version = yield* sql.unsafe<{ user_version: number }>(
           "PRAGMA user_version",
@@ -147,7 +147,7 @@ describe("project-tool explicit registration", () => {
   it("unregistered project tool is not visible; registration makes it visible (registered -> catalogued -> visible)", async () => {
     await run(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const tx = yield* TransactionPort;
         const registry = yield* ProjectToolRegistry;
 
@@ -207,7 +207,7 @@ describe("project-tool explicit registration", () => {
   it("one registration may contribute multiple ToolDefinitions (project-scoped, committed-read enumeration)", async () => {
     await run(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const tx = yield* TransactionPort;
         const registry = yield* ProjectToolRegistry;
 
@@ -264,7 +264,7 @@ describe("project-tool explicit registration", () => {
   it("registration is idempotent on the same key and typed-conflicts on a different contentHash", async () => {
     await run(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const tx = yield* TransactionPort;
         const registry = yield* ProjectToolRegistry;
 
@@ -327,7 +327,7 @@ describe("project-tool explicit registration", () => {
   it("a registered project tool is still authority-gated: exact-match on project + plugin identity", async () => {
     await run(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const registry = yield* ProjectToolRegistry;
         const handler = makeRegisterProjectToolHandler({ registry });
 

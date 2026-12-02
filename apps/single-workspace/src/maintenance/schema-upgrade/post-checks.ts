@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import type { runP39SqliteMaintenanceWithPermit } from "@arbor/persistence-sqlite";
+import type { runV39SqliteMaintenanceWithPermit } from "@arbor/persistence-sqlite";
 import { sha256Hex } from "@arbor/ports";
 import { Effect } from "effect";
 import {
@@ -20,7 +20,7 @@ import { assertSourceUnchanged } from "./paths-and-source.js";
 import type { SchemaUpgradeTestHooks, SourceSnapshot } from "./types.js";
 
 type PrimarySqlClient = Parameters<
-  Parameters<typeof runP39SqliteMaintenanceWithPermit>[1]
+  Parameters<typeof runV39SqliteMaintenanceWithPermit>[1]
 >[0];
 
 export const verifyFinalSchema59Invariants = (

@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   InboxProjectionStoreLive,
   layer,
-  P6_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V6_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { admitSpecialistSettlement } from "../../../packages/application/src/specialist-settlement.js";
 import {
@@ -49,7 +49,7 @@ const run = <A, E, R>(
     Effect.scoped(
       Effect.provide(
         Effect.gen(function* () {
-          yield* runMigrations(P6_MIGRATIONS);
+          yield* runMigrations(V6_MIGRATIONS);
           const tx = yield* TransactionPort;
           return yield* tx.transact(program);
         }) as Effect.Effect<A, E, SqlClient>,

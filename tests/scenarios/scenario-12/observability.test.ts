@@ -3,15 +3,15 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P12_MIGRATIONS,
   runMigrations,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   HealthPort,
-  P12_MIGRATION_BASELINE,
   PersistenceHealthProbe,
   type PersistenceHealthProbeService,
   type ReadinessState,
+  V12_MIGRATION_BASELINE,
 } from "../../../packages/ports/src/index.js";
 import {
   deriveUsage,
@@ -76,8 +76,8 @@ describe("-acceptance story 5 — observability / health / usage plane", () => {
       expect(known.cost.priceSheetVersion).toBe("ps-2026-09");
     }
 
-    expect(P12_MIGRATION_BASELINE).toBe(
-      Math.max(...P12_MIGRATIONS.map((migration) => migration.id)),
+    expect(V12_MIGRATION_BASELINE).toBe(
+      Math.max(...V12_MIGRATIONS.map((migration) => migration.id)),
     );
     const base = layer({ filename: ":memory:" });
     const probe = Layer.provide(
@@ -92,7 +92,7 @@ describe("-acceptance story 5 — observability / health / usage plane", () => {
                   dbOpen: true,
                   migrationBaseline:
                     Number(rows[0]?.user_version ?? 0) ===
-                    P12_MIGRATION_BASELINE,
+                    V12_MIGRATION_BASELINE,
                   t1RecoveryComplete: true,
                 })),
                 Effect.orDie,
@@ -114,7 +114,7 @@ describe("-acceptance story 5 — observability / health / usage plane", () => {
             const health = yield* HealthPort;
             const before: ReadinessState = yield* health.readiness();
             expect(isReady(before)).toBe(false);
-            yield* runMigrations(P12_MIGRATIONS);
+            yield* runMigrations(V12_MIGRATIONS);
             yield* ensureLegacyProjectResourceSourceFixture();
             const after: ReadinessState = yield* health.readiness();
             expect(isReady(after)).toBe(true);

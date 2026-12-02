@@ -1,10 +1,10 @@
 {
   "auditMetadata": {
-    "commit": "7174b9859bbc9f770e0665fb24e1cd1b2a8d74c5",
-    "shortCommit": "7174b985",
-    "branch": "fix/architecture-audit-accuracy",
+    "commit": "66551058e50df6582d1ab4c5036caa6e1b418655",
+    "shortCommit": "66551058",
+    "branch": "refactor/batch2-full-cleanup",
     "gitDirty": true,
-    "generatedAt": "2026-12-02T13:02:47.961Z",
+    "generatedAt": "2026-12-02T15:25:53.384Z",
     "reproduceCommand": "pnpm audit:architecture",
     "scope": {
       "includedProductionGlobs": [
@@ -56,9 +56,9 @@
       "astGrep": "ast-grep 0.51.3"
     },
     "coverage": {
-      "totalTrackedFiles": 2502,
-      "totalCodeFiles": 2210,
-      "parsedCodeFiles": 2210,
+      "totalTrackedFiles": 2507,
+      "totalCodeFiles": 2211,
+      "parsedCodeFiles": 2211,
       "totalProdSrcFiles": 962,
       "prodFileReachableSrcFiles": 939,
       "declaredProdEntrypoints": 12,

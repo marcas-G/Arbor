@@ -8,14 +8,14 @@ import {
   IdGeneratorLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
-  P36_MIGRATIONS,
   ProjectRepositoryLive,
   ProviderTurnStoreLive,
   runMigrations,
   SessionRepositoryLive,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
+  V36_MIGRATIONS,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
@@ -68,7 +68,7 @@ import { NoHoldWorkReadmissionGateStoreService } from "../../packages/testkit/sr
 import { ReconciliationSourceLive } from "../../packages/tool-runtime/src/index.js";
 import { yieldedSettlement } from "../support/execution-episode-fixtures.js";
 import { ensureLegacyProjectResourceSourceFixture } from "../support/legacy-project-resource-source.js";
-import { makeP41OptionalTestServices } from "../support/optional-test-services.js";
+import { makeV41OptionalTestServices } from "../support/optional-test-services.js";
 
 /**
  * P9-006 — worker crash (W1–W5) + old-worker resurrection (R1–R6) injection
@@ -108,7 +108,7 @@ export const nextCommandId = () => {
   );
 };
 
-export const P9CommandHandlerRegistryLive: Layer.Layer<
+export const V9CommandHandlerRegistryLive: Layer.Layer<
   CommandHandlerRegistry,
   never,
   | ProjectRepository
@@ -155,7 +155,7 @@ export const makeApp = () => {
     Layer.provide(TransactionPortLive, infra),
     Layer.provide(CommandStoreLive, infra),
     journal,
-    makeP41OptionalTestServices(Layer.merge(infra, journal)),
+    makeV41OptionalTestServices(Layer.merge(infra, journal)),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),
@@ -174,7 +174,7 @@ export const makeApp = () => {
   const all = Layer.mergeAll(
     infra,
     stores,
-    Layer.provide(P9CommandHandlerRegistryLive, stores),
+    Layer.provide(V9CommandHandlerRegistryLive, stores),
   );
   return Layer.mergeAll(all, Layer.provide(CommandGatewayLive, all));
 };
@@ -547,8 +547,8 @@ export const run = <A>(program: Effect.Effect<A, any, any>): Promise<A> =>
 export const boot = Effect.gen(function* () {
   // Preserve the historical P12 fixture start, then upgrade before the
   // current P4 ToolInvocation store reads/writes its P36 admission state.
-  yield* runMigrations(P12_MIGRATIONS);
-  yield* runMigrations(P36_MIGRATIONS);
+  yield* runMigrations(V12_MIGRATIONS);
+  yield* runMigrations(V36_MIGRATIONS);
   yield* seed;
 });
 

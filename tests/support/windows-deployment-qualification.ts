@@ -29,7 +29,7 @@ export const windowsTestEnvironment = (): NodeJS.ProcessEnv => {
 let windowsAclModuleAvailable: boolean | undefined;
 let currentWindowsSid: string | undefined;
 
-export const isP39WindowsAclQualificationEnabled = (
+export const isV39WindowsAclQualificationEnabled = (
   platform: NodeJS.Platform,
   aclModuleAvailable: boolean,
 ): boolean => platform === "win32" && aclModuleAvailable;
@@ -71,7 +71,7 @@ export const p39TestTempRoot = (): string =>
 /** Create an invocation-wide temp root without relying on Microsoft.PowerShell.Security.
  * Its protected DACL grants FullControl only to the current SID, SYSTEM, and
  * Administrators, and descendants inherit exactly those grants. */
-export const createP39PrivateTestTempRoot = (): PrivateTestTempRoot | null => {
+export const createV39PrivateTestTempRoot = (): PrivateTestTempRoot | null => {
   if (process.platform !== "win32") return null;
   const parent = tmpdir();
   const path = mkdtempSync(join(parent, "arbor-vitest-p39-"));
@@ -98,7 +98,7 @@ export const createP39PrivateTestTempRoot = (): PrivateTestTempRoot | null => {
 
 /** Restore current-user cleanup access to one private per-test temp root and
  * remove it after the owning test file has finished. */
-export const removeP39PrivateTestTempRoot = (
+export const removeV39PrivateTestTempRoot = (
   root: PrivateTestTempRoot,
 ): void => {
   execFileSync(
@@ -143,7 +143,7 @@ export const windowsAclQualificationAvailable = (): boolean => {
   } catch {
     windowsAclModuleAvailable = false;
   }
-  return isP39WindowsAclQualificationEnabled(
+  return isV39WindowsAclQualificationEnabled(
     process.platform,
     windowsAclModuleAvailable,
   );
@@ -206,7 +206,7 @@ export const setPrivateWindowsAcl = (
   );
 };
 
-export const makeP39PrivateTestDirectory = (
+export const makeV39PrivateTestDirectory = (
   parent: string,
   prefix: string,
   requireWindowsAcl = true,
@@ -222,7 +222,7 @@ export const makeP39PrivateTestDirectory = (
   return directory;
 };
 
-export const createP39PrivateTestFile = (
+export const createV39PrivateTestFile = (
   filename: string,
   requireWindowsAcl = true,
 ): void => {
@@ -238,7 +238,7 @@ export const createP39PrivateTestFile = (
 
 /** Re-establish owned-path cleanup access before removing a disposable test
  * tree. This keeps test teardown reliable after SQLite creates nested files. */
-export const removeP39PrivateTestDirectory = (directory: string): void => {
+export const removeV39PrivateTestDirectory = (directory: string): void => {
   if (process.platform === "win32") {
     const target = resolve(directory);
     const protectedTempRoot = resolve(tmpdir());

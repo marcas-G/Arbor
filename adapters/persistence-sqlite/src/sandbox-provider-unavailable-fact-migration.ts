@@ -1,12 +1,12 @@
 import type { MigrationFile } from "./migrate.js";
 
 /** Fixed descriptor fingerprint: SHA-256 of `49\nname\nSQL-SHA256`. */
-export const P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_FINGERPRINT =
+export const V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_FINGERPRINT =
   "3a4c8ed3e75b3017869ebfc67b60320bb56639719ba48810f09792eadc12426e";
 
 /** Native OS Sandbox provider-unavailable source fact and retained P10 queue.
  * It follows the exact accepted 0049 schema and is offline-only. */
-export const P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION = {
+export const V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION = {
   id: 50,
   name: "sandbox_provider_unavailable_fact",
   requiresUserVersion: 49,

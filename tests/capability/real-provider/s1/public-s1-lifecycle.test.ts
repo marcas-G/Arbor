@@ -18,8 +18,8 @@ import {
 } from "../../../functional/support/public-client.js";
 import { removeFunctionalFixtureDirectory } from "../../../functional/support/schema44-bootstrap.js";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
 } from "../../../support/windows-deployment-qualification.js";
 import { isChatCompletionsPath } from "../provider-capture-path.js";
 import {
@@ -93,7 +93,7 @@ it.skipIf(skipReason !== undefined)(realS1TestTitle, async () => {
       throw new Error(`REAL NOT QUALIFIED: ${evidenceRootReadiness.reason}`);
     }
     const evidenceRoot = evidenceRootReadiness.path;
-    privateEvidenceDirectory = makeP39PrivateTestDirectory(
+    privateEvidenceDirectory = makeV39PrivateTestDirectory(
       evidenceRoot,
       "evidence-",
     );
@@ -125,7 +125,7 @@ it.skipIf(skipReason !== undefined)(realS1TestTitle, async () => {
             privateEvidenceDirectory,
             "provider-captures.jsonl",
           );
-          createP39PrivateTestFile(captureFile);
+          createV39PrivateTestFile(captureFile);
           process.env[CAPTURE_FILE_ENV] = captureFile;
         },
       });

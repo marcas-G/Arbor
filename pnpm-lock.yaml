@@ -209,9 +209,6 @@ importers:
 
   adapters/blob-local:
     dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
       '@arbor/ports':
         specifier: workspace:*
         version: link:../../packages/ports
@@ -268,9 +265,6 @@ importers:
 
   adapters/provider-fake:
     dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
       '@arbor/ports':
         specifier: workspace:*
         version: link:../../packages/ports
@@ -328,9 +322,6 @@ importers:
 
   adapters/provider-testecho:
     dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
       '@arbor/ports':
         specifier: workspace:*
         version: link:../../packages/ports
@@ -364,9 +355,6 @@ importers:
 
   adapters/secret-env:
     dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
       '@arbor/ports':
         specifier: workspace:*
         version: link:../../packages/ports
@@ -376,9 +364,6 @@ importers:
 
   adapters/secret-file:
     dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
       '@arbor/ports':
         specifier: workspace:*
         version: link:../../packages/ports
@@ -388,9 +373,6 @@ importers:
 
   adapters/worker-local:
     dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
       '@arbor/ports':
         specifier: workspace:*
         version: link:../../packages/ports

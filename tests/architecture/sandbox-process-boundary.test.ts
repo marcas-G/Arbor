@@ -175,11 +175,11 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
   }
   const values = tokens.map(({ value }) => value);
   const findings: string[] = [];
-  const isP39 = path === p39SpawnModule;
+  const isV39 = path === p39SpawnModule;
   const isTrustedLocal = path === trustedLocalSpawnModule;
   const isNativePosix = path === nativePosixSpawnModule;
   const nativeSpecifierIndex =
-    isP39 || isTrustedLocal || isNativePosix
+    isV39 || isTrustedLocal || isNativePosix
       ? tokens.findIndex(
           (token) =>
             token.value === "node:child_process" &&
@@ -202,7 +202,7 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
       ].includes(token.kind) &&
       forbiddenNativeModuleFragment.test(token.value) &&
       !(
-        (isP39 || isTrustedLocal || isNativePosix) &&
+        (isV39 || isTrustedLocal || isNativePosix) &&
         index === nativeSpecifierIndex
       ) &&
       !(
@@ -328,7 +328,7 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
       token.kind === SyntaxKind.Identifier &&
       nativeSpawnIdentifiers.has(callName) &&
       isCall &&
-      !(isP39 && callName === "execFileSync") &&
+      !(isV39 && callName === "execFileSync") &&
       !(isTrustedLocal && callName === "execFile") &&
       !(isNativePosix && callName === "execFile")
     ) {
@@ -355,7 +355,7 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
     }
   });
 
-  if (isP39) {
+  if (isV39) {
     const execFileSyncCalls = tokens.filter(
       (token, index) =>
         token.value === "execFileSync" && tokens[index + 1]?.text === "(",
@@ -597,7 +597,7 @@ describe("SandboxProcessPort architecture boundary", () => {
     const files = productionRoots.flatMap(productionFiles);
     const directQueryCallers = files
       .filter((file) =>
-        readFileSync(file, "utf8").includes("executeP39WindowsSecurityQuery"),
+        readFileSync(file, "utf8").includes("executeV39WindowsSecurityQuery"),
       )
       .map(normalized)
       .sort();
@@ -608,7 +608,7 @@ describe("SandboxProcessPort architecture boundary", () => {
           join(repoRoot, "adapters/persistence-sqlite/src/report-database.ts"),
           "utf8",
         ),
-        "executeP39WindowsSecurityQuery",
+        "executeV39WindowsSecurityQuery",
       ),
     ).toBe(1);
     const validationCallers = files
@@ -638,7 +638,7 @@ describe("SandboxProcessPort architecture boundary", () => {
     const normalizedSource = source.replace(/\r\n?/gu, "\n");
     expect(
       createHash("sha256").update(normalizedSource, "utf8").digest("hex"),
-    ).toBe("795210aac171e8dbeffff3b0b1d90817a152c3b2fb5900620b293dae51d35cb6");
+    ).toBe("8277483a074bfd23a63e49219a29ca6855dee7cae4cb36302bc7262ef5e3683b");
     expect(
       hasSequence(
         tokenize(source).map(({ value }) => value),
@@ -720,7 +720,7 @@ describe("SandboxProcessPort architecture boundary", () => {
     const files = productionRoots.flatMap(productionFiles);
     const moveCallers = files
       .filter((file) =>
-        readFileSync(file, "utf8").includes("moveP39ProtectedFileAtomically"),
+        readFileSync(file, "utf8").includes("moveV39ProtectedFileAtomically"),
       )
       .map(normalized)
       .sort();
@@ -732,11 +732,11 @@ describe("SandboxProcessPort architecture boundary", () => {
     const normalizedSource = source.replace(/\r\n?/gu, "\n");
     expect(
       createHash("sha256").update(normalizedSource, "utf8").digest("hex"),
-    ).toBe("795210aac171e8dbeffff3b0b1d90817a152c3b2fb5900620b293dae51d35cb6");
+    ).toBe("8277483a074bfd23a63e49219a29ca6855dee7cae4cb36302bc7262ef5e3683b");
     expect(
       hasSequence(
         tokenize(source).map(({ value }) => value),
-        ["export", "const", "moveP39ProtectedFileAtomically", "=", "("],
+        ["export", "const", "moveV39ProtectedFileAtomically", "=", "("],
       ),
     ).toBe(true);
     expect(source).toContain("MoveFileEx");

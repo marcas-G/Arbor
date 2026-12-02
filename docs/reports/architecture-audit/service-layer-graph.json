@@ -1,10 +1,10 @@
 {
   "auditMetadata": {
-    "commit": "7174b9859bbc9f770e0665fb24e1cd1b2a8d74c5",
-    "shortCommit": "7174b985",
-    "branch": "fix/architecture-audit-accuracy",
+    "commit": "66551058e50df6582d1ab4c5036caa6e1b418655",
+    "shortCommit": "66551058",
+    "branch": "refactor/batch2-full-cleanup",
     "gitDirty": true,
-    "generatedAt": "2026-12-02T13:02:47.961Z",
+    "generatedAt": "2026-12-02T15:25:53.384Z",
     "reproduceCommand": "pnpm audit:architecture",
     "scope": {
       "includedProductionGlobs": [
@@ -56,9 +56,9 @@
       "astGrep": "ast-grep 0.51.3"
     },
     "coverage": {
-      "totalTrackedFiles": 2502,
-      "totalCodeFiles": 2210,
-      "parsedCodeFiles": 2210,
+      "totalTrackedFiles": 2507,
+      "totalCodeFiles": 2211,
+      "parsedCodeFiles": 2211,
       "totalProdSrcFiles": 962,
       "prodFileReachableSrcFiles": 939,
       "declaredProdEntrypoints": 12,
@@ -145,12 +145,12 @@
   },
   "schema": "arbor/architecture-audit/service-layer-graph/v2",
   "summary": {
-    "totalDeclaredProdLayers": 242,
-    "assembledProdLayers": 189,
+    "totalDeclaredProdLayers": 243,
+    "assembledProdLayers": 191,
     "unknownAssemblyLayers": 18,
-    "unwiredDeclaredLayers": 35,
-    "servicesInDependencyGraph": 115,
-    "duplicateProviderServices": 14,
+    "unwiredDeclaredLayers": 34,
+    "servicesInDependencyGraph": 116,
+    "duplicateProviderServices": 15,
     "analyzedEffectFunctions": 67,
     "passThroughLayerCandidates": 56
   },
@@ -282,6 +282,7 @@
     "LeaseService": ["Clock", "ExecutionRepository"],
     "LocalPlanStore": ["SqlClient", "TransactionScope"],
     "MessageStore": ["SqlClient", "TransactionScope"],
+    "ModelCapabilityPort": [],
     "ModelContext": ["ModelCapabilityPort", "SkillRegistry"],
     "ModelDecisionService": [
       "BlobStorePort",
@@ -1261,7 +1262,7 @@
     ],
     "RecoveryEvidenceStore": [
       {
-        "layer": "makeP39RecoveryEvidenceStoreLive",
+        "layer": "makeV39RecoveryEvidenceStoreLive",
         "file": "adapters/persistence-sqlite/src/recovery-binding-store.ts",
         "line": 61,
         "kind": "Layer.effect",
@@ -1845,9 +1846,9 @@
         "assembledInProd": false
       },
       {
-        "layer": "<inline:ProviderPort@L283>",
+        "layer": "<inline:ProviderPort@L288>",
         "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-        "line": 283,
+        "line": 288,
         "kind": "Layer.succeed",
         "isInline": true,
         "importedAsValueInProd": false,
@@ -1857,9 +1858,9 @@
         "assembledInProd": true
       },
       {
-        "layer": "<inline:ProviderPort@L295>",
+        "layer": "<inline:ProviderPort@L300>",
         "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-        "line": 295,
+        "line": 300,
         "kind": "Layer.effect",
         "isInline": true,
         "importedAsValueInProd": false,
@@ -1913,7 +1914,7 @@
       {
         "layer": "nativeSandboxProcessPort",
         "file": "apps/single-workspace/src/composition.ts",
-        "line": 144,
+        "line": 145,
         "kind": "Layer.succeed",
         "isInline": true,
         "importedAsValueInProd": false,
@@ -1949,9 +1950,9 @@
         "assembledInProd": false
       },
       {
-        "layer": "<inline:SecretStorePort@L141>",
+        "layer": "<inline:SecretStorePort@L146>",
         "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-        "line": 141,
+        "line": 146,
         "kind": "Layer.succeed",
         "isInline": true,
         "importedAsValueInProd": false,
@@ -1961,9 +1962,9 @@
         "assembledInProd": true
       },
       {
-        "layer": "<inline:SecretStorePort@L159>",
+        "layer": "<inline:SecretStorePort@L164>",
         "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-        "line": 159,
+        "line": 164,
         "kind": "Layer.effect",
         "isInline": true,
         "importedAsValueInProd": false,
@@ -1989,9 +1990,9 @@
     ],
     "RuntimeIdentity": [
       {
-        "layer": "<inline:RuntimeIdentity@L126>",
+        "layer": "<inline:RuntimeIdentity@L127>",
         "file": "apps/single-workspace/src/composition.ts",
-        "line": 126,
+        "line": 127,
         "kind": "Layer.sync",
         "isInline": true,
         "importedAsValueInProd": false,
@@ -2075,7 +2076,7 @@
       {
         "layer": "buildEmptySkillRegistryLayer",
         "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-        "line": 463,
+        "line": 530,
         "kind": "Layer.succeed",
         "isInline": false,
         "importedAsValueInProd": true,
@@ -2083,6 +2084,32 @@
         "runtimeInstantiatedInProd": false,
         "assemblyStatus": "Unknown",
         "assembledInProd": false
+      }
+    ],
+    "ModelCapabilityPort": [
+      {
+        "layer": "<inline:ModelCapabilityPort@L330>",
+        "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
+        "line": 330,
+        "kind": "Layer.effect",
+        "isInline": true,
+        "importedAsValueInProd": false,
+        "referencedInComposition": false,
+        "runtimeInstantiatedInProd": true,
+        "assemblyStatus": "Assembled",
+        "assembledInProd": true
+      },
+      {
+        "layer": "ModelCapabilityPortLive",
+        "file": "packages/model-context/src/model-catalog.ts",
+        "line": 76,
+        "kind": "Layer.succeed",
+        "isInline": false,
+        "importedAsValueInProd": true,
+        "referencedInComposition": false,
+        "runtimeInstantiatedInProd": true,
+        "assemblyStatus": "Assembled",
+        "assembledInProd": true
       }
     ],
     "WorkspaceSandboxPolicyBindingPort": [
@@ -2301,20 +2328,6 @@
         "runtimeInstantiatedInProd": false,
         "assemblyStatus": "Assembled",
         "assembledInProd": true
-      }
-    ],
-    "LegacyLegacyDirectiveHandlers": [
-      {
-        "layer": "LegacyLegacyDirectiveHandlersLive",
-        "file": "apps/single-workspace/src/runtime/legacy-directive-handlers.ts",
-        "line": 379,
-        "kind": "Layer.effect",
-        "isInline": false,
-        "importedAsValueInProd": false,
-        "referencedInComposition": false,
-        "runtimeInstantiatedInProd": false,
-        "assemblyStatus": "Unassembled",
-        "assembledInProd": false
       }
     ],
     "ProjectionQueryPort": [
@@ -2625,20 +2638,6 @@
         "assembledInProd": true
       }
     ],
-    "ModelCapabilityPort": [
-      {
-        "layer": "ModelCapabilityPortLive",
-        "file": "packages/model-context/src/model-catalog.ts",
-        "line": 76,
-        "kind": "Layer.succeed",
-        "isInline": false,
-        "importedAsValueInProd": true,
-        "referencedInComposition": false,
-        "runtimeInstantiatedInProd": false,
-        "assemblyStatus": "Unknown",
-        "assembledInProd": false
-      }
-    ],
     "ModelContext": [
       {
         "layer": "ModelContextLive",
@@ -2834,7 +2833,7 @@
       "composedLayers": [
         "ToolObservationEvidenceStoreLive",
         "infra",
-        "makeP39RecoveryEvidenceStoreLive",
+        "makeV39RecoveryEvidenceStoreLive",
         "transactionPortLayer"
       ]
     },
@@ -2992,6 +2991,14 @@
       ]
     },
     "apps/single-workspace/src/composition/provider-and-repos.ts::buildSecretStoreLayer": {
+      "kind": "Layer.provide",
+      "assemblyStatus": "Unknown",
+      "assembledInProd": false,
+      "runtimeInstantiatedInProd": false,
+      "dynamic": false,
+      "composedLayers": ["baseLayer"]
+    },
+    "apps/single-workspace/src/composition/provider-and-repos.ts::wrapModelCapabilityHotReload": {
       "kind": "Layer.provide",
       "assemblyStatus": "Unknown",
       "assembledInProd": false,
@@ -4034,7 +4041,7 @@
       "dynamic": false
     },
     {
-      "layer": "makeP39RecoveryEvidenceStoreLive",
+      "layer": "makeV39RecoveryEvidenceStoreLive",
       "file": "adapters/persistence-sqlite/src/recovery-binding-store.ts",
       "line": 61,
       "kind": "Layer.effect",
@@ -4487,7 +4494,7 @@
     {
       "layer": "infra",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 124,
+      "line": 125,
       "kind": "Layer.mergeAll",
       "isInline": true,
       "providedService": null,
@@ -4502,9 +4509,9 @@
       "dynamic": false
     },
     {
-      "layer": "<inline:RuntimeIdentity@L126>",
+      "layer": "<inline:RuntimeIdentity@L127>",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 126,
+      "line": 127,
       "kind": "Layer.sync",
       "isInline": true,
       "providedService": "RuntimeIdentity",
@@ -4516,7 +4523,7 @@
     {
       "layer": "transactionPortLayer",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 131,
+      "line": 132,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4528,7 +4535,7 @@
     {
       "layer": "nativeSandboxProcessPort",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 144,
+      "line": 145,
       "kind": "Layer.succeed",
       "isInline": true,
       "providedService": "SandboxProcessPort",
@@ -4540,7 +4547,7 @@
     {
       "layer": "fence",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 148,
+      "line": 149,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4552,7 +4559,7 @@
     {
       "layer": "providerRuntime",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 159,
+      "line": 184,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4571,7 +4578,7 @@
     {
       "layer": "repos",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 194,
+      "line": 203,
       "kind": "Layer.mergeAll",
       "isInline": true,
       "providedService": null,
@@ -4579,7 +4586,7 @@
       "composedLayers": [
         "ToolObservationEvidenceStoreLive",
         "infra",
-        "makeP39RecoveryEvidenceStoreLive",
+        "makeV39RecoveryEvidenceStoreLive",
         "transactionPortLayer"
       ],
       "runtimeInstantiatedInProd": true,
@@ -4588,7 +4595,7 @@
     {
       "layer": "toolAuthority",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 206,
+      "line": 215,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4604,7 +4611,7 @@
     {
       "layer": "gateway",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 226,
+      "line": 235,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4616,7 +4623,7 @@
     {
       "layer": "holdRead",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 230,
+      "line": 239,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4628,7 +4635,7 @@
     {
       "layer": "runnableSource",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 231,
+      "line": 240,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4646,7 +4653,7 @@
     {
       "layer": "scheduler",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 235,
+      "line": 244,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4664,7 +4671,7 @@
     {
       "layer": "currentSchemaGate",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 271,
+      "line": 280,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4676,7 +4683,7 @@
     {
       "layer": "writerPermit",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 323,
+      "line": 332,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4688,7 +4695,7 @@
     {
       "layer": "startupGate",
       "file": "apps/single-workspace/src/composition.ts",
-      "line": 331,
+      "line": 340,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4916,9 +4923,9 @@
       "dynamic": false
     },
     {
-      "layer": "<inline:SecretStorePort@L141>",
+      "layer": "<inline:SecretStorePort@L146>",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 141,
+      "line": 146,
       "kind": "Layer.succeed",
       "isInline": true,
       "providedService": "SecretStorePort",
@@ -4928,9 +4935,9 @@
       "dynamic": false
     },
     {
-      "layer": "<inline:SecretStorePort@L159>",
+      "layer": "<inline:SecretStorePort@L164>",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 159,
+      "line": 164,
       "kind": "Layer.effect",
       "isInline": true,
       "providedService": "SecretStorePort",
@@ -4940,9 +4947,9 @@
       "dynamic": false
     },
     {
-      "layer": "<inline:ProviderPort@L283>",
+      "layer": "<inline:ProviderPort@L288>",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 283,
+      "line": 288,
       "kind": "Layer.succeed",
       "isInline": true,
       "providedService": "ProviderPort",
@@ -4952,12 +4959,24 @@
       "dynamic": false
     },
     {
-      "layer": "<inline:ProviderPort@L295>",
+      "layer": "<inline:ProviderPort@L300>",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 295,
+      "line": 300,
       "kind": "Layer.effect",
       "isInline": true,
       "providedService": "ProviderPort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "runtimeInstantiatedInProd": true,
+      "dynamic": false
+    },
+    {
+      "layer": "<inline:ModelCapabilityPort@L330>",
+      "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
+      "line": 330,
+      "kind": "Layer.effect",
+      "isInline": true,
+      "providedService": "ModelCapabilityPort",
       "directYieldServices": [],
       "composedLayers": [],
       "runtimeInstantiatedInProd": true,
@@ -4966,7 +4985,7 @@
     {
       "layer": "sandboxAuthoritySnapshotLayer",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 481,
+      "line": 548,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4978,7 +4997,7 @@
     {
       "layer": "currentAuthoritySnapshotPortLayer",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 485,
+      "line": 552,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -4990,7 +5009,7 @@
     {
       "layer": "environmentResolver",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 491,
+      "line": 558,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5002,7 +5021,7 @@
     {
       "layer": "workspaceRepositoryLayer",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 492,
+      "line": 559,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5014,7 +5033,7 @@
     {
       "layer": "ownershipRepositoryLayer",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 496,
+      "line": 563,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5026,7 +5045,7 @@
     {
       "layer": "worktreeStoreLayer",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 500,
+      "line": 567,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5038,7 +5057,7 @@
     {
       "layer": "candidateBoundarySources",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 501,
+      "line": 568,
       "kind": "Layer.mergeAll",
       "isInline": true,
       "providedService": null,
@@ -5055,7 +5074,7 @@
     {
       "layer": "candidateBoundaryReadPortLayer",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 507,
+      "line": 574,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5070,7 +5089,7 @@
     {
       "layer": "projectEnvironment",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 511,
+      "line": 578,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5085,7 +5104,7 @@
     {
       "layer": "repo",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 515,
+      "line": 582,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5097,7 +5116,7 @@
     {
       "layer": "projectToolRegistry",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 516,
+      "line": 583,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5109,7 +5128,7 @@
     {
       "layer": "toolCatalog",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 517,
+      "line": 584,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5121,7 +5140,7 @@
     {
       "layer": "domainEventJournal",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 533,
+      "line": 600,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5133,7 +5152,7 @@
     {
       "layer": "sandboxUnavailableStore",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 534,
+      "line": 601,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5149,7 +5168,7 @@
     {
       "layer": "inboxProjection",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 538,
+      "line": 605,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5161,7 +5180,7 @@
     {
       "layer": "executableApprovalStore",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 539,
+      "line": 606,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5178,7 +5197,7 @@
     {
       "layer": "baseRepos",
       "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-      "line": 543,
+      "line": 610,
       "kind": "Layer.mergeAll",
       "isInline": true,
       "providedService": null,
@@ -5423,7 +5442,7 @@
     {
       "layer": "modelDecision",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 377,
+      "line": 387,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5442,7 +5461,7 @@
     {
       "layer": "reconciliation",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 411,
+      "line": 421,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5454,7 +5473,7 @@
     {
       "layer": "workflowSignals",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 415,
+      "line": 425,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5466,7 +5485,7 @@
     {
       "layer": "coreAll",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 419,
+      "line": 429,
       "kind": "Layer.mergeAll",
       "isInline": true,
       "providedService": null,
@@ -5495,7 +5514,7 @@
     {
       "layer": "recordEnvironmentChange",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 448,
+      "line": 458,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5507,7 +5526,7 @@
     {
       "layer": "mediation",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 453,
+      "line": 463,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5519,7 +5538,7 @@
     {
       "layer": "persistenceHealthProbe",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 454,
+      "line": 464,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5535,7 +5554,7 @@
     {
       "layer": "health",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 458,
+      "line": 468,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5547,7 +5566,7 @@
     {
       "layer": "projectionQuery",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 462,
+      "line": 472,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5559,7 +5578,7 @@
     {
       "layer": "transportBoundary",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 478,
+      "line": 488,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5571,7 +5590,7 @@
     {
       "layer": "productionDaemon",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 492,
+      "line": 502,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5588,7 +5607,7 @@
     {
       "layer": "snapshotRetention",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 503,
+      "line": 513,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -5600,7 +5619,7 @@
     {
       "layer": "workspacePermissionService",
       "file": "apps/single-workspace/src/composition/runtime-layers.ts",
-      "line": 507,
+      "line": 517,
       "kind": "Layer.provide",
       "isInline": true,
       "providedService": null,
@@ -6173,6 +6192,18 @@
       "dynamic": false
     },
     {
+      "layer": "ModelCapabilityPortLive",
+      "file": "packages/model-context/src/model-catalog.ts",
+      "line": 76,
+      "kind": "Layer.succeed",
+      "isInline": false,
+      "providedService": "ModelCapabilityPort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "runtimeInstantiatedInProd": true,
+      "dynamic": false
+    },
+    {
       "layer": "ModelContextLive",
       "file": "packages/model-context/src/prepare-turn.ts",
       "line": 133,
@@ -6379,9 +6410,9 @@
           "assembledInProd": false
         },
         {
-          "layer": "<inline:ProviderPort@L283>",
+          "layer": "<inline:ProviderPort@L288>",
           "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-          "line": 283,
+          "line": 288,
           "kind": "Layer.succeed",
           "isInline": true,
           "importedAsValueInProd": false,
@@ -6391,9 +6422,9 @@
           "assembledInProd": true
         },
         {
-          "layer": "<inline:ProviderPort@L295>",
+          "layer": "<inline:ProviderPort@L300>",
           "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-          "line": 295,
+          "line": 300,
           "kind": "Layer.effect",
           "isInline": true,
           "importedAsValueInProd": false,
@@ -6436,9 +6467,9 @@
           "assembledInProd": false
         },
         {
-          "layer": "<inline:SecretStorePort@L141>",
+          "layer": "<inline:SecretStorePort@L146>",
           "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-          "line": 141,
+          "line": 146,
           "kind": "Layer.succeed",
           "isInline": true,
           "importedAsValueInProd": false,
@@ -6448,9 +6479,9 @@
           "assembledInProd": true
         },
         {
-          "layer": "<inline:SecretStorePort@L159>",
+          "layer": "<inline:SecretStorePort@L164>",
           "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
-          "line": 159,
+          "line": 164,
           "kind": "Layer.effect",
           "isInline": true,
           "importedAsValueInProd": false,
@@ -6747,10 +6778,43 @@
         {
           "layer": "nativeSandboxProcessPort",
           "file": "apps/single-workspace/src/composition.ts",
-          "line": 144,
+          "line": 145,
           "kind": "Layer.succeed",
           "isInline": true,
           "importedAsValueInProd": false,
+          "referencedInComposition": false,
+          "runtimeInstantiatedInProd": true,
+          "assemblyStatus": "Assembled",
+          "assembledInProd": true
+        }
+      ]
+    },
+    {
+      "service": "ModelCapabilityPort",
+      "declaredLayerCount": 2,
+      "assembledProdLayerCount": 2,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 0,
+      "layers": [
+        {
+          "layer": "<inline:ModelCapabilityPort@L330>",
+          "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
+          "line": 330,
+          "kind": "Layer.effect",
+          "isInline": true,
+          "importedAsValueInProd": false,
+          "referencedInComposition": false,
+          "runtimeInstantiatedInProd": true,
+          "assemblyStatus": "Assembled",
+          "assembledInProd": true
+        },
+        {
+          "layer": "ModelCapabilityPortLive",
+          "file": "packages/model-context/src/model-catalog.ts",
+          "line": 76,
+          "kind": "Layer.succeed",
+          "isInline": false,
+          "importedAsValueInProd": true,
           "referencedInComposition": false,
           "runtimeInstantiatedInProd": true,
           "assemblyStatus": "Assembled",
@@ -7215,7 +7279,7 @@
       "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
     },
     {
-      "function": "runP39SqliteMaintenanceWithPermit",
+      "function": "runV39SqliteMaintenanceWithPermit",
       "location": "adapters/persistence-sqlite/src/maintenance-adapter.ts:101",
       "directYieldServiceCount": 3,
       "directYieldServices": [
@@ -7233,6 +7297,19 @@
       "directYieldServiceCount": 3,
       "directYieldServices": ["DomainEventJournal", "IdGenerator", "SqlClient"],
       "transitiveServiceCount": 4,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "makeProviderHotReloadController",
+      "location": "apps/single-workspace/src/composition/provider-and-repos.ts:344",
+      "directYieldServiceCount": 3,
+      "directYieldServices": [
+        "ModelCapabilityPort",
+        "ProviderPort",
+        "SecretStorePort"
+      ],
+      "transitiveServiceCount": 3,
       "hasDynamicProvide": false,
       "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
     },
@@ -7298,15 +7375,6 @@
       "location": "adapters/persistence-sqlite/src/tool-invocations/admission.ts:17",
       "directYieldServiceCount": 2,
       "directYieldServices": ["TransactionScope", "hasUnifiedLedger"],
-      "transitiveServiceCount": 2,
-      "hasDynamicProvide": false,
-      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
-    },
-    {
-      "function": "makeProviderHotReloadController",
-      "location": "apps/single-workspace/src/composition/provider-and-repos.ts:317",
-      "directYieldServiceCount": 2,
-      "directYieldServices": ["ProviderPort", "SecretStorePort"],
       "transitiveServiceCount": 2,
       "hasDynamicProvide": false,
       "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."

@@ -138,7 +138,7 @@ export const p9ActionStepForProbe = (input: {
     : { action, step };
 };
 
-export const isP9SandboxUnavailableTerminal = (input: {
+export const isV9SandboxUnavailableTerminal = (input: {
   readonly probe: OutcomeProbe;
   readonly invocation: InvocationRow | undefined;
   readonly action: ActionRow | undefined;
@@ -307,7 +307,7 @@ export const p9NoEffectEvidenceForProbe = (probe: OutcomeProbe) => {
   };
 };
 
-export const readP9OutcomeSourceForProbe = (
+export const readV9OutcomeSourceForProbe = (
   databaseFile: string,
   probe: OutcomeProbe,
 ) => {

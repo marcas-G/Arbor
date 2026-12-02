@@ -17,10 +17,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import {
   layer,
-  P2_MIGRATIONS,
   runMigrations,
   SchedulerTimerStoreLive,
   TransactionPortLive,
+  V2_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
@@ -76,7 +76,7 @@ describe("WorkWaitStore + SchedulerTimerStore", () => {
     Effect.gen(function* () {
       const app = makeApp();
       const program = Effect.gen(function* () {
-        yield* runMigrations(P2_MIGRATIONS);
+        yield* runMigrations(V2_MIGRATIONS);
         yield* seed;
         const tx = yield* TransactionPort;
         const store = yield* WorkWaitStore;
@@ -100,7 +100,7 @@ describe("WorkWaitStore + SchedulerTimerStore", () => {
     Effect.gen(function* () {
       const app = makeApp();
       const program = Effect.gen(function* () {
-        yield* runMigrations(P2_MIGRATIONS);
+        yield* runMigrations(V2_MIGRATIONS);
         yield* seed;
         const tx = yield* TransactionPort;
         const store = yield* WorkWaitStore;
@@ -124,7 +124,7 @@ describe("WorkWaitStore + SchedulerTimerStore", () => {
     Effect.gen(function* () {
       const app = makeApp();
       const program = Effect.gen(function* () {
-        yield* runMigrations(P2_MIGRATIONS);
+        yield* runMigrations(V2_MIGRATIONS);
         yield* seed;
         const tx = yield* TransactionPort;
         const store = yield* SchedulerTimerStore;

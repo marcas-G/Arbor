@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   DomainEventJournalLive,
   IdGeneratorLive,
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type MarkDependencyUnfulfillableResult,
@@ -39,14 +39,14 @@ import {
   WorkRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_1 = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
@@ -66,7 +66,7 @@ const ROLES = ["summary" as never];
 const REV = (n: number) => parse(DependencyRevision)(n);
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -193,7 +193,7 @@ const appendEvents = (events: ReadonlyArray<PendingDomainEvent>) =>
 
 describe("-dependency-transitions", () => {
   it("Withdraw reaches the Withdrawn terminal without a revision bump and emits DependencyWithdrawn", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(1);
@@ -240,12 +240,12 @@ describe("-dependency-transitions", () => {
         expect(stored?.state).toBe("Withdrawn");
         expect(stored?.revision).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("Mark reaches the Unfulfillable terminal without a revision bump and emits DependencyMarkedUnfulfillable", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(2);
@@ -289,12 +289,12 @@ describe("-dependency-transitions", () => {
         expect(stored?.state).toBe("Unfulfillable");
         expect(stored?.revision).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("Revise replaces the contract Unsatisfied→Unsatisfied with revision +1 and emits DependencyContractRevised", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(3);
@@ -345,12 +345,12 @@ describe("-dependency-transitions", () => {
         });
         expect(stored?.producerBinding).toEqual({ _tag: "AnyProducer" });
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects DependencyNotFound for an unknown dependency across all three commands", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -394,12 +394,12 @@ describe("-dependency-transitions", () => {
           });
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects TerminalLifecycleMutation(Dependency) when withdrawing a Satisfied dependency", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(4);
@@ -428,12 +428,12 @@ describe("-dependency-transitions", () => {
         const stored = yield* storedDependency(dep);
         expect(stored?.state).toBe("Satisfied");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects TerminalLifecycleMutation(Dependency) when marking an already Withdrawn dependency", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(5);
@@ -470,12 +470,12 @@ describe("-dependency-transitions", () => {
           });
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects RevisionConflict on a stale targetDependencyRevision", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(6);
@@ -503,12 +503,12 @@ describe("-dependency-transitions", () => {
         const stored = yield* storedDependency(dep);
         expect(stored?.state).toBe("Unsatisfied");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects RevisionConflict when withdrawing against a revision moved by an earlier Revise", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(7);
@@ -551,12 +551,12 @@ describe("-dependency-transitions", () => {
         expect(stored?.state).toBe("Unsatisfied");
         expect(stored?.revision).toBe(1);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("never reinterprets satisfaction: Revise after Satisfied is a TerminalLifecycleMutation", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(8);
@@ -591,12 +591,12 @@ describe("-dependency-transitions", () => {
         expect(stored?.satisfiedAtDependencyRevision).toBe(0);
         expect(stored?.satisfiedByDeliverableId).toBe(DEL_1);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("same-command replay does not double-write: CAS absorbs it and domain_events stays at one", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(9);
@@ -627,7 +627,7 @@ describe("-dependency-transitions", () => {
         expect(stored?.state).toBe("Withdrawn");
         expect(stored?.revision).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

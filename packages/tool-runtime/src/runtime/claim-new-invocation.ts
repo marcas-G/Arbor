@@ -20,7 +20,7 @@ import {
 } from "../recovery-binding.js";
 import {
   isLeaseFencingRejected,
-  isP39ResourceResolutionStale,
+  isV39ResourceResolutionStale,
   operationalFailure,
 } from "./errors.js";
 import type {
@@ -105,7 +105,7 @@ export const claimNewInvocation = (
           const snapshotAdmission =
             yield* validateCapturedSnapshotAndAdmit().pipe(
               Effect.mapError((cause) =>
-                isP39ResourceResolutionStale(cause)
+                isV39ResourceResolutionStale(cause)
                   ? cause
                   : operationalFailure(
                       "ResourceAdmission",
@@ -265,7 +265,7 @@ export const claimNewInvocation = (
       },
     );
     if (claim._tag === "Failed") {
-      if (isP39ResourceResolutionStale(claim.cause)) {
+      if (isV39ResourceResolutionStale(claim.cause)) {
         return {
           _tag: "Terminal" as const,
           observation: yield* refreshAfterStale(claim.cause),

@@ -3,10 +3,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P4_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V4_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   Actor,
@@ -225,7 +225,7 @@ describe("pending AH7 approval / P4 settlement transaction boundary", () => {
     );
 
     const program = Effect.gen(function* () {
-      yield* runMigrations(P4_MIGRATIONS);
+      yield* runMigrations(V4_MIGRATIONS);
       yield* seedExecution;
       const sql = yield* SqlClient;
       yield* sql.unsafe(

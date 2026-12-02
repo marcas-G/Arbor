@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import {
-  P39_REPORT_APPLICATION_ID,
-  P39_REPORT_USER_VERSION,
+  V39_REPORT_APPLICATION_ID,
+  V39_REPORT_USER_VERSION,
 } from "@arbor/persistence-sqlite";
 import { existingPathIdentity, sameIdentity } from "./path-identity.js";
 import {
@@ -35,8 +35,8 @@ export const verifyMaintenanceReportEvidence = (
       db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }
     ).journal_mode.toLowerCase();
     if (
-      appId !== P39_REPORT_APPLICATION_ID ||
-      version !== P39_REPORT_USER_VERSION ||
+      appId !== V39_REPORT_APPLICATION_ID ||
+      version !== V39_REPORT_USER_VERSION ||
       journal !== "wal"
     ) {
       refuse("P39 report database schema/durability identity is invalid");

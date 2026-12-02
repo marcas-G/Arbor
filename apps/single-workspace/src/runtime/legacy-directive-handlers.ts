@@ -4,7 +4,6 @@ import type {
   LegacyDirectiveOutcome,
 } from "@arbor/agent-runtime";
 import {
-  CommandGateway,
   deriveFormationIds,
   formationAssignPlan,
   formationCreatePlan,
@@ -20,40 +19,17 @@ import {
   CommandId,
   ExecutionId,
   parse,
-  READ_ONLY_SUBAGENT_ALLOWED_CAPABILITIES,
   READ_ONLY_SUBAGENT_MOUNT_ACCESS,
   SessionId,
   ToolInvocationId,
   validateReadOnlySubagentSpec,
 } from "@arbor/domain";
-import {
-  AgentExecutionStateStore,
-  type CanonicalToolObservation,
-  Clock,
-  type ExecutionDriverError,
-  FormationProposalStore,
-  IdGenerator,
-  InboxProjectionStore,
-  MessageStore,
-  SkillRegistry,
-  type ToolExecutionContext,
-  type ToolIntent,
-  ToolRuntimePort,
-  TransactionPort,
-  WorkspaceRepository,
+import type {
+  CanonicalToolObservation,
+  ExecutionDriverError,
 } from "@arbor/ports";
-import { Context, Effect, Layer, Option } from "effect";
-import { makeRequestGovernanceHandler } from "./legacy-governance-directive-handler.js";
-
-/** P5 `03` §2. The slice's directive handler set: `InvokeTool` (P4), plus the
- * observation-only directives. Directives whose owning phase is absent are left
- * to the driver's `DirectiveUnsupported` path. */
-export class LegacyLegacyDirectiveHandlers extends Context.Service<
-  LegacyLegacyDirectiveHandlers,
-  ReadonlyArray<LegacyDirectiveHandler>
->()("arbor/LegacyLegacyDirectiveHandlers") {}
-
 import { bounded } from "@arbor/tool-runtime";
+import { Effect, Option } from "effect";
 
 const driverError = (cause: unknown): ExecutionDriverError => ({
   _tag: "ExecutionDriverOperationalFailure",
@@ -71,7 +47,7 @@ const observation = (
   observation: bounded(text),
 });
 
-const toOutcome = (
+const _toOutcome = (
   result: CanonicalToolObservation,
 ): LegacyDirectiveOutcome => {
   switch (result._tag) {
@@ -117,7 +93,7 @@ const toOutcome = (
  * derived through a stable hash — same callRef converges on the same
  * invocationId across replays, and the result is always a valid uuid-v7
  * tail ([0-9a-f]{12}). */
-const toolInvocationIdFor = (callRef: string) =>
+const _toolInvocationIdFor = (callRef: string) =>
   parse(ToolInvocationId)(
     `tin_018f2b3c-4d5e-7abc-8def-${createHash("sha256")
       .update(callRef)
@@ -375,185 +351,3 @@ export const makeSpawnReadOnlySubagentHandler = (
       );
     }).pipe(Effect.mapError(driverError)),
 });
-
-export const LegacyLegacyDirectiveHandlersLive: Layer.Layer<
-  LegacyLegacyDirectiveHandlers,
-  never,
-  | ToolRuntimePort
-  | SkillRegistry
-  | AgentExecutionStateStore
-  | Clock
-  | TransactionPort
-  | CommandGateway
-  | WorkspaceRepository
-  | FormationProposalStore
-  | IdGenerator
-  | InboxProjectionStore
-  | MessageStore
-> = Layer.effect(
-  LegacyLegacyDirectiveHandlers,
-  Effect.gen(function* () {
-    const tools = yield* ToolRuntimePort;
-    const skills = yield* SkillRegistry;
-    const states = yield* AgentExecutionStateStore;
-    const clock = yield* Clock;
-    const tx = yield* TransactionPort;
-    const gateway = yield* CommandGateway;
-    const workspaces = yield* WorkspaceRepository;
-    const proposals = yield* FormationProposalStore;
-    const ids = yield* IdGenerator;
-
-    const invokeTool: LegacyDirectiveHandler = {
-      kind: "InvokeTool",
-      handle: ({ directive, execution, context }) =>
-        Effect.gen(function* () {
-          if (directive._tag !== "InvokeTool") {
-            return {
-              _tag: "Unsupported" as const,
-              reason: "not an InvokeTool",
-            };
-          }
-          if (
-            context._tag !== "ExecutionOrigin" ||
-            context.workerId === undefined ||
-            context.workerIncarnationId === undefined
-          ) {
-            return yield* Effect.fail({
-              _tag: "AgentActionOperationalFailure" as const,
-              operation: "ToolRuntime.LeaseFenceUnavailable",
-              cause:
-                "legacy InvokeTool requires a complete ExecutionOrigin lease-holder triple",
-            });
-          }
-          const requestedAt = yield* clock.now();
-          const toolVersion = "1";
-          const intent: ToolIntent = {
-            callRef: directive.intent.callRef,
-            toolName: directive.intent.toolName,
-            toolVersion,
-            argumentsJson: directive.intent.argumentsJson,
-            invocationId: toolInvocationIdFor(directive.intent.callRef),
-            approvalId: null,
-          };
-          const toolContext: ToolExecutionContext = {
-            executionId: execution.executionId,
-            workspaceId: execution.workspaceId,
-            sessionId: execution.sessionId,
-            projectId: execution.projectId,
-            actor: context.principal as never,
-            authenticatedPrincipal: context.principal,
-            authority: {
-              principal: context.principal,
-              workspaceId: execution.workspaceId,
-              executionId: execution.executionId,
-              toolName: directive.intent.toolName,
-              toolVersion,
-              resourceSpaceIds: ["filesystem"],
-              allowedCapabilities:
-                execution.binding._tag === "ExecutionBoundAgentBinding"
-                  ? [...READ_ONLY_SUBAGENT_ALLOWED_CAPABILITIES]
-                  : ["fs:read", "fs:write", "shell:exec"],
-              controlBasisDigest: "slice",
-              expiresAt: "2999-01-01T00:00:00.000Z",
-              delegationDepth: 0,
-            },
-            controlBasisDigest: "slice",
-            executionFence: {
-              executionId: execution.executionId,
-              workerId: context.workerId,
-              workerIncarnationId: context.workerIncarnationId,
-              fencingGeneration: context.fencingGeneration,
-            },
-            requestedAt,
-          };
-          const result = yield* tools.invoke(intent, toolContext);
-          return toOutcome(result);
-        }).pipe(Effect.mapError(driverError)),
-    };
-
-    const communicate: LegacyDirectiveHandler = {
-      kind: "Communicate",
-      handle: ({ directive }) =>
-        Effect.succeed(
-          directive._tag === "Communicate"
-            ? observation("Runtime", directive.message.text)
-            : { _tag: "Unsupported" as const, reason: "not a Communicate" },
-        ),
-    };
-
-    const loadSkill: LegacyDirectiveHandler = {
-      kind: "LoadSkill",
-      handle: ({ directive }) =>
-        Effect.gen(function* () {
-          if (directive._tag !== "LoadSkill") {
-            return { _tag: "Unsupported" as const, reason: "not a LoadSkill" };
-          }
-          const loaded = yield* skills
-            .load(directive.skillId, directive.tier)
-            .pipe(
-              Effect.map((skill) => skill.content),
-              Effect.orElseSucceed(() => "skill unavailable"),
-            );
-          return observation("Runtime", loaded);
-        }),
-    };
-
-    const changeMode: LegacyDirectiveHandler = {
-      kind: "ChangeMode",
-      handle: ({ directive, execution }) =>
-        Effect.gen(function* () {
-          if (directive._tag !== "ChangeMode") {
-            return { _tag: "Unsupported" as const, reason: "not a ChangeMode" };
-          }
-          const existing = yield* tx.transact(
-            states.find(execution.executionId),
-          );
-          const now = yield* clock.now();
-          if (Option.isSome(existing)) {
-            yield* tx.transact(
-              states.upsert({
-                ...existing.value,
-                currentMode: directive.mode,
-                updatedAt: now,
-              }),
-            );
-          }
-          return observation("Runtime", `mode set to ${directive.mode}`);
-        }).pipe(Effect.mapError(driverError)),
-    };
-
-    // P6 `02` §6: FormationApproval / DecisionRequest are minimally routed;
-    // every other governance kind keeps the P5 observation-only behavior.
-    return LegacyLegacyDirectiveHandlers.of([
-      invokeTool,
-      communicate,
-      loadSkill,
-      changeMode,
-      makeRequestGovernanceHandler({
-        gateway,
-        workspaces,
-        proposals,
-        inbox: yield* InboxProjectionStore,
-        tx,
-        clock,
-        messages: yield* MessageStore,
-      }),
-      makeProposeChildWorkspaceHandler({
-        gateway,
-        workspaces,
-        proposals,
-        tx,
-        clock,
-        ids,
-      }),
-      makeSpawnSpecialistHandler({
-        gateway,
-        workspaces,
-        proposals,
-        tx,
-        clock,
-        ids,
-      }),
-    ]);
-  }),
-);

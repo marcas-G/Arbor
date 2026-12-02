@@ -20,10 +20,10 @@ import {
   ClockLive,
   ExecutionRepositoryLive,
   layer,
-  P17_MIGRATIONS,
-  P20_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V17_MIGRATIONS,
+  V20_MIGRATIONS,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
@@ -89,7 +89,7 @@ describe("/AgentLoopStepStore", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P17_MIGRATIONS);
+          yield* runMigrations(V17_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const executions = yield* ExecutionRepository;
@@ -161,7 +161,7 @@ describe("/AgentLoopStepStore", () => {
   it.effect("persists and advances an ordered action ledger", () =>
     Effect.gen(function* () {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         const tx = yield* TransactionPort;
         const executions = yield* ExecutionRepository;
@@ -239,7 +239,7 @@ describe("/AgentLoopStepStore", () => {
           createdAt: "t2",
         };
         const program = Effect.gen(function* () {
-          yield* runMigrations(P20_MIGRATIONS);
+          yield* runMigrations(V20_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const executions = yield* ExecutionRepository;

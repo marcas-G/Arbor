@@ -3,7 +3,7 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P34_MIGRATIONS, P35_MIGRATIONS } from "../src/migrations.js";
+import { V34_MIGRATIONS, V35_MIGRATIONS } from "../src/migrations.js";
 
 const runDb = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
   Effect.runPromise(
@@ -13,7 +13,7 @@ const runDb = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
 describe("F21 activation intent migration", () => {
   it("adds the intent table without inferring pre-intent v2 receipts or changing canonical rows", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P34_MIGRATIONS);
+      yield* runMigrations(V34_MIGRATIONS);
       const sql = yield* SqlClient;
       yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -71,7 +71,7 @@ describe("F21 activation intent migration", () => {
         (SELECT COUNT(*) FROM workspaces) AS workspaces,
         (SELECT COUNT(*) FROM commands) AS commands,
         (SELECT COUNT(*) FROM domain_events) AS events`);
-      const migrated = yield* runMigrations(P35_MIGRATIONS);
+      const migrated = yield* runMigrations(V35_MIGRATIONS);
       const version = yield* sql.unsafe<{ user_version: number }>(
         "PRAGMA user_version",
       );

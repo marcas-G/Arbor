@@ -10,11 +10,11 @@ import {
   type makePublicClient,
   waitForPublic,
 } from "../../../support/public-client.js";
-import { commitTrustedLocalP11Policy } from "../../../support/trusted-local-fixture.js";
+import { commitTrustedLocalV11Policy } from "../../../support/trusted-local-fixture.js";
 import type { ApprovalSnapshot } from "./snapshot.js";
 import type { startExecutableApproval } from "./start.js";
 
-export const commitP1BeforeExecutableApproval = async (run: {
+export const commitV1BeforeExecutableApproval = async (run: {
   readonly client: ReturnType<typeof makePublicClient>;
   readonly fixture: ProductionFixture;
   readonly project: Awaited<ReturnType<typeof createFunctionalProject>>;
@@ -75,7 +75,7 @@ export const commitP1BeforeExecutableApproval = async (run: {
   expect(detail.sandboxPolicyCandidateRead).toBeDefined();
   expect(run.snapshot()).toEqual(beforeRead.state);
   expect(readOracle()).toEqual(beforeRead.writes);
-  await commitTrustedLocalP11Policy({
+  await commitTrustedLocalV11Policy({
     client: run.client,
     baseUrl: run.fixture.baseUrl,
     databaseFile: run.fixture.databaseFile,
@@ -87,7 +87,7 @@ export const commitP1BeforeExecutableApproval = async (run: {
   expect(run.snapshot()).toEqual(beforeRead.state);
 };
 
-export const expectP38ReceiptProjection = (
+export const expectV38ReceiptProjection = (
   snapshot: ApprovalSnapshot,
   run: {
     readonly approvalId: string;

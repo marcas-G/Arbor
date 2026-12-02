@@ -6,8 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  P16_MIGRATIONS,
   runMigrations,
+  V16_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { ContextEpochNumber, parse } from "../../packages/domain/src/index.js";
 import {
@@ -306,7 +306,7 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
     try {
       await harness.run(
         Effect.gen(function* () {
-          yield* runMigrations(P16_MIGRATIONS);
+          yield* runMigrations(V16_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const turns = yield* ProviderTurnStore;

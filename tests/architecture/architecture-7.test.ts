@@ -10,7 +10,7 @@ import {
 
 const repoRoot = join(import.meta.dirname, "..", "..");
 
-const P7_APPLICATION_MODULES: ReadonlyArray<string> = [
+const V7_APPLICATION_MODULES: ReadonlyArray<string> = [
   "packages/application/src/dependency-coordinator.ts",
   "packages/application/src/wake-sink.ts",
   "packages/application/src/wait-graph.ts",
@@ -21,7 +21,7 @@ const P7_APPLICATION_MODULES: ReadonlyArray<string> = [
   "packages/application/src/commands/dependency-transitions.ts",
 ];
 
-const P7_COMMAND_MODULES: ReadonlyArray<{
+const V7_COMMAND_MODULES: ReadonlyArray<{
   readonly file: string;
   readonly commandTypes: ReadonlyArray<string>;
 }> = [
@@ -47,11 +47,11 @@ const P7_COMMAND_MODULES: ReadonlyArray<{
   },
 ];
 
-const P7_ADAPTER_MODULES: ReadonlyArray<string> = [
+const V7_ADAPTER_MODULES: ReadonlyArray<string> = [
   "adapters/persistence-sqlite/src/dependency-store.ts",
 ];
 
-const P7_APPS_MODULES: ReadonlyArray<string> = [
+const V7_APPS_MODULES: ReadonlyArray<string> = [
   "apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.ts",
   "apps/single-workspace/src/runtime/legacy-governance-directive-handler.ts",
 ];
@@ -154,7 +154,7 @@ const offendersImporting = (
   });
 };
 
-const P7_TOUCHED_MANIFESTS: ReadonlyArray<string> = [
+const V7_TOUCHED_MANIFESTS: ReadonlyArray<string> = [
   "packages/domain/package.json",
   "packages/ports/package.json",
   "packages/application/package.json",
@@ -168,9 +168,9 @@ const P7_TOUCHED_MANIFESTS: ReadonlyArray<string> = [
 describe("-architecture", () => {
   it("production modules exist at their frozen locations", () => {
     for (const relativePath of [
-      ...P7_APPLICATION_MODULES,
-      ...P7_ADAPTER_MODULES,
-      ...P7_APPS_MODULES,
+      ...V7_APPLICATION_MODULES,
+      ...V7_ADAPTER_MODULES,
+      ...V7_APPS_MODULES,
     ]) {
       const absolute = join(repoRoot, relativePath);
       expect(existsSync(absolute), relativePath).toBe(true);
@@ -179,11 +179,11 @@ describe("-architecture", () => {
   });
 
   it("the six P7 dependency command faces live in their command modules", () => {
-    const commandTypes = P7_COMMAND_MODULES.flatMap(
+    const commandTypes = V7_COMMAND_MODULES.flatMap(
       (entry) => entry.commandTypes,
     );
     expect(commandTypes).toHaveLength(6);
-    for (const entry of P7_COMMAND_MODULES) {
+    for (const entry of V7_COMMAND_MODULES) {
       const source = sourceOf(entry.file);
       for (const commandType of entry.commandTypes) {
         expect(
@@ -278,7 +278,7 @@ describe("-architecture", () => {
   });
 
   it("-touched manifests add no dependency keys vs git HEAD", () => {
-    for (const relativePath of P7_TOUCHED_MANIFESTS) {
+    for (const relativePath of V7_TOUCHED_MANIFESTS) {
       const head = headDependencyKeys(relativePath);
       if (head === null) {
         continue;

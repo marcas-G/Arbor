@@ -3,8 +3,8 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { expect, it } from "vitest";
 import {
-  P38_MIGRATIONS,
   runMigrations,
+  V38_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandId,
@@ -227,7 +227,7 @@ export const registerDriverMatrixTests = (): void => {
         },
       );
       const program = Effect.gen(function* () {
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         yield* seed;
         yield* admit;
         const result = yield* runExecution(
@@ -480,7 +480,7 @@ export const registerDriverMatrixTests = (): void => {
         },
       );
       const program = Effect.gen(function* () {
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         yield* seed;
         yield* admit;
         const result = yield* runExecution(

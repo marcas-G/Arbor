@@ -31,15 +31,15 @@ import {
   WORK_1,
 } from "../../support/conclude-test-support.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 describe("-conclude", () => {
   it("RecordVerificationEvidence lands evidence (recordedByExecutionId from the verifier origin); same-evidenceId replay is a no-op; conflicting content is IdempotencyConflict; no domain event", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1));
@@ -111,12 +111,12 @@ describe("-conclude", () => {
         );
         expectRejected(conflict, "IdempotencyConflict");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("RecordVerificationEvidence rejects VerificationNotFound, terminal (non-Open) verification, and non-execution origins", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -178,12 +178,12 @@ describe("-conclude", () => {
         );
         expectRejected(external, "AuthorityDenied");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("RecordVerificationEvidence rejects a ToolObservation without Runtime-bound source identity", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1));
@@ -205,12 +205,12 @@ describe("-conclude", () => {
         );
         expectRejected(outcome, "AuthorityDenied");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("ConcludeVerification Pass: criteria complete + evidence-bound → Concluded, VerificationConcluded fields (conclusionReason null), channel1Release, no wake on Pass", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1));
@@ -276,12 +276,12 @@ describe("-conclude", () => {
         expect(stored?.state).toEqual({ status: "Concluded", verdict: "Pass" });
         expect(stored?.summaryRef).toBe("summary:1");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects duplicate or non-canonical criterion evidence ordering before conclusion", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1));
@@ -322,12 +322,12 @@ describe("-conclude", () => {
           status: "Open",
         });
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("aggregation: required Fail mixed → overall Fail must match (with VerificationReturned wake); a mismatching overall verdict is InvalidVerificationMission and the row stays Open", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1));
@@ -396,12 +396,12 @@ describe("-conclude", () => {
         const stored = yield* storedVerification(VER(2));
         expect(stored?.state).toEqual({ status: "Open" });
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("criteria completeness and evidence binding are enforced (invariant 26)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1));
@@ -471,12 +471,12 @@ describe("-conclude", () => {
         const stored = yield* storedVerification(VER(1));
         expect(stored?.state).toEqual({ status: "Open" });
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("Unknown verdict wakes VerificationReturned (channel 2)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1));
@@ -511,12 +511,12 @@ describe("-conclude", () => {
           });
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("Orphaned path (G5): governance submission + Unknown concludes with conclusionReason (event carries it, no evidence preconditions); Pass+Orphaned is rejected and the row stays Open", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -577,12 +577,12 @@ describe("-conclude", () => {
         const stillOpen = yield* storedVerification(VER(2));
         expect(stillOpen?.state).toEqual({ status: "Open" });
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("verdict immutability: after Concluded, both Conclude and Record hit TerminalLifecycleMutation (CAS backstop)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER(1));
@@ -638,12 +638,12 @@ describe("-conclude", () => {
         const stored = yield* storedVerification(VER(1));
         expect(stored?.state).toEqual({ status: "Concluded", verdict: "Pass" });
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("ConcludeVerification rejects VerificationNotFound", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -665,7 +665,7 @@ describe("-conclude", () => {
           });
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 

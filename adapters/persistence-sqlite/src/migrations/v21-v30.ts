@@ -1,7 +1,7 @@
 import type { MigrationFile } from "../migrate.js";
-import { P20_MIGRATIONS } from "./v11-v20.js";
+import { V20_MIGRATIONS } from "./v11-v20.js";
 
-const P21_CONVERSATION_DELIVERY_RUNTIME_DDL = `
+const V21_CONVERSATION_DELIVERY_RUNTIME_DDL = `
 CREATE TABLE conversation_response_jobs (
   message_id TEXT PRIMARY KEY REFERENCES human_messages(message_id),
   project_id TEXT NOT NULL,
@@ -111,16 +111,16 @@ WHERE hm.claimed_by_execution_id IS NOT NULL;
 `;
 
 /** DID v1.24 / P17 Conversation Delivery Runtime; user_version 21. */
-export const P21_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P20_MIGRATIONS,
+export const V21_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V20_MIGRATIONS,
   {
     id: 21,
     name: "conversation_delivery_runtime",
-    sql: P21_CONVERSATION_DELIVERY_RUNTIME_DDL,
+    sql: V21_CONVERSATION_DELIVERY_RUNTIME_DDL,
   },
 ];
 
-export const P22_VERIFICATION_DELIVERY_CONVERGENCE_DDL = `
+export const V22_VERIFICATION_DELIVERY_CONVERGENCE_DDL = `
 ALTER TABLE verifications ADD COLUMN summary_ref TEXT;
 
 CREATE TRIGGER verifications_conclusion_summary_update
@@ -141,16 +141,16 @@ END;
 `;
 
 /** DID v1.26 Verification Delivery Convergence; user_version 22. */
-export const P22_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P21_MIGRATIONS,
+export const V22_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V21_MIGRATIONS,
   {
     id: 22,
     name: "verification_delivery_convergence",
-    sql: P22_VERIFICATION_DELIVERY_CONVERGENCE_DDL,
+    sql: V22_VERIFICATION_DELIVERY_CONVERGENCE_DDL,
   },
 ];
 
-export const P23_VERIFICATION_EVIDENCE_IDENTITY_DDL = `
+export const V23_VERIFICATION_EVIDENCE_IDENTITY_DDL = `
 ALTER TABLE verification_evidence ADD COLUMN tool_invocation_id TEXT;
 ALTER TABLE verification_evidence ADD COLUMN observation_ref TEXT;
 ALTER TABLE verification_evidence ADD COLUMN call_ref TEXT;
@@ -160,16 +160,16 @@ CREATE INDEX idx_verification_evidence_tool_invocation
 `;
 
 /** DID v1.26 Verification ToolObservation source identity; user_version 23. */
-export const P23_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P22_MIGRATIONS,
+export const V23_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V22_MIGRATIONS,
   {
     id: 23,
     name: "verification_evidence_identity",
-    sql: P23_VERIFICATION_EVIDENCE_IDENTITY_DDL,
+    sql: V23_VERIFICATION_EVIDENCE_IDENTITY_DDL,
   },
 ];
 
-export const P24_EXECUTION_EPISODE_BINDING_DDL = `
+export const V24_EXECUTION_EPISODE_BINDING_DDL = `
 ALTER TABLE executions ADD COLUMN episode_kind TEXT;
 ALTER TABLE executions ADD COLUMN episode_ref TEXT;
 ALTER TABLE executions ADD COLUMN episode_revision INTEGER;
@@ -227,16 +227,16 @@ CREATE UNIQUE INDEX idx_work_selection_pending_workspace
 `;
 
 /** DID v1.28 EGP exact EpisodeBinding; user_version 24. */
-export const P24_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P23_MIGRATIONS,
+export const V24_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V23_MIGRATIONS,
   {
     id: 24,
     name: "execution_episode_binding",
-    sql: P24_EXECUTION_EPISODE_BINDING_DDL,
+    sql: V24_EXECUTION_EPISODE_BINDING_DDL,
   },
 ];
 
-export const P25_EXECUTION_EPISODE_ONLY_DDL = `
+export const V25_EXECUTION_EPISODE_ONLY_DDL = `
 ALTER TABLE executions RENAME TO executions_legacy_focus;
 
 CREATE TABLE executions (
@@ -306,17 +306,17 @@ CREATE INDEX idx_executions_episode
 `;
 
 /** DID v1.28 EGP Wave E legacy focus retirement; user_version 25. */
-export const P25_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P24_MIGRATIONS,
+export const V25_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V24_MIGRATIONS,
   {
     id: 25,
     name: "execution_episode_only",
-    sql: P25_EXECUTION_EPISODE_ONLY_DDL,
+    sql: V25_EXECUTION_EPISODE_ONLY_DDL,
     foreignKeysOff: true,
   },
 ];
 
-export const P26_AGENT_STATE_EPISODE_ONLY_DDL = `
+export const V26_AGENT_STATE_EPISODE_ONLY_DDL = `
 ALTER TABLE agent_execution_state RENAME TO agent_execution_state_legacy_focus;
 
 CREATE TABLE agent_execution_state (
@@ -379,16 +379,16 @@ DROP TABLE agent_execution_state_legacy_focus;
 `;
 
 /** DID v1.28 EGP Wave E agent-state focus retirement; user_version 26. */
-export const P26_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P25_MIGRATIONS,
+export const V26_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V25_MIGRATIONS,
   {
     id: 26,
     name: "agent_state_episode_only",
-    sql: P26_AGENT_STATE_EPISODE_ONLY_DDL,
+    sql: V26_AGENT_STATE_EPISODE_ONLY_DDL,
   },
 ];
 
-export const P27_FORMATION_GOVERNANCE_INBOX_BACKFILL_DDL = `
+export const V27_FORMATION_GOVERNANCE_INBOX_BACKFILL_DDL = `
 INSERT INTO inbox_entries (
   workspace_id, entry_key, kind, summary, correlation_id, admitted_at, consumed_at
 )
@@ -407,16 +407,16 @@ ON CONFLICT(workspace_id, entry_key) DO NOTHING;
 `;
 
 /** DID v1.29 CRAC recovery: every pending formation proposal is actionable. */
-export const P27_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P26_MIGRATIONS,
+export const V27_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V26_MIGRATIONS,
   {
     id: 27,
     name: "formation_governance_inbox_backfill",
-    sql: P27_FORMATION_GOVERNANCE_INBOX_BACKFILL_DDL,
+    sql: V27_FORMATION_GOVERNANCE_INBOX_BACKFILL_DDL,
   },
 ];
 
-export const P28_SETTLED_GOVERNANCE_INBOX_CLEANUP_DDL = `
+export const V28_SETTLED_GOVERNANCE_INBOX_CLEANUP_DDL = `
 UPDATE inbox_entries AS inbox
 SET consumed_at = COALESCE(consumed_at, CURRENT_TIMESTAMP)
 WHERE inbox.kind = 'Governance'
@@ -432,16 +432,16 @@ WHERE inbox.kind = 'Governance'
 `;
 
 /** DID v1.29 CRAC recovery: settled decisions leave no actionable stale row. */
-export const P28_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P27_MIGRATIONS,
+export const V28_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V27_MIGRATIONS,
   {
     id: 28,
     name: "settled_governance_inbox_cleanup",
-    sql: P28_SETTLED_GOVERNANCE_INBOX_CLEANUP_DDL,
+    sql: V28_SETTLED_GOVERNANCE_INBOX_CLEANUP_DDL,
   },
 ];
 
-export const P29_SUBJECT_BOUND_PERMISSION_GRANTS_DDL = `
+export const V29_SUBJECT_BOUND_PERMISSION_GRANTS_DDL = `
 ALTER TABLE permission_grants ADD COLUMN subject_kind TEXT
   CHECK (subject_kind IS NULL OR subject_kind IN
     ('HumanPrincipal','WorkspaceAgent','Execution'));
@@ -462,16 +462,16 @@ CREATE INDEX permission_grants_subject_active
 `;
 
 /** CAPA-1: legacy unbound grants fail closed; user_version 29. */
-export const P29_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P28_MIGRATIONS,
+export const V29_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V28_MIGRATIONS,
   {
     id: 29,
     name: "subject_bound_permission_grants",
-    sql: P29_SUBJECT_BOUND_PERMISSION_GRANTS_DDL,
+    sql: V29_SUBJECT_BOUND_PERMISSION_GRANTS_DDL,
   },
 ];
 
-export const P30_CONTROL_ACTION_APPROVALS_DDL = `
+export const V30_CONTROL_ACTION_APPROVALS_DDL = `
 CREATE TABLE control_action_approvals (
   approval_id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(project_id),
@@ -502,11 +502,11 @@ CREATE INDEX control_action_approvals_pending
 `;
 
 /** CAPA-2: durable exact-action approval interruption; user_version 30. */
-export const P30_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P29_MIGRATIONS,
+export const V30_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V29_MIGRATIONS,
   {
     id: 30,
     name: "control_action_approvals",
-    sql: P30_CONTROL_ACTION_APPROVALS_DDL,
+    sql: V30_CONTROL_ACTION_APPROVALS_DDL,
   },
 ];

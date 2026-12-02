@@ -3,8 +3,8 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 
 const freshDb = () => layer({ filename: ":memory:" });
@@ -15,7 +15,7 @@ describe("messages kind CHECK: four → five (governance-approved deviation)", (
       Effect.scoped(
         Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P7_MIGRATIONS);
+            yield* runMigrations(V7_MIGRATIONS);
             const sql = yield* SqlClient;
             yield* sql.unsafe(
               "INSERT INTO messages (message_id, sender_workspace_id, recipient_workspace_id, kind, body_ref, sent_at) VALUES ('m1','ws_a','ws_b','Deliver','ref','t')",
@@ -47,7 +47,7 @@ describe("messages kind CHECK: four → five (governance-approved deviation)", (
           Effect.gen(function* () {
             const sql = yield* SqlClient;
             // migrate to 6 first (pre-Deliver schema), seed legacy data
-            const toV6 = P7_MIGRATIONS.filter((migration) => migration.id <= 6);
+            const toV6 = V7_MIGRATIONS.filter((migration) => migration.id <= 6);
             yield* runMigrations(toV6);
             yield* sql.unsafe(
               "INSERT INTO messages (message_id, sender_workspace_id, recipient_workspace_id, kind, body_ref, correlation_id, causation_id, sent_at) VALUES ('old1','ws_a','ws_b','Report','ref1','cor1','cau1','t1'),('old2','ws_a','ws_c','Query','ref2',NULL,NULL,'t2')",
@@ -60,7 +60,7 @@ describe("messages kind CHECK: four → five (governance-approved deviation)", (
               .pipe(Effect.flip);
             expect(String(pre)).toContain("SqlError");
             // upgrade to 7
-            yield* runMigrations(P7_MIGRATIONS);
+            yield* runMigrations(V7_MIGRATIONS);
             const legacy = yield* sql.unsafe<{
               message_id: string;
               kind: string;
@@ -105,7 +105,7 @@ describe("messages kind CHECK: four → five (governance-approved deviation)", (
         Effect.provide(
           Effect.gen(function* () {
             const sql = yield* SqlClient;
-            yield* runMigrations(P7_MIGRATIONS);
+            yield* runMigrations(V7_MIGRATIONS);
             const columns = yield* sql.unsafe(
               "SELECT name, type, [notnull], pk FROM pragma_table_info('messages') ORDER BY cid",
             );

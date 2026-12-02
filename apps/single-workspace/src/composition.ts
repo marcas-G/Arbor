@@ -19,14 +19,8 @@ import {
   databaseWriterLockLayer,
   IdGeneratorLive,
   layer,
-  makeP39RecoveryEvidenceStoreLive,
   makeTransactionPortLive,
-  P12_MIGRATIONS,
-  P16_MIGRATIONS,
-  P17_MIGRATIONS,
-  P20_MIGRATIONS,
-  P21_MIGRATIONS,
-  P22_MIGRATIONS,
+  makeV39RecoveryEvidenceStoreLive,
   ProviderTurnStoreLive,
   p39UnsupportedDeployment,
   preparePrimaryDatabasePath,
@@ -36,6 +30,12 @@ import {
   runMigrations,
   sqliteAdapterError,
   ToolObservationEvidenceStoreLive,
+  V12_MIGRATIONS,
+  V16_MIGRATIONS,
+  V17_MIGRATIONS,
+  V20_MIGRATIONS,
+  V21_MIGRATIONS,
+  V22_MIGRATIONS,
 } from "@arbor/persistence-sqlite";
 import {
   resolvedModelBindingFingerprint,
@@ -203,7 +203,7 @@ const buildSingleWorkspaceLayerInternal = (
   const repos = Layer.mergeAll(
     transactionPortLayer,
     Layer.provide(
-      makeP39RecoveryEvidenceStoreLive(
+      makeV39RecoveryEvidenceStoreLive(
         config.p39RecoveryBindingQualificationProbe,
       ),
       infra,
@@ -364,11 +364,11 @@ export const composeSingleWorkspaceLayerWithOptions = (
 
 export {
   CURRENT_MIGRATIONS,
-  P12_MIGRATIONS,
-  P16_MIGRATIONS,
-  P17_MIGRATIONS,
-  P20_MIGRATIONS,
-  P21_MIGRATIONS,
-  P22_MIGRATIONS,
   runMigrations,
+  V12_MIGRATIONS,
+  V16_MIGRATIONS,
+  V17_MIGRATIONS,
+  V20_MIGRATIONS,
+  V21_MIGRATIONS,
+  V22_MIGRATIONS,
 };

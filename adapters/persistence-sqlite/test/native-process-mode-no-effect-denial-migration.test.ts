@@ -6,8 +6,8 @@ import {
   CURRENT_MIGRATIONS,
   CURRENT_SCHEMA_VERSION,
   layer,
-  P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
   runMigrations,
+  V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
 } from "../src/index.js";
 
 const run = (
@@ -61,7 +61,7 @@ describe("Native process-mode no-effect Denied migration", () => {
 
       expect(
         await run(fixture.databaseFilename, [
-          P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
+          V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
         ]),
       ).toBe(1);
       expect(CURRENT_SCHEMA_VERSION).toBe(59);
@@ -93,7 +93,7 @@ describe("Native process-mode no-effect Denied migration", () => {
       ).toBe(updateBefore.replaceAll(oldCodes, newCodes));
       expect(
         await run(fixture.databaseFilename, [
-          P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
+          V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
         ]),
       ).toBe(0);
     } finally {

@@ -13,12 +13,12 @@ import {
   IdGeneratorLive,
   makeProjectAttentionProjectionStore,
   OwnershipWriteServiceWithQualificationProbe,
-  P10_ATTENTION_CONSUMER_ID,
   ResourceOwnershipRepositoryLive,
   rebuildProjection,
   runConsumerBatch,
   layer as sqliteLayer,
   TransactionPortLive,
+  V10_ATTENTION_CONSUMER_ID,
   WorkspaceRepositoryLive,
   WorkspaceResourceActivationStoreLive,
 } from "../../../adapters/persistence-sqlite/dist/index.js";
@@ -198,11 +198,11 @@ const rebuild = Effect.gen(function* () {
   const result =
     mode === "catch-up"
       ? yield* provideConsumerServices(
-          runConsumerBatch(P10_ATTENTION_CONSUMER_ID, projectId, 10),
+          runConsumerBatch(V10_ATTENTION_CONSUMER_ID, projectId, 10),
         )
       : yield* provideConsumerServices(
           rebuildProjection(
-            P10_ATTENTION_CONSUMER_ID,
+            V10_ATTENTION_CONSUMER_ID,
             projectId,
             100,
             mode === "hold-after-commit"

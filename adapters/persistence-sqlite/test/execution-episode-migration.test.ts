@@ -4,7 +4,7 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P24_MIGRATIONS } from "../src/migrations.js";
+import { V24_MIGRATIONS } from "../src/migrations.js";
 
 describe("DID v1.28 migration 0024 exact execution episode binding", () => {
   it.effect(
@@ -12,8 +12,8 @@ describe("DID v1.28 migration 0024 exact execution episode binding", () => {
     () =>
       Effect.gen(function* () {
         yield* Effect.gen(function* () {
-          const first = yield* runMigrations(P24_MIGRATIONS);
-          const second = yield* runMigrations(P24_MIGRATIONS);
+          const first = yield* runMigrations(V24_MIGRATIONS);
+          const second = yield* runMigrations(V24_MIGRATIONS);
           const sql = yield* SqlClient;
           const columns = yield* sql.unsafe<{ name: string }>(
             "PRAGMA table_info(executions)",

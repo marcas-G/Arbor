@@ -1,7 +1,7 @@
 import { Effect, Exit } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { layer, P1_MIGRATIONS, runMigrations } from "../src/index.js";
+import { layer, runMigrations, V1_MIGRATIONS } from "../src/index.js";
 
 const withMigrated = <A, E>(
   program: Effect.Effect<A, E, SqlClient>,
@@ -9,7 +9,7 @@ const withMigrated = <A, E>(
   Effect.runPromise(
     Effect.provide(
       Effect.gen(function* () {
-        yield* runMigrations(P1_MIGRATIONS);
+        yield* runMigrations(V1_MIGRATIONS);
         return yield* program;
       }),
       layer({ filename: ":memory:" }),

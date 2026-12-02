@@ -88,7 +88,7 @@ const caseFor = (
   expect: string,
 ): EvalCase => ({ caseId, program: ref(program), expect });
 
-export const P3_EVAL_SUITES: ReadonlyArray<EvalSuite> = [
+export const V3_EVAL_SUITES: ReadonlyArray<EvalSuite> = [
   {
     suiteId: "base-agent-protocol",
     programRefs: [ref(BASE_AGENT_PROTOCOL)],

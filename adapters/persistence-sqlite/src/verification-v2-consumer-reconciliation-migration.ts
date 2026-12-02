@@ -19,7 +19,7 @@ const activationHighwaterDigest = (
     `f18-v2-activation-highwater-v1\0${projectId}\0${maxEventSequence}\0${capturedAt}`,
   );
 
-export const makeP51ActivationHighwaterFact = (
+export const makeV51ActivationHighwaterFact = (
   projectId: string,
   maxEventSequence: number,
   capturedAt: string,
@@ -65,7 +65,7 @@ const captureActivationHighwaters = (
       captured_at: string;
     }>;
     for (const project of projects) {
-      const fact = makeP51ActivationHighwaterFact(
+      const fact = makeV51ActivationHighwaterFact(
         project.project_id,
         Number(project.max_event_sequence),
         capturedAt,
@@ -88,7 +88,7 @@ const captureActivationHighwaters = (
 /** F18 accepted offline activation and durable reconciliation stores.
  * Existing Projects receive one immutable activation high-water in the same
  * migration transaction; later Projects intentionally receive no row. */
-export const P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION = {
+export const V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION = {
   id: 51,
   name: "verification_v2_consumer_reconciliation",
   requiresUserVersion: 50,
@@ -293,5 +293,5 @@ CREATE TABLE verification_signal_reconciliation_attention_rows (
   onApply: captureActivationHighwaters,
 } satisfies MigrationFile & { readonly requiresUserVersion: 50 };
 
-export const P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_FINGERPRINT =
+export const V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_FINGERPRINT =
   "a5cf6936597799f3af65e3a72658583a4a9958a3c228aa8b04c7c26ac36ea32c";

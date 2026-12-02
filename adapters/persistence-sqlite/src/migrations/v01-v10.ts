@@ -162,11 +162,11 @@ CREATE TABLE consumer_dead_letters (
 );
 `;
 
-export const P1_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V1_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
 ];
 
-const P2_DDL = `
+const V2_DDL = `
 CREATE TABLE executions (
   execution_id        TEXT PRIMARY KEY,
   project_id          TEXT NOT NULL REFERENCES projects(project_id),
@@ -250,12 +250,12 @@ CREATE TABLE scheduler_timers (
 CREATE INDEX idx_scheduler_timers_due ON scheduler_timers(fire_at);
 `;
 
-export const P2_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V2_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
-  { id: 2, name: "execution_session_kernel", sql: P2_DDL },
+  { id: 2, name: "execution_session_kernel", sql: V2_DDL },
 ];
 
-const P3_DDL = `
+const V3_DDL = `
 CREATE TABLE provider_turns (
   provider_turn_id    TEXT PRIMARY KEY,
   execution_id        TEXT NOT NULL REFERENCES executions(execution_id),
@@ -298,13 +298,13 @@ CREATE TABLE model_context_manifests (
 );
 `;
 
-export const P3_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V3_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
-  { id: 2, name: "execution_session_kernel", sql: P2_DDL },
-  { id: 3, name: "provider_model_context", sql: P3_DDL },
+  { id: 2, name: "execution_session_kernel", sql: V2_DDL },
+  { id: 3, name: "provider_model_context", sql: V3_DDL },
 ];
 
-const P4_DDL = `
+const V4_DDL = `
 CREATE TABLE tool_invocations (
   invocation_id          TEXT PRIMARY KEY,
   execution_id           TEXT NOT NULL REFERENCES executions(execution_id),
@@ -355,7 +355,7 @@ CREATE TABLE invocation_approvals (
 /** AH7-DG-03 accepted P4 owner amendment; user_version 36. Existing rows are
  * conservatively LegacyUnknown because the prior schema did not record the
  * effect-admission boundary. Denied is only valid before effect admission. */
-export const P36_TOOL_INVOCATION_ADMISSION_DDL = `
+export const V36_TOOL_INVOCATION_ADMISSION_DDL = `
 ALTER TABLE tool_invocations RENAME TO tool_invocations_legacy_ah7_dg03;
 
 CREATE TABLE tool_invocations (
@@ -402,15 +402,15 @@ CREATE INDEX idx_tool_invocations_unsettled
   ON tool_invocations(settled_at) WHERE settled_at IS NULL;
 `;
 
-export const P4_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V4_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
-  { id: 2, name: "execution_session_kernel", sql: P2_DDL },
-  { id: 3, name: "provider_model_context", sql: P3_DDL },
-  { id: 4, name: "tool_runtime", sql: P4_DDL },
+  { id: 2, name: "execution_session_kernel", sql: V2_DDL },
+  { id: 3, name: "provider_model_context", sql: V3_DDL },
+  { id: 4, name: "tool_runtime", sql: V4_DDL },
   {
     id: 36,
     name: "ah7_tool_invocation_admission",
-    sql: P36_TOOL_INVOCATION_ADMISSION_DDL,
+    sql: V36_TOOL_INVOCATION_ADMISSION_DDL,
     foreignKeysOff: true,
   },
 ];
@@ -418,7 +418,7 @@ export const P4_MIGRATIONS: ReadonlyArray<MigrationFile> = [
 /** P6 `01` §4.1 (D1), `02` §3/§4 (D2), `01` §3 (D3). The composite primary
  * key on inbox_entries enforces upsert-by-entryKey admission (replay-safe
  * dedup); formation_proposals enforces revision/state monotonicity at L3. */
-const P6_DDL = `
+const V6_DDL = `
 CREATE TABLE formation_proposals (
   proposal_id          TEXT PRIMARY KEY,
   parent_workspace_id  TEXT NOT NULL,
@@ -461,17 +461,17 @@ CREATE TABLE inbox_entries (
 CREATE INDEX idx_inbox_unconsumed ON inbox_entries(workspace_id) WHERE consumed_at IS NULL;
 `;
 
-export const P6_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V6_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
-  { id: 2, name: "execution_session_kernel", sql: P2_DDL },
-  { id: 3, name: "provider_model_context", sql: P3_DDL },
-  { id: 4, name: "tool_runtime", sql: P4_DDL },
-  { id: 5, name: "p6_formation_communication", sql: P6_DDL },
+  { id: 2, name: "execution_session_kernel", sql: V2_DDL },
+  { id: 3, name: "provider_model_context", sql: V3_DDL },
+  { id: 4, name: "tool_runtime", sql: V4_DDL },
+  { id: 5, name: "p6_formation_communication", sql: V6_DDL },
 ];
 
 /** P7 `01` §10: dependencies (state+revision CAS), deliverables and
  * deliverable_artifacts (immutable — no update path, No.49 binding). */
-const P7_DDL = `
+const V7_DDL = `
 CREATE TABLE dependencies (
   dependency_id                TEXT PRIMARY KEY,
   project_id                   TEXT NOT NULL REFERENCES projects(project_id),
@@ -513,7 +513,7 @@ CREATE TABLE deliverable_artifacts (
  * (Query|Reply|Report|DecisionRequest|Deliver). Inherited persistence
  * evolution from the frozen P7 vocabulary (v1.10 G2) — not a Design Gap.
  * Everything else (columns, constraints, index, data) is preserved. */
-const P7_MESSAGES_V7_DDL = `
+const V7_MESSAGES_V7_DDL = `
 CREATE TABLE messages_v7 (
   message_id             TEXT PRIMARY KEY,
   sender_workspace_id    TEXT NOT NULL,
@@ -535,14 +535,14 @@ ALTER TABLE messages_v7 RENAME TO messages;
 CREATE INDEX idx_messages_correlation ON messages(correlation_id);
 `;
 
-export const P7_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V7_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
-  { id: 2, name: "execution_session_kernel", sql: P2_DDL },
-  { id: 3, name: "provider_model_context", sql: P3_DDL },
-  { id: 4, name: "tool_runtime", sql: P4_DDL },
-  { id: 5, name: "p6_formation_communication", sql: P6_DDL },
-  { id: 6, name: "p7_dependency_deliverable", sql: P7_DDL },
-  { id: 7, name: "p7_messages_deliver_kind", sql: P7_MESSAGES_V7_DDL },
+  { id: 2, name: "execution_session_kernel", sql: V2_DDL },
+  { id: 3, name: "provider_model_context", sql: V3_DDL },
+  { id: 4, name: "tool_runtime", sql: V4_DDL },
+  { id: 5, name: "p6_formation_communication", sql: V6_DDL },
+  { id: 6, name: "p7_dependency_deliverable", sql: V7_DDL },
+  { id: 7, name: "p7_messages_deliver_kind", sql: V7_MESSAGES_V7_DDL },
 ];
 
 /** P8 `01`/`00` M-1..M-4: four verification tables (DID §9.3 names).
@@ -550,7 +550,7 @@ export const P7_MIGRATIONS: ReadonlyArray<MigrationFile> = [
  * unique index (v1.11 G2); owner_workspace_id snapshot (v1.11 G4);
  * work_acceptances: double uniqueness (acceptanceId PK + per-revision UNIQUE);
  * evidence: append-only. */
-const P8_DDL = `
+const V8_DDL = `
 CREATE TABLE verifications (
   verification_id           TEXT PRIMARY KEY,
   project_id                TEXT NOT NULL REFERENCES projects(project_id),
@@ -606,22 +606,22 @@ CREATE TABLE work_acceptances (
 );
 `;
 
-export const P8_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V8_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
-  { id: 2, name: "execution_session_kernel", sql: P2_DDL },
-  { id: 3, name: "provider_model_context", sql: P3_DDL },
-  { id: 4, name: "tool_runtime", sql: P4_DDL },
-  { id: 5, name: "p6_formation_communication", sql: P6_DDL },
-  { id: 6, name: "p7_dependency_deliverable", sql: P7_DDL },
-  { id: 7, name: "p7_messages_deliver_kind", sql: P7_MESSAGES_V7_DDL },
-  { id: 8, name: "p8_verification", sql: P8_DDL },
+  { id: 2, name: "execution_session_kernel", sql: V2_DDL },
+  { id: 3, name: "provider_model_context", sql: V3_DDL },
+  { id: 4, name: "tool_runtime", sql: V4_DDL },
+  { id: 5, name: "p6_formation_communication", sql: V6_DDL },
+  { id: 6, name: "p7_dependency_deliverable", sql: V7_DDL },
+  { id: 7, name: "p7_messages_deliver_kind", sql: V7_MESSAGES_V7_DDL },
+  { id: 8, name: "p8_verification", sql: V8_DDL },
 ];
 
 /** P11 `01` §3 / `03`: environment change records — the authoritative
  * mutation trail. Counter lives in environment_revisions (unchanged);
  * fingerprints + snapshotBlobRef live HERE (declared additive surface).
  * The latest-change pointer per project = MAX(to_revision). */
-const P11_DDL = `
+const V11_DDL = `
 CREATE TABLE environment_changes (
   change_id             TEXT PRIMARY KEY,
   project_id            TEXT NOT NULL REFERENCES projects(project_id),
@@ -638,21 +638,21 @@ CREATE TABLE environment_changes (
 CREATE INDEX idx_env_changes_project ON environment_changes(project_id, to_revision);
 `;
 
-export const P11_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V11_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
-  { id: 2, name: "execution_session_kernel", sql: P2_DDL },
-  { id: 3, name: "provider_model_context", sql: P3_DDL },
-  { id: 4, name: "tool_runtime", sql: P4_DDL },
-  { id: 5, name: "p6_formation_communication", sql: P6_DDL },
-  { id: 6, name: "p7_dependency_deliverable", sql: P7_DDL },
-  { id: 7, name: "p7_messages_deliver_kind", sql: P7_MESSAGES_V7_DDL },
-  { id: 8, name: "p8_verification", sql: P8_DDL },
-  { id: 9, name: "p11_environment_changes", sql: P11_DDL },
+  { id: 2, name: "execution_session_kernel", sql: V2_DDL },
+  { id: 3, name: "provider_model_context", sql: V3_DDL },
+  { id: 4, name: "tool_runtime", sql: V4_DDL },
+  { id: 5, name: "p6_formation_communication", sql: V6_DDL },
+  { id: 6, name: "p7_dependency_deliverable", sql: V7_DDL },
+  { id: 7, name: "p7_messages_deliver_kind", sql: V7_MESSAGES_V7_DDL },
+  { id: 8, name: "p8_verification", sql: V8_DDL },
+  { id: 9, name: "p11_environment_changes", sql: V11_DDL },
 ];
 
 /** P11 `09`: worktree lifecycle state. §1.4A enforcement lives in the
  * RetireWorktree precondition (active-claims check), not here. */
-const P11_WORKTREES_DDL = `
+const V11_WORKTREES_DDL = `
 CREATE TABLE worktrees (
   worktree_id     TEXT PRIMARY KEY,
   project_id      TEXT NOT NULL REFERENCES projects(project_id),
@@ -668,15 +668,15 @@ CREATE TABLE worktrees (
 CREATE INDEX idx_worktrees_workspace ON worktrees(workspace_id);
 `;
 
-export const P11B_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+export const V11B_MIGRATIONS: ReadonlyArray<MigrationFile> = [
   { id: 1, name: "init", sql: DDL },
-  { id: 2, name: "execution_session_kernel", sql: P2_DDL },
-  { id: 3, name: "provider_model_context", sql: P3_DDL },
-  { id: 4, name: "tool_runtime", sql: P4_DDL },
-  { id: 5, name: "p6_formation_communication", sql: P6_DDL },
-  { id: 6, name: "p7_dependency_deliverable", sql: P7_DDL },
-  { id: 7, name: "p7_messages_deliver_kind", sql: P7_MESSAGES_V7_DDL },
-  { id: 8, name: "p8_verification", sql: P8_DDL },
-  { id: 9, name: "p11_environment_changes", sql: P11_DDL },
-  { id: 10, name: "p11_worktrees", sql: P11_WORKTREES_DDL },
+  { id: 2, name: "execution_session_kernel", sql: V2_DDL },
+  { id: 3, name: "provider_model_context", sql: V3_DDL },
+  { id: 4, name: "tool_runtime", sql: V4_DDL },
+  { id: 5, name: "p6_formation_communication", sql: V6_DDL },
+  { id: 6, name: "p7_dependency_deliverable", sql: V7_DDL },
+  { id: 7, name: "p7_messages_deliver_kind", sql: V7_MESSAGES_V7_DDL },
+  { id: 8, name: "p8_verification", sql: V8_DDL },
+  { id: 9, name: "p11_environment_changes", sql: V11_DDL },
+  { id: 10, name: "p11_worktrees", sql: V11_WORKTREES_DDL },
 ];

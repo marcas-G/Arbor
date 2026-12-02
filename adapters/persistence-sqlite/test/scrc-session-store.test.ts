@@ -18,10 +18,10 @@ import {
   ClockLive,
   ExecutionRepositoryLive,
   layer,
-  P19_MIGRATIONS,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V19_MIGRATIONS,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
@@ -68,7 +68,7 @@ describe("SCRC typed Session store", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P19_MIGRATIONS);
+          yield* runMigrations(V19_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const executions = yield* ExecutionRepository;
@@ -150,7 +150,7 @@ describe("SCRC typed Session store", () => {
         const reconciliationFactRef = "f".repeat(64);
         const p4ArtifactRef = "art_018f2b3c-4d5e-7abc-8def-0123456789b2";
         const program = Effect.gen(function* () {
-          yield* runMigrations(P19_MIGRATIONS);
+          yield* runMigrations(V19_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const executions = yield* ExecutionRepository;
@@ -223,7 +223,7 @@ describe("SCRC typed Session store", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P19_MIGRATIONS);
+          yield* runMigrations(V19_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const executions = yield* ExecutionRepository;

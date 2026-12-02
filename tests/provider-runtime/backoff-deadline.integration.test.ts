@@ -6,8 +6,8 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import {
-  P16_MIGRATIONS,
   runMigrations,
+  V16_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import {
   client,
@@ -67,7 +67,7 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
     try {
       const failure = (await harness.run(
         Effect.gen(function* () {
-          yield* runMigrations(P16_MIGRATIONS);
+          yield* runMigrations(V16_MIGRATIONS);
           yield* seed;
           yield* TestClock.setTime(Date.now());
           const fiber = yield* Effect.forkChild(

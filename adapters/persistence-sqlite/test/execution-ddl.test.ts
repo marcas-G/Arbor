@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { layer, P2_MIGRATIONS, runMigrations } from "../src/index.js";
+import { layer, runMigrations, V2_MIGRATIONS } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
 const withClient = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
@@ -56,7 +56,7 @@ describe("DDL", () => {
   it("migrates to user_version 2", async () => {
     const version = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P2_MIGRATIONS);
+        yield* runMigrations(V2_MIGRATIONS);
         const sql = yield* SqlClient;
         const rows = yield* sql.unsafe<{ user_version: number }>(
           "PRAGMA user_version",
@@ -70,7 +70,7 @@ describe("DDL", () => {
   it("rejects a second active main but allows ExecutionBound rows", async () => {
     const result = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P2_MIGRATIONS);
+        yield* runMigrations(V2_MIGRATIONS);
         yield* seed;
         yield* insertMain("exe_018f2b3c-4d5e-7abc-8def-0123456789a1");
         const secondMain = yield* insertMain(
@@ -93,7 +93,7 @@ describe("DDL", () => {
   it("enforces binding/focus/settlement consistency checks", async () => {
     const result = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P2_MIGRATIONS);
+        yield* runMigrations(V2_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         const badFocus = yield* sql

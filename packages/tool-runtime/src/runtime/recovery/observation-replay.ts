@@ -9,7 +9,7 @@ import {
   canonicalArgumentsDigestV1,
   type RecoveryEvidenceStoreService,
   type SandboxProcessPolicyResolution,
-  type SelectedP39RecoveryEvidence,
+  type SelectedV39RecoveryEvidence,
   type ToolDefinition,
   type ToolExecutionContext,
   type ToolIntent,
@@ -24,7 +24,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import {
-  matchesAuthenticatedP39Evidence,
+  matchesAuthenticatedV39Evidence,
   recoveryBindingToolDefinitionHashV1,
 } from "../../recovery-binding.js";
 import { isLeaseFencingRejected, operationalFailure } from "../errors.js";
@@ -185,7 +185,7 @@ export const makeObservationReplay = (
               fence,
               yield* clock.now(),
             );
-            let selected = Option.none<SelectedP39RecoveryEvidence>();
+            let selected = Option.none<SelectedV39RecoveryEvidence>();
             if (
               terminalP39Receipt !== undefined ||
               evidence.observation._tag === "ReconciledNoEffect"
@@ -280,7 +280,7 @@ export const makeObservationReplay = (
               : ""
             : selected.value.fact.factId;
         if (
-          !matchesAuthenticatedP39Evidence({
+          !matchesAuthenticatedV39Evidence({
             selected: selected.value,
             intent,
             context,

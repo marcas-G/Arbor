@@ -7,7 +7,7 @@ const repoRoot = join(import.meta.dirname, "..", "..");
 const read = (relative: string): string =>
   readFileSync(join(repoRoot, relative), "utf8");
 
-const P2_PACKAGES = [
+const V2_PACKAGES = [
   "packages/execution-runtime",
   "packages/agent-runtime",
   "packages/testkit",
@@ -16,7 +16,7 @@ const P2_PACKAGES = [
 
 describe("harness wiring", () => {
   it("creates each P2 package root with a manifest, tsconfig, and entry", () => {
-    for (const pkg of P2_PACKAGES) {
+    for (const pkg of V2_PACKAGES) {
       for (const file of ["package.json", "tsconfig.json", "src/index.ts"]) {
         expect(existsSync(join(repoRoot, pkg, file)), `${pkg}/${file}`).toBe(
           true,

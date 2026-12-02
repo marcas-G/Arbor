@@ -3,7 +3,7 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P33_MIGRATIONS, P34_MIGRATIONS } from "../src/migrations.js";
+import { V33_MIGRATIONS, V34_MIGRATIONS } from "../src/migrations.js";
 
 const runDb = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
   Effect.runPromise(
@@ -13,7 +13,7 @@ const runDb = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
 describe("Attention projection migration", () => {
   it("upgrades a database without changing source rows or rerunning DDL", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P33_MIGRATIONS);
+      yield* runMigrations(V33_MIGRATIONS);
       const sql = yield* SqlClient;
       const beforeVersion = yield* sql.unsafe<{ user_version: number }>(
         "PRAGMA user_version",
@@ -25,7 +25,7 @@ describe("Attention projection migration", () => {
           ORDER BY name`,
       );
 
-      const migrated = yield* runMigrations(P34_MIGRATIONS);
+      const migrated = yield* runMigrations(V34_MIGRATIONS);
       const afterVersion = yield* sql.unsafe<{ user_version: number }>(
         "PRAGMA user_version",
       );
@@ -35,7 +35,7 @@ describe("Attention projection migration", () => {
       const foreignKeys = yield* sql.unsafe<{ table: string }>(
         'PRAGMA foreign_key_list("attention_projection_rows")',
       );
-      const reapplied = yield* runMigrations(P34_MIGRATIONS);
+      const reapplied = yield* runMigrations(V34_MIGRATIONS);
       return {
         beforeVersion: Number(beforeVersion[0]?.user_version ?? 0),
         beforeObjects: beforeObjects.map((row) => row.name),
@@ -80,7 +80,7 @@ describe("Attention projection migration", () => {
 
   it("creates the same schema from a fresh database", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P34_MIGRATIONS);
+      yield* runMigrations(V34_MIGRATIONS);
       const sql = yield* SqlClient;
       const version = yield* sql.unsafe<{ user_version: number }>(
         "PRAGMA user_version",

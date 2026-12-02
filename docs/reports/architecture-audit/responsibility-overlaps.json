@@ -1,10 +1,10 @@
 {
   "auditMetadata": {
-    "commit": "7174b9859bbc9f770e0665fb24e1cd1b2a8d74c5",
-    "shortCommit": "7174b985",
-    "branch": "fix/architecture-audit-accuracy",
+    "commit": "66551058e50df6582d1ab4c5036caa6e1b418655",
+    "shortCommit": "66551058",
+    "branch": "refactor/batch2-full-cleanup",
     "gitDirty": true,
-    "generatedAt": "2026-12-02T13:02:47.961Z",
+    "generatedAt": "2026-12-02T15:25:53.384Z",
     "reproduceCommand": "pnpm audit:architecture",
     "scope": {
       "includedProductionGlobs": [
@@ -56,9 +56,9 @@
       "astGrep": "ast-grep 0.51.3"
     },
     "coverage": {
-      "totalTrackedFiles": 2502,
-      "totalCodeFiles": 2210,
-      "parsedCodeFiles": 2210,
+      "totalTrackedFiles": 2507,
+      "totalCodeFiles": 2211,
+      "parsedCodeFiles": 2211,
       "totalProdSrcFiles": 962,
       "prodFileReachableSrcFiles": 939,
       "declaredProdEntrypoints": 12,
@@ -151,7 +151,7 @@
     "lowConfidenceFindings": 1,
     "stateMachinesAudited": 10,
     "portsAudited": 112,
-    "layersAudited": 242,
+    "layersAudited": 243,
     "chainsAudited": 14
   },
   "findings": [
@@ -173,7 +173,7 @@
       "title": "存在未在生产装配的 Effect Port 声明",
       "location": "packages/ports/src/environment-change.ts:41, packages/ports/src/provider/model-context.ts:143, packages/ports/src/sandbox-policy-requirement.ts:121, packages/ports/src/sandbox-process.ts:233, packages/ports/src/sandbox-provider-unavailable.ts:91, packages/ports/src/sandbox-provider-unavailable.ts:160, packages/ports/src/session.ts:7, packages/ports/src/tool-observation-replay-attention.ts:66",
       "method": "Port Inventory + Production Assembly Graph + AST Receiver-Bound Method Matrix",
-      "evidence": "packages/ports/src/ 共 112 个 Port，其中 9 个确认未装配（Unassembled，如 EnvironmentReProbePort、ControlToolCatalogPort、SandboxPolicyRequirementReadPort、TrustedLocalProcessPort、SandboxProviderUnavailableStore、SandboxOutcomeReadPort），6 个动态/未知装配（Unknown）。",
+      "evidence": "packages/ports/src/ 共 112 个 Port，其中 9 个确认未装配（Unassembled，如 EnvironmentReProbePort、ControlToolCatalogPort、SandboxPolicyRequirementReadPort、TrustedLocalProcessPort、SandboxProviderUnavailableStore、SandboxOutcomeReadPort），5 个动态/未知装配（Unknown）。",
       "confidence": "High",
       "limitations": "部分 Port 的 *Service 接口可能仍以普通参数传递或用于离线运维工具，仅其 Context.Service Tag 未接入主守护进程；动态注入的 Port 已单独标为 Unknown。",
       "recommendation": "逐项建立所有权分类（普通参数接口 / 动态装配 / 仅测试使用 / 历史遗留 / 远期预留），仅清理确认废弃的 Tag 与接口。",

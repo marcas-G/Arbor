@@ -4,15 +4,15 @@ import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import {
   layer,
-  P38_MIGRATIONS,
   runMigrations,
+  V38_MIGRATIONS,
 } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import { expect } from "vitest";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
   descriptorHashesThrough,
@@ -35,10 +35,10 @@ export interface DisposableDatabaseFixture {
 }
 
 export const seedVersion38 = async (filename: string): Promise<void> => {
-  createP39PrivateTestFile(filename);
+  createV39PrivateTestFile(filename);
   await Effect.runPromise(
     Effect.scoped(
-      Effect.provide(runMigrations(P38_MIGRATIONS), layer({ filename })),
+      Effect.provide(runMigrations(V38_MIGRATIONS), layer({ filename })),
     ),
   );
 };
@@ -150,7 +150,7 @@ export const copyReportSidecar = async (
   source: string,
   destination: string,
 ): Promise<void> => {
-  createP39PrivateTestFile(destination);
+  createV39PrivateTestFile(destination);
   const sourceDatabase = new DatabaseSync(source, { readOnly: true });
   try {
     await backup(sourceDatabase, destination);
@@ -262,7 +262,7 @@ export const upgradeHistoricalCopy = async (
     manifestRecords: Array<Record<string, unknown>>;
   }) => Promise<void> | void,
 ): Promise<void> => {
-  const directory = makeP39PrivateTestDirectory(
+  const directory = makeV39PrivateTestDirectory(
     process.cwd(),
     `.schema-upgrade-${label}-`,
   );
@@ -310,7 +310,7 @@ export const upgradeHistoricalCopy = async (
     });
   } finally {
     sourceFixture.cleanup();
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 };
 
@@ -326,7 +326,7 @@ export const corruptSourceError = async (
   mutate: (sourceFixture: DisposableDatabaseFixture) => void | Promise<void>,
 ): Promise<unknown> => {
   let failure: unknown;
-  const directory = makeP39PrivateTestDirectory(
+  const directory = makeV39PrivateTestDirectory(
     process.cwd(),
     `.schema-upgrade-${label}-`,
   );
@@ -346,7 +346,7 @@ export const corruptSourceError = async (
     expect(existsSync(args.database)).toBe(false);
   } finally {
     sourceFixture.cleanup();
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
   if (failure === undefined) throw new Error("expected the copy to fail");
   return failure;

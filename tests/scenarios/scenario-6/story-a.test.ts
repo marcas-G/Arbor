@@ -1,8 +1,8 @@
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  P35_MIGRATIONS,
   runMigrations,
+  V35_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { makeProposeChildWorkspaceHandler } from "../../../apps/single-workspace/src/runtime/legacy-directive-handlers.js";
 import { makeRequestGovernanceHandler } from "../../../apps/single-workspace/src/runtime/legacy-governance-directive-handler.js";
@@ -46,7 +46,7 @@ import { submitDecision } from "./support-submit.js";
 describe("-acceptance", () => {
   it("Story A: first-layer formation under the human gate (D1)", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seedProject;
 
       const proposeHandler = makeProposeChildWorkspaceHandler({

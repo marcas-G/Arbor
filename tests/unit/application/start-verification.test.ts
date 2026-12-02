@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   ClockLive,
   EnvironmentRevisionStoreLive,
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   makeStartVerificationHandler,
@@ -38,14 +38,14 @@ import {
   WorkRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_1 = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
@@ -60,17 +60,17 @@ const CMD = (suffix: string) =>
   parse(CommandId)(`cmd_018f2b3c-4d5e-7abc-8def-${suffix}`);
 
 /** consumer-harness extension layer: adds the environment-revision store the handler
- * reads (p8-ddl pattern — P8 repos already ride on makeP7App; the store
+ * reads (p8-ddl pattern — P8 repos already ride on makeV7App; the store
  * also needs Clock, satisfied locally so the merged layer stays
  * requirement-free). */
 const makeVerificationTestApp = () =>
   Layer.provideMerge(
     Layer.provide(EnvironmentRevisionStoreLive, ClockLive),
-    makeP7App(),
+    makeV7App(),
   );
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD, missionOf());
   expect(receipt.resolution._tag).toBe("Committed");
@@ -172,7 +172,7 @@ const expectRejected = (outcome: Outcome, tag: string) => {
 
 describe("-start-verification", () => {
   it("starts an Open verification: owner snapshot, mission, preallocated verifier id, event, no environment binding", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -229,7 +229,7 @@ describe("-start-verification", () => {
   });
 
   it("rejects a mission snapshot that differs from the exact current Work contract", async () => {
-    const result = await runP7(
+    const result = await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -260,7 +260,7 @@ describe("-start-verification", () => {
   });
 
   it("binds targetEnvironmentRevision from EnvironmentRevisionStore.current on an executable mission", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -290,7 +290,7 @@ describe("-start-verification", () => {
   });
 
   it("rejects InvalidVerificationMission when an executable mission has no recorded environment revision", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -314,7 +314,7 @@ describe("-start-verification", () => {
   });
 
   it("rejects WorkNotFound for an unknown work", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -335,7 +335,7 @@ describe("-start-verification", () => {
   });
 
   it("rejects TerminalLifecycleMutation(Work) for a Cancelled work", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -363,7 +363,7 @@ describe("-start-verification", () => {
   });
 
   it("rejects RevisionConflict on a stale observedWorkRevision", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -387,7 +387,7 @@ describe("-start-verification", () => {
   });
 
   it("rejects InvalidVerificationMission on an empty goal", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -411,7 +411,7 @@ describe("-start-verification", () => {
   });
 
   it("rejects InvalidVerificationMission when no criterion is required", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -439,7 +439,7 @@ describe("-start-verification", () => {
   });
 
   it("rejects VerificationAlreadyOpen when an Open verification already binds (workId, revision)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -473,7 +473,7 @@ describe("-start-verification", () => {
   });
 
   it("derives targetArtifactVersions from deliverables at the bound revision and rejects a revision mismatch", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;

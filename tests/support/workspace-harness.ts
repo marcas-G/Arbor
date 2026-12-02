@@ -52,7 +52,7 @@ import {
   makeGovernanceCommandRegistryLive,
   seedProjectViaGateway,
 } from "./gateway-fixtures.js";
-import { makeP41OptionalTestServices } from "./optional-test-services.js";
+import { makeV41OptionalTestServices } from "./optional-test-services.js";
 
 export const p6TestActor = parse(Actor)("user:gov");
 export const p6TestPrincipal = parse(Principal)("user:gov");
@@ -72,7 +72,7 @@ export const p6SeedCommandId = parse(CommandId)(
 
 /** P6 governance command set (the shared record/send/steer triple; the P7
  * harness adds DeliverMessage on top through the same shared factory). */
-export const makeP6CommandHandlers = (dependencies: {
+export const makeV6CommandHandlers = (dependencies: {
   readonly proposals: FormationProposalStoreService;
   readonly inbox: InboxProjectionStoreService;
   readonly messages: MessageStoreService;
@@ -85,9 +85,9 @@ const workspaceCommandHandlerRegistry = makeGovernanceCommandRegistryLive({
   includeDeliverMessage: false,
 });
 
-/** sqlite infra; tests run `runMigrations(P6_MIGRATIONS)` first (P1 pattern).
+/** sqlite infra; tests run `runMigrations(V6_MIGRATIONS)` first (P1 pattern).
  * Exposes the P6 stores + TransactionPort so test bodies can seed directly. */
-export const makeP6App = (
+export const makeV6App = (
   filename = ":memory:",
 ): Layer.Layer<
   | CommandGateway
@@ -122,7 +122,7 @@ export const makeP6App = (
     infra,
     registry,
     journal,
-    makeP41OptionalTestServices(Layer.merge(infra, journal)),
+    makeV41OptionalTestServices(Layer.merge(infra, journal)),
     Layer.provide(TransactionPortLive, infra),
     Layer.provide(CommandStoreLive, infra),
     Layer.provide(FormationProposalStoreLive, infra),
@@ -147,7 +147,7 @@ export const makeP6App = (
   >;
 };
 
-export const runP6 = <A, R>(
+export const runV6 = <A, R>(
   program: Effect.Effect<A, unknown, CommandGateway | SqlClient | R>,
   app: Layer.Layer<CommandGateway | SqlClient>,
 ): Promise<A> =>

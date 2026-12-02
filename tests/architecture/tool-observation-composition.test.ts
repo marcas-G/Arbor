@@ -36,16 +36,16 @@ describe("/P40 production tool-runtime composition", () => {
       /readonly p39RecoveryBindingQualificationProbe\?: RecoveryBindingQualificationProbe/u,
     );
     expect(composition).toMatch(
-      /Layer\.provide\(\s*makeP39RecoveryEvidenceStoreLive\(\s*config\.p39RecoveryBindingQualificationProbe,\s*\),\s*infra,\s*\)/u,
+      /Layer\.provide\(\s*makeV39RecoveryEvidenceStoreLive\(\s*config\.p39RecoveryBindingQualificationProbe,\s*\),\s*infra,\s*\)/u,
     );
     expect(recoveryBindingStore).toMatch(
-      /export const makeP39RecoveryEvidenceStoreLive = \(\s*qualificationProbe\?: RecoveryBindingQualificationProbe,/u,
+      /export const makeV39RecoveryEvidenceStoreLive = \(\s*qualificationProbe\?: RecoveryBindingQualificationProbe,/u,
     );
     expect(recoveryBindingStore).toContain(
       "if (qualificationProbe !== undefined)",
     );
     expect(recoveryBindingStore).toContain(
-      "export const RecoveryEvidenceStoreLive = makeP39RecoveryEvidenceStoreLive();",
+      "export const RecoveryEvidenceStoreLive = makeV39RecoveryEvidenceStoreLive();",
     );
     expect(recoveryBindingStore).toContain('} from "@arbor/ports"');
     expect(recoveryBindingStore).not.toMatch(

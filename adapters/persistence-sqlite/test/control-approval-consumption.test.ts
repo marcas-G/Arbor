@@ -6,7 +6,7 @@ import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { ControlApprovalStoreLive } from "../src/control-approval.js";
 import { runMigrations } from "../src/migrate.js";
-import { P38_MIGRATIONS } from "../src/migrations.js";
+import { V38_MIGRATIONS } from "../src/migrations.js";
 import { TransactionPortLive } from "../src/transaction.js";
 
 describe("Control approval consumption", () => {
@@ -22,7 +22,7 @@ describe("Control approval consumption", () => {
         );
         const result = yield* Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P38_MIGRATIONS);
+            yield* runMigrations(V38_MIGRATIONS);
             const approvals = yield* ControlApprovalStore;
             const tx = yield* TransactionPort;
             const sql = yield* SqlClient;

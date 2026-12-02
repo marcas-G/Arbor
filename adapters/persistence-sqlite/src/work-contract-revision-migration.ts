@@ -74,7 +74,7 @@ const backfillCurrentWorkSnapshots = (
   });
 };
 
-export const P52_WORK_CONTRACT_REVISION_DDL = `
+export const V52_WORK_CONTRACT_REVISION_DDL = `
 CREATE TABLE work_contract_revisions (
   work_id TEXT NOT NULL REFERENCES works(work_id),
   work_revision INTEGER NOT NULL CHECK (work_revision >= 0),
@@ -108,16 +108,16 @@ BEGIN
 END;
 `;
 
-export const P52_WORK_CONTRACT_REVISION_MIGRATION: MigrationFile & {
+export const V52_WORK_CONTRACT_REVISION_MIGRATION: MigrationFile & {
   readonly requiresUserVersion: 51;
 } = {
   id: 52,
   name: "work_contract_revision_history",
   offlineOnly: true,
-  sql: P52_WORK_CONTRACT_REVISION_DDL,
+  sql: V52_WORK_CONTRACT_REVISION_DDL,
   requiresUserVersion: 51,
   onApply: backfillCurrentWorkSnapshots,
 };
 
-export const P52_WORK_CONTRACT_REVISION_FINGERPRINT =
+export const V52_WORK_CONTRACT_REVISION_FINGERPRINT =
   "10635709b1a896a0bc7a92a0c15c3f00fcc446f6e1d26bb4e71ae0bcbfe4e298";

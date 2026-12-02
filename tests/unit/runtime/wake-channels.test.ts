@@ -2,8 +2,8 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
@@ -30,11 +30,11 @@ import {
   WorkWaitStore,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_TARGET = parse(WorkId)("wrk_018f2b3c-4d5e-7abc-8def-0123456789c1");
@@ -76,7 +76,7 @@ const makeSchedulerStub = () => {
 
 const makeWakeApp = () => {
   const scheduler = makeSchedulerStub();
-  const base = makeP7App();
+  const base = makeV7App();
   return {
     calls: scheduler.calls,
     app: Layer.mergeAll(
@@ -116,7 +116,7 @@ const waitOf = (workId: WorkId) =>
   });
 
 const seedFixture = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   for (const [workId, commandId] of [
     [WORK_TARGET, CMD_TARGET],
@@ -154,7 +154,7 @@ const conclude = (verdict: VerificationVerdict): VerificationConclusion => ({
 describe("-wake-channels (P8-009, 03 §3 dual-channel wake)", () => {
   it("Pass releases the matching VerificationChanged wait (channel 1) and never routes channel 2", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         yield* insertWait(WORK_WAITER, [newShape(WORK_TARGET, 0)]);
@@ -173,7 +173,7 @@ describe("-wake-channels (P8-009, 03 §3 dual-channel wake)", () => {
     "%s releases channel 1 and routes VerificationReturned to the owner workspace (channel 2)",
     async (verdict) => {
       const { calls, app } = makeWakeApp();
-      await runP7(
+      await runV7(
         Effect.gen(function* () {
           yield* seedFixture;
           yield* insertWait(WORK_WAITER, [newShape(WORK_TARGET, 0)]);
@@ -198,7 +198,7 @@ describe("-wake-channels (P8-009, 03 §3 dual-channel wake)", () => {
 
   it("exact equality: mismatched targetWorkRevision and mismatched workId never release", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         // Conclusion is WORK_TARGET @ revision 0 — neither wait expresses
@@ -219,7 +219,7 @@ describe("-wake-channels (P8-009, 03 §3 dual-channel wake)", () => {
 
   it("persisted pre-M-1 old-shape conditions do not match (migration semantics as-is); the new shape beside them does", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         yield* insertWait(WORK_WAITER, [oldShape]);
@@ -238,7 +238,7 @@ describe("-wake-channels (P8-009, 03 §3 dual-channel wake)", () => {
 
   it("replaying the same conclusion is an idempotent no-op release; the repeated reevaluate is harmless", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         yield* insertWait(WORK_WAITER, [newShape(WORK_TARGET, 0)]);
@@ -258,7 +258,7 @@ describe("-wake-channels (P8-009, 03 §3 dual-channel wake)", () => {
 
   it("consumeConclusionSignals delivers a batch sequentially and aggregates outcomes", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         yield* insertWait(WORK_WAITER, [newShape(WORK_TARGET, 0)]);

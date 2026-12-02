@@ -2,8 +2,8 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { DependencyAwareRunnableWorkSourceLive } from "../../../apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.js";
@@ -49,11 +49,11 @@ import {
 } from "../../../packages/ports/src/index.js";
 import { NoHoldWorkReadmissionGateStoreLive } from "../../../packages/testkit/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7SeedProject,
   p7SeedWork,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 // --- pure-layer fixtures (no DB; ids sort deterministically) ---
@@ -153,7 +153,7 @@ const DEP_INT2 = parse(DependencyId)(
 );
 
 const makeDeadlockApp = () => {
-  const base = makeP7App();
+  const base = makeV7App();
   const waits = Layer.provide(WorkWaitStoreLive, base);
   return Layer.mergeAll(
     base,
@@ -273,7 +273,7 @@ const evaluateOverDb = (now: string) =>
   });
 
 const seedIntegrationCycle = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   for (const [workId, commandId] of [
     [W_INT1, CMD_INT1],
@@ -650,7 +650,7 @@ describe("-deadlock", () => {
 
   describe("evaluateDeadlock integration (same DB seed pattern as p7-classification)", () => {
     it("mutual WorkBound cycle over the real reads emits fact + event with zero canonical mutation; withdraw → none", async () => {
-      await runP7(
+      await runV7(
         Effect.gen(function* () {
           yield* seedIntegrationCycle;
           const before = yield* snapshotCanonicalState;

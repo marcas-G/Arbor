@@ -2,7 +2,7 @@ import { SessionRepository, TransactionPort } from "@arbor/ports";
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P21_MIGRATIONS, runMigrations } from "../src/index.js";
+import { runMigrations, V21_MIGRATIONS } from "../src/index.js";
 import {
   activeWorkExecutionId,
   activeWorkTurnId,
@@ -24,7 +24,7 @@ describe("Work Session frontier ownership", () => {
   it("preserves causal Work binding for downstream frontier filtering", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P21_MIGRATIONS);
+      yield* runMigrations(V21_MIGRATIONS);
       yield* seed;
       const sql = yield* SqlClient;
       yield* sql.unsafe(
@@ -75,7 +75,7 @@ describe("Work Session frontier ownership", () => {
   it("preserves causal Work binding after a typed checkpoint", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P21_MIGRATIONS);
+      yield* runMigrations(V21_MIGRATIONS);
       yield* seed;
       const sql = yield* SqlClient;
       yield* sql.unsafe(
@@ -146,7 +146,7 @@ describe("Work Session frontier ownership", () => {
     const app = makeApp();
     const foreignWorkId = "wrk_018f2b3c-4d5e-7abc-8def-0123456789af";
     const program = Effect.gen(function* () {
-      yield* runMigrations(P21_MIGRATIONS);
+      yield* runMigrations(V21_MIGRATIONS);
       yield* seed;
       const sql = yield* SqlClient;
       yield* sql.unsafe(
@@ -204,7 +204,7 @@ describe("Work Session frontier ownership", () => {
   it("retains bound prior Work actions while excluding unbound and foreign rows", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P21_MIGRATIONS);
+      yield* runMigrations(V21_MIGRATIONS);
       yield* seed;
       const sql = yield* SqlClient;
       yield* sql.unsafe(
@@ -268,7 +268,7 @@ describe("Work Session frontier ownership", () => {
   it("keeps plain prior Work output while excluding prior tool-call causal groups", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P21_MIGRATIONS);
+      yield* runMigrations(V21_MIGRATIONS);
       yield* seed;
       const sql = yield* SqlClient;
       yield* sql.unsafe("ALTER TABLE executions ADD COLUMN episode_kind TEXT");

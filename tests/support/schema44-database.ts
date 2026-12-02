@@ -3,8 +3,8 @@ import { dirname, join, resolve } from "node:path";
 import { Effect } from "effect";
 import {
   CURRENT_SCHEMA_VERSION,
-  P38_MIGRATIONS,
   runMigrations,
+  V38_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import {
   createSchema42PrivateTestDirectory,
@@ -37,8 +37,8 @@ import {
   upgradeSchema59Suffix,
 } from "./schema44-database/upgrades.js";
 import {
-  createP39PrivateTestFile,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  removeV39PrivateTestDirectory,
   setPrivateWindowsAcl,
 } from "./windows-deployment-qualification.js";
 
@@ -70,7 +70,7 @@ export interface Schema42TestDatabase {
 
 export interface Schema42TestDatabaseOptions {
   /** Seeds test-owned legacy rows after the real P38 prefix and before P39. */
-  readonly seedP38?: (databaseFilename: string) => Promise<void>;
+  readonly seedV38?: (databaseFilename: string) => Promise<void>;
   readonly prefix?: string;
   /** Optional private parent used by invocation-wide functional templates. */
   readonly parentDirectory?: string;
@@ -218,7 +218,7 @@ const buildSchemaDatabaseInternal = async (
   try {
     const canFastCloneCurrentSchema =
       allowTemplateCache &&
-      options.seedP38 === undefined &&
+      options.seedV38 === undefined &&
       options.beforeP39Maintenance === undefined &&
       options.targetSchemaVersion === CURRENT_SCHEMA_VERSION;
     if (
@@ -235,19 +235,19 @@ const buildSchemaDatabaseInternal = async (
         directory,
         databaseFilename,
         p39ReportFilename,
-        cleanup: () => removeP39PrivateTestDirectory(directory),
+        cleanup: () => removeV39PrivateTestDirectory(directory),
       };
     }
 
-    createP39PrivateTestFile(databaseFilename);
+    createV39PrivateTestFile(databaseFilename);
     await runPrimary(
       databaseFilename,
       Effect.gen(function* () {
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
       }),
     );
-    if (options.seedP38 !== undefined) {
-      await options.seedP38(databaseFilename);
+    if (options.seedV38 !== undefined) {
+      await options.seedV38(databaseFilename);
     }
 
     await runTargetSuffixes(databaseFilename, p39ReportFilename, options);
@@ -262,7 +262,7 @@ const buildSchemaDatabaseInternal = async (
       directory,
       databaseFilename,
       p39ReportFilename,
-      cleanup: () => removeP39PrivateTestDirectory(directory),
+      cleanup: () => removeV39PrivateTestDirectory(directory),
     };
   } catch (cause) {
     if (cause instanceof Schema42TestDatabaseSetupError) throw cause;
@@ -276,7 +276,7 @@ const buildSchemaDatabaseInternal = async (
       { cause },
     );
   } finally {
-    if (!retained) removeP39PrivateTestDirectory(directory);
+    if (!retained) removeV39PrivateTestDirectory(directory);
   }
 };
 
@@ -322,7 +322,7 @@ export const prepareCurrentSchemaTemplateDirectory = async (
     });
   } finally {
     built?.cleanup();
-    removeP39PrivateTestDirectory(staging);
+    removeV39PrivateTestDirectory(staging);
   }
 };
 
@@ -421,11 +421,11 @@ export const createSchema42TestDatabaseFactory = async (
             if (cloneCleanedUp) return;
             cloneCleanedUp = true;
             cloneDirectories.delete(directory);
-            removeP39PrivateTestDirectory(directory);
+            removeV39PrivateTestDirectory(directory);
           },
         };
       } catch (cause) {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
         throw cause;
       }
     },
@@ -433,7 +433,7 @@ export const createSchema42TestDatabaseFactory = async (
       if (cleanedUp) return;
       cleanedUp = true;
       for (const directory of cloneDirectories) {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
       cloneDirectories.clear();
       template.cleanup();

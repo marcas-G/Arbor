@@ -1,8 +1,8 @@
 import { Effect, Option } from "effect";
 import { expect, it } from "vitest";
 import {
-  P23_MIGRATIONS,
   runMigrations,
+  V23_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import {
   type ConcludeVerificationPayload,
@@ -79,7 +79,7 @@ export const mission: VerificationMission = {
 };
 
 export const seed = Effect.gen(function* () {
-  yield* runMigrations(P23_MIGRATIONS);
+  yield* runMigrations(V23_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");

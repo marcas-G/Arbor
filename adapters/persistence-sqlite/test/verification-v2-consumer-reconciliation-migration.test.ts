@@ -5,15 +5,15 @@ import { describe, expect, it } from "vitest";
 import { createSchema50TestDatabase } from "../../../tests/support/schema44-database.js";
 import {
   layer,
-  P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
   runMigrations,
+  V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
 } from "../src/index.js";
 
-const runP51 = (filename: string) =>
+const runV51 = (filename: string) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION], {
+        runMigrations([V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename }),
@@ -26,11 +26,11 @@ describe("F18 schema 0051 verification signal reconciliation", () => {
     const fixture = await createSchema50TestDatabase();
     try {
       const failing = {
-        ...P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
+        ...V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
         onApply: (sql: unknown, context?: { readonly capturedAt?: string }) =>
           Effect.gen(function* () {
             const apply =
-              P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION.onApply;
+              V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION.onApply;
             if (apply === undefined) throw new Error("P51 onApply missing");
             yield* apply(sql, context);
             return yield* Effect.die(new Error("inject P51 rollback"));
@@ -78,8 +78,8 @@ describe("F18 schema 0051 verification signal reconciliation", () => {
         afterRollback.close();
       }
 
-      expect(await runP51(fixture.databaseFilename)).toBe(1);
-      expect(await runP51(fixture.databaseFilename)).toBe(0);
+      expect(await runV51(fixture.databaseFilename)).toBe(1);
+      expect(await runV51(fixture.databaseFilename)).toBe(0);
     } finally {
       fixture.cleanup();
     }
@@ -136,7 +136,7 @@ describe("F18 schema 0051 verification signal reconciliation", () => {
         seed.close();
       }
 
-      await runP51(fixture.databaseFilename);
+      await runV51(fixture.databaseFilename);
       const db = new DatabaseSync(fixture.databaseFilename, { readOnly: true });
       try {
         expect(

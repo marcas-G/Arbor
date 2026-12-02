@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import {
-  P32_MIGRATIONS,
   runMigrations,
+  V32_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { Schema42TestDatabaseSetupError } from "./temp-root.js";
 import { readUserVersion, runPrimary } from "./upgrades.js";
@@ -41,7 +41,7 @@ export const createHistoricalSchema32TestImage = async (input: {
   await runPrimary(
     input.targetFilename,
     Effect.gen(function* () {
-      yield* runMigrations(P32_MIGRATIONS);
+      yield* runMigrations(V32_MIGRATIONS);
     }),
   );
 
@@ -247,7 +247,7 @@ export const createSchema32MigrationBaseline = async (
   await runPrimary(
     filename,
     Effect.gen(function* () {
-      yield* runMigrations(P32_MIGRATIONS);
+      yield* runMigrations(V32_MIGRATIONS);
     }),
   );
 };

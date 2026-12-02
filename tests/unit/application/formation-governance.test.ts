@@ -1,8 +1,8 @@
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  P6_MIGRATIONS,
   runMigrations,
+  V6_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandGateway,
@@ -21,14 +21,14 @@ import {
 } from "../../../packages/ports/src/index.js";
 import { FPR_1, minimalProposal, WS_ROOT } from "../../harness/fixtures.js";
 import {
-  makeP6App,
+  makeV6App,
   p6EventTypes,
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
   p6TestActor,
   p6TestPrincipal,
-  runP6,
+  runV6,
 } from "../../support/workspace-harness.js";
 
 const decisionCommandId = parse(CommandId)(
@@ -39,7 +39,7 @@ const otherProposalId = parse(FormationProposalId)(
 );
 
 const seedProposal = Effect.gen(function* () {
-  yield* runMigrations(P6_MIGRATIONS);
+  yield* runMigrations(V6_MIGRATIONS);
   yield* p6SeedProject;
   const proposals = yield* FormationProposalStore;
   const inbox = yield* InboxProjectionStore;
@@ -127,7 +127,7 @@ describe("RecordDecision governance (D1)", () => {
         inbox: yield* tx.transact(inbox.listUnconsumed(p6RootWorkspace)),
       };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     const { receipt, events } = result;
     expect(receipt.resolution._tag).toBe("Committed");
     expect(events).toContain("DecisionRecorded");
@@ -151,7 +151,7 @@ describe("RecordDecision governance (D1)", () => {
         outcome: "Approve",
       });
     });
-    const receipt = await runP6(program, makeP6App());
+    const receipt = await runV6(program, makeV6App());
     expect(receipt.resolution._tag).toBe("TerminalRejected");
     if (receipt.resolution._tag === "TerminalRejected") {
       expect(receipt.resolution.error._tag).toBe("RevisionConflict");
@@ -180,7 +180,7 @@ describe("RecordDecision governance (D1)", () => {
         entries,
       };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.receipt.resolution._tag).toBe("Committed");
     expect(result.state).toBe("Pending");
     expect(result.revision).toBe(2);
@@ -217,7 +217,7 @@ describe("RecordDecision governance (D1)", () => {
       });
       return { first, again, unknown };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.first.resolution._tag).toBe("Committed");
     expect(result.again.resolution._tag).toBe("TerminalRejected");
     expect(result.unknown.resolution._tag).toBe("TerminalRejected");

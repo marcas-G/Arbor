@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
   splitStatements,
+  V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   createSchema44TestDatabase,
@@ -206,11 +206,11 @@ const addExactEvents = (
   );
 };
 
-const applyP45AndBackfill = (db: DatabaseSync) => {
+const applyV45AndBackfill = (db: DatabaseSync) => {
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const statement of splitStatements(
-      P45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
+      V45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
     )) {
       db.exec(statement);
     }
@@ -291,7 +291,7 @@ describe("RetryVerification legacy backfill", () => {
 
       db.exec("BEGIN IMMEDIATE");
       for (const statement of splitStatements(
-        P45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
+        V45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
       )) {
         db.exec(statement);
       }
@@ -406,7 +406,7 @@ describe("RetryVerification legacy backfill", () => {
       db.exec("BEGIN IMMEDIATE");
       try {
         for (const statement of splitStatements(
-          P45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
+          V45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
         )) {
           db.exec(statement);
         }
@@ -465,7 +465,7 @@ describe("RetryVerification legacy backfill", () => {
         startedTargetWorkRevision: 0,
       });
 
-      expect(applyP45AndBackfill(db)).toEqual({
+      expect(applyV45AndBackfill(db)).toEqual({
         origins: 0,
         unboundLegacy: 1,
       });
@@ -527,7 +527,7 @@ describe("RetryVerification legacy backfill", () => {
         };
         addReceipt(db, mismatch);
 
-        expect(() => applyP45AndBackfill(db)).toThrow(
+        expect(() => applyV45AndBackfill(db)).toThrow(
           "no exact canonical source Work/Verification/Project binding",
         );
         expect(

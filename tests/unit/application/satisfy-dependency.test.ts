@@ -1,8 +1,8 @@
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   makeSatisfyDependencyHandler,
@@ -38,14 +38,14 @@ import {
   WorkRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_C = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
@@ -83,7 +83,7 @@ const expectedOf = (
   }) as ExpectedDeliverable;
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   const consumer = yield* p7SeedWork(WORK_C, ASSIGN_CMD_C);
   expect(consumer.resolution._tag).toBe("Committed");
@@ -188,7 +188,7 @@ const storedDependency = (dependencyId: DependencyId) =>
 
 describe("-satisfy-dependency", () => {
   it("AnyProducer positive: Satisfied + DependencySatisfied event + DependencySatisfied wake signal; the domain transition keeps the revision (from == to)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(1);
@@ -246,12 +246,12 @@ describe("-satisfy-dependency", () => {
         expect(stored?.satisfiedByDeliverableId).toBe(DEL(1));
         expect(stored?.satisfiedAtDependencyRevision).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("matcher negative (kind mismatch): DependencyNotSatisfiable, state unchanged", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(2);
@@ -280,12 +280,12 @@ describe("-satisfy-dependency", () => {
         expect(stored?.state).toBe("Unsatisfied");
         expect(stored?.satisfiedByDeliverableId).toBeUndefined();
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("matcher negative (missing required artifact role): DependencyNotSatisfiable, state unchanged", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(3);
@@ -307,12 +307,12 @@ describe("-satisfy-dependency", () => {
         const stored = yield* storedDependency(dep);
         expect(stored?.state).toBe("Unsatisfied");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("WorkBound producer: matching sourceWorkId satisfies; a different source Work is DependencyNotSatisfiable", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(4);
@@ -348,12 +348,12 @@ describe("-satisfy-dependency", () => {
         const stored = yield* storedDependency(dep2);
         expect(stored?.state).toBe("Unsatisfied");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejection rows: DependencyNotFound / DeliverableNotFound / stale RevisionConflict", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(6);
@@ -411,12 +411,12 @@ describe("-satisfy-dependency", () => {
         const stored = yield* storedDependency(dep);
         expect(stored?.state).toBe("Unsatisfied");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("terminal row: a second SatisfyDependency against a Satisfied dependency is TerminalLifecycleMutation", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(7);
@@ -453,12 +453,12 @@ describe("-satisfy-dependency", () => {
         expect(stored?.state).toBe("Satisfied");
         expect(stored?.satisfiedByDeliverableId).toBe(DEL(7));
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("CAS race outcome: two same-expectedRevision executions — the first committer wins, the loser receives the typed rejection", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const dep = DEP(8);
@@ -495,7 +495,7 @@ describe("-satisfy-dependency", () => {
         // loser never rewrites satisfiedByDeliverableId.
         expect(stored?.revision).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 

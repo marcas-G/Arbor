@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { createSchema51TestDatabase } from "../../../tests/support/schema44-database.js";
 import {
   layer,
-  P52_WORK_CONTRACT_REVISION_FINGERPRINT,
-  P52_WORK_CONTRACT_REVISION_MIGRATION,
   runMigrations,
+  V52_WORK_CONTRACT_REVISION_FINGERPRINT,
+  V52_WORK_CONTRACT_REVISION_MIGRATION,
 } from "../src/index.js";
 
 const seedLegacyCurrentWork = (filename: string) =>
@@ -87,11 +87,11 @@ const seedLegacyCurrentWork = (filename: string) =>
     ),
   );
 
-const applyP52 = (filename: string) =>
+const applyV52 = (filename: string) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P52_WORK_CONTRACT_REVISION_MIGRATION], {
+        runMigrations([V52_WORK_CONTRACT_REVISION_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename }),
@@ -101,13 +101,13 @@ const applyP52 = (filename: string) =>
 
 describe("Work contract revision history migration", () => {
   it("pins the exact offline descriptor predecessor and fingerprint", () => {
-    expect(P52_WORK_CONTRACT_REVISION_MIGRATION).toMatchObject({
+    expect(V52_WORK_CONTRACT_REVISION_MIGRATION).toMatchObject({
       id: 52,
       name: "work_contract_revision_history",
       requiresUserVersion: 51,
       offlineOnly: true,
     });
-    expect(P52_WORK_CONTRACT_REVISION_FINGERPRINT).toBe(
+    expect(V52_WORK_CONTRACT_REVISION_FINGERPRINT).toBe(
       "10635709b1a896a0bc7a92a0c15c3f00fcc446f6e1d26bb4e71ae0bcbfe4e298",
     );
   });
@@ -116,8 +116,8 @@ describe("Work contract revision history migration", () => {
     const fixture = await createSchema51TestDatabase();
     try {
       await seedLegacyCurrentWork(fixture.databaseFilename);
-      expect(await applyP52(fixture.databaseFilename)).toBe(1);
-      expect(await applyP52(fixture.databaseFilename)).toBe(0);
+      expect(await applyV52(fixture.databaseFilename)).toBe(1);
+      expect(await applyV52(fixture.databaseFilename)).toBe(0);
       const db = new DatabaseSync(fixture.databaseFilename);
       try {
         expect(
@@ -187,10 +187,10 @@ describe("Work contract revision history migration", () => {
     const fixture = await createSchema51TestDatabase();
     try {
       await seedLegacyCurrentWork(fixture.databaseFilename);
-      const originalOnApply = P52_WORK_CONTRACT_REVISION_MIGRATION.onApply;
+      const originalOnApply = V52_WORK_CONTRACT_REVISION_MIGRATION.onApply;
       if (originalOnApply === undefined) throw new Error("P52 onApply missing");
       const failingMigration = {
-        ...P52_WORK_CONTRACT_REVISION_MIGRATION,
+        ...V52_WORK_CONTRACT_REVISION_MIGRATION,
         onApply: (sql: unknown, context: unknown) =>
           Effect.gen(function* () {
             yield* originalOnApply(sql, context as never);

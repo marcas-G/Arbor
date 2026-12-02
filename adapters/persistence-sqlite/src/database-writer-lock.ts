@@ -21,7 +21,7 @@ import {
   type WindowsProtectedPath,
 } from "./windows-security.js";
 
-export const P39_WRITER_LOCK_DDL = `
+export const V39_WRITER_LOCK_DDL = `
 CREATE TABLE IF NOT EXISTS p39_writer_lock (
   lock_id INTEGER PRIMARY KEY CHECK (lock_id = 1)
 );
@@ -559,7 +559,7 @@ export const databaseWriterLockLayer = (
                   }
                   yield* sql.withTransaction(
                     Effect.gen(function* () {
-                      for (const statement of P39_WRITER_LOCK_DDL.split(";")
+                      for (const statement of V39_WRITER_LOCK_DDL.split(";")
                         .map((part) => part.trim())
                         .filter(Boolean)) {
                         yield* sql.unsafe(statement);

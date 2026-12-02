@@ -6,8 +6,8 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   makeProjectAttentionProjectionStore,
-  P37_MIGRATIONS,
   runMigrations,
+  V37_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { pollOnce } from "../../../packages/application/src/consumer-loop.js";
 import {
@@ -73,7 +73,7 @@ describe("/P10 Attention materialization", () => {
     "fails closed when P9 event envelope field $field conflicts with its fact",
     async ({ field, value }) => {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedSourceOwner(firstFixture);
         const fact = yield* seedFailureFactAndEvent(firstFixture);
         const sql = yield* SqlClient;
@@ -128,7 +128,7 @@ describe("/P10 Attention materialization", () => {
 
   it("quarantines an unsupported event version while typed P10 reads fail closed", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P37_MIGRATIONS);
+      yield* runMigrations(V37_MIGRATIONS);
       yield* seedSourceOwner(firstFixture);
       const fact = yield* seedFailureFactAndEvent(firstFixture);
       const sql = yield* SqlClient;
@@ -194,7 +194,7 @@ describe("/P10 Attention materialization", () => {
 
   it("rolls back the row and offset together when the projection apply aborts", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P37_MIGRATIONS);
+      yield* runMigrations(V37_MIGRATIONS);
       yield* seedSourceOwner(firstFixture);
       yield* seedFailureFactAndEvent(firstFixture);
       const tx = yield* TransactionPort;
@@ -261,7 +261,7 @@ describe("/P10 Attention materialization", () => {
 
   it("projects the real P9 fact/event once with its consumer offset", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P37_MIGRATIONS);
+      yield* runMigrations(V37_MIGRATIONS);
       yield* seedSourceOwner(firstFixture);
       const fact = yield* seedFailureFactAndEvent(firstFixture);
       const consumed = yield* runAttentionPoll();
@@ -323,7 +323,7 @@ describe("/P10 Attention materialization", () => {
     const databaseFile = join(directory, "arbor.sqlite");
     try {
       const seedProgram = Effect.gen(function* () {
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedSourceOwner(firstFixture);
         return yield* seedDeliverReplayFailure();
       });
@@ -458,7 +458,7 @@ describe("/P10 Attention materialization", () => {
     const databaseFile = join(directory, "arbor.sqlite");
     try {
       const seedProgram = Effect.gen(function* () {
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedSourceOwner(firstFixture);
         yield* seedFailureFactAndEvent(firstFixture);
         yield* seedDeliverReplayFailure();
@@ -552,7 +552,7 @@ describe("/P10 Attention materialization", () => {
     const databaseFile = join(directory, "arbor.sqlite");
     try {
       const seedProgram = Effect.gen(function* () {
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedSourceOwner(firstFixture);
         yield* seedSourceOwner(secondFixture);
         yield* seedFailureFactAndEvent(firstFixture);
@@ -626,7 +626,7 @@ describe("/P10 Attention materialization", () => {
     const filename = join(directory, "attention.sqlite");
     try {
       const firstProcess = Effect.gen(function* () {
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedSourceOwner(firstFixture);
         yield* seedFailureFactAndEvent(firstFixture);
         yield* runAttentionPoll();

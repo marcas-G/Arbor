@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import type {
   databaseWriterLockFilename,
-  runP39SqliteMaintenanceWithPermit,
+  runV39SqliteMaintenanceWithPermit,
 } from "@arbor/persistence-sqlite";
 
 export interface InboxRebuildArguments {
@@ -17,7 +17,7 @@ export interface InboxRebuildArguments {
  * repeatedly re-qualify the unrelated Windows ACL boundary. */
 export interface InboxRebuildDependencies {
   readonly writerLockFilename: typeof databaseWriterLockFilename;
-  readonly runMaintenanceWithPermit: typeof runP39SqliteMaintenanceWithPermit;
+  readonly runMaintenanceWithPermit: typeof runV39SqliteMaintenanceWithPermit;
 }
 
 export class InboxRebuildRefusal extends Error {

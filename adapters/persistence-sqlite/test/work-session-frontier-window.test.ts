@@ -2,7 +2,7 @@ import { SessionRepository, TransactionPort } from "@arbor/ports";
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P21_MIGRATIONS, runMigrations } from "../src/index.js";
+import { runMigrations, V21_MIGRATIONS } from "../src/index.js";
 import {
   conversationExecutionId,
   makeApp,
@@ -16,7 +16,7 @@ describe("Work Session frontier window (BE-P1-11 / CONV-05)", () => {
   it("preserves full uncompacted history beyond 64 rows while excluding legacy and Conversation rows", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P21_MIGRATIONS);
+      yield* runMigrations(V21_MIGRATIONS);
       yield* seed;
       const sql = yield* SqlClient;
       yield* sql.unsafe("ALTER TABLE executions ADD COLUMN episode_kind TEXT");
@@ -119,7 +119,7 @@ describe("Work Session frontier window (BE-P1-11 / CONV-05)", () => {
   it("preserves paired ToolCall and ToolResult across more than 64 uncompacted entries", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P21_MIGRATIONS);
+      yield* runMigrations(V21_MIGRATIONS);
       yield* seed;
       const sql = yield* SqlClient;
       const insertTyped = (

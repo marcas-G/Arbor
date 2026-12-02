@@ -12,8 +12,8 @@ import { describe, expect, it } from "vitest";
 import { createSchema50TestDatabase } from "../../../tests/support/schema44-database.js";
 import {
   layer,
-  P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
   runMigrations,
+  V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
 } from "../src/index.js";
 import { PermissionGrantRepositoryLive } from "../src/permission-grant-repository.js";
 import { TransactionPortLive } from "../src/transaction.js";
@@ -85,7 +85,7 @@ describe("PermissionGrantRepository sandbox issuer provenance", () => {
         Effect.provide(
           Effect.gen(function* () {
             yield* runMigrations(
-              [P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION],
+              [V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION],
               { allowOfflineOnly: true },
             );
             const transactions = yield* TransactionPort;

@@ -5,7 +5,7 @@ import {
   type ExecutableApprovalConsumptionReceipt,
   type ExecutableApprovalRecord,
   type RecoveryBindingV1,
-  type SelectedP39RecoveryEvidence,
+  type SelectedV39RecoveryEvidence,
   type ToolDefinition,
   type ToolExecutionContext,
   type ToolIntent,
@@ -239,8 +239,8 @@ export const recoveryBindingToolDefinitionHashV1 = (
   definition: ToolDefinition,
 ): string => toolDefinitionIdentityDigestV1(definition.hash);
 
-export const matchesAuthenticatedP39Evidence = (input: {
-  readonly selected: SelectedP39RecoveryEvidence;
+export const matchesAuthenticatedV39Evidence = (input: {
+  readonly selected: SelectedV39RecoveryEvidence;
   readonly intent: ToolIntent;
   readonly context: ToolExecutionContext;
   readonly factId: string;

@@ -3,12 +3,12 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
   ClockLive,
   IdGeneratorLive,
-  P16_MIGRATIONS,
   ProviderTurnStoreLive,
   RuntimeClockLive,
   runMigrations,
   layer as sqliteLayer,
   TransactionPortLive,
+  V16_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import {
   ContextEpochNumber,
@@ -279,7 +279,7 @@ export const runA9PersistenceTurn = async (
     Layer.provide(ProviderTurnStoreLive, infra),
   );
   const program = Effect.gen(function* () {
-    yield* runMigrations(P16_MIGRATIONS);
+    yield* runMigrations(V16_MIGRATIONS);
     yield* seedForeignKeys;
     const runtimeService = yield* ProviderRuntime;
     const result = yield* runtimeService.runTurn({

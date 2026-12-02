@@ -5,9 +5,9 @@ import {
   ClockLive,
   ExecutionRepositoryLive,
   layer,
-  P12_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   FenceStopCheck,
@@ -136,7 +136,7 @@ describe("FenceStopCheck", () => {
   it("rejects an invalid or missing fence", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       const tx = yield* TransactionPort;
       const repo = yield* ExecutionRepository;
@@ -164,7 +164,7 @@ describe("FenceStopCheck", () => {
   it("distinguishes stop admission by the StopAdmission ADT", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       const tx = yield* TransactionPort;
       const repo = yield* ExecutionRepository;
@@ -196,7 +196,7 @@ describe("FenceStopCheck", () => {
   it("rejects a settled execution and passes non-Execution origins", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       const tx = yield* TransactionPort;
       const repo = yield* ExecutionRepository;

@@ -11,11 +11,11 @@ import {
   waitForExecutableApproval,
 } from "../../../functional/support/public-client.js";
 import {
-  commitTrustedLocalP11Policy,
-  createTrustedLocalP11FixtureEnvironment,
-  grantTrustedLocalP11Permission,
-  initializeTrustedLocalP11Worktree,
-  readCommittedTrustedLocalP11Snapshot,
+  commitTrustedLocalV11Policy,
+  createTrustedLocalV11FixtureEnvironment,
+  grantTrustedLocalV11Permission,
+  initializeTrustedLocalV11Worktree,
+  readCommittedTrustedLocalV11Snapshot,
 } from "../../../functional/support/trusted-local-fixture.js";
 import {
   armProviderResponseGate,
@@ -53,7 +53,7 @@ it.skipIf(skipReason !== undefined)(
     ? "REAL S4-B: exact shell EAP and TrustedLocal P1 policy survive same-DB hard restart"
     : `REAL NOT QUALIFIED: ${skipReason}`,
   async () => {
-    const p11Fixture = createTrustedLocalP11FixtureEnvironment();
+    const p11Fixture = createTrustedLocalV11FixtureEnvironment();
     await withRealFixture({
       caseId: "s4-b-work-approval-hard-restart",
       responseGate: true,
@@ -84,7 +84,7 @@ it.skipIf(skipReason !== undefined)(
           readonly revision: number;
         } | null>("current-work", { workspaceId: project.rootWorkspaceId });
         expect(currentWorkBeforeSubmission).toBeNull();
-        await initializeTrustedLocalP11Worktree({
+        await initializeTrustedLocalV11Worktree({
           databaseFile: run.fixture.databaseFile,
           projectId: project.projectId,
           workspaceId: project.rootWorkspaceId,
@@ -243,7 +243,7 @@ it.skipIf(skipReason !== undefined)(
           episode_kind: "WorkEpisode",
           episode_ref: workId,
         });
-        await grantTrustedLocalP11Permission({
+        await grantTrustedLocalV11Permission({
           client,
           projectId: project.projectId,
           executionId,
@@ -280,7 +280,7 @@ it.skipIf(skipReason !== undefined)(
           invocationCount: 0,
         });
         expect(
-          readCommittedTrustedLocalP11Snapshot(
+          readCommittedTrustedLocalV11Snapshot(
             run.fixture.databaseFile,
             executionId,
           ),
@@ -292,7 +292,7 @@ it.skipIf(skipReason !== undefined)(
         // The public P1 policy is committed while this exact P4 EAP remains
         // pending. P1 supplies the process context; it is not the EAP source.
         const { snapshot: sandboxPolicySnapshot } =
-          await commitTrustedLocalP11Policy({
+          await commitTrustedLocalV11Policy({
             client,
             baseUrl: run.fixture.baseUrl,
             databaseFile: run.fixture.databaseFile,
@@ -405,7 +405,7 @@ it.skipIf(skipReason !== undefined)(
         );
         expect(bindingAfter).toEqual(bindingBefore);
         expect(
-          readCommittedTrustedLocalP11Snapshot(
+          readCommittedTrustedLocalV11Snapshot(
             run.fixture.databaseFile,
             executionId,
           ),

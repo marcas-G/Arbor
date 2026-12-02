@@ -3,11 +3,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import {
   makeLegacyCurrentWorkContractRevision,
-  makeP51ActivationHighwaterFact,
-  P39_MAINTENANCE_MIGRATIONS,
+  makeV51ActivationHighwaterFact,
   preflightVerificationEvidenceSnapshot,
-  runP39SqliteMaintenance,
+  runV39SqliteMaintenance,
   splitStatements,
+  V39_MAINTENANCE_MIGRATIONS,
   validateProtectedDirectory,
 } from "@arbor/persistence-sqlite";
 import { sha256Hex } from "@arbor/ports";
@@ -58,7 +58,7 @@ const backfillActivationHighwaters = (
      VALUES (?, ?, ?, ?)`,
   );
   for (const project of projects) {
-    const fact = makeP51ActivationHighwaterFact(
+    const fact = makeV51ActivationHighwaterFact(
       project.project_id,
       Number(project.max_event_sequence),
       activationCapturedAt,
@@ -117,7 +117,7 @@ const runMaintenancePreviewStep = async (
   startVersion: number,
   database: DatabaseSync,
 ): Promise<{ readonly blocked: boolean; readonly database: DatabaseSync }> => {
-  const maintenanceSuffix = P39_MAINTENANCE_MIGRATIONS.filter(
+  const maintenanceSuffix = V39_MAINTENANCE_MIGRATIONS.filter(
     ({ id }) => id > startVersion && id <= 39,
   );
   if (
@@ -142,7 +142,7 @@ const runMaintenancePreviewStep = async (
   let blocked = false;
   try {
     await Effect.runPromise(
-      runP39SqliteMaintenance({
+      runV39SqliteMaintenance({
         primaryFilename: previewPath,
         sidecarFilename: reportPath,
         protectedStoreFilenames: [],
@@ -262,7 +262,7 @@ export const previewCommittedPrefixes = async (
         "private SQLite backup differs from the target's logical snapshot",
       );
     const results = new Map<number, PreviewPrefix>();
-    const hasMaintenanceSteps = P39_MAINTENANCE_MIGRATIONS.some(
+    const hasMaintenanceSteps = V39_MAINTENANCE_MIGRATIONS.some(
       ({ id }) => id > startVersion && id <= 39,
     );
     let maintenanceBlocked = false;

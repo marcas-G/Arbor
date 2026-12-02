@@ -9,11 +9,11 @@ import {
   IdGeneratorLive,
   layer,
   OwnershipWriteServiceLive,
-  P11_MIGRATIONS,
   ResourceOwnershipRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V11_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorkspaceResourceActivationStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -252,7 +252,7 @@ const activate = (
 // --- seed: sessions -> project -> root workspace (FK-safe) ------------------
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P11_MIGRATIONS);
+  yield* runMigrations(V11_MIGRATIONS);
   const sql = yield* SqlClient;
   const tx = yield* TransactionPort;
   yield* sql.unsafe(WORKTREES_TEST_DDL, []);

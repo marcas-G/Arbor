@@ -14,7 +14,6 @@ import {
   IdGeneratorLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
   ProjectionStoreLive,
   ProjectRepositoryLive,
   runMigrations,
@@ -22,6 +21,7 @@ import {
   SessionRepositoryLive,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
   VerificationRepositoryLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
@@ -111,7 +111,7 @@ export type ConsumerAppServices =
   | IdGenerator
   | Clock;
 
-export const P9_CONSUMER_MIGRATIONS = P12_MIGRATIONS;
+export const V9_CONSUMER_MIGRATIONS = V12_MIGRATIONS;
 
 /** Commit-injection gate (CC-1/RB-2): while armed, the NEXT successful
  * transaction body fails its COMMIT and rolls back (fail-once). Arming
@@ -176,7 +176,7 @@ export const gatedTransactionPort = (
     }),
   );
 
-export const makeP9ConsumerApp = (options?: {
+export const makeV9ConsumerApp = (options?: {
   readonly filename?: string;
   readonly transaction?: Layer.Layer<TransactionPort, never, SqlClient>;
 }): Layer.Layer<ConsumerAppServices> => {
@@ -326,12 +326,12 @@ export const makeP9ConsumerApp = (options?: {
   ) as Layer.Layer<ConsumerAppServices>;
 };
 
-export const runP9Consumer = <A>(
+export const runV9Consumer = <A>(
   program: Effect.Effect<A, unknown, ConsumerAppServices>,
   app: Layer.Layer<ConsumerAppServices>,
 ): Promise<A> => Effect.runPromise(Effect.scoped(Effect.provide(program, app)));
 
 export const p9Boot = Effect.gen(function* () {
-  yield* runMigrations(P9_CONSUMER_MIGRATIONS);
+  yield* runMigrations(V9_CONSUMER_MIGRATIONS);
   yield* ensureLegacyProjectResourceSourceFixture();
 });

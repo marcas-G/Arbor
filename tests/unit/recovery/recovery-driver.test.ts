@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { newUuid7 } from "../../../packages/application/src/index.js";
 import {
@@ -18,10 +18,10 @@ import {
   sweepRecovery,
 } from "../../../packages/execution-runtime/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7SeedProject,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const principal = parse(Principal)("user:gov");
@@ -141,9 +141,9 @@ const countCommands = (commandId: string) =>
 
 describe("completion-fact settle + recovery drive (B-2, T1, T4)", () => {
   it("B-2 [crash-injected]: durable Completed(CompletionClaimed) fact on an unsettled execution settles the corresponding Completed form via RecoveryController authority", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         const fact = yield* INSERT_COMPLETION_FACT(EXE_B2);
         yield* INSERT_EXECUTION(EXE_B2, null);
@@ -159,14 +159,14 @@ describe("completion-fact settle + recovery drive (B-2, T1, T4)", () => {
         expect(yield* countCommands(commandId)).toBe(1);
         expect(yield* countEvents(EXE_B2, "ExecutionSettled")).toBe(2);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("T1 [crash-injected]: startup pass settles the fact and idempotent re-entry converges — no double settlement, no duplicate fact events (D2)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_COMPLETION_FACT(EXE_T1);
         yield* INSERT_EXECUTION(EXE_T1, null);
@@ -186,14 +186,14 @@ describe("completion-fact settle + recovery drive (B-2, T1, T4)", () => {
         );
         expect(yield* countCommands(commandId)).toBe(1);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("T2/T3: the sweep entry is the same pass as T1 (completion fact settles through sweepRecovery too)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_COMPLETION_FACT(EXE_T2);
         yield* INSERT_EXECUTION(EXE_T2, null);
@@ -202,14 +202,14 @@ describe("completion-fact settle + recovery drive (B-2, T1, T4)", () => {
         const row = yield* executionRow(EXE_T2);
         expect(row.kind).toBe("Completed");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("T4 (GQ3): pre-dispatch check is the lease-fence predicate ONLY — zero recovery observables (no journal rows, no settles, no commands)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_EXECUTION(EXE_T4A, null);
         yield* INSERT_EXECUTION(EXE_T4B, null);
@@ -245,7 +245,7 @@ describe("completion-fact settle + recovery drive (B-2, T1, T4)", () => {
         const after = yield* snapshot;
         expect(after).toEqual(before);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

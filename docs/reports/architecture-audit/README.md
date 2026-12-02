@@ -1,11 +1,11 @@
-# Arbor 架构复杂度专项审阅报告（`7174b985`）
+# Arbor 架构复杂度专项审阅报告（`66551058`）
 
 ## 零、审阅基线与可复现元数据
 
-- **Git Commit**：`7174b9859bbc9f770e0665fb24e1cd1b2a8d74c5`（分支 `fix/architecture-audit-accuracy`，工作树 dirty=`true`）
+- **Git Commit**：`66551058e50df6582d1ab4c5036caa6e1b418655`（分支 `refactor/batch2-full-cleanup`，工作树 dirty=`true`）
 - **复现命令**：`pnpm audit:architecture`
 - **工具版本（实装）**：Node `v24.21.0` · TypeScript `7.0.2` · `@babel/parser` `7.29.15` · `rev-dep` `rev-dep version 3.4.0` · `ast-grep` `ast-grep 0.51.3` · `jscpd` `5.4.3` · `knip` `6.49.0` · Biome `2.5.14`
-- **覆盖范围**：总追踪文件 `2502`，代码文件 `2210`（已解析 `2210`），生产 `src/` 文件 `962`（生产文件级可达 `939`），声明生产入口 `12`（缺失 `0`，失败关闭）
+- **覆盖范围**：总追踪文件 `2507`，代码文件 `2211`（已解析 `2211`），生产 `src/` 文件 `962`（生产文件级可达 `939`），声明生产入口 `12`（缺失 `0`，失败关闭）
 - **诊断统计**：解析错误 `0` · 未解析相对导入 `1` · 动态非字面量 `import()` `16`
 - **结构化报告**：[`state-machines.json`](state-machines.json) · [`port-inventory.json`](port-inventory.json) · [`service-layer-graph.json`](service-layer-graph.json) · [`business-call-chains.json`](business-call-chains.json) · [`responsibility-overlaps.json`](responsibility-overlaps.json)
 
@@ -32,7 +32,7 @@
 
 ## 二、Port 接口复杂度审阅（`packages/ports/src/` 共 112 个 Port）
 
-- **生产已装配 Port**：97 · **动态/未知装配 Port（Unknown）**：6 · **确认未装配 Port（Unassembled）**：9
+- **生产已装配 Port**：98 · **动态/未知装配 Port（Unknown）**：5 · **确认未装配 Port（Unassembled）**：9
 - **含未调用方法 Port**：48 · **含仅测试调用方法 Port**：61
 
 > 注：方法级消费者矩阵基于 AST 接收者变量绑定（`const x = yield* Port` / 类型注解），避免不同 Repository 的同名方法交叉误归类。`averageConsumerMethodUtilization` 仅为描述性统计，**不作为拆分或合并 Port 的依据**。
@@ -64,8 +64,8 @@
 
 ## 三、Effect Service / Layer 复杂度审阅（四图分离）
 
-- **声明生产 Layer**：242 · **生产实际装配 Layer（Assembled）**：189 · **动态/未知装配 Layer（Unknown）**：18 · **未装配声明 Layer（Unassembled）**：35
-- **服务依赖图节点数**：115 · **多供应路径服务数**：14 · **已分析 Effect 函数数**：67
+- **声明生产 Layer**：243 · **生产实际装配 Layer（Assembled）**：191 · **动态/未知装配 Layer（Unknown）**：18 · **未装配声明 Layer（Unassembled）**：34
+- **服务依赖图节点数**：116 · **多供应路径服务数**：15 · **已分析 Effect 函数数**：67
 
 > 注：显式区分声明、导入、组合引用、生产装配与运行时实例化（仅被导入不视为已装配；无法静态解析的动态装配标为 `Unknown`）。函数级直接 `yield*` 服务数为静态下界，传递依赖数为静态近似值，**不以文件级符号引用数冒充精确 Effect R 通道宽度**。
 
@@ -121,7 +121,7 @@
 ### ARCH-03：存在未在生产装配的 Effect Port 声明
 - **源码位置**：`packages/ports/src/environment-change.ts:41, packages/ports/src/provider/model-context.ts:143, packages/ports/src/sandbox-policy-requirement.ts:121, packages/ports/src/sandbox-process.ts:233, packages/ports/src/sandbox-provider-unavailable.ts:91, packages/ports/src/sandbox-provider-unavailable.ts:160, packages/ports/src/session.ts:7, packages/ports/src/tool-observation-replay-attention.ts:66`
 - **分析方法**：Port Inventory + Production Assembly Graph + AST Receiver-Bound Method Matrix
-- **证据**：packages/ports/src/ 共 112 个 Port，其中 9 个确认未装配（Unassembled，如 EnvironmentReProbePort、ControlToolCatalogPort、SandboxPolicyRequirementReadPort、TrustedLocalProcessPort、SandboxProviderUnavailableStore、SandboxOutcomeReadPort），6 个动态/未知装配（Unknown）。
+- **证据**：packages/ports/src/ 共 112 个 Port，其中 9 个确认未装配（Unassembled，如 EnvironmentReProbePort、ControlToolCatalogPort、SandboxPolicyRequirementReadPort、TrustedLocalProcessPort、SandboxProviderUnavailableStore、SandboxOutcomeReadPort），5 个动态/未知装配（Unknown）。
 - **置信度**：`High`
 - **分析局限**：部分 Port 的 *Service 接口可能仍以普通参数传递或用于离线运维工具，仅其 Context.Service Tag 未接入主守护进程；动态注入的 Port 已单独标为 Unknown。
 - **建议动作**：逐项建立所有权分类（普通参数接口 / 动态装配 / 仅测试使用 / 历史遗留 / 远期预留），仅清理确认废弃的 Tag 与接口。

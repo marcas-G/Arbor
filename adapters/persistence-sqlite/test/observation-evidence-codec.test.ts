@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
-  P4_TOOL_OBSERVATION_FORMAT_V1,
   type ToolObservationSettlement,
+  V4_TOOL_OBSERVATION_FORMAT_V1,
 } from "@arbor/ports";
 import { describe, expect, it } from "vitest";
 import {
@@ -16,11 +16,11 @@ const historicalExpectedFailureEvidence = (text: string) => {
   };
   const bytes = new TextEncoder().encode(JSON.stringify(observation));
   const sha256 = createHash("sha256")
-    .update(`${P4_TOOL_OBSERVATION_FORMAT_V1}\n`)
+    .update(`${V4_TOOL_OBSERVATION_FORMAT_V1}\n`)
     .update(bytes)
     .digest("hex");
   return {
-    formatVersion: P4_TOOL_OBSERVATION_FORMAT_V1,
+    formatVersion: V4_TOOL_OBSERVATION_FORMAT_V1,
     bytes,
     sha256,
     settlement: { _tag: "ExpectedFailure" } as const,
@@ -142,7 +142,7 @@ describe("canonical tool observation evidence codec", () => {
     if (atLimit._tag !== "Encoded") return;
     expect(atLimit.evidence.bytes.byteLength).toBeLessThan(131_072);
     const overLimit = decodeToolObservationEvidence({
-      formatVersion: P4_TOOL_OBSERVATION_FORMAT_V1,
+      formatVersion: V4_TOOL_OBSERVATION_FORMAT_V1,
       bytes: new Uint8Array(131_073),
       sha256: "0".repeat(64),
       settlement,
@@ -228,7 +228,7 @@ describe("canonical tool observation evidence codec", () => {
     expect(
       decodeToolObservationEvidence({ ...base, resultRef: "art_wrong" }),
     ).toMatchObject({ _tag: "Failure", failureCode: "UnexpectedResultRef" });
-    expect(P4_TOOL_OBSERVATION_FORMAT_V1).toBe(
+    expect(V4_TOOL_OBSERVATION_FORMAT_V1).toBe(
       "p4-canonical-tool-observation-v1",
     );
   });

@@ -4,12 +4,12 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P23_MIGRATIONS } from "../src/migrations.js";
+import { V23_MIGRATIONS } from "../src/migrations.js";
 
 describe("verification evidence identity migration", () => {
   it.effect("adds the three exact ToolObservation source columns", () =>
     Effect.gen(function* () {
-      yield* runMigrations(P23_MIGRATIONS);
+      yield* runMigrations(V23_MIGRATIONS);
       const sql = yield* SqlClient;
       const columns = yield* sql.unsafe<{ name: string }>(
         "PRAGMA table_info(verification_evidence)",

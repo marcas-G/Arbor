@@ -7,11 +7,11 @@ import {
   ExecutionRepositoryLive,
   InboxProjectionStoreLive,
   layer,
-  P37_MIGRATIONS,
-  P55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V37_MIGRATIONS,
+  V55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   InputPromotionService,
@@ -55,9 +55,9 @@ const makeApp = () => {
 };
 
 const runFixtureMigrations = Effect.gen(function* () {
-  yield* runMigrations(P37_MIGRATIONS);
+  yield* runMigrations(V37_MIGRATIONS);
   const sql = yield* SqlClient;
-  yield* sql.unsafe(P55_SESSION_CAUSAL_PROVENANCE_MIGRATION.sql);
+  yield* sql.unsafe(V55_SESSION_CAUSAL_PROVENANCE_MIGRATION.sql);
 });
 
 const execution: Execution = {

@@ -15,9 +15,9 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   windowsTestEnvironment,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
@@ -28,11 +28,11 @@ import {
   validateProtectedFile,
 } from "../src/database-writer-lock.js";
 import {
-  P39_REPORT_DATABASE_DDL,
-  readP39BlockReports,
-  requireP39RuntimeSchema,
+  readV39BlockReports,
+  requireV39RuntimeSchema,
+  V39_REPORT_DATABASE_DDL,
   validateMigrationPrefix,
-  writeP39BlockReportAndReadBack,
+  writeV39BlockReportAndReadBack,
 } from "../src/maintenance.js";
 import { splitStatements } from "../src/migrate.js";
 import * as migrations from "../src/migrations.js";
@@ -64,13 +64,13 @@ describe("migration module boundary", () => {
     if (!migration) return;
     expect(migration.id).toBe(39);
     expect(migration.name).toBe("ah7_reconciliation_attempts");
-    expect(migrations.P36_MIGRATIONS.map(({ id }) => id).at(-1)).toBe(36);
-    const maintenanceMigrations = migrations.P39_MAINTENANCE_MIGRATIONS;
+    expect(migrations.V36_MIGRATIONS.map(({ id }) => id).at(-1)).toBe(36);
+    const maintenanceMigrations = migrations.V39_MAINTENANCE_MIGRATIONS;
     expect(maintenanceMigrations.map(({ id }) => id)).toEqual([37, 38, 39]);
     expect(Object.isFrozen(maintenanceMigrations)).toBe(true);
     expect(Object.isFrozen(migration)).toBe(true);
     for (const approved of maintenanceMigrations) {
-      const pin = migrations.P39_MAINTENANCE_MIGRATION_MANIFEST[approved.id];
+      const pin = migrations.V39_MAINTENANCE_MIGRATION_MANIFEST[approved.id];
       expect(Object.isFrozen(pin)).toBe(true);
       expect(pin).toEqual({
         name: approved.name,
@@ -83,7 +83,7 @@ describe("migration module boundary", () => {
     const result = await withClient(
       Effect.gen(function* () {
         const sql = yield* SqlClient;
-        for (const statement of splitStatements(P39_REPORT_DATABASE_DDL)) {
+        for (const statement of splitStatements(V39_REPORT_DATABASE_DDL)) {
           yield* sql.unsafe(statement);
         }
         const databaseFingerprint = "f".repeat(64);
@@ -112,8 +112,8 @@ describe("migration module boundary", () => {
           blockedInvocationIds: ["tin_legacy"],
           blockerStateFingerprint: "a".repeat(64),
         };
-        const stored = yield* writeP39BlockReportAndReadBack(report);
-        const duplicate = yield* writeP39BlockReportAndReadBack(report);
+        const stored = yield* writeV39BlockReportAndReadBack(report);
+        const duplicate = yield* writeV39BlockReportAndReadBack(report);
         const update = yield* Effect.exit(
           sql.unsafe(
             "UPDATE p39_migration_block_reports SET report_json = '{}' WHERE report_key = ?",
@@ -155,7 +155,7 @@ describe("migration module boundary", () => {
     const result = await withClient(
       Effect.gen(function* () {
         const sql = yield* SqlClient;
-        for (const statement of splitStatements(P39_REPORT_DATABASE_DDL)) {
+        for (const statement of splitStatements(V39_REPORT_DATABASE_DDL)) {
           yield* sql.unsafe(statement);
         }
         const databaseFingerprint = "f".repeat(64);
@@ -184,8 +184,8 @@ describe("migration module boundary", () => {
           blockedInvocationIds: ["tin_legacy"],
           blockerStateFingerprint: "a".repeat(64),
         };
-        yield* writeP39BlockReportAndReadBack(report);
-        return yield* readP39BlockReports();
+        yield* writeV39BlockReportAndReadBack(report);
+        return yield* readV39BlockReports();
       }),
     );
 
@@ -201,14 +201,14 @@ describe("migration module boundary", () => {
   it.skipIf(!crossPlatformPathQualificationAvailable)(
     "initializes and revalidates only the exact reserved sidecar schema",
     async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".p39-sidecar-test-",
       );
       const primary = join(directory, "primary.sqlite");
       const sidecar = join(directory, "reports.sqlite");
       try {
-        createP39PrivateTestFile(primary);
+        createV39PrivateTestFile(primary);
         const normalized = await Effect.runPromise(
           validateReportSidecarPath(primary, sidecar),
         );
@@ -228,7 +228,7 @@ describe("migration module boundary", () => {
         );
         expect(samePath.code).toBe("P39_REPORT_DB_PATH_INVALID");
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     120_000,
@@ -237,7 +237,7 @@ describe("migration module boundary", () => {
   it.skipIf(!crossPlatformPathQualificationAvailable)(
     "rejects temporary sidecars and hard-linked database identities",
     async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".p39-alias-test-",
       );
@@ -245,7 +245,7 @@ describe("migration module boundary", () => {
       const localReport = join(directory, "reports.sqlite");
       const hardLink = join(directory, "primary-hardlink.sqlite");
       try {
-        createP39PrivateTestFile(primary);
+        createV39PrivateTestFile(primary);
         const tempDenied = await Effect.runPromise(
           Effect.flip(
             validateReportSidecarPath(
@@ -255,7 +255,7 @@ describe("migration module boundary", () => {
           ),
         );
         const otherStore = join(directory, "other-store.sqlite");
-        createP39PrivateTestFile(otherStore);
+        createV39PrivateTestFile(otherStore);
         const otherStoreAliasDenied = await Effect.runPromise(
           Effect.flip(
             validateReportSidecarPath(primary, otherStore, [otherStore]),
@@ -270,7 +270,7 @@ describe("migration module boundary", () => {
         expect(tempDenied.code).toBe("P39_REPORT_DB_PATH_INVALID");
         expect(otherStoreAliasDenied.code).toBe("P39_REPORT_DB_PATH_INVALID");
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     120_000,
@@ -279,7 +279,7 @@ describe("migration module boundary", () => {
   it.skipIf(!crossPlatformPathQualificationAvailable)(
     "derives one shared writer-lock identity and rejects primary hard links",
     () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".database-writer-lock-test-",
       );
@@ -297,7 +297,7 @@ describe("migration module boundary", () => {
           code: "P39_WRITER_LOCK_PATH_INVALID",
         });
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     120_000,
@@ -306,7 +306,7 @@ describe("migration module boundary", () => {
   it.skipIf(!crossPlatformPathQualificationAvailable)(
     "uses a primary-shared lock path across user-root settings and rejects symlink aliases",
     () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".p39-writer-alias-test-",
       );
@@ -335,7 +335,7 @@ describe("migration module boundary", () => {
         else process.env.LOCALAPPDATA = savedLocalAppData;
         if (savedXdgStateHome === undefined) delete process.env.XDG_STATE_HOME;
         else process.env.XDG_STATE_HOME = savedXdgStateHome;
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     120_000,
@@ -364,7 +364,7 @@ describe("migration module boundary", () => {
       try {
         expect(validateProtectedDirectory(directory)).toBe(true);
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
   );
@@ -372,17 +372,17 @@ describe("migration module boundary", () => {
   it.skipIf(!crossPlatformPathQualificationAvailable)(
     "retains single-path directory and file validation entrypoints",
     () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".p39-single-path-validation-test-",
       );
       const filename = join(directory, "primary.sqlite");
       try {
-        createP39PrivateTestFile(filename);
+        createV39PrivateTestFile(filename);
         expect(validateProtectedDirectory(directory)).toBe(true);
         expect(validateProtectedFile(filename)).toBe(true);
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     120_000,
@@ -391,13 +391,13 @@ describe("migration module boundary", () => {
   it.skipIf(!windowsAclQualificationReady)(
     "fails closed when a real protected file grants a foreign principal write access",
     () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".p39-foreign-writer-test-",
       );
       const filename = join(directory, "primary.sqlite");
       try {
-        createP39PrivateTestFile(filename);
+        createV39PrivateTestFile(filename);
         addEveryoneWriterAce(filename);
         expect(
           validateWindowsProtectedPaths([
@@ -416,7 +416,7 @@ describe("migration module boundary", () => {
             });
           }
         } finally {
-          removeP39PrivateTestDirectory(directory);
+          removeV39PrivateTestDirectory(directory);
         }
       }
     },
@@ -426,14 +426,14 @@ describe("migration module boundary", () => {
   it.skipIf(!windowsAclQualificationReady)(
     "fails closed on a mismatched ACL owner in a controlled PowerShell probe",
     () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".p39-wrong-owner-probe-test-",
       );
       const filename = join(directory, "primary.sqlite");
       const paths = [{ path: filename, kind: "file" as const }];
       try {
-        createP39PrivateTestFile(filename);
+        createV39PrivateTestFile(filename);
         const executor = executorWithScriptTransform((script) =>
           script.replace(
             "$a=$i.GetAccessControl()",
@@ -443,7 +443,7 @@ describe("migration module boundary", () => {
         expect(validateWindowsProtectedPaths(paths, executor)).toBe(false);
         expect(validateProtectedFile(filename)).toBe(true);
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     120_000,
@@ -455,14 +455,14 @@ describe("migration module boundary", () => {
   ])(
     "fails closed on controlled unsupported volume facts: $driveType/$driveFormat",
     ({ driveType, driveFormat }) => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".p39-unsupported-volume-test-",
       );
       const filename = join(directory, "primary.sqlite");
       const paths = [{ path: filename, kind: "file" as const }];
       try {
-        createP39PrivateTestFile(filename);
+        createV39PrivateTestFile(filename);
         const executor = executorWithScriptTransform((script) =>
           script.replace(
             "$d=[IO.DriveInfo]::new($r)",
@@ -472,7 +472,7 @@ describe("migration module boundary", () => {
         expect(validateWindowsProtectedPaths(paths, executor)).toBe(false);
         expect(validateProtectedFile(filename)).toBe(true);
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     120_000,
@@ -513,16 +513,16 @@ describe("migration module boundary", () => {
       Effect.flip(validateMigrationPrefix(36, [{ id: 39 }])),
     );
     const service = await Effect.runPromise(
-      Effect.flip(requireP39RuntimeSchema(39)),
+      Effect.flip(requireV39RuntimeSchema(39)),
     );
-    const p40ServiceOnP39Runtime = await Effect.runPromise(
-      Effect.flip(requireP39RuntimeSchema(40)),
+    const v40ServiceOnV39Runtime = await Effect.runPromise(
+      Effect.flip(requireV39RuntimeSchema(40)),
     );
 
     expect(exact.map(({ id }) => id)).toEqual([37, 38, 39]);
     expect(skipped.code).toBe("P39_MIGRATION_PREFIX_INVALID");
     expect(service.code).toBe("P39_RUNTIME_START_REFUSED");
-    expect(p40ServiceOnP39Runtime.code).toBe("P39_RUNTIME_START_REFUSED");
+    expect(v40ServiceOnV39Runtime.code).toBe("P39_RUNTIME_START_REFUSED");
   });
 
   it("creates the immutable fact ledger and defers selected-fact provenance to COMMIT", async () => {

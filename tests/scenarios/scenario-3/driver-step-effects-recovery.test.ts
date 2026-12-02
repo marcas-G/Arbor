@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P19_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
+import { V19_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { CanonicalProviderEvent } from "../../../packages/ports/src/index.js";
 
 import {
@@ -75,7 +75,7 @@ const runStepEffectsRecovery = async (input: {
   );
   return run(
     Effect.gen(function* () {
-      yield* runMigrations(P19_MIGRATIONS);
+      yield* runMigrations(V19_MIGRATIONS);
       yield* seed;
       const first = yield* Effect.exit(drive(allowGate));
       const sql = yield* SqlClient;

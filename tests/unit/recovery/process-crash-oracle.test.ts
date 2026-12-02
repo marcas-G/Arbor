@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   f18ProcessCrashMarker,
-  hasExpectedF18ProcessCrash,
-  unexpectedF18DaemonErrors,
+  hasExpectedFlow18ProcessCrash,
+  unexpectedFlow18DaemonErrors,
 } from "../../functional/support/f18-process-crash-oracle.js";
 
 describe("F18 process crash oracle", () => {
@@ -19,7 +19,7 @@ describe("F18 process crash oracle", () => {
       "F18_TEST_CRASH:AfterSourceValidationBeforeClaim:prj_018f2b3c-4d5e-7abc-8def-0123456789a1:17:0",
     );
     expect(
-      hasExpectedF18ProcessCrash({
+      hasExpectedFlow18ProcessCrash({
         exitCode: 86,
         daemonErrors: [`stderr prefix\n${marker}\nstderr suffix`],
         marker,
@@ -33,7 +33,7 @@ describe("F18 process crash oracle", () => {
       { ...markerInput, leaseGeneration: 1 },
     ]) {
       expect(
-        hasExpectedF18ProcessCrash({
+        hasExpectedFlow18ProcessCrash({
           exitCode: 86,
           daemonErrors: [f18ProcessCrashMarker(mismatch)],
           marker,
@@ -41,14 +41,14 @@ describe("F18 process crash oracle", () => {
       ).toBe(false);
     }
     expect(
-      hasExpectedF18ProcessCrash({
+      hasExpectedFlow18ProcessCrash({
         exitCode: 0,
         daemonErrors: [marker],
         marker,
       }),
     ).toBe(false);
     expect(
-      hasExpectedF18ProcessCrash({
+      hasExpectedFlow18ProcessCrash({
         exitCode: 86,
         daemonErrors: ["F18_TEST_CRASH:AfterSourceValidationBeforeClaim"],
         marker,
@@ -58,7 +58,7 @@ describe("F18 process crash oracle", () => {
 
   it("filters only the exact expected marker and retains adjacent errors", () => {
     expect(
-      unexpectedF18DaemonErrors(
+      unexpectedFlow18DaemonErrors(
         [`${marker}\nsecondary failure`, "F18_TEST_CRASH:wrong-boundary"],
         marker,
       ),

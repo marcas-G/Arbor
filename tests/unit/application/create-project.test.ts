@@ -8,14 +8,14 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P35_MIGRATIONS,
-  P36_MIGRATIONS,
-  P39_MAINTENANCE_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   splitStatements,
   TransactionPortLive,
+  V35_MIGRATIONS,
+  V36_MIGRATIONS,
+  V39_MAINTENANCE_MIGRATIONS,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
   WorkspaceResourceActivationStoreLive,
@@ -55,10 +55,10 @@ import { WorkspaceWorkCommandRegistryTestLayer } from "../../support/command-reg
 import { ensureLegacyProjectResourceSourceFixture } from "../../support/legacy-project-resource-source.js";
 
 const prepareCurrentTestSchema = Effect.gen(function* () {
-  yield* runMigrations(P36_MIGRATIONS);
+  yield* runMigrations(V36_MIGRATIONS);
   const sql = yield* SqlClient;
   yield* sql.unsafe("PRAGMA foreign_keys = OFF");
-  for (const migration of P39_MAINTENANCE_MIGRATIONS) {
+  for (const migration of V39_MAINTENANCE_MIGRATIONS) {
     for (const statement of splitStatements(migration.sql))
       yield* sql.unsafe(statement);
     if (migration.onApply !== undefined) yield* migration.onApply(sql);
@@ -256,7 +256,7 @@ describe("CreateProject", () => {
   it("creates Project + Root Workspace + Session atomically and emits ordered events", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* ensureLegacyProjectResourceSourceFixture();
       const gw = yield* CommandGateway;
       const payload = payloadWith();
@@ -316,7 +316,7 @@ describe("CreateProject", () => {
   it("replays the existing receipt for the same logical request", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* ensureLegacyProjectResourceSourceFixture();
       const gw = yield* CommandGateway;
       const payload = payloadWith();

@@ -11,9 +11,9 @@ import {
   ClockLive,
   EnvironmentRevisionStoreLive,
   layer,
-  P8_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { ProjectId, parse } from "../../../packages/domain/dist/index.js";
 import {
@@ -66,7 +66,7 @@ const run = <A, E>(
   );
 
 const withStore = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   const sql = yield* SqlClient;
   const store = yield* EnvironmentRevisionStore;
   const advancement = yield* EnvironmentRevisionAdvancement;

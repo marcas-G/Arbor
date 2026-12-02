@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   f18ProcessCrashMarker,
-  hasExpectedF18ProcessCrash,
+  hasExpectedFlow18ProcessCrash,
 } from "../support/f18-process-crash-oracle.js";
 import {
   awaitBeforeOrgDeadline,
@@ -469,7 +469,7 @@ describe("release-functional long-lived responsibility", () => {
       const crashProcess = fixture.daemonProcessSnapshot();
       if (
         !(crashRestartError instanceof Error) ||
-        !hasExpectedF18ProcessCrash({
+        !hasExpectedFlow18ProcessCrash({
           exitCode: crashProcess?.exitCode,
           daemonErrors: fixture.daemonErrors,
           marker: expectedCrashMarker,

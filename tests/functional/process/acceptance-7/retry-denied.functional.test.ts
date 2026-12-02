@@ -3,9 +3,9 @@ import { durableSnapshot } from "../../support/ah-durable-snapshot.js";
 import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
-  readP4InvocationApprovalBinding,
   readReconciliationFacts,
   readToolResultForCall,
+  readV4InvocationApprovalBinding,
   reconciliationChild,
 } from "./support.js";
 
@@ -56,7 +56,7 @@ const runAh7RetryDeniedRecovery = async (
       throw new Error("AH7 P40 boundary lacks the target invocation");
     }
     const recoveryCallRef = recoveryHit.callRef;
-    const boundaryBinding = readP4InvocationApprovalBinding(
+    const boundaryBinding = readV4InvocationApprovalBinding(
       fixture.databaseFile,
       targetExecutionId,
       recoveryHit.invocationId,

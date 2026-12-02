@@ -38,7 +38,7 @@ export type RebuildProjectionQualificationProbe = (
   event: RebuildProjectionQualificationEvent,
 ) => Promise<void>;
 
-export const P10_ATTENTION_CONSUMER_ID = "p10-rebuild:attention";
+export const V10_ATTENTION_CONSUMER_ID = "p10-rebuild:attention";
 
 export type ConsumerRunError =
   | DomainEventJournalError

@@ -53,7 +53,7 @@ import {
   seedCurrentOpenWork,
   workEpisode,
 } from "./execution-episode-fixtures.js";
-import { makeP41OptionalTestServices } from "./optional-test-services.js";
+import { makeV41OptionalTestServices } from "./optional-test-services.js";
 
 export const projectId = parse(ProjectId)(
   "prj_018f2b3c-4d5e-7abc-8def-0123456789a1",
@@ -84,7 +84,7 @@ export const makeApp = (
   const base = layer({ filename: ":memory:" });
   const infra = Layer.mergeAll(base, ClockLive, IdGeneratorLive);
   const journal = Layer.provide(DomainEventJournalLive, infra);
-  const p41OptionalServices = makeP41OptionalTestServices(
+  const p41OptionalServices = makeV41OptionalTestServices(
     Layer.merge(infra, journal),
   );
   const repo = Layer.provide(ExecutionRepositoryLive, infra);

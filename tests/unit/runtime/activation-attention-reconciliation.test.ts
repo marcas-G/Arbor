@@ -8,11 +8,11 @@ import {
   IdGeneratorLive,
   layer,
   makeProjectAttentionProjectionStore,
-  P36_MIGRATIONS,
-  P39_MAINTENANCE_MIGRATIONS,
   runMigrations,
   splitStatements,
   TransactionPortLive,
+  V36_MIGRATIONS,
+  V39_MAINTENANCE_MIGRATIONS,
   WorkspaceResourceActivationStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 
@@ -38,10 +38,10 @@ import {
 } from "../../../packages/projection-runtime/src/index.js";
 
 const prepareCurrentTestSchema = Effect.gen(function* () {
-  yield* runMigrations(P36_MIGRATIONS);
+  yield* runMigrations(V36_MIGRATIONS);
   const sql = yield* SqlClient;
   yield* sql.unsafe("PRAGMA foreign_keys = OFF");
-  for (const migration of P39_MAINTENANCE_MIGRATIONS) {
+  for (const migration of V39_MAINTENANCE_MIGRATIONS) {
     for (const statement of splitStatements(migration.sql))
       yield* sql.unsafe(statement);
     if (migration.onApply !== undefined) yield* migration.onApply(sql);

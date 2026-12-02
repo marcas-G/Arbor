@@ -2,9 +2,9 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P12_MIGRATIONS,
   runMigrations,
   SchedulerTimerStoreLive,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { newUuid7 } from "../../../packages/application/src/index.js";
 import {
@@ -26,13 +26,13 @@ import {
   VerificationRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 import { labeled } from "../../support/harness-api.js";
 import {
@@ -53,7 +53,7 @@ import {
 import { countEvents, WREV } from "./support-fg.js";
 
 // ---------------------------------------------------------------------------
-// Story B wiring: makeP7App + durable timer store + scheduler probe
+// Story B wiring: makeV7App + durable timer store + scheduler probe
 // (p9-timer-refire makeTimerApp construction pattern).
 // ---------------------------------------------------------------------------
 
@@ -82,7 +82,7 @@ const makeSchedulerProbe = () => {
 };
 
 const makeStoryBApp = (filename: string) => {
-  const base = makeP7App(filename);
+  const base = makeV7App(filename);
   const scheduler = makeSchedulerProbe();
   const timers = Layer.provide(SchedulerTimerStoreLive, base);
   return {
@@ -173,9 +173,9 @@ describe("-acceptance", () => {
       labeled("story-B-clean-dirty-restart", "crash-injected").guarantee,
     ).toBe("crash-injected");
     const { calls, app } = makeStoryBApp(durableFile("b1"));
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_EXECUTION(EXE_SB_CLEAN, "t");
         const fact = yield* INSERT_COMPLETION_FACT(EXE_SB_FACT);
@@ -249,9 +249,9 @@ describe("-acceptance", () => {
       labeled("story-B-pending-dirty-restart", "crash-injected").guarantee,
     ).toBe("crash-injected");
     const { calls, app } = makeStoryBApp(durableFile("b2"));
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         yield* p7SeedProject;
         const seeded = yield* p7SeedWork(
           WORK_B3,

@@ -33,10 +33,10 @@ import {
   waitForPublic,
 } from "../support/public-client.js";
 import {
-  commitTrustedLocalP11Policy,
-  createTrustedLocalP11FixtureEnvironment,
-  grantTrustedLocalP11Permission,
-  initializeTrustedLocalP11Worktree,
+  commitTrustedLocalV11Policy,
+  createTrustedLocalV11FixtureEnvironment,
+  grantTrustedLocalV11Permission,
+  initializeTrustedLocalV11Worktree,
 } from "../support/trusted-local-fixture.js";
 
 afterEach(cleanupLiveLeaseFixtures);
@@ -75,7 +75,7 @@ describe("lease acquisition while another daemon owns a live lease", () => {
       readonly pid: number;
       readonly port: number;
     }> = [];
-    const p11Fixture = createTrustedLocalP11FixtureEnvironment();
+    const p11Fixture = createTrustedLocalV11FixtureEnvironment();
     let shellResponseGated = false;
     let releaseShellResponse!: () => void;
     let observeShellRequest!: () => void;
@@ -258,7 +258,7 @@ describe("lease acquisition while another daemon owns a live lease", () => {
       "P4 live lease acquisition",
       { resourceSelection: "Profile" },
     );
-    await initializeTrustedLocalP11Worktree({
+    await initializeTrustedLocalV11Worktree({
       databaseFile: fixture.databaseFile,
       projectId: project.projectId,
       workspaceId: project.rootWorkspaceId,
@@ -343,7 +343,7 @@ describe("lease acquisition while another daemon owns a live lease", () => {
     if (policyExecutionId === undefined)
       throw new Error("P4 live-lease Current Work omitted active Execution");
     const p11ExpiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
-    await grantTrustedLocalP11Permission({
+    await grantTrustedLocalV11Permission({
       client,
       projectId: project.projectId,
       executionId: policyExecutionId,
@@ -498,7 +498,7 @@ describe("lease acquisition while another daemon owns a live lease", () => {
     );
     if (notAdmitted?.invocationId === undefined)
       throw new Error("P4 live lease did not expose exact NotAdmitted intent");
-    const { snapshot } = await commitTrustedLocalP11Policy({
+    const { snapshot } = await commitTrustedLocalV11Policy({
       client,
       baseUrl: fixture.baseUrl,
       databaseFile: fixture.databaseFile,

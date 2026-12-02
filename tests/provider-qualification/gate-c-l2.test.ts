@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   ClockLive,
   IdGeneratorLive,
-  P16_MIGRATIONS,
   ProviderTurnStoreLive,
   RuntimeClockLive,
   runMigrations,
   layer as sqliteLayer,
   TransactionPortLive,
+  V16_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { providerFakeAdapter } from "../../adapters/provider-fake/src/index.js";
 import { decodeTurn } from "../../packages/model-context/dist/index.js";
@@ -74,7 +74,7 @@ const makeFakeApp = (
 
 const runFakeTurn = (app: ReturnType<typeof makeFakeApp>) =>
   Effect.gen(function* () {
-    yield* runMigrations(P16_MIGRATIONS);
+    yield* runMigrations(V16_MIGRATIONS);
     yield* seedL2ForeignKeys;
     const runtime = yield* ProviderRuntime;
     const run = yield* runtime.runTurn({

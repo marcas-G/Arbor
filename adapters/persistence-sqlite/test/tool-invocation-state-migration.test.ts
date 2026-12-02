@@ -116,13 +116,13 @@ describe("ToolInvocation state migration", () => {
   it("backfills legacy invocations to LegacyUnknown and preserves canonical settlement", async () => {
     const p36 = (
       migrationExports as typeof migrationExports & {
-        readonly P36_MIGRATIONS?: ReadonlyArray<{
+        readonly V36_MIGRATIONS?: ReadonlyArray<{
           readonly id: number;
           readonly name: string;
           readonly sql: string;
         }>;
       }
-    ).P36_MIGRATIONS;
+    ).V36_MIGRATIONS;
     expect(
       p36,
       "P36 must be the next forward migration after P35",
@@ -130,9 +130,9 @@ describe("ToolInvocation state migration", () => {
     if (p36 === undefined) return;
 
     const program = Effect.gen(function* () {
-      yield* runMigrations(migrationExports.P34_MIGRATIONS);
+      yield* runMigrations(migrationExports.V34_MIGRATIONS);
       yield* seedLegacyInvocationRows;
-      yield* runMigrations(migrationExports.P35_MIGRATIONS);
+      yield* runMigrations(migrationExports.V35_MIGRATIONS);
       const sql = yield* SqlClient;
       const before = yield* sql.unsafe<{
         invocation_id: string;

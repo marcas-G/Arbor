@@ -12,11 +12,11 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
   SandboxProviderUnavailableAttentionQueueLive,
   SandboxProviderUnavailableStoreLive,
   splitStatements,
   TransactionPortLive,
+  V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
 } from "../src/index.js";
 
 export const projectId = "prj_018f2b3c-4d5e-7abc-8def-0123456789a1" as never;
@@ -230,7 +230,7 @@ export const seed = Effect.gen(function* () {
   const statements = splitStatements(setupSql);
   for (const statement of statements) yield* sql.unsafe(statement);
   for (const statement of splitStatements(
-    P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION.sql,
+    V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION.sql,
   )) {
     yield* sql.unsafe(statement);
   }

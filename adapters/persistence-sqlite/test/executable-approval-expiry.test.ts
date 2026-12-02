@@ -6,7 +6,7 @@ import { ExecutableApprovalStore, TransactionPort } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P12_MIGRATIONS, P38_MIGRATIONS, runMigrations } from "../src/index.js";
+import { runMigrations, V12_MIGRATIONS, V38_MIGRATIONS } from "../src/index.js";
 import {
   approvalId,
   executionId,
@@ -26,7 +26,7 @@ describe("EA-DG-01 executable approval expiration", () => {
       Effect.gen(function* () {
         const tx = yield* TransactionPort;
         const store = yield* ExecutableApprovalStore;
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         const pending = yield* tx.transact(
           store.findPendingForExecution(
             parse(ExecutionId)("exe_018f2b3c-4d5e-7abc-8def-0123456789a2"),
@@ -42,7 +42,7 @@ describe("EA-DG-01 executable approval expiration", () => {
         const tx = yield* TransactionPort;
         const store = yield* ExecutableApprovalStore;
         const sql = yield* SqlClient;
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         yield* tx.transact(
           seedApproval({
             state: "Pending",
@@ -116,7 +116,7 @@ describe("EA-DG-01 executable approval expiration", () => {
         const tx = yield* TransactionPort;
         const store = yield* ExecutableApprovalStore;
         const sql = yield* SqlClient;
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         yield* tx.transact(
           seedApproval({
             state: "Pending",
@@ -167,7 +167,7 @@ describe("EA-DG-01 executable approval expiration", () => {
       Effect.gen(function* () {
         const tx = yield* TransactionPort;
         const store = yield* ExecutableApprovalStore;
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         yield* tx.transact(
           seedApproval({
             state: "Consumed",
@@ -197,7 +197,7 @@ describe("EA-DG-01 executable approval expiration", () => {
         const tx = yield* TransactionPort;
         const store = yield* ExecutableApprovalStore;
         const sql = yield* SqlClient;
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         yield* tx.transact(
           seedApproval({
             state: "Approved",
@@ -229,7 +229,7 @@ describe("EA-DG-01 executable approval expiration", () => {
         const tx = yield* TransactionPort;
         const store = yield* ExecutableApprovalStore;
         const sql = yield* SqlClient;
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         yield* tx.transact(seedStopExecution);
         yield* tx.transact(
           seedApproval({
@@ -294,7 +294,7 @@ describe("EA-DG-01 executable approval expiration", () => {
         const tx = yield* TransactionPort;
         const store = yield* ExecutableApprovalStore;
         const sql = yield* SqlClient;
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         yield* tx.transact(seedStopExecution);
         yield* tx.transact(
           seedApproval({
@@ -363,7 +363,7 @@ describe("EA-DG-01 executable approval expiration", () => {
       await runDb(
         Effect.gen(function* () {
           const tx = yield* TransactionPort;
-          yield* runMigrations(P38_MIGRATIONS);
+          yield* runMigrations(V38_MIGRATIONS);
           yield* tx.transact(seedStopExecution);
         }),
         databaseFile,
@@ -502,7 +502,7 @@ describe("EA-DG-01 executable approval expiration", () => {
       await runDb(
         Effect.gen(function* () {
           const tx = yield* TransactionPort;
-          yield* runMigrations(P38_MIGRATIONS);
+          yield* runMigrations(V38_MIGRATIONS);
           yield* tx.transact(seedStopExecution);
         }),
         databaseFile,

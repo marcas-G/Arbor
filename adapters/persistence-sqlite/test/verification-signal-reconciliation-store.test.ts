@@ -11,9 +11,9 @@ import { createSchema50TestDatabase } from "../../../tests/support/schema44-data
 import {
   AttentionProjectionStoreLive,
   layer,
-  P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
   runMigrations,
   TransactionPortLive,
+  V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
   VerificationSignalReconciliationStoreLive,
 } from "../src/index.js";
 
@@ -33,7 +33,7 @@ describe("VerificationSignalReconciliationStoreLive", () => {
           Effect.provide(
             Effect.gen(function* () {
               yield* runMigrations(
-                [P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION],
+                [V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION],
                 { allowOfflineOnly: true },
               );
               const sql = yield* SqlClient;
@@ -210,7 +210,7 @@ describe("VerificationSignalReconciliationStoreLive", () => {
           Effect.provide(
             Effect.gen(function* () {
               yield* runMigrations(
-                [P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION],
+                [V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION],
                 { allowOfflineOnly: true },
               );
               const sql = yield* SqlClient;

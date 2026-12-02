@@ -7,7 +7,7 @@ import {
   SandboxPolicyDecisionStoreLive,
   TransactionPortLive,
 } from "../../adapters/persistence-sqlite/src/index.js";
-import { P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION } from "../../adapters/persistence-sqlite/src/workspace-sandbox-authorization-migration.js";
+import { V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION } from "../../adapters/persistence-sqlite/src/workspace-sandbox-authorization-migration.js";
 import {
   SandboxPolicyDecisionStore,
   TransactionPort,
@@ -27,7 +27,7 @@ import {
 const migrate = (filename: string) =>
   Effect.runPromise(
     Effect.provide(
-      runMigrations([P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION], {
+      runMigrations([V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION], {
         allowOfflineOnly: true,
       }),
       layer({ filename }),

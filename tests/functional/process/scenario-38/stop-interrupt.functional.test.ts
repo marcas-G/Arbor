@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { waitForPublic } from "../../support/public-client.js";
 import {
-  commitP1BeforeExecutableApproval,
+  commitV1BeforeExecutableApproval,
   expireStoppedInitialOwner,
   p4FenceChild,
   p38AfterEach,
@@ -50,7 +50,7 @@ describe("pending P38 public Executable approval qualification", () => {
         },
       });
       if (ordering === "after-resolution") {
-        await commitP1BeforeExecutableApproval(run);
+        await commitV1BeforeExecutableApproval(run);
       }
       const gateDirectory = join(
         dirname(run.fixture.databaseFile),

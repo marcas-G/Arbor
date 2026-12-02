@@ -2,8 +2,8 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P6_MIGRATIONS,
   runMigrations,
+  V6_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { makeRequestGovernanceHandler } from "../../../apps/single-workspace/src/runtime/legacy-governance-directive-handler.js";
 import {
@@ -43,13 +43,13 @@ import {
 } from "../../../packages/ports/src/index.js";
 import { FPR_1, minimalProposal } from "../../harness/fixtures.js";
 import {
-  makeP6App,
+  makeV6App,
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
   p6TestActor,
   p6TestPrincipal,
-  runP6,
+  runV6,
 } from "../../support/workspace-harness.js";
 
 const CHILD = parse(WorkspaceId)("ws_018f2b3c-4d5e-7abc-8def-0123456789d2");
@@ -148,7 +148,7 @@ const seedLineage = Effect.gen(function* () {
 });
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P6_MIGRATIONS);
+  yield* runMigrations(V6_MIGRATIONS);
   yield* p6SeedProject;
   yield* seedLineage;
 });
@@ -228,7 +228,7 @@ const submitSend = (
 describe("-inbox-promotion", () => {
   it("consumption marks one entry, keeps the other unconsumed, and replays idempotently as null (SD §7.4)", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       const inbox = yield* InboxProjectionStore;
       const tx = yield* TransactionPort;
       yield* tx.transact(
@@ -274,7 +274,7 @@ describe("-inbox-promotion", () => {
       );
       return { first, remaining, replay };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.first.consumed).not.toBeNull();
     expect(result.first.consumed?.entryKey).toBe("msg:one");
     expect(result.remaining).toHaveLength(1);
@@ -311,7 +311,7 @@ describe("-inbox-promotion", () => {
       });
       return { outcome, entries: yield* inboxOf(p6RootWorkspace) };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain(
@@ -344,7 +344,7 @@ describe("-inbox-promotion", () => {
       });
       return { outcome, entries: yield* inboxOf(p6RootWorkspace) };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain("unknown proposal");
@@ -384,7 +384,7 @@ describe("-inbox-promotion", () => {
         events: yield* sentEventCount,
       };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toBe(
@@ -428,7 +428,7 @@ describe("-inbox-promotion", () => {
       const after = yield* messageRows();
       return { outcome, before, after, events: yield* sentEventCount };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain("no parent");
@@ -452,7 +452,7 @@ describe("-inbox-promotion", () => {
         context: executionContext,
       });
     });
-    const outcome = await runP6(program, makeP6App());
+    const outcome = await runV6(program, makeV6App());
     expect(outcome._tag).toBe("Observation");
     if (outcome._tag === "Observation") {
       expect(outcome.observation.text).toContain("SomethingElse");
@@ -493,7 +493,7 @@ describe("-inbox-promotion", () => {
       });
       return { decision, report };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.decision.resolution._tag).toBe("Committed");
     expect(result.report.resolution._tag).toBe("Committed");
     if (result.decision.resolution._tag === "Committed") {

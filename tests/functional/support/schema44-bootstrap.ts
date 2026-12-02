@@ -13,22 +13,22 @@ import {
   CURRENT_MIGRATIONS,
   CURRENT_SCHEMA_VERSION,
   layer,
-  P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-  P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-  P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
-  P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
-  P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
-  P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
-  P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
-  P52_WORK_CONTRACT_REVISION_MIGRATION,
-  P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
-  P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
-  P55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
-  P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
-  P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
   preflightVerificationEvidenceSnapshot,
   runMigrations,
   splitStatements,
+  V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+  V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+  V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+  V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
+  V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
+  V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
+  V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
+  V52_WORK_CONTRACT_REVISION_MIGRATION,
+  V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
+  V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
+  V55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
+  V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
+  V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
   V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { backfillRetryVerificationOrigins } from "../../../apps/single-workspace/src/retry-verification-origin-backfill.js";
@@ -39,7 +39,7 @@ import {
   type Schema44TestDatabase,
 } from "../../support/schema44-database.js";
 import {
-  removeP39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   setPrivateWindowsAcl,
 } from "../../support/windows-deployment-qualification.js";
 
@@ -95,7 +95,7 @@ export const createFunctionalSchema44Template = async (): Promise<
   } catch (error) {
     template?.cleanup();
     currentTemplate?.cleanup();
-    removeP39PrivateTestDirectory(root);
+    removeV39PrivateTestDirectory(root);
     throw error;
   }
 
@@ -106,7 +106,7 @@ export const createFunctionalSchema44Template = async (): Promise<
     if (path !== undefined && isInside(root, path)) {
       delete process.env[manifestEnvironmentKey];
     }
-    removeP39PrivateTestDirectory(root);
+    removeV39PrivateTestDirectory(root);
   };
 };
 
@@ -200,7 +200,7 @@ export const replaceFunctionalFixtureWithSchema48Source = async (
       throw new Error("Schema44 source has an unexpected FK to inbox_entries");
     }
     for (const statement of splitStatements(
-      P45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
+      V45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
     )) {
       database.exec(statement);
     }
@@ -208,19 +208,19 @@ export const replaceFunctionalFixtureWithSchema48Source = async (
     database.exec("PRAGMA user_version = 45");
     preflightVerificationEvidenceSnapshot(database);
     for (const statement of splitStatements(
-      P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION.sql,
+      V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION.sql,
     )) {
       database.exec(statement);
     }
     database.exec("PRAGMA user_version = 46");
     for (const statement of splitStatements(
-      P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION.sql,
+      V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION.sql,
     )) {
       database.exec(statement);
     }
     database.exec("PRAGMA user_version = 47");
     for (const statement of splitStatements(
-      P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION.sql,
+      V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION.sql,
     )) {
       database.exec(statement);
     }
@@ -280,8 +280,8 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
       );
     }
     for (const migration of [
-      P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
-      P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
+      V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
+      V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
     ]) {
       for (const statement of splitStatements(migration.sql)) {
         database.exec(statement);
@@ -305,7 +305,7 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
   await Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION], {
+        runMigrations([V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename: databaseFile }),
@@ -315,7 +315,7 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
   await Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P52_WORK_CONTRACT_REVISION_MIGRATION], {
+        runMigrations([V52_WORK_CONTRACT_REVISION_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename: databaseFile }),
@@ -325,7 +325,7 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
   await Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION], {
+        runMigrations([V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename: databaseFile }),
@@ -335,7 +335,7 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
   await Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION], {
+        runMigrations([V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename: databaseFile }),
@@ -345,7 +345,7 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
   await Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P55_SESSION_CAUSAL_PROVENANCE_MIGRATION], {
+        runMigrations([V55_SESSION_CAUSAL_PROVENANCE_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename: databaseFile }),
@@ -355,7 +355,7 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
   await Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION], {
+        runMigrations([V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename: databaseFile }),
@@ -367,7 +367,7 @@ export const upgradeFunctionalSchema48DatabaseToCurrent = async (
       Effect.provide(
         runMigrations(
           [
-            P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
+            V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
             V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
           ],
           { allowOfflineOnly: true },
@@ -457,13 +457,13 @@ export const createFunctionalFixtureDirectory = (): string => {
     setPrivateWindowsAcl(directory, "directory");
     return directory;
   } catch (cause) {
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
     throw cause;
   }
 };
 
 export const removeFunctionalFixtureDirectory = (directory: string): void => {
-  removeP39PrivateTestDirectory(directory);
+  removeV39PrivateTestDirectory(directory);
 };
 
 export const functionalSchema44ManifestPath = (): string | undefined =>

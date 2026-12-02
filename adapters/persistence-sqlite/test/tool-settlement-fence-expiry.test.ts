@@ -36,10 +36,10 @@ import {
 } from "../../../tests/support/resource-boundary-fixture.js";
 import {
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
   WorkspaceRepositoryLive,
 } from "../src/index.js";
 
@@ -318,7 +318,7 @@ describe("settlement fence expiry time", () => {
     const program = Effect.gen(function* () {
       // This P4 runtime/store test requires the production P36 invocation
       // admission schema; P12 stops at the pre-AH7 tool_invocations table.
-      yield* runMigrations(P36_MIGRATIONS);
+      yield* runMigrations(V36_MIGRATIONS);
       yield* seed;
       const runtime = yield* ToolRuntimePort;
       const base = yield* BaseTransactionPort;

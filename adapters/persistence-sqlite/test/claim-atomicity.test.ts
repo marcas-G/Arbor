@@ -31,9 +31,9 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { actionDigestOf } from "../../../packages/tool-runtime/src/approval.js";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   setPrivateWindowsAcl,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
@@ -42,13 +42,13 @@ import {
   CURRENT_SCHEMA_VERSION,
   ExecutableApprovalStoreLive,
   layer,
-  P36_MIGRATIONS,
-  P38_MIGRATIONS,
   RecoveryEvidenceStoreLive,
   runMigrations,
-  runP39SqliteMaintenance,
+  runV39SqliteMaintenance,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
+  V38_MIGRATIONS,
 } from "../src/index.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789b1");
@@ -94,7 +94,7 @@ let p39TemplateFilename: string | undefined;
 let p39TemplateSidecarFilename: string | undefined;
 
 beforeAll(async () => {
-  p39TemplateDirectory = makeP39PrivateTestDirectory(
+  p39TemplateDirectory = makeV39PrivateTestDirectory(
     process.cwd(),
     ".p39-claim-template-",
   );
@@ -103,19 +103,19 @@ beforeAll(async () => {
     p39TemplateDirectory,
     "claim-report.sqlite",
   );
-  createP39PrivateTestFile(p39TemplateFilename);
+  createV39PrivateTestFile(p39TemplateFilename);
   await Effect.runPromise(
     Effect.scoped(
       Effect.provide(
         Effect.gen(function* () {
-          yield* runMigrations(P36_MIGRATIONS);
+          yield* runMigrations(V36_MIGRATIONS);
         }),
         layer({ filename: p39TemplateFilename }),
       ),
     ),
   );
   await Effect.runPromise(
-    runP39SqliteMaintenance({
+    runV39SqliteMaintenance({
       primaryFilename: p39TemplateFilename,
       sidecarFilename: p39TemplateSidecarFilename,
       protectedStoreFilenames: [],
@@ -127,7 +127,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (p39TemplateDirectory !== undefined) {
-    removeP39PrivateTestDirectory(p39TemplateDirectory);
+    removeV39PrivateTestDirectory(p39TemplateDirectory);
   }
 });
 
@@ -306,7 +306,7 @@ const seedActionAndApproval = (
     expect(CURRENT_MIGRATION_BASELINE).toBe(CURRENT_SCHEMA_VERSION);
     expect(CURRENT_SCHEMA_VERSION).toBe(59);
     expect(CURRENT_MIGRATIONS.map(({ id }) => id)).toEqual([
-      ...P38_MIGRATIONS.map(({ id }) => id),
+      ...V38_MIGRATIONS.map(({ id }) => id),
       40,
       41,
       42,
@@ -535,7 +535,7 @@ const withDb = async <A>(
     invocationId: ReturnType<typeof invocationIdFor>,
   ) => Promise<A>,
 ) => {
-  const directory = makeP39PrivateTestDirectory(process.cwd(), ".p39-claim-");
+  const directory = makeV39PrivateTestDirectory(process.cwd(), ".p39-claim-");
   const filename = join(directory, "claim.sqlite");
   const sidecarFilename = join(directory, "claim-report.sqlite");
   const invocationId = invocationIdFor(scenario.suffix);
@@ -552,7 +552,7 @@ const withDb = async <A>(
     setPrivateWindowsAcl(sidecarFilename, "file");
     return await run(filename, invocationId);
   } finally {
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 };
 

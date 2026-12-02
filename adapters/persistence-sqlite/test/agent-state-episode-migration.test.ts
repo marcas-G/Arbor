@@ -4,7 +4,7 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P25_MIGRATIONS, P26_MIGRATIONS } from "../src/migrations.js";
+import { V25_MIGRATIONS, V26_MIGRATIONS } from "../src/migrations.js";
 
 describe("DID v1.28 migration 0026 agent-state episode identity", () => {
   it.effect(
@@ -12,7 +12,7 @@ describe("DID v1.28 migration 0026 agent-state episode identity", () => {
     () =>
       Effect.gen(function* () {
         yield* Effect.gen(function* () {
-          yield* runMigrations(P25_MIGRATIONS);
+          yield* runMigrations(V25_MIGRATIONS);
           const sql = yield* SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
@@ -34,8 +34,8 @@ describe("DID v1.28 migration 0026 agent-state episode identity", () => {
             }),
           );
 
-          const applied = yield* runMigrations(P26_MIGRATIONS);
-          const second = yield* runMigrations(P26_MIGRATIONS);
+          const applied = yield* runMigrations(V26_MIGRATIONS);
+          const second = yield* runMigrations(V26_MIGRATIONS);
           const columns = yield* sql.unsafe<{ name: string }>(
             "PRAGMA table_info(agent_execution_state)",
           );

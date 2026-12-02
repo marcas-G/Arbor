@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { P39_MAINTENANCE_MIGRATION_MANIFEST } from "@arbor/persistence-sqlite";
+import { V39_MAINTENANCE_MIGRATION_MANIFEST } from "@arbor/persistence-sqlite";
 import { PINNED_DESCRIPTOR_HASHES } from "../schema-upgrade-pins.js";
 import { digestBytes, refuse } from "./types.js";
 
@@ -414,7 +414,7 @@ export const descriptorHashesThrough = (
         refuse(`descriptor ${id} is not pinned`);
       if (
         id <= 39 &&
-        P39_MAINTENANCE_MIGRATION_MANIFEST[id]?.sha256 !== expected
+        V39_MAINTENANCE_MIGRATION_MANIFEST[id]?.sha256 !== expected
       ) {
         refuse(`P39 descriptor ${id} differs from its pinned hash`);
       }

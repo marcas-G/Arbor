@@ -22,11 +22,11 @@ import {
   ClockLive,
   ExecutionRepositoryLive,
   layer,
-  P12_MIGRATIONS,
-  P21_MIGRATIONS,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
+  V21_MIGRATIONS,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
@@ -75,7 +75,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P21_MIGRATIONS);
+          yield* runMigrations(V21_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const repo = yield* ExecutionRepository;
@@ -154,7 +154,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
     Effect.gen(function* () {
       const app = makeApp();
       const program = Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         yield* seed;
         const tx = yield* TransactionPort;
         const sessions = yield* SessionRepository;
@@ -189,7 +189,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P21_MIGRATIONS);
+          yield* runMigrations(V21_MIGRATIONS);
           yield* seed;
           const sql = yield* SqlClient;
           const insert = (
@@ -264,7 +264,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P21_MIGRATIONS);
+          yield* runMigrations(V21_MIGRATIONS);
           yield* seed;
           const sql = yield* SqlClient;
           const insert = (
@@ -331,7 +331,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P21_MIGRATIONS);
+          yield* runMigrations(V21_MIGRATIONS);
           yield* seed;
           const sql = yield* SqlClient;
           const insert = (
@@ -405,7 +405,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P21_MIGRATIONS);
+          yield* runMigrations(V21_MIGRATIONS);
           yield* seed;
           const sql = yield* SqlClient;
           const insert = (
@@ -467,7 +467,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P12_MIGRATIONS);
+          yield* runMigrations(V12_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const repo = yield* ExecutionRepository;
@@ -525,7 +525,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
         updatedAt: "t2",
       };
       const program = Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         yield* seed;
         const tx = yield* TransactionPort;
         const repo = yield* ExecutionRepository;

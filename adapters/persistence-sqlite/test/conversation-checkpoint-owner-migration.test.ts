@@ -9,17 +9,17 @@ import {
 import {
   CURRENT_MIGRATIONS,
   layer,
-  P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-  P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-  P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
-  P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
   runMigrations,
+  V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+  V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+  V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+  V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
 } from "../src/index.js";
 
 const run = (
   filename: string,
   migrations: Parameters<typeof runMigrations>[0] = [
-    P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
+    V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
   ],
 ) =>
   Effect.runPromise(
@@ -54,9 +54,9 @@ const createSchema47Clone = async (): Promise<Schema44TestDatabase> => {
   const fixture = createSchema44Clone();
   try {
     const applied = await run(fixture.databaseFilename, [
-      P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-      P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-      P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+      V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+      V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+      V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
     ]);
     if (applied !== 3) {
       throw new Error(
@@ -77,7 +77,7 @@ afterAll(() => {
 
 describe("Root Workspace Conversation checkpoint owner migration", () => {
   it("requires exact schema 47 and appends after the F23/VCS/prefixes", async () => {
-    expect(P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION).toMatchObject({
+    expect(V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION).toMatchObject({
       id: 48,
       name: "conversation_checkpoint_owner",
       requiresUserVersion: 47,
@@ -96,10 +96,10 @@ describe("Root Workspace Conversation checkpoint owner migration", () => {
       expect(await run(from47.databaseFilename)).toBe(0);
       expect(
         await run(from44.databaseFilename, [
-          P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-          P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-          P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
-          P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
+          V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+          V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+          V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+          V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
         ]),
       ).toBe(4);
       for (const filename of [

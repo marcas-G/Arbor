@@ -8,11 +8,11 @@ import {
   ExecutionRepositoryLive,
   IdGeneratorLive,
   layer,
-  P2_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V2_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -226,7 +226,7 @@ describe("StopExecution", () => {
     );
     const stopId = parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789a2");
     const program = Effect.gen(function* () {
-      yield* runMigrations(P2_MIGRATIONS);
+      yield* runMigrations(V2_MIGRATIONS);
       yield* seed;
       yield* admit(admitId);
       const gw = yield* CommandGateway;
@@ -265,7 +265,7 @@ describe("StopExecution", () => {
     const stop1 = parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789a2");
     const stop2 = parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789a3");
     const program = Effect.gen(function* () {
-      yield* runMigrations(P2_MIGRATIONS);
+      yield* runMigrations(V2_MIGRATIONS);
       yield* seed;
       yield* admit(admitId);
       const gw = yield* CommandGateway;

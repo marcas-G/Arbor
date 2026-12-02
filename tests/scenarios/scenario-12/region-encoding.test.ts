@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { EnvironmentResolverLocalLive } from "../../../adapters/environment-resolver-local/src/index.js";
 import {
   layer,
-  P11_MIGRATIONS,
   runMigrations,
+  V11_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { evaluateEnvironmentImpact } from "../../../packages/application/src/environment-impact.js";
 import { verificationFreshness } from "../../../packages/application/src/environment-staleness.js";
@@ -67,7 +67,7 @@ describe("-acceptance story 10 — region-encoding convergence", () => {
     await mkdir(dir, { recursive: true });
     await runRegionResolver(
       Effect.gen(function* () {
-        yield* runMigrations(P11_MIGRATIONS);
+        yield* runMigrations(V11_MIGRATIONS);
         const resolver = yield* EnvironmentResolverPort;
         const observation = yield* resolver.observe(regionProject, [
           { _tag: "FileTree", path: dir },

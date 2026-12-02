@@ -1,8 +1,8 @@
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { satisfactionCommandId } from "../../../packages/application/src/commands/satisfy-dependency.js";
 import { deliverWakeSignal } from "../../../packages/application/src/index.js";
@@ -57,7 +57,7 @@ export const storyBProduceAutoSatisfyWake = async (): Promise<void> => {
   await runStory(
     app,
     Effect.gen(function* () {
-      yield* runMigrations(P7_MIGRATIONS);
+      yield* runMigrations(V7_MIGRATIONS);
       yield* p7SeedProject;
       yield* seedWorks([
         [WORK_B_CONSUMER, cmd("89b0000000b1")],

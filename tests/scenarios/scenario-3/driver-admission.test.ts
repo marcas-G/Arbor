@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P17_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
+import { V17_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
 import { ModelContext } from "../../../packages/model-context/src/index.js";
 import {
   PROVIDER_TURN_ADMISSION_EXECUTION_STOPPING,
@@ -70,7 +70,7 @@ describe("agent driver", () => {
     };
     const admitted = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         return yield* drive(continueGate);
       }),
@@ -98,7 +98,7 @@ describe("agent driver", () => {
     const stoppedApp = makeApp([], { providerRuntime });
     const stopped = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         return yield* drive(stopGate);
       }),
@@ -123,7 +123,7 @@ describe("agent driver", () => {
     const app = makeApp([], { providerRuntime });
     const settlement = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         return yield* drive(allowGate);
       }),
@@ -140,7 +140,7 @@ describe("agent driver", () => {
     const app = makeApp([textTurn]);
     const settlement = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         return yield* drive(allowGate);
       }),
@@ -156,7 +156,7 @@ describe("agent driver", () => {
       }),
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       const sql = yield* SqlClient;
       yield* sql.unsafe(
@@ -200,7 +200,7 @@ describe("agent driver", () => {
   it("settles an exact InboxEpisode on its first text-only response", async () => {
     const app = makeApp([textTurn, sendMessageTurn("question")]);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       return yield* drive(allowGate);
     });
@@ -217,7 +217,7 @@ describe("agent driver", () => {
   it("stops at the P2 safety gate", async () => {
     const app = makeApp([textTurn]);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       return yield* drive({
         admitActivity: () => Effect.succeed("Stop" as const),
@@ -246,7 +246,7 @@ describe("agent driver", () => {
     });
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         const settlement = yield* drive(allowGate);
         const sql = yield* SqlClient;
@@ -285,7 +285,7 @@ describe("agent driver", () => {
     });
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         const settlement = yield* drive(allowGate);
         const sql = yield* SqlClient;
@@ -325,7 +325,7 @@ describe("agent driver", () => {
       }),
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       return yield* drive(allowGate);
     });
@@ -352,7 +352,7 @@ describe("agent driver", () => {
       }),
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       return yield* drive(allowGate);
     });
@@ -396,7 +396,7 @@ describe("agent driver", () => {
       }),
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       return yield* drive(allowGate);
     });
@@ -428,7 +428,7 @@ describe("agent driver", () => {
     });
     await run(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         yield* sql.unsafe(

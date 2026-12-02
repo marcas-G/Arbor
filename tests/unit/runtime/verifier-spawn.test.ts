@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   ClockLive,
   ExecutionRepositoryLive,
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandGateway,
@@ -38,12 +38,12 @@ import {
   VerificationRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_1 = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
@@ -64,7 +64,7 @@ const mission: VerificationMission = {
   riskRequirements: [],
 };
 
-/** consumer-harness extension: makeP7App consumes ExecutionRepositoryLive internally
+/** consumer-harness extension: makeV7App consumes ExecutionRepositoryLive internally
  * (P2 handler registry) but does not expose the service tag — provide it
  * (plus Clock, same pattern as p8-start-verification's store extension) so
  * test-side deps can share the gateway's repositories. */
@@ -74,11 +74,11 @@ const makeVerifierSpawnTestApp = () =>
       Layer.provide(ExecutionRepositoryLive, ClockLive),
       ClockLive,
     ),
-    makeP7App(),
+    makeV7App(),
   );
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -178,7 +178,7 @@ const spawnArgs = (
 
 describe("-verifier-spawn", () => {
   it("M-3: AdmitExecution(ExecutionBound) commits with parentExecutionId null and lands a parentless execution row", async () => {
-    const result = await runP7(
+    const result = await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gateway = yield* CommandGateway;
@@ -239,7 +239,7 @@ describe("-verifier-spawn", () => {
   });
 
   it("spawnVerifier admits the execution and backfills verificationExecutionIds", async () => {
-    const result = await runP7(
+    const result = await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER_1);
@@ -274,7 +274,7 @@ describe("-verifier-spawn", () => {
   });
 
   it("spawnVerifier replay with the same (verification, execution) pair is idempotent: same stored receipt, one row, bind upsert no-ops", async () => {
-    const result = await runP7(
+    const result = await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedVerification(VER_1);
@@ -302,7 +302,7 @@ describe("-verifier-spawn", () => {
   });
 
   it("ensureVerifierSpawned: unknown verification skips; admitted id no-ops (bind healed); commit-then-crash re-spawns", async () => {
-    const result = await runP7(
+    const result = await runV7(
       Effect.gen(function* () {
         yield* seed;
         const deps = yield* makeDeps;
@@ -350,7 +350,7 @@ describe("-verifier-spawn", () => {
   });
 
   it("checkOrphanedVerifiers: settled execution under an Open verification is listed; in-progress is not", async () => {
-    const result = await runP7(
+    const result = await runV7(
       Effect.gen(function* () {
         yield* seed;
         const deps = yield* makeDeps;
@@ -399,7 +399,7 @@ describe("-verifier-spawn", () => {
   });
 
   it("checkOrphanedVerifiers: an Open verification with an active sibling execution is not orphaned", async () => {
-    const result = await runP7(
+    const result = await runV7(
       Effect.gen(function* () {
         yield* seed;
         const deps = yield* makeDeps;

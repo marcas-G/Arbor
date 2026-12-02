@@ -15,9 +15,9 @@ import {
   VerificationRepository,
 } from "../../packages/ports/src/index.js";
 import {
-  makeP9ConsumerApp,
+  makeV9ConsumerApp,
   p9Boot,
-  runP9Consumer,
+  runV9Consumer,
 } from "../support/consumer-app-support.js";
 import {
   p7Project,
@@ -51,7 +51,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
     expect(labeled("DF1-dispatch-failure", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* p9Boot;
         yield* p7SeedProject;
@@ -80,7 +80,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
         ).toBe("Committed");
         expect(yield* executionSettlement(EXE_DF1)).toBe("Completed");
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -88,7 +88,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
     expect(labeled("DF2-lost-dispatch", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* p9Boot;
         yield* p7SeedProject;
@@ -130,7 +130,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
         ).toBe("Committed");
         expect(yield* executionSettlement(EXE_DF2)).toBe("Completed");
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -138,7 +138,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
     expect(
       labeled("D5-open-verification-preserved", "crash-injected").guarantee,
     ).toBe("crash-injected");
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* p9Boot;
         yield* p7SeedProject;
@@ -167,7 +167,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
         expect(yield* countEvents("VerificationConcluded")).toBe(0);
         expect(yield* countEvents("VerificationUnknown")).toBe(0);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 });

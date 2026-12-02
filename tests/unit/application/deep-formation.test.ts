@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P6_MIGRATIONS,
   runMigrations,
+  V6_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { makeProposeChildWorkspaceHandler } from "../../../apps/single-workspace/src/runtime/legacy-directive-handlers.js";
 import {
@@ -25,12 +25,12 @@ import {
 } from "../../../packages/ports/src/index.js";
 import { minimalProposal } from "../../harness/fixtures.js";
 import {
-  makeP6App,
+  makeV6App,
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
   p6TestPrincipal,
-  runP6,
+  runV6,
 } from "../../support/workspace-harness.js";
 
 const CHILD = parse(WorkspaceId)("ws_018f2b3c-4d5e-7abc-8def-0123456789c2");
@@ -171,7 +171,7 @@ describe("formation path + payload shape (unit)", () => {
 describe("ProposeChildWorkspace handler (Story B core)", () => {
   it("deep layer: a non-root execution forms the workspace directly, no gate", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       yield* seedChildWorkspace;
       const handler = makeProposeChildWorkspaceHandler({
@@ -202,7 +202,7 @@ describe("ProposeChildWorkspace handler (Story B core)", () => {
         pendingCount: Number(pendingRows[0]?.count ?? 0),
       };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain("deep layer");
@@ -214,7 +214,7 @@ describe("ProposeChildWorkspace handler (Story B core)", () => {
 
   it("first layer: a root execution admits a Pending proposal and creates nothing", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       const handler = makeProposeChildWorkspaceHandler({
         gateway: yield* CommandGateway,
@@ -246,7 +246,7 @@ describe("ProposeChildWorkspace handler (Story B core)", () => {
         pendingCount: Number(pendingRows[0]?.count ?? 0),
       };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain("human approval");
@@ -257,7 +257,7 @@ describe("ProposeChildWorkspace handler (Story B core)", () => {
 
   it("malformed spec is a non-fatal runtime observation", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       const handler = makeProposeChildWorkspaceHandler({
         gateway: yield* CommandGateway,
@@ -272,7 +272,7 @@ describe("ProposeChildWorkspace handler (Story B core)", () => {
         context: executionContext,
       });
     });
-    const outcome = await runP6(program, makeP6App());
+    const outcome = await runV6(program, makeV6App());
     expect(outcome._tag).toBe("Observation");
     if (outcome._tag === "Observation") {
       expect(outcome.observation.text).toContain("malformed");

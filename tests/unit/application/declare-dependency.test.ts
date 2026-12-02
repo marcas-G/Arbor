@@ -2,8 +2,8 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type DeclareDependencyPayload,
@@ -33,14 +33,14 @@ import {
   WorkspaceRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_1 = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
@@ -67,7 +67,7 @@ const KIND = "report" as never as DeliverableKind;
 const ROLES = ["summary" as never];
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -199,7 +199,7 @@ const expectRejected = (outcome: Outcome, tag: string) => {
 
 describe("-declare-dependency", () => {
   it("declares an Unsatisfied dependency at revision 0 with a DependencyDeclared event", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -241,12 +241,12 @@ describe("-declare-dependency", () => {
           expect(stored.value.consumerWorkId).toBe(WORK_1);
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects WorkNotFound when the consumer work does not exist", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -264,12 +264,12 @@ describe("-declare-dependency", () => {
         );
         expectRejected(outcome, "WorkNotFound");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects TerminalLifecycleMutation(Work) when the consumer work is Cancelled", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -289,12 +289,12 @@ describe("-declare-dependency", () => {
         );
         expectRejected(outcome, "TerminalLifecycleMutation");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects RevisionConflict on a stale expectedConsumerWorkRevision", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -312,12 +312,12 @@ describe("-declare-dependency", () => {
         );
         expectRejected(outcome, "RevisionConflict");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects TerminalLifecycleMutation(Workspace) when the consumer work's workspace is Retired", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -337,12 +337,12 @@ describe("-declare-dependency", () => {
         );
         expectRejected(outcome, "TerminalLifecycleMutation");
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("rejects cross-Project / missing producer binding targets with AuthorityDenied", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         yield* seedOtherProject;
@@ -412,7 +412,7 @@ describe("-declare-dependency", () => {
         );
         expect(Number(rows[0]?.count ?? 0)).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

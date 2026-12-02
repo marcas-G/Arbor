@@ -17,9 +17,9 @@ import {
   waitForPublic,
 } from "../../../support/public-client.js";
 import {
-  createTrustedLocalP11FixtureEnvironment,
-  grantTrustedLocalP11Permission,
-  initializeTrustedLocalP11Worktree,
+  createTrustedLocalV11FixtureEnvironment,
+  grantTrustedLocalV11Permission,
+  initializeTrustedLocalV11Worktree,
 } from "../../../support/trusted-local-fixture.js";
 import { readApprovalSnapshot } from "./snapshot.js";
 
@@ -54,7 +54,7 @@ export const startExecutableApproval = async (
       ? `if (Test-Path -LiteralPath 'proof.txt') { Add-Content -LiteralPath '${effectLog}' -Value '${marker}'; mv -LiteralPath 'proof.txt' -Destination '${destination}'; Write-Output '${marker}' }`
       : `if [ -f proof.txt ]; then printf '%s\\n' '${marker}' >> '${effectLog}' && mv proof.txt '${destination}' && printf '%s\\n' '${marker}'; fi`;
 
-  const trustedLocalFixture = createTrustedLocalP11FixtureEnvironment();
+  const trustedLocalFixture = createTrustedLocalV11FixtureEnvironment();
   let releaseShellAction!: () => void;
   let markShellActionRequested!: () => void;
   const shellActionGate = new Promise<void>((resolveGate) => {
@@ -173,7 +173,7 @@ export const startExecutableApproval = async (
     Date.now() + 60 * 60_000,
   ).toISOString();
   if (qualification.trustedLocalSandboxPolicy === true) {
-    await initializeTrustedLocalP11Worktree({
+    await initializeTrustedLocalV11Worktree({
       databaseFile: fixture.databaseFile,
       projectId: project.projectId,
       workspaceId: project.rootWorkspaceId,
@@ -223,7 +223,7 @@ export const startExecutableApproval = async (
       throw new Error("P38 Work had no active Execution for P1 grant setup");
     }
     try {
-      await grantTrustedLocalP11Permission({
+      await grantTrustedLocalV11Permission({
         client,
         projectId: project.projectId,
         executionId,

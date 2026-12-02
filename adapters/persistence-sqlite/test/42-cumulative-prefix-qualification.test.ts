@@ -10,9 +10,9 @@ import {
   HISTORICAL_SCHEMA42_SUFFIX_MIGRATIONS,
 } from "../../../tests/support/schema-prefix-contract.js";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
   acquireMaintenanceWriterExclusion,
@@ -20,21 +20,21 @@ import {
   DatabaseWriterLockClient,
   databaseWriterLockLayer,
   type MigrationFile,
-  P38_MIGRATIONS,
-  P39_MAINTENANCE_MIGRATION_MANIFEST,
-  P39_MAINTENANCE_MIGRATIONS,
-  P39_RECONCILIATION_MIGRATION,
-  P40_TOOL_OBSERVATION_REPLAY_MIGRATION,
-  P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
-  P41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT,
-  P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,
-  P42_PROJECT_RESOURCE_SOURCE_MIGRATION,
   preparePrimaryDatabasePath,
   releaseDatabaseWriterPermit,
   runMigrations,
-  runP39SqliteMaintenance,
+  runV39SqliteMaintenance,
   splitStatements,
   layer as sqliteLayer,
+  V38_MIGRATIONS,
+  V39_MAINTENANCE_MIGRATION_MANIFEST,
+  V39_MAINTENANCE_MIGRATIONS,
+  V39_RECONCILIATION_MIGRATION,
+  V40_TOOL_OBSERVATION_REPLAY_MIGRATION,
+  V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
+  V41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT,
+  V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,
+  V42_PROJECT_RESOURCE_SOURCE_MIGRATION,
 } from "../src/index.js";
 
 const projectId = "prj_cumulative_prefix";
@@ -67,7 +67,7 @@ const legacyApproval = {
 } as const;
 
 const cumulativeDescriptors: ReadonlyArray<MigrationFile> = [
-  P39_RECONCILIATION_MIGRATION,
+  V39_RECONCILIATION_MIGRATION,
   ...HISTORICAL_SCHEMA42_SUFFIX_MIGRATIONS,
 ];
 
@@ -95,8 +95,8 @@ const descriptorPins: Readonly<
 const assertDescriptorPrefixAndFingerprint = () => {
   const currentIds = CURRENT_MIGRATIONS.map(({ id }) => id);
   expect(CURRENT_MIGRATIONS.at(-1)?.id).toBe(59);
-  expect(currentIds.slice(0, P38_MIGRATIONS.length)).toEqual(
-    P38_MIGRATIONS.map(({ id }) => id),
+  expect(currentIds.slice(0, V38_MIGRATIONS.length)).toEqual(
+    V38_MIGRATIONS.map(({ id }) => id),
   );
   expect(currentIds.filter((id) => id >= 40)).toEqual([
     ...CURRENT_SCHEMA45_SUFFIX_IDS,
@@ -116,8 +116,8 @@ const assertDescriptorPrefixAndFingerprint = () => {
     59,
   ]);
   expect(CURRENT_MIGRATIONS.some(({ id }) => id === 39)).toBe(false);
-  expect(P39_MAINTENANCE_MIGRATIONS.map(({ id }) => id)).toEqual([37, 38, 39]);
-  expect(P39_MAINTENANCE_MIGRATION_MANIFEST[39]?.sha256).toBe(
+  expect(V39_MAINTENANCE_MIGRATIONS.map(({ id }) => id)).toEqual([37, 38, 39]);
+  expect(V39_MAINTENANCE_MIGRATION_MANIFEST[39]?.sha256).toBe(
     descriptorPins[39]?.sha256,
   );
   expect(cumulativeDescriptors.map(({ id }) => id)).toEqual([39, 40, 41, 42]);
@@ -140,18 +140,18 @@ const assertDescriptorPrefixAndFingerprint = () => {
   }
 
   const p41DdlSha256 = sha256Hex(
-    P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL.trim(),
+    V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL.trim(),
   );
   expect(
     sha256Hex(
       [
         "41",
-        P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION.name,
+        V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION.name,
         p41DdlSha256,
       ].join("\n"),
     ),
-  ).toBe(P41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT);
-  expect(P41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT).toBe(
+  ).toBe(V41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT);
+  expect(V41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT).toBe(
     "1c4b30b9fc08569c8b50a9333ea115562a2ac93ee81cc869cda97d5fe75149a1",
   );
 };
@@ -164,11 +164,11 @@ const runPrimary = <A>(
     Effect.scoped(Effect.provide(effect, sqliteLayer({ filename }))),
   );
 
-const seedP38ProjectAndApproval = (filename: string) =>
+const seedV38ProjectAndApproval = (filename: string) =>
   runPrimary(
     filename,
     Effect.gen(function* () {
-      yield* runMigrations(P38_MIGRATIONS);
+      yield* runMigrations(V38_MIGRATIONS);
       const sql = yield* SqlClient;
       yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -239,7 +239,7 @@ const seedP38ProjectAndApproval = (filename: string) =>
     }),
   );
 
-const withP39MaintenanceWriter = <A>(
+const withV39MaintenanceWriter = <A>(
   filename: string,
   effect: Effect.Effect<A, unknown, SqlClient>,
 ) => {
@@ -270,7 +270,7 @@ const crashDescriptorTransaction = (
   migration: MigrationFile,
   expectedVersion: number,
 ) =>
-  withP39MaintenanceWriter(
+  withV39MaintenanceWriter(
     filename,
     Effect.gen(function* () {
       const sql = yield* SqlClient;
@@ -310,7 +310,7 @@ const applyDescriptorAndRecheckNoOp = (
   migration: MigrationFile,
   expectedVersion: number,
 ) =>
-  withP39MaintenanceWriter(
+  withV39MaintenanceWriter(
     filename,
     Effect.gen(function* () {
       const sql = yield* SqlClient;
@@ -337,8 +337,8 @@ const applyDescriptorAndRecheckNoOp = (
     }),
   );
 
-const expectP42PrefixGate = (filename: string, expectedVersion: number) =>
-  withP39MaintenanceWriter(
+const expectV42PrefixGate = (filename: string, expectedVersion: number) =>
+  withV39MaintenanceWriter(
     filename,
     Effect.gen(function* () {
       const sql = yield* SqlClient;
@@ -347,7 +347,7 @@ const expectP42PrefixGate = (filename: string, expectedVersion: number) =>
       );
       expect(Number(before[0]?.user_version ?? 0)).toBe(expectedVersion);
       const rejected = yield* Effect.flip(
-        runMigrations([P42_PROJECT_RESOURCE_SOURCE_MIGRATION]),
+        runMigrations([V42_PROJECT_RESOURCE_SOURCE_MIGRATION]),
       );
       expect(rejected).toMatchObject({
         _tag: "SqliteAdapterError",
@@ -391,7 +391,7 @@ const expectVersionAndResourceColumn = (
     return result;
   });
 
-const expectP39AdmissionGuard = (filename: string) =>
+const expectV39AdmissionGuard = (filename: string) =>
   runPrimary(
     filename,
     Effect.gen(function* () {
@@ -427,7 +427,7 @@ const summarizeLockFailure = (cause: unknown, depth = 0): string => {
 
 describe("test-only maintenance cumulative prefix qualification 0039–0042", () => {
   it("applies the configured writer-lock busy timeout before initialization reads", async () => {
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".database-writer-lock-timeout-",
     );
@@ -435,7 +435,7 @@ describe("test-only maintenance cumulative prefix qualification 0039–0042", ()
     let blockerExit: Promise<void> | undefined;
     try {
       const primary = join(directory, "primary.sqlite");
-      createP39PrivateTestFile(primary);
+      createV39PrivateTestFile(primary);
       const prepared = preparePrimaryDatabasePath(primary);
       if (!("writerLockFilename" in prepared)) {
         throw new Error(`P39 test DB path rejected: ${prepared.code}`);
@@ -512,53 +512,53 @@ describe("test-only maintenance cumulative prefix qualification 0039–0042", ()
         blocker.kill();
         await blockerExit;
       }
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     }
   }, 120_000);
 
   it("rolls back/restarts each exact descriptor and preserves the Project/approval prefix through 0042", async () => {
     assertDescriptorPrefixAndFingerprint();
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".p39-42-cumulative-qualification-",
     );
     const filename = join(directory, "primary.sqlite");
     const sidecar = join(directory, "reports.sqlite");
     try {
-      createP39PrivateTestFile(filename);
-      const seeded = await seedP38ProjectAndApproval(filename);
+      createV39PrivateTestFile(filename);
+      const seeded = await seedV38ProjectAndApproval(filename);
       expect(seeded).toEqual({ version: 38, hasResourceSource: false });
-      await expectP42PrefixGate(filename, 38);
+      await expectV42PrefixGate(filename, 38);
 
       const p39Crash = await crashDescriptorTransaction(
         filename,
-        P39_RECONCILIATION_MIGRATION,
+        V39_RECONCILIATION_MIGRATION,
         38,
       );
       expect(Exit.isFailure(p39Crash)).toBe(true);
       await expectVersionAndResourceColumn(filename, 38, false);
 
       await Effect.runPromise(
-        runP39SqliteMaintenance({
+        runV39SqliteMaintenance({
           primaryFilename: filename,
           sidecarFilename: sidecar,
           protectedStoreFilenames: [],
         }),
       );
       await expectVersionAndResourceColumn(filename, 39, false);
-      await expectP39AdmissionGuard(filename);
-      await expectP42PrefixGate(filename, 39);
+      await expectV39AdmissionGuard(filename);
+      await expectV42PrefixGate(filename, 39);
 
       const p40Crash = await crashDescriptorTransaction(
         filename,
-        P40_TOOL_OBSERVATION_REPLAY_MIGRATION,
+        V40_TOOL_OBSERVATION_REPLAY_MIGRATION,
         39,
       );
       expect(Exit.isFailure(p40Crash)).toBe(true);
       await expectVersionAndResourceColumn(filename, 39, false);
       const p40 = await applyDescriptorAndRecheckNoOp(
         filename,
-        P40_TOOL_OBSERVATION_REPLAY_MIGRATION,
+        V40_TOOL_OBSERVATION_REPLAY_MIGRATION,
         39,
       );
       expect(p40).toEqual({
@@ -567,20 +567,20 @@ describe("test-only maintenance cumulative prefix qualification 0039–0042", ()
         version: 40,
         foreignKeyViolations: 0,
       });
-      await expectP39AdmissionGuard(filename);
+      await expectV39AdmissionGuard(filename);
 
-      await expectP42PrefixGate(filename, 40);
+      await expectV42PrefixGate(filename, 40);
 
       const p41Crash = await crashDescriptorTransaction(
         filename,
-        P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,
+        V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,
         40,
       );
       expect(Exit.isFailure(p41Crash)).toBe(true);
       await expectVersionAndResourceColumn(filename, 40, false);
       const p41 = await applyDescriptorAndRecheckNoOp(
         filename,
-        P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,
+        V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,
         40,
       );
       expect(p41).toEqual({
@@ -589,18 +589,18 @@ describe("test-only maintenance cumulative prefix qualification 0039–0042", ()
         version: 41,
         foreignKeyViolations: 0,
       });
-      await expectP39AdmissionGuard(filename);
+      await expectV39AdmissionGuard(filename);
 
       const p42Crash = await crashDescriptorTransaction(
         filename,
-        P42_PROJECT_RESOURCE_SOURCE_MIGRATION,
+        V42_PROJECT_RESOURCE_SOURCE_MIGRATION,
         41,
       );
       expect(Exit.isFailure(p42Crash)).toBe(true);
       await expectVersionAndResourceColumn(filename, 41, false);
       const p42 = await applyDescriptorAndRecheckNoOp(
         filename,
-        P42_PROJECT_RESOURCE_SOURCE_MIGRATION,
+        V42_PROJECT_RESOURCE_SOURCE_MIGRATION,
         41,
       );
       expect(p42).toEqual({
@@ -609,7 +609,7 @@ describe("test-only maintenance cumulative prefix qualification 0039–0042", ()
         version: 42,
         foreignKeyViolations: 0,
       });
-      await expectP39AdmissionGuard(filename);
+      await expectV39AdmissionGuard(filename);
 
       const final = await runPrimary(
         filename,
@@ -765,7 +765,7 @@ describe("test-only maintenance cumulative prefix qualification 0039–0042", ()
         expect(JSON.stringify(final.p41Null.cause)).toContain('"errcode":1299');
       }
     } finally {
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     }
   }, 300_000);
 });

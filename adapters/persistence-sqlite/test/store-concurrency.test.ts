@@ -22,10 +22,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
@@ -85,7 +85,7 @@ const makeInfrastructure = (databaseFile: string) => {
 };
 
 const seedDatabase = Effect.gen(function* () {
-  yield* runMigrations(P36_MIGRATIONS);
+  yield* runMigrations(V36_MIGRATIONS);
   const sql = yield* SqlClient;
   yield* sql.withTransaction(
     Effect.gen(function* () {

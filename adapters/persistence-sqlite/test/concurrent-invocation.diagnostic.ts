@@ -27,10 +27,10 @@ import type { ToolExecutor } from "../../../packages/tool-runtime/src/index.js";
 import { ToolRuntimeLive } from "../../../packages/tool-runtime/src/index.js";
 import {
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
@@ -224,7 +224,7 @@ describe("SQLite concurrent ToolInvocationId reentry", () => {
     );
 
     const program = Effect.gen(function* () {
-      yield* runMigrations(P36_MIGRATIONS);
+      yield* runMigrations(V36_MIGRATIONS);
       yield* seedExecution;
       const invoke = () =>
         Effect.match(

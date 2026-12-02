@@ -20,8 +20,8 @@ import {
 import { validateProtectedDirectory } from "@arbor/persistence-sqlite";
 import { describe, expect, it } from "vitest";
 import {
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   setPrivateWindowsAcl,
 } from "../../../tests/support/windows-deployment-qualification.js";
 
@@ -110,7 +110,7 @@ const childPath = fileURLToPath(
 );
 
 const windowsQualificationAvailable = (() => {
-  const root = makeP39PrivateTestDirectory(
+  const root = makeV39PrivateTestDirectory(
     tmpdir(),
     "arbor-sandbox-p39-qualification-",
     false,
@@ -118,7 +118,7 @@ const windowsQualificationAvailable = (() => {
   try {
     return validateProtectedDirectory(root);
   } finally {
-    removeP39PrivateTestDirectory(root);
+    removeV39PrivateTestDirectory(root);
   }
 })();
 
@@ -139,7 +139,7 @@ describe.skipIf(!windowsQualificationAvailable)(
     ] as const)(
       "%s survives exact process kill/restart without V2 fallback",
       (stage) => {
-        const root = makeP39PrivateTestDirectory(
+        const root = makeV39PrivateTestDirectory(
           tmpdir(),
           `arbor-d2-v3-${stage}-`,
         );
@@ -221,7 +221,7 @@ describe.skipIf(!windowsQualificationAvailable)(
             }
           }
         } finally {
-          removeP39PrivateTestDirectory(root);
+          removeV39PrivateTestDirectory(root);
         }
       },
       120_000,

@@ -19,12 +19,12 @@ import {
   CompletionHoldReadLive,
   ExecutionRepositoryLive,
   layer,
-  P7_MIGRATIONS,
-  P8_MIGRATIONS,
-  P12_MIGRATIONS,
-  P25_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V7_MIGRATIONS,
+  V8_MIGRATIONS,
+  V12_MIGRATIONS,
+  V25_MIGRATIONS,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
@@ -97,7 +97,7 @@ describe("completion-claim and hold-read faces (scheduler SQL isolation)", () =>
     "returns episode-bound claims with their binding revision and skips non-Work settlements",
     () =>
       Effect.gen(function* () {
-        yield* runMigrations(P25_MIGRATIONS);
+        yield* runMigrations(V25_MIGRATIONS);
         yield* seedProject;
         yield* seedEpisodeClaim(workA, 2);
         yield* seedOtherCompleted;
@@ -121,17 +121,17 @@ describe("completion-claim and hold-read faces (scheduler SQL isolation)", () =>
       Effect.gen(function* () {
         const read = yield* CompletionHoldRead;
         // v1–v7: no verifications / work_acceptances tables yet.
-        yield* runMigrations(P7_MIGRATIONS);
+        yield* runMigrations(V7_MIGRATIONS);
         expect(yield* read.available).toBe(false);
         // v8 creates verifications + work_acceptances.
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         expect(yield* read.available).toBe(true);
       }).pipe(Effect.provide(makeApp())),
   );
 
   it.effect("a fresh current-schema database carries the hold faces", () =>
     Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       const read = yield* CompletionHoldRead;
       expect(yield* read.available).toBe(true);
       const tx = yield* TransactionPort;

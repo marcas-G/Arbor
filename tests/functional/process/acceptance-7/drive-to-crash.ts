@@ -14,9 +14,9 @@ import {
   waitForPublic,
 } from "../../support/public-client.js";
 import {
-  commitTrustedLocalP11Policy,
-  grantTrustedLocalP11Permission,
-  initializeTrustedLocalP11Worktree,
+  commitTrustedLocalV11Policy,
+  grantTrustedLocalV11Permission,
+  initializeTrustedLocalV11Worktree,
 } from "../../support/trusted-local-fixture.js";
 import type {
   Ah7AdmittedContext,
@@ -29,8 +29,8 @@ import {
   readEffectAttempts,
   readExecutableApprovalAfterRecovery,
   readExecutionProviderTurns,
-  readP4InvocationApprovalBinding,
-  readP39RecoveryBinding,
+  readV4InvocationApprovalBinding,
+  readV39RecoveryBinding,
   reconciliationChild,
   waitForExactShellApproval,
 } from "./support.js";
@@ -62,7 +62,7 @@ export const admitAh7WorkAndApproveShell = async (
     "AH7 shell intent ambiguity",
     { resourceSelection: "Profile" },
   );
-  await initializeTrustedLocalP11Worktree({
+  await initializeTrustedLocalV11Worktree({
     databaseFile: fixture.databaseFile,
     projectId: project.projectId,
     workspaceId: project.rootWorkspaceId,
@@ -211,7 +211,7 @@ export const admitAh7WorkAndApproveShell = async (
   const sandboxPolicyGrantExpiresAt = new Date(
     Date.now() + 60 * 60_000,
   ).toISOString();
-  await grantTrustedLocalP11Permission({
+  await grantTrustedLocalV11Permission({
     client,
     projectId: project.projectId,
     executionId: pregrantedExecutionId,
@@ -219,8 +219,8 @@ export const admitAh7WorkAndApproveShell = async (
   });
   releaseSteeredShellResponse();
 
-  const commitCurrentP11Policy = async (executionId: string) => {
-    const { snapshot } = await commitTrustedLocalP11Policy({
+  const commitCurrentV11Policy = async (executionId: string) => {
+    const { snapshot } = await commitTrustedLocalV11Policy({
       client,
       baseUrl: fixture.baseUrl,
       databaseFile: fixture.databaseFile,
@@ -268,7 +268,7 @@ export const admitAh7WorkAndApproveShell = async (
     executableApproval,
     sandboxPolicyGrantExpiresAt,
     pregrantedExecutionId,
-    commitCurrentP11Policy,
+    commitCurrentV11Policy,
   });
 };
 
@@ -314,7 +314,7 @@ export const reachAh7BoundaryAndCrash = async (
     expect(hit.executionId).toBe(pregrantedExecutionId);
     await fixture.crash();
     expect(
-      readP4InvocationApprovalBinding(
+      readV4InvocationApprovalBinding(
         fixture.databaseFile,
         hit.executionId,
         hit.invocationId,
@@ -336,10 +336,10 @@ export const reachAh7BoundaryAndCrash = async (
         ARBOR_TICK_INTERVAL_MS: "3600000",
       },
     });
-    await ctx.commitCurrentP11Policy(hit.executionId);
+    await ctx.commitCurrentV11Policy(hit.executionId);
     const parked = durableSnapshot(fixture.databaseFile);
     expect(
-      readP4InvocationApprovalBinding(
+      readV4InvocationApprovalBinding(
         fixture.databaseFile,
         hit.executionId,
         hit.invocationId,
@@ -379,7 +379,7 @@ export const reachAh7BoundaryAndCrash = async (
     await fixture.crash();
     policyCommandDaemonStopped = true;
   } else {
-    await ctx.commitCurrentP11Policy(pregrantedExecutionId);
+    await ctx.commitCurrentV11Policy(pregrantedExecutionId);
     try {
       const observed = await waitForPublic(
         async () => ({
@@ -422,7 +422,7 @@ export const reachAh7BoundaryAndCrash = async (
       callRef: targetCallRef,
     };
   }
-  const bindingBeforeRecovery = readP39RecoveryBinding(
+  const bindingBeforeRecovery = readV39RecoveryBinding(
     fixture.databaseFile,
     targetInvocationId,
   );
@@ -430,7 +430,7 @@ export const reachAh7BoundaryAndCrash = async (
     fixture.databaseFile,
     targetInvocationId,
   );
-  const crashedInvocationBinding = readP4InvocationApprovalBinding(
+  const crashedInvocationBinding = readV4InvocationApprovalBinding(
     fixture.databaseFile,
     targetExecutionId,
     hit.invocationId,
@@ -463,7 +463,7 @@ export const reachAh7BoundaryAndCrash = async (
     .map((region) => region.resourceSpaceId)
     .sort();
   expect(resolvedRegionIds).toEqual([...approvedResourceIds].sort());
-  const p39RecoveryBinding = readP39RecoveryBinding(
+  const p39RecoveryBinding = readV39RecoveryBinding(
     fixture.databaseFile,
     hit.invocationId,
   );

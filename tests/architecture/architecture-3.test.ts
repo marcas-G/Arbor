@@ -189,7 +189,7 @@ describe("package DAG", () => {
   });
 
   it("allows the provider-fake adapter only domain/ports", () => {
-    expect([...depsOf("provider-fake")].sort()).toEqual(["domain", "ports"]);
+    expect([...depsOf("provider-fake")].sort()).toEqual(["ports"]);
   });
 });
 

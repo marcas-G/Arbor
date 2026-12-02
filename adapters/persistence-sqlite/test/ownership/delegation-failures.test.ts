@@ -11,7 +11,7 @@ import { it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
-import { P35_MIGRATIONS, runMigrations } from "../../src/index.js";
+import { runMigrations, V35_MIGRATIONS } from "../../src/index.js";
 import {
   childWorkspaceId,
   competingWorkspaceId,
@@ -51,7 +51,7 @@ describe("ownership write service", () => {
           lastSequence: () => Effect.succeed(0),
         });
         const program = Effect.gen(function* () {
-          yield* runMigrations(P35_MIGRATIONS);
+          yield* runMigrations(V35_MIGRATIONS);
           yield* seed;
           yield* seedDelegatedOwnershipIntent();
           const ownership = yield* OwnershipWriteService;
@@ -111,7 +111,7 @@ describe("ownership write service", () => {
 
   it("rejects a stale Parent Workspace revision before any delegation write", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seed;
       yield* seedDelegatedOwnershipIntent();
       const sql = yield* SqlClient;
@@ -159,7 +159,7 @@ describe("ownership write service", () => {
 
   it("rejects a globally overlapping effective post-image without partial ownership writes", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seed;
       yield* seedDelegatedOwnershipIntent();
       yield* seedCompetingDelegatedScopeOwner;

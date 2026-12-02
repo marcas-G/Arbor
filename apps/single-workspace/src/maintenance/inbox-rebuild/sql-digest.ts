@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import {
   CURRENT_MIGRATIONS,
   type MaintenanceSqlClient,
-  P38_MIGRATIONS,
-  P39_MAINTENANCE_MIGRATIONS,
   runMigrations,
   splitStatements,
   layer as sqliteLayer,
+  V38_MIGRATIONS,
+  V39_MAINTENANCE_MIGRATIONS,
 } from "@arbor/persistence-sqlite";
 import { RETRY_VERIFICATION_UNBOUND_LEGACY_SUMMARY } from "@arbor/ports";
 import { Effect, Layer } from "effect";
@@ -348,8 +348,8 @@ export const deriveTrustedSchema48Signature = (): Promise<string> => {
       Effect.provide(
         Effect.gen(function* () {
           const client = yield* SqlClient;
-          yield* runMigrations(P38_MIGRATIONS, { allowOfflineOnly: true });
-          const writerLockMigration = P39_MAINTENANCE_MIGRATIONS.find(
+          yield* runMigrations(V38_MIGRATIONS, { allowOfflineOnly: true });
+          const writerLockMigration = V39_MAINTENANCE_MIGRATIONS.find(
             ({ id }) => id === 39,
           );
           if (writerLockMigration === undefined)

@@ -5,7 +5,7 @@ import {
   layer,
   runMigrations,
 } from "../../adapters/persistence-sqlite/src/index.js";
-import { P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION } from "../../adapters/persistence-sqlite/src/workspace-sandbox-authorization-migration.js";
+import { V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION } from "../../adapters/persistence-sqlite/src/workspace-sandbox-authorization-migration.js";
 import { AuthorityResolverPort } from "../../packages/application/src/authority-resolver.js";
 import type { BindWorkspaceSandboxPolicyPayload } from "../../packages/application/src/commands/bind-workspace-sandbox-policy.js";
 import type { DecideSandboxPolicyPreparation } from "../../packages/application/src/commands/decide-sandbox-policy.js";
@@ -51,7 +51,7 @@ export const atomicallyCommitsAndReplaysV3Policy = async (): Promise<void> => {
     const legacy = seedLegacySandboxDecision(fixture.databaseFilename);
     await Effect.runPromise(
       Effect.provide(
-        runMigrations([P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION], {
+        runMigrations([V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename: fixture.databaseFilename }),

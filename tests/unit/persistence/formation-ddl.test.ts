@@ -6,9 +6,9 @@ import {
   InboxProjectionStoreLive,
   layer,
   MessageStoreLive,
-  P6_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V6_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   admitFormationProposal,
@@ -53,7 +53,7 @@ const run = <A, E, R>(
     Effect.scoped(
       Effect.provide(
         Effect.gen(function* () {
-          yield* runMigrations(P6_MIGRATIONS);
+          yield* runMigrations(V6_MIGRATIONS);
           const tx = yield* TransactionPort;
           return yield* tx.transact(program);
         }) as Effect.Effect<A, E, SqlClient>,

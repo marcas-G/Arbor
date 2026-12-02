@@ -9,14 +9,14 @@ import {
   IdGeneratorLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
-  P36_MIGRATIONS,
   ProjectRepositoryLive,
   RuntimeClockLive,
   runMigrations,
   SessionRepositoryLive,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
+  V36_MIGRATIONS,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
@@ -454,8 +454,8 @@ describe("-acceptance", () => {
       Effect.gen(function* () {
         // Story E executes the current P4 tool pipeline: preserve its P12
         // fixture start and upgrade it before admission-state reads/writes.
-        yield* runMigrations(P12_MIGRATIONS);
-        yield* runMigrations(P36_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
+        yield* runMigrations(V36_MIGRATIONS);
         yield* seedStoryE;
         // ReadOnly: crash before the effect — nothing happened externally;
         // the crashed invocation settles the actual (no-op) outcome and a

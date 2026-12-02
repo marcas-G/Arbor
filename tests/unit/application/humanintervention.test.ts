@@ -4,8 +4,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type AcceptWorkOutcomePayload,
@@ -54,14 +54,14 @@ import {
   WorkRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 /** P10-010 — HumanInterventionApplied emission wiring (P10 `06` §2):
@@ -88,7 +88,7 @@ const mission: VerificationMission = {
 };
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -175,7 +175,7 @@ const submitSteer = (
 
 describe("steer emission (P6 inherited evolution, 06 §2)", () => {
   it("human Normal steer: WorkSteered (frozen P6 shape) + HumanInterventionApplied(Steer) paired same-transaction (one causedByCommandId)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
@@ -209,12 +209,12 @@ describe("steer emission (P6 inherited evolution, 06 §2)", () => {
         expect(steered[0]?.causedByCommandId).toBe(commandId);
         expect(interventions[0]?.causedByCommandId).toBe(commandId);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("Critical steer emits kind=CriticalSteer; replay of the same commandId adds zero facts (fire-once by receipt)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
@@ -241,12 +241,12 @@ describe("steer emission (P6 inherited evolution, 06 §2)", () => {
         expect(interventions[0]?.payload.kind).toBe("CriticalSteer");
         expect(yield* journalCount("WorkSteered")).toBe(1);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("agent-principal steer is rejected before mutation: zero events of either type", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
@@ -261,7 +261,7 @@ describe("steer emission (P6 inherited evolution, 06 §2)", () => {
         expect(yield* journalCount("WorkSteered")).toBe(0);
         expect(yield* journalCount("HumanInterventionApplied")).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });
@@ -283,7 +283,7 @@ const interventionFactsOf = (outcome: {
 
 describe("governance emission set (four human-originated commands)", () => {
   it("RecordDecision (formation approval): human branch pairs DecisionRecorded + HumanInterventionApplied(GovernanceDecision); agent branch emits nothing", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -393,12 +393,12 @@ describe("governance emission set (four human-originated commands)", () => {
           expect(interventionFactsOf(agent)).toHaveLength(0);
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("AcceptWorkOutcome human branch pairs WorkOutcomeAccepted + the fact (target = work's workspace)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -466,12 +466,12 @@ describe("governance emission set (four human-originated commands)", () => {
           expect(fact.causedByCommandId).toBe(CMD("0000000000d1"));
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("AcceptWorkOutcome agent submission commits the acceptance with zero intervention facts", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -529,12 +529,12 @@ describe("governance emission set (four human-originated commands)", () => {
           expect(interventionFactsOf(agent)).toHaveLength(0);
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("WithdrawDependency / MarkDependencyUnfulfillable: human branches emit the fact (target = consumer workspace); agent branches emit nothing", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -681,7 +681,7 @@ describe("governance emission set (four human-originated commands)", () => {
           expect(interventionFactsOf(agentMark)).toHaveLength(0);
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

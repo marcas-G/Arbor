@@ -9,8 +9,8 @@ import {
   EnvironmentRevisionAdvancementLive,
 } from "../../../adapters/persistence-sqlite/src/environment-advancement.js";
 import {
-  P16_MIGRATIONS,
   runMigrations,
+  V16_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { WorkspaceKnowledgePortLive } from "../../../apps/single-workspace/src/runtime/workspace-knowledge.js";
 import { WorkspacePlacementPortLive } from "../../../apps/single-workspace/src/runtime/workspace-placement.js";
@@ -69,7 +69,7 @@ describe("GQ4b ControlBasis environmentRevision service-internal read", () => {
     const { app, recorded } = makeApp();
     const settlement = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         yield* seed;
         const store = yield* EnvironmentRevisionStore;
         const tx = yield* TransactionPort;
@@ -86,7 +86,7 @@ describe("GQ4b ControlBasis environmentRevision service-internal read", () => {
     const { app, recorded } = makeApp();
     const settlement = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         yield* seed;
         return yield* drive(0);
       }),
@@ -100,7 +100,7 @@ describe("GQ4b ControlBasis environmentRevision service-internal read", () => {
     const { app, recorded } = makeApp();
     const settlement = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         yield* seed;
         const store = yield* EnvironmentRevisionStore;
         const advancement = yield* EnvironmentRevisionAdvancement;

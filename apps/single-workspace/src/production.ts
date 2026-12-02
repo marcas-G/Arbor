@@ -21,8 +21,8 @@ import {
 import {
   CURRENT_MIGRATIONS,
   makeProjectAttentionProjectionStore,
-  P10_ATTENTION_CONSUMER_ID,
   runMigrations,
+  V10_ATTENTION_CONSUMER_ID,
 } from "@arbor/persistence-sqlite";
 import {
   AttentionPollStore,
@@ -365,11 +365,11 @@ export const ProductionDaemonServiceLive = (
           }
           dynamicConsumers.push(
             {
-              consumerId: P10_ATTENTION_CONSUMER_ID,
+              consumerId: V10_ATTENTION_CONSUMER_ID,
               projectId,
               batchSize: config.batchSize ?? 50,
               poll: pollOnce(
-                P10_ATTENTION_CONSUMER_ID,
+                V10_ATTENTION_CONSUMER_ID,
                 projectId,
                 config.batchSize ?? 50,
                 {
@@ -454,10 +454,10 @@ export const ProductionDaemonServiceLive = (
       });
 
       consumers.push({
-        consumerId: P10_ATTENTION_CONSUMER_ID,
+        consumerId: V10_ATTENTION_CONSUMER_ID,
         batchSize: attentionPollPolicy.eventBatchSize,
         poll: runAttentionPollOnce(
-          P10_ATTENTION_CONSUMER_ID,
+          V10_ATTENTION_CONSUMER_ID,
           attentionPollPolicy,
           {
             tx,

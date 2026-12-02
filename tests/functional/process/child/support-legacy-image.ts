@@ -10,8 +10,8 @@ import {
   createSchema44TestDatabase,
 } from "../../../support/schema44-database.js";
 import {
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../../support/windows-deployment-qualification.js";
 
 export const schemaSnapshot = (db: DatabaseSync) => {
@@ -76,17 +76,17 @@ const projectCurrentSchemaIntoSchema44Image = (
       );
     }
 
-    const sourceP52Ledger = source
+    const sourceV52Ledger = source
       .prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='work_contract_revisions'",
       )
       .get();
-    const targetP52Ledger = target
+    const targetV52Ledger = target
       .prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='work_contract_revisions'",
       )
       .get();
-    if (sourceP52Ledger === undefined || targetP52Ledger !== undefined) {
+    if (sourceV52Ledger === undefined || targetV52Ledger !== undefined) {
       throw new Error(
         "P52 history must be present in the current schema source and absent from the schema-44 projection",
       );
@@ -224,7 +224,7 @@ const projectCurrentSchemaIntoSchema44Image = (
   }
 };
 
-const qualifyLegacyP39ShortPaths = (input: {
+const qualifyLegacyV39ShortPaths = (input: {
   readonly root: string;
   readonly databaseFilename: string;
   readonly p39ReportFilename: string;
@@ -315,18 +315,18 @@ const qualifyLegacyP39ShortPaths = (input: {
   }
 };
 
-export const makePreBindingP32Copy = async (
+export const makePreBindingV32Copy = async (
   currentSource: string,
   target: string,
   priorCommittedCommandId: string,
 ): Promise<string> => {
-  const shortTempRoot = makeP39PrivateTestDirectory(process.cwd(), ".arb-p39-");
+  const shortTempRoot = makeV39PrivateTestDirectory(process.cwd(), ".arb-p39-");
   try {
     const schema44 = await createSchema44TestDatabase({
       parentDirectory: shortTempRoot,
       prefix: "v44-",
       beforeP39Maintenance: (paths) =>
-        qualifyLegacyP39ShortPaths({ root: shortTempRoot, ...paths }),
+        qualifyLegacyV39ShortPaths({ root: shortTempRoot, ...paths }),
     });
     try {
       projectCurrentSchemaIntoSchema44Image(
@@ -338,8 +338,8 @@ export const makePreBindingP32Copy = async (
         parentDirectory: shortTempRoot,
         prefix: "v42-",
         beforeP39Maintenance: (paths) =>
-          qualifyLegacyP39ShortPaths({ root: shortTempRoot, ...paths }),
-        seedP38: (p38Filename) =>
+          qualifyLegacyV39ShortPaths({ root: shortTempRoot, ...paths }),
+        seedV38: (p38Filename) =>
           copySchema44RowsIntoP38Seed(schema44.databaseFilename, p38Filename),
       });
       try {
@@ -391,7 +391,7 @@ export const makePreBindingP32Copy = async (
       schema44.cleanup();
     }
   } finally {
-    removeP39PrivateTestDirectory(shortTempRoot);
+    removeV39PrivateTestDirectory(shortTempRoot);
   }
 
   const p32Db = new DatabaseSync(target, { readOnly: true });

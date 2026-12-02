@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   databaseWriterLockFilename,
-  P39_REPORT_APPLICATION_ID,
-  P39_REPORT_USER_VERSION,
   RetryVerificationOriginRepositoryLive,
   layer as sqliteLayer,
   TransactionPortLive,
+  V39_REPORT_APPLICATION_ID,
+  V39_REPORT_USER_VERSION,
 } from "@arbor/persistence-sqlite";
 import {
   RetryVerificationOriginRepository,
@@ -394,8 +394,8 @@ export const raceOperatorSidecar = async (
       Object.values(
         racedReport.prepare(sql).get() as Record<string, number>,
       )[0];
-    expect(scalar("PRAGMA application_id")).toBe(P39_REPORT_APPLICATION_ID);
-    expect(scalar("PRAGMA user_version")).toBe(P39_REPORT_USER_VERSION);
+    expect(scalar("PRAGMA application_id")).toBe(V39_REPORT_APPLICATION_ID);
+    expect(scalar("PRAGMA user_version")).toBe(V39_REPORT_USER_VERSION);
     expect(
       scalar("SELECT COUNT(*) AS count FROM p39_migration_block_reports"),
     ).toBe(0);
@@ -496,8 +496,8 @@ export const qualifySidecarCrashRestart = async (
               .all(),
           ).toEqual([]);
         } else {
-          expect(applicationId).toBe(P39_REPORT_APPLICATION_ID);
-          expect(userVersion).toBe(P39_REPORT_USER_VERSION);
+          expect(applicationId).toBe(V39_REPORT_APPLICATION_ID);
+          expect(userVersion).toBe(V39_REPORT_USER_VERSION);
           expect(
             (
               sidecarDb

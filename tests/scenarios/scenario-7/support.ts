@@ -96,7 +96,7 @@ import {
   NoHoldWorkReadmissionGateStoreService,
 } from "../../../packages/testkit/src/index.js";
 import {
-  makeP7CommandHandlers,
+  makeV7CommandHandlers,
   p7Project,
   p7RootWorkspace,
   p7TestActor,
@@ -283,7 +283,7 @@ export const StoryRegistryLive: Layer.Layer<
         workWaits,
         readmissionGate: NoHoldWorkReadmissionGateStoreService,
       }),
-      ...makeP7CommandHandlers({
+      ...makeV7CommandHandlers({
         proposals,
         inbox,
         messages,

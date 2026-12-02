@@ -7,8 +7,8 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { makeBlobStorePortLive } from "../../../adapters/blob-local/src/index.js";
 import {
-  P6_MIGRATIONS,
   runMigrations,
+  V6_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type SendMessagePayload,
@@ -28,13 +28,13 @@ import {
   TransactionPort,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP6App,
+  makeV6App,
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
   p6TestActor,
   p6TestPrincipal,
-  runP6,
+  runV6,
 } from "../../support/workspace-harness.js";
 import { defineCapabilityTest, metadataFor } from "../harness.js";
 
@@ -119,13 +119,13 @@ describe("B06 L2 — BlobStore body to durable Message and Inbox", () => {
         },
       };
       const app = Layer.mergeAll(
-        makeP6App(databaseFile),
+        makeV6App(databaseFile),
         makeBlobStorePortLive(join(databaseDirectory, "blobs")),
       );
       try {
-        const result = await runP6(
+        const result = await runV6(
           Effect.gen(function* () {
-            yield* runMigrations(P6_MIGRATIONS);
+            yield* runMigrations(V6_MIGRATIONS);
             yield* p6SeedProject;
             yield* seedChildWorkspace;
             const blobStore = yield* BlobStorePort;

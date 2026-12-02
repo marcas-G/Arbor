@@ -1,12 +1,12 @@
 import type { MigrationFile } from "./migrate.js";
 
 /** Fixed descriptor fingerprint: SHA-256 of `48\nname\nSQL-SHA256`. */
-export const P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_FINGERPRINT =
+export const V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_FINGERPRINT =
   "2d5860493f471c226cafc54b7b6b4e75adaad1ff5ca3f19713ef106e5512c80f";
 
 /** Native OS Sandbox committed policy and grant issuer storage. It is applied
  * only by the offline schema-upgrade path after the exact schema-48 prefix. */
-export const P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION = {
+export const V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION = {
   id: 49,
   name: "sandbox_policy_and_grant_provenance",
   requiresUserVersion: 48,

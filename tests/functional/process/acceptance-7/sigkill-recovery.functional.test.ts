@@ -8,10 +8,10 @@ import type { Ah7CrashContext } from "./start-fixture.js";
 import {
   findExactSourceReturn,
   readEffectAttempts,
-  readP4InvocationApprovalBinding,
   readReconciliationFacts,
   readTestExternalEffects,
   readToolResultForCall,
+  readV4InvocationApprovalBinding,
   reconciliationChild,
   waitForReconciliationSourceReturn,
 } from "./support.js";
@@ -76,7 +76,7 @@ const runAh7SigkillRecovery = async (ctx: Ah7CrashContext): Promise<void> => {
       [],
     );
     expect(
-      readP4InvocationApprovalBinding(
+      readV4InvocationApprovalBinding(
         fixture.databaseFile,
         targetExecutionId,
         invocationId,
@@ -130,7 +130,7 @@ const runAh7SigkillRecovery = async (ctx: Ah7CrashContext): Promise<void> => {
     [],
   );
   expect(
-    readP4InvocationApprovalBinding(
+    readV4InvocationApprovalBinding(
       fixture.databaseFile,
       targetExecutionId,
       invocationId,
@@ -213,7 +213,7 @@ const runAh7SigkillRecovery = async (ctx: Ah7CrashContext): Promise<void> => {
       ),
     45_000,
   );
-  const recoveredBinding = readP4InvocationApprovalBinding(
+  const recoveredBinding = readV4InvocationApprovalBinding(
     fixture.databaseFile,
     targetExecutionId,
     invocationId,

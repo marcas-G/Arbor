@@ -11,7 +11,7 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P28_MIGRATIONS, P29_MIGRATIONS } from "../src/migrations.js";
+import { V28_MIGRATIONS, V29_MIGRATIONS } from "../src/migrations.js";
 import { PermissionGrantRepositoryLive } from "../src/permission-grant-repository.js";
 import { TransactionPortLive } from "../src/transaction.js";
 
@@ -26,12 +26,12 @@ describe("CAPA migration 0029 subject-bound PermissionGrant", () => {
       );
       yield* Effect.provide(
         Effect.gen(function* () {
-          yield* runMigrations(P28_MIGRATIONS);
+          yield* runMigrations(V28_MIGRATIONS);
           const sql = yield* SqlClient;
           yield* sql.unsafe(
             "INSERT INTO permission_grants (permission_grant_id, project_id, scope, issuer, lifetime, state) VALUES ('pgr_legacy','prj_test','AssignWork','user:admin','PT1H','Active')",
           );
-          yield* runMigrations(P29_MIGRATIONS);
+          yield* runMigrations(V29_MIGRATIONS);
 
           const legacy = yield* sql.unsafe<{ state: string }>(
             "SELECT state FROM permission_grants WHERE permission_grant_id = 'pgr_legacy'",

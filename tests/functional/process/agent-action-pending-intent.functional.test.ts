@@ -29,8 +29,8 @@ import {
   p4ImmutableBinding,
   pendingIntentProbeState,
   pendingIntentRecoveryReached,
-  type RawP4InvocationRow,
-  readRawP4InvocationRows,
+  type RawV4InvocationRow,
+  readRawV4InvocationRows,
 } from "./pending-intent-support.js";
 
 describe("AgentLoop and P4 tool intent process crash", () => {
@@ -339,7 +339,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
         pendingIntentProbeState.activePhase = "probe-daemon-exited";
         const crashed = durableSnapshot(fixture.databaseFile);
         pendingIntentProbeState.activePhase = "kill-snapshot-read";
-        const rawTargetInvocations = readRawP4InvocationRows(
+        const rawTargetInvocations = readRawV4InvocationRows(
           fixture.databaseFile,
           hit?.executionId ?? "",
         );
@@ -517,7 +517,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
         const recoveredTargetInvocations = recovered.toolInvocations.filter(
           (invocation) => invocation.execution_id === hit?.executionId,
         );
-        const recoveredRawInvocations = readRawP4InvocationRows(
+        const recoveredRawInvocations = readRawV4InvocationRows(
           fixture.databaseFile,
           hit?.executionId ?? "",
         );
@@ -645,7 +645,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
         }
         if (expectedCrash.p4Intent === "Pending") {
           expect(p4ImmutableBinding(recoveredRawInvocation)).toEqual(
-            p4ImmutableBinding(rawTargetInvocations[0] as RawP4InvocationRow),
+            p4ImmutableBinding(rawTargetInvocations[0] as RawV4InvocationRow),
           );
         } else if (
           expectedCrash.p4Intent === "Success" ||
