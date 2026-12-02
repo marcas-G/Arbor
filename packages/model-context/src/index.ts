@@ -7,6 +7,7 @@ export * from "./eval.js";
 export * from "./history-context.js";
 export * from "./model-catalog.js";
 export * from "./prepare-turn.js";
+export * from "./project-instructions.js";
 export * from "./projector.js";
 export * from "./prompt.js";
 export * from "./request-budget.js";

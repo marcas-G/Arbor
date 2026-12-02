@@ -40,9 +40,11 @@ import {
 import {
   resolvedModelBindingFingerprint,
   SandboxProcessPort,
+  TransactionPort,
+  WorkspaceRepository,
 } from "@arbor/ports";
 import { ProviderRuntimeLive } from "@arbor/provider-runtime";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { buildCommandAndToolFoundation } from "./composition/command-tool-foundation.js";
 import {
@@ -53,7 +55,6 @@ import {
 } from "./composition/config.js";
 import {
   buildBaseRepositoryLayers,
-  buildEmptySkillRegistryLayer,
   buildNativePosixSandboxPort,
   buildSecretStoreLayer,
   resolveProviderSelection,
@@ -65,6 +66,7 @@ import { DependencyAwareRunnableWorkSourceLive } from "./runtime/dependency-awar
 import { makeRuntimeInfo, RuntimeIdentity } from "./runtime/runtime-info.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox/sandbox-linux-qualification.js";
 import { ToolAuthorityResolverLive } from "./sandbox/tool-authority-resolver.js";
+import { buildFilesystemSkillRegistryLayer } from "./settings/workspace-customization-loader.js";
 
 export {
   type ProviderAdapterConfig,
@@ -199,7 +201,6 @@ const buildSingleWorkspaceLayerInternal = (
       false,
   );
   const liveCapability = wrapModelCapabilityHotReload(config, capability);
-  const skills = buildEmptySkillRegistryLayer();
   const repos = Layer.mergeAll(
     transactionPortLayer,
     Layer.provide(
@@ -210,6 +211,32 @@ const buildSingleWorkspaceLayerInternal = (
     ),
     Layer.provide(ToolObservationEvidenceStoreLive, infra),
     baseRepoBundle.baseRepos,
+  );
+  const skills = Layer.provide(
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const tx = yield* TransactionPort;
+        const workspaces = yield* WorkspaceRepository;
+        return buildFilesystemSkillRegistryLayer({
+          resolveWorkspaceRoot: (workspaceId) =>
+            Effect.match(tx.transact(workspaces.findById(workspaceId)), {
+              onFailure: () => undefined,
+              onSuccess: (found) => {
+                if (Option.isNone(found)) return undefined;
+                const address = found.value.resourceBoundary.addresses.find(
+                  (entry) =>
+                    (entry._tag === "FileTree" ||
+                      entry._tag === "GitWorktree") &&
+                    typeof entry.path === "string" &&
+                    entry.path.length > 0,
+                );
+                return address && "path" in address ? address.path : undefined;
+              },
+            }),
+        });
+      }),
+    ),
+    repos as never,
   );
   const authorityResolver = AuthorityResolverPortLive;
   const toolAuthority = Layer.provide(

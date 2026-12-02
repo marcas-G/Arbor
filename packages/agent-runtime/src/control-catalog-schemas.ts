@@ -419,6 +419,13 @@ export const SPAWN_SPECIALIST_SCHEMA = JSON.stringify({
       items: { type: "string" },
       description: "Optional constraints the specialist must respect.",
     },
+    agentProfile: {
+      type: "string",
+      minLength: 1,
+      maxLength: 128,
+      description:
+        "Optional custom read-only subagent role profile name from .arbor/agents/*.md.",
+    },
   },
   required: ["mission"],
 });

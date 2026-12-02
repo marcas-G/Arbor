@@ -8,6 +8,7 @@ import type {
   ExecutionActivity,
   ExecutionDriverError,
   ModelCapability,
+  ProjectInstructionDocument,
   ProviderCancellationSignal,
   ProviderExecutionPolicyOverrides,
   ProviderRuntimeProgress,
@@ -32,6 +33,11 @@ export interface ModelDecisionOptions {
     | ((executionId: string, event: ProviderRuntimeProgress) => void)
     | undefined;
   readonly qualificationProbe?: AgentLoopQualificationProbe;
+  /** Optional loader for target-workspace instruction files (`AGENTS.md`,
+   * `CLAUDE.md`, `.arbor/rules/*.md`) compiled at A5 (`Soft`). */
+  readonly loadProjectInstructions?: (
+    workspaceId: Execution["workspaceId"],
+  ) => Effect.Effect<ReadonlyArray<ProjectInstructionDocument>>;
   /** Exact P4 recovery candidate selected from a bound NotAdmitted invocation.
    * It permits replaying its persisted ProviderTurn before its successor. */
   readonly resumeExactActionStepIdentity?: {

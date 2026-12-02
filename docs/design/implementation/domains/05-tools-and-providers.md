@@ -11,8 +11,8 @@
 1. **Invariant — Visible Implies Fully Executable**:
    - `ToolCatalogPortLive` exposes **only** built-in tools that possess complete capability metadata, `AuthorityResolver` rules, and registered production `ToolExecutor` implementations.
    - Dynamic custom project tools without persistent execution-authority bindings are **never** unioned into `visibleRefs()`; Agent external browser automation and `stdio`/remote MCP extensions remain deferred to `v1.1+`.
-2. **12 Production Built-in Tools**:
-   - **Read-Only Local (`["fs:read"]`, `ReadOnly`)**: `read@2`, `list@2`, `glob@1`, `grep@1`.
+2. **13 Production Built-in Tools**:
+   - **Read-Only Local (`["fs:read"]`, `ReadOnly`)**: `read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1` (progressive disclosure of discovered `SKILL.md` bodies and references confined to the skill directory).
    - **Idempotent Local Write (`["fs:write"]`, `Idempotent`)**: `write@1`, `edit@1`, `patch@2`, `delete@1` (protects workspace root and `.git`), `move@1` (validates both source and destination).
    - **Sandboxed Process (`["shell:exec"]`, `NonIdempotent`)**: `shell@3`.
      - Result schema:

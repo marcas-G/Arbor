@@ -204,6 +204,10 @@ export const prepareTurnForDecision = (
     for (const [ref, text] of rolePromptPrograms.contents) {
       instructionContents.set(ref, text);
     }
+    const projectInstructions =
+      options.loadProjectInstructions !== undefined
+        ? yield* options.loadProjectInstructions(input.execution.workspaceId)
+        : [];
     const prepared = yield* Effect.match(
       modelContext.prepareTurn({
         executionId: input.execution.executionId,
@@ -235,6 +239,7 @@ export const prepareTurnForDecision = (
         maxOutputTokens: capability.outputCeiling,
         bodySkillIds: [],
         turnProfile,
+        ...(projectInstructions.length > 0 ? { projectInstructions } : {}),
         instructionContents,
         stepContext,
         ...(inputItems.length > 0 ? { inputItems } : {}),

@@ -303,6 +303,36 @@ const WEBSEARCH_RESULT_SCHEMA = JSON.stringify({
   },
 });
 
+const LOAD_SKILL_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["skillId"],
+  additionalProperties: false,
+  properties: {
+    skillId: { type: "string", minLength: 1, maxLength: 128 },
+    includeReferences: { type: "boolean" },
+  },
+});
+
+const LOAD_SKILL_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: [
+    "skillId",
+    "name",
+    "description",
+    "content",
+    "references",
+    "truncated",
+  ],
+  properties: {
+    skillId: { type: "string" },
+    name: { type: "string" },
+    description: { type: "string" },
+    content: { type: "string" },
+    references: { type: "array", items: { type: "string" } },
+    truncated: { type: "boolean" },
+  },
+});
+
 export const READ_DEFINITION: ToolDefinition = {
   name: "read",
   version: "2",
@@ -468,6 +498,19 @@ export const WEBSEARCH_DEFINITION: ToolDefinition = {
   source: "Builtin",
 };
 
+export const LOAD_SKILL_DEFINITION: ToolDefinition = {
+  name: "load_skill",
+  version: "1",
+  hash: "load_skill-v1-progressive-disclosure-readonly",
+  description:
+    "Load the full SKILL.md instructions and reference inventory for a discovered skill by skillId.",
+  inputSchemaJson: LOAD_SKILL_INPUT_SCHEMA,
+  resultSchemaJson: LOAD_SKILL_RESULT_SCHEMA,
+  capabilityMetadata: ["fs:read"],
+  sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};
+
 export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   READ_DEFINITION,
   WRITE_DEFINITION,
@@ -481,6 +524,7 @@ export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   SHELL_DEFINITION,
   FETCH_DEFINITION,
   WEBSEARCH_DEFINITION,
+  LOAD_SKILL_DEFINITION,
 ];
 
 export const ToolDefinitionStoreLive: Layer.Layer<ToolDefinitionStore> =

@@ -24,6 +24,7 @@ export * from "./journal.js";
 export * from "./legacy-adoption-attention.js";
 export * from "./permission-grant-repository.js";
 export * from "./project-directory.js";
+export * from "./project-instructions.js";
 export * from "./project-resource-profile.js";
 export * from "./project-tool-registry.js";
 export * from "./projection-query.js";

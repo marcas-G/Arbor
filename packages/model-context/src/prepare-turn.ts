@@ -12,6 +12,7 @@ import {
   type ModelContextError,
   type PortableInputItem,
   type PortableLegacyMessage,
+  type ProjectInstructionDocument,
   type SkillRef,
   SkillRegistry,
   type SkillRegistryError,
@@ -33,9 +34,11 @@ import {
   contextBudget,
   planContext,
 } from "./context.js";
+import { compileProjectInstructionFragments } from "./project-instructions.js";
 import type { InstructionFragment, PromptProgram } from "./prompt.js";
 import { estimateFixedRequestTokens } from "./request-budget.js";
 import { type GovernanceIssue, resolveInstructions } from "./resolver.js";
+import { skillFragment, skillSummaryCatalogFragment } from "./skills.js";
 import type { ResolvedTurnProfile } from "./turn-profile.js";
 
 /** DID v1.7 §6A.10/§8.2; P3 `02` §1. */
@@ -102,6 +105,12 @@ export interface PrepareTurnInput {
     readonly fingerprint: string;
     readonly bindingFingerprint: string;
   };
+  /** Optional target-workspace instruction documents (`AGENTS.md`, `CLAUDE.md`,
+   * `.arbor/rules/*.md`) compiled at A5 (`Soft`). */
+  readonly projectInstructions?: ReadonlyArray<ProjectInstructionDocument>;
+  /** Optional relative paths touched or mentioned in the turn for glob-scoped
+   * `.arbor/rules/*.md` activation. */
+  readonly activePaths?: ReadonlyArray<string>;
   /** Content table (contentRef -> instruction body). When present,
    * compiled instructions carry the resolved text instead of the bare
    * reference (P3 `05` compile semantics). */
@@ -142,8 +151,72 @@ export const ModelContextLive: Layer.Layer<
 
     const prepareTurn = (input: PrepareTurnInput) =>
       Effect.gen(function* () {
+        const extraFragments: InstructionFragment[] = [];
+        const mergedContents = new Map<string, string>(
+          input.instructionContents ?? [],
+        );
+
+        if (
+          input.projectInstructions !== undefined &&
+          input.projectInstructions.length > 0
+        ) {
+          const compiledProjectInstructions =
+            compileProjectInstructionFragments(
+              input.projectInstructions,
+              input.activePaths ?? [],
+            );
+          extraFragments.push(...compiledProjectInstructions.fragments);
+          for (const [key, value] of compiledProjectInstructions.contents) {
+            mergedContents.set(key, value);
+          }
+        }
+
+        const availableSkills = yield* skills.available(
+          input.binding,
+          input.workspaceId,
+        );
+        if (availableSkills.length > 0) {
+          const catalogEntries: Array<{
+            readonly skillId: string;
+            readonly name?: string;
+            readonly description?: string;
+            readonly summary: string;
+          }> = [];
+          for (const ref of availableSkills) {
+            const summaryText =
+              ref.description !== undefined && ref.description.length > 0
+                ? ref.description
+                : (yield* skills.load(ref.skillId, "Summary")).content;
+            catalogEntries.push({
+              skillId: ref.skillId,
+              ...(ref.name !== undefined ? { name: ref.name } : {}),
+              ...(ref.description !== undefined
+                ? { description: ref.description }
+                : {}),
+              summary: summaryText,
+            });
+          }
+          const catalog = skillSummaryCatalogFragment(catalogEntries);
+          if (catalog !== null) {
+            extraFragments.push(catalog.fragment);
+            mergedContents.set(catalog.fragment.contentRef, catalog.content);
+          }
+        }
+
+        const skillRefs: SkillRef[] = [];
+        for (const skillId of input.bodySkillIds) {
+          const loaded = yield* skills.load(skillId, "Body");
+          skillRefs.push(loaded.skillRef);
+          const contentRef = `skill-body:${skillId}`;
+          extraFragments.push(skillFragment(`skill:${skillId}`, contentRef));
+          mergedContents.set(contentRef, loaded.content);
+        }
+
         const resolved = resolveInstructions({
-          fragments: input.fragments,
+          fragments:
+            extraFragments.length === 0
+              ? input.fragments
+              : [...input.fragments, ...extraFragments],
           slots: input.program.slots,
         });
         if (resolved.governanceIssues.length > 0) {
@@ -160,11 +233,8 @@ export const ModelContextLive: Layer.Layer<
         });
         const tools = input.turnProfile.executableTools;
         const controlTools = input.turnProfile.controlTools;
-        const skillRefs: SkillRef[] = [];
-        for (const skillId of input.bodySkillIds) {
-          const loaded = yield* skills.load(skillId, "Body");
-          skillRefs.push(loaded.skillRef);
-        }
+        const effectiveInstructionContents =
+          mergedContents.size > 0 ? mergedContents : undefined;
         const messages = input.messages ?? input.conversationMessages ?? [];
         const inputItems = input.inputItems ?? [];
         const availableTokens = contextBudget(input.budget);
@@ -187,9 +257,9 @@ export const ModelContextLive: Layer.Layer<
               : (input.budgetCalibration.calibrationFactor ?? 1);
         const estimatedFixedTokens = estimateFixedRequestTokens({
           instructions: resolved.effective,
-          ...(input.instructionContents === undefined
+          ...(effectiveInstructionContents === undefined
             ? {}
-            : { instructionContents: input.instructionContents }),
+            : { instructionContents: effectiveInstructionContents }),
           messages,
           inputItems,
           ...(input.compressibleInputItemIndexes === undefined
@@ -231,9 +301,9 @@ export const ModelContextLive: Layer.Layer<
               input.conversationMessages.slice(-1);
             const minimalFixedTokens = estimateFixedRequestTokens({
               instructions: resolved.effective,
-              ...(input.instructionContents === undefined
+              ...(effectiveInstructionContents === undefined
                 ? {}
-                : { instructionContents: input.instructionContents }),
+                : { instructionContents: effectiveInstructionContents }),
               messages: latestConversationMessage,
               inputItems,
               tools,
@@ -305,9 +375,9 @@ export const ModelContextLive: Layer.Layer<
                   reasoningAttachmentRefs: input.reasoningAttachmentRefs,
                 }
               : {}),
-            ...(input.instructionContents !== undefined &&
-            input.instructionContents.size > 0
-              ? { instructionContents: input.instructionContents }
+            ...(effectiveInstructionContents !== undefined &&
+            effectiveInstructionContents.size > 0
+              ? { instructionContents: effectiveInstructionContents }
               : {}),
           },
           capability,

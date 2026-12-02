@@ -60,3 +60,55 @@ export const skillFragment = (
   contentRef,
   provenance: dataOnlyTrust("ModelDerived"),
 });
+
+export interface SkillSummaryCatalogEntry {
+  readonly skillId: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly summary: string;
+}
+
+/** Compile discovered skill summaries into a single A5 catalog fragment so
+ * the model can discover and progressively load full skill bodies via
+ * `load_skill` without inflating the prompt with every skill body upfront. */
+export const skillSummaryCatalogFragment = (
+  entries: ReadonlyArray<SkillSummaryCatalogEntry>,
+): {
+  readonly fragment: InstructionFragment;
+  readonly content: string;
+} | null => {
+  if (entries.length === 0) return null;
+  const lines = [
+    "[Available Skills — call `load_skill` with `skillId` to load full instructions when relevant]",
+    ...entries.map((entry) => {
+      const label = entry.name ?? entry.skillId;
+      const summary = (entry.description ?? entry.summary)
+        .replace(/\s+/gu, " ")
+        .trim();
+      return `- \`${entry.skillId}\` (${label}): ${summary}`;
+    }),
+  ];
+  const content = lines.join("\n");
+  const contentRef = "skill-catalog:available";
+  return {
+    content,
+    fragment: {
+      identity: "skill-catalog:available",
+      revision: 1,
+      hash: hashInstructionContent(content),
+      semanticKind: "SkillCatalog",
+      source: "DynamicSurface",
+      scope: "skill-catalog",
+      authorityRole: SKILL_AUTHORITY_ROLE,
+      strength: "Soft",
+      compositionMode: "Advisory",
+      activationCondition: "skills-discovered",
+      lifetime: "Compressible",
+      cacheClass: "SemiStable",
+      budgetClass: "skill",
+      modelCompatibility: [],
+      contentRef,
+      provenance: dataOnlyTrust("ImportedArtifact"),
+    },
+  };
+};

@@ -66,6 +66,9 @@ export interface SkillRef {
   readonly hash: string;
   readonly provenance: InformationTrustMetadata;
   readonly disclosureTier: "Summary" | "Body";
+  readonly name?: string;
+  readonly description?: string;
+  readonly references?: ReadonlyArray<string>;
 }
 
 export interface LoadedSkill {

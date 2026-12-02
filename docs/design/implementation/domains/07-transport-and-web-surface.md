@@ -20,7 +20,8 @@ All HTTP and WebSocket routes enforce strict loopback `Host` and `Origin` valida
      - `/api/v1/environment/recheck` — live Linux `bwrap`/namespace/seccomp probe refresh;
      - `/api/v1/preview/*` — `127.0.0.1` isolated-origin dev server preview lifecycle;
      - `/api/v1/works/:id/diff` — structured multi-file tree and unified/split diff payload;
-     - `/api/v1/maintenance/*` — manual/auto backup listing, missing-blob scan, and click-triggered version check (zero background polling).
+     - `/api/v1/maintenance/*` — manual/auto backup listing, missing-blob scan, and click-triggered version check (zero background polling);
+     - `/api/v1/workspaces/:workspaceId/mentions`, `/api/v1/workspaces/:workspaceId/customizations`, and `/api/v1/settings/notifications` (and governed `/host-workspace/*` & `/host-config/notifications` web bindings) — read-only workspace `@` mention search, discovered skills/commands catalog, and opt-in notification webhook settings.
    - Any `/api/v1/*` convenience route that mutates canonical domain state (e.g., permission mode, sealing, replacement work, directory rebind) **must delegate internally to `CommandGateway`**, never writing SQLite domain tables directly.
 
 ---

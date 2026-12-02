@@ -86,6 +86,7 @@ const verifierExecutableTools = new Set([
   "list",
   "glob",
   "grep",
+  "load_skill",
   "fetch",
   "websearch",
   "shell",
@@ -94,7 +95,13 @@ const verifierExecutableTools = new Set([
 /** BE-P1-10 / Domain 04 §1.1: RootConversation exposes admitted read-only
  * inspection tools directly, plus network tools when Workspace network is
  * Enabled, without exposing write/mutation tools or shell. */
-const rootConversationReadOnlyTools = new Set(["read", "list", "glob", "grep"]);
+const rootConversationReadOnlyTools = new Set([
+  "read",
+  "list",
+  "glob",
+  "grep",
+  "load_skill",
+]);
 const rootConversationNetworkTools = new Set(["fetch", "websearch"]);
 
 /** BE-P1-10: WorkspaceInput (InboxEpisode) exposes read-only read@2 and list@2. */

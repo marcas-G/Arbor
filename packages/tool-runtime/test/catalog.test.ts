@@ -26,6 +26,7 @@ const visibleNames = (shell = false, webSearch = false) =>
   [
     "read",
     "list",
+    "load_skill",
     "patch",
     "edit",
     "delete",
@@ -190,6 +191,7 @@ describe("tool catalog", () => {
       "glob",
       "grep",
       "list",
+      "load_skill",
       "move",
       "patch",
       "read",
@@ -269,6 +271,7 @@ describe("tool catalog", () => {
       move: "Idempotent",
       fetch: "ReadOnly",
       websearch: "ReadOnly",
+      load_skill: "ReadOnly",
     });
     expect(SHELL_DEFINITION.version).toBe("3");
     expect(SHELL_DEFINITION.hash).not.toBe(LEGACY_SHELL_DEFINITION.hash);

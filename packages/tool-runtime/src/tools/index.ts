@@ -4,6 +4,7 @@ export * from "./fetch.js";
 export * from "./glob.js";
 export * from "./grep.js";
 export * from "./list.js";
+export * from "./load-skill.js";
 export * from "./move.js";
 export * from "./network-safety.js";
 export * from "./patch.js";
@@ -19,6 +20,7 @@ import { fetchExecutor } from "./fetch.js";
 import { globExecutor } from "./glob.js";
 import { grepExecutor } from "./grep.js";
 import { listExecutor } from "./list.js";
+import { loadSkillExecutor } from "./load-skill.js";
 import { moveExecutor } from "./move.js";
 import { patchExecutor } from "./patch.js";
 import { readExecutor } from "./read.js";
@@ -39,4 +41,5 @@ export const BUILTIN_EXECUTORS: ReadonlyArray<ToolExecutor> = [
   grepExecutor,
   fetchExecutor,
   websearchExecutor,
+  loadSkillExecutor,
 ];

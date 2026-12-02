@@ -43,7 +43,7 @@ import {
 import { UsageServiceLive } from "@arbor/projection-runtime";
 import { ReconciliationSourceLive } from "@arbor/tool-runtime";
 import { WorkerDispatchPortLive } from "@arbor/worker-local";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import {
   PersistenceHealthProbeSqliteLive,
   ProductionHealthPortLive,
@@ -76,6 +76,7 @@ import {
 } from "../sandbox/sandbox-authority-bundle.js";
 import { makeWorkspaceSandboxPolicyBindingService } from "../sandbox/workspace-sandbox-policy-binding.js";
 import { resolveVerificationRuntimeDirectory } from "../settings/runtime-context.js";
+import { discoverProjectInstructionsFromRoot } from "../settings/workspace-customization-loader.js";
 import { makeLocalAuthenticator } from "../transport/auth.js";
 import { publishConversationProgress } from "../transport/conversation-progress-bridge.js";
 import type { buildCommandAndToolFoundation } from "./command-tool-foundation.js";
@@ -201,7 +202,7 @@ export const assembleDaemonAndTransportLayers = (params: {
   readonly providerRuntime: Layer.Layer<never, unknown>;
   readonly secretStore: Layer.Layer<never, unknown>;
   readonly capability: Layer.Layer<never, unknown>;
-  readonly skills: Layer.Layer<never, unknown>;
+  readonly skills: Layer.Layer<never, unknown, unknown>;
   readonly toolCatalog: Layer.Layer<never, unknown>;
   readonly authorityResolver: Layer.Layer<never, unknown>;
   readonly environmentResolver: Layer.Layer<never, unknown>;
@@ -345,9 +346,31 @@ export const assembleDaemonAndTransportLayers = (params: {
         const registryService = yield* ControlToolRegistry;
         const executableHandler = yield* ExecutableToolHandler;
         const authorizer = yield* ControlActionAuthorizer;
+        const tx = yield* TransactionPort;
+        const workspaceRepo = yield* WorkspaceRepository;
+        const loadProjectInstructions = (
+          workspaceId: import("@arbor/domain").WorkspaceId,
+        ) =>
+          Effect.match(tx.transact(workspaceRepo.findById(workspaceId)), {
+            onFailure: () => [],
+            onSuccess: (found) => {
+              if (Option.isNone(found)) return [];
+              const address = found.value.resourceBoundary.addresses.find(
+                (entry) =>
+                  (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
+                  typeof entry.path === "string" &&
+                  entry.path.length > 0,
+              );
+              const rootPath =
+                address && "path" in address ? address.path : undefined;
+              return rootPath === undefined
+                ? []
+                : discoverProjectInstructionsFromRoot(rootPath);
+            },
+          });
         const reconciliationEscalationRecorder =
           makeReconciliationEscalationRecorder({
-            tx: yield* TransactionPort,
+            tx,
             repository: yield* ExecutionRepository,
             leases: yield* LeaseService,
             journal: yield* DomainEventJournal,
@@ -373,6 +396,7 @@ export const assembleDaemonAndTransportLayers = (params: {
               live?.protocolFamily ?? modelAdapter.profile.protocolFamily,
             onProviderProgress: publishConversationProgress,
             qualificationProbe: config.qualificationProbe,
+            loadProjectInstructions,
           });
         };
         const driverOptions = makeAgentLoopDriverOptions(
