@@ -59,11 +59,11 @@ import {
   resolveProviderSelection,
 } from "./composition/provider-and-repos.js";
 import { assembleDaemonAndTransportLayers } from "./composition/runtime-layers.js";
-import { DependencyAwareRunnableWorkSourceLive } from "./dependency-aware-runnable-work-source.js";
-import { makeRuntimeInfo, RuntimeIdentity } from "./runtime-info.js";
-import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox-linux-qualification.js";
-import { ToolAuthorityResolverLive } from "./tool-authority-resolver.js";
-import { assertNoIncompleteRestore } from "./user-data-restore-guard.js";
+import { assertNoIncompleteRestore } from "./maintenance/user-data-restore-guard.js";
+import { DependencyAwareRunnableWorkSourceLive } from "./runtime/dependency-aware-runnable-work-source.js";
+import { makeRuntimeInfo, RuntimeIdentity } from "./runtime/runtime-info.js";
+import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox/sandbox-linux-qualification.js";
+import { ToolAuthorityResolverLive } from "./sandbox/tool-authority-resolver.js";
 
 export {
   type ProviderAdapterConfig,

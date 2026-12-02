@@ -4,7 +4,7 @@ import { runDaemonForever } from "../../../apps/single-workspace/dist/main.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../../../apps/single-workspace/dist/project-resource-profiles.js";
+} from "../../../apps/single-workspace/dist/settings/project-resource-profiles.js";
 import {
   Principal,
   parse,

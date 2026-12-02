@@ -11,7 +11,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
-import { SandboxPolicyCandidateBoundaryReadPortLive } from "../src/sandbox-policy-candidate-boundary-read-port.js";
+import { SandboxPolicyCandidateBoundaryReadPortLive } from "../src/sandbox/sandbox-policy-candidate-boundary-read-port.js";
 
 const projectId = "prj_candidate_boundary" as ProjectId;
 const workspaceId = "ws_candidate_boundary" as WorkspaceId;

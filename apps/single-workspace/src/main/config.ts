@@ -3,18 +3,21 @@ import {
   buildSingleWorkspaceLayer,
   type SingleWorkspaceConfig,
 } from "../composition.js";
-import { hasConfiguredModel, type ModelSetup } from "../model-setup.js";
+import { defaultSandboxAuthoritySource } from "../sandbox/sandbox-authority-default.js";
+import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "../sandbox/sandbox-linux-qualification.js";
+import {
+  hasConfiguredModel,
+  type ModelSetup,
+} from "../settings/model-setup.js";
 import {
   findArborConfigFile,
   providerDeploymentOfConfig,
   resolveProcessExecutionMode,
-} from "../provider-config.js";
+} from "../settings/provider-config.js";
 import {
   deploymentFromEnv,
   resolveDaemonRuntimePaths,
-} from "../runtime-context.js";
-import { defaultSandboxAuthoritySource } from "../sandbox-authority-default.js";
-import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "../sandbox-linux-qualification.js";
+} from "../settings/runtime-context.js";
 import {
   makeBasicAuthenticator,
   makeStaticAuthenticator,

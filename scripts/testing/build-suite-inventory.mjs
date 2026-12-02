@@ -13,10 +13,10 @@ const outputFile = resolve(
 const mixedFiles = new Set([
   "apps/single-workspace/test/real-provider-conversation.test.ts",
   "apps/web/test/session.test.tsx",
-  "tests/scenario-7/acceptance.test.ts",
-  "tests/acceptance.test.ts",
-  "tests/region-encoding.test.ts",
-  "tests/security-performance.test.ts",
+  "tests/scenarios/scenario-7/acceptance.test.ts",
+  "tests/unit/application/acceptance.test.ts",
+  "tests/unit/domain/region-encoding.test.ts",
+  "tests/unit/sandbox/security-performance.test.ts",
 ]);
 
 const mixedReasons = new Map([
@@ -29,31 +29,31 @@ const mixedReasons = new Map([
     "The suite mixes direct session-storage component behavior with user-facing navigation/session transitions.",
   ],
   [
-    "tests/scenario-7/acceptance.test.ts",
+    "tests/scenarios/scenario-7/acceptance.test.ts",
     "Database-backed deliverable/dependency stories share the file with direct matcher and replay probes.",
   ],
   [
-    "tests/acceptance.test.ts",
+    "tests/unit/application/acceptance.test.ts",
     "SQLite worktree/revision integration stories share the file with static boundary and closure assertions.",
   ],
   [
-    "tests/region-encoding.test.ts",
+    "tests/unit/domain/region-encoding.test.ts",
     "Direct region algebra cases share the file with persistence/runtime encoding integration checks.",
   ],
   [
-    "tests/security-performance.test.ts",
+    "tests/unit/sandbox/security-performance.test.ts",
     "Direct trust/performance assertions share the file with source-tree architecture checks.",
   ],
 ]);
 
 const unknownFiles = new Set([
-  "tests/harness.test.ts",
-  "tests/closure.test.ts",
+  "tests/unit/runtime/harness.test.ts",
+  "tests/unit/application/closure.test.ts",
   // Mechanical halves split out of the former mixed p9/p10 acceptance
   // suites (B5): they inspect source trees, checklists and contracts
   // rather than exercising a runtime capability path.
-  "tests/scenario-9/mechanical-checklist.test.ts",
-  "tests/scenario-10/mechanical.test.ts",
+  "tests/scenarios/scenario-9/mechanical-checklist.test.ts",
+  "tests/scenarios/scenario-10/mechanical.test.ts",
   ...[
     "d0-contract-guardrails.test.ts",
     "dependency-pins.test.ts",
@@ -67,15 +67,15 @@ const unknownFiles = new Set([
 
 const l1Exceptions = new Set([
   "tests/capability/harness.test.ts",
-  "tests/domain-evolution.test.ts",
-  "tests/execution-ports.test.ts",
-  "tests/agent-ports.test.ts",
-  "tests/tool-ports.test.ts",
-  "tests/ceiling.test.ts",
-  "tests/deliverable-domain.test.ts",
-  "tests/verification-domain.test.ts",
-  "tests/domain-events.test.ts",
-  "tests/snapshot-fingerprint.test.ts",
+  "tests/unit/domain/domain-evolution.test.ts",
+  "tests/unit/domain/execution-ports.test.ts",
+  "tests/unit/domain/agent-ports.test.ts",
+  "tests/unit/domain/tool-ports.test.ts",
+  "tests/unit/domain/ceiling.test.ts",
+  "tests/unit/domain/deliverable-domain.test.ts",
+  "tests/unit/domain/verification-domain.test.ts",
+  "tests/unit/domain/domain-events.test.ts",
+  "tests/unit/domain/snapshot-fingerprint.test.ts",
 ]);
 
 const l1AdapterFiles = new Set([

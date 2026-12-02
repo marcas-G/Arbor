@@ -30,13 +30,13 @@ const SEAMS: ReadonlyArray<SeamEvidence> = [
   {
     seam: "S2",
     title: "root-only exact authority",
-    file: "tests/human-message.test.ts",
+    file: "tests/unit/application/human-message.test.ts",
     marker: "resolver root-only",
   },
   {
     seam: "S3",
     title: "HumanConversation ≠ HumanInput / ≠ SteerWork",
-    file: "tests/human-message.test.ts",
+    file: "tests/unit/application/human-message.test.ts",
     marker: "≠HumanInput",
   },
   {
@@ -54,13 +54,13 @@ const SEAMS: ReadonlyArray<SeamEvidence> = [
   {
     seam: "S6",
     title: "durable Job/Attempt exact-once response",
-    file: "tests/conversation-response-runtime.test.ts",
+    file: "tests/unit/runtime/conversation-response-runtime.test.ts",
     marker: "without retry",
   },
   {
     seam: "S7",
     title: "message↔execution↔response correlation",
-    file: "tests/transcript.test.ts",
+    file: "tests/unit/runtime/transcript.test.ts",
     marker: "1:1 correlation",
   },
   {
@@ -72,7 +72,7 @@ const SEAMS: ReadonlyArray<SeamEvidence> = [
   {
     seam: "S9",
     title: "no provider streaming in v1",
-    file: "tests/transcript.test.ts",
+    file: "tests/unit/runtime/transcript.test.ts",
     marker: "no streaming",
   },
   {
@@ -90,7 +90,7 @@ const _EC_FILES: ReadonlyArray<{ readonly ec: string; readonly file: string }> =
       file: "docs/design/implementation/domains/04-conversation-context-runtime.md",
     },
     { ec: "EC-2", file: "tests/architecture/closure-14.test.ts" },
-    { ec: "EC-3", file: "tests/human-message.test.ts" },
+    { ec: "EC-3", file: "tests/unit/application/human-message.test.ts" },
     { ec: "EC-4", file: "apps/web/src/commands/catalog.ts" },
     { ec: "EC-5", file: "tests/architecture/closure-14.test.ts" },
   ];

@@ -6,7 +6,7 @@ import {
   type SandboxProviderQualificationEntryV1,
 } from "@arbor/domain";
 import { describe, expect, it } from "vitest";
-import { exactSupportedOsProviderEntry } from "../src/sandbox-process-policy-materializer.js";
+import { exactSupportedOsProviderEntry } from "../src/sandbox/sandbox-process-policy-materializer.js";
 
 const sha256Hex = (value: string) =>
   createHash("sha256").update(value, "utf8").digest("hex");

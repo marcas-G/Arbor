@@ -8,17 +8,17 @@ import {
   removeP39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
-  formatSchemaUpgradeCliFailure,
-  parseSchemaUpgradeArguments,
-} from "../src/schema-upgrade.js";
-import {
   assertDistinctPaths,
   existingPathIdentity,
   logicalSqliteDigest,
   type SchemaUpgradePathIdentity,
   SchemaUpgradeRefusal,
   writeFullyAndSync,
-} from "../src/schema-upgrade-manifest.js";
+} from "../src/maintenance/schema-upgrade-manifest.js";
+import {
+  formatSchemaUpgradeCliFailure,
+  parseSchemaUpgradeArguments,
+} from "../src/schema-upgrade.js";
 
 describe("offline –schema-upgrade CLI unit checks", () => {
   it("loops through short manifest writes and never flushes a stalled append", () => {

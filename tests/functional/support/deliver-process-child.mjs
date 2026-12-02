@@ -14,15 +14,15 @@ import {
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
 } from "../../../adapters/persistence-sqlite/dist/index.js";
-import { deliverHandler } from "../../../apps/single-workspace/dist/control-actions.js";
 import {
   main,
   runDaemonForever,
 } from "../../../apps/single-workspace/dist/main.js";
+import { deliverHandler } from "../../../apps/single-workspace/dist/runtime/control-actions.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../../../apps/single-workspace/dist/project-resource-profiles.js";
+} from "../../../apps/single-workspace/dist/settings/project-resource-profiles.js";
 import { DEFAULT_RUNTIME_SAFETY_POLICY } from "../../../packages/execution-runtime/dist/index.js";
 import {
   Clock,

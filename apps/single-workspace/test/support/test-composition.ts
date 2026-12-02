@@ -10,11 +10,11 @@ import {
   TrustedLocalProcessPortLive,
 } from "../../../../packages/testkit/src/index.js";
 import type { SingleWorkspaceConfig } from "../../src/composition.js";
+import { buildRuntimeLayerWithTestDoubles } from "../../src/runtime/runtime-layer-factory.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../../src/project-resource-profiles.js";
-import { buildRuntimeLayerWithTestDoubles } from "../../src/runtime-layer-factory.js";
+} from "../../src/settings/project-resource-profiles.js";
 
 export interface TestSingleWorkspaceConfig extends SingleWorkspaceConfig {
   readonly providerTurns?: ReadonlyArray<ReadonlyArray<CanonicalProviderEvent>>;

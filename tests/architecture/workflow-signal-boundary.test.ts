@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const root = join(import.meta.dirname, "..", "..");
 const source = (path: string) => readFileSync(join(root, path), "utf8");
 
-const controlDirectory = "apps/single-workspace/src/control-actions";
+const controlDirectory = "apps/single-workspace/src/runtime/control-actions";
 const controlModules = () =>
   readdirSync(join(root, controlDirectory), {
     recursive: true,

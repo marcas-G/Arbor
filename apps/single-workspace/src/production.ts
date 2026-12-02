@@ -98,7 +98,7 @@ import {
   type TransportBoundaryService,
   type TransportBoundaryServices,
 } from "./production/transport-boundary.js";
-import { makeResponseBodyOf } from "./response-body.js";
+import { makeResponseBodyOf } from "./runtime/response-body.js";
 import {
   type ConsumerLoopDaemon,
   dependencyCoordinatorDaemon,

@@ -25,8 +25,8 @@ import type {
 } from "@arbor/ports";
 import { TransactionScope } from "@arbor/ports";
 import { Effect, Option } from "effect";
-import type { SandboxPolicyDecisionPreparationDependencies } from "../src/sandbox-policy-decision-preparation.js";
-import { makeSandboxPolicyDecisionPreparation } from "../src/sandbox-policy-decision-preparation.js";
+import type { SandboxPolicyDecisionPreparationDependencies } from "../src/sandbox/sandbox-policy-decision-preparation.js";
+import { makeSandboxPolicyDecisionPreparation } from "../src/sandbox/sandbox-policy-decision-preparation.js";
 
 export const projectId = parse(ProjectId)(
   "prj_018f2b3c-4d5e-7abc-8def-0123456789a1",

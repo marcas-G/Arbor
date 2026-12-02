@@ -33,7 +33,7 @@ const historicalSchemaFixtureOwners = [
   "tests/functional/support/schema44-bootstrap.ts",
   // Explicit legacy/fail-closed replay qualification.
   "adapters/persistence-sqlite/test/observation-schema44-fail-closed.test.ts",
-  "tests/schema44-profileless-shell2-recovery.test.ts",
+  "tests/unit/recovery/profileless-shell-recovery.test.ts",
   "tests/sandbox-authorization/support.ts",
   // The runtime schema gate deliberately manufactures old versions to reject
   // them and explicitly upgrades 48 -> current in its positive control.

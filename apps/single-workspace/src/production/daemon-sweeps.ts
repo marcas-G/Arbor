@@ -51,15 +51,15 @@ import { reconcileProjectActivationAttention } from "@arbor/projection-runtime";
 import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
-  publishConversationSettled,
-  registerExecutionMessageLink,
-} from "../transport/conversation-progress-bridge.js";
-import {
   cleanupOrphanVerificationDirectories,
   MAX_ORPHAN_VERIFICATION_RETRIES,
   resolveVerificationRuntimeDirectory,
   shouldAutoRetryOrphanedVerification,
-} from "../verification-runtime-directory.js";
+} from "../sandbox/verification-runtime-directory.js";
+import {
+  publishConversationSettled,
+  registerExecutionMessageLink,
+} from "../transport/conversation-progress-bridge.js";
 import type { ProductionDaemonConfig } from "./daemon-types.js";
 
 export { MAX_ORPHAN_VERIFICATION_RETRIES };
@@ -401,7 +401,7 @@ export const processConversationProjectsTick = <R = never>(deps: {
   readonly gateway: CommandGatewayService;
   readonly clock: ClockService;
   readonly responseBodyOf: ReturnType<
-    typeof import("../response-body.js").makeResponseBodyOf
+    typeof import("../runtime/response-body.js").makeResponseBodyOf
   >;
   readonly runIfDispatchable: (
     executionId: import("@arbor/domain").ExecutionId,

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { makeExternalServiceSettings } from "../src/external-service-settings.js";
+import { makeExternalServiceSettings } from "../src/settings/external-service-settings.js";
 import {
   isPreSetupWave4SettingsPath,
   makeV1Wave4Handlers,

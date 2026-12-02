@@ -30,7 +30,7 @@ export const minimalProposal = (): ChildWorkspaceProposal => ({
   resourceBoundaryDraft: {
     basisResponsibilityRevision: parse(ResponsibilityRevision)(1),
     addresses: [], // minimal draft never escapes a parent boundary; ceiling
-    // violations are exercised explicitly in tests/ceiling.test.ts
+    // violations are exercised explicitly in tests/unit/domain/ceiling.test.ts
   },
   rationale: "parallelizable responsibility block",
   initialWork: {

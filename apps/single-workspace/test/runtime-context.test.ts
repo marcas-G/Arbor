@@ -3,16 +3,16 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { productionSingleWorkspaceConfig } from "../src/main.js";
+import { defaultSandboxAuthorityPaths } from "../src/sandbox/sandbox-authority-default.js";
 import {
   defaultArborConfigPath,
   findArborConfigFile,
-} from "../src/provider-config.js";
+} from "../src/settings/provider-config.js";
 import {
   resolveArborConfigDir,
   resolveDaemonRuntimePaths,
   resolveVerificationRuntimeDirectory,
-} from "../src/runtime-context.js";
-import { defaultSandboxAuthorityPaths } from "../src/sandbox-authority-default.js";
+} from "../src/settings/runtime-context.js";
 
 const tempDirs: string[] = [];
 

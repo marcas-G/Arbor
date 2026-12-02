@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   hasConfiguredModel,
   makeModelSetup,
-} from "../../../apps/single-workspace/dist/model-setup.js";
-import { findArborConfigFile } from "../../../apps/single-workspace/dist/provider-config.js";
+} from "../../../apps/single-workspace/dist/settings/model-setup.js";
+import { findArborConfigFile } from "../../../apps/single-workspace/dist/settings/provider-config.js";
 
 /** Exposes real host model-setup status for configured web-serving functional
  * daemons so fail-closed ModelSetupGate can verify real startup configuration. */

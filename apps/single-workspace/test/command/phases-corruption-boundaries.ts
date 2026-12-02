@@ -13,7 +13,7 @@ import {
 import type { ClockService, StoredCommandResolution } from "@arbor/ports";
 import { Effect } from "effect";
 import { expect } from "vitest";
-import { produceDeliverableHandler } from "../../src/control-actions.js";
+import { produceDeliverableHandler } from "../../src/runtime/control-actions.js";
 import type { DecisionHarnessState } from "./support.js";
 import {
   acceptAction,

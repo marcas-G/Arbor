@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findArborConfigFile } from "../../../../../apps/single-workspace/src/provider-config.js";
+import { findArborConfigFile } from "../../../../../apps/single-workspace/src/settings/provider-config.js";
 import { validateRealJourneyEvidenceRoot } from "../../public-real-journey-support.js";
 import type { ProductionProviderConfig } from "./captures.js";
 import type { ConfigReadiness } from "./oracles.js";

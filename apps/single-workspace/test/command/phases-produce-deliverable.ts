@@ -6,7 +6,7 @@ import type {
 import type { ClockService } from "@arbor/ports";
 import { Effect } from "effect";
 import { expect } from "vitest";
-import { produceDeliverableHandler } from "../../src/control-actions.js";
+import { produceDeliverableHandler } from "../../src/runtime/control-actions.js";
 import {
   commandHandlerRegistry,
   execution,

@@ -7,7 +7,7 @@ import {
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../../../apps/single-workspace/dist/project-resource-profiles.js";
+} from "../../../apps/single-workspace/dist/settings/project-resource-profiles.js";
 import { Principal, parse } from "../../../packages/domain/dist/index.js";
 import { SHELL_DEFINITION } from "../../../packages/tool-runtime/dist/catalog.js";
 import { createFunctionalDaemonListenReporter } from "./functional-daemon-lifecycle.mjs";

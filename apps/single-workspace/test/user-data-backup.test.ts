@@ -33,13 +33,13 @@ import {
 } from "../../../tests/support/consumer-harness.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import { buildSingleWorkspaceLayer } from "../src/composition.js";
-import { makeHostProjectDirectories } from "../src/project-directories.js";
 import {
   createUserDataBackup,
   restoreUserDataBackup,
   verifyUserDataBackup,
-} from "../src/user-data-backup.js";
-import { RESTORE_INCOMPLETE_MARKER } from "../src/user-data-restore-guard.js";
+} from "../src/maintenance/user-data-backup.js";
+import { RESTORE_INCOMPLETE_MARKER } from "../src/maintenance/user-data-restore-guard.js";
+import { makeHostProjectDirectories } from "../src/settings/project-directories.js";
 
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");

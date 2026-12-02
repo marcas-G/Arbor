@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import {
   hasLinuxSupportedQualificationSync,
   readLinuxSupportedQualificationRows,
-} from "../src/sandbox-linux-qualification.js";
+} from "../src/sandbox/sandbox-linux-qualification.js";
 
 const hash = (value: string) =>
   createHash("sha256").update(value, "utf8").digest("hex");

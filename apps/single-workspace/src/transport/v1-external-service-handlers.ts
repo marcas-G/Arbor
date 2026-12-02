@@ -16,11 +16,11 @@ import {
   type V1UpsertModelDeploymentInput,
   type V1UpsertWebSearchSettingsInput,
   type V1WebSearchSettingsDto,
-} from "../external-service-settings.js";
+} from "../settings/external-service-settings.js";
 import {
   isSafeServiceEndpoint,
   type V1ProbeDeploymentResult,
-} from "../provider-adapters-v1.js";
+} from "../settings/provider-adapters-v1.js";
 import { failureResponse, makeProblem } from "./errors.js";
 
 const MAX_V1_BODY_BYTES = 1024 * 1024;

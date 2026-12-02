@@ -1,8 +1,8 @@
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
-import type { AnyProducerAttentionDependencies } from "../../../apps/single-workspace/src/any-producer-attention.js";
-import { listAnyProducerSettledWaits } from "../../../apps/single-workspace/src/any-producer-attention.js";
-import type { AnyProducerEvidenceDependencies } from "../../../apps/single-workspace/src/any-producer-evidence.js";
+import type { AnyProducerAttentionDependencies } from "../../../apps/single-workspace/src/runtime/any-producer-attention.js";
+import { listAnyProducerSettledWaits } from "../../../apps/single-workspace/src/runtime/any-producer-attention.js";
+import type { AnyProducerEvidenceDependencies } from "../../../apps/single-workspace/src/runtime/any-producer-evidence.js";
 import type {
   DomainEvent,
   ExecutionSettlement,

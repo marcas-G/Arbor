@@ -64,8 +64,8 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { makeProjectResourceProfilePort } from "../src/project-resource-profiles.js";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../src/registry.js";
+import { makeProjectResourceProfilePort } from "../src/settings/project-resource-profiles.js";
 
 describe("external command codec registry parity", () => {
   it("has exactly one descriptor for every composed production handler", () => {

@@ -97,24 +97,24 @@ import {
 } from "@arbor/tool-runtime";
 import { Effect, Layer, Stream } from "effect";
 import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClient";
-import { CurrentSandboxAuthoritySnapshotPortLive } from "../current-sandbox-authority-snapshot-port.js";
-import { makeExternalServiceSettings } from "../external-service-settings.js";
+import type { RuntimeIdentity } from "../runtime/runtime-info.js";
+import { CurrentSandboxAuthoritySnapshotPortLive } from "../sandbox/current-sandbox-authority-snapshot-port.js";
+import { SandboxAuthoritySnapshotLive } from "../sandbox/sandbox-authority-bundle.js";
+import { probeInstalledLinuxSandbox } from "../sandbox/sandbox-linux-capability.js";
+import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox/sandbox-policy-candidate-boundary-read-port.js";
+import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import {
   adapterIdForV1ProtocolFamily,
   isLoopbackHost,
   type V1ProviderProtocolFamily,
   v1ProtocolFamilyFromModelRef,
-} from "../provider-adapters-v1.js";
+} from "../settings/provider-adapters-v1.js";
 import {
   type ArborProviderConfigFile,
   defaultArborConfigPath,
   INLINE_SECRET_REF,
   providerDeploymentOfConfig,
-} from "../provider-config.js";
-import type { RuntimeIdentity } from "../runtime-info.js";
-import { SandboxAuthoritySnapshotLive } from "../sandbox-authority-bundle.js";
-import { probeInstalledLinuxSandbox } from "../sandbox-linux-capability.js";
-import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox-policy-candidate-boundary-read-port.js";
+} from "../settings/provider-config.js";
 import { openNetworkProxyBrokerV2 } from "../transport/network-proxy-broker-v2.js";
 import {
   type ProviderHotReloadController,

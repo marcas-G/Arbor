@@ -5,7 +5,7 @@ import { describe, expect } from "vitest";
 import {
   loadSandboxAuthorityBundleSnapshotV1Forensic,
   type SandboxAuthorityForensicReadPort,
-} from "../src/sandbox-authority-bundle.js";
+} from "../src/sandbox/sandbox-authority-bundle.js";
 
 const hash = (value: string) =>
   createHash("sha256").update(value, "utf8").digest("hex");

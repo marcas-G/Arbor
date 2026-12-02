@@ -39,7 +39,7 @@ import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import { NoHoldWorkReadmissionGateStoreLive } from "../../../packages/testkit/src/index.js";
-import { DependencyAwareRunnableWorkSourceLive } from "../src/dependency-aware-runnable-work-source.js";
+import { DependencyAwareRunnableWorkSourceLive } from "../src/runtime/dependency-aware-runnable-work-source.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(

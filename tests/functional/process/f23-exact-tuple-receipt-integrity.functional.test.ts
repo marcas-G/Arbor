@@ -2,12 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import { Cause, Effect, Exit, type Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { assignWorkHandler } from "../../../apps/single-workspace/src/control-actions.js";
 import { buildSingleWorkspaceLayer } from "../../../apps/single-workspace/src/index.js";
+import { assignWorkHandler } from "../../../apps/single-workspace/src/runtime/control-actions.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../../../apps/single-workspace/src/project-resource-profiles.js";
+} from "../../../apps/single-workspace/src/settings/project-resource-profiles.js";
 import type { AgentActionHandlerInput } from "../../../packages/agent-runtime/src/index.js";
 import {
   CommandGateway,

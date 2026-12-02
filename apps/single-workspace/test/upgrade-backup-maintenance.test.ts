@@ -22,17 +22,17 @@ import {
   pruneAutoBackups,
   restoreManagedBackup,
   verifyManagedBackup,
-} from "../src/backup-manager.js";
+} from "../src/maintenance/backup-manager.js";
 import {
   checkVersionManual,
   recoverMissingBlobs,
   scanMissingBlobs,
-} from "../src/maintenance-service.js";
+} from "../src/maintenance/maintenance-service.js";
 import {
   inspectDatabaseLineage,
   migrateUserDatabase,
   UserDbMigrationError,
-} from "../src/user-db-migrator.js";
+} from "../src/maintenance/user-db-migrator.js";
 
 const tempDirs: string[] = [];
 

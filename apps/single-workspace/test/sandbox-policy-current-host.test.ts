@@ -1,6 +1,6 @@
 import { release } from "node:os";
 import { describe, expect, it } from "vitest";
-import { sandboxPolicyCurrentHostV1 } from "../src/current-sandbox-authority-snapshot-port.js";
+import { sandboxPolicyCurrentHostV1 } from "../src/sandbox/current-sandbox-authority-snapshot-port.js";
 
 describe("trusted current-host tuple identity", () => {
   it("uses the fixed process.platform family mapping and os.release build", () => {

@@ -15,17 +15,17 @@ import {
   removeP39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
-  runSchemaUpgrade,
-  type SchemaUpgradeArguments,
-  type SchemaUpgradeTestHooks,
-} from "../src/schema-upgrade.js";
-import {
   descriptorHashesThrough,
   logicalSqliteDigest,
   prefixSignature,
   readSchemaUpgradeManifest,
   readUserVersion,
-} from "../src/schema-upgrade-manifest.js";
+} from "../src/maintenance/schema-upgrade-manifest.js";
+import {
+  runSchemaUpgrade,
+  type SchemaUpgradeArguments,
+  type SchemaUpgradeTestHooks,
+} from "../src/schema-upgrade.js";
 
 export const CLI_PROCESS_TIMEOUT_MS = 1_800_000;
 

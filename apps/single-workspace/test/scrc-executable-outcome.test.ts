@@ -5,7 +5,7 @@ import { describe, expect } from "vitest";
 import {
   makeExecutableToolHandler,
   toExecutableOutcome,
-} from "../src/executable-tool-handler.js";
+} from "../src/runtime/executable-tool-handler.js";
 
 const fixtureExecutionId = parse(ExecutionId)(
   "exe_018f2b3c-4d5e-7abc-8def-0123456789a1",

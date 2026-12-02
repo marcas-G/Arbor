@@ -6,8 +6,8 @@ import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
   type MaintenanceService,
   makeMaintenanceService,
-} from "../maintenance-service.js";
-import type { HostProjectDirectories } from "../project-directories.js";
+} from "../maintenance/maintenance-service.js";
+import type { HostProjectDirectories } from "../settings/project-directories.js";
 import { type AuthenticatorService, LOCAL_PRINCIPAL } from "./auth.js";
 import {
   failureResponse,

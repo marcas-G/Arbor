@@ -44,7 +44,7 @@ import type {
 import { sha256Hex } from "@arbor/ports";
 import { Effect, Option, Stream } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
-import { makeSingleWorkspaceControlActionHandlers } from "../src/control-actions.js";
+import { makeSingleWorkspaceControlActionHandlers } from "../src/runtime/control-actions.js";
 
 export const executionId = parse(ExecutionId)(
   "exe_00000000-0000-7000-8000-000000000001",

@@ -32,9 +32,9 @@ import { validateProtectedDirectory } from "@arbor/persistence-sqlite";
 import { SANDBOX_ENV_ALLOWLIST } from "@arbor/ports";
 import { Effect } from "effect";
 import lockfile from "proper-lockfile";
-import { defaultSandboxAuthorityPaths } from "../sandbox-authority-default.js";
-import { makeSandboxAuthorityProvisioningFileStore } from "../sandbox-authority-provisioning-file-store.js";
-import { probeInstalledLinuxSandbox } from "../sandbox-linux-capability.js";
+import { defaultSandboxAuthorityPaths } from "../sandbox/sandbox-authority-default.js";
+import { makeSandboxAuthorityProvisioningFileStore } from "../sandbox/sandbox-authority-provisioning-file-store.js";
+import { probeInstalledLinuxSandbox } from "../sandbox/sandbox-linux-capability.js";
 import { LOCAL_PRINCIPAL } from "./auth.js";
 import { checkLinuxSandboxEnvironment } from "./linux-sandbox-checks.js";
 

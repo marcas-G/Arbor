@@ -17,8 +17,8 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer } from "effect";
 import { expect } from "vitest";
-import { validateP6InboxManifestText } from "../src/inbox-rebuild-operator.js";
-import { logicalSqliteDigest } from "../src/schema-upgrade-manifest.js";
+import { validateP6InboxManifestText } from "../src/maintenance/inbox-rebuild-operator.js";
+import { logicalSqliteDigest } from "../src/maintenance/schema-upgrade-manifest.js";
 import { viewQueryFaceWithRetryAvailability } from "../src/transport/composition.js";
 import {
   cleanupProcessTreeUntilDeadline,

@@ -40,7 +40,7 @@ import {
   verifyLinuxQualificationArtifacts,
 } from "@arbor/sandbox-native-posix";
 import dnsPacket from "dns-packet";
-import { readInstalledLinuxQualificationArtifact } from "../sandbox-linux-artifacts.js";
+import { readInstalledLinuxQualificationArtifact } from "../sandbox/sandbox-linux-artifacts.js";
 import {
   openNetworkProxyBrokerV2,
   resolveNetworkProxyHostV2,

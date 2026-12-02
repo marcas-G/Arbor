@@ -45,20 +45,6 @@ import { ReconciliationSourceLive } from "@arbor/tool-runtime";
 import { WorkerDispatchPortLive } from "@arbor/worker-local";
 import { Effect, Layer } from "effect";
 import {
-  makeAgentLoopDriverOptions,
-  makeModelDecisionServiceOptions,
-} from "../agent-loop-composition.js";
-import { ControlActionAuthorizerLive } from "../control-action-authorizer.js";
-import {
-  SingleWorkspaceControlActionHandlers,
-  SingleWorkspaceControlActionHandlersLive,
-  SingleWorkspaceControlActionHandlersWithQualificationProbes,
-} from "../control-actions.js";
-import {
-  ExecutableToolHandler,
-  ExecutableToolHandlerLive,
-} from "../executable-tool-handler.js";
-import {
   PersistenceHealthProbeSqliteLive,
   ProductionHealthPortLive,
   T1RecoveryStateLive,
@@ -68,16 +54,30 @@ import {
   SnapshotRetentionLive,
   TransportBoundaryLive,
 } from "../production.js";
-import { ProjectionQueryPortLive } from "../projection-query.js";
-import { resolveVerificationRuntimeDirectory } from "../runtime-context.js";
+import {
+  makeAgentLoopDriverOptions,
+  makeModelDecisionServiceOptions,
+} from "../runtime/agent-loop-composition.js";
+import { ControlActionAuthorizerLive } from "../runtime/control-action-authorizer.js";
+import {
+  SingleWorkspaceControlActionHandlers,
+  SingleWorkspaceControlActionHandlersLive,
+  SingleWorkspaceControlActionHandlersWithQualificationProbes,
+} from "../runtime/control-actions.js";
+import {
+  ExecutableToolHandler,
+  ExecutableToolHandlerLive,
+} from "../runtime/executable-tool-handler.js";
+import { ProjectionQueryPortLive } from "../runtime/projection-query.js";
+import { WorkspacePermissionServiceLive } from "../runtime/workspace-permission-service.js";
 import {
   SandboxAuthoritySnapshot,
   sandboxIssuerSnapshotOf,
-} from "../sandbox-authority-bundle.js";
+} from "../sandbox/sandbox-authority-bundle.js";
+import { makeWorkspaceSandboxPolicyBindingService } from "../sandbox/workspace-sandbox-policy-binding.js";
+import { resolveVerificationRuntimeDirectory } from "../settings/runtime-context.js";
 import { makeLocalAuthenticator } from "../transport/auth.js";
 import { publishConversationProgress } from "../transport/conversation-progress-bridge.js";
-import { WorkspacePermissionServiceLive } from "../workspace-permission-service.js";
-import { makeWorkspaceSandboxPolicyBindingService } from "../workspace-sandbox-policy-binding.js";
 import type { buildCommandAndToolFoundation } from "./command-tool-foundation.js";
 import type {
   SingleWorkspaceConfig,

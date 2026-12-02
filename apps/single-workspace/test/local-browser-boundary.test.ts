@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterEach, describe, expect, it } from "vitest";
 import { sendLocalBoundaryRequest as send } from "../../../tests/functional/support/local-boundary-client.js";
-import type { ModelSetup } from "../src/model-setup.js";
+import type { ModelSetup } from "../src/settings/model-setup.js";
 import type { HttpShell } from "../src/transport/http.js";
 import {
   startWebTransport,

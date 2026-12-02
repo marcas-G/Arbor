@@ -23,7 +23,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
-import { ControlActionAuthorizerLive } from "../src/control-action-authorizer.js";
+import { ControlActionAuthorizerLive } from "../src/runtime/control-action-authorizer.js";
 
 const childWorkspaceId = parse(WorkspaceId)(
   "ws_018f2b3c-4d5e-7abc-8def-0123456789a2",

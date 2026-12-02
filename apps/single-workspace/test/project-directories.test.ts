@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
-import { makeHostProjectDirectories } from "../src/project-directories.js";
+import { makeHostProjectDirectories } from "../src/settings/project-directories.js";
 import { makeStaticAuthenticator } from "../src/transport/auth.js";
 import { startWebTransport } from "../src/transport/server.js";
 

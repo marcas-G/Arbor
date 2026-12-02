@@ -17,7 +17,9 @@ describe("MAC-P4 final active-runtime convergence", () => {
   });
 
   it("does not register the replay-only Specialist handler for new turns", () => {
-    const actions = source("apps/single-workspace/src/control-actions.ts");
+    const actions = source(
+      "apps/single-workspace/src/runtime/control-actions.ts",
+    );
     const factory = actions.slice(
       actions.indexOf("export const makeSingleWorkspaceControlActionHandlers"),
     );
