@@ -30,10 +30,18 @@ export const makeRuntimeInfo = (databaseFilename: string): RuntimeInfo => {
       // Non-Linux launchers can still match a live instance over HTTP.
     }
   }
+  const envInstanceId = process.env.ARBOR_INSTANCE_ID?.trim();
+  const instanceId =
+    envInstanceId !== undefined &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(
+      envInstanceId,
+    )
+      ? envInstanceId
+      : randomUUID();
   return {
     product: "Arbor",
     protocolVersion: 1,
-    instanceId: randomUUID(),
+    instanceId,
     pid: process.pid,
     processStart,
     databaseFingerprint: createHash("sha256")

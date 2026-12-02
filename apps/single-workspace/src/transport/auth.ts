@@ -65,6 +65,49 @@ export const makeLocalAuthenticator = (): AuthenticatorService => ({
   authenticate: () => Effect.succeed(LOCAL_PRINCIPAL as Principal),
 });
 
+/** Parse a single-line `<scheme> <credential>` HTTP Authorization value in O(n)
+ * time without regex backtracking. Only horizontal whitespace (` ` / `\t`) is
+ * accepted between scheme and credential, matching HTTP header syntax. */
+export const parseAuthorizationHeader = (
+  authorization: string | undefined,
+): {
+  readonly scheme: "Basic" | "Bearer";
+  readonly credential: string;
+} | null => {
+  if (authorization === undefined) return null;
+  let separatorIndex = -1;
+  for (let index = 0; index < authorization.length; index += 1) {
+    const ch = authorization.charCodeAt(index);
+    if (ch === 32 || ch === 9) {
+      separatorIndex = index;
+      break;
+    }
+  }
+  if (separatorIndex < 0) return null;
+  const scheme = authorization.slice(0, separatorIndex);
+  if (scheme !== "Basic" && scheme !== "Bearer") return null;
+
+  let credentialStart = separatorIndex;
+  while (
+    credentialStart < authorization.length &&
+    (authorization.charCodeAt(credentialStart) === 32 ||
+      authorization.charCodeAt(credentialStart) === 9)
+  ) {
+    credentialStart += 1;
+  }
+  if (credentialStart === authorization.length) return null;
+
+  const credential = authorization.slice(credentialStart);
+  if (
+    credential.includes("\r") ||
+    credential.includes("\n") ||
+    credential.trim().length === 0
+  ) {
+    return null;
+  }
+  return { scheme, credential };
+};
+
 /** OpenCode-style optional Basic gate (product decision 2026-09-29): a
  * lightweight HTTP access gate for remote exposure — set
  * ARBOR_SERVER_PASSWORD (non-empty) to enable. Direct string comparison,
@@ -78,9 +121,8 @@ export const makeBasicAuthenticator = (options: {
   readonly principal?: Principal;
 }): AuthenticatorService => ({
   authenticate: (credential) => {
-    const token = credential?.token ?? "";
-    const match = /^Basic\s+(.+)$/.exec(token);
-    if (match === null) {
+    const parsed = parseAuthorizationHeader(credential?.token);
+    if (parsed === null || parsed.scheme !== "Basic") {
       return Effect.fail({
         _tag: "AuthenticationRejected",
         reason: "missing-token",
@@ -88,7 +130,7 @@ export const makeBasicAuthenticator = (options: {
     }
     let decoded = "";
     try {
-      decoded = Buffer.from(match[1] ?? "", "base64").toString("utf8");
+      decoded = Buffer.from(parsed.credential, "base64").toString("utf8");
     } catch {
       return Effect.fail({
         _tag: "AuthenticationRejected",

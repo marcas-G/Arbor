@@ -1,7 +1,7 @@
 import type { ViewRequestMap } from "@arbor/api-contracts";
 import type { ViewId } from "@arbor/domain";
 import { Effect } from "effect";
-import type { TransportCredential } from "./auth.js";
+import { parseAuthorizationHeader, type TransportCredential } from "./auth.js";
 import type { TransportResponse } from "./contracts.js";
 import { isViewId, type TransportCore } from "./core.js";
 import {
@@ -43,15 +43,16 @@ export const bearerCredential = (
   if (authorization === undefined) {
     return null;
   }
+  const parsed = parseAuthorizationHeader(authorization);
+  if (parsed === null) {
+    return null;
+  }
   // Bearer tokens pass through verbatim; Basic credentials (the optional
   // remote access gate) pass the raw scheme+value for the authenticator to
   // decode — the scheme dispatch belongs to the authenticator, not here.
-  const basic = /^Basic\s+(.+)$/.exec(authorization);
-  if (basic !== null) {
-    return { token: authorization };
-  }
-  const match = /^Bearer\s+(.+)$/.exec(authorization);
-  return match === null ? null : { token: match[1] ?? "" };
+  return {
+    token: parsed.scheme === "Basic" ? authorization : parsed.credential,
+  };
 };
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>

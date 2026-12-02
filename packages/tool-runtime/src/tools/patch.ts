@@ -1,4 +1,12 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  ftruncateSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { Effect } from "effect";
 import {
   bounded,
@@ -245,6 +253,27 @@ const applyDiff = (
   return { ok: true, content: lines.join("\n"), hunks, changed };
 };
 
+const isErrnoCode = (error: unknown, code: string): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  (error as NodeJS.ErrnoException).code === code;
+
+const writeAllAtZero = (descriptor: number, content: string): void => {
+  const bytes = Buffer.from(content, "utf8");
+  ftruncateSync(descriptor, 0);
+  let offset = 0;
+  while (offset < bytes.length) {
+    offset += writeSync(
+      descriptor,
+      bytes,
+      offset,
+      bytes.length - offset,
+      offset,
+    );
+  }
+};
+
 /** P4 `08` §3. Idempotent: same invocation key replay yields the same file. */
 export const patchExecutor: ToolExecutor = {
   name: "patch",
@@ -262,41 +291,73 @@ export const patchExecutor: ToolExecutor = {
             access: "ReadWrite",
             allowMissing: true,
           });
-          const existed = existsSync(target);
-          const content = existed ? readFileSync(target, "utf8") : "";
-          const applied = applyDiff(
-            content,
-            args.unifiedDiff,
-            args.target.path,
-          );
-          if (!applied.ok) {
+          const noFollow = constants.O_NOFOLLOW ?? 0;
+          let descriptor: number | undefined;
+          try {
+            descriptor = openSync(target, constants.O_RDWR | noFollow);
+          } catch (error) {
+            if (!isErrnoCode(error, "ENOENT")) {
+              throw error;
+            }
+          }
+          const existed = descriptor !== undefined;
+          try {
+            const content =
+              descriptor !== undefined ? readFileSync(descriptor, "utf8") : "";
+            const applied = applyDiff(
+              content,
+              args.unifiedDiff,
+              args.target.path,
+            );
+            if (!applied.ok) {
+              return {
+                settlement: { _tag: "ExpectedFailure" },
+                observation: bounded(applied.reason),
+                resultRef: null,
+              };
+            }
+            if (applied.hunks === 0) {
+              return {
+                settlement: { _tag: "ExpectedFailure" },
+                observation: bounded("diff contained no applicable hunk"),
+                resultRef: null,
+              };
+            }
+            if (applied.changed) {
+              if (descriptor !== undefined) {
+                writeAllAtZero(descriptor, applied.content);
+              } else {
+                const createDescriptor = openSync(
+                  target,
+                  constants.O_WRONLY |
+                    constants.O_CREAT |
+                    constants.O_EXCL |
+                    noFollow,
+                  0o666,
+                );
+                try {
+                  writeFileSync(createDescriptor, applied.content);
+                } finally {
+                  closeSync(createDescriptor);
+                }
+              }
+            }
             return {
-              settlement: { _tag: "ExpectedFailure" },
-              observation: bounded(applied.reason),
+              settlement: { _tag: "Success" },
+              observation: bounded(
+                JSON.stringify({
+                  applied: applied.changed,
+                  hunks: applied.hunks,
+                  created: !existed,
+                }),
+              ),
               resultRef: null,
             };
+          } finally {
+            if (descriptor !== undefined) {
+              closeSync(descriptor);
+            }
           }
-          if (applied.hunks === 0) {
-            return {
-              settlement: { _tag: "ExpectedFailure" },
-              observation: bounded("diff contained no applicable hunk"),
-              resultRef: null,
-            };
-          }
-          if (applied.changed) {
-            writeFileSync(target, applied.content);
-          }
-          return {
-            settlement: { _tag: "Success" },
-            observation: bounded(
-              JSON.stringify({
-                applied: applied.changed,
-                hunks: applied.hunks,
-                created: !existed,
-              }),
-            ),
-            resultRef: null,
-          };
         }),
     ),
 };

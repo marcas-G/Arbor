@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  type BigIntStats,
   closeSync,
-  existsSync,
+  constants,
+  fstatSync,
   fsyncSync,
   linkSync,
   lstatSync,
@@ -113,18 +115,93 @@ const flushDirectory = (directory: string) => {
   }
 };
 
+const isErrnoCode = (error: unknown, code: string): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  (error as NodeJS.ErrnoException).code === code;
+
+const exactPosixModeOfStat = (
+  stat: BigIntStats,
+  expectedMode: 0o600 | 0o700,
+): boolean => {
+  if (process.platform === "win32") return true;
+  const currentUid = process.getuid?.();
+  return (
+    currentUid !== undefined &&
+    stat.uid === BigInt(currentUid) &&
+    (stat.mode & 0o777n) === BigInt(expectedMode)
+  );
+};
+
 const exactPosixMode = (path: string, expectedMode: 0o600 | 0o700): boolean => {
   if (process.platform === "win32") return true;
   try {
-    const stat = statSync(path, { bigint: true });
-    const currentUid = process.getuid?.();
-    return (
-      currentUid !== undefined &&
-      stat.uid === BigInt(currentUid) &&
-      (stat.mode & 0o777n) === BigInt(expectedMode)
+    return exactPosixModeOfStat(statSync(path, { bigint: true }), expectedMode);
+  } catch {
+    return false;
+  }
+};
+
+type VerifiedProtectedFileRead =
+  | { readonly kind: "missing" }
+  | { readonly kind: "invalid" }
+  | { readonly kind: "ok"; readonly content: string };
+
+const readVerifiedProtectedFile = (
+  filePath: string,
+  expectedDevice: bigint,
+): VerifiedProtectedFileRead => {
+  let descriptor: number;
+  try {
+    descriptor = openSync(
+      filePath,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
+  } catch (error) {
+    return isErrnoCode(error, "ENOENT")
+      ? { kind: "missing" }
+      : { kind: "invalid" };
+  }
+  try {
+    const stat = fstatSync(descriptor, { bigint: true });
+    if (
+      !stat.isFile() ||
+      stat.dev !== expectedDevice ||
+      !exactPosixModeOfStat(stat, 0o600) ||
+      !hasNoReparsePath(filePath, "file") ||
+      !validateProtectedFile(filePath)
+    ) {
+      return { kind: "invalid" };
+    }
+    return { kind: "ok", content: readFileSync(descriptor, "utf8") };
+  } catch {
+    return { kind: "invalid" };
+  } finally {
+    closeSync(descriptor);
+  }
+};
+
+const verifyExistingFileDevice = (
+  filePath: string,
+  expectedDevice: bigint,
+): boolean => {
+  let descriptor: number;
+  try {
+    descriptor = openSync(
+      filePath,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
     );
   } catch {
     return false;
+  }
+  try {
+    const stat = fstatSync(descriptor, { bigint: true });
+    return stat.isFile() && stat.dev === expectedDevice;
+  } catch {
+    return false;
+  } finally {
+    closeSync(descriptor);
   }
 };
 
@@ -182,7 +259,6 @@ export const makeSandboxAuthorityProvisioningFileStore = (
       )
         throw fileStoreError("CrossVolumePath");
       if (
-        !existsSync(forensic) ||
         !hasNoReparsePath(forensic, "directory") ||
         statSync(forensic, { bigint: true }).dev !== rootDevice ||
         !validateProtectedDirectory(forensic) ||
@@ -196,24 +272,28 @@ export const makeSandboxAuthorityProvisioningFileStore = (
         target: string,
         exactBytes: string,
       ): boolean => {
-        if (existsSync(target)) return false;
         if (!hasNoReparsePath(dirname(target), "directory")) return false;
         const temporary = join(
           dirname(target),
           `.${basename(target)}.${process.pid}.${randomUUID()}.tmp`,
         );
         const descriptor = openSync(temporary, "wx", 0o600);
+        let tempValid = false;
         try {
           writeFileSync(descriptor, exactBytes, "utf8");
           fsyncSync(descriptor);
+          const tempStat = fstatSync(descriptor, { bigint: true });
+          tempValid =
+            tempStat.isFile() &&
+            tempStat.dev === rootDevice &&
+            exactPosixModeOfStat(tempStat, 0o600);
         } finally {
           closeSync(descriptor);
         }
         if (
+          !tempValid ||
           !hasNoReparsePath(temporary, "file") ||
-          statSync(temporary, { bigint: true }).dev !== rootDevice ||
-          !validateProtectedFile(temporary) ||
-          !exactPosixMode(temporary, 0o600)
+          !validateProtectedFile(temporary)
         )
           return false;
         let moved = false;
@@ -226,16 +306,17 @@ export const makeSandboxAuthorityProvisioningFileStore = (
             flushDirectory(dirname(target));
             moved = true;
           } catch {
+            try {
+              unlinkSync(temporary);
+            } catch {
+              // Best-effort cleanup of unlinked temporary file.
+            }
             moved = false;
           }
         }
-        return (
-          moved &&
-          hasNoReparsePath(target, "file") &&
-          validateProtectedFile(target) &&
-          exactPosixMode(target, 0o600) &&
-          readFileSync(target, "utf8") === exactBytes
-        );
+        if (!moved) return false;
+        const verified = readVerifiedProtectedFile(target, rootDevice);
+        return verified.kind === "ok" && verified.content === exactBytes;
       };
       return SandboxAuthorityProvisioningStore.of({
         readVerifiedSandboxAuthorityBundle: () =>
@@ -281,18 +362,29 @@ export const makeSandboxAuthorityProvisioningFileStore = (
               !validateProtectedDirectory(forensic)
             )
               throw new Error("audit directory protection changed");
-            if (!existsSync(auditFile)) {
+            const appendFlags =
+              constants.O_WRONLY |
+              constants.O_APPEND |
+              (constants.O_NOFOLLOW ?? 0);
+            let descriptor: number;
+            try {
+              descriptor = openSync(auditFile, appendFlags);
+            } catch (error) {
+              if (!isErrnoCode(error, "ENOENT")) throw error;
               if (!atomicCreateOnly(auditFile, ""))
                 throw new Error("audit file create failed");
+              descriptor = openSync(auditFile, appendFlags);
             }
-            if (
-              !hasNoReparsePath(auditFile, "file") ||
-              !validateProtectedFile(auditFile) ||
-              !exactPosixMode(auditFile, 0o600)
-            )
-              throw new Error("audit file protection changed");
-            const descriptor = openSync(auditFile, "a", 0o600);
             try {
+              const stat = fstatSync(descriptor, { bigint: true });
+              if (
+                !stat.isFile() ||
+                stat.dev !== rootDevice ||
+                !exactPosixModeOfStat(stat, 0o600) ||
+                !hasNoReparsePath(auditFile, "file") ||
+                !validateProtectedFile(auditFile)
+              )
+                throw new Error("audit file protection changed");
               appendFileSync(descriptor, `${canonicalJson}\n`, "utf8");
               fsyncSync(descriptor);
             } finally {
@@ -305,13 +397,13 @@ export const makeSandboxAuthorityProvisioningFileStore = (
           result(() => {
             if (
               !hasNoReparsePath(forensic, "directory") ||
-              !validateProtectedDirectory(forensic) ||
-              !hasNoReparsePath(auditFile, "file") ||
-              !validateProtectedFile(auditFile) ||
-              !exactPosixMode(auditFile, 0o600)
+              !validateProtectedDirectory(forensic)
             )
               throw new Error("audit protection changed");
-            return readFileSync(auditFile, "utf8");
+            const verified = readVerifiedProtectedFile(auditFile, rootDevice);
+            if (verified.kind !== "ok")
+              throw new Error("audit protection changed");
+            return verified.content;
           }, "SourceUnreadable"),
         writeSandboxAuthorityBundleAtomically: (canonicalJson) =>
           result(
@@ -328,13 +420,12 @@ export const makeSandboxAuthorityProvisioningFileStore = (
               !validateProtectedDirectory(forensic)
             )
               throw new Error("forensic directory protection changed");
-            if (!existsSync(filename)) atomicCreateOnly(filename, exactBytes);
-            if (
-              !hasNoReparsePath(filename, "file") ||
-              !validateProtectedFile(filename) ||
-              !exactPosixMode(filename, 0o600) ||
-              readFileSync(filename, "utf8") !== exactBytes
-            )
+            let verified = readVerifiedProtectedFile(filename, rootDevice);
+            if (verified.kind === "missing") {
+              atomicCreateOnly(filename, exactBytes);
+              verified = readVerifiedProtectedFile(filename, rootDevice);
+            }
+            if (verified.kind !== "ok" || verified.content !== exactBytes)
               throw new Error("forensic evidence readback mismatch");
             return true;
           }, "SourceUnreadable"),
@@ -343,14 +434,11 @@ export const makeSandboxAuthorityProvisioningFileStore = (
             if (!/^[a-z0-9-]{1,96}$/u.test(evidenceId))
               throw new Error("evidence id malformed");
             const filename = join(forensic, `${evidenceId}.raw`);
-            if (!existsSync(filename)) return undefined;
-            if (
-              !hasNoReparsePath(filename, "file") ||
-              !validateProtectedFile(filename) ||
-              !exactPosixMode(filename, 0o600)
-            )
+            const verified = readVerifiedProtectedFile(filename, rootDevice);
+            if (verified.kind === "missing") return undefined;
+            if (verified.kind !== "ok")
               throw new Error("forensic evidence protection changed");
-            return readFileSync(filename, "utf8");
+            return verified.content;
           }, "SourceUnreadable"),
         readLinuxSandboxQualificationEvidence: (ref) =>
           result(() => {
@@ -387,27 +475,31 @@ export const makeSandboxAuthorityProvisioningFileStore = (
           !hasNoReparsePath(root, "directory") ||
           !hasNoReparsePath(target, "file") ||
           !validateProtectedDirectory(root) ||
-          !validateProtectedFile(target)
+          !validateProtectedFile(target) ||
+          !verifyExistingFileDevice(target, rootDevice)
         )
           return false;
-        const targetDevice = statSync(target, { bigint: true }).dev;
-        if (targetDevice !== rootDevice) return false;
         const temporary = join(
           dirname(target),
           `.${basename(target)}.${process.pid}.${randomUUID()}.tmp`,
         );
         const descriptor = openSync(temporary, "wx", 0o600);
+        let tempValid = false;
         try {
           writeFileSync(descriptor, exactBytes, "utf8");
           fsyncSync(descriptor);
+          const tempStat = fstatSync(descriptor, { bigint: true });
+          tempValid =
+            tempStat.isFile() &&
+            tempStat.dev === rootDevice &&
+            exactPosixModeOfStat(tempStat, 0o600);
         } finally {
           closeSync(descriptor);
         }
         if (
+          !tempValid ||
           !hasNoReparsePath(temporary, "file") ||
-          statSync(temporary, { bigint: true }).dev !== targetDevice ||
-          !validateProtectedFile(temporary) ||
-          !exactPosixMode(temporary, 0o600)
+          !validateProtectedFile(temporary)
         ) {
           // The unique temporary has no authority and is deliberately left
           // untouched if its protection cannot be proven.
@@ -422,12 +514,8 @@ export const makeSandboxAuthorityProvisioningFileStore = (
           moved = true;
         }
         if (!moved) return false;
-        return (
-          hasNoReparsePath(target, "file") &&
-          validateProtectedFile(target) &&
-          exactPosixMode(target, 0o600) &&
-          readFileSync(target, "utf8") === exactBytes
-        );
+        const verified = readVerifiedProtectedFile(target, rootDevice);
+        return verified.kind === "ok" && verified.content === exactBytes;
       }
     },
     catch: (cause) =>

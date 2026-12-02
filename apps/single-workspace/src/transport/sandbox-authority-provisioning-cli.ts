@@ -1,4 +1,13 @@
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -121,20 +130,36 @@ const exactProtectedOperatorConfig = (input: CliArguments) => {
     rel === "" ||
     (!isAbsolute(rel) && !rel.startsWith(`..${sep}`) && rel !== "..");
   if (!contained) fail("SANDBOX_AUTHORITY_PROVISION_CONFIG_OUTSIDE_ROOT");
+  let configFd: number;
+  try {
+    configFd = openSync(
+      configPath,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
+  } catch (cause) {
+    if (
+      typeof cause === "object" &&
+      cause !== null &&
+      "code" in cause &&
+      (cause as NodeJS.ErrnoException).code === "ELOOP"
+    ) {
+      fail("SANDBOX_AUTHORITY_PROVISION_CONFIG_PROTECTION_INVALID");
+    }
+    return fail("SANDBOX_AUTHORITY_PROVISION_CONFIG_UNREADABLE");
+  }
   try {
     const rootStat = statSync(root, { bigint: true });
     const rootLstat = lstatSync(root, { bigint: true });
-    const configLstat = lstatSync(configPath, { bigint: true });
+    const configStat = fstatSync(configFd, { bigint: true });
     const rootReal = realpathSync.native(root);
     const configReal = realpathSync.native(configPath);
     if (
       rootLstat.isSymbolicLink() ||
       rootReal !== root ||
-      configLstat.isSymbolicLink() ||
       configReal !== configPath ||
-      !configLstat.isFile() ||
-      configLstat.dev !== rootStat.dev ||
-      configLstat.nlink !== 1n ||
+      !configStat.isFile() ||
+      configStat.dev !== rootStat.dev ||
+      configStat.nlink !== 1n ||
       !validateProtectedDirectory(root) ||
       !validateProtectedFile(configPath)
     )
@@ -143,11 +168,11 @@ const exactProtectedOperatorConfig = (input: CliArguments) => {
       process.platform !== "win32" &&
       (rootStat.uid !== BigInt(process.getuid?.() ?? -1) ||
         (rootStat.mode & 0o777n) !== 0o700n ||
-        configLstat.uid !== BigInt(process.getuid?.() ?? -1) ||
-        (configLstat.mode & 0o777n) !== 0o600n)
+        configStat.uid !== BigInt(process.getuid?.() ?? -1) ||
+        (configStat.mode & 0o777n) !== 0o600n)
     )
       fail("SANDBOX_AUTHORITY_PROVISION_CONFIG_MODE_INVALID");
-    const bytes = readFileSync(configPath, "utf8");
+    const bytes = readFileSync(configFd, "utf8");
     const decoded = decodeSandboxOperatorPolicyConfigV1(
       JSON.parse(bytes) as unknown,
       SANDBOX_ENV_ALLOWLIST,
@@ -162,6 +187,8 @@ const exactProtectedOperatorConfig = (input: CliArguments) => {
   } catch (cause) {
     if (cause instanceof CliRefusal) throw cause;
     return fail("SANDBOX_AUTHORITY_PROVISION_CONFIG_UNREADABLE");
+  } finally {
+    closeSync(configFd);
   }
 };
 
