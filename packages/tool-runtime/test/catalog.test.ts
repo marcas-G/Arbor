@@ -34,7 +34,9 @@ const visibleNames = (shell = false, webSearch = false) =>
     "fetch",
     ...(webSearch ? ["websearch"] : []),
     ...(shell ? ["shell"] : []),
-    ...(process.platform === "linux" ? ["write", "glob", "grep"] : []),
+    ...(process.platform === "linux"
+      ? ["write", "glob", "grep", "multi_edit"]
+      : []),
   ].sort();
 
 const emptyRegistry = Layer.succeed(ProjectToolRegistry, {
@@ -193,6 +195,7 @@ describe("tool catalog", () => {
       "list",
       "load_skill",
       "move",
+      "multi_edit",
       "patch",
       "read",
       "shell",
@@ -267,6 +270,7 @@ describe("tool catalog", () => {
       glob: "ReadOnly",
       grep: "ReadOnly",
       edit: "Idempotent",
+      multi_edit: "Idempotent",
       delete: "Idempotent",
       move: "Idempotent",
       fetch: "ReadOnly",

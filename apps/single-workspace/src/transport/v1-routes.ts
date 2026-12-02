@@ -34,6 +34,10 @@ import {
   isWave5V1Route,
 } from "./v1-maintenance-sealing-handlers.js";
 import {
+  handleMcpHooksTerminalRoute,
+  isMcpHooksTerminalRoute,
+} from "./v1-mcp-hooks-terminal-handlers.js";
+import {
   handleWave3V1Request,
   isWave3V1Route,
   type WorkDiffProvider,
@@ -441,6 +445,17 @@ export const handleV1Request = async (
 
   if (isWorkspaceFilesFinOpsRoute(path)) {
     const handled = await handleWorkspaceFilesFinOpsRoute(
+      request,
+      response,
+      path,
+      method,
+      config,
+    );
+    if (handled) return;
+  }
+
+  if (isMcpHooksTerminalRoute(path)) {
+    const handled = await handleMcpHooksTerminalRoute(
       request,
       response,
       path,

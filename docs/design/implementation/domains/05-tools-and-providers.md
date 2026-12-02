@@ -9,11 +9,14 @@
 ## 1. Closed Model-Visible Tool Catalog (`GAP-TOOL-01` Closed)
 
 1. **Invariant — Visible Implies Fully Executable**:
-   - `ToolCatalogPortLive` exposes **only** built-in tools that possess complete capability metadata, `AuthorityResolver` rules, and registered production `ToolExecutor` implementations.
-   - Dynamic custom project tools without persistent execution-authority bindings are **never** unioned into `visibleRefs()`; Agent external browser automation and `stdio`/remote MCP extensions remain deferred to `v1.1+`.
-2. **13 Production Built-in Tools**:
-   - **Read-Only Local (`["fs:read"]`, `ReadOnly`)**: `read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1` (progressive disclosure of discovered `SKILL.md` bodies and references confined to the skill directory).
-   - **Idempotent Local Write (`["fs:write"]`, `Idempotent`)**: `write@1`, `edit@1`, `patch@2`, `delete@1` (protects workspace root and `.git`), `move@1` (validates both source and destination).
+   - `ToolCatalogPortLive` exposes built-in tools plus committed `ProjectToolRegistry` tools (including authorized MCP server tools) that possess complete capability metadata, `AuthorityResolver` rules, and registered production `ToolExecutor` implementations.
+   - Dynamic custom project tools without persistent execution-authority bindings are **never** unioned into `visibleRefs()`.
+2. **14 Production Built-in Tools & MCP / Hook / Code Intelligence Extensions**:
+   - **Read-Only Local (`["fs:read"]`, `ReadOnly`)**: `read@2`, `list@2`, `glob@1`, `grep@1` (with optional `beforeContext`, `afterContext`, `includeGlobs`, `.gitignore` filtering), `load_skill@1` (progressive disclosure of discovered `SKILL.md` bodies and references confined to the skill directory).
+   - **Idempotent Local Write (`["fs:write"]`, `Idempotent`)**: `write@1`, `edit@1`, `multi_edit@1` (atomic multi-hunk single-file replacement with all-or-nothing rollback), `patch@2`, `delete@1` (protects workspace root and `.git`), `move@1` (validates both source and destination).
+   - **MCP Ecosystem & Plugin Bundles (`ProjectToolRegistry`)**: Streamable HTTP/SSE and `SandboxProcessRunner`-confined `stdio` MCP servers (with OAuth 2.1 PKCE) expose tools classified into `ReadOnly`/`NonIdempotent` under `Plan`/`Ask`/`Bypass` gating, alongside atomic `arbor-plugin.json` bundles (Skills + Agents + Hooks + MCP).
+   - **Deterministic Lifecycle Hooks**: Declarative `.arbor/hooks.json` hooks on `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PreCompact`, `PreClaimCompletion`, and `OnStop` execute with exit-code contract `0` (allow) / `2` (block with stderr fed to model).
+   - **Code Intelligence**: AST/symbol Repo Map indexing and LSP JSON-RPC `Content-Length` client protocol provide diagnostics, symbols, and references without bypassing sandbox process boundaries.
    - **Sandboxed Process (`["shell:exec"]`, `NonIdempotent`)**: `shell@3`.
      - Result schema:
        ```json

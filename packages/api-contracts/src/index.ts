@@ -5,6 +5,7 @@ export type {
 } from "@arbor/domain";
 export * from "./conversation-stream.js";
 export * from "./i18n-codes.js";
+export * from "./mcp-hooks-terminal.js";
 export * from "./preview-diff-contracts.js";
 export * from "./problem.js";
 export * from "./schemas.js";

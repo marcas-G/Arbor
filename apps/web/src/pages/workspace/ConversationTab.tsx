@@ -28,6 +28,7 @@ import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
 import { TimeText } from "../../views/shared.js";
 import { WorkspaceFileBrowser } from "../../views/WorkspaceFileBrowser.js";
+import { WorkspaceTerminalPanel } from "../../views/WorkspaceTerminalPanel.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 
 interface ConversationVirtuosoContext {
@@ -534,6 +535,7 @@ export function ConversationTab({
   });
 
   const [showFileBrowser, setShowFileBrowser] = useState(false);
+  const [showTerminal, setShowTerminal] = useState(false);
 
   const exportTranscript = (format: "md" | "json"): void => {
     const content =
@@ -575,6 +577,15 @@ export function ConversationTab({
             ? "隐藏文件浏览 / Hide Files"
             : "📁 文件浏览 / Files"}
         </button>
+        <button
+          type="button"
+          onClick={() => setShowTerminal((prev) => !prev)}
+          className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+        >
+          {showTerminal
+            ? "隐藏终端 / Hide Terminal"
+            : "⌘ 终端 & 索引 / Terminal"}
+        </button>
         {conversation.messages.length > 0 ? (
           <>
             <button
@@ -597,6 +608,11 @@ export function ConversationTab({
       {showFileBrowser ? (
         <div className="border-0 border-b border-solid border-border p-ui-3">
           <WorkspaceFileBrowser workspaceId={workspaceId} token={token} />
+        </div>
+      ) : null}
+      {showTerminal ? (
+        <div className="border-0 border-b border-solid border-border p-ui-3">
+          <WorkspaceTerminalPanel workspaceId={workspaceId} token={token} />
         </div>
       ) : null}
       {isRoot ? (

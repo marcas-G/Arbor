@@ -1,8 +1,8 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
   "version": "2.0",
-  "decisionRecord": "docs/decisions/2026-12-03-batch2-files-multimodal-workbench-contracts.md",
-  "decisionSha256": "a7ef6921cb4d1e608c000a01839c7743d2cc554afcf69d296fe3ccf7928ce143",
+  "decisionRecord": "docs/decisions/2026-12-03-batch3-mcp-hooks-lsp-pty-contracts.md",
+  "decisionSha256": "9ca63a88baddc44245058c0362d7ea44ecbe47c0a4421415117fe3aa5a7dd579",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -46,7 +46,7 @@
     },
     {
       "path": "docs/design/implementation/domains/05-tools-and-providers.md",
-      "sha256": "87821717461716ab51e755fc28b4925df798f8e8c5741d0136b6ffb44fa07a50"
+      "sha256": "2013b5aedb9583710e33a166775fcdaeb382d2ed89a05b680ba23b9661e355f5"
     },
     {
       "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
@@ -54,7 +54,7 @@
     },
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
-      "sha256": "cd7f38db80e9f0e83dee51a0fac85582fb25701df6777aa11d21e010f017115b"
+      "sha256": "aa2752ef373d1575202cf6666bc668b6f0919de0d1c80489f74e58ee30e46460"
     }
   ]
 }

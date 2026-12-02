@@ -28,6 +28,10 @@ import {
 } from "./server/local-routes.js";
 import { attachWebSocketUpgradeHandler } from "./server/websocket-upgrade.js";
 import {
+  handleMcpHooksTerminalRoute,
+  isMcpHooksTerminalRoute,
+} from "./v1-mcp-hooks-terminal-handlers.js";
+import {
   handleV1Request,
   isLoopbackListenerHost,
   readJsonBody as readBody,
@@ -95,6 +99,17 @@ export const startWebTransport = async (
 
       if (isWorkspaceFilesFinOpsRoute(path)) {
         await handleWorkspaceFilesFinOpsRoute(
+          request,
+          response,
+          path,
+          method,
+          config,
+        );
+        return;
+      }
+
+      if (isMcpHooksTerminalRoute(path)) {
+        await handleMcpHooksTerminalRoute(
           request,
           response,
           path,
