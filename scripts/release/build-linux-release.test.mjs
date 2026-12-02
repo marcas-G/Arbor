@@ -30,6 +30,11 @@ import {
   parseNodeShasums,
   TARGET_PLATFORMS,
 } from "./build-linux-release.mjs";
+import {
+  buildNpmPurl,
+  generateCycloneDxSbom,
+  parsePackageLicenses,
+} from "./generate-sbom.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const scriptPath = join(repoRoot, "scripts/release/build-linux-release.mjs");
@@ -383,6 +388,14 @@ test("CLI --dry-run succeeds with --allow-unreleased and fails closed on 0.0.0 w
   assert.equal(parsed.releaseQualified, false);
   assert.deepEqual(parsed.platforms, ["linux-x64", "linux-arm64"]);
   assert.equal(parsed.l3Qualification.status, "NOT_RUN");
+  assert.equal(
+    parsed.artifacts["linux-x64"].sbom,
+    `arbor-${parsed.version}-linux-x64.sbom.cdx.json`,
+  );
+  assert.equal(
+    parsed.artifacts["linux-x64"].sbomSha256File,
+    `arbor-${parsed.version}-linux-x64.sbom.cdx.json.sha256`,
+  );
 
   assert.throws(
     () =>
@@ -548,4 +561,137 @@ test("bin/arbor wrapper dereferences absolute and relative symlinks to locate AR
       `SCRIPT=${join(installRoot, "scripts/cli/start-user.mjs")} ARGS=--help`,
     );
   });
+});
+
+test("generateCycloneDxSbom emits deterministic CycloneDX 1.5 JSON with production deps and zero forbidden packages", () => {
+  assert.equal(buildNpmPurl("ws", "8.23.1"), "pkg:npm/ws@8.23.1");
+  assert.equal(
+    buildNpmPurl("@arbor/single-workspace", "1.0.0"),
+    "pkg:npm/%40arbor/single-workspace@1.0.0",
+  );
+  assert.deepEqual(parsePackageLicenses({ license: "MIT" }), [
+    { license: { id: "MIT" } },
+  ]);
+  assert.deepEqual(parsePackageLicenses({ license: "(MIT OR Apache-2.0)" }), [
+    { expression: "(MIT OR Apache-2.0)" },
+  ]);
+  assert.equal(parsePackageLicenses({}), undefined);
+
+  withTempDir((root) => {
+    const bundle = join(root, "arbor-1.0.0-linux-x64");
+    createCleanBundleFixture(bundle);
+
+    const writePkg = (relDir, pkgJson) => {
+      const target = join(bundle, "apps/single-workspace", relDir);
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, "package.json"), JSON.stringify(pkgJson));
+    };
+
+    writePkg(".", {
+      name: "@arbor/single-workspace",
+      version: "0.0.0",
+      license: "MIT",
+    });
+    writePkg(
+      "node_modules/.pnpm/@arbor+domain@0.0.0/node_modules/@arbor/domain",
+      {
+        name: "@arbor/domain",
+        version: "0.0.0",
+      },
+    );
+    writePkg("node_modules/.pnpm/effect@4.0.0-rc.115/node_modules/effect", {
+      name: "effect",
+      version: "4.0.0-rc.115",
+      license: "MIT",
+    });
+    writePkg("node_modules/.pnpm/ws@8.23.1/node_modules/ws", {
+      name: "ws",
+      version: "8.23.1",
+      license: "MIT",
+    });
+    // Stub package.json without name/version (e.g. CJS marker) must be ignored.
+    writePkg("node_modules/.pnpm/ws@8.23.1/node_modules/ws/lib", {
+      type: "commonjs",
+    });
+
+    const input = {
+      bundleDir: bundle,
+      version: "1.0.0",
+      commit: "a".repeat(40),
+      platform: "linux-x64",
+      nodeVersion: NODE_VERSION,
+    };
+    const sbom1 = generateCycloneDxSbom(input);
+    const sbom2 = generateCycloneDxSbom(input);
+    assert.equal(JSON.stringify(sbom1), JSON.stringify(sbom2));
+
+    assert.equal(sbom1.bomFormat, "CycloneDX");
+    assert.equal(sbom1.specVersion, "1.5");
+    assert.match(
+      sbom1.serialNumber,
+      /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+    assert.equal(sbom1.metadata.component.name, "@arbor/arbor");
+    assert.equal(sbom1.metadata.component.version, "1.0.0");
+    assert.equal(sbom1.metadata.component.purl, "pkg:npm/%40arbor/arbor@1.0.0");
+    assert.ok(
+      sbom1.metadata.component.properties.some(
+        (p) => p.name === "arbor:commit" && p.value === "a".repeat(40),
+      ),
+    );
+
+    const byName = new Map(sbom1.components.map((c) => [c.name, c]));
+    assert.equal(byName.get("node")?.version, NODE_VERSION);
+    assert.equal(
+      byName.get("node")?.purl,
+      `pkg:generic/nodejs@${NODE_VERSION}?arch=x64&os=linux`,
+    );
+    assert.equal(byName.get("@arbor/single-workspace")?.version, "1.0.0");
+    assert.equal(
+      byName.get("@arbor/single-workspace")?.purl,
+      "pkg:npm/%40arbor/single-workspace@1.0.0",
+    );
+    assert.deepEqual(byName.get("@arbor/single-workspace")?.licenses, [
+      { license: { id: "MIT" } },
+    ]);
+    assert.equal(byName.get("@arbor/domain")?.version, "1.0.0");
+    assert.equal(byName.get("@arbor/domain")?.licenses, undefined);
+    assert.equal(byName.get("effect")?.purl, "pkg:npm/effect@4.0.0-rc.115");
+    assert.equal(byName.get("ws")?.purl, "pkg:npm/ws@8.23.1");
+
+    for (const forbidden of [
+      "@arbor/testkit",
+      "@arbor/provider-fake",
+      "@arbor/provider-testecho",
+      "@arbor/sandbox-windows",
+    ]) {
+      assert.equal(byName.has(forbidden), false, `Unexpected ${forbidden}`);
+    }
+  });
+});
+
+test("release workflow pins all actions to 40-char SHAs and wires SLSA provenance + SBOM assets", () => {
+  const workflow = readFileSync(
+    join(repoRoot, ".github/workflows/release.yml"),
+    "utf8",
+  );
+  const usesMatches = [...workflow.matchAll(/^\s*uses:\s*([^\s#]+)/gmu)];
+  assert.ok(usesMatches.length >= 6);
+  for (const [, ref] of usesMatches) {
+    if (ref.startsWith("./")) continue;
+    assert.match(
+      ref,
+      /^[^@]+@[0-9a-f]{40}$/u,
+      `Action must be pinned to a 40-char commit SHA: ${ref}`,
+    );
+  }
+  assert.match(workflow, /actions\/attest-build-provenance@[0-9a-f]{40}/u);
+  assert.match(workflow, /id-token:\s*write/u);
+  assert.match(workflow, /attestations:\s*write/u);
+  assert.match(workflow, /dist\/release\/arbor-\*\.tar\.gz/u);
+  assert.match(workflow, /dist\/release\/arbor-\*\.sbom\.cdx\.json/u);
+  assert.match(
+    workflow,
+    /gh attestation verify arbor-\$\{version\}-linux-x64\.tar\.gz --repo marcas-G\/Arbor/u,
+  );
 });
