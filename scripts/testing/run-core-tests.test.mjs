@@ -74,7 +74,7 @@ test("runner invokes listed root files sequentially with isolated temp root and 
 
     assert.equal(status, 0);
     assert.equal(calls.length, 3);
-    assert.match(observedTempRoot, /\.ci-tmp[/\\]core-/);
+    assert.match(observedTempRoot, /\.arbor-p39-test-tmp[/\\]core-/);
     assert.equal(existsSync(observedTempRoot), false);
     assert.equal(existsSync(observedTemplateDir), false);
     assert.deepEqual(calls[1].args.slice(1), [

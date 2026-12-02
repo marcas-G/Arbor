@@ -87,9 +87,13 @@ export function runCoreTests({
     if (presetTempRoot) {
       effectiveTempRoot = ensurePrivateDirectory(presetTempRoot);
     } else {
-      const ciTmp = ensurePrivateDirectory(join(cwd, ".ci-tmp"));
+      // Keep the P39 test temp root outside .ci-tmp because CI sets TMPDIR to
+      // .ci-tmp and P39 rejects report database paths inside os.tmpdir().
+      const p39TmpBase = ensurePrivateDirectory(
+        join(cwd, ".arbor-p39-test-tmp"),
+      );
       ownedTempRoot = ensurePrivateDirectory(
-        join(ciTmp, `core-${process.pid}-${randomUUID()}`),
+        join(p39TmpBase, `core-${process.pid}-${randomUUID()}`),
       );
       effectiveTempRoot = ownedTempRoot;
     }
