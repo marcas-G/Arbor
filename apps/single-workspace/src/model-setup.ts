@@ -22,11 +22,47 @@ export interface ModelSetup {
 
 export type FirstRunProcessExecutionMode = "Disabled" | "NativeOsSupportedOnly";
 
+const MODEL_SETUP_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  "authentication-failed":
+    "Model provider rejected the API key (401/403). Please verify your credentials.",
+  "provider-rate-limited":
+    "Upstream model provider rate-limited the connection check (429). Please retry shortly.",
+  "provider-unavailable":
+    "Upstream model provider is temporarily unavailable or overloaded (5xx). Please retry shortly or switch endpoints.",
+  "provider-rejected":
+    "Model provider rejected the request (4xx). Please verify the endpoint URL and model name.",
+  "connection-failed":
+    "Could not reach the model provider endpoint. Please check the URL and network connectivity.",
+  "invalid-provider-response":
+    "Model provider returned an unexpected response format.",
+};
+
 export class ModelSetupError extends Error {
-  constructor(readonly code: string) {
-    super(code);
+  readonly httpStatus: number;
+  readonly userMessage: string;
+
+  constructor(
+    readonly code: string,
+    httpStatus = 400,
+    userMessage?: string,
+  ) {
+    const resolvedMessage =
+      userMessage ?? MODEL_SETUP_ERROR_MESSAGES[code] ?? code;
+    super(resolvedMessage);
+    this.httpStatus = httpStatus;
+    this.userMessage = resolvedMessage;
   }
 }
+
+export const DEFAULT_MODEL_SETUP_CONNECT_TIMEOUT_MS = 45_000;
+
+const isOpenAIReasoningModelName = (model: string): boolean => {
+  const normalized = model.trim().toLowerCase();
+  const base = normalized.includes("/")
+    ? (normalized.split("/").pop() ?? normalized)
+    : normalized;
+  return /^(?:o1|o3|o4|gpt-5)(?:$|-|\.)/u.test(base);
+};
 
 const isLocal = (hostname: string) =>
   hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -88,19 +124,26 @@ const checkConnection = async (
       body: JSON.stringify({
         model: input.model,
         messages: [{ role: "user", content: "Reply with OK." }],
-        max_tokens: 16,
+        ...(isOpenAIReasoningModelName(input.model)
+          ? { max_completion_tokens: 16 }
+          : { max_tokens: 16 }),
         stream: false,
       }),
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(DEFAULT_MODEL_SETUP_CONNECT_TIMEOUT_MS),
       redirect: "error",
     });
     if (!response.ok) {
       await response.body?.cancel();
-      throw new ModelSetupError(
-        response.status === 401 || response.status === 403
-          ? "authentication-failed"
-          : "provider-rejected",
-      );
+      if (response.status === 401 || response.status === 403) {
+        throw new ModelSetupError("authentication-failed", 400);
+      }
+      if (response.status === 429) {
+        throw new ModelSetupError("provider-rate-limited", 429);
+      }
+      if (response.status >= 500) {
+        throw new ModelSetupError("provider-unavailable", 503);
+      }
+      throw new ModelSetupError("provider-rejected", 400);
     }
     const body = (await response.json()) as {
       choices?: { message?: { content?: unknown } }[];

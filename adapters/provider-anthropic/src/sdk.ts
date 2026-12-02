@@ -9,12 +9,21 @@ import type {
 export class AnthropicSdkError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly retryAfterMs?: number;
 
-  constructor(status: number, code: string, message?: string) {
+  constructor(
+    status: number,
+    code: string,
+    message?: string,
+    retryAfterMs?: number,
+  ) {
     super(message ?? `anthropic sdk error ${status} ${code}`);
     this.name = "AnthropicSdkError";
     this.status = status;
     this.code = code;
+    if (retryAfterMs !== undefined) {
+      this.retryAfterMs = retryAfterMs;
+    }
   }
 }
 
@@ -91,6 +100,7 @@ export interface AnthropicFetchInit {
 export interface AnthropicFetchResponse {
   readonly ok: boolean;
   readonly status: number;
+  readonly headers?: { readonly get: (name: string) => string | null };
   readonly body: ReadableStream<Uint8Array> | null;
   readonly json?: () => Promise<unknown>;
   readonly text?: () => Promise<string>;

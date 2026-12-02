@@ -183,6 +183,8 @@ export interface ProviderFailure {
   readonly taxonomyVersion?: ProviderFailureTaxonomyVersion;
   /** Redacted, adapter-approved diagnostic only. Never store native errors. */
   readonly safeDiagnostic?: string;
+  /** Optional bounded backoff hint (ms) parsed from HTTP Retry-After on 429/503. */
+  readonly retryAfterMs?: number;
 }
 
 export type ProviderTimeoutPhase =

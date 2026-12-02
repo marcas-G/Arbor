@@ -63,6 +63,22 @@ export const awaitAbort = (
     return Effect.sync(() => signal.removeEventListener("abort", onAbort));
   });
 
+const DELTA_PERSIST_INTERVAL_MS = 250;
+
+const isBatchableDelta = (event: CanonicalProviderEvent): boolean =>
+  event._tag === "TextDelta" || event._tag === "ReasoningDelta";
+
+const observationChanged = (
+  previous: ProviderAttemptObservation,
+  next: ProviderAttemptObservation,
+): boolean =>
+  previous.responseStarted !== next.responseStarted ||
+  previous.canonicalEventEmitted !== next.canonicalEventEmitted ||
+  previous.consumerVisibleOutput !== next.consumerVisibleOutput ||
+  previous.toolCallProposed !== next.toolCallProposed ||
+  previous.continuationAvailable !== next.continuationAvailable ||
+  previous.externalEffectPossible !== next.externalEffectPossible;
+
 const timeoutPhase = (
   responseStarted: boolean,
   firstDataEventSeen: boolean,
@@ -140,7 +156,9 @@ export const consumeAttempt = (
           : observationForContinuation(checkpoint);
       const attemptStartedAtMs = deps.runtimeClock.monotonicMillis();
       let responseStartedAtMs: number | null = null;
-      let firstDataAtMs: number | null = null;
+      let lastActivityAtMs: number | null = null;
+      let lastPersistedAtMs = attemptStartedAtMs;
+      let pendingDeltaPersist = false;
       let timeoutTriggeredPhase: ProviderExecutionTimeout["phase"] | null =
         null;
       let finishReason = "Stop";
@@ -163,8 +181,15 @@ export const consumeAttempt = (
             ),
           );
           observation = nextObservation;
+          lastPersistedAtMs = deps.runtimeClock.monotonicMillis();
+          pendingDeltaPersist = false;
           updateState({ observation, events, checkpoint });
         });
+
+      const flushPendingDeltasBestEffort = () =>
+        pendingDeltaPersist
+          ? persist(observation).pipe(Effect.ignore)
+          : Effect.void;
 
       const callerIsCancelled = () =>
         callerCancellationSignal?.aborted === true;
@@ -181,22 +206,24 @@ export const consumeAttempt = (
         const monotonicNow = deps.runtimeClock.monotonicMillis();
         const remainingTurnMs = deadlineAtMs - epochNow;
         if (remainingTurnMs <= 0) {
+          yield* flushPendingDeltasBestEffort();
           return { _tag: "Timeout", phase: "TurnDeadline" };
         }
 
         const phase = timeoutPhase(
           responseStartedAtMs !== null,
-          firstDataAtMs !== null,
+          lastActivityAtMs !== null,
         );
         const phaseStart =
           phase === "ConnectTimeout"
             ? attemptStartedAtMs
             : phase === "FirstEventTimeout"
               ? (responseStartedAtMs as number)
-              : (firstDataAtMs as number);
+              : (lastActivityAtMs as number);
         const remainingPhaseMs =
           phaseTimeoutMs(policy, phase) - (monotonicNow - phaseStart);
         if (remainingPhaseMs <= 0) {
+          yield* flushPendingDeltasBestEffort();
           return { _tag: "Timeout", phase };
         }
         const timeoutMs = Math.max(
@@ -228,6 +255,7 @@ export const consumeAttempt = (
           Effect.raceFirst(timeoutEffect, cancelEffect),
         );
         if (pulled._tag === "Timeout") {
+          yield* flushPendingDeltasBestEffort();
           return {
             _tag: "Timeout",
             phase: deadlineWins ? "TurnDeadline" : phase,
@@ -239,6 +267,7 @@ export const consumeAttempt = (
         if (Result.isFailure(pulled.result)) {
           const error = pulled.result.failure;
           if (Cause.isDone(error)) break;
+          yield* flushPendingDeltasBestEffort();
           if (timeoutTriggeredPhase !== null) {
             return { _tag: "Timeout", phase: timeoutTriggeredPhase };
           }
@@ -273,6 +302,9 @@ export const consumeAttempt = (
             if (event.delta.responseStarted === true) {
               responseStartedAtMs ??= deps.runtimeClock.monotonicMillis();
             }
+            if (lastActivityAtMs !== null) {
+              lastActivityAtMs = deps.runtimeClock.monotonicMillis();
+            }
             continue;
           }
 
@@ -300,7 +332,6 @@ export const consumeAttempt = (
             }
             completionSeen = true;
           }
-          const nextEvents = [...events, canonical];
           try {
             // Process-local presentation observer: isolated from provider
             // success semantics (same guarantee as runTurn-level taps).
@@ -348,35 +379,45 @@ export const consumeAttempt = (
           if (canonical._tag === "TurnCompleted") {
             finishReason = canonical.finishReason;
           }
+          events.push(canonical);
           if (canonical._tag === "ContinuationState" && checkpoint !== null) {
             checkpoint = {
               ...checkpoint,
-              canonicalEventPrefixJson: JSON.stringify(nextEvents),
+              canonicalEventPrefixJson: JSON.stringify(events),
             };
           }
-          // Persist the observation and event prefix before accepting the
-          // event into the successful result visible to the Agent Runtime.
-          const priorEvents = events.splice(0, events.length, ...nextEvents);
-          try {
-            yield* persist(nextObservation);
-          } catch (error) {
-            events.splice(0, events.length, ...priorEvents);
-            return yield* Effect.fail(error as ProviderFailure);
+          const eventNowMs = deps.runtimeClock.monotonicMillis();
+          const shouldBatchDelta =
+            isBatchableDelta(canonical) &&
+            !observationChanged(observation, nextObservation) &&
+            eventNowMs - lastPersistedAtMs < DELTA_PERSIST_INTERVAL_MS;
+          if (shouldBatchDelta) {
+            pendingDeltaPersist = true;
+            updateState({ observation, events, checkpoint });
+          } else {
+            // Persist the observation and event prefix before accepting the
+            // structural event (or periodic delta flush) into durable state.
+            try {
+              yield* persist(nextObservation);
+            } catch (error) {
+              events.pop();
+              return yield* Effect.fail(error as ProviderFailure);
+            }
           }
           // A buffered SSE response can supply thousands of immediately
-          // resolved chunks. Durably recording each delta is required, but
-          // the consuming fiber must periodically yield so the execution's
-          // concurrent lease-renewal timer can run during a long turn.
+          // resolved chunks. Periodically yield so the execution's concurrent
+          // lease-renewal timer can run during a long turn.
           if (events.length % 16 === 0) {
             yield* Effect.yieldNow;
           }
           if (canonical._tag !== "TurnStarted") {
-            firstDataAtMs ??= deps.runtimeClock.monotonicMillis();
+            lastActivityAtMs = eventNowMs;
           }
         }
       }
 
       if (!completionSeen) {
+        yield* flushPendingDeltasBestEffort();
         return {
           _tag: "Failure",
           failure: protocolFailure("provider-stream-missing-turn-completion"),

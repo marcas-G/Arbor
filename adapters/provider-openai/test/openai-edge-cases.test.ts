@@ -108,4 +108,52 @@ describe("BE-P1-13 OpenAI Chat Completions adapter edge cases", () => {
       classifyOpenAISdkFailure(new OpenAISdkError(413, "unknown_413")).kind,
     ).toBe("RequestRejected");
   });
+
+  it("uses max_completion_tokens for OpenAI reasoning models and max_tokens for standard models", () => {
+    for (const model of [
+      "o1",
+      "o3-mini",
+      "o4-mini",
+      "gpt-5",
+      "openai/gpt-5.2",
+    ]) {
+      const body = openAICompatibleRequestBody(model, minimalRequest);
+      expect(body.max_completion_tokens, model).toBe(128);
+      expect(body.max_tokens, model).toBeUndefined();
+    }
+    for (const model of ["gpt-4o", "deepseek-chat", "qwen-plus"]) {
+      const body = openAICompatibleRequestBody(model, minimalRequest);
+      expect(body.max_tokens, model).toBe(128);
+      expect(body.max_completion_tokens, model).toBeUndefined();
+    }
+  });
+
+  it("normalizes top-level oneOf/anyOf/allOf tool schemas for OpenAI Chat", () => {
+    const body = openAICompatibleRequestBody("gpt-4o", {
+      ...minimalRequest,
+      toolDefinitions: [
+        {
+          name: "wait",
+          description: "Wait tool",
+          schemaJson: JSON.stringify({
+            type: "object",
+            oneOf: [
+              { properties: { until: { type: "string" } } },
+              { properties: { workId: { type: "string" } } },
+            ],
+          }),
+        },
+      ],
+    });
+    const tools = body.tools as Array<{
+      function: { parameters: Record<string, unknown> };
+    }>;
+    expect(tools[0]?.function.parameters).toEqual({
+      type: "object",
+      properties: {
+        until: { type: "string" },
+        workId: { type: "string" },
+      },
+    });
+  });
 });

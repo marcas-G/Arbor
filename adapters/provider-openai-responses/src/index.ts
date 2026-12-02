@@ -110,11 +110,13 @@ export const classifyOpenAIResponsesFailure = (
   const failed = (
     kind: ProviderFailureKind,
     safeDiagnostic?: string,
+    retryAfterMs?: number,
   ): ProviderFailure => ({
     _tag: "ProviderFailure",
     kind,
     taxonomyVersion: "phase1-v2",
     ...(safeDiagnostic === undefined ? {} : { safeDiagnostic }),
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
   });
 
   if (error instanceof OpenAIResponsesProtocolError) {
@@ -144,9 +146,11 @@ export const classifyOpenAIResponsesFailure = (
     );
   }
   if (isOpenAIResponsesSdkError(error)) {
+    const retryAfterMs = error.retryAfterMs;
     const byCode = KIND_BY_CODE[error.code];
-    if (byCode !== undefined) return failed(byCode, error.code);
-    if (error.status === 429) return failed("RateLimited", "http-429");
+    if (byCode !== undefined) return failed(byCode, error.code, retryAfterMs);
+    if (error.status === 429)
+      return failed("RateLimited", "http-429", retryAfterMs);
     if (error.status === 401) return failed("AuthenticationFailed", "http-401");
     if (error.status === 403) return failed("AuthorizationFailed", "http-403");
     if (
@@ -158,7 +162,11 @@ export const classifyOpenAIResponsesFailure = (
       return failed("RequestRejected", `http-${error.status}`);
     }
     if (error.status >= 500) {
-      return failed("ProviderUnavailable", `http-${error.status}`);
+      return failed(
+        "ProviderUnavailable",
+        `http-${error.status}`,
+        retryAfterMs,
+      );
     }
     return failed("UnknownProviderFailure", error.code);
   }

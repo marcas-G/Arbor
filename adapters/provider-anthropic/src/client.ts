@@ -1,5 +1,6 @@
 import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
+import { parseRetryAfterHeaderMs } from "@arbor/ports";
 import { anthropicRequestBody } from "./request.js";
 import {
   type AnthropicFetchResponse,
@@ -92,7 +93,18 @@ const errorFromHttpResponse = async (
   const errObj = asRecord(root?.error) ?? root;
   const errType = stringField(errObj, "type") ?? stringField(errObj, "code");
   const errMessage = stringField(errObj, "message");
-  return anthropicSdkErrorFromPayload(errType, errMessage, response.status);
+  const base = anthropicSdkErrorFromPayload(
+    errType,
+    errMessage,
+    response.status,
+  );
+  const retryAfterMs =
+    response.status === 429 || response.status === 503
+      ? parseRetryAfterHeaderMs(response.headers?.get("retry-after"))
+      : undefined;
+  return retryAfterMs === undefined
+    ? base
+    : new AnthropicSdkError(base.status, base.code, base.message, retryAfterMs);
 };
 
 const createAbortController = (): AbortController => {
@@ -115,6 +127,33 @@ const fetchWithGlobal = (
     throw new AnthropicSdkError(503, "api_error");
   }
   return globalThis.fetch(url, init);
+};
+
+const INTERLEAVED_THINKING_BETA = "interleaved-thinking-2025-05-14";
+
+const mergeAnthropicBetaHeader = (
+  extraHeaders: Readonly<Record<string, string>> | undefined,
+  thinkingEnabled: boolean,
+): Record<string, string> => {
+  const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
+  if (!thinkingEnabled) return headers;
+  const existingKey = Object.keys(headers).find(
+    (k) => k.toLowerCase() === "anthropic-beta",
+  );
+  if (existingKey === undefined) {
+    headers["anthropic-beta"] = INTERLEAVED_THINKING_BETA;
+    return headers;
+  }
+  const current = headers[existingKey] ?? "";
+  const parts = current
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  if (!parts.includes(INTERLEAVED_THINKING_BETA)) {
+    parts.push(INTERLEAVED_THINKING_BETA);
+  }
+  headers[existingKey] = parts.join(",");
+  return headers;
 };
 
 export const AnthropicMessagesFetchClient = (
@@ -144,6 +183,13 @@ export const AnthropicMessagesFetchClient = (
       let response: AnthropicFetchResponse;
       try {
         const endpoint = endpointOf(config.baseUrl);
+        const bodyObject = anthropicRequestBody(
+          config.model ?? modelRef,
+          request,
+          config.reasoning,
+        );
+        const thinkingObj = asRecord(bodyObject.thinking);
+        const thinkingEnabled = thinkingObj?.type === "enabled";
         const requestInit = {
           method: "POST" as const,
           headers: {
@@ -153,15 +199,9 @@ export const AnthropicMessagesFetchClient = (
             ...(credential !== undefined && credential.length > 0
               ? { "x-api-key": credential }
               : {}),
-            ...config.extraHeaders,
+            ...mergeAnthropicBetaHeader(config.extraHeaders, thinkingEnabled),
           },
-          body: JSON.stringify(
-            anthropicRequestBody(
-              config.model ?? modelRef,
-              request,
-              config.reasoning,
-            ),
-          ),
+          body: JSON.stringify(bodyObject),
           signal: controller.signal,
         };
         response = await (config.fetch !== undefined

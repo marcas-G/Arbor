@@ -23,8 +23,16 @@ const ANTHROPIC_MESSAGES_COMPATIBILITY = {
   ],
 } as const satisfies PortableRequestCompatibility;
 
+type AnthropicCacheControl = { readonly type: "ephemeral" };
+
+const EPHEMERAL_CACHE_CONTROL: AnthropicCacheControl = { type: "ephemeral" };
+
 type AnthropicContentBlock =
-  | { readonly type: "text"; readonly text: string }
+  | {
+      readonly type: "text";
+      readonly text: string;
+      readonly cache_control?: AnthropicCacheControl;
+    }
   | {
       readonly type: "thinking";
       readonly thinking: string;
@@ -36,12 +44,14 @@ type AnthropicContentBlock =
       readonly id: string;
       readonly name: string;
       readonly input: Record<string, unknown>;
+      readonly cache_control?: AnthropicCacheControl;
     }
   | {
       readonly type: "tool_result";
       readonly tool_use_id: string;
       readonly content: string;
       readonly is_error?: true;
+      readonly cache_control?: AnthropicCacheControl;
     };
 
 interface AnthropicMessage {
@@ -489,6 +499,83 @@ const effortBudgetTokens = (
   }
 };
 
+const normalizeTopLevelToolSchema = (
+  schema: Record<string, unknown>,
+): Record<string, unknown> => {
+  if (
+    !Array.isArray(schema.oneOf) &&
+    !Array.isArray(schema.anyOf) &&
+    !Array.isArray(schema.allOf)
+  ) {
+    return schema;
+  }
+  const { oneOf, anyOf, allOf, ...rest } = schema;
+  const properties: Record<string, unknown> = {
+    ...(isPlainObject(rest.properties) ? rest.properties : {}),
+  };
+  const required = new Set<string>(
+    Array.isArray(rest.required)
+      ? rest.required.filter((k): k is string => typeof k === "string")
+      : [],
+  );
+  const mergeBranches = (branches: unknown, unionRequired: boolean): void => {
+    if (!Array.isArray(branches)) return;
+    for (const branch of branches) {
+      if (!isPlainObject(branch)) continue;
+      if (isPlainObject(branch.properties)) {
+        for (const [k, v] of Object.entries(branch.properties)) {
+          if (!(k in properties)) properties[k] = v;
+        }
+      }
+      if (unionRequired && Array.isArray(branch.required)) {
+        for (const reqKey of branch.required) {
+          if (typeof reqKey === "string") required.add(reqKey);
+        }
+      }
+    }
+  };
+  mergeBranches(allOf, true);
+  mergeBranches(oneOf, false);
+  mergeBranches(anyOf, false);
+  return {
+    ...rest,
+    type: "object",
+    properties,
+    ...(required.size > 0 ? { required: [...required] } : {}),
+  };
+};
+
+const withTailCacheBreakpoint = (
+  messages: ReadonlyArray<AnthropicMessage>,
+): ReadonlyArray<AnthropicMessage> => {
+  if (messages.length === 0) return messages;
+  const lastIndex = messages.length - 1;
+  const lastMessage = messages[lastIndex] as AnthropicMessage;
+  let targetBlockIndex = -1;
+  for (let i = lastMessage.content.length - 1; i >= 0; i -= 1) {
+    const block = lastMessage.content[i];
+    if (
+      block !== undefined &&
+      block.type !== "thinking" &&
+      block.type !== "redacted_thinking"
+    ) {
+      targetBlockIndex = i;
+      break;
+    }
+  }
+  if (targetBlockIndex < 0) return messages;
+  const updatedContent = lastMessage.content.map((block, idx) =>
+    idx === targetBlockIndex &&
+    block.type !== "thinking" &&
+    block.type !== "redacted_thinking"
+      ? { ...block, cache_control: EPHEMERAL_CACHE_CONTROL }
+      : block,
+  );
+  return messages.map((msg, idx) =>
+    idx === lastIndex ? { ...msg, content: updatedContent } : msg,
+  );
+};
+
 const thinkingConfigOf = (
   maxOutputTokens: number,
   reasoning?: ProviderReasoningConfig,
@@ -514,7 +601,15 @@ const thinkingConfigOf = (
     return undefined;
   }
   const desired = effortBudgetTokens(reasoning.effort);
-  const budgetTokens = Math.max(1024, Math.min(desired, maxOutputTokens - 1));
+  const reserveOutputTokens = Math.min(
+    4096,
+    Math.max(1024, Math.floor(maxOutputTokens * 0.25)),
+  );
+  const maxSafeBudget = Math.max(1024, maxOutputTokens - reserveOutputTokens);
+  const budgetTokens = Math.max(
+    1024,
+    Math.min(desired, maxSafeBudget, maxOutputTokens - 1),
+  );
   return { type: "enabled", budget_tokens: budgetTokens };
 };
 
@@ -525,22 +620,35 @@ export const anthropicRequestBody = (
 ): Record<string, unknown> => {
   const { systemText, messages } = lowerMessagesAndSystem(request);
   const thinking = thinkingConfigOf(request.budget.maxOutputTokens, reasoning);
+  const cachedMessages = withTailCacheBreakpoint(messages);
 
   return {
     model: modelRef,
     max_tokens: request.budget.maxOutputTokens,
     stream: true,
-    ...(systemText !== undefined ? { system: systemText } : {}),
-    messages,
+    ...(systemText !== undefined
+      ? {
+          system: [
+            {
+              type: "text",
+              text: systemText,
+              cache_control: EPHEMERAL_CACHE_CONTROL,
+            },
+          ],
+        }
+      : {}),
+    messages: cachedMessages,
     ...(request.toolDefinitions.length > 0
       ? {
-          tools: request.toolDefinitions.map((tool) => ({
+          tools: request.toolDefinitions.map((tool, index) => ({
             name: tool.name,
             description: tool.description,
-            input_schema: parseJsonObject(
-              tool.schemaJson,
-              "portable_tool_schema_invalid",
+            input_schema: normalizeTopLevelToolSchema(
+              parseJsonObject(tool.schemaJson, "portable_tool_schema_invalid"),
             ),
+            ...(index === request.toolDefinitions.length - 1
+              ? { cache_control: EPHEMERAL_CACHE_CONTROL }
+              : {}),
           })),
         }
       : {}),

@@ -473,6 +473,9 @@ const upsertDep = (
     endpoint,
     wireModelName,
     secret,
+    executionPolicyOverrides: ex?.executionPolicyOverrides ?? {
+      connectTimeoutMs: DEFAULT_PROBE_CONNECT_TIMEOUT_MS,
+    },
     reasoning: input.reasoning,
   });
   const deps = isUpd
@@ -491,6 +494,8 @@ const upsertDep = (
   );
   return toDto(dep, defId, c.opts.manifest);
 };
+
+const DEFAULT_PROBE_CONNECT_TIMEOUT_MS = 45_000;
 
 export const makeExternalServiceSettings = (
   options: ExternalServiceSettingsOptions = {},
@@ -620,6 +625,7 @@ export const makeExternalServiceSettings = (
           apiKey:
             normOpt(i.apiKey, "apiKey", 16384) ?? readSecret(saved?.secret),
           reasoning: i.reasoning ?? saved?.reasoning,
+          timeoutMs: DEFAULT_PROBE_CONNECT_TIMEOUT_MS,
           fetch: options.fetch,
           manifest: options.manifest,
         }),

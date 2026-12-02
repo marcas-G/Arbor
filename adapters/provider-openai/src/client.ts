@@ -9,10 +9,15 @@ import type {
   ProviderReasoningConfig,
 } from "@arbor/ports";
 import {
+  parseRetryAfterHeaderMs,
   portableInputItems,
   validatePortableRequestCompatibility,
   validatePortableToolPairing,
 } from "@arbor/ports";
+import {
+  isOpenAIReasoningModel,
+  normalizeTopLevelToolSchema,
+} from "./schema.js";
 import {
   OpenAIProtocolError,
   type OpenAISdkChunk,
@@ -30,6 +35,7 @@ export interface OpenAICompatibleFetchInit {
 export interface OpenAICompatibleFetchResponse {
   readonly ok: boolean;
   readonly status: number;
+  readonly headers?: { readonly get: (name: string) => string | null };
   readonly body: ReadableStream<Uint8Array> | null;
   readonly json?: () => Promise<unknown>;
   readonly text?: () => Promise<string>;
@@ -349,7 +355,7 @@ const portableMessages = (
  */
 const parseToolSchemaJson = (schemaJson: string): unknown => {
   try {
-    return JSON.parse(schemaJson) as unknown;
+    return normalizeTopLevelToolSchema(JSON.parse(schemaJson) as unknown);
   } catch {
     throw new OpenAISdkError(400, "portable_tool_schema_invalid");
   }
@@ -362,7 +368,9 @@ export const openAICompatibleRequestBody = (
 ): Record<string, unknown> => ({
   model: modelRef,
   messages: portableMessages(request),
-  max_tokens: request.budget.maxOutputTokens,
+  ...(isOpenAIReasoningModel(modelRef)
+    ? { max_completion_tokens: request.budget.maxOutputTokens }
+    : { max_tokens: request.budget.maxOutputTokens }),
   stream: true,
   stream_options: { include_usage: true },
   ...(request.toolDefinitions.length > 0
@@ -717,10 +725,16 @@ export const OpenAICompatibleFetchClient = (
         if (response.status !== 429 && response.status < 500) {
           yield { type: "response_started" };
         }
+        const retryAfterMs =
+          response.status === 429 || response.status === 503
+            ? parseRetryAfterHeaderMs(response.headers?.get("retry-after"))
+            : undefined;
         const errorBody = await readErrorBody(response);
         throw new OpenAISdkError(
           response.status,
           extractErrorCode(errorBody, response.status),
+          undefined,
+          retryAfterMs,
         );
       }
       yield { type: "response_started" };

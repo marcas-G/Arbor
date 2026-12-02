@@ -463,6 +463,7 @@ describe("Anthropic thinking, redacted_thinking, and tool_use round-trip", () =>
             type: "tool_result",
             tool_use_id: "toolu_01",
             content: "# Arbor",
+            cache_control: { type: "ephemeral" },
           },
         ],
       },

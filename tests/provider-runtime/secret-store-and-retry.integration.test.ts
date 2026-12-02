@@ -99,7 +99,7 @@ const runWithLayers = async <A, E>(
 };
 
 describe("BE-P0-08 & BE-P0-10: pre-response 429/5xx retry and SecretStoreError recovery", () => {
-  it("classifies remote pre-response HTTP 429 and 5xx as SafeReplay while keeping TransportFailed unsafe", () => {
+  it("classifies remote pre-response HTTP 429, 5xx, and TransportFailed as SafeReplay while keeping post-response StreamInterrupted unsafe", () => {
     const remotePreResponse = {
       responseStarted: false,
       canonicalEventEmitted: false,
@@ -109,7 +109,11 @@ describe("BE-P0-08 & BE-P0-10: pre-response 429/5xx retry and SecretStoreError r
       externalEffectPossible: true,
     } as const;
 
-    for (const kind of ["RateLimited", "ProviderUnavailable"] as const) {
+    for (const kind of [
+      "RateLimited",
+      "ProviderUnavailable",
+      "TransportFailed",
+    ] as const) {
       expect(
         decideProviderRetry({
           cause: { _tag: "ProviderFailure", kind },
@@ -128,8 +132,8 @@ describe("BE-P0-08 & BE-P0-10: pre-response 429/5xx retry and SecretStoreError r
 
     expect(
       decideProviderRetry({
-        cause: { _tag: "ProviderFailure", kind: "TransportFailed" },
-        observation: remotePreResponse,
+        cause: { _tag: "ProviderFailure", kind: "StreamInterrupted" },
+        observation: { ...remotePreResponse, responseStarted: true },
         attemptNo: 0,
         maxAttempts: 3,
         cancelled: false,

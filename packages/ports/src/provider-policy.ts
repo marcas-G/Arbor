@@ -24,6 +24,48 @@ export const DEFAULT_PROVIDER_EXECUTION_POLICY: ProviderRuntimeExecutionPolicy =
     retryBackoffMs: 100,
   };
 
+export const MAX_RETRY_AFTER_MS = 60_000;
+
+export const parseRetryAfterHeaderMs = (
+  headerValue: string | null | undefined,
+  nowMs: number = Date.now(),
+): number | undefined => {
+  if (typeof headerValue !== "string") return undefined;
+  const trimmed = headerValue.trim();
+  if (trimmed.length === 0) return undefined;
+  if (/^\d+$/u.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (!Number.isFinite(seconds) || seconds < 0) return undefined;
+    return Math.min(seconds * 1_000, MAX_RETRY_AFTER_MS);
+  }
+  const targetMs = Date.parse(trimmed);
+  if (!Number.isFinite(targetMs)) return undefined;
+  return Math.min(
+    Math.max(0, Math.trunc(targetMs - nowMs)),
+    MAX_RETRY_AFTER_MS,
+  );
+};
+
+export const computeRetryBackoffMs = (
+  policy: Pick<ProviderRuntimeExecutionPolicy, "retryBackoffMs">,
+  attemptNo: number,
+  retryAfterMs?: number,
+): number => {
+  const exponentialBackoffMs =
+    policy.retryBackoffMs * 2 ** Math.min(Math.max(0, attemptNo), 10);
+  if (
+    retryAfterMs === undefined ||
+    !Number.isFinite(retryAfterMs) ||
+    retryAfterMs < 0
+  ) {
+    return exponentialBackoffMs;
+  }
+  return Math.max(
+    exponentialBackoffMs,
+    Math.min(Math.trunc(retryAfterMs), MAX_RETRY_AFTER_MS),
+  );
+};
+
 const POLICY_KEYS = [
   "connectTimeoutMs",
   "firstEventTimeoutMs",
@@ -131,7 +173,9 @@ const preResponseProviderRejectionSafe = (
   observation: ProviderAttemptObservation,
 ): boolean =>
   cause._tag === "ProviderFailure" &&
-  (cause.kind === "RateLimited" || cause.kind === "ProviderUnavailable") &&
+  (cause.kind === "RateLimited" ||
+    cause.kind === "ProviderUnavailable" ||
+    cause.kind === "TransportFailed") &&
   observation.responseStarted === false &&
   observation.canonicalEventEmitted === false &&
   observation.consumerVisibleOutput === false &&
