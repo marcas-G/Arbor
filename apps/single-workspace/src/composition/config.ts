@@ -46,6 +46,7 @@ import {
   type IdGenerator,
   type InboxProjectionStore,
   type MessageStore,
+  type ModelCapabilityPortService,
   type ModelDeployment,
   makeProviderRegistry,
   type OutcomeUnknownDispositionStore,
@@ -56,9 +57,12 @@ import {
   type ProjectRepository,
   type ProjectResourceProfilePort,
   type ProjectResourceProfilePortService,
+  type ProviderExecutionPolicyOverrides,
   type ProviderPort,
   type ProviderPortService,
+  type ProviderProtocolFamily,
   type ReconciliationSource,
+  type ResolvedModelBinding,
   type ResourceOwnershipRepository,
   type RetryVerificationOriginRepository,
   type RunnableWorkSource,
@@ -151,10 +155,27 @@ export type ProviderAdapterConfig =
       readonly client: GeminiSdkClient;
     };
 
+export interface ProviderHotReloadSelection {
+  readonly catalog: ModelCatalog;
+  readonly modelRef: string;
+  readonly protocolFamily: ProviderProtocolFamily;
+  readonly providerRef: string;
+  readonly deploymentBinding: ResolvedModelBinding | undefined;
+  readonly deploymentFingerprint: string | undefined;
+  readonly secretRef: SecretRef | undefined;
+  readonly executionPolicyOverrides:
+    | ProviderExecutionPolicyOverrides
+    | undefined;
+}
+
 export interface ProviderHotReloadController {
   readonly reloadFromConfigPath: (configPath?: string) => boolean;
   readonly getProviderPort: () => ProviderPortService | undefined;
   readonly getSecretStorePort: () => SecretStorePortService | undefined;
+  readonly getModelCapabilityPort?: () =>
+    | ModelCapabilityPortService
+    | undefined;
+  readonly getActiveSelection?: () => ProviderHotReloadSelection | undefined;
 }
 
 /** Composition-Root registry (single construction site). */

@@ -103,9 +103,10 @@ jobs:
       - name: Warm deployed supply-chain metadata cache
         run: |
           set -euo pipefail
-          warm_dir="${RUNNER_TEMP}/pnpm-deploy-warm-$$"
+          warm_root="${RUNNER_TEMP}/pnpm-deploy-warm-$$"
+          warm_dir="${warm_root}/deployed"
           pnpm --filter @arbor/single-workspace deploy --prod --frozen-lockfile --prefer-offline --ignore-scripts "$warm_dir"
-          rm -rf "$warm_dir"
+          rm -rf "$warm_root"
 
       - name: Resolve release version and packaging flags
         id: release_meta

@@ -354,17 +354,27 @@ export const assembleDaemonAndTransportLayers = (params: {
             clock: yield* Clock,
             ids: yield* IdGenerator,
           });
-        const modelDecisionOptions = makeModelDecisionServiceOptions({
-          secretRef:
-            deploymentBinding?.deployment.secretRef ?? config.secretRef,
-          executionPolicyOverrides:
-            deploymentBinding?.deployment.executionPolicyOverrides,
-          providerRef:
-            deploymentBinding?.adapter.adapterId ?? config.provider?.adapterId,
-          protocolFamily: modelAdapter.profile.protocolFamily,
-          onProviderProgress: publishConversationProgress,
-          qualificationProbe: config.qualificationProbe,
-        });
+        const resolveModelDecisionOptions = () => {
+          const live = config.providerHotReload?.getActiveSelection?.();
+          return makeModelDecisionServiceOptions({
+            secretRef:
+              live !== undefined
+                ? live.secretRef
+                : (deploymentBinding?.deployment.secretRef ?? config.secretRef),
+            executionPolicyOverrides:
+              live !== undefined
+                ? live.executionPolicyOverrides
+                : deploymentBinding?.deployment.executionPolicyOverrides,
+            providerRef:
+              live?.providerRef ??
+              deploymentBinding?.adapter.adapterId ??
+              config.provider?.adapterId,
+            protocolFamily:
+              live?.protocolFamily ?? modelAdapter.profile.protocolFamily,
+            onProviderProgress: publishConversationProgress,
+            qualificationProbe: config.qualificationProbe,
+          });
+        };
         const driverOptions = makeAgentLoopDriverOptions(
           {
             controlRegistry: registryService,
@@ -375,7 +385,7 @@ export const assembleDaemonAndTransportLayers = (params: {
           config.qualificationProbe,
         );
         const modelDecision = Layer.provide(
-          ModelDecisionServiceLive(modelDecisionOptions),
+          ModelDecisionServiceLive(resolveModelDecisionOptions),
           Layer.mergeAll(
             modelContext,
             providerRuntime as never,

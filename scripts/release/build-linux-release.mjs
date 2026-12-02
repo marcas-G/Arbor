@@ -519,6 +519,57 @@ function copyCommonBundleFiles(bundle, deployed, root) {
   writeFileSync(join(bundle, "bin/arbor"), ARBOR_BIN_WRAPPER, { mode: 0o755 });
 }
 
+const defaultRunPnpmDeploy = (args, cwd) => {
+  try {
+    const out = execFileSync("pnpm", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (out) process.stdout.write(out);
+  } catch (error) {
+    if (error?.stdout) process.stdout.write(String(error.stdout));
+    if (error?.stderr) process.stderr.write(String(error.stderr));
+    throw error;
+  }
+};
+
+const isPnpmNoOfflineMetaError = (error) => {
+  const combined = [error?.stdout, error?.stderr, error?.message]
+    .filter((part) => part !== undefined && part !== null)
+    .map((part) => String(part))
+    .join("\n");
+  return combined.includes("ERR_PNPM_NO_OFFLINE_META");
+};
+
+export function deployWorkspaceProd(
+  root,
+  deployed,
+  runPnpm = defaultRunPnpmDeploy,
+) {
+  const buildArgs = (modeFlag) => [
+    "--filter",
+    "@arbor/single-workspace",
+    "deploy",
+    "--prod",
+    "--frozen-lockfile",
+    modeFlag,
+    "--ignore-scripts",
+    deployed,
+  ];
+  try {
+    runPnpm(buildArgs("--offline"), root);
+    return { mode: "offline" };
+  } catch (error) {
+    if (!isPnpmNoOfflineMetaError(error)) {
+      throw error;
+    }
+    rmSync(deployed, { recursive: true, force: true });
+    runPnpm(buildArgs("--prefer-offline"), root);
+    return { mode: "prefer-offline" };
+  }
+}
+
 export async function packageRelease(options) {
   const { head, dirty } = validateReleaseInputs(options);
   const l3Qualification = loadL3QualificationSummary(
@@ -574,17 +625,7 @@ export async function packageRelease(options) {
 
   try {
     const deployed = join(staging, "deployed");
-    const deployArgs = [
-      "--filter",
-      "@arbor/single-workspace",
-      "deploy",
-      "--prod",
-      "--frozen-lockfile",
-      "--offline",
-      "--ignore-scripts",
-      deployed,
-    ];
-    execFileSync("pnpm", deployArgs, { cwd: options.root, stdio: "inherit" });
+    deployWorkspaceProd(options.root, deployed);
 
     const artifacts = {};
     const sha256Entries = [];

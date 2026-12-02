@@ -57,6 +57,7 @@ import {
   buildNativePosixSandboxPort,
   buildSecretStoreLayer,
   resolveProviderSelection,
+  wrapModelCapabilityHotReload,
 } from "./composition/provider-and-repos.js";
 import { assembleDaemonAndTransportLayers } from "./composition/runtime-layers.js";
 import { assertNoIncompleteRestore } from "./maintenance/user-data-restore-guard.js";
@@ -156,25 +157,32 @@ const buildSingleWorkspaceLayerInternal = (
     deploymentBinding === undefined
       ? undefined
       : resolvedModelBindingFingerprint(deploymentBinding);
-  const providerRuntime = Layer.provide(
-    ProviderRuntimeLive({
+  const resolveProviderRuntimeConfig = () => {
+    const live = config.providerHotReload?.getActiveSelection?.();
+    const activeBinding = live?.deploymentBinding ?? deploymentBinding;
+    const activeFingerprint =
+      live?.deploymentFingerprint ?? deploymentFingerprint;
+    return {
       ...(config.providerQualificationProbe !== undefined
         ? { qualificationProbe: config.providerQualificationProbe }
         : {}),
-      ...(deploymentBinding !== undefined && deploymentFingerprint !== undefined
+      ...(activeBinding !== undefined && activeFingerprint !== undefined
         ? {
             adapterUsageConstraints: {
               reportsCacheTokens:
-                deploymentBinding.adapter.profile.capabilityFlags
+                activeBinding.adapter.profile.capabilityFlags
                   .reportsCacheTokens,
             },
             continuationBinding: {
-              adapterId: deploymentBinding.adapter.adapterId,
-              bindingFingerprint: deploymentFingerprint,
+              adapterId: activeBinding.adapter.adapterId,
+              bindingFingerprint: activeFingerprint,
             },
           }
         : {}),
-    }),
+    };
+  };
+  const providerRuntime = Layer.provide(
+    ProviderRuntimeLive(resolveProviderRuntimeConfig),
     Layer.mergeAll(
       provider,
       Layer.provide(ProviderTurnStoreLive, infra),
@@ -190,6 +198,7 @@ const buildSingleWorkspaceLayerInternal = (
     deploymentBinding?.adapter.profile.capabilityFlags.supportsContinuation ??
       false,
   );
+  const liveCapability = wrapModelCapabilityHotReload(config, capability);
   const skills = buildEmptySkillRegistryLayer();
   const repos = Layer.mergeAll(
     transactionPortLayer,
@@ -252,7 +261,7 @@ const buildSingleWorkspaceLayerInternal = (
     provider,
     providerRuntime,
     secretStore,
-    capability,
+    capability: liveCapability,
     skills,
     toolCatalog: baseRepoBundle.toolCatalog,
     authorityResolver,
