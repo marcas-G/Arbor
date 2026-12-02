@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArborConfigFileResult } from "../src/provider-config.js";
-import { createEnvironmentRecheckService } from "../src/transport/v1-wave2-environment-handlers.js";
+import { createEnvironmentRecheckService } from "../src/transport/v1-environment-handlers.js";
 
 describe("dynamic environment recheck handler", () => {
   it("reports Disabled + Unavailable before Linux sandbox qualification is installed", async () => {

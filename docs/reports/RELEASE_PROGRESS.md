@@ -1,5 +1,11 @@
 # Linux 交付目标与实际进度
 
+## 2026-12-02 主线进展与实际发布边界（`origin/master@0a6b0e39`）
+
+- **主线代码与契约状态**：设计链 `v2.0`（`00`–`03` 与 `docs/design/implementation/domains/01..07`）、SQLite Schema `59`（`arbor_release_lineage` `v1.0.0` 公开基线）、领域 `v2.0` 收敛（`#176`）、四大原生 Provider 流式/重试/超时加固（`#173`、`#183`）、运行时调度/恢复/CONV-05 对齐（`#175`、`#179`、`#181`、`#184`）、Linux 沙箱/工具截断/SSRF/独立验证器加固（`#180`、`#185`）、Web 工作台恢复与审批修复（`#182`）以及 CI 任务缓存、遥测分片均衡和文档链接门禁（`#169`、`#170`、`#188`）均已并入 `master`。
+- **实际发布物与 GitHub Releases 边界**：仓库源码与 `package.json` / `arbor_release_lineage` 将公开基线目标定为 `1.0.0`，但 **GitHub Releases 与 Git tags 当前仍仅存在 `v0.1.0`（2026-10-29，0 附件）**；`v1.0.0` 尚未打 tag 或发布正式可下载 Linux 发行物。
+- **剩余发布阻断项**：干净检出打包与多环境 Linux 发行物验收、受控 CI 真实 Provider 旅程资格、完整发行物端到端命令/验证/验收闭环等开放阻断项统一在 **GitHub Issues**（`is:issue is:open label:priority/p0`）跟踪，见 [`docs/CURRENT_STATE.md`](../CURRENT_STATE.md) 与 [`docs/KNOWN_PROBLEMS.md`](../KNOWN_PROBLEMS.md) 迁移索引。以下为此前检查点。
+
 ## 2026-11-20 设计口径更新
 
 负责人已接受 Workspace 初始化默认执行能力：Linux 隔离环境完成精确资格检查后，

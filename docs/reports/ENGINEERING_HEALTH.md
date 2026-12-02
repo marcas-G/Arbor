@@ -13,7 +13,7 @@ The hard gate is red when any of these fail:
 - Web typecheck, build or tests
 - `pnpm audit --prod --audit-level high` reports a high or critical vulnerability
 - the package dependency graph contains a cycle
-- the PR adds a new P0 problem or upgrades an existing problem to P0
+- the PR introduces any forbidden inline `## KP-` or `### KP-` block into the frozen `docs/KNOWN_PROBLEMS.md` stub (active defects and P0 blockers are tracked in GitHub Issues)
 - the PR diff contains whitespace errors
 - the coverage report is missing
 - production-code duplication exceeds 5%
@@ -26,7 +26,7 @@ artifact:
 | Priority | Metric | Source | Merge behavior |
 |---|---|---|---|
 | P0 | Build and test status | CI commands | Required check |
-| P0 | New severe defects | Known-problem delta plus static checks | A new/upgraded P0 blocks |
+| P0 | Defect-tracker guard | `docs/KNOWN_PROBLEMS.md` stub guard plus static checks | Any new inline `KP-` block fails closed (active P0s are tracked in GitHub Issues) |
 | P0 | Severe security vulnerabilities | CodeQL and `pnpm audit --prod --audit-level high` | Required check; high/critical SCA blocks |
 | P0 | Complexity distribution | TypeScript AST | Per-function branch ceiling (>80) ratcheted on touched files; hotspot changes require focused tests |
 | P0 | Duplication | jscpd | More than 5% blocks |
@@ -53,44 +53,42 @@ The PR and merge-queue gate uses `node scripts/ci/health-metrics.mjs --enforce`.
 The `health` job runs as soon as `static` and `unit` settle even when upstream
 lanes fail, so the uploaded artifact records missing or failed checks instead of
 making a failed run look complete. In enforce mode,
-a new P0 in `docs/KNOWN_PROBLEMS.md`, a high/critical dependency vulnerability,
+any forbidden inline `KP-` block added to the frozen `docs/KNOWN_PROBLEMS.md`
+stub (active defects and release blockers are tracked in GitHub Issues), a
+high/critical dependency vulnerability,
 a missing coverage report or failed coverage sanity floor (in `full` coverage
 mode), a touched production file worsening per-function AST branch complexity
 above the 80-branch ceiling relative to baseline, a package dependency cycle, a
 duplication ratio over 5%, whitespace errors, or a missing audit report returns
-a nonzero status and blocks merge through `Arbor Merge Gate`. The total P0/P1
-inventory remains visible in the report so existing release blockers cannot be
-mistaken as resolved work, but historical backlog does not make every unrelated
-PR permanently unmergeable. Aggregate file complexity, churn, hotspot risk,
+a nonzero status and blocks merge through `Arbor Merge Gate`. Aggregate file
+complexity, churn, hotspot risk,
 change coupling (including missing co-changed partners), PR cycle time and
-structural debt inventory are always recorded as review evidence. Once
-branch-protection status checks are enabled (see `GOVERNANCE.md`), the
-repository settings must require the `Arbor Merge Gate` check and the `analyze`
-CodeQL job for the protected default branch; the workflow alone cannot change
-GitHub branch protection settings.
+structural debt inventory are always recorded as review evidence. Live GitHub
+branch protection and Repository Ruleset `#28325221` on `master` (see
+`GOVERNANCE.md`) require `analyze`, `static`, `Arbor Merge Gate`, and `CodeQL`;
+the workflow alone cannot change GitHub branch protection settings.
 
 It records the commit, dirty-tree state, PR base, changed lines/churn, file and
 per-function AST branch complexity, large-file count, production-code
 duplication, production-scoped coverage, package count/cycles, changed-file
 hotspot risk, Git change coupling, PR cycle time, structural debt summary and
-the current P0/P1 problem counts. The audit result is included in the same JSON
-report. Tests and build results remain separate required CI steps because they
-are executable checks rather than source metrics.
+the `docs/KNOWN_PROBLEMS.md` stub guard result. The audit result is included in
+the same JSON report. Tests and build results remain separate required CI steps
+because they are executable checks rather than source metrics.
 
-The current working tree is intentionally not a release baseline: it contains
-pre-existing uncommitted work. A baseline may be adopted only from a clean
-commit. Until then, the numbers are diagnostic and must not be presented as a
-quality trend.
+A quality baseline may be adopted only from a clean commit on `master`.
+Snapshots produced from a dirty working tree are diagnostic only and must not
+be presented as a release baseline or quality trend.
 
 Structural debt summarizes live repository facts (files exceeding 800 lines,
-functions exceeding 80 AST branches, and open P0/P1 problem counts) directly
+functions exceeding 80 AST branches, and stub guard status) directly
 from the checked-out tree rather than relying on an external server report. PR
 cycle time is measured on pull-request events, while merge queues report it as
 unavailable because a merge-group event has no single PR.
 
-The `Arbor Merge Gate` check must be configured as a required status check on
-the protected default branch, together with the `analyze` CodeQL job (see
-`GOVERNANCE.md` for current branch-protection rollout status). GitHub branch
+`master` enforces `analyze`, `static`, `Arbor Merge Gate`, and `CodeQL` as
+required status checks via live GitHub branch protection and Repository Ruleset
+`#28325221` (see `GOVERNANCE.md`). GitHub branch
 protection is repository administration and cannot be changed by a workflow
 file. Direct pushes to the protected branch are prohibited by policy; all
 changes enter through a PR and its required CI results. The same workflows also

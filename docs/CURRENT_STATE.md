@@ -1,10 +1,19 @@
 # 当前状态
 
-更新日期：2026-12-01
+更新日期：2026-12-02
 
-源码基线：`origin/master@3fb3213f`（含 `v1.0.0` Wave 1–6 实现提交与设计链 `v2.0` 整体收敛）。
+源码基线：`origin/master@0a6b0e39`（含 `v1.0.0` Wave 1–6、设计链 `v2.0` 领域/运行时/沙箱/Provider/Web 加固 `#173`–`#188`）。
 
 说明：本文件描述当前可执行实现，不把历史 `planning/results/**` 或已归档 `planning/gaps/**` 的阶段标签当成当前事实。活动缺陷、发布阻断项与结构收敛任务已迁移至 **GitHub Issues** 与 **GitHub Milestones**；`docs/KNOWN_PROBLEMS.md` 仅保留历史 `KP-000`–`KP-021` 到 Issue 编号的映射索引。下文带日期的段落均为对应日期与提交上的历史验证记录。
+
+## 2026-12-02 主线 `v2.0` 收敛加固与发布状态（`origin/master@0a6b0e39`）
+
+- **已并入主线的 `v2.0` 收敛与运行时加固（`#173`–`#188`）**：
+  - 领域与契约（`#176`、`#179`）：`WorkspaceIsolationRoot`（`ProjectRootDirect` / `IsolatedGitWorktree` / `IsolatedSnapshotCopy`）、`ResponsibilityScope`、`ProduceChangesetDeliverable`、`RetireChildWorkspace`、单事务 `AcceptWorkOutcome`、只读 `spawn_agent`、`CONV-05` 历史与 `TurnProfile`、调度器排序、`SteerWork`/`Rebind`/`RetryWorkExecution` 与 `api-contracts` 已并入 `master`。
+  - Provider 与运行时（`#173`、`#175`、`#181`、`#183`、`#184`）：四大原生适配器接线、首启热重载、429/5xx 与 `Retry-After` 重试、流式空闲超时、增量批处理、Schema 清洗、Prompt 缓存、Reasoning 字段协议绑定、恢复循环、`OutcomeUnknown`、Verifier profile、`net:read`、`WebSearch`、daemon 生命周期与 readmission gate 已加固。
+  - 沙箱、工具、CLI 与 Web（`#178`、`#180`、`#182`、`#185`）：独立验证副本目录与网络 V2 互斥、socket/symlink/写锁守卫、24KB 合法 JSON 截断、shell 分类器与 SSRF 守卫、CLI 全局参数后的子命令解析、Web 孤立验证重试与内联工作区审批持久化已并入 `master`。
+  - 仓库文档与工程基础设施（`#186`–`#188`）：双主题中英双语 `README.md`/`README.zh-CN.md`、模板与 release notes 配置、文档链接校验门禁（`scripts/governance/check-doc-links.mjs`）已落地。
+- **发布版本与 GitHub Releases 边界**：根 `package.json` 与 Schema `59` `arbor_release_lineage` 将源码内的公开基线目标定为 `1.0.0`，但 **GitHub Releases 与 Git tags 当前仍仅存在 `v0.1.0`（2026-10-29，0 附件）**，`v1.0.0` 正式发行物尚未打 tag 发布。
 
 ## 2026-12-01 设计链 v2.0 收敛与 `v1.0.0` 主线实现边界（`origin/master@3fb3213f`）
 

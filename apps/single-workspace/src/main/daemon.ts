@@ -19,12 +19,12 @@ import { defaultArborConfigPath } from "../provider-config.js";
 import { resolveDaemonRuntimePaths } from "../runtime-context.js";
 import { RuntimeIdentity } from "../runtime-info.js";
 import { startWebTransport } from "../transport/server.js";
+import { makeV1Wave4Handlers } from "../transport/v1-external-service-handlers.js";
+import type { WorkDiffProvider } from "../transport/v1-permission-diff-handlers.js";
 import {
   createEnvironmentRecheckService,
   createWorkspacePreviewLifecycle,
-} from "../transport/v1-wave2-handlers.js";
-import type { WorkDiffProvider } from "../transport/v1-wave3-handlers.js";
-import { makeV1Wave4Handlers } from "../transport/v1-wave4-handlers.js";
+} from "../transport/v1-runtime-preview-handlers.js";
 import {
   type ProductionDaemonRunConfig,
   reportStartupPhase,

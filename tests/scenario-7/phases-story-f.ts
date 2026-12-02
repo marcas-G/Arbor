@@ -115,7 +115,7 @@ export const storyFClassifyOnlyRunnableAuthority = async (): Promise<void> => {
           join(
             import.meta.dirname,
             "../..",
-            "apps/single-workspace/src/runnable-source-p7.ts",
+            "apps/single-workspace/src/dependency-aware-runnable-work-source.ts",
           ),
         ),
       ).toBe(true);
