@@ -1,10 +1,10 @@
 {
   "auditMetadata": {
-    "commit": "5991b43e9dc8d1ddc1e3c102a6e342c02e992797",
-    "shortCommit": "5991b43e",
-    "branch": "docs/refresh-architecture-audit",
-    "gitDirty": false,
-    "generatedAt": "2026-12-02T12:49:09.852Z",
+    "commit": "7174b9859bbc9f770e0665fb24e1cd1b2a8d74c5",
+    "shortCommit": "7174b985",
+    "branch": "fix/architecture-audit-accuracy",
+    "gitDirty": true,
+    "generatedAt": "2026-12-02T13:02:47.961Z",
     "reproduceCommand": "pnpm audit:architecture",
     "scope": {
       "includedProductionGlobs": [
@@ -6327,6 +6327,8 @@
       "service": "ProviderPort",
       "declaredLayerCount": 6,
       "assembledProdLayerCount": 2,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 4,
       "layers": [
         {
           "layer": "AnthropicProviderLive",
@@ -6406,6 +6408,8 @@
       "service": "SecretStorePort",
       "declaredLayerCount": 4,
       "assembledProdLayerCount": 2,
+      "unknownAssemblyLayerCount": 2,
+      "unassembledLayerCount": 0,
       "layers": [
         {
           "layer": "SecretEnvLive",
@@ -6461,6 +6465,8 @@
       "service": "EnvironmentResolverPort",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "EnvironmentResolverLocalLive",
@@ -6492,6 +6498,8 @@
       "service": "ExecutionRepository",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "ExecutionRepositoryLive",
@@ -6523,6 +6531,8 @@
       "service": "ResourceOwnershipRepository",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "ResourceOwnershipRepositoryLive",
@@ -6554,6 +6564,8 @@
       "service": "SandboxPolicyDecisionStore",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "SandboxPolicyDecisionStoreLive",
@@ -6585,6 +6597,8 @@
       "service": "TransactionPort",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "makeTransactionPortLive",
@@ -6616,6 +6630,8 @@
       "service": "WorkspaceRepository",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "WorkspaceRepositoryLive",
@@ -6647,6 +6663,8 @@
       "service": "WorkspaceSandboxAuthorizationStore",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "WorkspaceSandboxAuthorizationStoreLive",
@@ -6678,6 +6696,8 @@
       "service": "WorktreeStore",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "WorktreeStoreLive",
@@ -6709,6 +6729,8 @@
       "service": "SandboxProcessPort",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "NativePosixSandboxProcessPortLive",
@@ -6740,6 +6762,8 @@
       "service": "HealthPort",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 0,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "ProductionHealthPortLive",
@@ -6771,6 +6795,8 @@
       "service": "SqlClient",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 1,
+      "unknownAssemblyLayerCount": 1,
+      "unassembledLayerCount": 0,
       "layers": [
         {
           "layer": "sqlLayerFor",
@@ -6802,6 +6828,8 @@
       "service": "CommandHandlerRegistry",
       "declaredLayerCount": 2,
       "assembledProdLayerCount": 0,
+      "unknownAssemblyLayerCount": 1,
+      "unassembledLayerCount": 1,
       "layers": [
         {
           "layer": "makeSingleWorkspaceCommandHandlerRegistryLive",

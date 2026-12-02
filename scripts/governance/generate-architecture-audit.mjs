@@ -163,7 +163,7 @@ const mdLines = [
 
 const readmeText = `${mdLines.join("\n").trimEnd()}\n`;
 
-// 5. Cross-report consistency check (fail-closed)
+// 5. Cross-report consistency check (fail-closed, including path & evidence checks)
 const consistency = validateAuditConsistency({
   stateMachines,
   portInventory,
@@ -171,6 +171,7 @@ const consistency = validateAuditConsistency({
   businessCallChains,
   responsibilityOverlaps,
   readmeText,
+  trackedFiles,
 });
 if (!consistency.ok) {
   console.error("Cross-report consistency validation failed:");

@@ -1,10 +1,10 @@
 {
   "auditMetadata": {
-    "commit": "5991b43e9dc8d1ddc1e3c102a6e342c02e992797",
-    "shortCommit": "5991b43e",
-    "branch": "docs/refresh-architecture-audit",
-    "gitDirty": false,
-    "generatedAt": "2026-12-02T12:49:09.852Z",
+    "commit": "7174b9859bbc9f770e0665fb24e1cd1b2a8d74c5",
+    "shortCommit": "7174b985",
+    "branch": "fix/architecture-audit-accuracy",
+    "gitDirty": true,
+    "generatedAt": "2026-12-02T13:02:47.961Z",
     "reproduceCommand": "pnpm audit:architecture",
     "scope": {
       "includedProductionGlobs": [
@@ -146,8 +146,9 @@
   "schema": "arbor/architecture-audit/responsibility-overlaps/v2",
   "summary": {
     "totalFindings": 5,
-    "highConfidenceFindings": 3,
+    "highConfidenceFindings": 2,
     "mediumConfidenceFindings": 2,
+    "lowConfidenceFindings": 1,
     "stateMachinesAudited": 10,
     "portsAudited": 112,
     "layersAudited": 242,
@@ -156,15 +157,15 @@
   "findings": [
     {
       "id": "ARCH-01",
-      "category": "effect-layer-stacking",
-      "title": "CommandHandlerRegistry 存在多层历史阶段叠加供应路径",
+      "category": "effect-layer-assembly-unverified",
+      "title": "CommandHandlerRegistry 存在多处声明，且静态分析尚未确认生产装配边（待核查）",
       "location": "apps/single-workspace/src/registry.ts:148, packages/application/src/command-handler-registry.ts:15",
       "method": "Effect DI Provider Graph & Production Assembly Graph",
-      "evidence": "2 个声明 Layer（其中 0 个装配入生产），跨越 application / execution-runtime / single-workspace。",
-      "confidence": "High",
-      "limitations": "静态图仅证明多层包装存在，未包含运行时单次命令分发延迟开销测量（Unknown）。",
-      "recommendation": "保留按领域分组的处理器模块，在组合根一次性装配单一 CommandHandlerRegistry，退役 P1/P2 阶段命名包装层。",
-      "risks": "需同步更新依赖 P1CommandHandlerRegistryLive / P2CommandHandlerRegistryLive 的集成测试夹具。"
+      "evidence": "共 2 个声明 Layer（makeSingleWorkspaceCommandHandlerRegistryLive、CommandHandlerRegistryLive），跨越 apps/single-workspace / packages/application；装配状态分布：Assembled=0、Unknown=1、Unassembled=1。不能仅凭声明数量大于 1 判定存在生产重复供应。",
+      "confidence": "Low",
+      "limitations": "当前静态装配图未追踪到函数参数透传或工厂返回层的运行时提供边（0 个确认 Assembled），无法仅凭静态分析确认生产装配是否冗余。",
+      "recommendation": "先核查组合根对 CommandHandlerRegistry 工厂层的实际调用与装配路径，区分正式生产工厂与通用辅助构造器，避免误判为历史重复包装。",
+      "risks": "若在未核实工厂装配边前直接删除辅助构造器（如 CommandHandlerRegistryLive），会破坏单测或组合根编译。"
     },
     {
       "id": "ARCH-03",
@@ -172,11 +173,11 @@
       "title": "存在未在生产装配的 Effect Port 声明",
       "location": "packages/ports/src/environment-change.ts:41, packages/ports/src/provider/model-context.ts:143, packages/ports/src/sandbox-policy-requirement.ts:121, packages/ports/src/sandbox-process.ts:233, packages/ports/src/sandbox-provider-unavailable.ts:91, packages/ports/src/sandbox-provider-unavailable.ts:160, packages/ports/src/session.ts:7, packages/ports/src/tool-observation-replay-attention.ts:66",
       "method": "Port Inventory + Production Assembly Graph + AST Receiver-Bound Method Matrix",
-      "evidence": "packages/ports/src/ 共 112 个 Port，其中 9 个确认未装配（Unassembled），6 个动态/未知装配（Unknown）。",
+      "evidence": "packages/ports/src/ 共 112 个 Port，其中 9 个确认未装配（Unassembled，如 EnvironmentReProbePort、ControlToolCatalogPort、SandboxPolicyRequirementReadPort、TrustedLocalProcessPort、SandboxProviderUnavailableStore、SandboxOutcomeReadPort），6 个动态/未知装配（Unknown）。",
       "confidence": "High",
-      "limitations": "部分 Port 的 *Service 接口仍以普通参数传递（如 TrustedHostConfigurationSourceService），仅其 Context.Service Tag 未装配；动态注入的 Port 已单独标为 Unknown。",
-      "recommendation": "逐一区分“远期预留接口”与“仅参数传递的接口”：保留仍在使用的 *Service 接口，清理确认废弃的 Context.Service Tag。",
-      "risks": "若误删仍被架构测试断言 .key 的预留 Port，会导致架构门禁失败。"
+      "limitations": "部分 Port 的 *Service 接口可能仍以普通参数传递或用于离线运维工具，仅其 Context.Service Tag 未接入主守护进程；动态注入的 Port 已单独标为 Unknown。",
+      "recommendation": "逐项建立所有权分类（普通参数接口 / 动态装配 / 仅测试使用 / 历史遗留 / 远期预留），仅清理确认废弃的 Tag 与接口。",
+      "risks": "若误删仍被架构测试或离线运维 CLI 依赖的 Port，会导致门禁或工具链失败。"
     },
     {
       "id": "ARCH-04",
@@ -206,13 +207,13 @@
       "id": "ARCH-06",
       "category": "test-only-prod-files",
       "title": "存在仅由测试入口可达的生产 src/ 文件",
-      "location": "adapters/persistence-sqlite/src/environment-advancement.ts, apps/single-workspace/src/runtime/legacy-directive-handlers.ts, apps/single-workspace/src/runtime/legacy-governance-directive-handler.ts, apps/single-workspace/src/sandbox/sandbox-authority-v2-v3-provisioning.ts, apps/single-workspace/src/sandbox/sandbox-authority-v3-rotation.ts, packages/application/src/commands/dependency-transitions.ts, packages/application/src/environment-drift-startup.ts, packages/application/src/environment-impact-wake.ts",
+      "location": "adapters/persistence-sqlite/src/environment-advancement.ts, apps/single-workspace/src/runtime/legacy-directive-handlers.ts, apps/single-workspace/src/runtime/legacy-governance-directive-handler.ts, apps/single-workspace/src/sandbox/sandbox-authority-v2-v3-provisioning.ts, apps/single-workspace/src/sandbox/sandbox-authority-v3-rotation.ts, packages/application/src/commands/dependency-transitions.ts, packages/application/src/environment-drift-startup.ts, packages/application/src/environment-impact-wake.ts, packages/application/src/environment-impact.ts, packages/application/src/environment-staleness.ts, packages/application/src/inbox-consumption.ts, packages/application/src/wait-graph.ts",
       "method": "3-Level Production vs Test Reachability BFS (Fail-Closed Entrypoints)",
-      "evidence": "排除 testkit 与 fake provider 后，共 12 个生产 src/ 文件仅从测试入口可达（含 runtime-layer-factory.ts、legacy-directive-handlers.ts 等）。",
+      "evidence": "排除 testkit 与 fake provider 后，共 12 个生产 src/ 文件仅从测试入口可达（如 environment-advancement.ts、legacy-directive-handlers.ts、legacy-governance-directive-handler.ts、sandbox-authority-v2-v3-provisioning.ts、sandbox-authority-v3-rotation.ts）。",
       "confidence": "High",
       "limitations": "动态字符串导入（non-literal import，全仓共 16 处）无法被静态 BFS 穷尽。",
-      "recommendation": "将纯测试工厂（如 runtime-layer-factory.ts）迁入 packages/testkit；对其余受架构测试锁定的旧模块，按设计收敛计划分批退役。",
-      "risks": "多个文件被 tests/architecture/* 与 tests/scenario-* 显式断言存在，迁移需同步更新对应架构测试。"
+      "recommendation": "逐一核查上述仅测试可达文件的动态导入与实际运行入口，区分纯测试夹具（迁入测试设施）、已废弃模块（退役）与需保留的运行入口。",
+      "risks": "部分文件可能被架构测试、场景测试或运行时动态路径引用，迁移或删除前需逐项确认调用链。"
     }
   ]
 }
