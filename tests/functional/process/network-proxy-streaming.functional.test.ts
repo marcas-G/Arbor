@@ -22,12 +22,17 @@ describe("V2 CONNECT connection lifecycle (T2)", () => {
   const connectClient = (socketPath: string, earlyPayload = "") => {
     const client = createConnection({ path: socketPath });
     const chunks: Buffer[] = [];
+    let ended = false;
     const response = new Promise<string>((resolveResponse, rejectResponse) => {
       client.on("data", (data) => chunks.push(Buffer.from(data)));
       client.once("error", rejectResponse);
-      client.once("close", () =>
-        resolveResponse(Buffer.concat(chunks).toString()),
-      );
+      client.once("end", () => {
+        ended = true;
+        resolveResponse(Buffer.concat(chunks).toString());
+      });
+      client.once("close", () => {
+        if (!ended) resolveResponse(Buffer.concat(chunks).toString());
+      });
       client.once("connect", () =>
         client.write(
           `CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: registry.npmjs.org:443\r\n\r\n${earlyPayload}`,
@@ -41,6 +46,7 @@ describe("V2 CONNECT connection lifecycle (T2)", () => {
     const upstream = new Socket();
     const dialed = barrier<void>();
     const broker = await openNetworkProxyBrokerV2(policy, {
+      upstreamProxy: null,
       resolveAll: async () => ["8.8.8.8"],
       connect: (options) => {
         expect(options).toEqual({ host: "8.8.8.8", port: 443, family: 4 });
@@ -71,6 +77,7 @@ describe("V2 CONNECT connection lifecycle (T2)", () => {
     const upstream = new Socket();
     const dialed = barrier<void>();
     const broker = await openNetworkProxyBrokerV2(policy, {
+      upstreamProxy: null,
       resolveAll: async () => ["8.8.8.8"],
       connect: () => {
         dialed.resolve();
@@ -95,6 +102,7 @@ describe("V2 CONNECT connection lifecycle (T2)", () => {
     const upstream = new Socket();
     const dialed = barrier<void>();
     const broker = await openNetworkProxyBrokerV2(policy, {
+      upstreamProxy: null,
       resolveAll: async () => ["8.8.8.8"],
       connect: () => {
         dialed.resolve();
@@ -118,7 +126,10 @@ describe("V2 CONNECT connection lifecycle (T2)", () => {
 
   it("rejects ordinary HTTP requests instead of leaving them unanswered", async () => {
     const connect = vi.fn();
-    const broker = await openNetworkProxyBrokerV2(policy, { connect });
+    const broker = await openNetworkProxyBrokerV2(policy, {
+      upstreamProxy: null,
+      connect,
+    });
     try {
       const response = await new Promise<{
         status: number | undefined;
@@ -158,6 +169,7 @@ describe("V2 CONNECT connection lifecycle (T2)", () => {
       const upstream = new Socket();
       let operationSignal: AbortSignal | undefined;
       const broker = await openNetworkProxyBrokerV2(policy, {
+        upstreamProxy: null,
         resolveAll: async (_hostname, signal) => {
           operationSignal = signal;
           if (stage === "connect") return ["8.8.8.8"];
@@ -210,6 +222,7 @@ describe("V2 CONNECT connection lifecycle (T2)", () => {
     if (address === null || typeof address === "string")
       throw new Error("no fixture TCP port");
     const broker = await openNetworkProxyBrokerV2(policy, {
+      upstreamProxy: null,
       resolveAll: () => {
         lookupStarted.resolve();
         return allowLookup.promise;
