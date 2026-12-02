@@ -101,6 +101,15 @@ export const viewsZhCN: ViewsMessages = {
       explanation: "独立验证发现了未满足的标准。",
       next: "查看验证明细并调整方向，然后等待下一次运行。",
     },
+    verifyOrphaned: {
+      label: "流程：验证中断（待重试）",
+      explanation:
+        "独立验证器未给出结论即已结束，当前不会自动重新调度，请手动触发重新验证。",
+      next: "点击下方“重新验证”重新运行独立验证，或调整方向后再继续。",
+      supersededNote:
+        "旧修订版本 r{verificationRevision} 的验证已中断，当前工作已推进到 r{workRevision}。",
+      summaryLabel: "验证中断详情",
+    },
     executing: {
       label: "流程：正在执行",
       explanation: "当前工作正在运行，进度会在运行记录和实时流中更新。",
@@ -260,6 +269,8 @@ export const viewsZhCN: ViewsMessages = {
     steerDirection: "调整方向",
     filePermission: "文件权限",
     commandPermission: "命令权限",
+    retryVerification: "重新验证",
+    retryVerificationDefaultSummary: "从工作详情页重新触发独立验证",
   },
   attentionPage: {
     eyebrow: "只读监控",

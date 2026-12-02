@@ -647,6 +647,10 @@ describe("PR-4B InlineApprovalCard (Transparent 3-Button Stream Card)", () => {
         reason: null,
       },
     });
+    expect(
+      (commandCalls[0]?.payload as Record<string, unknown> | undefined)
+        ?.rememberForWorkspace,
+    ).toBeUndefined();
 
     fireEvent.click(
       screen.getByRole("button", { name: "本工作区记住此类操作" }),
@@ -667,6 +671,7 @@ describe("PR-4B InlineApprovalCard (Transparent 3-Button Stream Card)", () => {
         approvalId,
         expectedRevision: 2,
         decision: "Approve",
+        rememberForWorkspace: true,
       },
     });
 
@@ -696,5 +701,72 @@ describe("PR-4B InlineApprovalCard (Transparent 3-Button Stream Card)", () => {
         reason: "Push to staging branch first",
       },
     });
+    expect(
+      (commandCalls[3]?.payload as Record<string, unknown> | undefined)
+        ?.rememberForWorkspace,
+    ).toBeUndefined();
+  });
+
+  it("does not attach rememberForWorkspace to ResolveControlApproval when always-allow is clicked", async () => {
+    const commandCalls: Array<Record<string, unknown>> = [];
+    const controlEntry = {
+      entryKey: "cap:cap_018f6a2e-0000-7000-8000-000000000099:1",
+      kind: "Governance",
+      summary: "assign_work awaits human approval",
+      watermark: 16,
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/commands") {
+          const envelope = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          commandCalls.push(envelope);
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: { commandId: envelope.commandId, resolution: "Committed" },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            status: 200,
+            body: { value: { unconsumed: [controlEntry] }, watermark: 16 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    render(
+      wrapProviders(
+        <InlineApprovalCard projectId="prj_1" workspaceId="ws_1" />,
+      ),
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "本工作区记住此类操作" }),
+    );
+    await waitFor(() => expect(commandCalls).toHaveLength(2));
+    expect(commandCalls[1]).toMatchObject({
+      commandType: "ResolveControlApproval",
+      payload: {
+        approvalId: "cap_018f6a2e-0000-7000-8000-000000000099",
+        expectedRevision: 1,
+        decision: "Approve",
+      },
+    });
+    expect(
+      (commandCalls[1]?.payload as Record<string, unknown> | undefined)
+        ?.rememberForWorkspace,
+    ).toBeUndefined();
   });
 });

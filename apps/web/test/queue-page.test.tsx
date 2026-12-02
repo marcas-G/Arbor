@@ -570,4 +570,75 @@ describe("W-08 Governance Queue（待处理）", () => {
       reason: "Reviewed target; action is not required.",
     });
   });
+
+  it("renders direct actionable card in /queue for ActionRequired provider-blocked Attention rows instead of empty state", async () => {
+    window.history.replaceState(null, "", "/p/prj_1/queue");
+    install({
+      "responsibility-tree": () => ({
+        nodes: [
+          {
+            workspaceId: "ws_root",
+            parentWorkspaceId: null,
+            name: "root",
+            status: "blocked",
+            currentWork: {
+              workId: "wrk_blocked_1",
+              objective: "修复 clamp 边界",
+              status: "Open",
+              revision: 4,
+            },
+            subtreeAttention: { attention: 0, actionRequired: 1 },
+          },
+        ],
+      }),
+      "inbox-view": () => inboxDto([]),
+      verification: () => ({ criteriaResults: [], evidenceRefs: [] }),
+      attention: () => ({
+        rows: [
+          {
+            source: "TerminalProviderFailure",
+            severity: "ActionRequired",
+            targetWorkspaceId: "ws_root",
+            dedupKey: "provider:wrk_blocked_1:4",
+            summaryRef: "Upstream model provider timed out (readmission hold)",
+            occurredAt: "2026-12-02T05:10:00.000Z",
+            terminalProviderFailure: {
+              kind: "TerminalProviderFailure",
+              workId: "wrk_blocked_1",
+              workRevision: 4,
+              occurredAt: "2026-12-02T05:10:00.000Z",
+              failureCode: "ProviderUnavailable",
+            },
+          },
+          {
+            source: "VacantProducer",
+            severity: "Attention",
+            targetWorkspaceId: "ws_root",
+            dedupKey: "vacant:1",
+            summaryRef: "Non-blocking attention row",
+            occurredAt: "2026-12-02T05:11:00.000Z",
+          },
+        ],
+      }),
+    });
+
+    renderQueue();
+
+    await waitFor(() => expect(screen.getByText("阻断恢复")).toBeTruthy(), {
+      timeout: 5000,
+    });
+    expect(screen.queryByText("没有等你处理的事项")).toBeNull();
+    expect(screen.queryByText(/Non-blocking attention row/)).toBeNull();
+    expect(
+      screen.getAllByText(/Upstream model provider timed out/).length,
+    ).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "打开工作详情" }));
+    expect(window.location.pathname).toBe(
+      "/p/prj_1/workspace/ws_root/work/wrk_blocked_1",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "查看全部关注事项" }));
+    expect(window.location.pathname).toBe("/p/prj_1/attention");
+  });
 });

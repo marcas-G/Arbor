@@ -365,4 +365,166 @@ describe("W-06 Work Detail 页", () => {
       ).toBeNull();
     }
   });
+
+  it("shows verification orphan state and one-click RetryVerification instead of misleading waiting status", async () => {
+    const commandCalls: Array<Record<string, unknown>> = [];
+    const orphanVerificationId = "ver_018f6a2e-0000-7000-8000-0000000000aa";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit): Promise<Response> => {
+        const url = String(input);
+        if (url === "/commands") {
+          const envelope = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          commandCalls.push(envelope);
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: { commandId: envelope.commandId, resolution: "Committed" },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        const view = url.split("/views/")[1] ?? "";
+        if (view === "work-detail") {
+          return new Response(okBody(workDetailCurrent), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (view === "workspace-detail") {
+          return new Response(
+            okBody({
+              ...detailCurrentWork,
+              currentWork: {
+                ...detailCurrentWork.currentWork,
+                activeExecution: undefined,
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (view === "verification") {
+          return new Response(
+            okBody({
+              verificationId: orphanVerificationId,
+              targetWorkRevision: 9,
+              criteriaResults: [],
+              evidenceRefs: [],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (view === "attention") {
+          return new Response(
+            okBody({
+              rows: [
+                {
+                  source: "VerifierOrphan",
+                  severity: "ActionRequired",
+                  targetWorkspaceId: WS,
+                  dedupKey: `orphan:${orphanVerificationId}`,
+                  summaryRef:
+                    "verifier settled without concluding (settle-without-conclude)",
+                  occurredAt: "2026-12-02T05:00:00.000Z",
+                  workId: WORK_CURRENT,
+                  verificationId: orphanVerificationId,
+                  targetWorkRevision: 9,
+                  availableActions: ["RetryVerification"],
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(okBody(null), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+
+    renderWork(WORK_CURRENT);
+
+    expect(await screen.findByText("流程：验证中断（待重试）")).toBeTruthy();
+    expect(screen.queryByText("流程：等待执行")).toBeNull();
+    expect(
+      screen.getByText(
+        "verifier settled without concluding (settle-without-conclude)",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "重新验证" }));
+
+    await waitFor(() => expect(commandCalls).toHaveLength(1));
+    expect(commandCalls[0]).toMatchObject({
+      commandType: "RetryVerification",
+      projectId: "prj_1",
+      payload: {
+        workId: WORK_CURRENT,
+        verificationId: orphanVerificationId,
+        expectedWorkRevision: 9,
+        summaryContent: "从工作详情页重新触发独立验证",
+      },
+    });
+    const payload = commandCalls[0]?.payload as Record<string, unknown>;
+    expect(String(payload.successorVerificationId)).toMatch(/^ver_/);
+    expect(String(payload.verifierExecutionId)).toMatch(/^exe_/);
+  });
+
+  it("shows superseded orphan note without unauthorized button when RetryVerification is not available", async () => {
+    const orphanVerificationId = "ver_018f6a2e-0000-7000-8000-0000000000bb";
+    installViews({
+      ...defaultHandlers,
+      "work-detail": () => ({
+        dto: { ...workDetailCurrent, revision: 10 },
+      }),
+      "workspace-detail": () => ({
+        dto: {
+          ...detailCurrentWork,
+          currentWork: {
+            ...detailCurrentWork.currentWork,
+            revision: 10,
+            activeExecution: undefined,
+          },
+        },
+      }),
+      verification: () => ({
+        dto: {
+          verificationId: orphanVerificationId,
+          targetWorkRevision: 9,
+          criteriaResults: [],
+          evidenceRefs: [],
+        },
+      }),
+      attention: () => ({
+        dto: {
+          rows: [
+            {
+              source: "VerifierOrphan",
+              severity: "ActionRequired",
+              targetWorkspaceId: WS,
+              dedupKey: `orphan:${orphanVerificationId}`,
+              summaryRef: "settle-without-conclude on r9",
+              occurredAt: "2026-12-02T05:00:00.000Z",
+              workId: WORK_CURRENT,
+              verificationId: orphanVerificationId,
+              targetWorkRevision: 9,
+            },
+          ],
+        },
+      }),
+    });
+
+    renderWork(WORK_CURRENT);
+
+    expect(await screen.findByText("流程：验证中断（待重试）")).toBeTruthy();
+    expect(
+      screen.getByText("旧修订版本 r9 的验证已中断，当前工作已推进到 r10。"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重新验证" })).toBeNull();
+  });
 });

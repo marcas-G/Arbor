@@ -254,18 +254,29 @@ function ApprovalItemCard({
         : item.target.approvalRevision;
     const decision = step.mode === "reject" ? "Reject" : "Approve";
 
+    const resolvePayload =
+      item.kind === "executable" && step.mode === "always"
+        ? {
+            approvalId,
+            expectedRevision,
+            decision,
+            reason: step.feedbackReason,
+            rememberForWorkspace: true,
+          }
+        : {
+            approvalId,
+            expectedRevision,
+            decision,
+            reason: step.feedbackReason,
+          };
+
     const resolveRes = await submitCommand(
       buildEnvelope({
         commandType: resolveType,
         commandId: step.resolveCommandId,
         projectId,
         actor,
-        payload: {
-          approvalId,
-          expectedRevision,
-          decision,
-          reason: step.feedbackReason,
-        },
+        payload: resolvePayload,
       }),
       token,
     );
