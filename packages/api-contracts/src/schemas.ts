@@ -125,6 +125,7 @@ export const RecoveryActionDescriptorSchema = Schema.Struct({
   labelKey: NonEmptyTrimmedString,
   kind: Schema.Literals([
     "RetryVerification",
+    "RetryWorkExecution",
     "CreateReplacementWork",
     "RebindProjectDirectory",
     "ResolveOutcomeUnknown",
@@ -232,16 +233,27 @@ export type RenameProjectInput = typeof RenameProjectInputSchema.Type;
 
 export const RecordDecisionInputSchema = Schema.Struct({
   proposalId: ProposalIdSchema,
-  expectedProposalRevision: PositiveInt,
-  outcome: Schema.Literals(["Approve", "Reject"]),
+  expectedProposalRevision: NonNegativeInt,
+  outcome: Schema.Literals(["Approve", "Reject", "Modify"]),
 });
 export type RecordDecisionInput = typeof RecordDecisionInputSchema.Type;
+
+export const SteerWorkIntentSchema = Schema.Literals([
+  "DirectionGuidance",
+  "ContractAmendment",
+]);
+export type SteerWorkIntent = typeof SteerWorkIntentSchema.Type;
+
+export const SteerWorkUrgencySchema = Schema.Literals(["Normal", "Critical"]);
+export type SteerWorkUrgency = typeof SteerWorkUrgencySchema.Type;
 
 export const SteerWorkInputSchema = Schema.Struct({
   workId: WorkIdSchema,
   workspaceId: WorkspaceIdSchema,
   guidance: NonEmptyTrimmedString,
-  severity: Schema.Literals(["Normal", "Critical"]),
+  severity: SteerWorkUrgencySchema,
+  intent: Schema.optional(SteerWorkIntentSchema),
+  urgency: Schema.optional(SteerWorkUrgencySchema),
   criticalConfirmed: Schema.Boolean,
   expectedWorkRevision: NonNegativeInt,
 }).pipe(
@@ -253,13 +265,25 @@ export const SteerWorkInputSchema = Schema.Struct({
       readonly workspaceId: string;
       readonly guidance: string;
       readonly severity: "Normal" | "Critical";
+      readonly intent?: "DirectionGuidance" | "ContractAmendment" | undefined;
+      readonly urgency?: "Normal" | "Critical" | undefined;
       readonly criticalConfirmed: boolean;
       readonly expectedWorkRevision: number;
-    } => value.severity !== "Critical" || value.criticalConfirmed,
+    } =>
+      (value.urgency ?? value.severity) !== "Critical" ||
+      value.criticalConfirmed,
     { message: "Critical steering requires explicit confirmation" },
   ),
 );
 export type SteerWorkInput = typeof SteerWorkInputSchema.Type;
+
+export const RetryWorkExecutionInputSchema = Schema.Struct({
+  workId: WorkIdSchema,
+  workspaceId: WorkspaceIdSchema,
+  expectedWorkRevision: NonNegativeInt,
+  reason: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type RetryWorkExecutionInput = typeof RetryWorkExecutionInputSchema.Type;
 
 export const AcceptWorkOutcomeInputSchema = Schema.Struct({
   workId: WorkIdSchema,
@@ -365,3 +389,6 @@ export const RebindProjectDirectoryStandardSchema = Schema.toStandardSchemaV1(
 );
 export const ResolveOutcomeUnknownActionStandardSchema =
   Schema.toStandardSchemaV1(ResolveOutcomeUnknownActionRequestSchema);
+export const RetryWorkExecutionStandardSchema = Schema.toStandardSchemaV1(
+  RetryWorkExecutionInputSchema,
+);

@@ -98,8 +98,6 @@ export const toSession = (row: SessionRow): Session => ({
   modelContinuation: null,
 });
 
-export const WORK_PRECHECKPOINT_ENTRY_LIMIT = 64;
-
 /** RootConversation and Work share WorkspacePrimary storage but not a context
  * frontier. Filter ConversationResponse-owned entries by their persisted
  * Execution/ProviderTurn provenance before selecting Work's checkpoint/window. */

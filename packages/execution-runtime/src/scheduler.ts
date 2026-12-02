@@ -13,12 +13,59 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 
+export interface SchedulableWorkCandidate {
+  readonly workId: WorkId;
+  readonly priority?: number;
+  readonly createdAt?: string;
+}
+
+/** BE-P1-05 / Domain 02 §1.2: Deterministic runnable Work comparator
+ * `(priority DESC, createdAt ASC, workId ASC)`. */
+export const compareRunnableWork = (
+  left: SchedulableWorkCandidate,
+  right: SchedulableWorkCandidate,
+): number => {
+  const leftPriority = left.priority ?? 0;
+  const rightPriority = right.priority ?? 0;
+  if (leftPriority !== rightPriority) {
+    return rightPriority - leftPriority;
+  }
+  const leftCreatedAt = left.createdAt ?? "";
+  const rightCreatedAt = right.createdAt ?? "";
+  if (leftCreatedAt !== rightCreatedAt) {
+    return leftCreatedAt < rightCreatedAt ? -1 : 1;
+  }
+  return left.workId < right.workId ? -1 : left.workId > right.workId ? 1 : 0;
+};
+
+/** Orders runnable Work candidates deterministically by
+ * `(priority DESC, createdAt ASC, workId ASC)`. */
+export const orderRunnableWorkDeterministically = (
+  candidates: ReadonlyArray<WorkId | SchedulableWorkCandidate>,
+): ReadonlyArray<WorkId> =>
+  [...candidates]
+    .map((item) => (typeof item === "string" ? { workId: item } : item))
+    .sort(compareRunnableWork)
+    .map((item) => item.workId);
+
+/** Selects the next runnable Work deterministically by
+ * `(priority DESC, createdAt ASC, workId ASC)` without spawning a DecisionEpisode. */
+export const selectDeterministicNextWork = (
+  candidates: ReadonlyArray<WorkId | SchedulableWorkCandidate>,
+): Option.Option<WorkId> => {
+  const ordered = orderRunnableWorkDeterministically(candidates);
+  return ordered.length === 0
+    ? Option.none()
+    : Option.some(ordered[0] as WorkId);
+};
+
 const decide = (
   current: Option.Option<WorkId>,
-  runnableWork: ReadonlyArray<WorkId>,
+  runnableWork: ReadonlyArray<WorkId | SchedulableWorkCandidate>,
   hasWait: boolean,
 ): SchedulerDecision => {
-  const count = runnableWork.length;
+  const ordered = orderRunnableWorkDeterministically(runnableWork);
+  const count = ordered.length;
   if (Option.isSome(current) && !hasWait) {
     return { _tag: "AdmitWork", workId: current.value };
   }
@@ -26,9 +73,9 @@ const decide = (
     return { _tag: "Idle" };
   }
   if (count === 1) {
-    return { _tag: "SelectCurrentWork", workId: runnableWork[0] as WorkId };
+    return { _tag: "SelectCurrentWork", workId: ordered[0] as WorkId };
   }
-  return { _tag: "RequestWorkSelection", candidateWorkIds: runnableWork };
+  return { _tag: "RequestWorkSelection", candidateWorkIds: ordered };
 };
 
 export const ExecutionSchedulerLive: Layer.Layer<
@@ -67,7 +114,22 @@ export const ExecutionSchedulerLive: Layer.Layer<
             const hasWait = Option.isSome(classified.current)
               ? Option.isSome(yield* waits.findByWork(classified.current.value))
               : false;
-            return decide(classified.current, classified.runnable, hasWait);
+            const candidates =
+              "candidates" in classified &&
+              Array.isArray(
+                (
+                  classified as {
+                    readonly candidates?: ReadonlyArray<SchedulableWorkCandidate>;
+                  }
+                ).candidates,
+              )
+                ? (
+                    classified as {
+                      readonly candidates: ReadonlyArray<SchedulableWorkCandidate>;
+                    }
+                  ).candidates
+                : classified.runnable;
+            return decide(classified.current, candidates, hasWait);
           }),
         )
         .pipe(

@@ -12,9 +12,9 @@ import {
 } from "@arbor/ports";
 import type { InstructionFragment } from "./prompt.js";
 
-/** Bounded recent Timeline window consumed by ContextProjector. The limit is
- * context policy, not an Agent Runtime assembly concern. */
-export const SESSION_TIMELINE_ENTRY_LIMIT = 64;
+/** BE-P1-11 / CONV-05: Retired the legacy 64-row hard truncation cap.
+ * Full uncompacted session history is loaded and compiled against B_history. */
+export const SESSION_TIMELINE_ENTRY_LIMIT = Number.MAX_SAFE_INTEGER;
 
 export interface SessionTimelineProjection {
   readonly inputItems: ReadonlyArray<PortableInputItem>;

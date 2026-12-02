@@ -25,7 +25,6 @@ import {
   toSession,
   toSessionEntry,
   toSessionItemRecord,
-  WORK_PRECHECKPOINT_ENTRY_LIMIT,
 } from "./session-repository/queries.js";
 
 export const SessionRepositoryLive: Layer.Layer<
@@ -452,34 +451,18 @@ export const SessionRepositoryLive: Layer.Layer<
           );
           const checkpointSequence = checkpointRows[0]?.sequence;
           if (checkpointSequence === undefined) {
+            // BE-P1-11 / CONV-05: Load full uncompacted Work history in causal
+            // order so ModelContext compiles against the token budget B_history
+            // instead of truncating at a 64-row hard cap.
             const rows = yield* run(
               sql.unsafe<SessionEntryRow>(
-                `WITH raw_frontier AS (
-                  SELECT * FROM session_entries
-                  WHERE session_id = ?
-                  ORDER BY sequence DESC
-                  LIMIT ?
-                )
-                SELECT session_id, sequence, entry_kind, payload_json, created_at, source_kind, source_ref, content_hash${causalBindingSelection}
-                FROM raw_frontier AS session_entries
-                WHERE schema_version = 2 ${workOwnershipFilter} ${foreignWorkCausalBindingFilter} ${executionOwnedSourceFilter}
-                  AND NOT (
-                    source_kind = 'AgentLoopAction'
-                    AND
-                    item_type IN ('ToolResult', 'ControlResult')
-                    AND json_extract(payload_json, '$.callRef') IS NOT NULL
-                    AND NOT EXISTS (
-                      SELECT 1
-                      FROM raw_frontier AS paired_call
-                      WHERE paired_call.item_type = 'ToolCall'
-                        AND json_extract(paired_call.payload_json, '$.callRef') =
-                            json_extract(session_entries.payload_json, '$.callRef')
-                    )
-                  )
+                `SELECT session_id, sequence, entry_kind, payload_json, created_at, source_kind, source_ref, content_hash${causalBindingSelection}
+                FROM session_entries
+                WHERE session_id = ?
+                  AND schema_version = 2 ${workOwnershipFilter} ${foreignWorkCausalBindingFilter} ${executionOwnedSourceFilter}
                 ORDER BY sequence`,
                 [
                   sessionId,
-                  WORK_PRECHECKPOINT_ENTRY_LIMIT,
                   ...foreignWorkCausalBindingParams,
                   ...executionOwnedSourceParams,
                 ],
@@ -637,14 +620,23 @@ export const SessionRepositoryLive: Layer.Layer<
           if (checkpointEntry === undefined && limit <= 0) {
             return [];
           }
+          const unbounded =
+            !Number.isFinite(limit) || limit >= Number.MAX_SAFE_INTEGER;
           const rows =
             checkpointEntry === undefined
-              ? yield* run(
-                  sql.unsafe<SessionEntryRow>(
-                    `SELECT ${selection} FROM session_entries WHERE session_id = ? AND sequence >= ? ORDER BY sequence DESC LIMIT ?`,
-                    [sessionId, checkpointFloor, limit],
-                  ),
-                )
+              ? unbounded
+                ? yield* run(
+                    sql.unsafe<SessionEntryRow>(
+                      `SELECT ${selection} FROM session_entries WHERE session_id = ? AND sequence >= ? ORDER BY sequence`,
+                      [sessionId, checkpointFloor],
+                    ),
+                  )
+                : yield* run(
+                    sql.unsafe<SessionEntryRow>(
+                      `SELECT ${selection} FROM session_entries WHERE session_id = ? AND sequence >= ? ORDER BY sequence DESC LIMIT ?`,
+                      [sessionId, checkpointFloor, limit],
+                    ),
+                  )
               : yield* run(
                   sql.unsafe<SessionEntryRow>(
                     `SELECT ${selection} FROM session_entries WHERE session_id = ? AND sequence > ? ORDER BY sequence`,
@@ -652,7 +644,9 @@ export const SessionRepositoryLive: Layer.Layer<
                   ),
                 );
           const recent = (
-            checkpointEntry === undefined ? [...rows].reverse() : rows
+            checkpointEntry === undefined && !unbounded
+              ? [...rows].reverse()
+              : rows
           ).map(toSessionEntry);
           const withCheckpoint = (
             frontier: ReadonlyArray<SessionEntryRecord>,

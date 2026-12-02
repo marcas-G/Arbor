@@ -12,6 +12,7 @@ import type {
   WorkBlockerStoreService,
   WorkContractRevisionRepositoryService,
   WorkRepositoryService,
+  WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
@@ -26,6 +27,13 @@ import { invalidVerificationMissionReason } from "../verification-mission-valida
  * target Workspace Inbox (bounded view), never a Session write. The base
  * handler applies the declared severity to WorkSteered; production wraps it
  * with the Gateway-owned Critical Steer/StopExecution composite. */
+export type SteerProvenance =
+  | { readonly source: "HumanInput" }
+  | {
+      readonly source: "ParentWorkspace";
+      readonly parentWorkspaceId: WorkspaceId;
+    };
+
 export interface SteerWorkPayload {
   readonly workId: WorkId;
   readonly workspaceId: WorkspaceId;
@@ -33,17 +41,17 @@ export interface SteerWorkPayload {
     | {
         /** Legacy schema-v1: guidance only, including scope=Constraint. */
         readonly severity: "Normal" | "Critical";
+        readonly urgency?: "Normal" | "Critical";
         readonly guidance: string;
         readonly scope?: "Direction" | "Constraint";
       }
     | {
         readonly severity: "Normal" | "Critical";
+        readonly urgency?: "Normal" | "Critical";
         readonly operation: SteerOperation;
       };
   readonly expectedWorkRevision: WorkRevision;
-  readonly provenance: {
-    readonly source: "HumanInput";
-  };
+  readonly provenance: SteerProvenance;
 }
 
 export type SteerOperation =
@@ -67,6 +75,8 @@ export interface SteerWorkDependencies {
     WorkRepositoryService,
     "findById" | "refineIfRevision" | "replaceContractIfRevision"
   >;
+  /** Optional WorkspaceRepository used to verify ParentWorkspace steer authority. */
+  readonly workspaces?: Pick<WorkspaceRepositoryService, "findById">;
   /** Omitted only by legacy P6 test fixtures; production composition wires the P52-backed store. */
   readonly revisions?: Pick<WorkContractRevisionRepositoryService, "append">;
   readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert"> &
@@ -109,7 +119,43 @@ export const makeSteerWorkHandler = (
           lifecycle: work.lifecycle,
         });
       }
-      if (!isHumanOriginatedPrincipal(context.principal)) {
+      const isHumanPrincipal = isHumanOriginatedPrincipal(context.principal);
+      if (payload.provenance.source === "ParentWorkspace") {
+        const parentId = payload.provenance.parentWorkspaceId;
+        if (parentId === payload.workspaceId) {
+          return commandErr({
+            _tag: "AuthorityDenied",
+            reason:
+              "SteerWork ParentWorkspace provenance cannot target the same workspace",
+          });
+        }
+        const expectedParentPrincipal = `workspace:${parentId}`;
+        if (
+          !isHumanPrincipal &&
+          context.principal !== expectedParentPrincipal
+        ) {
+          return commandErr({
+            _tag: "AuthorityDenied",
+            reason:
+              "SteerWork ParentWorkspace requires parent workspace or human principal",
+          });
+        }
+        if (dependencies.workspaces !== undefined) {
+          const targetWs = yield* dependencies.workspaces.findById(
+            payload.workspaceId,
+          );
+          if (
+            Option.isNone(targetWs) ||
+            targetWs.value.parentWorkspaceId !== parentId
+          ) {
+            return commandErr({
+              _tag: "AuthorityDenied",
+              reason:
+                "SteerWork ParentWorkspace provenance must match the target workspace's direct parent",
+            });
+          }
+        }
+      } else if (!isHumanPrincipal) {
         return commandErr({
           _tag: "AuthorityDenied",
           reason:
@@ -124,6 +170,8 @@ export const makeSteerWorkHandler = (
         });
       }
 
+      const isLegacyV1Guidance = !("operation" in payload.steer);
+      const effectiveSeverity = payload.steer.urgency ?? payload.steer.severity;
       const operation =
         "operation" in payload.steer
           ? payload.steer.operation
@@ -152,7 +200,10 @@ export const makeSteerWorkHandler = (
       }
       const steered =
         operation.kind === "DirectionGuidance"
-          ? directionGuideWork(work, { authorized: true })
+          ? directionGuideWork(work, {
+              authorized: true,
+              advanceRevision: isLegacyV1Guidance,
+            })
           : amendWorkContract(work, {
               authorized: true,
               contract: operation.amendment,
@@ -161,6 +212,7 @@ export const makeSteerWorkHandler = (
         return commandErr(steered.error);
       }
       const next = steered.value;
+      const revisionAdvanced = next.revision !== work.revision;
       const nextContract: WorkContractSnapshot = {
         objective: next.objective,
         why: next.why,
@@ -168,37 +220,39 @@ export const makeSteerWorkHandler = (
         completionExpectation: next.completionExpectation,
         verificationMission: next.verificationMission,
       };
-      if (dependencies.revisions === undefined) {
-        // Historical P6 harnesses use pre-P52 schemas and exercise only the
-        // existing legacy DirectionGuidance route. Production composition
-        // always supplies the history repository.
-        yield* dependencies.works.refineIfRevision(
-          payload.workId,
-          work.revision,
-          {
-            objective: next.objective,
-            completionExpectation: next.completionExpectation,
-            verificationMission: next.verificationMission,
-          },
-          next.revision,
-        );
-      } else {
-        yield* dependencies.works.replaceContractIfRevision(
-          payload.workId,
-          work.revision,
-          nextContract,
-          next.revision,
-        );
-        yield* dependencies.revisions.append({
-          workId: payload.workId,
-          workRevision: next.revision,
-          contract: nextContract,
-          kind: operation.kind,
-          sourceCommandId: envelope.commandId,
-          actor: envelope.actor,
-          provenance: payload.provenance,
-          recordedAt: envelope.issuedAt,
-        });
+      if (revisionAdvanced) {
+        if (dependencies.revisions === undefined) {
+          // Historical P6 harnesses use pre-P52 schemas and exercise only the
+          // existing legacy DirectionGuidance route. Production composition
+          // always supplies the history repository.
+          yield* dependencies.works.refineIfRevision(
+            payload.workId,
+            work.revision,
+            {
+              objective: next.objective,
+              completionExpectation: next.completionExpectation,
+              verificationMission: next.verificationMission,
+            },
+            next.revision,
+          );
+        } else {
+          yield* dependencies.works.replaceContractIfRevision(
+            payload.workId,
+            work.revision,
+            nextContract,
+            next.revision,
+          );
+          yield* dependencies.revisions.append({
+            workId: payload.workId,
+            workRevision: next.revision,
+            contract: nextContract,
+            kind: operation.kind,
+            sourceCommandId: envelope.commandId,
+            actor: envelope.actor,
+            provenance: payload.provenance,
+            recordedAt: envelope.issuedAt,
+          });
+        }
       }
 
       const interventionSummary =
@@ -219,7 +273,7 @@ export const makeSteerWorkHandler = (
                 workId: payload.workId,
                 fromRevision: work.revision,
                 toRevision: next.revision,
-                severity: payload.steer.severity,
+                severity: effectiveSeverity,
               },
             }
           : {
@@ -234,29 +288,33 @@ export const makeSteerWorkHandler = (
                 workId: payload.workId,
                 fromRevision: work.revision,
                 toRevision: next.revision,
-                severity: payload.steer.severity,
+                severity: effectiveSeverity,
               },
             };
 
-      const events: PendingDomainEvent[] = [
-        workEvent,
+      const events: PendingDomainEvent[] = [workEvent];
+      if (isHumanPrincipal) {
         // P10 `06` §2 (inherited evolution — P6 not reopened): the same
         // semantic transaction pairs the WorkSteered event (frozen P6
         // `04` §2 payload above) with HumanInterventionApplied, kind by
         // severity. Both ride the single gateway transaction.
-        emitHumanIntervention({
-          projectId: envelope.projectId,
-          commandId: envelope.commandId,
-          actor: envelope.actor,
-          targetWorkspaceId: payload.workspaceId,
-          summaryRef: interventionSummary,
-          occurredAt: envelope.issuedAt,
-          kind:
-            payload.steer.severity === "Critical" ? "CriticalSteer" : "Steer",
-        }),
-      ];
+        events.push(
+          emitHumanIntervention({
+            projectId: envelope.projectId,
+            commandId: envelope.commandId,
+            actor: envelope.actor,
+            targetWorkspaceId: payload.workspaceId,
+            summaryRef: interventionSummary,
+            occurredAt: envelope.issuedAt,
+            kind: effectiveSeverity === "Critical" ? "CriticalSteer" : "Steer",
+          }),
+        );
+      }
 
-      if (dependencies.blockers !== undefined) {
+      // BE-P1-04: Non-invalidating DirectionGuidance preserves WorkRevision and
+      // does not supersede open blockers. Only revision-advancing steers
+      // (ContractAmendment and legacy v1 guidance) supersede prior blockers.
+      if (revisionAdvanced && dependencies.blockers !== undefined) {
         const currentBlockers = yield* dependencies.blockers.listByWorkRevision(
           payload.workId,
           work.revision,
@@ -287,12 +345,17 @@ export const makeSteerWorkHandler = (
       // never a Session write. Promotion semantics belong to the next task.
       const inboxEntry = {
         recipientWorkspaceId: payload.workspaceId,
-        entryKey: `steer:${payload.workId}:${next.revision}`,
-        kind: "HumanInput",
+        entryKey: revisionAdvanced
+          ? `steer:${payload.workId}:${next.revision}`
+          : `steer:${payload.workId}:${next.revision}:${envelope.commandId}`,
+        kind:
+          payload.provenance.source === "ParentWorkspace"
+            ? "Message"
+            : "HumanInput",
         summary:
           operation.kind === "DirectionGuidance"
-            ? `${payload.steer.severity} steer: ${operation.guidance}`
-            : `${payload.steer.severity} contract amendment: ${operation.amendment.objective}`,
+            ? `${effectiveSeverity} steer: ${operation.guidance}`
+            : `${effectiveSeverity} contract amendment: ${operation.amendment.objective}`,
         admittedAt: envelope.issuedAt,
       } as const;
       if (
@@ -311,7 +374,7 @@ export const makeSteerWorkHandler = (
           lifecycle: "Open",
           fromRevision: work.revision,
           toRevision: next.revision,
-          severity: payload.steer.severity,
+          severity: effectiveSeverity,
         },
         events,
       });

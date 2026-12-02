@@ -326,7 +326,7 @@ describe("Session appendEntry + AgentExecutionState", () => {
   );
 
   it.effect(
-    "selects exactly the latest 64 typed Work rows without causal backfill",
+    "selects all uncompacted typed Work rows without a 64-row hard cap (BE-P1-11 / CONV-05)",
     () =>
       Effect.gen(function* () {
         const app = makeApp();
@@ -386,12 +386,13 @@ describe("Session appendEntry + AgentExecutionState", () => {
         });
 
         const entries = yield* Effect.provide(program, app);
-        expect(entries).toHaveLength(64);
+        expect(entries).toHaveLength(66);
         expect(entries.map((entry) => entry.sequence)).toEqual(
-          Array.from({ length: 64 }, (_, index) => index + 2),
+          Array.from({ length: 66 }, (_, index) => index),
         );
-        expect(entries.some((entry) => entry.sequence < 2)).toBe(false);
-        expect(entries[0]?.payload).toMatchObject({ text: "message-2" });
+        expect(entries[0]?.payload).toMatchObject({
+          callRef: "outside-window",
+        });
         expect(entries.at(-1)?.payload).toMatchObject({
           callRef: "outside-window",
         });

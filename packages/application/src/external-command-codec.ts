@@ -67,6 +67,7 @@ const externalOriginPolicies: Readonly<
   RecordVerificationEvidence: "reject external; Verification consumer/runtime",
   ConcludeVerification: "reject external; Verification consumer/runtime",
   RetryVerification: "external authenticated human",
+  RetryWorkExecution: "external authenticated human",
   GrantPermission: "external only when P12 authority resolves the principal",
   DecideSandboxPolicy: "external human governance",
   AuthorizeWorkspaceSandbox: "external human governance",
@@ -111,7 +112,8 @@ export const makeCommandInputContractRegistry = (
       commandType !== "ResolveControlApproval" &&
       commandType !== "ResolveExecutableApproval" &&
       commandType !== "AuthorizeWorkspaceSandbox" &&
-      commandType !== "RevokeWorkspaceSandboxAuthorization",
+      commandType !== "RevokeWorkspaceSandboxAuthorization" &&
+      commandType !== "RetryWorkExecution",
   );
   if (
     registeredSet.size !== registeredHandlerTypes.length ||

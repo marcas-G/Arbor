@@ -102,12 +102,19 @@ describe("work aggregate", () => {
     }
   });
 
-  it("DirectionGuidance advances one revision without changing any contract field", () => {
+  it("DirectionGuidance preserves WorkRevision by default and supports legacy advanceRevision (BE-P1-04)", () => {
     const original = assign(7);
     const guided = directionGuideWork(original, { authorized: true });
     expect(guided.ok).toBe(true);
     if (!guided.ok) throw new Error("expected DirectionGuidance");
-    expect(guided.value).toEqual({ ...original, revision: 8 });
+    expect(guided.value).toEqual(original);
+    const legacyGuided = directionGuideWork(original, {
+      authorized: true,
+      advanceRevision: true,
+    });
+    expect(legacyGuided.ok).toBe(true);
+    if (!legacyGuided.ok) throw new Error("expected legacy DirectionGuidance");
+    expect(legacyGuided.value).toEqual({ ...original, revision: 8 });
   });
 
   it("ContractAmendment replaces the complete Work contract in one new revision", () => {

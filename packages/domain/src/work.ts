@@ -163,6 +163,10 @@ export type WorkContractSnapshot = Pick<
 
 export interface DirectionGuidanceInput {
   readonly authorized: boolean;
+  /** BE-P1-04: v2.0 DirectionGuidance preserves WorkRevision by default so
+   * guidance does not invalidate blockers or in-flight verification. Legacy
+   * v1 callers may set `advanceRevision: true` for backward compatibility. */
+  readonly advanceRevision?: boolean;
 }
 
 export interface ContractAmendmentInput {
@@ -176,7 +180,8 @@ const revisionAdvanceDenied = () =>
     reason: "human Work revision requires exact route authority",
   });
 
-/** A method-only steer advances the semantic revision but preserves its full contract. */
+/** BE-P1-04: A method/context-only steer preserves both the contract and
+ * WorkRevision by default (non-invalidating). */
 export const directionGuideWork = (
   work: Work,
   input: DirectionGuidanceInput,
@@ -184,10 +189,14 @@ export const directionGuideWork = (
   if (isWorkSealed(work)) return err(sealedWorkError());
   if (work.lifecycle !== "Open") return err(terminalError());
   if (!input.authorized) return revisionAdvanceDenied();
-  return ok({
-    ...work,
-    revision: incrementOrdinal(WorkRevision)(work.revision),
-  });
+  return ok(
+    input.advanceRevision === true
+      ? {
+          ...work,
+          revision: incrementOrdinal(WorkRevision)(work.revision),
+        }
+      : work,
+  );
 };
 
 /** An explicit human amendment replaces every normative Work contract field. */

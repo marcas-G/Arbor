@@ -21,6 +21,7 @@ export * from "./resolve-control-approval.js";
 export * from "./resolve-executable-approval.js";
 export * from "./resolve-outcome-unknown.js";
 export * from "./retry-verification.js";
+export * from "./retry-work-execution.js";
 export * from "./revoke-permission.js";
 export * from "./revoke-workspace-permission-rule.js";
 export * from "./satisfy-dependency.js";

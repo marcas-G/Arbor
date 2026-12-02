@@ -508,14 +508,14 @@ describe("agent driver", () => {
       app,
     );
 
-    expect(result.preCheckpoint).toHaveLength(64);
-    expect(result.preCheckpoint[0]?.sequence).toBe(2);
+    expect(result.preCheckpoint).toHaveLength(66);
+    expect(result.preCheckpoint[0]?.sequence).toBe(0);
     expect(result.preCheckpoint.at(-1)?.sequence).toBe(65);
-    expect(result.preProjection.inputItems).toHaveLength(64);
-    expect(result.preProjection.inputItems).not.toContainEqual(
+    expect(result.preProjection.inputItems).toHaveLength(66);
+    expect(result.preProjection.inputItems).toContainEqual(
       expect.objectContaining({ text: "assistant-output-0" }),
     );
-    expect(result.preProjection.inputItems).not.toContainEqual(
+    expect(result.preProjection.inputItems).toContainEqual(
       expect.objectContaining({ text: "assistant-output-1" }),
     );
     expect(result.preProjection.inputItems).toContainEqual(

@@ -22,11 +22,15 @@ import {
   PreviewSessionDtoSchema,
   ProviderProtocolFamilySchema,
   RebindProjectDirectoryInputSchema,
+  RecordDecisionInputSchema,
   RecoveryActionDescriptorSchema,
   ResolveOutcomeUnknownActionRequestSchema,
+  RetryVerificationInputSchema,
+  RetryWorkExecutionInputSchema,
   resolveLocale,
   SealedRecordInfoSchema,
   StartPreviewInputSchema,
+  SteerWorkInputSchema,
   StopPreviewInputSchema,
   TestModelDeploymentResponseSchema,
   UpsertGitHttpsCredentialInputSchema,
@@ -463,6 +467,69 @@ describe("@arbor/api-contracts effect/Schema runtime contracts", () => {
     expect(formattedZh).toContain("bad port");
     expect(formattedEn).toContain("bad port");
     expect(formattedZh).not.toBe(formattedEn);
+  });
+
+  it("validates BE-P1-18 aligned RecordDecision, SteerWork intent/urgency, RetryVerification, RetryWorkExecution, and problem codes", () => {
+    expect(
+      decodeOk(RecordDecisionInputSchema, {
+        proposalId: `fpr_${UUID}`,
+        expectedProposalRevision: 0,
+        outcome: "Modify",
+      }),
+    ).toMatchObject({ expectedProposalRevision: 0, outcome: "Modify" });
+
+    expect(
+      decodeOk(SteerWorkInputSchema, {
+        workId: `wrk_${UUID}`,
+        workspaceId: `ws_${UUID}`,
+        guidance: "focus on failing test",
+        severity: "Normal",
+        intent: "DirectionGuidance",
+        urgency: "Normal",
+        criticalConfirmed: false,
+        expectedWorkRevision: 0,
+      }),
+    ).toMatchObject({ intent: "DirectionGuidance", urgency: "Normal" });
+
+    decodeFail(SteerWorkInputSchema, {
+      workId: `wrk_${UUID}`,
+      workspaceId: `ws_${UUID}`,
+      guidance: "urgent stop",
+      severity: "Normal",
+      intent: "ContractAmendment",
+      urgency: "Critical",
+      criticalConfirmed: false,
+      expectedWorkRevision: 0,
+    });
+
+    expect(
+      decodeOk(RetryWorkExecutionInputSchema, {
+        workId: `wrk_${UUID}`,
+        workspaceId: `ws_${UUID}`,
+        expectedWorkRevision: 2,
+        reason: "sandbox repaired",
+      }),
+    ).toMatchObject({ expectedWorkRevision: 2, reason: "sandbox repaired" });
+
+    expect(
+      decodeOk(RetryVerificationInputSchema, {
+        workId: `wrk_${UUID}`,
+        verificationId: `ver_${UUID}`,
+        expectedWorkRevision: 1,
+        summaryContent: "a".repeat(8192),
+        successorVerificationId: `ver_${UUID}`,
+        verifierExecutionId: `exe_${UUID}`,
+      }).summaryContent.length,
+    ).toBe(8192);
+
+    expect(
+      formatContractMessage("work/readmission-held", "en", {
+        workId: `wrk_${UUID}`,
+      }),
+    ).toContain(`wrk_${UUID}`);
+    expect(
+      formatContractMessage("changeset/merge-conflict", "zh-CN"),
+    ).toContain("合并冲突");
   });
 
   it("hardens isSafeServiceEndpoint and formatContractMessage against malformed authority, IPv6, locale, and prototype keys", () => {
