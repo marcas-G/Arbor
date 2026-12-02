@@ -29,9 +29,8 @@ import {
   type CommandGatewayService,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
-  makeP1CommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
 } from "../../../packages/application/src/index.js";
 import {
   AcceptanceId,
@@ -54,6 +53,7 @@ import {
   WorkRepository,
   WorkspaceRepository,
 } from "../../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 import {
   p7Project,
   p7RootWorkspace,
@@ -339,7 +339,12 @@ const makeMiniApp = (): Layer.Layer<MiniAppServices> => {
         const verifications = yield* VerificationRepository;
         const acceptances = yield* AcceptanceRepository;
         const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-          ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+          ...makeWorkspaceWorkCommandHandlers({
+            projects,
+            workspaces,
+            sessions,
+            works,
+          }),
           makeCompleteWorkHandler({
             works,
             workspaces,

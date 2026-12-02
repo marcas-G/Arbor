@@ -12,6 +12,7 @@ export {
   validateAuditConsistency,
 } from "./audit/chains-and-overlaps.mjs";
 export {
+  extractBoundPortMethodCalls,
   extractPortInventory,
   extractServiceLayerGraph,
 } from "./audit/ports-and-layers.mjs";
@@ -33,6 +34,15 @@ function safeCmd(cmd, args, cwd) {
   }
 }
 
+function installedPkgVersion(rootDir, pkgName, fallback = "Unknown") {
+  try {
+    const pkgPath = join(rootDir, "node_modules", pkgName, "package.json");
+    return JSON.parse(readFileSync(pkgPath, "utf8")).version ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * Collect unified metadata embedded into all 5 JSON reports and README.md.
  */
@@ -43,6 +53,8 @@ export function collectAuditMetadata({ rootDir, reachability }) {
   const commit = safeCmd("git", ["rev-parse", "HEAD"], rootDir);
   const shortCommit = commit === "Unknown" ? "Unknown" : commit.slice(0, 8);
   const branch = safeCmd("git", ["rev-parse", "--abbrev-ref", "HEAD"], rootDir);
+  const gitDirty =
+    safeCmd("git", ["status", "--porcelain"], rootDir).length > 0;
   const astGrepVersion = safeCmd(
     "pnpm",
     ["dlx", "--package=@ast-grep/cli", "ast-grep", "--version"],
@@ -58,6 +70,7 @@ export function collectAuditMetadata({ rootDir, reachability }) {
     commit,
     shortCommit,
     branch,
+    gitDirty,
     generatedAt: new Date().toISOString(),
     reproduceCommand: "pnpm audit:architecture",
     scope: {
@@ -84,13 +97,38 @@ export function collectAuditMetadata({ rootDir, reachability }) {
     },
     toolVersions: {
       node: process.version,
-      typescript: rootPkg.devDependencies?.typescript ?? "Unknown",
-      babelParser: rootPkg.devDependencies?.["@babel/parser"] ?? "Unknown",
-      biome: rootPkg.devDependencies?.["@biomejs/biome"] ?? "Unknown",
-      jscpd: rootPkg.devDependencies?.jscpd ?? "Unknown",
-      knip: rootPkg.devDependencies?.knip ?? "Unknown",
+      typescript: installedPkgVersion(
+        rootDir,
+        "typescript",
+        rootPkg.devDependencies?.typescript ?? "Unknown",
+      ),
+      babelParser: installedPkgVersion(
+        rootDir,
+        "@babel/parser",
+        rootPkg.devDependencies?.["@babel/parser"] ?? "Unknown",
+      ),
+      biome: installedPkgVersion(
+        rootDir,
+        "@biomejs/biome",
+        rootPkg.devDependencies?.["@biomejs/biome"] ?? "Unknown",
+      ),
+      jscpd: installedPkgVersion(
+        rootDir,
+        "jscpd",
+        rootPkg.devDependencies?.jscpd ?? "Unknown",
+      ),
+      knip: installedPkgVersion(
+        rootDir,
+        "knip",
+        rootPkg.devDependencies?.knip ?? "Unknown",
+      ),
       revDep:
-        revDepVersion || (rootPkg.devDependencies?.["rev-dep"] ?? "Unknown"),
+        revDepVersion ||
+        installedPkgVersion(
+          rootDir,
+          "rev-dep",
+          rootPkg.devDependencies?.["rev-dep"] ?? "Unknown",
+        ),
       astGrep: astGrepVersion || "Unknown",
     },
     coverage: reachability.coverage,
@@ -103,6 +141,8 @@ export function collectAuditMetadata({ rootDir, reachability }) {
         reachability.diagnostics.unresolvedRelativeImports.slice(0, 50),
       dynamicNonLiteralImportCount:
         reachability.diagnostics.dynamicNonLiteralImportCount,
+      dynamicNonLiteralImports:
+        reachability.diagnostics.dynamicNonLiteralImports.slice(0, 50),
     },
   };
 }

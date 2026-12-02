@@ -3,7 +3,6 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  ClockTest,
   CommandStoreLive,
   DomainEventJournalLive,
   EnvironmentRevisionStoreLive,
@@ -34,7 +33,6 @@ import {
   type CommandGatewayService,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
   semanticRequestFingerprint,
 } from "../../../packages/application/src/index.js";
 import {
@@ -73,6 +71,10 @@ import {
   WorkspaceRepository,
   WorktreeStore,
 } from "../../../packages/ports/src/index.js";
+import {
+  ClockTest,
+  FenceStopCheckInertLive,
+} from "../../../packages/testkit/src/index.js";
 import {
   regionOfAddress as regionOf,
   WORKTREES_TEST_DDL,

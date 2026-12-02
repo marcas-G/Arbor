@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  extractBoundPortMethodCalls,
   extractStateDefinitionFromSource,
   validateAuditConsistency,
 } from "./architecture-audit-lib.mjs";
@@ -77,6 +78,32 @@ test("validateAuditConsistency rejects commit mismatch and missing required find
   assert.ok(bad.errors.some((e) => e.includes("commit mismatch")));
   assert.ok(bad.errors.some((e) => e.includes("missing required field")));
   assert.ok(bad.errors.some((e) => e.includes("shortCommit")));
+});
+
+test("extractBoundPortMethodCalls tracks AST receiver bindings and avoids cross-repository same-method collisions", () => {
+  const source = `
+    import { Effect } from "effect";
+    import { WorkRepository, WorkspaceRepository } from "@arbor/ports";
+    export const run = Effect.gen(function* () {
+      const workRepo = yield* WorkRepository;
+      const wsRepo = yield* WorkspaceRepository;
+      yield* workRepo.findById("w1");
+      yield* wsRepo.listActive();
+    });
+  `;
+  const calls = extractBoundPortMethodCalls(
+    source,
+    "packages/application/src/demo.ts",
+    new Map([
+      ["WorkRepositoryService", "WorkRepository"],
+      ["WorkspaceRepositoryService", "WorkspaceRepository"],
+    ]),
+  );
+  assert.deepEqual([...(calls.get("WorkRepository") ?? [])], ["findById"]);
+  assert.deepEqual(
+    [...(calls.get("WorkspaceRepository") ?? [])],
+    ["listActive"],
+  );
 });
 
 test("checked-in docs/reports/architecture-audit/* passes strict cross-report consistency", () => {

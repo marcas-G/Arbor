@@ -35,13 +35,11 @@ import {
   CommandGatewayLive,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
-  makeP1CommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
 } from "../../packages/application/src/index.js";
 import {
   ExecutionSchedulerLive,
-  makeP2CommandHandlers,
-  RunnableWorkSourceStubLive,
+  makeExecutionLifecycleCommandHandlers,
 } from "../../packages/execution-runtime/src/index.js";
 import {
   AcceptanceRepository,
@@ -72,7 +70,11 @@ import {
   WorkspaceRepository,
   WorkWaitStore,
 } from "../../packages/ports/src/index.js";
-import { NoHoldWorkReadmissionGateStoreService } from "../../packages/testkit/src/index.js";
+import {
+  FenceStopCheckInertLive,
+  NoHoldWorkReadmissionGateStoreService,
+  RunnableWorkSourceStubLive,
+} from "../../packages/testkit/src/index.js";
 import { ReconciliationSourceLive } from "../../packages/tool-runtime/src/index.js";
 import { ensureLegacyProjectResourceSourceFixture } from "./legacy-project-resource-source.js";
 
@@ -220,8 +222,13 @@ export const makeP9ConsumerApp = (options?: {
         const environmentRevisions = yield* EnvironmentRevisionStore;
         const sql = yield* SqlClient;
         const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-          ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
-          ...makeP2CommandHandlers({
+          ...makeWorkspaceWorkCommandHandlers({
+            projects,
+            workspaces,
+            sessions,
+            works,
+          }),
+          ...makeExecutionLifecycleCommandHandlers({
             projects,
             workspaces,
             sessions,

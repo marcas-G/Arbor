@@ -1,7 +1,7 @@
 import {
   CommandGateway,
   CommandHandlerRegistryLive,
-  FenceStopCheckInertLive,
+  FenceStopCheck,
   makeCommandGatewayLive,
   makeDecideSandboxPolicyHandler,
   semanticRequestFingerprint,
@@ -49,6 +49,11 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { makeSandboxPolicyDecisionPreparation } from "../dist/sandbox/sandbox-policy-decision-preparation.js";
+
+const FenceStopCheckInertLive: Layer.Layer<FenceStopCheck> = Layer.succeed(
+  FenceStopCheck,
+  { check: () => Effect.succeed("Pass") },
+);
 
 const [
   databaseFile,

@@ -20,7 +20,7 @@ import {
   WorkspaceRepositoryLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { CommandAuthorityFact } from "../../../packages/application/src/authority.js";
-import { makeP1CommandHandlers } from "../../../packages/application/src/commands/registry.js";
+import { makeWorkspaceWorkCommandHandlers } from "../../../packages/application/src/commands/registry.js";
 import { makeStartVerificationHandler } from "../../../packages/application/src/commands/start-verification.js";
 import { semanticRequestFingerprint } from "../../../packages/application/src/fingerprint.js";
 import {
@@ -29,7 +29,6 @@ import {
   type CommandGatewayService,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
 } from "../../../packages/application/src/gateway.js";
 import {
@@ -59,6 +58,7 @@ import {
   WorkRepository,
   WorkspaceRepository,
 } from "../../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 import {
   p7Project,
   p7RootSession,
@@ -287,7 +287,12 @@ const makeMiniApp = (): Layer.Layer<MiniAppServices> => {
         const environmentRevisions = yield* EnvironmentRevisionStore;
         const sql = yield* SqlClient;
         const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-          ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+          ...makeWorkspaceWorkCommandHandlers({
+            projects,
+            workspaces,
+            sessions,
+            works,
+          }),
           makeStartVerificationHandler({
             works,
             verifications,

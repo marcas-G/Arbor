@@ -47,7 +47,7 @@ import {
 } from "../../packages/domain/dist/index.js";
 import {
   FenceStopCheckLive,
-  makeP2CommandHandlers,
+  makeExecutionLifecycleCommandHandlers,
   type SettleExecutionPayload,
 } from "../../packages/execution-runtime/src/index.js";
 import {
@@ -121,7 +121,7 @@ export const P9CommandHandlerRegistryLive: Layer.Layer<
   CommandHandlerRegistry,
   Effect.gen(function* () {
     const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-      ...makeP2CommandHandlers({
+      ...makeExecutionLifecycleCommandHandlers({
         projects: yield* ProjectRepository,
         workspaces: yield* WorkspaceRepository,
         sessions: yield* SessionRepository,

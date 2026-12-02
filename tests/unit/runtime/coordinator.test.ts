@@ -29,9 +29,8 @@ import {
   type CommandGatewayService,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
-  makeP1CommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
 } from "../../../packages/application/src/index.js";
 import {
   ArtifactId,
@@ -59,6 +58,7 @@ import {
   WorkRepository,
   WorkspaceRepository,
 } from "../../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 import {
   p7Project,
   p7SeedProject,
@@ -344,7 +344,12 @@ const makeMiniApp = (): Layer.Layer<MiniAppServices> => {
         const dependencies = yield* DependencyRepository;
         const deliverables = yield* DeliverableRepository;
         const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-          ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+          ...makeWorkspaceWorkCommandHandlers({
+            projects,
+            workspaces,
+            sessions,
+            works,
+          }),
           makeSatisfyDependencyHandler({
             dependencies,
             deliverables,

@@ -51,9 +51,8 @@ import {
   CommandGatewayLive,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
-  makeP1CommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
   semanticRequestFingerprint,
 } from "../../../packages/application/src/index.js";
 import {
@@ -71,7 +70,7 @@ import {
   WorkId,
   WorkspaceId,
 } from "../../../packages/domain/dist/index.js";
-import { makeP2CommandHandlers } from "../../../packages/execution-runtime/src/index.js";
+import { makeExecutionLifecycleCommandHandlers } from "../../../packages/execution-runtime/src/index.js";
 import {
   DeliverableRepository,
   DependencyRepository,
@@ -92,6 +91,7 @@ import {
   WorkWaitStore,
 } from "../../../packages/ports/src/index.js";
 import {
+  FenceStopCheckInertLive,
   NoHoldWorkReadmissionGateStoreLive,
   NoHoldWorkReadmissionGateStoreService,
 } from "../../../packages/testkit/src/index.js";
@@ -269,8 +269,13 @@ export const StoryRegistryLive: Layer.Layer<
     const dependencies = yield* DependencyRepository;
     const deliverables = yield* DeliverableRepository;
     const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-      ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
-      ...makeP2CommandHandlers({
+      ...makeWorkspaceWorkCommandHandlers({
+        projects,
+        workspaces,
+        sessions,
+        works,
+      }),
+      ...makeExecutionLifecycleCommandHandlers({
         projects,
         workspaces,
         sessions,

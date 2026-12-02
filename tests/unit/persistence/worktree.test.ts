@@ -2,7 +2,6 @@ import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  ClockTest,
   CommandStoreLive,
   DomainEventJournalLive,
   IdGeneratorLive,
@@ -25,7 +24,6 @@ import {
   type CommandGatewayService,
   type CommandHandler,
   CommandHandlerRegistry,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
   semanticRequestFingerprint,
 } from "../../../packages/application/src/index.js";
@@ -49,6 +47,10 @@ import {
   WorktreeStore,
   type WorktreeStoreService,
 } from "../../../packages/ports/src/index.js";
+import {
+  ClockTest,
+  FenceStopCheckInertLive,
+} from "../../../packages/testkit/src/index.js";
 
 // --- fixed identities ---
 

@@ -36,9 +36,6 @@ export function parseModuleAst(source, filePath) {
   }
 }
 
-/**
- * Resolve a relative import specifier against a repository-relative file path.
- */
 export function resolveRelativeImport(fromFile, specifier, trackedSet) {
   if (!specifier.startsWith(".")) return null;
   const base = normalize(join(dirname(fromFile), specifier)).replace(
@@ -67,9 +64,6 @@ export function resolveRelativeImport(fromFile, specifier, trackedSet) {
   return null;
 }
 
-/**
- * Extract package name from a bare import specifier.
- */
 export function barePackageName(specifier) {
   if (
     !specifier ||
@@ -177,6 +171,7 @@ function extractLayerInfo(initNode) {
         kind: calleeName,
         serviceName: firstArg.name,
         dynamic: false,
+        callNode: cur,
       };
     }
   }
@@ -198,14 +193,6 @@ function extractLayerInfo(initNode) {
   return null;
 }
 
-/**
- * Analyze a single module's AST with explicit tracking of:
- * - value vs type-only imports (including aliases: local -> imported)
- * - barrel re-exports (named & star)
- * - dynamic imports (static string vs non-literal dynamic expression)
- * - Effect Ports, Layers, function-level yield* consumers, and providers
- * - parse errors
- */
 export function analyzeModule(source, filePath) {
   const { ast, parseErrors } = parseModuleAst(source, filePath);
 
@@ -214,10 +201,13 @@ export function analyzeModule(source, filePath) {
   const localAliasToImported = new Map(); // localIdent -> { imported, source, isTypeOnly }
   const exports = []; // { name, localName, kind, line, isDeprecated, isLegacy }
   const effectPorts = []; // { name, filePath, line }
-  const effectLayers = []; // { name, filePath, line, kind, providedService, dynamic, directYieldServices, composedLayers }
+  const exportedLayerCallNodes = new Set();
+  const effectLayers = []; // { name, filePath, line, kind, providedService, dynamic, isInline, isExported, directYieldServices, composedLayers }
   const functionEffectDeps = []; // { name, filePath, line, directYieldServices, hasDynamicProvide }
   const serviceConsumers = new Set();
   const serviceProviders = new Set();
+  const runtimeRootLayers = new Set(); // Layer identifiers passed to Effect.provide / ManagedRuntime.make / Layer.build / Layer.launch
+  const dynamicLayerConfigPorts = new Set(); // Ports provided via optional config or Layer.unwrap/suspend
   const dynamicNonLiteralImports = [];
   const bareImports = new Set();
   const valueBareImports = new Set();
@@ -370,6 +360,9 @@ export function analyzeModule(source, filePath) {
                 localAliasToImported,
               );
               if (layerInfo || name.endsWith("Live")) {
+                if (layerInfo?.callNode) {
+                  exportedLayerCallNodes.add(layerInfo.callNode);
+                }
                 const resolvedProvided = layerInfo?.serviceName
                   ? (localAliasToImported.get(layerInfo.serviceName)
                       ?.imported ?? layerInfo.serviceName)
@@ -381,6 +374,8 @@ export function analyzeModule(source, filePath) {
                   kind: layerInfo?.kind ?? "named-live",
                   providedService: resolvedProvided,
                   dynamic: layerInfo?.dynamic ?? false,
+                  isInline: false,
+                  isExported: true,
                   directYieldServices: fnDeps.directYieldServices.filter(
                     (s) => s !== resolvedProvided,
                   ),
@@ -440,7 +435,59 @@ export function analyzeModule(source, filePath) {
       : localName;
   };
 
+  // Collect exported layer lines so inline scan doesn't duplicate top-level exported layers
+  const exportedLayerKeys = new Set(
+    effectLayers.map((l) => `${l.providedService ?? ""}@${l.line ?? ""}`),
+  );
+
+  // Also capture non-exported top-level or local Layer variable declarations & runtime instantiation roots
+  const localLayerDeclNodes = new Set(exportedLayerCallNodes);
+
   walkAst(ast.program, (node) => {
+    if (node.type === "VariableDeclarator" && node.id?.type === "Identifier") {
+      const layerInfo = extractLayerInfo(node.init);
+      if (layerInfo) {
+        const dLine = node.loc?.start.line ?? null;
+        const resolvedProvided = layerInfo.serviceName
+          ? resolveCanonicalName(layerInfo.serviceName)
+          : null;
+        const alreadyExported =
+          (layerInfo.callNode &&
+            exportedLayerCallNodes.has(layerInfo.callNode)) ||
+          effectLayers.some((l) => l.name === node.id.name && l.line === dLine);
+        if (!alreadyExported) {
+          if (layerInfo.callNode) localLayerDeclNodes.add(layerInfo.callNode);
+          localLayerDeclNodes.add(node.init);
+          const fnDeps = collectFunctionEffectDeps(
+            node.init,
+            node.id.name,
+            filePath,
+            dLine,
+            localAliasToImported,
+          );
+          effectLayers.push({
+            name: node.id.name,
+            filePath,
+            line: dLine,
+            kind: layerInfo.kind,
+            providedService: resolvedProvided,
+            dynamic: layerInfo.dynamic,
+            isInline: true,
+            isExported: false,
+            directYieldServices: fnDeps.directYieldServices.filter(
+              (s) => s !== resolvedProvided,
+            ),
+            composedLayers: collectReferencedLayerIdentifiers(
+              node.init,
+              localAliasToImported,
+            ),
+          });
+          if (resolvedProvided) {
+            exportedLayerKeys.add(`${resolvedProvided}@${dLine ?? ""}`);
+          }
+        }
+      }
+    }
     if (node.type === "CallExpression" && node.callee?.type === "Import") {
       const arg = node.arguments?.[0];
       if (arg?.type === "StringLiteral") {
@@ -496,7 +543,41 @@ export function analyzeModule(source, filePath) {
         calleeName === "Effect.provideServiceEffect"
       ) {
         if (arg0?.type === "Identifier") {
-          serviceProviders.add(resolveCanonicalName(arg0.name));
+          const svc = resolveCanonicalName(arg0.name);
+          serviceProviders.add(svc);
+          // Inline anonymous Layer.succeed/effect(Service, ...) not bound to a named variable
+          const lLine = node.loc?.start.line ?? null;
+          if (
+            calleeName.startsWith("Layer.") &&
+            !localLayerDeclNodes.has(node) &&
+            !exportedLayerKeys.has(`${svc}@${lLine ?? ""}`)
+          ) {
+            exportedLayerKeys.add(`${svc}@${lLine ?? ""}`);
+            const fnDeps = collectFunctionEffectDeps(
+              node,
+              `<inline:${svc}@L${lLine ?? 0}>`,
+              filePath,
+              lLine,
+              localAliasToImported,
+            );
+            effectLayers.push({
+              name: `<inline:${svc}@L${lLine ?? 0}>`,
+              filePath,
+              line: lLine,
+              kind: calleeName,
+              providedService: svc,
+              dynamic: false,
+              isInline: true,
+              isExported: false,
+              directYieldServices: fnDeps.directYieldServices.filter(
+                (s) => s !== svc,
+              ),
+              composedLayers: collectReferencedLayerIdentifiers(
+                node,
+                localAliasToImported,
+              ),
+            });
+          }
         }
         if (
           arg1?.type === "Identifier" &&
@@ -504,6 +585,37 @@ export function analyzeModule(source, filePath) {
         ) {
           serviceProviders.add(resolveCanonicalName(arg1.name));
         }
+      }
+      // Track runtime instantiation / composition root sinks
+      if (
+        calleeName === "ManagedRuntime.make" ||
+        calleeName === "Effect.provide" ||
+        calleeName === "Layer.build" ||
+        calleeName === "Layer.launch" ||
+        calleeName === "Layer.toRuntime"
+      ) {
+        for (const arg of node.arguments || []) {
+          if (arg.type === "Identifier") {
+            runtimeRootLayers.add(resolveCanonicalName(arg.name));
+          } else if (
+            arg.type === "CallExpression" &&
+            arg.callee?.type === "Identifier"
+          ) {
+            runtimeRootLayers.add(resolveCanonicalName(arg.callee.name));
+          } else {
+            // Also collect any layer identifiers nested inside the argument expression
+            for (const nested of collectReferencedLayerIdentifiers(
+              arg,
+              localAliasToImported,
+            )) {
+              runtimeRootLayers.add(nested);
+            }
+          }
+        }
+      }
+      // Track dynamic Layer.unwrap / Layer.suspend
+      if (calleeName === "Layer.unwrap" || calleeName === "Layer.suspend") {
+        dynamicLayerConfigPorts.add(filePath);
       }
     }
   });
@@ -522,6 +634,8 @@ export function analyzeModule(source, filePath) {
     functionEffectDeps,
     serviceConsumers,
     serviceProviders,
+    runtimeRootLayers,
+    dynamicLayerConfigPorts,
     dynamicNonLiteralImports,
   };
 }

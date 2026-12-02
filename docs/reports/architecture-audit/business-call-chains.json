@@ -1,9 +1,10 @@
 {
   "auditMetadata": {
-    "commit": "1ebb5e1f4a3851c7e3def0e9b97398e73b311042",
-    "shortCommit": "1ebb5e1f",
-    "branch": "feat/knip-reachability-analysis",
-    "generatedAt": "2026-12-02T11:06:00.194Z",
+    "commit": "538ba9587e42d267714c36ef053480d28244ad54",
+    "shortCommit": "538ba958",
+    "branch": "refactor/architecture-convergence-batch-1",
+    "gitDirty": false,
+    "generatedAt": "2026-12-02T11:56:24.770Z",
     "reproduceCommand": "pnpm audit:architecture",
     "scope": {
       "includedProductionGlobs": [
@@ -33,21 +34,11 @@
         "apps/single-workspace/src/main.ts",
         "apps/single-workspace/src/index.ts",
         "apps/single-workspace/src/schema-upgrade.ts",
-        "apps/single-workspace/src/retry-verification-origin-backfill.ts",
         "apps/single-workspace/src/maintenance/restore-drill.ts",
         "apps/single-workspace/src/maintenance/storage-assessment-harness.ts",
         "apps/single-workspace/src/maintenance/inbox-rebuild-operator.ts",
-        "apps/single-workspace/src/maintenance/user-db-migrator.ts",
-        "apps/single-workspace/src/maintenance/user-data-backup.ts",
         "apps/single-workspace/src/runtime/resource-boundary-shrink-ops.ts",
-        "apps/single-workspace/src/sandbox/sandbox-linux-capability.ts",
-        "apps/single-workspace/src/sandbox/sandbox-authority-default.ts",
-        "apps/single-workspace/src/settings/external-service-settings.ts",
-        "apps/single-workspace/src/settings/provider-config.ts",
-        "apps/single-workspace/src/transport/linux-environment-install.ts",
-        "apps/single-workspace/src/transport/linux-sandbox-checks.ts",
         "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
-        "apps/single-workspace/src/transport/network-proxy-helper.ts",
         "apps/single-workspace/src/transport/network-proxy-helper.mjs",
         "apps/single-workspace/src/transport/git-credential-helper.mjs",
         "apps/web/src/main.tsx",
@@ -60,17 +51,17 @@
       "babelParser": "7.29.15",
       "biome": "2.5.14",
       "jscpd": "5.4.3",
-      "knip": "^6.49.0",
+      "knip": "6.49.0",
       "revDep": "rev-dep version 3.4.0",
       "astGrep": "ast-grep 0.51.3"
     },
     "coverage": {
-      "totalTrackedFiles": 2495,
-      "totalCodeFiles": 2203,
-      "parsedCodeFiles": 2203,
-      "totalProdSrcFiles": 963,
-      "prodFileReachableSrcFiles": 940,
-      "declaredProdEntrypoints": 22,
+      "totalTrackedFiles": 2502,
+      "totalCodeFiles": 2210,
+      "parsedCodeFiles": 2210,
+      "totalProdSrcFiles": 962,
+      "prodFileReachableSrcFiles": 939,
+      "declaredProdEntrypoints": 12,
       "missingProdEntrypoints": 0
     },
     "diagnostics": {
@@ -83,7 +74,73 @@
           "specifier": "../../../node_modules/effect/dist/Effect.js"
         }
       ],
-      "dynamicNonLiteralImportCount": 16
+      "dynamicNonLiteralImportCount": 16,
+      "dynamicNonLiteralImports": [
+        {
+          "filePath": "scripts/cli/daemon-cli.mjs",
+          "line": 362
+        },
+        {
+          "filePath": "scripts/cli/daemon-cli.mjs",
+          "line": 371
+        },
+        {
+          "filePath": "scripts/cli/models-cli.mjs",
+          "line": 51
+        },
+        {
+          "filePath": "scripts/cli/sandbox-cli.mjs",
+          "line": 67
+        },
+        {
+          "filePath": "scripts/cli/sandbox-cli.mjs",
+          "line": 76
+        },
+        {
+          "filePath": "scripts/cli/sandbox-cli.mjs",
+          "line": 131
+        },
+        {
+          "filePath": "scripts/cli/sandbox-cli.mjs",
+          "line": 145
+        },
+        {
+          "filePath": "scripts/cli/start-user.mjs",
+          "line": 306
+        },
+        {
+          "filePath": "scripts/cli/start-user.mjs",
+          "line": 316
+        },
+        {
+          "filePath": "scripts/cli/start-user.mjs",
+          "line": 324
+        },
+        {
+          "filePath": "scripts/cli/start-user.mjs",
+          "line": 387
+        },
+        {
+          "filePath": "scripts/cli/upgrade-cli.mjs",
+          "line": 98
+        },
+        {
+          "filePath": "scripts/cli/upgrade-cli.mjs",
+          "line": 99
+        },
+        {
+          "filePath": "scripts/cli/upgrade-cli.mjs",
+          "line": 337
+        },
+        {
+          "filePath": "tests/capability/real-provider/public-s3-response-gate-harness.test.ts",
+          "line": 87
+        },
+        {
+          "filePath": "tests/functional/support/native-daemon-child.mjs",
+          "line": 3
+        }
+      ]
     }
   },
   "schema": "arbor/architecture-audit/business-call-chains/v2",
@@ -93,13 +150,13 @@
     "runtimeTracedChains": 0
   },
   "methodology": {
-    "staticVsRuntime": "All 14 chains are statically verified against existing files (fail-closed) and measured from AST/source call sites. Runtime SQL/transaction counts are explicitly marked Unknown rather than fabricated."
+    "staticVsRuntime": "All 14 chains are statically curated business paths verified against existing files (fail-closed). staticPathNodeCount is the curated static path node count (NOT runtime call depth). Static transaction call sites match Arbor's Effect wrappers (`.transact(`, `.withTransaction(`). File-level references, function-level calls, static paths, and runtime traces are explicitly separated; runtime metrics remain Unknown."
   },
   "chains": [
     {
       "id": "create-project",
       "name": "CreateProject (项目创建)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/transport/http.ts",
@@ -112,7 +169,7 @@
           "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 7,
           "staticSqlTemplateSites": 0
         },
         {
@@ -131,16 +188,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 4,
+        "staticPathNodeCount": 4,
         "packageHops": 3,
         "distinctDirectServices": 10,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 7,
         "staticSqlTemplateCallSites": 2,
         "staticAsyncEffectBoundaries": 15,
         "filesPerformingStateReads": 1
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -149,7 +207,7 @@
     {
       "id": "create-child-workspace",
       "name": "CreateChildWorkspace (子工作区创建)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/transport/http.ts",
@@ -162,7 +220,7 @@
           "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 7,
           "staticSqlTemplateSites": 0
         },
         {
@@ -188,16 +246,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 5,
+        "staticPathNodeCount": 5,
         "packageHops": 3,
         "distinctDirectServices": 10,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 7,
         "staticSqlTemplateCallSites": 1,
         "staticAsyncEffectBoundaries": 15,
         "filesPerformingStateReads": 2
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -206,7 +265,7 @@
     {
       "id": "assign-work",
       "name": "AssignWork (任务分配)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/transport/http.ts",
@@ -219,7 +278,7 @@
           "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 7,
           "staticSqlTemplateSites": 0
         },
         {
@@ -252,16 +311,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 6,
+        "staticPathNodeCount": 6,
         "packageHops": 3,
         "distinctDirectServices": 48,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 7,
         "staticSqlTemplateCallSites": 1,
         "staticAsyncEffectBoundaries": 13,
         "filesPerformingStateReads": 3
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -270,27 +330,27 @@
     {
       "id": "scheduler-admission",
       "name": "SchedulerAdmission (执行准入)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/main/scheduler.ts",
           "package": "apps/single-workspace",
           "directYieldServiceCount": 5,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 4,
           "staticSqlTemplateSites": 0
         },
         {
           "file": "packages/execution-runtime/src/scheduler.ts",
           "package": "packages/execution-runtime",
           "directYieldServiceCount": 5,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 1,
           "staticSqlTemplateSites": 0
         },
         {
           "file": "apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.ts",
           "package": "apps/single-workspace",
           "directYieldServiceCount": 11,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 1,
           "staticSqlTemplateSites": 0
         },
         {
@@ -309,16 +369,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 5,
+        "staticPathNodeCount": 5,
         "packageHops": 3,
         "distinctDirectServices": 16,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 6,
         "staticSqlTemplateCallSites": 6,
         "staticAsyncEffectBoundaries": 28,
         "filesPerformingStateReads": 2
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -327,7 +388,7 @@
     {
       "id": "agent-loop",
       "name": "AgentLoop (Agent Loop 主循环)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/runtime/agent-loop-composition.ts",
@@ -340,7 +401,7 @@
           "file": "packages/agent-runtime/src/agent-loop-driver.ts",
           "package": "packages/agent-runtime",
           "directYieldServiceCount": 12,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 2,
           "staticSqlTemplateSites": 0
         },
         {
@@ -354,7 +415,7 @@
           "file": "packages/provider-runtime/src/runtime.ts",
           "package": "packages/provider-runtime",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 13,
           "staticSqlTemplateSites": 0
         },
         {
@@ -366,16 +427,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 5,
+        "staticPathNodeCount": 5,
         "packageHops": 4,
         "distinctDirectServices": 34,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 15,
         "staticSqlTemplateCallSites": 0,
         "staticAsyncEffectBoundaries": 31,
         "filesPerformingStateReads": 1
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -384,7 +446,7 @@
     {
       "id": "tool-invocation",
       "name": "ExecuteAdmittedTool (工具调用与审批)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "packages/agent-runtime/src/agent-loop-actions.ts",
@@ -404,7 +466,7 @@
           "file": "apps/single-workspace/src/runtime/executable-tool-handler.ts",
           "package": "apps/single-workspace",
           "directYieldServiceCount": 21,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 3,
           "staticSqlTemplateSites": 0
         },
         {
@@ -430,16 +492,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 6,
+        "staticPathNodeCount": 6,
         "packageHops": 5,
         "distinctDirectServices": 43,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 3,
         "staticSqlTemplateCallSites": 3,
         "staticAsyncEffectBoundaries": 18,
         "filesPerformingStateReads": 1
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -448,7 +511,7 @@
     {
       "id": "messaging",
       "name": "SendMessage / SubmitHumanMessage (消息传递)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/transport/http.ts",
@@ -461,7 +524,7 @@
           "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 7,
           "staticSqlTemplateSites": 0
         },
         {
@@ -494,16 +557,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 6,
+        "staticPathNodeCount": 6,
         "packageHops": 3,
         "distinctDirectServices": 10,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 7,
         "staticSqlTemplateCallSites": 7,
         "staticAsyncEffectBoundaries": 28,
         "filesPerformingStateReads": 2
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -512,7 +576,7 @@
     {
       "id": "human-intervention",
       "name": "HumanIntervention (人类干预: SteerWork / ResolveWorkBlocker / GrantPermission)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/transport/http.ts",
@@ -525,7 +589,7 @@
           "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 7,
           "staticSqlTemplateSites": 0
         },
         {
@@ -539,7 +603,7 @@
           "file": "apps/single-workspace/src/runtime/resolve-work-blocker-action.ts",
           "package": "apps/single-workspace",
           "directYieldServiceCount": 0,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 1,
           "staticSqlTemplateSites": 0
         },
         {
@@ -558,16 +622,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 6,
+        "staticPathNodeCount": 6,
         "packageHops": 3,
         "distinctDirectServices": 10,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 8,
         "staticSqlTemplateCallSites": 1,
         "staticAsyncEffectBoundaries": 16,
         "filesPerformingStateReads": 4
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -576,7 +641,7 @@
     {
       "id": "independent-verification",
       "name": "IndependentVerification (独立验证: Start / Conclude)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "packages/application/src/commands/start-verification.ts",
@@ -589,7 +654,7 @@
           "file": "apps/single-workspace/src/sandbox/verification-command-environment.ts",
           "package": "apps/single-workspace",
           "directYieldServiceCount": 0,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 1,
           "staticSqlTemplateSites": 0
         },
         {
@@ -608,16 +673,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 4,
+        "staticPathNodeCount": 4,
         "packageHops": 3,
         "distinctDirectServices": 2,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 1,
         "staticSqlTemplateCallSites": 5,
         "staticAsyncEffectBoundaries": 32,
         "filesPerformingStateReads": 3
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -626,7 +692,7 @@
     {
       "id": "accept-work-outcome",
       "name": "AcceptWorkOutcome (原子验收闭合)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/transport/http.ts",
@@ -639,7 +705,7 @@
           "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 7,
           "staticSqlTemplateSites": 0
         },
         {
@@ -665,16 +731,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 5,
+        "staticPathNodeCount": 5,
         "packageHops": 3,
         "distinctDirectServices": 10,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 7,
         "staticSqlTemplateCallSites": 1,
         "staticAsyncEffectBoundaries": 13,
         "filesPerformingStateReads": 2
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -683,7 +750,7 @@
     {
       "id": "stop-execution",
       "name": "StopExecution / CancelWork (停止)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/transport/http.ts",
@@ -696,7 +763,7 @@
           "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 7,
           "staticSqlTemplateSites": 0
         },
         {
@@ -722,16 +789,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 5,
+        "staticPathNodeCount": 5,
         "packageHops": 4,
         "distinctDirectServices": 10,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 7,
         "staticSqlTemplateCallSites": 6,
         "staticAsyncEffectBoundaries": 25,
         "filesPerformingStateReads": 3
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -740,27 +808,27 @@
     {
       "id": "startup-recovery",
       "name": "StartupRecovery (崩溃恢复与租约回收)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/main/daemon.ts",
           "package": "apps/single-workspace",
           "directYieldServiceCount": 11,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 1,
           "staticSqlTemplateSites": 0
         },
         {
           "file": "packages/execution-runtime/src/recovery.ts",
           "package": "packages/execution-runtime",
           "directYieldServiceCount": 13,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 26,
           "staticSqlTemplateSites": 0
         },
         {
           "file": "packages/agent-runtime/src/decision/startup-recovery.ts",
           "package": "packages/agent-runtime",
           "directYieldServiceCount": 0,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 5,
           "staticSqlTemplateSites": 0
         },
         {
@@ -772,16 +840,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 4,
+        "staticPathNodeCount": 4,
         "packageHops": 4,
         "distinctDirectServices": 22,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 32,
         "staticSqlTemplateCallSites": 0,
         "staticAsyncEffectBoundaries": 15,
         "filesPerformingStateReads": 2
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -790,7 +859,7 @@
     {
       "id": "retry-work-and-verification",
       "name": "RetryWorkExecution / RetryVerification (重试)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "apps/single-workspace/src/transport/http.ts",
@@ -803,7 +872,7 @@
           "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
           "directYieldServiceCount": 8,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 7,
           "staticSqlTemplateSites": 0
         },
         {
@@ -829,16 +898,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 5,
+        "staticPathNodeCount": 5,
         "packageHops": 3,
         "distinctDirectServices": 11,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 7,
         "staticSqlTemplateCallSites": 0,
         "staticAsyncEffectBoundaries": 10,
         "filesPerformingStateReads": 3
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"
@@ -847,13 +917,13 @@
     {
       "id": "context-compaction",
       "name": "CompactionCoordinator (上下文压缩)",
-      "evidenceType": "static-inferred",
+      "evidenceType": "static-path",
       "hops": [
         {
           "file": "packages/agent-runtime/src/compaction-coordinator.ts",
           "package": "packages/agent-runtime",
           "directYieldServiceCount": 0,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 3,
           "staticSqlTemplateSites": 0
         },
         {
@@ -867,7 +937,7 @@
           "file": "packages/agent-runtime/src/checkpoint/conversation/compaction.ts",
           "package": "packages/agent-runtime",
           "directYieldServiceCount": 0,
-          "staticTransactionSites": 0,
+          "staticTransactionSites": 4,
           "staticSqlTemplateSites": 0
         },
         {
@@ -879,16 +949,17 @@
         }
       ],
       "staticMetrics": {
-        "callDepth": 4,
+        "staticPathNodeCount": 4,
         "packageHops": 3,
         "distinctDirectServices": 2,
-        "staticTransactionCallSites": 0,
+        "staticTransactionCallSites": 7,
         "staticSqlTemplateCallSites": 1,
         "staticAsyncEffectBoundaries": 13,
         "filesPerformingStateReads": 0
       },
       "runtimeMetrics": {
         "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredCallDepth": "Unknown",
         "measuredSqlQueries": "Unknown",
         "measuredTransactions": "Unknown",
         "measuredWallTimeMs": "Unknown"

@@ -19,7 +19,6 @@ import {
   CommandGatewayLive,
   type CommandHandler,
   CommandHandlerRegistryLive,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
   semanticRequestFingerprint,
   type VerifiedCommandAuthority,
@@ -40,6 +39,7 @@ import {
   TransactionPort,
   TransactionScope,
 } from "../../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
 
 const commandId = parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789ab");
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789ab");

@@ -36,7 +36,6 @@ import {
 import {
   type AdmitExecutionPayload,
   FenceStopCheckLive,
-  P2CommandHandlerRegistryLive,
   RuntimeSafetyGateLive,
 } from "../../packages/execution-runtime/src/index.js";
 import {
@@ -49,6 +48,7 @@ import {
   WorkerDispatchPort,
 } from "../../packages/ports/dist/index.js";
 import { NoHoldWorkReadmissionGateStoreLive } from "../../packages/testkit/src/index.js";
+import { ExecutionLifecycleCommandRegistryTestLayer } from "./command-registry-test-layers.js";
 import {
   seedCurrentOpenWork,
   workEpisode,
@@ -137,7 +137,7 @@ export const makeApp = (
       },
     }),
     RuntimeSafetyGateLive(),
-    Layer.provide(P2CommandHandlerRegistryLive, repos),
+    Layer.provide(ExecutionLifecycleCommandRegistryTestLayer, repos),
   );
   const withControlApprovals = options.omitControlApprovalStore
     ? core

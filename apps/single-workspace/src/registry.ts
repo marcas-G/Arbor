@@ -13,9 +13,8 @@ import {
   makeDeclareDependencyHandler,
   makeDeliverMessageHandler,
   makeGrantPermissionHandler,
-  makeP1CommandHandlers,
-  makeP15CommandHandlers,
   makeProduceDeliverableHandler,
+  makeProjectGovernanceCommandHandlers,
   makeRecordDecisionHandler,
   makeRecordVerificationEvidenceHandler,
   makeResolveControlApprovalHandler,
@@ -33,13 +32,14 @@ import {
   makeSteerWorkHandler,
   makeSubmitHumanMessageHandler,
   makeWorkspaceSandboxAuthorizationHandlers,
+  makeWorkspaceWorkCommandHandlers,
   type ParentUserGovernanceFacts,
 } from "@arbor/application";
 import type {
   ProjectId,
   SandboxPolicyAuthoritySnapshotV2,
 } from "@arbor/domain";
-import { makeP2CommandHandlers } from "@arbor/execution-runtime";
+import { makeExecutionLifecycleCommandHandlers } from "@arbor/execution-runtime";
 import { repositoryFailure } from "@arbor/persistence-sqlite";
 import {
   AcceptanceRepository,
@@ -309,7 +309,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         works,
         ...(Option.isSome(journal) ? { journal: journal.value } : {}),
       };
-      const p2Handlers = makeP2CommandHandlers({
+      const executionLifecycleHandlers = makeExecutionLifecycleCommandHandlers({
         projects,
         workspaces,
         sessions,
@@ -337,7 +337,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             }
           : {}),
       });
-      const stopHandler = p2Handlers.find(
+      const stopHandler = executionLifecycleHandlers.find(
         (candidate) => candidate.commandType === "StopExecution",
       );
       if (stopHandler === undefined) {
@@ -380,7 +380,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
               ),
             ]
           : []),
-        ...makeP1CommandHandlers({
+        ...makeWorkspaceWorkCommandHandlers({
           ...(Option.isSome(clock) ? { clock: clock.value } : {}),
           projects,
           workspaces,
@@ -417,7 +417,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             ? { workspaceAuthorizations: workspaceAuthorizations.value }
             : {}),
         }),
-        ...makeP15CommandHandlers({
+        ...makeProjectGovernanceCommandHandlers({
           projects,
           executions,
           responseJobs,
@@ -429,7 +429,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           works,
           executions,
         }) as unknown as CommandHandler<unknown, unknown>,
-        ...p2Handlers,
+        ...executionLifecycleHandlers,
         makeSendMessageHandler({
           workspaces,
           messages: messages as Pick<
@@ -666,8 +666,3 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
       });
     }),
   );
-
-/** Default test/composition fixture; production supplies its authenticated
- * Parent User governance snapshot through the parameterized factory. */
-export const SingleWorkspaceCommandHandlerRegistryLive =
-  makeSingleWorkspaceCommandHandlerRegistryLive();

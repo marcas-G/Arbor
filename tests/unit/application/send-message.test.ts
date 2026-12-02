@@ -2,7 +2,6 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  ClockTest,
   CommandStoreLive,
   DomainEventJournalLive,
   IdGeneratorLive,
@@ -31,9 +30,8 @@ import {
   type CommandHandler,
   CommandHandlerRegistry,
   type CommandRejection,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
-  makeP1CommandHandlers,
+  makeWorkspaceWorkCommandHandlers,
   semanticRequestFingerprint,
 } from "../../../packages/application/src/index.js";
 import {
@@ -54,6 +52,10 @@ import {
   WorkRepository,
   WorkspaceRepository,
 } from "../../../packages/ports/src/index.js";
+import {
+  ClockTest,
+  FenceStopCheckInertLive,
+} from "../../../packages/testkit/src/index.js";
 import {
   p6Project,
   p6RootWorkspace,
@@ -113,7 +115,12 @@ const SendRegistryLive: Layer.Layer<
     const messages = yield* MessageStore;
     const inbox = yield* InboxProjectionStore;
     const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-      ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+      ...makeWorkspaceWorkCommandHandlers({
+        projects,
+        workspaces,
+        sessions,
+        works,
+      }),
       makeSendMessageHandler({
         workspaces,
         messages,

@@ -2,22 +2,24 @@ import { Clock, IdGenerator } from "@arbor/ports";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
-import { ClockTest, IdGeneratorTest } from "../src/index.js";
+import { ClockLive, IdGeneratorLive } from "../src/index.js";
 
 describe("clock / id-generator adapters", () => {
-  it.effect("provides deterministic test layers", () =>
+  it.effect("provides ISO timestamps from ClockLive", () =>
     Effect.gen(function* () {
       const clock = yield* Clock;
       const now = yield* clock.now();
-      expect(now).toBe("2026-09-20T00:00:00.000Z");
-    }).pipe(Effect.provide(ClockTest("2026-09-20T00:00:00.000Z"))),
+      expect(Number.isNaN(Date.parse(now))).toBe(false);
+    }).pipe(Effect.provide(ClockLive)),
   );
 
-  it.effect("generates fixed ids from the scripted layer", () =>
+  it.effect("generates unique ids from IdGeneratorLive", () =>
     Effect.gen(function* () {
       const generator = yield* IdGenerator;
-      const id = yield* generator.generate<string>("Event");
-      expect(id).toBe("evt_fixed");
-    }).pipe(Effect.provide(IdGeneratorTest("evt_fixed"))),
+      const a = yield* generator.generate<string>("Event");
+      const b = yield* generator.generate<string>("Event");
+      expect(a.length).toBeGreaterThan(0);
+      expect(a).not.toBe(b);
+    }).pipe(Effect.provide(IdGeneratorLive)),
   );
 });

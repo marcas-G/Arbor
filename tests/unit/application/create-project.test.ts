@@ -20,14 +20,11 @@ import {
   WorkspaceRepositoryLive,
   WorkspaceResourceActivationStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
-
 import {
   CommandGateway,
   CommandGatewayLive,
   type CreateProjectPayload,
-  FenceStopCheckInertLive,
   type GatewayEnvelope,
-  P1CommandHandlerRegistryLive,
   semanticRequestFingerprint,
   type VerifiedCommandAuthority,
 } from "../../../packages/application/src/index.js";
@@ -53,6 +50,8 @@ import {
   type TransactionPortService,
   TransactionScope,
 } from "../../../packages/ports/src/index.js";
+import { FenceStopCheckInertLive } from "../../../packages/testkit/src/index.js";
+import { WorkspaceWorkCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import { ensureLegacyProjectResourceSourceFixture } from "../../support/legacy-project-resource-source.js";
 
 const prepareCurrentTestSchema = Effect.gen(function* () {
@@ -231,7 +230,7 @@ const makeApp = (
     infra,
     deps,
     FenceStopCheckInertLive,
-    Layer.provide(P1CommandHandlerRegistryLive, deps),
+    Layer.provide(WorkspaceWorkCommandRegistryTestLayer, deps),
   );
   return Layer.mergeAll(
     all,

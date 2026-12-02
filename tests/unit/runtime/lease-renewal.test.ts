@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
   AgentExecutionStateStoreLive,
   ClockLive,
-  ClockTest,
   CommandStoreLive,
   DomainEventJournalLive,
   ExecutionRepositoryLive,
@@ -50,7 +49,6 @@ import {
   LEASE_RENEW_INTERVAL_MS,
   LEASE_TTL_MS,
   leaseRenewalLoop,
-  P2CommandHandlerRegistryLive,
   RuntimeSafetyGateLive,
   renewLeaseOnce,
   runExecution,
@@ -63,10 +61,12 @@ import {
   TransactionPort,
 } from "../../../packages/ports/src/index.js";
 import {
+  ClockTest,
   NoHoldWorkReadmissionGateStoreLive,
   NoPendingControlApprovalStoreLive,
   NoPendingExecutableApprovalStoreLive,
 } from "../../../packages/testkit/src/index.js";
+import { ExecutionLifecycleCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import {
   seedCurrentOpenWork,
   workEpisode,
@@ -223,7 +223,7 @@ const makeApp = (
     WorkerDispatchPortLive,
     driverLayer,
     RuntimeSafetyGateLive(),
-    Layer.provide(P2CommandHandlerRegistryLive, repos),
+    Layer.provide(ExecutionLifecycleCommandRegistryTestLayer, repos),
   );
   return Layer.mergeAll(all, Layer.provide(CommandGatewayLive, all));
 };

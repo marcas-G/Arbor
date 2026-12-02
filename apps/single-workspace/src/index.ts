@@ -23,7 +23,6 @@ export * from "./production.js";
 export * from "./registry.js";
 export * from "./runtime/executable-tool-handler.js";
 export * from "./runtime/projection-query.js";
-export * from "./runtime/provisional-runnable-source.js";
 export * from "./runtime/workspace-knowledge.js";
 export * from "./runtime/workspace-permission-service.js";
 export * from "./runtime/workspace-placement.js";

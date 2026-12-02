@@ -50,7 +50,6 @@ import {
 import {
   type AdmitExecutionPayload,
   FenceStopCheckLive,
-  P2CommandHandlerRegistryLive,
   RuntimeSafetyGateLive,
 } from "../../../packages/execution-runtime/src/index.js";
 import type {
@@ -72,6 +71,7 @@ import {
   NoPendingControlApprovalStoreLive,
   NoPendingExecutableApprovalStoreLive,
 } from "../../../packages/testkit/src/index.js";
+import { ExecutionLifecycleCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import {
   cloneFunctionalSchema46Database,
   createFunctionalFixtureDirectory,
@@ -444,7 +444,7 @@ export const makeApp = (
     WorkerDispatchPortLive,
     driverLayer,
     RuntimeSafetyGateLive(),
-    Layer.provide(P2CommandHandlerRegistryLive, repos),
+    Layer.provide(ExecutionLifecycleCommandRegistryTestLayer, repos),
   );
   return Layer.mergeAll(core, Layer.provide(CommandGatewayLive, core));
 };

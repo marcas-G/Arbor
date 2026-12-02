@@ -12,9 +12,8 @@ import {
   makeDeclareDependencyHandler,
   makeDeliverMessageHandler,
   makeGrantPermissionHandler,
-  makeP1CommandHandlers,
-  makeP15CommandHandlers,
   makeProduceDeliverableHandler,
+  makeProjectGovernanceCommandHandlers,
   makeRecordDecisionHandler,
   makeRecordVerificationEvidenceHandler,
   makeResolveControlApprovalHandler,
@@ -32,8 +31,9 @@ import {
   makeSteerWorkHandler,
   makeSubmitHumanMessageHandler,
   makeWorkspaceSandboxAuthorizationHandlers,
+  makeWorkspaceWorkCommandHandlers,
 } from "@arbor/application";
-import { makeP2CommandHandlers } from "@arbor/execution-runtime";
+import { makeExecutionLifecycleCommandHandlers } from "@arbor/execution-runtime";
 import {
   AcceptanceRepository,
   ControlApprovalStore,
@@ -172,22 +172,28 @@ describe("external command codec registry parity", () => {
         clock: unused,
       }).map((handler) => handler.commandType),
     );
-    if (productionArray.includes("...makeP1CommandHandlers(")) {
+    if (productionArray.includes("...makeWorkspaceWorkCommandHandlers(")) {
       productionHandlerTypes.push(
-        ...makeP1CommandHandlers(unused).map((handler) => handler.commandType),
+        ...makeWorkspaceWorkCommandHandlers(unused).map(
+          (handler) => handler.commandType,
+        ),
       );
     }
-    if (productionArray.includes("...makeP15CommandHandlers(")) {
+    if (productionArray.includes("...makeProjectGovernanceCommandHandlers(")) {
       productionHandlerTypes.push(
-        ...makeP15CommandHandlers(unused).map((handler) => handler.commandType),
+        ...makeProjectGovernanceCommandHandlers(unused).map(
+          (handler) => handler.commandType,
+        ),
       );
     }
     if (
-      productionArray.includes("...makeP2CommandHandlers(") ||
-      productionArray.includes("...p2Handlers")
+      productionArray.includes("...makeExecutionLifecycleCommandHandlers(") ||
+      productionArray.includes("...executionLifecycleHandlers")
     ) {
       productionHandlerTypes.push(
-        ...makeP2CommandHandlers(unused).map((handler) => handler.commandType),
+        ...makeExecutionLifecycleCommandHandlers(unused).map(
+          (handler) => handler.commandType,
+        ),
       );
     }
     // Production wraps SteerWork with the Critical Steer/Stop composite before

@@ -37,7 +37,6 @@ import {
   type CommandHandler,
   CommandHandlerRegistryLive,
   FenceStopCheck,
-  FenceStopCheckInertLive,
   type FenceStopOutcome,
   FINGERPRINT_ALGORITHM_VERSION,
   type GatewayEnvelope,
@@ -142,6 +141,11 @@ const TransactionPortLive: Layer.Layer<TransactionPort> = Layer.succeed(
     transact: (body) =>
       Effect.provideService(body, TransactionScope, { session: { id: "tx" } }),
   },
+);
+
+const FenceStopCheckInertLive: Layer.Layer<FenceStopCheck> = Layer.succeed(
+  FenceStopCheck,
+  { check: () => Effect.succeed("Pass") },
 );
 
 const buildApp = (

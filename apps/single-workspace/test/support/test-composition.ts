@@ -9,8 +9,10 @@ import {
   FakeProviderLive,
   TrustedLocalProcessPortLive,
 } from "../../../../packages/testkit/src/index.js";
-import type { SingleWorkspaceConfig } from "../../src/composition.js";
-import { buildRuntimeLayerWithTestDoubles } from "../../src/runtime/runtime-layer-factory.js";
+import {
+  composeSingleWorkspaceLayerWithOptions,
+  type SingleWorkspaceConfig,
+} from "../../src/composition.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
@@ -45,7 +47,7 @@ export const buildTestSingleWorkspaceLayer = (
         };
   const hasScript =
     providerTurns !== undefined || providerFailures !== undefined;
-  return buildRuntimeLayerWithTestDoubles(productionConfig, {
+  return composeSingleWorkspaceLayerWithOptions(productionConfig, {
     ...(hasScript
       ? {
           providerLayer: FakeProviderLive({

@@ -5,3 +5,4 @@ export * from "./model-decision-harness.js";
 export * from "./provider-doubles.js";
 export * from "./readmission-gate.js";
 export * from "./secret-store.js";
+export * from "./test-doubles.js";
