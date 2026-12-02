@@ -102,6 +102,24 @@ const makeDaemonWorkDiffProvider = (
   };
 };
 
+export const makeDaemonPreviewAuthorizer =
+  (
+    sql: import("effect/unstable/sql/SqlClient").SqlClient,
+  ): ((workspaceId: WorkspaceId) => Promise<boolean>) =>
+  async (workspaceId) => {
+    try {
+      const rows = await Effect.runPromise(
+        sql.unsafe<{ readonly workspace_id: string }>(
+          "SELECT workspace_id FROM workspaces WHERE workspace_id = ? LIMIT 1",
+          [workspaceId],
+        ),
+      );
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
+  };
+
 /** Migrate, then run one scheduler loop step for a workspace. */
 export const runOnce = (workspaceId: string, principalRef = "runtime:system") =>
   Effect.gen(function* () {
@@ -144,10 +162,14 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
     reportStartupPhase(config.startupDiagnosticProbe, "daemon.start.before");
     if (config.modelSetup?.configured !== false) yield* deployment.daemon.start;
     reportStartupPhase(config.startupDiagnosticProbe, "daemon.start.after");
+    const webTransportSql =
+      config.webTransport !== undefined ? yield* SqlClient : undefined;
     const previewLifecycle =
       config.previewLifecycle ??
-      (config.webTransport !== undefined
-        ? createWorkspacePreviewLifecycle()
+      (config.webTransport !== undefined && webTransportSql !== undefined
+        ? createWorkspacePreviewLifecycle({
+            isWorkspaceAuthorized: makeDaemonPreviewAuthorizer(webTransportSql),
+          })
         : undefined);
     if (previewLifecycle !== undefined) {
       yield* Effect.addFinalizer(() =>
@@ -157,9 +179,9 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
     let webTransportHandle:
       | Awaited<ReturnType<typeof startWebTransport>>
       | undefined;
-    if (config.webTransport !== undefined) {
+    if (config.webTransport !== undefined && webTransportSql !== undefined) {
       const boundary = yield* TransportBoundary;
-      const sql = yield* SqlClient;
+      const sql = webTransportSql;
       const projectDirectory = yield* ProjectDirectory;
       const projectResourceProfiles = yield* ProjectResourceProfilePort;
       const runtimeInfo = yield* RuntimeIdentity;

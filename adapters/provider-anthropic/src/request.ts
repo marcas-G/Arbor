@@ -510,6 +510,9 @@ const thinkingConfigOf = (
   ) {
     return { type: "disabled" };
   }
+  if (maxOutputTokens <= 1024) {
+    return undefined;
+  }
   const desired = effortBudgetTokens(reasoning.effort);
   const budgetTokens = Math.max(1024, Math.min(desired, maxOutputTokens - 1));
   return { type: "enabled", budget_tokens: budgetTokens };

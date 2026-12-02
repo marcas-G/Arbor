@@ -8,6 +8,7 @@ import {
   findArborConfigFile,
 } from "../src/provider-config.js";
 import {
+  resolveArborConfigDir,
   resolveDaemonRuntimePaths,
   resolveVerificationRuntimeDirectory,
 } from "../src/runtime-context.js";
@@ -158,5 +159,81 @@ describe("single daemon runtime context resolution", () => {
     expect(resolveVerificationRuntimeDirectory(":memory:")).toBe(
       resolve(xdgData, "Arbor", "verification-runs"),
     );
+  });
+
+  it("honors XDG_CONFIG_HOME consistently across runtime-context and provider-config", () => {
+    const root = makeTempDir("arbor-ctx-xdg-cfg-");
+    const cwdDir = join(root, "cwd");
+    const homeDir = join(root, "home");
+    const xdgConfig = join(root, "xdg-config");
+    mkdirSync(cwdDir, { recursive: true });
+    mkdirSync(join(homeDir, ".config", "arbor"), { recursive: true });
+    mkdirSync(join(xdgConfig, "arbor"), { recursive: true });
+
+    writeFileSync(
+      join(xdgConfig, "arbor", "arbor.config.json"),
+      JSON.stringify({
+        provider: { deploymentId: "xdg-dep", modelRef: "model-openai" },
+      }),
+    );
+    writeFileSync(
+      join(homeDir, ".config", "arbor", "arbor.config.json"),
+      JSON.stringify({
+        provider: { deploymentId: "home-dep", modelRef: "model-openai" },
+      }),
+    );
+
+    vi.spyOn(process, "cwd").mockReturnValue(cwdDir);
+    vi.stubEnv("HOME", homeDir);
+    vi.stubEnv("XDG_CONFIG_HOME", xdgConfig);
+    vi.stubEnv("ARBOR_CONFIG", "");
+    vi.stubEnv("ARBOR_DATA_DIR", "");
+    vi.stubEnv("ARBOR_DB", "");
+
+    expect(resolveArborConfigDir()).toBe(resolve(xdgConfig, "arbor"));
+    expect(defaultArborConfigPath()).toBe(
+      resolve(xdgConfig, "arbor", "arbor.config.json"),
+    );
+    const loaded = findArborConfigFile();
+    expect(loaded?.ok).toBe(true);
+    if (loaded?.ok) {
+      expect(loaded.config.provider.deploymentId).toBe("xdg-dep");
+    }
+  });
+
+  it("honors overrides.databaseFile and unifies default blobRoot to .blobs", () => {
+    const root = makeTempDir("arbor-ctx-override-db-");
+    const overrideDir = join(root, "override-ctx");
+    const xdgConfig = join(root, "xdg-config");
+    mkdirSync(overrideDir, { recursive: true });
+    mkdirSync(join(xdgConfig, "arbor"), { recursive: true });
+    writeFileSync(
+      join(xdgConfig, "arbor", "arbor.config.json"),
+      JSON.stringify({
+        provider: { deploymentId: "host-dep", modelRef: "model-openai" },
+      }),
+    );
+
+    vi.stubEnv("XDG_CONFIG_HOME", xdgConfig);
+    vi.stubEnv("ARBOR_CONFIG", "");
+    vi.stubEnv("ARBOR_DATA_DIR", "");
+    vi.stubEnv("ARBOR_DB", "");
+    vi.stubEnv("ARBOR_BLOB_DIR", "");
+
+    const overrideDb = join(overrideDir, "arbor.db");
+    const paths = resolveDaemonRuntimePaths(overrideDb);
+    expect(paths.databaseFile).toBe(overrideDb);
+    expect(paths.dataDir).toBe(resolve(overrideDir));
+    expect(paths.blobRoot).toBe(resolve(overrideDir, ".blobs"));
+    expect(findArborConfigFile(overrideDb)).toBeUndefined();
+    expect(defaultArborConfigPath(overrideDb)).toBe(
+      resolve(overrideDir, "arbor.config.json"),
+    );
+    const config = productionSingleWorkspaceConfig({
+      databaseFile: overrideDb,
+    });
+    expect(config.databaseFile).toBe(overrideDb);
+    expect(config.blobRoot).toBe(resolve(overrideDir, ".blobs"));
+    expect(config.deployment).toBeUndefined();
   });
 });

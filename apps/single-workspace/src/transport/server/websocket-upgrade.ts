@@ -69,10 +69,14 @@ export const attachWebSocketUpgradeHandler = (
             if (!viewAuthenticated) {
               if (firstViewAuthenticationInFlight) return;
               firstViewAuthenticationInFlight = true;
-              const authorizationFailure = await Effect.runPromise(
-                config.webSocket.authorizeViewFrame(frame),
-              );
-              firstViewAuthenticationInFlight = false;
+              let authorizationFailure: TransportResponse<unknown> | null;
+              try {
+                authorizationFailure = await Effect.runPromise(
+                  config.webSocket.authorizeViewFrame(frame),
+                );
+              } finally {
+                firstViewAuthenticationInFlight = false;
+              }
               if (connectionClosed || ws.readyState !== ws.OPEN) return;
               if (authorizationFailure !== null) {
                 ws.close(1008, "view authentication required");
@@ -92,7 +96,20 @@ export const attachWebSocketUpgradeHandler = (
           if (ws.readyState === ws.OPEN) {
             ws.send(JSON.stringify(response));
           }
-        })();
+        })().catch(() => {
+          firstViewAuthenticationInFlight = false;
+          if (connectionClosed || ws.readyState !== ws.OPEN) return;
+          ws.send(
+            JSON.stringify({
+              ok: false,
+              status: 500,
+              problem: { code: "transport/internal-error" },
+            }),
+          );
+          if (!viewAuthenticated) {
+            ws.close(1011, "internal server error");
+          }
+        });
       });
     });
   });

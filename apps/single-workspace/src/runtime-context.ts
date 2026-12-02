@@ -53,13 +53,27 @@ export const resolveDaemonRuntimePaths = (
       ? resolve(envDataDir)
       : process.cwd();
   const explicitBlobDir = nonEmpty(process.env.ARBOR_BLOB_DIR);
+  const blobRoot =
+    explicitBlobDir !== undefined
+      ? resolve(explicitBlobDir)
+      : isFileDatabase(databaseFile) || envDataDir !== undefined
+        ? resolve(dataDir, ".blobs")
+        : undefined;
   return {
     databaseFile,
     dataDir,
-    ...(explicitBlobDir !== undefined
-      ? { blobRoot: resolve(explicitBlobDir) }
-      : {}),
+    ...(blobRoot !== undefined ? { blobRoot } : {}),
   };
+};
+
+/**
+ * Resolve the user Arbor configuration directory honoring `XDG_CONFIG_HOME`
+ * before falling back to `$HOME/.config/arbor`.
+ */
+export const resolveArborConfigDir = (): string => {
+  const xdgConfigHome = nonEmpty(process.env.XDG_CONFIG_HOME);
+  const home = nonEmpty(process.env.HOME) ?? homedir();
+  return resolve(xdgConfigHome ?? join(home, ".config"), "arbor");
 };
 
 /**

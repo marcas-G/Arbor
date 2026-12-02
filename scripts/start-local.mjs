@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveUserRuntimeContext } from "./user-runtime.mjs";
@@ -43,7 +43,19 @@ const run = (command, args, env = process.env) =>
 await run(pnpm, ["build"]);
 await run(pnpm, ["--filter", "@arbor/web", "build"]);
 
-const port = process.env.ARBOR_HTTP_PORT ?? "8787";
+const rawPort = process.env.ARBOR_HTTP_PORT ?? "8787";
+const parsedPort = Number.parseInt(rawPort, 10);
+if (
+  !/^[0-9]+$/u.test(rawPort) ||
+  !Number.isInteger(parsedPort) ||
+  parsedPort < 1 ||
+  parsedPort > 65535
+) {
+  throw new Error(
+    `Invalid ARBOR_HTTP_PORT "${rawPort}": expected an integer port in 1..65535`,
+  );
+}
+const port = `${parsedPort}`;
 const localEnv = { ...process.env };
 if (!localEnv.ARBOR_DATA_DIR && !localEnv.ARBOR_DB) {
   localEnv.ARBOR_DATA_DIR = resolve(root, ".arbor-local");
@@ -53,9 +65,28 @@ if (!localEnv.ARBOR_CONFIG && existsSync(resolve(root, "arbor.config.json"))) {
 }
 const runtimeContext = resolveUserRuntimeContext({
   root,
-  argv: [],
+  argv: process.argv.slice(2),
   env: localEnv,
 });
+mkdirSync(runtimeContext.dataDir, { recursive: true });
+try {
+  chmodSync(runtimeContext.dataDir, 0o700);
+} catch {
+  // Existing non-owned directory: surfaced by the daemon on startup.
+}
+if (!existsSync(runtimeContext.databaseFile)) {
+  await run(process.execPath, [
+    resolve(root, "apps/single-workspace/dist/schema-upgrade.js"),
+    "--mode",
+    "fresh",
+    "--database",
+    runtimeContext.databaseFile,
+    "--p39-report-db",
+    `${runtimeContext.databaseFile}.initialization-report.db`,
+    "--copy-manifest",
+    `${runtimeContext.databaseFile}.initialization-manifest.jsonl`,
+  ]);
+}
 const env = {
   ...localEnv,
   ...runtimeContext.envBindings,

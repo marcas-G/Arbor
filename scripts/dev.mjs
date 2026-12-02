@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveUserRuntimeContext } from "./user-runtime.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -134,10 +135,24 @@ process.stdout.write(
   ].join("\n"),
 );
 
+const devEnvInput = { ...process.env };
+delete devEnvInput.ARBOR_DATA_DIR;
+devEnvInput.ARBOR_DB = db;
+if (
+  !devEnvInput.ARBOR_CONFIG &&
+  existsSync(resolve(root, "arbor.config.json"))
+) {
+  devEnvInput.ARBOR_CONFIG = resolve(root, "arbor.config.json");
+}
+const runtimeContext = resolveUserRuntimeContext({
+  root,
+  argv: args,
+  env: devEnvInput,
+});
 const daemonEnv = {
-  ...process.env,
+  ...devEnvInput,
+  ...runtimeContext.envBindings,
   ARBOR_HTTP_PORT: port,
-  ARBOR_DB: db,
 };
 const daemon = start(
   process.execPath,

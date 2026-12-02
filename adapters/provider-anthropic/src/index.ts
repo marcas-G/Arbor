@@ -58,7 +58,10 @@ const KIND_BY_CODE: Readonly<Record<string, ProviderFailureKind>> = {
   context_length_exceeded: "ContextLimitExceeded",
   invalid_request_error: "RequestRejected",
   not_found_error: "RequestRejected",
+  not_found: "RequestRejected",
+  model_not_found: "RequestRejected",
   request_too_large: "RequestRejected",
+  payload_too_large: "RequestRejected",
   portable_request_incompatible: "RequestRejected",
   portable_tool_pairing_invalid: "RequestRejected",
   portable_tool_call_grouping_invalid: "RequestRejected",
@@ -157,7 +160,12 @@ export const classifyAnthropicFailure = (
     if (error.status === 403) {
       return failed("AuthorizationFailed", "http-403");
     }
-    if (error.status === 400 || error.status === 422) {
+    if (
+      error.status === 400 ||
+      error.status === 404 ||
+      error.status === 413 ||
+      error.status === 422
+    ) {
       return failed("RequestRejected", `http-${error.status}`);
     }
     if (error.status >= 500) {

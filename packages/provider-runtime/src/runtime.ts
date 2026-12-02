@@ -1,7 +1,9 @@
 import {
   type CanonicalProviderEvent,
   Clock,
+  ExecutionRepository,
   IdGenerator,
+  type LeaseRecord,
   type ProviderCancellationSignal,
   type ProviderContinuationCheckpoint,
   type ProviderExecutionContext,
@@ -65,6 +67,8 @@ export const ProviderRuntimeLive = (
       const ids = yield* IdGenerator;
       const runtimeClock = yield* RuntimeClock;
       const secretStore = yield* SecretStorePort;
+      const layerExecutionRepo =
+        yield* Effect.serviceOption(ExecutionRepository);
       const notifyProgress = (
         input: ProviderRunInput,
         event: Parameters<NonNullable<ProviderRunInput["onProgress"]>>[0],
@@ -81,6 +85,11 @@ export const ProviderRuntimeLive = (
         input: ProviderRunInput,
       ) =>
         Effect.gen(function* () {
+          const callExecutionRepo =
+            yield* Effect.serviceOption(ExecutionRepository);
+          const executionRepoOption = Option.isSome(callExecutionRepo)
+            ? callExecutionRepo
+            : layerExecutionRepo;
           let policy = resolveProviderExecutionPolicy({
             systemDefault:
               config.systemDefault ?? DEFAULT_PROVIDER_EXECUTION_POLICY,
@@ -123,11 +132,37 @@ export const ProviderRuntimeLive = (
             providerTurnId: String(input.providerTurnId),
             executionId: String(input.executionId),
           };
+          const emitProbe = (
+            event: Parameters<
+              NonNullable<ProviderRuntimeConfig["qualificationProbe"]>
+            >[0],
+          ) =>
+            config.qualificationProbe === undefined
+              ? Effect.void
+              : Effect.promise(
+                  () => config.qualificationProbe?.(event) ?? Promise.resolve(),
+                );
           let activeAttemptNo: number | null = null;
           let activeObservation = unknownAttemptObservation();
           let activeEvents: ReadonlyArray<CanonicalProviderEvent> = [];
           let activeCheckpoint: ProviderContinuationCheckpoint | null = null;
           let lastKnownFailure: ProviderFailure | null = null;
+          let initialLease: Option.Option<LeaseRecord> = Option.none();
+          const settleTurnDeadline = () =>
+            Effect.gen(function* () {
+              const settledAt = yield* clock.now();
+              yield* tx.transact(
+                store.settleTurn(
+                  input.providerTurnId,
+                  "TurnDeadline",
+                  "{}",
+                  settledAt,
+                ),
+              );
+              turnSettled = true;
+              removeExternalAbort();
+              return yield* Effect.fail(timeoutFailure("TurnDeadline"));
+            });
           const removeExternalAbort = () =>
             externalSignal?.removeEventListener("abort", relayAbort);
 
@@ -135,47 +170,87 @@ export const ProviderRuntimeLive = (
             Effect.gen(function* () {
               controller.abort();
               const settledAt = yield* clock.now();
-              if (activeAttemptNo !== null) {
-                const decision = decideProviderRetry({
-                  cause: { _tag: "Cancelled" },
-                  observation: activeObservation,
-                  continuationCheckpoint: activeCheckpoint,
-                  attemptNo: activeAttemptNo,
-                  maxAttempts: policy.maxAttempts,
-                  cancelled: true,
-                  deadlineExpired: false,
-                });
-                yield* tx.transact(
-                  store.settleAttempt(
-                    input.providerTurnId,
-                    activeAttemptNo,
-                    {
-                      outcome: "Cancelled",
-                      providerErrorKind: "Cancelled",
-                      taxonomyVersion: "phase1-v2",
-                      observation: activeObservation,
-                      ...(activeCheckpoint === null
-                        ? {}
-                        : { continuationCheckpoint: activeCheckpoint }),
-                      canonicalEventPrefixJson: JSON.stringify(activeEvents),
-                      deliveredPosition: 0,
-                      retryDecision: decision,
-                    },
-                    settledAt,
+              const attemptToCancel = activeAttemptNo;
+              const shouldCancelTurn = turnStarted && !turnSettled;
+              if (attemptToCancel !== null || shouldCancelTurn) {
+                yield* Effect.ignore(
+                  tx.transact(
+                    Effect.gen(function* () {
+                      if (Option.isSome(executionRepoOption)) {
+                        const exec = yield* executionRepoOption.value.findById(
+                          input.executionId,
+                        );
+                        if (
+                          Option.isSome(exec) &&
+                          exec.value.state.status === "Settled"
+                        )
+                          return;
+                        if (Option.isSome(initialLease)) {
+                          const cur =
+                            yield* executionRepoOption.value.currentLease(
+                              input.executionId,
+                            );
+                          const init = initialLease.value;
+                          if (
+                            Option.isNone(cur) ||
+                            cur.value.workerId !== init.workerId ||
+                            cur.value.workerIncarnationId !==
+                              init.workerIncarnationId ||
+                            cur.value.generation !== init.generation
+                          )
+                            return;
+                        }
+                      }
+                      const existing = yield* store.findSettledResult(
+                        input.providerTurnId,
+                      );
+                      if (
+                        existing._tag === "SettledSuccess" ||
+                        existing._tag === "SettledFailure"
+                      )
+                        return;
+                      if (attemptToCancel !== null) {
+                        const decision = decideProviderRetry({
+                          cause: { _tag: "Cancelled" },
+                          observation: activeObservation,
+                          continuationCheckpoint: activeCheckpoint,
+                          attemptNo: attemptToCancel,
+                          maxAttempts: policy.maxAttempts,
+                          cancelled: true,
+                          deadlineExpired: false,
+                        });
+                        yield* store.settleAttempt(
+                          input.providerTurnId,
+                          attemptToCancel,
+                          {
+                            outcome: "Cancelled",
+                            providerErrorKind: "Cancelled",
+                            taxonomyVersion: "phase1-v2",
+                            observation: activeObservation,
+                            ...(activeCheckpoint === null
+                              ? {}
+                              : { continuationCheckpoint: activeCheckpoint }),
+                            canonicalEventPrefixJson:
+                              JSON.stringify(activeEvents),
+                            deliveredPosition: 0,
+                            retryDecision: decision,
+                          },
+                          settledAt,
+                        );
+                        activeAttemptNo = null;
+                      }
+                      if (shouldCancelTurn) {
+                        yield* store.settleTurn(
+                          input.providerTurnId,
+                          "Cancelled",
+                          "{}",
+                          settledAt,
+                        );
+                        turnSettled = true;
+                      }
+                    }),
                   ),
                 );
-                activeAttemptNo = null;
-              }
-              if (turnStarted && !turnSettled) {
-                yield* tx.transact(
-                  store.settleTurn(
-                    input.providerTurnId,
-                    "Cancelled",
-                    "{}",
-                    settledAt,
-                  ),
-                );
-                turnSettled = true;
               }
               removeExternalAbort();
             });
@@ -303,15 +378,10 @@ export const ProviderRuntimeLive = (
                     JSON.stringify(input.request),
                     startedAt,
                   );
-                  if (
-                    isSummaryCompaction &&
-                    config.qualificationProbe !== undefined
-                  ) {
-                    yield* Effect.promise(async () => {
-                      await config.qualificationProbe?.({
-                        boundary: "AH18BeforeSummaryTurnCommit",
-                        ...summaryProbeIdentity,
-                      });
+                  if (isSummaryCompaction) {
+                    yield* emitProbe({
+                      boundary: "AH18BeforeSummaryTurnCommit",
+                      ...summaryProbeIdentity,
                     });
                   }
                   return started;
@@ -325,18 +395,20 @@ export const ProviderRuntimeLive = (
                   unknownFailure("manifest-receipt-mismatch"),
                 );
               }
-              if (
-                isSummaryCompaction &&
-                config.qualificationProbe !== undefined
-              ) {
-                yield* Effect.promise(async () => {
-                  await config.qualificationProbe?.({
-                    boundary: "AH18AfterSummaryTurnCommit",
-                    ...summaryProbeIdentity,
-                  });
+              if (isSummaryCompaction) {
+                yield* emitProbe({
+                  boundary: "AH18AfterSummaryTurnCommit",
+                  ...summaryProbeIdentity,
                 });
               }
               turnStarted = true;
+            }
+            if (Option.isSome(executionRepoOption)) {
+              initialLease = yield* tx
+                .transact(
+                  executionRepoOption.value.currentLease(input.executionId),
+                )
+                .pipe(Effect.orElseSucceed(() => Option.none<LeaseRecord>()));
             }
             void manifestIdentity;
 
@@ -351,17 +423,7 @@ export const ProviderRuntimeLive = (
               Math.max(1, turnDeadlineAtMs - runtimeClock.epochMillis()),
             );
             if (Option.isNone(authResult)) {
-              const settledAt = yield* clock.now();
-              yield* tx.transact(
-                store.settleTurn(
-                  input.providerTurnId,
-                  "TurnDeadline",
-                  "{}",
-                  settledAt,
-                ),
-              );
-              turnSettled = true;
-              return yield* Effect.fail(timeoutFailure("TurnDeadline"));
+              return yield* settleTurnDeadline();
             }
             if (Result.isFailure(authResult.value)) {
               const secretError = authResult.value.failure;
@@ -389,17 +451,7 @@ export const ProviderRuntimeLive = (
             ) {
               if (controller.signal.aborted) return yield* Effect.interrupt;
               if (runtimeClock.epochMillis() >= turnDeadlineAtMs) {
-                const settledAt = yield* clock.now();
-                yield* tx.transact(
-                  store.settleTurn(
-                    input.providerTurnId,
-                    "TurnDeadline",
-                    "{}",
-                    settledAt,
-                  ),
-                );
-                turnSettled = true;
-                return yield* Effect.fail(timeoutFailure("TurnDeadline"));
+                return yield* settleTurnDeadline();
               }
               const attemptStartedAt = yield* clock.now();
               const resumeFrom = resumeCheckpoint;
@@ -509,16 +561,11 @@ export const ProviderRuntimeLive = (
                 activeObservation = finalObservation;
                 activeEvents = [...attempt.events];
                 const finishedAt = yield* clock.now();
-                if (config.qualificationProbe !== undefined) {
-                  yield* Effect.promise(
-                    () =>
-                      config.qualificationProbe?.({
-                        boundary: "AH12BeforeSuccessCommit",
-                        providerTurnId: input.providerTurnId,
-                        attemptNo,
-                      }) ?? Promise.resolve(),
-                  );
-                }
+                yield* emitProbe({
+                  boundary: "AH12BeforeSuccessCommit",
+                  providerTurnId: input.providerTurnId,
+                  attemptNo,
+                });
                 yield* tx.transact(
                   store.settleSuccessAtomically(
                     input.providerTurnId,
@@ -539,16 +586,11 @@ export const ProviderRuntimeLive = (
                     "provider-success-v1",
                   ),
                 );
-                if (config.qualificationProbe !== undefined) {
-                  yield* Effect.promise(
-                    () =>
-                      config.qualificationProbe?.({
-                        boundary: "AH12AfterSuccessCommit",
-                        providerTurnId: input.providerTurnId,
-                        attemptNo,
-                      }) ?? Promise.resolve(),
-                  );
-                }
+                yield* emitProbe({
+                  boundary: "AH12AfterSuccessCommit",
+                  providerTurnId: input.providerTurnId,
+                  attemptNo,
+                });
                 activeAttemptNo = null;
                 turnSettled = true;
                 removeExternalAbort();
@@ -635,17 +677,12 @@ export const ProviderRuntimeLive = (
                 deliveredPosition: 0,
                 retryDecision: decision,
               } as const;
-              if (
-                outcome === "TerminalFailure" &&
-                config.qualificationProbe !== undefined
-              ) {
-                yield* Effect.promise(async () => {
-                  await config.qualificationProbe?.({
-                    boundary: "RAI-DG02BeforeFinalAttemptSettlementCommit",
-                    providerTurnId: input.providerTurnId,
-                    attemptNo,
-                    failureKind: attempt.failure.kind,
-                  });
+              if (outcome === "TerminalFailure") {
+                yield* emitProbe({
+                  boundary: "RAI-DG02BeforeFinalAttemptSettlementCommit",
+                  providerTurnId: input.providerTurnId,
+                  attemptNo,
+                  failureKind: attempt.failure.kind,
                 });
               }
               yield* tx.transact(
@@ -656,31 +693,20 @@ export const ProviderRuntimeLive = (
                   settledAt,
                 ),
               );
-              if (
-                outcome === "TerminalFailure" &&
-                config.qualificationProbe !== undefined
-              ) {
-                yield* Effect.promise(async () => {
-                  await config.qualificationProbe?.({
-                    boundary: "RAI-DG02AfterFinalAttemptSettlementCommit",
-                    providerTurnId: input.providerTurnId,
-                    attemptNo,
-                    failureKind: attempt.failure.kind,
-                  });
+              if (outcome === "TerminalFailure") {
+                yield* emitProbe({
+                  boundary: "RAI-DG02AfterFinalAttemptSettlementCommit",
+                  providerTurnId: input.providerTurnId,
+                  attemptNo,
+                  failureKind: attempt.failure.kind,
                 });
               }
-              if (
-                outcome === "RetryableFailure" &&
-                isSummaryCompaction &&
-                config.qualificationProbe !== undefined
-              ) {
-                yield* Effect.promise(async () => {
-                  await config.qualificationProbe?.({
-                    boundary: "AH18AfterSummaryRetryableFailureCommit",
-                    ...summaryProbeIdentity,
-                    attemptNo,
-                    failureKind: attempt.failure.kind,
-                  });
+              if (outcome === "RetryableFailure" && isSummaryCompaction) {
+                yield* emitProbe({
+                  boundary: "AH18AfterSummaryRetryableFailureCommit",
+                  ...summaryProbeIdentity,
+                  attemptNo,
+                  failureKind: attempt.failure.kind,
                 });
               }
               activeAttemptNo = null;
@@ -731,18 +757,7 @@ export const ProviderRuntimeLive = (
                   Math.max(1, turnDeadlineAtMs - runtimeClock.epochMillis()),
                 );
                 if (Option.isNone(waitResult)) {
-                  const backoffAt = yield* clock.now();
-                  yield* tx.transact(
-                    store.settleTurn(
-                      input.providerTurnId,
-                      "TurnDeadline",
-                      "{}",
-                      backoffAt,
-                    ),
-                  );
-                  turnSettled = true;
-                  removeExternalAbort();
-                  return yield* Effect.fail(timeoutFailure("TurnDeadline"));
+                  return yield* settleTurnDeadline();
                 }
               }
             }

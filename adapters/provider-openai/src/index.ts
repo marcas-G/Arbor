@@ -58,6 +58,12 @@ const KIND_BY_CODE: Readonly<Record<string, ProviderFailureKind>> = {
   permission_denied: "AuthorizationFailed",
   permission_error: "AuthorizationFailed",
   invalid_request_error: "RequestRejected",
+  not_found_error: "RequestRejected",
+  not_found: "RequestRejected",
+  model_not_found: "RequestRejected",
+  request_too_large: "RequestRejected",
+  payload_too_large: "RequestRejected",
+  portable_tool_schema_invalid: "RequestRejected",
   context_length_exceeded: "ContextLimitExceeded",
   context_window_exceeded: "ContextLimitExceeded",
   server_error: "ProviderUnavailable",
@@ -142,7 +148,12 @@ export const classifyOpenAISdkFailure = (
     if (error.status === 429) return failed("RateLimited", "http-429");
     if (error.status === 401) return failed("AuthenticationFailed", "http-401");
     if (error.status === 403) return failed("AuthorizationFailed", "http-403");
-    if (error.status === 400 || error.status === 422) {
+    if (
+      error.status === 400 ||
+      error.status === 404 ||
+      error.status === 413 ||
+      error.status === 422
+    ) {
       return failed("RequestRejected", `http-${error.status}`);
     }
     if (error.status >= 500) {
