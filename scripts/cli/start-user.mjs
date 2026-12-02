@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   mkdirSync,
@@ -140,9 +141,37 @@ try {
   process.exit(exitCode);
 }
 
+const readLinuxProcessStart = (pid) => {
+  if (process.platform !== "linux" || !Number.isSafeInteger(pid) || pid <= 1) {
+    return null;
+  }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
+  } catch {
+    return null;
+  }
+};
+
 Object.assign(process.env, runtimeContext.envBindings);
 const databaseFile = runtimeContext.databaseFile;
-const port = flags.port ?? process.env.ARBOR_HTTP_PORT ?? "8787";
+const rawPort = flags.port ?? process.env.ARBOR_HTTP_PORT ?? "8787";
+const parsedPort = Number.parseInt(rawPort, 10);
+if (
+  !/^[0-9]+$/u.test(rawPort) ||
+  !Number.isInteger(parsedPort) ||
+  parsedPort < 1 ||
+  parsedPort > 65535
+) {
+  const msg = `Invalid ARBOR_HTTP_PORT "${rawPort}": expected an integer port in 1..65535`;
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify({ ok: false, error: msg })}\n`);
+  } else {
+    process.stderr.write(`${msg}\n`);
+  }
+  process.exit(EXIT_CODES.USAGE_ERROR);
+}
+const port = String(parsedPort);
 const webDist = resolve(root, "apps", "web", "dist");
 const daemon = resolve(root, "apps", "single-workspace", "dist", "main.js");
 const schemaOperator = resolve(
@@ -153,29 +182,30 @@ const schemaOperator = resolve(
   "schema-upgrade.js",
 );
 const url = `http://127.0.0.1:${port}/`;
-const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const pnpm = "pnpm";
 const daemonFiles = resolveDaemonFiles(runtimeContext, port);
 
 const openBrowser = () => {
   if (command !== "open" || flags.noBrowser) return;
-  const browserCommand =
-    process.platform === "win32"
-      ? ["cmd.exe", ["/c", "start", "", url]]
-      : process.platform === "darwin"
-        ? ["open", [url]]
-        : ["xdg-open", [url]];
-  const browserProcess = spawn(browserCommand[0], browserCommand[1], {
-    cwd: root,
-    stdio: "ignore",
-    windowsHide: true,
-  });
-  browserProcess.on("error", () => {
+  const printManualOpenHint = () => {
     process.stderr.write(
       locale === "zh-CN"
         ? `请在浏览器中打开 ${url}\n`
         : `Open ${url} in your browser\n`,
     );
+  };
+  if (process.platform !== "linux" && process.platform !== "darwin") {
+    printManualOpenHint();
+    return;
+  }
+  const browserLauncher = process.platform === "darwin" ? "open" : "xdg-open";
+  const browserProcess = spawn(browserLauncher, [url], {
+    cwd: root,
+    shell: false,
+    stdio: "ignore",
+    windowsHide: true,
   });
+  browserProcess.on("error", printManualOpenHint);
   browserProcess.unref();
 };
 
@@ -402,10 +432,12 @@ const launchDaemon = async ({ background }) => {
     return EXIT_CODES.RUNTIME_ERROR;
   }
 
+  const instanceId = randomUUID();
   const environment = {
     ...process.env,
     ...runtimeContext.envBindings,
     ARBOR_BUILD_ID: build.buildId,
+    ARBOR_INSTANCE_ID: instanceId,
     ARBOR_HTTP_HOST: process.env.ARBOR_HTTP_HOST ?? "127.0.0.1",
     ARBOR_HTTP_PORT: port,
     ARBOR_WEB_DIST: webDist,
@@ -447,17 +479,27 @@ const launchDaemon = async ({ background }) => {
       if (
         info === null ||
         info.pid !== daemonProcess.pid ||
-        info.buildId !== build.buildId
+        info.buildId !== build.buildId ||
+        info.instanceId !== instanceId
       ) {
         throw new Error("waiting for this Arbor instance");
       }
-      writeFileSync(daemonFiles.primaryPid, `${JSON.stringify(info)}\n`, {
+      const pidRecord = {
+        product: "Arbor",
+        protocolVersion: 1,
+        instanceId,
+        pid: daemonProcess.pid,
+        processStart: readLinuxProcessStart(daemonProcess.pid),
+        databaseFingerprint: databaseFingerprint(databaseFile),
+        buildId: build.buildId,
+      };
+      writeFileSync(daemonFiles.primaryPid, `${JSON.stringify(pidRecord)}\n`, {
         mode: 0o600,
       });
       if (command === "open") openBrowser();
       if (flags.json) {
         process.stdout.write(
-          `${JSON.stringify({ ok: true, url, pid: info.pid, logFile })}\n`,
+          `${JSON.stringify({ ok: true, url, pid: daemonProcess.pid, logFile })}\n`,
         );
       } else if (!flags.quiet) {
         process.stdout.write(

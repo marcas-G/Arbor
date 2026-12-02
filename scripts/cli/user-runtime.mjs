@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
   closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   openSync,
   readdirSync,
@@ -43,32 +45,38 @@ const pickWithLegacyFallback = (primaryPath, legacyPath) => {
 const digestFiles = (root, files) => {
   const hash = createHash("sha256");
   const buffer = Buffer.allocUnsafe(64 * 1024);
+  const openFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
   for (const filename of files.sort()) {
-    const stat = lstatSync(filename);
-    const link = stat.isSymbolicLink();
-    hash.update(
-      JSON.stringify([
-        relative(root, filename).replaceAll("\\", "/"),
-        link ? "link" : "file",
-        stat.mode & 0o111,
-        stat.size,
-      ]),
-    );
-    hash.update("\0");
-    if (link) {
+    const relPath = relative(root, filename).replaceAll("\\", "/");
+    let descriptor;
+    try {
+      descriptor = openSync(filename, openFlags);
+    } catch (error) {
+      if (error?.code !== "ELOOP") throw error;
       // Hash the relative link itself; never traverse it or hash a host path.
-      hash.update(readlinkSync(filename));
-    } else {
-      const descriptor = openSync(filename, "r");
-      try {
-        while (true) {
-          const count = readSync(descriptor, buffer, 0, buffer.length, null);
-          if (count === 0) break;
-          hash.update(buffer.subarray(0, count));
-        }
-      } finally {
-        closeSync(descriptor);
+      const linkTarget = readlinkSync(filename);
+      const stat = lstatSync(filename);
+      hash.update(
+        JSON.stringify([relPath, "link", stat.mode & 0o111, stat.size]),
+      );
+      hash.update("\0");
+      hash.update(linkTarget);
+      hash.update("\0");
+      continue;
+    }
+    try {
+      const stat = fstatSync(descriptor);
+      hash.update(
+        JSON.stringify([relPath, "file", stat.mode & 0o111, stat.size]),
+      );
+      hash.update("\0");
+      while (true) {
+        const count = readSync(descriptor, buffer, 0, buffer.length, null);
+        if (count === 0) break;
+        hash.update(buffer.subarray(0, count));
       }
+    } finally {
+      closeSync(descriptor);
     }
     hash.update("\0");
   }

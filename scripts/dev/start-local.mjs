@@ -5,23 +5,16 @@ import { fileURLToPath } from "node:url";
 import { resolveUserRuntimeContext } from "../cli/user-runtime.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const pnpm = "pnpm";
 
 const run = (command, args, env = process.env) =>
   new Promise((resolveRun, rejectRun) => {
-    const options = {
+    const child = spawn(command, args, {
       cwd: root,
       env,
+      shell: false,
       stdio: "inherit",
-    };
-    const child =
-      process.platform === "win32" && command === pnpm
-        ? spawn(
-            process.env.ComSpec ?? "cmd.exe",
-            ["/d", "/s", "/c", [command, ...args].join(" ")],
-            options,
-          )
-        : spawn(command, args, options);
+    });
     child.once("error", rejectRun);
     child.once("exit", (code, signal) => {
       if (code === 0) {

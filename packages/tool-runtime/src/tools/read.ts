@@ -1,4 +1,10 @@
-import { lstatSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readFileSync,
+} from "node:fs";
 import { Effect } from "effect";
 import { boundedJsonObservation, truncateHeadTail } from "../runtime/errors.js";
 import type { ToolExecutionResult, ToolExecutor } from "../runtime.js";
@@ -51,24 +57,41 @@ export const readExecutor: ToolExecutor = {
           const resolved = resolveSandboxTarget(sandbox, args.target, {
             access: "ReadOnly",
           });
-          const size = lstatSync(resolved).size;
-          if (size > MAX_FILE_BYTES) {
-            const errorPayload = {
-              error: "file exceeds the read size limit",
-              byteSize: size,
-              limitBytes: MAX_FILE_BYTES,
-            };
-            const raw = JSON.stringify(errorPayload);
-            return {
-              settlement: { _tag: "Success" },
-              observation: boundedJsonObservation(
-                () => ({ value: errorPayload, truncated: false }),
-                { fullRawText: raw },
-              ),
-              resultRef: null,
-            };
+          const descriptor = openSync(
+            resolved,
+            constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+          );
+          let content: string;
+          try {
+            const stats = fstatSync(descriptor);
+            if (stats.isDirectory()) {
+              const directoryError = new Error(
+                "target path is a directory, expected a file",
+              ) as NodeJS.ErrnoException;
+              directoryError.code = "EISDIR";
+              throw directoryError;
+            }
+            const size = stats.size;
+            if (size > MAX_FILE_BYTES) {
+              const errorPayload = {
+                error: "file exceeds the read size limit",
+                byteSize: size,
+                limitBytes: MAX_FILE_BYTES,
+              };
+              const raw = JSON.stringify(errorPayload);
+              return {
+                settlement: { _tag: "Success" },
+                observation: boundedJsonObservation(
+                  () => ({ value: errorPayload, truncated: false }),
+                  { fullRawText: raw },
+                ),
+                resultRef: null,
+              };
+            }
+            content = readFileSync(descriptor, "utf8");
+          } finally {
+            closeSync(descriptor);
           }
-          const content = readFileSync(resolved, "utf8");
           const offset = args.offset ?? 0;
           const limit = args.limit ?? content.length;
           const slice = content.slice(offset, offset + limit);

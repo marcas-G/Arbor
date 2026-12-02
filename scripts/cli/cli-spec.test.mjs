@@ -321,5 +321,16 @@ describe("logs dual-path and end-to-end start-user.mjs CLI contracts", () => {
     assert.equal(deprecationQuiet.status, EXIT_CODES.USAGE_ERROR);
     assert.doesNotMatch(deprecationQuiet.stderr, /Deprecated:/u);
     assert.equal(JSON.parse(deprecationQuiet.stdout).ok, false);
+
+    const badEnvPort = spawnSync(
+      process.execPath,
+      [startUserPath, "status", "--data-dir", dirA, "--json"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, ARBOR_HTTP_PORT: "8787 & echo injected" },
+      },
+    );
+    assert.equal(badEnvPort.status, EXIT_CODES.USAGE_ERROR);
+    assert.equal(JSON.parse(badEnvPort.stdout).ok, false);
   });
 });

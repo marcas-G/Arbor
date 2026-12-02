@@ -77,12 +77,15 @@ export const makeWebSearchPort = (
         const endpoint = validatePublicHttpUrl(config.endpoint);
         if (endpoint === undefined || endpoint.protocol !== "https:")
           throw { _tag: "WebSearchRequestFailed", reason: "endpoint denied" };
+        const apiKey = config.apiKey.trim();
+        if (apiKey.length === 0 || /[\r\n\0]/u.test(apiKey))
+          throw { _tag: "WebSearchRequestFailed", reason: "invalid api key" };
         const headers: Record<string, string> = {
           Accept: "application/json",
-          Authorization: `Bearer ${config.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
           ...(config.providerKind === "brave"
-            ? { "X-Subscription-Token": config.apiKey }
+            ? { "X-Subscription-Token": apiKey }
             : {}),
         };
         const method = config.providerKind === "brave" ? "GET" : "POST";
