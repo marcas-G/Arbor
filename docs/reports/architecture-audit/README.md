@@ -1,8 +1,8 @@
-# Arbor 架构复杂度专项审阅报告（`538ba958`）
+# Arbor 架构复杂度专项审阅报告（`5991b43e`）
 
 ## 零、审阅基线与可复现元数据
 
-- **Git Commit**：`538ba9587e42d267714c36ef053480d28244ad54`（分支 `refactor/architecture-convergence-batch-1`，工作树 dirty=`false`）
+- **Git Commit**：`5991b43e9dc8d1ddc1e3c102a6e342c02e992797`（分支 `docs/refresh-architecture-audit`，工作树 dirty=`false`）
 - **复现命令**：`pnpm audit:architecture`
 - **工具版本（实装）**：Node `v24.21.0` · TypeScript `7.0.2` · `@babel/parser` `7.29.15` · `rev-dep` `rev-dep version 3.4.0` · `ast-grep` `ast-grep 0.51.3` · `jscpd` `5.4.3` · `knip` `6.49.0` · Biome `2.5.14`
 - **覆盖范围**：总追踪文件 `2502`，代码文件 `2210`（已解析 `2210`），生产 `src/` 文件 `962`（生产文件级可达 `939`），声明生产入口 `12`（缺失 `0`，失败关闭）
