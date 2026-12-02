@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { Resolver } from "node:dns/promises";
 import {
   existsSync,
   mkdirSync,
@@ -8,8 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { request as httpsRequest } from "node:https";
-import { connect, createServer } from "node:net";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -20,7 +18,6 @@ import {
   makeNativePosixSandboxProcessPort,
   type NativePosixCapability,
 } from "../../../adapters/sandbox-native-posix/src/index.js";
-import { openNetworkProxyBroker } from "../../../apps/single-workspace/src/transport/network-proxy-broker.js";
 import { openNetworkProxyBrokerV2 } from "../../../apps/single-workspace/src/transport/network-proxy-broker-v2.js";
 import { networkBrokerControlsV2ForMode } from "../../../packages/domain/src/index.js";
 import type {
@@ -30,210 +27,6 @@ import type {
 } from "../../../packages/ports/src/index.js";
 
 describe("unqualified network proxy candidate", () => {
-  it.each([
-    "127.0.0.1:443",
-    "registry.npmjs.org:80",
-    "REGISTRY.npmjs.org:443",
-    "https://registry.npmjs.org/",
-  ])("rejects noncanonical CONNECT target %s", async (target) => {
-    const broker = await openNetworkProxyBroker({
-      version: 1,
-      mode: "Enabled",
-      destinations: [],
-    });
-    try {
-      const result = await new Promise<string>((resolve, reject) => {
-        const socket = connect({ path: broker.socketPath });
-        const chunks: Buffer[] = [];
-        socket.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-        socket.once("error", reject);
-        socket.once("close", () => resolve(Buffer.concat(chunks).toString()));
-        socket.once("connect", () =>
-          socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
-        );
-      });
-      expect(result).toContain("403 Forbidden");
-    } finally {
-      await broker.close();
-    }
-  });
-
-  it.skipIf(process.env.ARBOR_RUN_NATIVE_POSIX !== "1")(
-    "runs real curl, Git, npm install and a project test through bwrap and the broker (T2 discovery)",
-    async () => {
-      const root = mkdtempSync(join(tmpdir(), "arbor-network-native-"));
-      mkdirSync(join(root, "work"));
-      writeFileSync(
-        join(root, "work", "package.json"),
-        JSON.stringify({
-          name: "arbor-isolated-network-fixture",
-          version: "1.0.0",
-          private: true,
-        }),
-      );
-      writeFileSync(
-        join(root, "work", "check.test.cjs"),
-        'const { test } = require("node:test"); const assert = require("node:assert/strict"); test("installed dependency works", () => assert.equal(require("is-number")(42), true));',
-      );
-      try {
-        const resolver = new Resolver();
-        const upstreamRequests: Array<{
-          hostname: string;
-          method: string;
-          path: string;
-        }> = [];
-        const policy: OsEnforcedSandboxProcessPolicy = {
-          kind: "OsEnforcedProcessPolicy",
-          executionId: "exe_network_test" as never,
-          episodeBinding: {
-            _tag: "WorkEpisode",
-            workId: "work_network_test" as never,
-            targetWorkRevision: 1 as never,
-          },
-          sandboxHandleId: "sandbox_network_test",
-          policyRevision: 1,
-          profile: "WorkspaceWrite",
-          providerId: "linux-bwrap",
-          providerVersion: "qualified-v1",
-          capabilityRevision: "qualified-v1",
-          enforcementRuleSetDigest: "b".repeat(64),
-          qualificationEvidenceRef: `blob:sha256:${"a".repeat(64)}`,
-          boundary: "OsEnforced",
-          networkPolicy: { version: 1, mode: "Enabled", destinations: [] },
-          policyDigest: "a".repeat(64),
-          admittedMounts: [
-            {
-              ref: "workspace",
-              rootPath: realpathSync(root),
-              access: "ReadWrite",
-            },
-          ],
-          environmentAllowlist: ["PATH"],
-          limits: {
-            wallTimeMs: 60_000,
-            stdoutBytes: 64 * 1024,
-            stderrBytes: 64 * 1024,
-            processCount: 64,
-            memoryBytes: 512 * 1024 * 1024,
-            cpuTimeMs: 60_000,
-          },
-          auditRefs: [],
-        };
-        const request: SandboxProcessRequest = {
-          policy,
-          handle: {
-            handleId: "sandbox_network_test",
-            rootPath: realpathSync(root),
-            mounts: [
-              {
-                ref: "workspace",
-                rootPath: realpathSync(root),
-                region: {} as never,
-                access: "ReadWrite",
-              },
-            ],
-            writableRegions: [],
-          },
-          executable: "bash",
-          args: [
-            "-lc",
-            [
-              "set -eu",
-              'test "$HTTPS_PROXY" = http://127.0.0.1:3128',
-              "if curl --silent --noproxy '*' --max-time 2 https://1.1.1.1/ >/dev/null 2>&1; then exit 91; fi",
-              "curl --fail --silent --show-error --max-time 12 https://example.com/",
-              "git -c http.version=HTTP/1.1 -c protocol.version=2 ls-remote https://github.com/marcas-G/Arbor.git HEAD",
-              "npm install --ignore-scripts --no-audit --no-fund is-number@7.0.0",
-              "node --test check.test.cjs",
-            ].join("\n"),
-          ],
-          cwd: { mount: "workspace", path: "work" },
-          timeoutMs: 60_000,
-          ambientEnvironment: {},
-        };
-        const supported: NativePosixCapability = {
-          providerId: "linux-bwrap",
-          providerVersion: "qualified-v1",
-          capabilityRevision: "qualified-v1",
-          probeEvidenceRef: "sha256:qualified",
-          enforcementRuleSetDigest: "b".repeat(64),
-          qualificationEvidenceRef: `blob:sha256:${"a".repeat(64)}`,
-          status: "Supported",
-          boundary: "OsEnforced",
-          profiles: ["WorkspaceWrite"],
-          networkModes: ["Enabled"],
-          failureCode: null,
-          prerequisites: {},
-        };
-        const provider = makeNativePosixSandboxProcessPort({
-          platform: "linux",
-          linuxProbe: async () => supported,
-          seatbeltProbe: async () => ({
-            ...supported,
-            providerId: "macos-seatbelt",
-            status: "Experimental",
-            profiles: [],
-            networkModes: [],
-            failureCode: "UnsupportedPlatform",
-          }),
-          networkBrokerFactory: (networkPolicy) =>
-            openNetworkProxyBroker(networkPolicy, {
-              discoverPref64: async () => [
-                { address: "64:ff9b::", length: 96 },
-              ],
-              resolveAll: async (hostname) => resolver.resolve4(hostname),
-              request: (options, callback) => {
-                upstreamRequests.push({
-                  hostname: options.servername ?? "",
-                  method: options.method ?? "GET",
-                  path: options.path ?? "/",
-                });
-                return httpsRequest(options, callback);
-              },
-            }),
-        });
-        const outcome = await Effect.runPromise(provider.run(request));
-        if (process.env.ARBOR_NETWORK_EVIDENCE_DIR !== undefined) {
-          writeFileSync(
-            join(
-              process.env.ARBOR_NETWORK_EVIDENCE_DIR,
-              "native-command-outcome.json",
-            ),
-            JSON.stringify(
-              {
-                qualification:
-                  "T2 injected discovery/capability; real public HTTPS upstream; not production qualification",
-                command: request.args,
-                upstreamRequests,
-                outcome,
-              },
-              null,
-              2,
-            ),
-          );
-        }
-        expect(outcome, JSON.stringify(outcome)).toMatchObject({
-          _tag: "Completed",
-          exitCode: 0,
-        });
-        expect(upstreamRequests).toContainEqual({
-          hostname: "github.com",
-          method: "POST",
-          path: "/marcas-G/Arbor.git/git-upload-pack",
-        });
-        if (outcome._tag === "Completed") {
-          expect(outcome.stdout).toContain("Example Domain");
-          expect(outcome.stdout).toMatch(/[a-f0-9]{40}\s+HEAD/);
-          expect(outcome.stdout).toContain("installed dependency works");
-          expect(outcome.stdout).toContain("# pass 1");
-        }
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    },
-    90_000,
-  );
-
   it.skipIf(process.env.ARBOR_RUN_NATIVE_POSIX !== "1")(
     "runs real HTTPS, Git, npm install and a project test through the V2 end-to-end CONNECT broker",
     async () => {

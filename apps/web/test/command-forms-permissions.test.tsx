@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DecideSandboxPolicyForm } from "../src/commands/forms/DecideSandboxPolicyForm.js";
 import { GrantPermissionForm } from "../src/commands/forms/GrantPermissionForm.js";
-import { RevokePermissionForm } from "../src/commands/forms/RevokePermissionForm.js";
 
 type Envelope = Record<string, unknown>;
 
@@ -196,56 +195,6 @@ describe("GrantPermissionForm", () => {
       expect(screen.getByText(expectedError)).toBeTruthy();
     },
   );
-});
-
-describe("RevokePermissionForm", () => {
-  const grants = [
-    {
-      grantId: "pgr_1",
-      principal: "human:reviewer",
-      commandType: "RecordDecision",
-    },
-    {
-      grantId: "pgr_2",
-      principal: "agent:ops",
-      commandType: "RegisterProjectTool",
-    },
-  ];
-
-  it("revokes the selected grant by permissionGrantId only", async () => {
-    const fetchMock = stubFetch(() => Promise.resolve(committed()));
-    render(
-      <RevokePermissionForm
-        actor="human:admin"
-        projectId="prj_1"
-        grants={grants}
-        onSubmitted={vi.fn()}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText("选择授权"), {
-      target: { value: "pgr_2" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "撤销授权" }));
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
-    const { envelope } = readCall(fetchMock);
-    expect(envelope.commandType).toBe("RevokePermission");
-    expect(payloadOf(envelope)).toEqual({ permissionGrantId: "pgr_2" });
-  });
-
-  it("renders an empty state and no submit control without grants", () => {
-    const fetchMock = stubFetch(() => Promise.resolve(committed()));
-    render(
-      <RevokePermissionForm
-        actor="human:admin"
-        projectId="prj_1"
-        grants={[]}
-        onSubmitted={vi.fn()}
-      />,
-    );
-    expect(screen.getByText("暂无可撤销的授权")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "撤销授权" })).toBeNull();
-    expect(fetchMock.mock.calls.length).toBe(0);
-  });
 });
 
 describe("DecideSandboxPolicyForm", () => {
