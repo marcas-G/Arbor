@@ -202,6 +202,13 @@ export const ControlActionAuthorizerLive: Layer.Layer<
 
     const authorize: ControlActionAuthorizerService["authorize"] = (input) =>
       Effect.gen(function* () {
+        if (input.action._tag === "SpawnSpecialist") {
+          return {
+            _tag: "Denied" as const,
+            reason:
+              "spawn_specialist is retired in v2.0; use ReadOnlySubagent (spawn_agent) with read-only mount and no write/shell tools",
+          };
+        }
         const stableActionId = stableIdOf(input.action);
         const targetRef = targetOf(input.action, input.execution.workspaceId);
         const now = yield* clock.now();

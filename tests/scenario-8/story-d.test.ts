@@ -93,14 +93,8 @@ describe("-acceptance", () => {
         );
         expect(conclude.resolution._tag).toBe("Committed");
 
-        const accept = yield* submitAccept(cmd("89d0000000d5"), {
-          acceptanceId: ACC_D1,
-          workId: WORK_D,
-          targetWorkRevision: WREV(0),
-          verificationId: ids.verificationId,
-        });
-        expect(accept.resolution._tag).toBe("Committed");
-
+        // v2.0 BE-P0-16: Verification Pass leaves Work Open until accepted;
+        // RefineWork advances revision so stale AcceptWorkOutcome is rejected.
         yield* refineWork(WORK_D);
         const refinedRow = yield* workRowOf(WORK_D);
         expect(refinedRow.lifecycle).toBe("Open");
@@ -140,7 +134,7 @@ describe("-acceptance", () => {
           verdict: "Pass",
         });
         const retainedAcceptance = yield* acceptanceOf(WORK_D, 0);
-        expect(Option.isSome(retainedAcceptance)).toBe(true);
+        expect(Option.isNone(retainedAcceptance)).toBe(true);
 
         const restart = yield* submitStart(
           cmd("89d0000000d7"),

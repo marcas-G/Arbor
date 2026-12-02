@@ -1,6 +1,5 @@
 import {
   CommandGateway,
-  type CompletionConsumerDependencies,
   type ConsumerLoopStores,
   type DependencyCoordinatorDependencies,
   type FormationConsumerDependencies,
@@ -26,7 +25,6 @@ import {
   runMigrations,
 } from "@arbor/persistence-sqlite";
 import {
-  AcceptanceRepository,
   AttentionPollStore,
   AttentionProjectionStore,
   BlobStorePort,
@@ -102,7 +100,6 @@ import {
 import { makeResponseBodyOf } from "./response-body.js";
 import {
   type ConsumerLoopDaemon,
-  completionConsumerDaemon,
   dependencyCoordinatorDaemon,
   driftWatcherFromDeps,
   formationConsumerDaemon,
@@ -165,7 +162,6 @@ export const ProductionDaemonServiceLive = (
         ToolObservationReplayAttentionFactStore,
       );
       const verifications = yield* VerificationRepository;
-      const acceptances = yield* AcceptanceRepository;
       const dependencies = yield* DependencyRepository;
       const deliverables = yield* DeliverableRepository;
       const works = yield* WorkRepository;
@@ -275,18 +271,6 @@ export const ProductionDaemonServiceLive = (
           findById: (executionId) =>
             tx.transact(executions.findById(executionId)),
         },
-      };
-      const completionDeps: CompletionConsumerDependencies = {
-        gateway,
-        verifications: {
-          findById: (verificationId) =>
-            tx.transact(verifications.findById(verificationId)),
-        },
-        acceptances: {
-          findByWorkRevision: (workId, workRevision) =>
-            tx.transact(acceptances.findByWorkRevision(workId, workRevision)),
-        },
-        works: { findById: (workId) => tx.transact(works.findById(workId)) },
       };
       const dependencyDeps: DependencyCoordinatorDependencies<never> = {
         gateway,
@@ -431,14 +415,8 @@ export const ProductionDaemonServiceLive = (
               principal: config.principal,
               dependencies: verificationDeps as never,
             }),
-            completionConsumerDaemon({
-              consumerId: "completion",
-              projectId,
-              batchSize: config.batchSize ?? 50,
-              stores,
-              principal: config.principal,
-              dependencies: completionDeps,
-            }),
+            // v2.0 BE-P0-16: completionConsumerDaemon retired — AcceptWorkOutcome
+            // atomically completes Work within a single SQLite transaction.
             workflowSignalConsumerDaemon({
               consumerId: "workflow-signals",
               projectId,

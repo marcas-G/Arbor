@@ -8,7 +8,7 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P1_MIGRATIONS,
+  P35_MIGRATIONS,
   P36_MIGRATIONS,
   P39_MAINTENANCE_MIGRATIONS,
   ProjectRepositoryLive,
@@ -108,7 +108,11 @@ const payloadWith = (): CreateProjectPayload => ({
     name: "root",
     responsibilityDefinition: definition,
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: {
+      _tag: "Profile",
+      resourceProfileRef: "test-profile",
+      version: "v1",
+    },
     agentBinding: responsibilityBound(workspaceId),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -253,7 +257,7 @@ describe("CreateProject", () => {
   it("creates Project + Root Workspace + Session atomically and emits ordered events", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(P35_MIGRATIONS);
       yield* ensureLegacyProjectResourceSourceFixture();
       const gw = yield* CommandGateway;
       const payload = payloadWith();
@@ -297,18 +301,23 @@ describe("CreateProject", () => {
     expect(events.map((event) => event.event_type)).toEqual([
       "ProjectCreated",
       "WorkspaceCreated",
+      "WorkspaceResourceActivationChanged",
     ]);
-    expect(events.map((event) => event.sequence)).toEqual([1, 2]);
+    expect(events.map((event) => event.sequence)).toEqual([1, 2, 3]);
     expect(projects).toBe(1);
     expect(workspaces).toBe(1);
     expect(sessions).toBe(1);
-    expect(resourceSource).toEqual({ _tag: "ConversationOnly" });
+    expect(resourceSource).toEqual({
+      _tag: "Profile",
+      resourceProfileRef: "test-profile",
+      version: "v1",
+    });
   });
 
   it("replays the existing receipt for the same logical request", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(P35_MIGRATIONS);
       yield* ensureLegacyProjectResourceSourceFixture();
       const gw = yield* CommandGateway;
       const payload = payloadWith();

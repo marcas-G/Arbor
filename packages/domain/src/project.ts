@@ -30,7 +30,7 @@ export type ProjectResourceSource =
 
 export type NewProjectResourceSource = Exclude<
   ProjectResourceSource,
-  { readonly _tag: "LegacyUnknown" }
+  { readonly _tag: "LegacyUnknown" } | { readonly _tag: "ConversationOnly" }
 >;
 
 const hasExactKeys = (

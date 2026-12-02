@@ -451,8 +451,9 @@ describe("governance emission set (four human-originated commands)", () => {
         );
         expect(human.ok).toBe(true);
         if (human.ok) {
-          expect(human.value.events).toHaveLength(2);
+          expect(human.value.events).toHaveLength(3);
           expect(human.value.events[0]?.eventType).toBe("WorkOutcomeAccepted");
+          expect(human.value.events[1]?.eventType).toBe("WorkCompleted");
           // biome-ignore lint/style/noNonNullAssertion: guarded by the preceding assertion
           const fact = interventionFactsOf(human)[0]!;
           expect(fact.payload).toEqual({
@@ -522,8 +523,9 @@ describe("governance emission set (four human-originated commands)", () => {
         );
         expect(agent.ok).toBe(true);
         if (agent.ok) {
-          expect(agent.value.events).toHaveLength(1);
+          expect(agent.value.events).toHaveLength(2);
           expect(agent.value.events[0]?.eventType).toBe("WorkOutcomeAccepted");
+          expect(agent.value.events[1]?.eventType).toBe("WorkCompleted");
           expect(interventionFactsOf(agent)).toHaveLength(0);
         }
       }),

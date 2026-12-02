@@ -3,6 +3,10 @@ import {
   main,
   runDaemonForever,
 } from "../../../apps/single-workspace/dist/main.js";
+import {
+  makeProjectResourceProfilePort,
+  projectResourceProfilesFromEnvironment,
+} from "../../../apps/single-workspace/dist/project-resource-profiles.js";
 import { createFunctionalDaemonListenReporter } from "./functional-daemon-lifecycle.mjs";
 
 const onWebTransportListening = createFunctionalDaemonListenReporter();
@@ -24,6 +28,9 @@ const qualificationProbe = async (event) => {
 
 const config = {
   tickIntervalMs: 25,
+  projectResourceProfiles: makeProjectResourceProfilePort(
+    projectResourceProfilesFromEnvironment(),
+  ),
   webTransport: {
     staticRoot: process.env.ARBOR_WEB_DIST,
     port: Number(process.env.ARBOR_HTTP_PORT),

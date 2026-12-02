@@ -88,7 +88,11 @@ export const seedProjectViaGateway = (args: {
           interfaces: [],
         },
         responsibilityRevision: parse(ResponsibilityRevision)(0),
-        resourceSelection: { _tag: "ConversationOnly" },
+        resourceSelection: {
+          _tag: "Profile",
+          resourceProfileRef: "project-root",
+          version: "1",
+        },
         agentBinding: responsibilityBound(args.rootWorkspaceId),
         workspacePolicy: makeWorkspacePolicy(),
         workspacePolicyRevision: parse(Revision)(0),

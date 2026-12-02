@@ -31,7 +31,11 @@ const makeProject = (value = 0, policyValue = 0): Project =>
     projectPolicy: makeProjectPolicy(),
     projectPolicyRevision: revision(policyValue),
     revision: revision(value),
-    resourceSource: { _tag: "ConversationOnly" },
+    resourceSource: {
+      _tag: "Profile",
+      resourceProfileRef: "repo-default",
+      version: "1",
+    },
   });
 
 describe("project aggregate", () => {

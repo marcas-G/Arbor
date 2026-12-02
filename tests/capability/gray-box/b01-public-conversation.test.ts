@@ -9,6 +9,10 @@ import {
   ProductionDaemonService,
   TransportBoundary,
 } from "../../../apps/single-workspace/src/production.js";
+import {
+  makeProjectResourceProfilePort,
+  projectResourceProfilesFromEnvironment,
+} from "../../../apps/single-workspace/src/project-resource-profiles.js";
 import { makeStaticAuthenticator } from "../../../apps/single-workspace/src/transport/auth.js";
 import { startWebTransport } from "../../../apps/single-workspace/src/transport/server.js";
 import {
@@ -84,9 +88,16 @@ describe("B01 L2 — public Human Input to durable transcript", () => {
         const projectId = parse(ProjectId)(project.projectId);
         const requests: Array<Record<string, unknown>> = [];
         const client = makeRecordingProvider(assistantResponse, requests);
+        const projectResourceProfiles = makeProjectResourceProfilePort(
+          projectResourceProfilesFromEnvironment({
+            ARBOR_PROJECT_ROOT: directory,
+            ARBOR_PROJECT_PROFILE_VERSION: "1",
+          }),
+        );
         const app = buildSingleWorkspaceLayer({
           databaseFile,
           projectId,
+          projectResourceProfiles,
           modelCatalog,
           modelRef,
           provider: { adapterId: "provider-openai", client },
@@ -139,7 +150,11 @@ describe("B01 L2 — public Human Input to durable transcript", () => {
                     projectId: project.projectId,
                     actor: "user:local",
                     issuedAt: new Date().toISOString(),
-                    payload: publicProjectPayload(project),
+                    payload: publicProjectPayload(project, {
+                      _tag: "Profile",
+                      resourceProfileRef: "project-root",
+                      version: "1",
+                    }),
                   });
                   expect(created.status).toBe(200);
                   expect(created.payload.body?.resolution).toBe("Committed");

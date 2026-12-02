@@ -221,7 +221,7 @@ export const createFunctionalProject = async (
   const projectId = functionalId("prj");
   const rootWorkspaceId = functionalId("ws");
   const rootSessionId = functionalId("ses");
-  const mode = options.resourceSelection ?? "ConversationOnly";
+  const mode = options.resourceSelection ?? "Profile";
   let resourceSelection: Record<string, string>;
   if (mode === "ConversationOnly") {
     resourceSelection = { _tag: "ConversationOnly" };

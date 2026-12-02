@@ -361,6 +361,7 @@ export const StoryRegistryLive: Layer.Layer<
       }) as unknown as CommandHandler<unknown, unknown>,
       makeAcceptWorkOutcomeHandler({
         works,
+        workspaces,
         verifications,
         acceptances,
       }) as unknown as CommandHandler<unknown, unknown>,

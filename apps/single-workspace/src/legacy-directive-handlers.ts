@@ -20,8 +20,11 @@ import {
   CommandId,
   ExecutionId,
   parse,
+  READ_ONLY_SUBAGENT_ALLOWED_CAPABILITIES,
+  READ_ONLY_SUBAGENT_MOUNT_ACCESS,
   SessionId,
   ToolInvocationId,
+  validateReadOnlySubagentSpec,
 } from "@arbor/domain";
 import {
   AgentExecutionStateStore,
@@ -249,47 +252,75 @@ export const makeProposeChildWorkspaceHandler = (
     }).pipe(Effect.mapError(driverError)),
 });
 
-/** P6 `01` §3: SpawnSpecialist submits AdmitExecution(ExecutionBound) with
- * caller-preallocated ids (DID v1.7 G5); after StopExecution the current
- * execution's quiescence refuses new spawn admission (DID §3.4). */
+/** v2.0 BE-P0-17: `spawn_specialist` / `Specialist` is retired for new writes.
+ * Use `makeSpawnReadOnlySubagentHandler` (`spawn_agent` / `ReadOnlySubagent`)
+ * which enforces read-only mount (`--ro-bind`) and strictly read-only tools. */
 export const makeSpawnSpecialistHandler = (
-  dependencies: ProposeChildWorkspaceDependencies,
+  _dependencies: ProposeChildWorkspaceDependencies,
 ): LegacyDirectiveHandler => ({
   kind: "SpawnSpecialist",
+  handle: ({ directive }) => {
+    if (directive._tag !== "SpawnSpecialist") {
+      return Effect.succeed({
+        _tag: "Unsupported" as const,
+        reason: "not a SpawnSpecialist",
+      });
+    }
+    return Effect.succeed(
+      observation(
+        "Runtime",
+        "spawn_specialist is retired in v2.0; use spawn_agent (ReadOnlySubagent) with read-only mount and no write/shell tools",
+      ),
+    );
+  },
+});
+
+/** v2.0 BE-P0-17: Strictly read-only `ReadOnlySubagent` (`spawn_agent`).
+ * Enforces `ReadOnly` mount access (`--ro-bind`) and forbids `fs:write` / `shell:exec`. */
+export interface SpawnReadOnlySubagentHandler {
+  readonly kind: "SpawnReadOnlySubagent";
+  readonly handle: (input: {
+    readonly directive: {
+      readonly _tag: "SpawnReadOnlySubagent";
+      readonly spec: unknown;
+    };
+    readonly execution: Parameters<
+      LegacyDirectiveHandler["handle"]
+    >[0]["execution"];
+    readonly context: Parameters<
+      LegacyDirectiveHandler["handle"]
+    >[0]["context"];
+  }) => ReturnType<LegacyDirectiveHandler["handle"]>;
+}
+
+export const makeSpawnReadOnlySubagentHandler = (
+  dependencies: ProposeChildWorkspaceDependencies,
+): SpawnReadOnlySubagentHandler => ({
+  kind: "SpawnReadOnlySubagent",
   handle: ({ directive, execution, context }) =>
     Effect.gen(function* () {
-      if (directive._tag !== "SpawnSpecialist") {
-        return {
-          _tag: "Unsupported" as const,
-          reason: "not a SpawnSpecialist",
-        };
-      }
-      const spec = directive.spec as { mission?: unknown };
-      if (
-        typeof spec !== "object" ||
-        spec === null ||
-        typeof spec.mission !== "string" ||
-        spec.mission.length === 0
-      ) {
+      const validated = validateReadOnlySubagentSpec(directive.spec);
+      if (!validated.ok) {
         return observation(
           "Runtime",
-          "specialist spawn rejected: malformed SpecialistSpec payload",
+          `spawn_agent rejected: ${validated.error._tag === "AuthorityDenied" ? validated.error.reason : validated.error._tag}`,
         );
       }
       if (execution.stopRequestedAt !== null) {
         return observation(
           "Runtime",
-          "specialist spawn refused: execution is in quiescence (stop requested)",
+          "spawn_agent refused: execution is in quiescence (stop requested)",
         );
       }
+      const spec = validated.value;
       const executionId = parse(ExecutionId)(
-        `exe_${newUuid7("specialist", execution.executionId)}`,
+        `exe_${newUuid7("subagent", execution.executionId)}`,
       );
       const sessionId = parse(SessionId)(
-        `ses_${newUuid7("specialist", execution.executionId)}`,
+        `ses_${newUuid7("subagent", execution.executionId)}`,
       );
       const commandId = parse(CommandId)(
-        `cmd_${newUuid7("specialist-admit", execution.executionId)}`,
+        `cmd_${newUuid7("subagent-admit", execution.executionId)}`,
       );
       const payload = {
         _tag: "ExecutionBound" as const,
@@ -335,12 +366,12 @@ export const makeSpawnSpecialistHandler = (
             : "operational failure";
         return observation(
           "Runtime",
-          `specialist spawn rejected (non-fatal): ${reason}`,
+          `spawn_agent rejected (non-fatal): ${reason}`,
         );
       }
       return observation(
         "Runtime",
-        `specialist admitted ${executionId} (ExecutionBound, mission: ${spec.mission})`,
+        `ReadOnlySubagent admitted ${executionId} (mountAccess=${READ_ONLY_SUBAGENT_MOUNT_ACCESS}, capabilities=${spec.allowedCapabilities.join(",")}, mission: ${spec.mission})`,
       );
     }).pipe(Effect.mapError(driverError)),
 });
@@ -418,7 +449,10 @@ export const LegacyLegacyDirectiveHandlersLive: Layer.Layer<
               toolName: directive.intent.toolName,
               toolVersion,
               resourceSpaceIds: ["filesystem"],
-              allowedCapabilities: ["fs:read", "fs:write", "shell:exec"],
+              allowedCapabilities:
+                execution.binding._tag === "ExecutionBoundAgentBinding"
+                  ? [...READ_ONLY_SUBAGENT_ALLOWED_CAPABILITIES]
+                  : ["fs:read", "fs:write", "shell:exec"],
               controlBasisDigest: "slice",
               expiresAt: "2999-01-01T00:00:00.000Z",
               delegationDepth: 0,

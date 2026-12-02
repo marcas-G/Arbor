@@ -1,6 +1,6 @@
 # Provider 边界与支持矩阵
 
-更新日期：2026-11-28
+更新日期：2026-12-02
 
 本文是当前实现的工程导览和发布口径。它不修改 `docs/design/**` 的冻结合同。
 Provider 的“支持”必须同时满足协议实现、请求/响应能力、配置装配和
@@ -29,9 +29,9 @@ deployment 级资格证据；仅仅把模型名发送到一个兼容端点不构
 | DeepSeek compatible endpoint | `provider-openai` | 通过 Chat Completions 兼容端点；可配置 `thinking` 或 `reasoning_effort` | 可接入；不能把单次连接成功当作 reasoning/tool qualification |
 | Qwen compatible endpoint | `provider-openai` | 通过 OpenAI-compatible endpoint；可配置 `enable_thinking` | 可接入；具体模型和工具组合需单独资格 |
 | OpenRouter | `provider-openai` | 通过其 OpenAI-compatible endpoint；路由和站点 headers 由 deployment 配置 | 可接入；路由后的实际模型必须绑定并重新资格 |
-| OpenAI Responses API | 无 | `response.output`、reasoning items、`previous_response_id` 等 Responses wire contract 尚未有 adapter | Design Gap |
-| Anthropic Messages | 无 | content blocks、thinking blocks、tool_use/tool_result 与 Chat Completions 不同 | Design Gap |
-| Google Gemini `generateContent` | 无 | `contents/parts`, functionCall/functionResponse 和 thinking 配置需要独立翻译 | Design Gap |
+| OpenAI Responses API | `provider-openai-responses` | `response.output`、reasoning items、`previous_response_id`、流式与工具调用 | 已实现原生适配器；每个 deployment 仍需 L3 资格证据 |
+| Anthropic Messages | `provider-anthropic` | content blocks、thinking blocks、tool_use/tool_result、流式 SSE | 已实现原生适配器；每个 deployment 仍需 L3 资格证据 |
+| Google Gemini `generateContent` | `provider-gemini` | `contents/parts`、functionCall/functionResponse、thinking 配置与流式 | 已实现原生适配器；每个 deployment 仍需 L3 资格证据 |
 
 兼容端点的“可接入”只表示它们共享现有协议族的 transport 形状。它不声明
 供应商、模型、区域、路由结果或 reasoning round-trip 已通过资格。

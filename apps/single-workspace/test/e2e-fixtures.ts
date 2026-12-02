@@ -52,7 +52,11 @@ const build = () => {
           interfaces: [],
         },
         responsibilityRevision: 0,
-        resourceSelection: { _tag: "ConversationOnly" },
+        resourceSelection: {
+          _tag: "Profile",
+          resourceProfileRef: "project-root",
+          version: "1",
+        },
         agentBinding: {
           _tag: "ResponsibilityBoundAgentBinding",
           workspaceId: rootWorkspaceId,

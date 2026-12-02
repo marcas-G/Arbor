@@ -4,6 +4,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { assignWorkHandler } from "../../../apps/single-workspace/src/control-actions.js";
 import { buildSingleWorkspaceLayer } from "../../../apps/single-workspace/src/index.js";
+import {
+  makeProjectResourceProfilePort,
+  projectResourceProfilesFromEnvironment,
+} from "../../../apps/single-workspace/src/project-resource-profiles.js";
 import type { AgentActionHandlerInput } from "../../../packages/agent-runtime/src/index.js";
 import {
   CommandGateway,
@@ -288,6 +292,12 @@ describe("F23 exact-tuple receipt integrity", () => {
     const app = buildSingleWorkspaceLayer({
       databaseFile: database.databaseFilename,
       blobRoot: `${database.directory}/blobs`,
+      projectResourceProfiles: makeProjectResourceProfilePort(
+        projectResourceProfilesFromEnvironment({
+          ARBOR_PROJECT_ROOT: database.directory,
+          ARBOR_PROJECT_PROFILE_VERSION: "1",
+        }),
+      ),
     });
     const providerTurnId = parse(ProviderTurnId)(
       "ptn_018f2b3c-4d5e-7abc-8def-0123456789af",
@@ -602,6 +612,12 @@ describe("F23 exact-tuple receipt integrity", () => {
     const app = buildSingleWorkspaceLayer({
       databaseFile: database.databaseFilename,
       blobRoot: `${database.directory}/blobs`,
+      projectResourceProfiles: makeProjectResourceProfilePort(
+        projectResourceProfilesFromEnvironment({
+          ARBOR_PROJECT_ROOT: database.directory,
+          ARBOR_PROJECT_PROFILE_VERSION: "1",
+        }),
+      ),
     });
     const providerTurnId = parse(ProviderTurnId)(
       "ptn_018f2b3c-4d5e-7abc-8def-0123456789b1",

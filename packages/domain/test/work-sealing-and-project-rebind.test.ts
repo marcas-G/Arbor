@@ -77,7 +77,11 @@ const makeLegacyProject = (revision = 3): Project => ({
     projectPolicy: makeProjectPolicy({}),
     projectPolicyRevision: parse(Revision)(1),
     revision: parse(Revision)(revision),
-    resourceSource: { _tag: "ConversationOnly" },
+    resourceSource: {
+      _tag: "Profile",
+      resourceProfileRef: "repo-default",
+      version: "1",
+    },
   }),
   resourceSource: { _tag: "LegacyUnknown" },
 });

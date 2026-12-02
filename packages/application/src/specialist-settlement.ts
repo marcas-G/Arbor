@@ -5,6 +5,8 @@ import type {
   WorkspaceId,
 } from "@arbor/domain";
 import {
+  type ReadOnlySubagentSettled,
+  readOnlySubagentSettlementEntryKey,
   type SpecialistSettled,
   settlementFingerprint,
   specialistSettlementEntryKey,
@@ -43,11 +45,59 @@ export interface SpecialistSettlementDependencies {
   >;
 }
 
-/** P6 `01` §3 (D3). Admit a specialist settlement observation into the
- * parent Workspace Inbox. Dedup key = specialistExecutionId +
- * settlementFingerprint (replay-safe: at-least-once redelivery of the same
- * settlement is a no-op upsert; the Inbox keeps at most one entry per
- * key). */
+/** v2.0 ReadOnlySubagent settlement admission (replaces retired Specialist).
+ * Enters ONLY the parent Workspace Inbox projection with replay-safe dedup. */
+export interface ReadOnlySubagentSettlementAdmissionInput {
+  readonly subagentExecutionId: ExecutionId;
+  readonly parentWorkspaceId: WorkspaceId;
+  readonly settlement: ExecutionSettlement;
+  readonly summary: string;
+  readonly occurredAt: string;
+}
+
+export const admitReadOnlySubagentSettlement = (
+  input: ReadOnlySubagentSettlementAdmissionInput,
+  deps: SpecialistSettlementDependencies,
+): Effect.Effect<
+  AdmissionOutcome,
+  InboxProjectionStoreError,
+  TransactionScope
+> =>
+  Effect.gen(function* () {
+    const observation: ReadOnlySubagentSettled = {
+      _tag: "ReadOnlySubagentSettled",
+      subagentExecutionId: input.subagentExecutionId,
+      settlementFingerprint: settlementFingerprint(input.settlement),
+      summary: input.summary,
+    };
+    const entryKey = readOnlySubagentSettlementEntryKey(
+      observation.subagentExecutionId,
+      observation.settlementFingerprint,
+    );
+
+    const existing = yield* deps.inbox.countByKey(
+      input.parentWorkspaceId,
+      entryKey,
+    );
+    const deduplicated = existing > 0;
+
+    yield* deps.inbox.admitUpsert({
+      recipientWorkspaceId: input.parentWorkspaceId,
+      entryKey,
+      // Wire/SQLite/Web InboxEntryKind compatibility value; entryKey prefix "sub:" identifies ReadOnlySubagent.
+      kind: "SpecialistSettled",
+      summary: observation.summary,
+      admittedAt: input.occurredAt,
+    });
+
+    const wakeReason: WakeReason = { _tag: "InputArrived" };
+    return { entryKey, deduplicated, wakeReason };
+  });
+
+/**
+ * @deprecated Retired for new writes in v2.0; use `admitReadOnlySubagentSettlement`.
+ * Kept for read-only historical compatibility.
+ */
 export const admitSpecialistSettlement = (
   input: SpecialistSettlementAdmissionInput,
   deps: SpecialistSettlementDependencies,

@@ -1,6 +1,6 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Effect, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { P10_ATTENTION_CONSUMER_ID } from "../adapters/persistence-sqlite/src/index.js";
@@ -13,6 +13,10 @@ import {
   ProductionDaemonService,
   TransportBoundary,
 } from "../apps/single-workspace/src/production.js";
+import {
+  makeProjectResourceProfilePort,
+  projectResourceProfilesFromEnvironment,
+} from "../apps/single-workspace/src/project-resource-profiles.js";
 import { makeStaticAuthenticator } from "../apps/single-workspace/src/transport/auth.js";
 import {
   AuthorityResolverPort,
@@ -122,7 +126,11 @@ const createProjectPayload = (): CreateProjectPayload => ({
       interfaces: [],
     },
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: {
+      _tag: "Profile",
+      resourceProfileRef: "project-root",
+      version: "1",
+    },
     agentBinding: responsibilityBound(WORKSPACE),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -134,6 +142,12 @@ const buildLayer = (dbFile: string) =>
   buildSingleWorkspaceLayer({
     databaseFile: dbFile,
     projectId: PROJECT,
+    projectResourceProfiles: makeProjectResourceProfilePort(
+      projectResourceProfilesFromEnvironment({
+        ARBOR_PROJECT_ROOT: dirname(dbFile),
+        ARBOR_PROJECT_PROFILE_VERSION: "1",
+      }),
+    ),
     authenticator: makeStaticAuthenticator({
       "test-token": HUMAN,
       "local-view-token": parse(Principal)("user:local"),

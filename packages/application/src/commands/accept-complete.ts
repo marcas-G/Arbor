@@ -1,7 +1,9 @@
 import {
   type AcceptanceId,
+  type ChangesetDeliverable,
   completeWork,
   incrementOrdinal,
+  isWithinResponsibilityScope,
   isWorkCurrent,
   Revision,
   type VerificationId,
@@ -33,13 +35,31 @@ import {
  * repository failures remain typed through the command gateway.
  */
 
-// --- AcceptWorkOutcome (P8 `01` §4) -----------------------------------------
+// --- AcceptWorkOutcome (v2.0 atomic single-transaction closure) --------------
+
+export interface ChangesetMergePort {
+  readonly applyChangeset: (input: {
+    readonly childWorkspaceId: WorkspaceId;
+    readonly parentWorkspaceId: WorkspaceId;
+    readonly changeset: ChangesetDeliverable;
+  }) => Effect.Effect<
+    | { readonly _tag: "Merged" }
+    | {
+        readonly _tag: "Conflict";
+        readonly conflictedPaths: ReadonlyArray<string>;
+        readonly reason: string;
+      },
+    never
+  >;
+}
 
 export interface AcceptWorkOutcomePayload {
   readonly acceptanceId: AcceptanceId;
   readonly workId: WorkId;
   readonly targetWorkRevision: WorkRevision;
   readonly verificationId: VerificationId;
+  readonly changeset?: ChangesetDeliverable;
+  readonly allowOutOfScopeIntegration?: boolean;
 }
 
 export interface AcceptWorkOutcomeResult {
@@ -47,15 +67,24 @@ export interface AcceptWorkOutcomeResult {
   readonly workId: WorkId;
   readonly targetWorkRevision: WorkRevision;
   readonly verificationId: VerificationId;
+  readonly lifecycle: "Completed";
+  readonly clearedCurrentWork: boolean;
+  readonly changesetMerged?: boolean;
 }
 
 export interface AcceptWorkOutcomeDependencies {
-  readonly works: Pick<WorkRepositoryService, "findById">;
+  readonly works: Pick<WorkRepositoryService, "findById"> &
+    Partial<Pick<WorkRepositoryService, "completeIfRevision">>;
+  readonly workspaces?: Pick<
+    WorkspaceRepositoryService,
+    "findById" | "clearCurrentWorkIfRevision"
+  >;
   readonly verifications: Pick<VerificationRepositoryService, "findById">;
   readonly acceptances: Pick<
     AcceptanceRepositoryService,
     "insert" | "findByWorkRevision"
   >;
+  readonly changesetMerge?: ChangesetMergePort;
 }
 
 export const makeAcceptWorkOutcomeHandler = (
@@ -131,17 +160,111 @@ export const makeAcceptWorkOutcomeHandler = (
           workId: payload.workId,
         });
       }
+
+      const workspaceOption =
+        dependencies.workspaces === undefined
+          ? Option.none()
+          : yield* dependencies.workspaces.findById(work.workspaceId);
+
+      // v2.0 domains/02 §5: Root Workspace Work acceptance is strictly Human-only.
+      if (
+        Option.isSome(workspaceOption) &&
+        workspaceOption.value.parentWorkspaceId === null &&
+        !isHumanOriginatedPrincipal(context.principal)
+      ) {
+        return commandErr({
+          _tag: "AuthorityDenied",
+          reason:
+            "Root Workspace Work acceptance requires an authenticated Human principal",
+        });
+      }
+
+      // v2.0 domains/01 §3.2: Child Workspace changeset scope guard + atomic merge.
+      let changesetMerged: boolean | undefined;
+      if (
+        Option.isSome(workspaceOption) &&
+        workspaceOption.value.parentWorkspaceId !== null &&
+        payload.changeset !== undefined
+      ) {
+        const workspace = workspaceOption.value;
+        const parentWorkspaceId = workspace.parentWorkspaceId;
+        if (parentWorkspaceId === null) {
+          return commandErr({
+            _tag: "AuthorityDenied",
+            reason: "Root Workspace cannot merge a child changeset",
+          });
+        }
+        const scopeMatches =
+          payload.changeset.withinResponsibilityScope &&
+          (workspace.responsibilityScope === undefined ||
+            isWithinResponsibilityScope(
+              payload.changeset.changedPaths,
+              workspace.responsibilityScope,
+            ));
+        if (!scopeMatches && payload.allowOutOfScopeIntegration !== true) {
+          return commandErr({
+            _tag: "AuthorityDenied",
+            reason:
+              "Child changeset modifies paths outside ResponsibilityScope; explicit allowOutOfScopeIntegration: true governance confirmation required",
+          });
+        }
+        if (dependencies.changesetMerge !== undefined) {
+          const mergeOutcome =
+            yield* dependencies.changesetMerge.applyChangeset({
+              childWorkspaceId: workspace.workspaceId,
+              parentWorkspaceId,
+              changeset: payload.changeset,
+            });
+          if (mergeOutcome._tag === "Conflict") {
+            return commandErr({
+              _tag: "AuthorityDenied",
+              reason: `ChangesetMergeConflict: ${mergeOutcome.reason} (${mergeOutcome.conflictedPaths.join(", ")})`,
+            });
+          }
+          changesetMerged = true;
+        }
+      }
+
+      const acceptanceRecord = {
+        acceptanceId: payload.acceptanceId,
+        workId: payload.workId,
+        targetWorkRevision: payload.targetWorkRevision,
+        verificationId: payload.verificationId,
+        actor: envelope.actor,
+        acceptedAt: envelope.issuedAt,
+      };
+      const completed = completeWork(work, verification, acceptanceRecord);
+      if (!completed.ok) {
+        return commandErr(completed.error);
+      }
+
       yield* dependencies.acceptances.insert(
-        {
-          acceptanceId: payload.acceptanceId,
-          workId: payload.workId,
-          targetWorkRevision: payload.targetWorkRevision,
-          verificationId: payload.verificationId,
-          actor: envelope.actor,
-          acceptedAt: envelope.issuedAt,
-        },
+        acceptanceRecord,
         envelope.projectId,
       );
+
+      // v2.0 atomic single-transaction closure: complete Work and clear
+      // Workspace.currentWorkId in the same SQLite transaction (no Accepted-but-Open state).
+      if (dependencies.works.completeIfRevision !== undefined) {
+        yield* dependencies.works.completeIfRevision(
+          payload.workId,
+          work.revision,
+        );
+      }
+      let clearedCurrentWork = false;
+      if (
+        dependencies.workspaces !== undefined &&
+        Option.isSome(workspaceOption) &&
+        isWorkCurrent(work, workspaceOption.value.currentWorkId)
+      ) {
+        const workspace = workspaceOption.value;
+        yield* dependencies.workspaces.clearCurrentWorkIfRevision(
+          workspace.workspaceId,
+          workspace.revision,
+          incrementOrdinal(Revision)(workspace.revision),
+        );
+        clearedCurrentWork = true;
+      }
 
       const events: PendingDomainEvent[] = [
         {
@@ -160,13 +283,29 @@ export const makeAcceptWorkOutcomeHandler = (
             actor: envelope.actor,
           },
         },
+        {
+          projectId: envelope.projectId,
+          eventType: "WorkCompleted",
+          eventVersion: 1,
+          occurredAt: envelope.issuedAt,
+          aggregateRef: payload.workId,
+          actor: envelope.actor,
+          causedByCommandId: envelope.commandId,
+          payload: {
+            workId: payload.workId,
+            workspaceId: work.workspaceId,
+            revision: work.revision,
+            clearedCurrentWork,
+            ...(changesetMerged === undefined ? {} : { changesetMerged }),
+          },
+        },
       ];
 
       // P10 `06` §2: AcceptWorkOutcome is one of the four human-originated
       // mutating governance commands — the fact is emitted ONLY for a
       // human-originated submitting principal (provenance
       // AuthenticatedHuman, DID §8.4A); agent submissions emit nothing.
-      // Same semantic transaction as WorkOutcomeAccepted.
+      // Same semantic transaction as WorkOutcomeAccepted + WorkCompleted.
       if (isHumanOriginatedPrincipal(context.principal)) {
         events.push(
           emitHumanIntervention({
@@ -187,6 +326,9 @@ export const makeAcceptWorkOutcomeHandler = (
           workId: payload.workId,
           targetWorkRevision: payload.targetWorkRevision,
           verificationId: payload.verificationId,
+          lifecycle: "Completed",
+          clearedCurrentWork,
+          ...(changesetMerged === undefined ? {} : { changesetMerged }),
         },
         events,
       });

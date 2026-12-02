@@ -11,6 +11,10 @@ import {
   ProductionDaemonService,
   TransportBoundary,
 } from "../src/production.js";
+import {
+  makeProjectResourceProfilePort,
+  projectResourceProfilesFromEnvironment,
+} from "../src/project-resource-profiles.js";
 import { makeStaticAuthenticator } from "../src/transport/auth.js";
 import {
   startWebTransport,
@@ -57,7 +61,15 @@ beforeAll(async () => {
   fixture = fixtureFactory.create();
   dir = mkdtempSync(join(tmpdir(), "arbor-p13-e2e-"));
   dist = join(dir, "dist");
+  const projectRoot = join(dir, "workspace");
   mkdirSync(join(dist, "assets"), { recursive: true });
+  mkdirSync(projectRoot, { recursive: true });
+  const projectResourceProfiles = makeProjectResourceProfilePort(
+    projectResourceProfilesFromEnvironment({
+      ARBOR_PROJECT_ROOT: projectRoot,
+      ARBOR_PROJECT_PROFILE_VERSION: "1",
+    }),
+  );
   writeFileSync(
     join(dist, "index.html"),
     "<!doctype html><title>arbor-p13</title>",
@@ -79,6 +91,7 @@ beforeAll(async () => {
               }),
               buildSingleWorkspaceLayer({
                 databaseFile: schema44DatabaseFile(),
+                projectResourceProfiles,
                 authenticator: makeStaticAuthenticator({
                   [TOKEN]: HUMAN,
                   [READ_TOKEN]: parse(Principal)("user:local"),
@@ -108,6 +121,7 @@ beforeAll(async () => {
       }),
       buildSingleWorkspaceLayer({
         databaseFile: schema44DatabaseFile(),
+        projectResourceProfiles,
         authenticator: makeStaticAuthenticator({
           [TOKEN]: HUMAN,
           [READ_TOKEN]: parse(Principal)("user:local"),

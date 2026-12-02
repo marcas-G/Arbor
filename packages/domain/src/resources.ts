@@ -137,7 +137,174 @@ export interface ResourceOwnershipClaim {
   readonly region: CanonicalResourceRegion;
 }
 
-/** P1/P4 effective canonical ownership set. */
+/** v2.0 physical execution root of a Workspace (03 §2.2, domains/01 §2). */
+export type WorkspaceIsolationRoot =
+  | { readonly _tag: "ProjectRootDirect"; readonly hostRealPath: string }
+  | {
+      readonly _tag: "IsolatedGitWorktree";
+      readonly worktreePath: string;
+      readonly branchName: string;
+      readonly baseCommitSha: string;
+    }
+  | {
+      readonly _tag: "IsolatedSnapshotCopy";
+      readonly copyPath: string;
+      readonly baseSnapshotDigest: string;
+    };
+
+/** v2.0 Child Workspace deliverable write scope (03 §2.2, domains/01 §3.1). */
+export interface ResponsibilityScope {
+  /** Workspace-relative globs allowed in changeset deliverables; ["**"] allows all paths. */
+  readonly allowedWriteGlobs: ReadonlyArray<string>;
+}
+
+/** v2.0 immutable changeset deliverable produced by a Child Workspace (domains/01 §3.1). */
+export interface ChangesetDeliverable {
+  readonly baseSnapshotRef: string;
+  readonly headSnapshotRef: string;
+  readonly changedPaths: ReadonlyArray<string>;
+  readonly diffBlobRef: string;
+  readonly withinResponsibilityScope: boolean;
+  readonly outOfScopePaths: ReadonlyArray<string>;
+}
+
+export const DEFAULT_RESPONSIBILITY_SCOPE: ResponsibilityScope = {
+  allowedWriteGlobs: ["**"],
+};
+
+export const MAX_WORKSPACE_DEPTH = 4;
+
+const trimTrailingSlashes = (value: string): string => {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
+};
+
+const trimLeadingSlashesAndDot = (value: string): string => {
+  let start = 0;
+  while (start < value.length) {
+    if (value[start] === "/") {
+      start += 1;
+    } else if (value[start] === "." && value[start + 1] === "/") {
+      start += 2;
+    } else {
+      break;
+    }
+  }
+  return value.slice(start);
+};
+
+export const workspaceIsolationTreePath = (
+  dataDir: string,
+  workspaceId: WorkspaceId,
+): string => {
+  const trimmed = trimTrailingSlashes(dataDir);
+  return `${trimmed}/workspaces/${workspaceId}/tree`;
+};
+
+export const workspaceIsolationBranchName = (
+  workspaceId: WorkspaceId,
+): string => `arbor/${workspaceId}`;
+
+export const normalizeWorkspaceRelativePath = (
+  rawPath: string,
+): string | null => {
+  const slashNormalized = trimTrailingSlashes(
+    trimLeadingSlashesAndDot(rawPath.replaceAll("\\", "/")),
+  );
+  if (slashNormalized.length === 0) return null;
+  const segments = slashNormalized.split("/");
+  if (
+    segments.some(
+      (segment) => segment.length === 0 || segment === "." || segment === "..",
+    )
+  ) {
+    return null;
+  }
+  return segments.join("/");
+};
+
+const REGEX_META_CHARS = new Set([
+  ".",
+  "+",
+  "^",
+  "$",
+  "{",
+  "}",
+  "(",
+  ")",
+  "|",
+  "[",
+  "]",
+  "\\",
+]);
+
+const escapeRegexChar = (char: string): string =>
+  REGEX_META_CHARS.has(char) ? `\\${char}` : char;
+
+const globToRegExp = (rawGlob: string): RegExp | null => {
+  const normalized = trimTrailingSlashes(
+    trimLeadingSlashesAndDot(rawGlob.replaceAll("\\", "/")),
+  );
+  if (normalized.length === 0) return null;
+  let pattern = "^";
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i] ?? "";
+    const next = normalized[i + 1];
+    if (ch === "*" && next === "*") {
+      const after = normalized[i + 2];
+      if (after === "/") {
+        pattern += "(?:.*/)?";
+        i += 2;
+      } else {
+        pattern += ".*";
+        i += 1;
+      }
+    } else if (ch === "*") {
+      pattern += "[^/]*";
+    } else if (ch === "?") {
+      pattern += "[^/]";
+    } else {
+      pattern += escapeRegexChar(ch);
+    }
+  }
+  pattern += "$";
+  return new RegExp(pattern, "u");
+};
+
+export const matchesResponsibilityGlob = (
+  relativePath: string,
+  glob: string,
+): boolean => {
+  const normalizedPath = normalizeWorkspaceRelativePath(relativePath);
+  if (normalizedPath === null) return false;
+  const regex = globToRegExp(glob);
+  if (regex === null) return false;
+  return regex.test(normalizedPath);
+};
+
+export const outOfScopeChangedPaths = (
+  changedPaths: ReadonlyArray<string>,
+  scope: ResponsibilityScope,
+): ReadonlyArray<string> =>
+  changedPaths.filter(
+    (path) =>
+      !scope.allowedWriteGlobs.some((glob) =>
+        matchesResponsibilityGlob(path, glob),
+      ),
+  );
+
+export const isWithinResponsibilityScope = (
+  changedPaths: ReadonlyArray<string>,
+  scope: ResponsibilityScope,
+): boolean => outOfScopeChangedPaths(changedPaths, scope).length === 0;
+
+/**
+ * @deprecated Retired for new writes in v2.0 (replaced by `WorkspaceIsolationRoot` + `ResponsibilityScope`).
+ * Kept for read-only historical compatibility and audit decoders.
+ */
 export interface OwnershipRegion {
   readonly allow: CanonicalResourceRegion;
   readonly exclusions: ReadonlyArray<CanonicalResourceRegion>;
