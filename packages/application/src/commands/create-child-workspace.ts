@@ -431,7 +431,9 @@ export const makeCreateChildWorkspaceHandler = (
           projectId: envelope.projectId,
           parentWorkspaceId: payload.parentWorkspaceId,
           primarySessionId: payload.primarySession.sessionId,
-          responsibilityScope: resolvedScope,
+          ...(payload.responsibilityScope === undefined
+            ? {}
+            : { responsibilityScope: resolvedScope }),
           ...(resolvedIsolationRoot === undefined
             ? {}
             : { isolationRoot: resolvedIsolationRoot }),

@@ -174,11 +174,33 @@ export const DEFAULT_RESPONSIBILITY_SCOPE: ResponsibilityScope = {
 
 export const MAX_WORKSPACE_DEPTH = 4;
 
+const trimTrailingSlashes = (value: string): string => {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
+};
+
+const trimLeadingSlashesAndDot = (value: string): string => {
+  let start = 0;
+  while (start < value.length) {
+    if (value[start] === "/") {
+      start += 1;
+    } else if (value[start] === "." && value[start + 1] === "/") {
+      start += 2;
+    } else {
+      break;
+    }
+  }
+  return value.slice(start);
+};
+
 export const workspaceIsolationTreePath = (
   dataDir: string,
   workspaceId: WorkspaceId,
 ): string => {
-  const trimmed = dataDir.replace(/\/+$/u, "");
+  const trimmed = trimTrailingSlashes(dataDir);
   return `${trimmed}/workspaces/${workspaceId}/tree`;
 };
 
@@ -189,11 +211,9 @@ export const workspaceIsolationBranchName = (
 export const normalizeWorkspaceRelativePath = (
   rawPath: string,
 ): string | null => {
-  const slashNormalized = rawPath
-    .replaceAll("\\", "/")
-    .replace(/^\.\/+/u, "")
-    .replace(/^\/+/u, "")
-    .replace(/\/+$/u, "");
+  const slashNormalized = trimTrailingSlashes(
+    trimLeadingSlashesAndDot(rawPath.replaceAll("\\", "/")),
+  );
   if (slashNormalized.length === 0) return null;
   const segments = slashNormalized.split("/");
   if (
@@ -206,15 +226,28 @@ export const normalizeWorkspaceRelativePath = (
   return segments.join("/");
 };
 
+const REGEX_META_CHARS = new Set([
+  ".",
+  "+",
+  "^",
+  "$",
+  "{",
+  "}",
+  "(",
+  ")",
+  "|",
+  "[",
+  "]",
+  "\\",
+]);
+
 const escapeRegexChar = (char: string): string =>
-  char.replace(/[.+^${}()|[\]\\]/u, "\\$&");
+  REGEX_META_CHARS.has(char) ? `\\${char}` : char;
 
 const globToRegExp = (rawGlob: string): RegExp | null => {
-  const normalized = rawGlob
-    .replaceAll("\\", "/")
-    .replace(/^\.\/+/u, "")
-    .replace(/^\/+/u, "")
-    .replace(/\/+$/u, "");
+  const normalized = trimTrailingSlashes(
+    trimLeadingSlashesAndDot(rawGlob.replaceAll("\\", "/")),
+  );
   if (normalized.length === 0) return null;
   let pattern = "^";
   for (let i = 0; i < normalized.length; i += 1) {

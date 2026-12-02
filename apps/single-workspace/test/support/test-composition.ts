@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import type {
   CanonicalProviderEvent,
   ProviderFailureKind,
@@ -9,6 +10,10 @@ import {
   TrustedLocalProcessPortLive,
 } from "../../../../packages/testkit/src/index.js";
 import type { SingleWorkspaceConfig } from "../../src/composition.js";
+import {
+  makeProjectResourceProfilePort,
+  projectResourceProfilesFromEnvironment,
+} from "../../src/project-resource-profiles.js";
 import { buildRuntimeLayerWithTestDoubles } from "../../src/runtime-layer-factory.js";
 
 export interface TestSingleWorkspaceConfig extends SingleWorkspaceConfig {
@@ -23,7 +28,21 @@ export const buildTestSingleWorkspaceLayer = (
     readonly allowTrustedLocalForFunctionalTests?: boolean;
   },
 ) => {
-  const { providerTurns, providerFailures, ...productionConfig } = config;
+  const { providerTurns, providerFailures, ...rawProductionConfig } = config;
+  const productionConfig: SingleWorkspaceConfig =
+    rawProductionConfig.projectResourceProfiles !== undefined ||
+    rawProductionConfig.databaseFile === undefined ||
+    rawProductionConfig.databaseFile === ":memory:"
+      ? rawProductionConfig
+      : {
+          ...rawProductionConfig,
+          projectResourceProfiles: makeProjectResourceProfilePort(
+            projectResourceProfilesFromEnvironment({
+              ARBOR_PROJECT_ROOT: dirname(rawProductionConfig.databaseFile),
+              ARBOR_PROJECT_PROFILE_VERSION: "1",
+            }),
+          ),
+        };
   const hasScript =
     providerTurns !== undefined || providerFailures !== undefined;
   return buildRuntimeLayerWithTestDoubles(productionConfig, {

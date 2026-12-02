@@ -210,7 +210,6 @@ describe("CreateChildWorkspace", () => {
         projectId: projectA,
         parentWorkspaceId: rootWorkspace,
         primarySessionId: childSession,
-        responsibilityScope: { allowedWriteGlobs: ["**"] },
       });
     }
     expect(child[0]?.parent_workspace_id).toBe(rootWorkspace);

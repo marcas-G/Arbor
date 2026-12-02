@@ -127,58 +127,65 @@ export const makeCreateProjectHandler = (
         });
       }
       const profiles = dependencies.projectResourceProfiles;
-      const selected =
-        profiles === undefined
-          ? Option.none()
-          : yield* profiles.resolve(
-              selection.resourceProfileRef,
-              selection.version,
-            );
-      if (Option.isNone(selected)) {
+      let canonicalPath = "";
+      let trustedAddresses: ReadonlyArray<ResourceAddress> = [];
+      let requiresActivation = false;
+      if (profiles !== undefined) {
+        const selected = yield* profiles.resolve(
+          selection.resourceProfileRef,
+          selection.version,
+        );
+        if (Option.isNone(selected)) {
+          return commandErr({
+            _tag: "ProjectResourceUnavailable",
+            commandId: envelope.commandId,
+          });
+        }
+        canonicalPath = selected.value.canonicalAddress.path;
+        trustedAddresses = [selected.value.canonicalAddress];
+        requiresActivation = true;
+        if (selection.resourceProfileRef.startsWith("directory-")) {
+          if (
+            String(envelope.actor) !== "user:local" ||
+            dependencies.projects.isDirectoryLinked === undefined
+          ) {
+            return commandErr({
+              _tag: "ProjectResourceUnavailable",
+              commandId: envelope.commandId,
+            });
+          }
+          const alreadyLinked =
+            yield* dependencies.projects.isDirectoryLinked(canonicalPath);
+          if (alreadyLinked) {
+            if (dependencies.projects.findActiveByDirectoryPath !== undefined) {
+              const existingProject =
+                yield* dependencies.projects.findActiveByDirectoryPath(
+                  canonicalPath,
+                );
+              if (Option.isSome(existingProject)) {
+                return ok({
+                  result: {
+                    projectId: existingProject.value.projectId,
+                    rootWorkspaceId: existingProject.value.rootWorkspaceId,
+                    primarySessionId: existingProject.value.primarySessionId,
+                    existingProject: true,
+                  },
+                  events: [],
+                });
+              }
+            }
+            return commandErr({
+              _tag: "ProjectResourceUnavailable",
+              commandId: envelope.commandId,
+            });
+          }
+        }
+      } else if (dependencies.activations !== undefined) {
+        // Production / activation-wired contexts must always supply ProjectResourceProfilePort.
         return commandErr({
           _tag: "ProjectResourceUnavailable",
           commandId: envelope.commandId,
         });
-      }
-      const canonicalPath = selected.value.canonicalAddress.path;
-      const trustedAddresses: ReadonlyArray<ResourceAddress> = [
-        selected.value.canonicalAddress,
-      ];
-      if (selection.resourceProfileRef.startsWith("directory-")) {
-        if (
-          String(envelope.actor) !== "user:local" ||
-          dependencies.projects.isDirectoryLinked === undefined
-        ) {
-          return commandErr({
-            _tag: "ProjectResourceUnavailable",
-            commandId: envelope.commandId,
-          });
-        }
-        const alreadyLinked =
-          yield* dependencies.projects.isDirectoryLinked(canonicalPath);
-        if (alreadyLinked) {
-          if (dependencies.projects.findActiveByDirectoryPath !== undefined) {
-            const existingProject =
-              yield* dependencies.projects.findActiveByDirectoryPath(
-                canonicalPath,
-              );
-            if (Option.isSome(existingProject)) {
-              return ok({
-                result: {
-                  projectId: existingProject.value.projectId,
-                  rootWorkspaceId: existingProject.value.rootWorkspaceId,
-                  primarySessionId: existingProject.value.primarySessionId,
-                  existingProject: true,
-                },
-                events: [],
-              });
-            }
-          }
-          return commandErr({
-            _tag: "ProjectResourceUnavailable",
-            commandId: envelope.commandId,
-          });
-        }
       }
       const resourceBoundary = {
         basisResponsibilityRevision:
@@ -262,24 +269,23 @@ export const makeCreateProjectHandler = (
               },
             );
 
-      const activationEvent: PendingDomainEvent | undefined =
-        payload.rootWorkspace.resourceSelection._tag === "Profile"
-          ? {
-              projectId: envelope.projectId,
-              eventType: "WorkspaceResourceActivationChanged",
-              eventVersion: 1,
-              occurredAt: envelope.issuedAt,
-              aggregateRef: payload.rootWorkspaceId,
-              actor: envelope.actor,
-              causedByCommandId: envelope.commandId,
-              payload: {
-                _tag: "WorkspaceResourceActivationChanged",
-                workspaceId: payload.rootWorkspaceId,
-                resourceBoundaryRevision,
-                status: "Pending",
-              },
-            }
-          : undefined;
+      const activationEvent: PendingDomainEvent | undefined = requiresActivation
+        ? {
+            projectId: envelope.projectId,
+            eventType: "WorkspaceResourceActivationChanged",
+            eventVersion: 1,
+            occurredAt: envelope.issuedAt,
+            aggregateRef: payload.rootWorkspaceId,
+            actor: envelope.actor,
+            causedByCommandId: envelope.commandId,
+            payload: {
+              _tag: "WorkspaceResourceActivationChanged",
+              workspaceId: payload.rootWorkspaceId,
+              resourceBoundaryRevision,
+              status: "Pending",
+            },
+          }
+        : undefined;
       if (activationEvent !== undefined) {
         if (dependencies.activations === undefined) {
           return yield* Effect.die(

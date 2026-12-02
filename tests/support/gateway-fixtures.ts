@@ -90,8 +90,8 @@ export const seedProjectViaGateway = (args: {
         responsibilityRevision: parse(ResponsibilityRevision)(0),
         resourceSelection: {
           _tag: "Profile",
-          resourceProfileRef: "test-profile",
-          version: "v1",
+          resourceProfileRef: "project-root",
+          version: "1",
         },
         agentBinding: responsibilityBound(args.rootWorkspaceId),
         workspacePolicy: makeWorkspacePolicy(),
@@ -207,31 +207,7 @@ export const makeGovernanceCommandRegistryLive = (options: {
       const messages = yield* MessageStore;
       const deliverables = yield* DeliverableRepository;
       const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-        ...makeP1CommandHandlers({
-          projects,
-          workspaces,
-          sessions,
-          works,
-          projectResourceProfiles: {
-            list: () => Effect.succeed([]),
-            resolve: (ref, version) =>
-              Effect.succeed(
-                Option.some({
-                  resourceProfileRef: ref,
-                  version,
-                  displayName: "test",
-                  available: true as const,
-                  canonicalAddress: {
-                    _tag: "FileTree" as const,
-                    path: "/tmp/arbor-test-project",
-                  },
-                }),
-              ),
-          },
-          activations: {
-            insertPending: () => Effect.void,
-          } as unknown as import("../../packages/ports/src/index.js").WorkspaceResourceActivationStoreService,
-        }),
+        ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
         ...makeP2CommandHandlers({
           projects,
           workspaces,

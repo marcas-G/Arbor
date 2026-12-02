@@ -101,7 +101,7 @@ const secretProjectPayload = (): CreateProjectPayload => ({
     resourceSelection: {
       _tag: "Profile",
       resourceProfileRef: "project-root",
-      version: "v1",
+      version: "1",
     },
     agentBinding: responsibilityBound(secretWorkspaceId),
     workspacePolicy: makeWorkspacePolicy(),
