@@ -13,6 +13,7 @@ import {
   sourceFingerprint,
 } from "../cli/user-runtime.mjs";
 import { resolveAndInstallNode } from "./build-linux-release-node.mjs";
+import { generateCycloneDxSbom } from "./generate-sbom.mjs";
 
 const {
   copyFileSync,
@@ -530,7 +531,9 @@ export async function packageRelease(options) {
     const host = `linux-${process.arch}`;
     const artifacts = Object.fromEntries(
       options.platforms.map((platform) => {
-        const filename = `arbor-${options.version}-${platform}.tar.gz`;
+        const base = `arbor-${options.version}-${platform}`;
+        const filename = `${base}.tar.gz`;
+        const sbom = `${base}.sbom.cdx.json`;
         const explicit =
           platform === "linux-x64" ? options.nodeX64 : options.nodeArm64;
         const nodeSource =
@@ -543,6 +546,8 @@ export async function packageRelease(options) {
           {
             filename,
             sha256File: `${filename}.sha256`,
+            sbom,
+            sbomSha256File: `${sbom}.sha256`,
             nodeVersion: `v${NODE_VERSION}`,
             nodeSource,
           },
@@ -582,6 +587,7 @@ export async function packageRelease(options) {
     execFileSync("pnpm", deployArgs, { cwd: options.root, stdio: "inherit" });
 
     const artifacts = {};
+    const sha256Entries = [];
     for (const platform of options.platforms) {
       const base = `arbor-${options.version}-${platform}`;
       const bundle = join(staging, base);
@@ -616,6 +622,11 @@ export async function packageRelease(options) {
       if (existsSync(archivePath)) {
         throw new Error(`Release artifact already exists: ${archivePath}`);
       }
+      const sbomFilename = `${base}.sbom.cdx.json`;
+      const sbomPath = join(options.output, sbomFilename);
+      if (existsSync(sbomPath)) {
+        throw new Error(`Release SBOM already exists: ${sbomPath}`);
+      }
       execFileSync("tar", ["-czf", archivePath, "-C", staging, base], {
         stdio: "inherit",
       });
@@ -625,14 +636,43 @@ export async function packageRelease(options) {
         join(options.output, shaFile),
         `${checksum}  ${archiveFilename}\n`,
       );
+      sha256Entries.push({ checksum, filename: archiveFilename });
+
+      const sbom = generateCycloneDxSbom({
+        bundleDir: bundle,
+        version: options.version,
+        commit: head,
+        platform,
+        nodeVersion: NODE_VERSION,
+      });
+      writeJson(sbomPath, sbom);
+      const sbomChecksum = sha256File(sbomPath);
+      const sbomShaFile = `${sbomFilename}.sha256`;
+      writeFileSync(
+        join(options.output, sbomShaFile),
+        `${sbomChecksum}  ${sbomFilename}\n`,
+      );
+      sha256Entries.push({ checksum: sbomChecksum, filename: sbomFilename });
+
       artifacts[platform] = {
         filename: archiveFilename,
         sha256: checksum,
         sha256File: shaFile,
+        sbom: sbomFilename,
+        sbomSha256: sbomChecksum,
+        sbomSha256File: sbomShaFile,
         sizeBytes: statSync(archivePath).size,
         nodeVersion: `v${NODE_VERSION}`,
       };
     }
+
+    sha256Entries.sort((a, b) =>
+      a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0,
+    );
+    writeFileSync(
+      join(options.output, "SHA256SUMS"),
+      `${sha256Entries.map((e) => `${e.checksum}  ${e.filename}`).join("\n")}\n`,
+    );
 
     const topManifest = buildReleaseManifest({
       version: options.version,
