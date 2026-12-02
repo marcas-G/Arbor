@@ -1,10 +1,10 @@
 {
   "auditMetadata": {
-    "commit": "538ba9587e42d267714c36ef053480d28244ad54",
-    "shortCommit": "538ba958",
-    "branch": "refactor/architecture-convergence-batch-1",
+    "commit": "5991b43e9dc8d1ddc1e3c102a6e342c02e992797",
+    "shortCommit": "5991b43e",
+    "branch": "docs/refresh-architecture-audit",
     "gitDirty": false,
-    "generatedAt": "2026-12-02T11:56:24.770Z",
+    "generatedAt": "2026-12-02T12:49:09.852Z",
     "reproduceCommand": "pnpm audit:architecture",
     "scope": {
       "includedProductionGlobs": [
