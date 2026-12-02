@@ -256,6 +256,24 @@ export const resolveInvocationAuthority = (
       if (effectiveMode === "Bypass") {
         needsApproval = false;
       } else if (
+        context.independentVerificationTarget !== undefined &&
+        intent.toolName === "shell"
+      ) {
+        const command = extractShellCommand(intent.argumentsJson);
+        if (command !== null) {
+          const classified = classifyShellCommand(command, { mode: "Ask" });
+          const isHighRisk = classified.riskTags.some(
+            (tag) =>
+              tag === "PrivilegeOrDestructive" ||
+              tag === "OutboundWrite" ||
+              tag === "PackagePublish" ||
+              tag === "NetworkTransfer",
+          );
+          if (classified.decision !== "Deny" && !isHighRisk) {
+            needsApproval = false;
+          }
+        }
+      } else if (
         effectiveMode === "Ask" &&
         intent.toolName === "shell" &&
         rememberedShellPatterns.length > 0

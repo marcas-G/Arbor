@@ -5,6 +5,7 @@ import {
   type WebSearchProviderKind,
 } from "@arbor/ports";
 import { Effect } from "effect";
+import { boundedJsonObservation, truncateHeadTail } from "../runtime/errors.js";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import {
   type NetworkRequestResponse,
@@ -235,21 +236,58 @@ export const websearchExecutor: ToolExecutor = {
             resultRef: null,
           }),
           onSuccess: (value) => {
-            const truncated = value.results.length > maxResults;
+            const countTruncated = value.results.length > maxResults;
             const boundedResults = value.results.slice(0, maxResults);
             const sourceUrls = boundedResults.map((result) => result.url);
+            const fullRawText = JSON.stringify({
+              providerKind: value.providerKind,
+              querySummary: query.slice(0, 200),
+              sourceUrls,
+              results: boundedResults,
+              untrustedExternalContent: true,
+              provenance: "ExternalUntrustedWebContent",
+              truncated: countTruncated,
+            });
             return {
               settlement: { _tag: "Success" as const },
-              observation: bounded(
-                JSON.stringify({
-                  providerKind: value.providerKind,
-                  querySummary: query.slice(0, 200),
-                  sourceUrls,
-                  results: boundedResults,
-                  untrustedExternalContent: true,
-                  provenance: "ExternalUntrustedWebContent",
-                  truncated,
-                }),
+              observation: boundedJsonObservation(
+                (budget) => {
+                  const perResultBudget =
+                    boundedResults.length > 0
+                      ? Math.floor(budget / boundedResults.length)
+                      : budget;
+                  let snippetTruncated = false;
+                  const trimmedResults = boundedResults.map((item) => {
+                    const snippet = truncateHeadTail(
+                      item.snippet,
+                      Math.max(
+                        0,
+                        perResultBudget - item.title.length - item.url.length,
+                      ),
+                      { headRatio: 0.7 },
+                    );
+                    if (snippet.truncated) snippetTruncated = true;
+                    return {
+                      title: item.title,
+                      url: item.url,
+                      snippet: snippet.text,
+                    };
+                  });
+                  const truncated = countTruncated || snippetTruncated;
+                  return {
+                    value: {
+                      providerKind: value.providerKind,
+                      querySummary: query.slice(0, 200),
+                      sourceUrls,
+                      results: trimmedResults,
+                      untrustedExternalContent: true,
+                      provenance: "ExternalUntrustedWebContent",
+                      truncated,
+                    },
+                    truncated,
+                  };
+                },
+                { fullRawText },
               ),
               resultRef: null,
             };

@@ -19,12 +19,21 @@ const resolveHost = async (
   const cancel = () => resolver.cancel();
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    const values = await Promise.all([
+    const [ipv4Result, ipv6Result] = await Promise.allSettled([
       resolver.resolve4(hostname),
       resolver.resolve6(hostname),
     ]);
     signal.throwIfAborted();
-    return [...values[0], ...values[1]];
+    const addresses = [
+      ...(ipv4Result.status === "fulfilled" ? ipv4Result.value : []),
+      ...(ipv6Result.status === "fulfilled" ? ipv6Result.value : []),
+    ];
+    if (addresses.length === 0) {
+      if (ipv4Result.status === "rejected") throw ipv4Result.reason;
+      if (ipv6Result.status === "rejected") throw ipv6Result.reason;
+      throw new Error("DNS resolution returned no addresses");
+    }
+    return addresses;
   } finally {
     signal.removeEventListener("abort", cancel);
   }

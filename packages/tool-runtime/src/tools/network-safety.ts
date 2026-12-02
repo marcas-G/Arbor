@@ -11,6 +11,11 @@ const deniedV4 = [
   ["224.0.0.0", 4],
   ["240.0.0.0", 4],
 ] as const;
+const stripIpv6Brackets = (address: string): string =>
+  address.startsWith("[") && address.endsWith("]")
+    ? address.slice(1, -1)
+    : address;
+
 const ipv4ToNumber = (address: string): number | undefined => {
   const octets = address.split(".");
   if (
@@ -21,61 +26,124 @@ const ipv4ToNumber = (address: string): number | undefined => {
     )
   )
     return undefined;
-  return octets.reduce((value, octet) => value * 256 + Number(octet), 0);
+  return octets.reduce((value, octet) => value * 256 + Number(octet), 0) >>> 0;
+};
+
+const isDeniedIpv4Number = (value: number): boolean =>
+  deniedV4.some(([subnet, prefix]) => {
+    const network = ipv4ToNumber(subnet);
+    if (network === undefined) return false;
+    const mask = (0xffffffff << (32 - prefix)) >>> 0;
+    return ((value >>> 0) & mask) === ((network >>> 0) & mask);
+  });
+
+const parseIpv6ToBigInt = (rawAddress: string): bigint | undefined => {
+  const address = stripIpv6Brackets(rawAddress).toLowerCase();
+  if (!address.includes(":") || address.includes("%")) return undefined;
+  const doubleColonParts = address.split("::");
+  if (doubleColonParts.length > 2) return undefined;
+
+  const parseSide = (side: string): number[] | undefined => {
+    if (side.length === 0) return [];
+    const tokens = side.split(":");
+    const groups: number[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i] as string;
+      if (token.includes(".")) {
+        if (i !== tokens.length - 1) return undefined;
+        const v4 = ipv4ToNumber(token);
+        if (v4 === undefined) return undefined;
+        groups.push((v4 >>> 16) & 0xffff, v4 & 0xffff);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/u.test(token)) return undefined;
+        groups.push(Number.parseInt(token, 16));
+      }
+    }
+    return groups;
+  };
+
+  const left = parseSide(doubleColonParts[0] as string);
+  if (left === undefined) return undefined;
+  let groups: number[];
+  if (doubleColonParts.length === 2) {
+    const right = parseSide(doubleColonParts[1] as string);
+    if (right === undefined) return undefined;
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return undefined;
+    groups = [...left, ...new Array<number>(missing).fill(0), ...right];
+  } else {
+    if (left.length !== 8) return undefined;
+    groups = left;
+  }
+
+  let value = 0n;
+  for (const group of groups) {
+    value = (value << 16n) | BigInt(group);
+  }
+  return value;
 };
 
 const isIpv4 = (address: string): boolean =>
   ipv4ToNumber(address) !== undefined;
 
 const isIpv6 = (address: string): boolean =>
-  address.includes(":") && /^[0-9a-f:]+$/iu.test(address);
+  parseIpv6ToBigInt(address) !== undefined;
 
 const ipFamily = (address: string): 0 | 4 | 6 =>
   isIpv4(address) ? 4 : isIpv6(address) ? 6 : 0;
 
-const inIpv4Subnet = (
-  address: string,
-  subnet: string,
-  prefix: number,
+const inIpv6Cidr = (
+  value: bigint,
+  prefixBase: bigint,
+  prefixLength: number,
 ): boolean => {
-  const value = ipv4ToNumber(address);
-  const network = ipv4ToNumber(subnet);
-  if (value === undefined || network === undefined) return false;
-  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-  return (value & mask) === (network & mask);
+  const shift = BigInt(128 - prefixLength);
+  return value >> shift === prefixBase >> shift;
 };
 
+const DENIED_IPV6_CIDRS: ReadonlyArray<readonly [bigint, number]> = [
+  // ::/96 (includes unspecified ::/128, loopback ::1/128, deprecated IPv4-compatible)
+  [0n, 96],
+  // 64:ff9b::/96 (NAT64 well-known prefix)
+  [0x0064ff9b_0000_0000_0000_0000_0000_0000n, 96],
+  // 64:ff9b:1::/48 (NAT64 local-use prefix)
+  [0x0064ff9b_0001_0000_0000_0000_0000_0000n, 48],
+  // 100::/64 (discard-only)
+  [0x01000000_0000_0000_0000_0000_0000_0000n, 64],
+  // 2001::/23 (IETF protocol assignments, Teredo 2001::/32, benchmarking 2001:2::/48)
+  [0x20010000_0000_0000_0000_0000_0000_0000n, 23],
+  // 2001:db8::/32 (documentation)
+  [0x20010db8_0000_0000_0000_0000_0000_0000n, 32],
+  // 2002::/16 (6to4 — embeds IPv4 such as 2002:7f00:1::)
+  [0x20020000_0000_0000_0000_0000_0000_0000n, 16],
+  // fc00::/7 (Unique Local Addresses fc00:: - fdff::)
+  [0xfc000000_0000_0000_0000_0000_0000_0000n, 7],
+  // fe80::/10 (Link-local fe80:: - febf::)
+  [0xfe800000_0000_0000_0000_0000_0000_0000n, 10],
+  // fec0::/10 (Deprecated site-local)
+  [0xfec00000_0000_0000_0000_0000_0000_0000n, 10],
+  // ff00::/8 (Multicast)
+  [0xff000000_0000_0000_0000_0000_0000_0000n, 8],
+];
+
+const IPV4_MAPPED_PREFIX = 0x00000000_0000_0000_0000_ffff_0000_0000n;
+
 const isDeniedIpv6 = (address: string): boolean => {
-  const normalized = address.toLowerCase();
-  return (
-    normalized === "::" ||
-    normalized === "::1" ||
-    normalized.startsWith("64:ff9b:") ||
-    normalized.startsWith("fc") ||
-    normalized.startsWith("fd") ||
-    normalized.startsWith("fe8") ||
-    normalized.startsWith("fe9") ||
-    normalized.startsWith("fea") ||
-    normalized.startsWith("feb") ||
-    normalized.startsWith("ff")
+  const value = parseIpv6ToBigInt(address);
+  if (value === undefined) return true;
+  if (inIpv6Cidr(value, IPV4_MAPPED_PREFIX, 96)) {
+    return isDeniedIpv4Number(Number(value & 0xffffffffn));
+  }
+  return DENIED_IPV6_CIDRS.some(([base, prefixLength]) =>
+    inIpv6Cidr(value, base, prefixLength),
   );
 };
 
 const isDeniedAddress = (address: string): boolean => {
-  const family = ipFamily(address);
-  if (family === 4)
-    return deniedV4.some(([subnet, prefix]) =>
-      inIpv4Subnet(address, subnet, prefix),
-    );
-  if (family === 6) return isDeniedIpv6(address);
+  const v4 = ipv4ToNumber(address);
+  if (v4 !== undefined) return isDeniedIpv4Number(v4);
+  if (isIpv6(address)) return isDeniedIpv6(address);
   return true;
-};
-
-const mappedIpv4 = (address: string): string | undefined => {
-  if (!address.toLowerCase().startsWith("::ffff:")) return undefined;
-  const suffix = address.slice(address.lastIndexOf(":") + 1);
-  if (isIpv4(suffix)) return suffix;
-  return undefined;
 };
 
 export const validatePublicHttpUrl = (raw: string): URL | undefined => {
@@ -127,9 +195,7 @@ export const validateResolvedAddresses = (
 ): boolean => {
   if (addresses.length === 0) return false;
   for (const address of addresses) {
-    const mapped = mappedIpv4(address);
-    const normalized = mapped ?? address;
-    if (isDeniedAddress(normalized)) return false;
+    if (isDeniedAddress(address)) return false;
   }
   return true;
 };
@@ -193,7 +259,7 @@ export const downloadPublicHttp = async (
       if (url === undefined) throw new Error("public URL denied");
       const addresses =
         ipFamily(url.hostname) !== 0
-          ? [url.hostname]
+          ? [stripIpv6Brackets(url.hostname)]
           : resolve === undefined
             ? (() => {
                 throw new Error("public DNS resolver is not configured");

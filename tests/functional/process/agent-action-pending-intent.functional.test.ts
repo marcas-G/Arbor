@@ -129,9 +129,8 @@ describe("AgentLoop and P4 tool intent process crash", () => {
               const expectedFailureResult = call.messages.some(
                 (message) =>
                   message.role === "tool" &&
-                  message.content?.includes(
-                    "filesystem target could not be resolved or accessed inside the sandbox",
-                  ) === true,
+                  message.content?.includes("sandbox target does not exist") ===
+                    true,
               );
               if (
                 expectedSettlement === "ExpectedFailure" &&
@@ -454,7 +453,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
           ).toMatchObject({
             _tag: "ExpectedFailure",
             observation: {
-              text: "filesystem target could not be resolved or accessed inside the sandbox",
+              text: "sandbox target does not exist",
               truncated: false,
             },
           });
@@ -700,8 +699,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
           );
           expect(recoveredToolResult).toMatchObject({
             status: "Failed",
-            outputText:
-              "filesystem target could not be resolved or accessed inside the sandbox",
+            outputText: "sandbox target does not exist",
             truncated: false,
             artifactRefs: [],
           });
@@ -720,9 +718,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
             readonly content?: string;
           }): boolean =>
             message.role === "tool" &&
-            message.content?.includes(
-              "filesystem target could not be resolved or accessed inside the sandbox",
-            ) === true;
+            message.content?.includes("sandbox target does not exist") === true;
           expect(
             fixture.providerCalls
               .slice(targetProviderCallStart)
@@ -733,9 +729,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
               ),
           ).toHaveLength(1);
           if (targetProviderCalls >= 2) {
-            expect(latestToolResult).toContain(
-              "filesystem target could not be resolved or accessed inside the sandbox",
-            );
+            expect(latestToolResult).toContain("sandbox target does not exist");
           }
         }
         expect(
@@ -756,7 +750,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
                     (message.content?.includes("FUNCTIONAL_VERIFIED") ===
                       true ||
                       message.content?.includes(
-                        "filesystem target could not be resolved or accessed inside the sandbox",
+                        "sandbox target does not exist",
                       ) === true),
                 ),
             ),

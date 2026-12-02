@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { ArtifactId, parse } from "@arbor/domain";
 import {
   P4_TOOL_OBSERVATION_FORMAT_V1,
-  P4_TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS,
+  TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS,
   type ToolObservationEvidence,
   type ToolObservationEvidenceObservation,
   type ToolObservationReplayFailureCode,
@@ -11,7 +11,7 @@ import {
 
 const utf8 = new TextEncoder();
 const fatalUtf8 = new TextDecoder("utf-8", { fatal: true });
-const MAX_OBSERVATION_BYTES = 16_384;
+const MAX_OBSERVATION_BYTES = 131_072;
 
 const sha256 = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
@@ -39,7 +39,7 @@ const isBoundedObservation = (value: unknown): boolean =>
   exactKeys(value, ["text", "truncated"]) &&
   typeof (value as { readonly text?: unknown }).text === "string" &&
   (value as { readonly text: string }).text.length <=
-    P4_TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS &&
+    TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS &&
   typeof (value as { readonly truncated?: unknown }).truncated === "boolean";
 
 const isSandboxUnavailableMetadata = (value: unknown): boolean => {

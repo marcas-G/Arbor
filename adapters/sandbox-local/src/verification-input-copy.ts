@@ -92,6 +92,11 @@ const contained = (parent: string, child: string): boolean => {
   return part === "" || (part !== ".." && !part.startsWith(`..${sep}`));
 };
 
+const DEFAULT_IGNORED_VERIFICATION_ENTRIES: ReadonlySet<string> = new Set([
+  ".git",
+  "node_modules",
+]);
+
 const isExcludedPath = (
   path: string,
   exclusions: ReadonlyArray<string>,
@@ -318,6 +323,7 @@ export const createVerificationInputCopy = async (input: {
         const names: string[] = [];
         for await (const entry of await opendir(fdPath(directory))) {
           check();
+          if (DEFAULT_IGNORED_VERIFICATION_ENTRIES.has(entry.name)) continue;
           if (names.length + entries.length >= limits.maxEntries) {
             fail("InputLimitExceeded");
           }

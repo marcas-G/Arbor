@@ -11,7 +11,19 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { SandboxHandle, SandboxMountAccess } from "@arbor/ports";
+import {
+  attachFullObservationText,
+  DEFAULT_TOOL_OBSERVATION_LIMIT,
+} from "../runtime/errors.js";
 import { resolveSandboxTarget, type SandboxTarget } from "../sandbox-target.js";
+
+export const DEFAULT_IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  ".next",
+  "build",
+]);
 
 // Linux first-release implementation. Pin each directory descriptor, never
 // resolve a child through an unchecked pathname or follow a final symlink.
@@ -160,13 +172,16 @@ export const visitRegularFiles = (
         entry !== null;
         entry = stream.readSync()
       ) {
+        const path = join(directory, entry.name);
+        const info = lstatSync(path);
+        if (info.isSymbolicLink()) continue;
+        if (info.isDirectory() && DEFAULT_IGNORED_DIRECTORIES.has(entry.name)) {
+          continue;
+        }
         if (++entries > 10_000) {
           truncated = true;
           return false;
         }
-        const path = join(directory, entry.name);
-        const info = lstatSync(path);
-        if (info.isSymbolicLink()) continue;
         const mountRelativePath =
           prefix === "." ? entry.name : `${prefix}/${entry.name}`;
         if (info.isDirectory()) {
@@ -230,16 +245,20 @@ export const searchObservation = <A>(
   rows: ReadonlyArray<A>,
   truncated: boolean,
 ) => {
+  const fullRawText = JSON.stringify({ matches: rows, truncated });
   const matches: A[] = [];
   for (const row of rows) {
     if (
       JSON.stringify({ matches: [...matches, row], truncated: true }).length >
-      1900
+      DEFAULT_TOOL_OBSERVATION_LIMIT
     ) {
       truncated = true;
       break;
     }
     matches.push(row);
   }
-  return { text: JSON.stringify({ matches, truncated }), truncated };
+  return attachFullObservationText(
+    { text: JSON.stringify({ matches, truncated }), truncated },
+    fullRawText,
+  );
 };

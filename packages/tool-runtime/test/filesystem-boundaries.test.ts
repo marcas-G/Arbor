@@ -232,11 +232,11 @@ describe.runIf(process.platform === "linux")(
     });
 
     it("bounds observations as valid JSON and declares omitted matches", async () => {
-      for (let i = 0; i < 25; i++)
+      for (let i = 0; i < 200; i++)
         writeFileSync(
           join(
             workspace,
-            `${String(i).padStart(2, "0")}-${"n".repeat(150)}.ts`,
+            `${String(i).padStart(3, "0")}-${"n".repeat(150)}.ts`,
           ),
           "code",
         );
@@ -247,8 +247,8 @@ describe.runIf(process.platform === "linux")(
       const output = JSON.parse(result.observation.text);
       expect(output.truncated).toBe(true);
       expect(output.matches.length).toBeGreaterThan(0);
-      expect(output.matches.length).toBeLessThan(25);
-      expect(result.observation.text.length).toBeLessThanOrEqual(1900);
+      expect(output.matches.length).toBeLessThan(200);
+      expect(result.observation.text.length).toBeLessThanOrEqual(24_576);
     });
 
     it("skips binary, invalid UTF-8 and oversized files and marks the search incomplete", async () => {

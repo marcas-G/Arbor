@@ -2,10 +2,10 @@ import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Effect } from "effect";
 import {
-  bounded,
-  type ToolExecutionResult,
-  type ToolExecutor,
-} from "../runtime.js";
+  attachFullObservationText,
+  DEFAULT_TOOL_OBSERVATION_LIMIT,
+} from "../runtime/errors.js";
+import type { ToolExecutionResult, ToolExecutor } from "../runtime.js";
 import { resolveExistingWithin } from "../safe-path.js";
 import { resolveSandboxTarget } from "../sandbox-target.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
@@ -59,13 +59,33 @@ export const listExecutor: ToolExecutor = {
               ?.rootPath ?? sandbox.rootPath;
           const entries: Array<string> = [];
           walk(mountRoot, start, 0, args.depth ?? 1, entries);
+          const hitEntryCap = entries.length >= MAX_ENTRIES;
+          const fullRawText = JSON.stringify({
+            entries,
+            truncated: hitEntryCap,
+          });
+          const visible: Array<string> = [];
+          let truncated = hitEntryCap;
+          for (const entry of entries) {
+            if (
+              JSON.stringify({
+                entries: [...visible, entry],
+                truncated: true,
+              }).length > DEFAULT_TOOL_OBSERVATION_LIMIT
+            ) {
+              truncated = true;
+              break;
+            }
+            visible.push(entry);
+          }
           return {
             settlement: { _tag: "Success" },
-            observation: bounded(
-              JSON.stringify({
-                entries,
-                truncated: entries.length >= MAX_ENTRIES,
-              }),
+            observation: attachFullObservationText(
+              {
+                text: JSON.stringify({ entries: visible, truncated }),
+                truncated,
+              },
+              fullRawText,
             ),
             resultRef: null,
           };

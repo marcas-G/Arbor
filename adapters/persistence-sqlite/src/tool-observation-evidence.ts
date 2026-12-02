@@ -2,7 +2,7 @@ import type { ExecutionId, ToolInvocationId } from "@arbor/domain";
 import {
   type NoEffectDenialCode,
   P4_TOOL_OBSERVATION_FORMAT_V1,
-  P4_TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS,
+  TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS,
   type ToolExecutionContext,
   type ToolInvocationIntent,
   type ToolObservationEvidence,
@@ -603,7 +603,7 @@ export const ToolObservationEvidenceStoreLive: Layer.Layer<
           if (
             boundedObservationText !== undefined &&
             boundedObservationText.length >
-              P4_TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS
+              TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS
           ) {
             return yield* Effect.fail<ToolObservationEvidenceStoreError>(
               replayFailure(invocationId, "Malformed"),

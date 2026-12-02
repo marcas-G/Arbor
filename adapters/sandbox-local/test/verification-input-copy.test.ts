@@ -356,5 +356,46 @@ describe.skipIf(process.platform !== "linux")(
         } as never),
       ).rejects.toMatchObject({ code: "InvalidBinding" });
     });
+
+    it("excludes .git and node_modules (including pnpm-style escaping symlinks) from capture", async () => {
+      const input = await fixture();
+      await mkdir(join(input.sourceDirectory, "src"));
+      await writeFile(
+        join(input.sourceDirectory, "src", "ok.ts"),
+        "export const ok = 1;\n",
+      );
+      await mkdir(join(input.sourceDirectory, ".git", "objects"), {
+        recursive: true,
+      });
+      await writeFile(
+        join(input.sourceDirectory, ".git", "HEAD"),
+        "ref: refs/heads/main\n",
+      );
+      await mkdir(join(input.sourceDirectory, "node_modules", ".pnpm"), {
+        recursive: true,
+      });
+      await symlink(
+        "/etc/passwd",
+        join(input.sourceDirectory, "node_modules", ".pnpm", "store-link"),
+      );
+      const copy = await createVerificationInputCopy({
+        ...input,
+        limits: {
+          maxEntries: 10,
+          maxBytes: 1024 * 1024,
+          maxDepth: 16,
+          timeoutMs: 30_000,
+        },
+      });
+      const manifest = JSON.parse(copy.manifestJson) as {
+        entries: Array<{ path: string }>;
+      };
+      expect(manifest.entries.map((entry) => entry.path)).toEqual([
+        "src",
+        "src/ok.ts",
+      ]);
+      expect(await readdir(copy.rootPath)).toEqual(["src"]);
+      await copy.dispose();
+    });
   },
 );

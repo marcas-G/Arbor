@@ -16,7 +16,7 @@ import type {
 
 export const P4_TOOL_OBSERVATION_FORMAT_V1 =
   "p4-canonical-tool-observation-v1" as const;
-export const P4_TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS = 2_000;
+export const TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS = 24_576;
 
 export type ToolObservationReplayFailureCode =
   | "Missing"
