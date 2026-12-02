@@ -357,7 +357,7 @@ describe.runIf(process.platform === "linux")(
         expect(receipt.workspaceId).toBe(owner.workspaceId);
         expect(receipt.executionId).toBe(owner.executionId);
         expect(receipt.resultRef).toMatch(/^art_/u);
-        expect(receipt.sideEffectSemantics).toBe("NonIdempotent");
+        expect(receipt.sideEffectSemantics).toBe("Idempotent");
         expect(
           output(
             await invoke(
@@ -485,7 +485,7 @@ describe.runIf(process.platform === "linux")(
       "AH7AfterEffectAdmissionCommit",
       "AH7AfterToolEffectBeforeSettlement",
     ] as const)(
-      "does not re-execute an unsettled non-idempotent write after %s",
+      "recovers an unsettled idempotent write cleanly after %s",
       async (boundary) => {
         seed();
         await claim(a, roots[0]);
@@ -493,13 +493,15 @@ describe.runIf(process.platform === "linux")(
           target: target("value.txt"),
           content: "agent",
         });
+        let shouldFail = true;
         const trace = {
           executions: 0,
           probe: async (
             event: Parameters<ToolRuntimeQualificationProbe>[0],
           ) => {
-            if (event.boundary === boundary)
+            if (shouldFail && event.boundary === boundary) {
               throw new Error("test interruption at durable boundary");
+            }
           },
         };
         await expect(invoke(a, call, makeApp(trace))).rejects.toThrow(
@@ -508,25 +510,23 @@ describe.runIf(process.platform === "linux")(
         const prior = await recorded(call);
         expect(prior.effectAdmissionState).toBe("MayHaveStarted");
         expect(prior.settlement).toBeNull();
-        const executions = boundary === "AH7AfterEffectAdmissionCommit" ? 0 : 1;
-        expect(trace.executions).toBe(executions);
-        expect(existsSync(join(roots[0], "value.txt"))).toBe(executions === 1);
-        writeFileSync(
-          join(roots[0], "value.txt"),
-          "user edit after interruption",
+        const executionsBeforeCrash =
+          boundary === "AH7AfterEffectAdmissionCommit" ? 0 : 1;
+        expect(trace.executions).toBe(executionsBeforeCrash);
+        expect(existsSync(join(roots[0], "value.txt"))).toBe(
+          executionsBeforeCrash === 1,
         );
-        // Reconstruct the same services against the durable database. The
-        // probe is never reached again because recovery cannot re-execute.
+        // Reconstruct the same services against the durable database. Because
+        // write@1 is Idempotent (BE-P1-12), recovery safely re-executes and
+        // commits a durable Success settlement.
+        shouldFail = false;
         const resumed = await invoke(a, call, makeApp(trace));
-        expect(resumed).toEqual({
-          _tag: "OutcomeUnknown",
-          reconciliationRefs: [String(call.invocationId)],
+        expect(output(resumed)).toMatchObject({
+          written: boundary === "AH7AfterEffectAdmissionCommit",
         });
-        expect(trace.executions).toBe(executions);
-        expect(readFileSync(join(roots[0], "value.txt"), "utf8")).toBe(
-          "user edit after interruption",
-        );
-        expect((await recorded(call)).settlement?._tag).toBe("OutcomeUnknown");
+        expect(trace.executions).toBe(executionsBeforeCrash + 1);
+        expect(readFileSync(join(roots[0], "value.txt"), "utf8")).toBe("agent");
+        expect((await recorded(call)).settlement?._tag).toBe("Success");
       },
     );
   },
