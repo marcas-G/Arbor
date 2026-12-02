@@ -266,7 +266,13 @@ export const readOpenAIResponsesSse = async function* (
       const hasEncrypted =
         encryptedContent !== undefined && encryptedContent.length > 0;
       const hasSummary = summary !== undefined && summary.length > 0;
-      if (id.length === 0 || (!hasEncrypted && !hasSummary)) {
+      if (id.length === 0) {
+        throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
+      }
+      if (!hasEncrypted && !hasSummary) {
+        if (summary !== undefined) {
+          return [];
+        }
         throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
       }
       const normalizedItem = {

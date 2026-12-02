@@ -468,4 +468,70 @@ describe("web transport server (TR-W1/W2 binding)", () => {
     progress.publish("msg_live", { type: "settled", executionId: "exe_live" });
     await reader.read();
   });
+
+  it("rejects startWebTransport cleanly on EADDRINUSE instead of throwing uncaught", async () => {
+    await expect(
+      startWebTransport({
+        host: "127.0.0.1",
+        port: handle.port,
+        authenticatorConfigured: false,
+        projectDirectory: {} as never,
+        http: {
+          handle: () => Effect.succeed({ ok: true, status: 200 }),
+        } as never,
+        webSocket: {
+          authorizeViewFrame: () => Effect.succeed(null),
+          handleAuthorizedViewFrame: () =>
+            Effect.succeed({ ok: true, status: 200 }),
+          handleFrame: () => Effect.succeed({ ok: true, status: 200 }),
+        } as never,
+        sql: {
+          unsafe: () => Effect.succeed([{ watermark: 0 }]),
+        } as never,
+      }),
+    ).rejects.toThrow(/EADDRINUSE/u);
+  });
+
+  it("catches Effect.runPromise rejections in websocket-upgrade without unhandledRejection", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    const failingHandle = await startWebTransport({
+      host: "127.0.0.1",
+      port: 0,
+      authenticatorConfigured: false,
+      projectDirectory: {} as never,
+      http: {
+        handle: () => Effect.succeed({ ok: true, status: 200 }),
+      } as never,
+      webSocket: {
+        authorizeViewFrame: () => Effect.die(new Error("auth boom")),
+        handleAuthorizedViewFrame: () => Effect.die(new Error("view boom")),
+        handleFrame: () => Effect.die(new Error("frame boom")),
+      } as never,
+      sql: {
+        unsafe: () => Effect.succeed([{ watermark: 0 }]),
+      } as never,
+    });
+    try {
+      const ws = await openClient(failingHandle.port);
+      const reply = new Promise<string>((resolveReply) => {
+        ws.onMessage((data) => resolveReply(data));
+      });
+      ws.send(JSON.stringify({ kind: "view", view: "inbox" }));
+      expect(JSON.parse(await reply)).toMatchObject({
+        ok: false,
+        status: 500,
+        problem: { code: "transport/internal-error" },
+      });
+      ws.close();
+      await new Promise((r) => setTimeout(r, 25));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await failingHandle.close();
+    }
+  });
 });

@@ -18,7 +18,7 @@ describe("single user runtime context resolution", () => {
     assert.equal(context.dataDir, "/tmp/arbor-ctx");
     assert.equal(context.databaseFile, "/tmp/arbor-ctx/arbor.db");
     assert.equal(context.xdgDataHome, "/tmp/arbor-ctx");
-    assert.equal(context.blobDir, "/tmp/arbor-ctx/arbor.db.blobs");
+    assert.equal(context.blobDir, "/tmp/arbor-ctx/.blobs");
     assert.equal(
       context.sandboxAuthorityDir,
       "/tmp/arbor-ctx/sandbox-authority",
@@ -28,7 +28,7 @@ describe("single user runtime context resolution", () => {
       ARBOR_DATA_DIR: "/tmp/arbor-ctx",
       XDG_DATA_HOME: "/tmp/arbor-ctx",
       ARBOR_DB: "/tmp/arbor-ctx/arbor.db",
-      ARBOR_BLOB_DIR: "/tmp/arbor-ctx/arbor.db.blobs",
+      ARBOR_BLOB_DIR: "/tmp/arbor-ctx/.blobs",
       ARBOR_SANDBOX_AUTHORITY_DIR: "/tmp/arbor-ctx/sandbox-authority",
       ARBOR_CONFIG: "/tmp/arbor-ctx/arbor.config.json",
     });
@@ -50,7 +50,7 @@ describe("single user runtime context resolution", () => {
     assert.equal(context.dataDir, "/var/lib/arbor-test");
     assert.equal(context.databaseFile, "/var/lib/arbor-test/custom.db");
     assert.equal(context.xdgDataHome, "/var/lib/arbor-test");
-    assert.equal(context.blobDir, "/var/lib/arbor-test/custom.db.blobs");
+    assert.equal(context.blobDir, "/var/lib/arbor-test/.blobs");
     assert.equal(
       context.sandboxAuthorityDir,
       "/var/lib/arbor-test/sandbox-authority",
@@ -97,7 +97,7 @@ describe("single user runtime context resolution", () => {
 
     assert.equal(context.databaseFile, "/tmp/arbor-data/custom.db");
     assert.equal(context.dataDir, "/tmp/arbor-data");
-    assert.equal(context.blobDir, "/tmp/arbor-data/custom.db.blobs");
+    assert.equal(context.blobDir, "/tmp/arbor-data/.blobs");
   });
 
   it("treats :memory: as a non-file database while honoring ARBOR_DATA_DIR", () => {
@@ -155,5 +155,41 @@ describe("single user runtime context resolution", () => {
       "/xdg/data/Arbor/sandbox-authority",
     );
     assert.equal(context.configFile, "/xdg/config/arbor/arbor.config.json");
+  });
+
+  it("resolves relative --project-root and ARBOR_PROJECT_ROOT against cwd", () => {
+    const cliContext = resolveUserRuntimeContext({
+      root: "/repo/arbor",
+      argv: [
+        "start",
+        "--data-dir",
+        "/tmp/arbor-proj",
+        "--project-root",
+        "./app",
+      ],
+      env: { HOME: "/home/alice" },
+      platform: "linux",
+      cwd: "/workspace/monorepo",
+    });
+
+    assert.equal(cliContext.projectRoot, "/workspace/monorepo/app");
+    assert.equal(
+      cliContext.envBindings.ARBOR_PROJECT_ROOT,
+      "/workspace/monorepo/app",
+    );
+
+    const envContext = resolveUserRuntimeContext({
+      root: "/repo/arbor",
+      argv: ["start", "--data-dir", "/tmp/arbor-proj"],
+      env: { HOME: "/home/alice", ARBOR_PROJECT_ROOT: "../sibling" },
+      platform: "linux",
+      cwd: "/workspace/monorepo",
+    });
+
+    assert.equal(envContext.projectRoot, "/workspace/sibling");
+    assert.equal(
+      envContext.envBindings.ARBOR_PROJECT_ROOT,
+      "/workspace/sibling",
+    );
   });
 });

@@ -309,6 +309,9 @@ const handlePutPermissionMode = async (
         payload: {
           workspaceId,
           permissionMode: decoded.value.permissionMode,
+          ...(decoded.value.reason !== undefined
+            ? { reason: decoded.value.reason }
+            : {}),
         },
       },
     }),

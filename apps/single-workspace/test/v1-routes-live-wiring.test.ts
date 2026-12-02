@@ -293,7 +293,10 @@ describe("/api/v1/* live Waves 2-5 route wiring through startWebTransport", () =
       {
         method: "PUT",
         headers: authHeaders(),
-        body: JSON.stringify({ permissionMode: "Plan" }),
+        body: JSON.stringify({
+          permissionMode: "Plan",
+          reason: "human audit lock",
+        }),
       },
     );
     expect(putModeRes.status).toBe(200);
@@ -303,6 +306,7 @@ describe("/api/v1/* live Waves 2-5 route wiring through startWebTransport", () =
       payload: {
         workspaceId: WORKSPACE_ID,
         permissionMode: "Plan",
+        reason: "human audit lock",
       },
     });
 

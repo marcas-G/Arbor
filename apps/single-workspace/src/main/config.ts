@@ -117,7 +117,7 @@ export const productionSingleWorkspaceConfig = (
   overrides: Partial<SingleWorkspaceConfig> = {},
 ): SingleWorkspaceConfig => {
   const authenticator = authenticatorFromEnv();
-  const configFile = findArborConfigFile();
+  const configFile = findArborConfigFile(overrides.databaseFile);
   if (configFile !== undefined && configFile.ok === false) {
     throw new Error(
       `invalid provider config ${configFile.error.path}: ${configFile.error.reason}`,

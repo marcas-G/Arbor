@@ -206,10 +206,18 @@ const isFileDatabaseEnv = (value: string | undefined): value is string =>
   value !== ":memory:" &&
   !value.startsWith("file::memory:");
 
-export const defaultArborConfigPath = (): string => {
+export const defaultArborConfigPath = (
+  overrideDatabaseFile?: string,
+): string => {
   const explicit = nonEmptyEnv(process.env.ARBOR_CONFIG);
   if (explicit !== undefined) {
     return resolve(explicit);
+  }
+  if (isFileDatabaseEnv(overrideDatabaseFile)) {
+    return resolve(
+      dirname(resolve(overrideDatabaseFile)),
+      DEFAULT_CONFIG_FILENAME,
+    );
   }
   const dataDir = nonEmptyEnv(process.env.ARBOR_DATA_DIR);
   if (dataDir !== undefined) {
@@ -228,12 +236,19 @@ export const defaultArborConfigPath = (): string => {
   );
 };
 
-const candidatePaths = (): ReadonlyArray<string> => {
+const candidatePaths = (
+  overrideDatabaseFile?: string,
+): ReadonlyArray<string> => {
   const explicit = nonEmptyEnv(process.env.ARBOR_CONFIG);
   if (explicit !== undefined) {
     // An explicit installation/configuration location must not borrow a model
     // or runtime mode from an unrelated user's default configuration.
     return [resolve(explicit)];
+  }
+  if (isFileDatabaseEnv(overrideDatabaseFile)) {
+    return [
+      resolve(dirname(resolve(overrideDatabaseFile)), DEFAULT_CONFIG_FILENAME),
+    ];
   }
   const dataDir = nonEmptyEnv(process.env.ARBOR_DATA_DIR);
   if (dataDir !== undefined) {
@@ -244,9 +259,12 @@ const candidatePaths = (): ReadonlyArray<string> => {
     return [resolve(dirname(resolve(dbPath)), DEFAULT_CONFIG_FILENAME)];
   }
   const paths: string[] = [resolve(process.cwd(), DEFAULT_CONFIG_FILENAME)];
+  const xdgConfigHome = nonEmptyEnv(process.env.XDG_CONFIG_HOME);
   const home = nonEmptyEnv(process.env.HOME);
-  if (home !== undefined) {
-    paths.push(resolve(home, ".config", "arbor", DEFAULT_CONFIG_FILENAME));
+  const configRoot =
+    xdgConfigHome ?? (home !== undefined ? join(home, ".config") : undefined);
+  if (configRoot !== undefined) {
+    paths.push(resolve(configRoot, "arbor", DEFAULT_CONFIG_FILENAME));
   }
   return paths;
 };
@@ -260,8 +278,10 @@ export type ArborConfigFileResult =
     }
   | { readonly ok: false; readonly error: ProviderConfigError };
 
-export const findArborConfigFile = (): ArborConfigFileResult | undefined => {
-  for (const path of candidatePaths()) {
+export const findArborConfigFile = (
+  overrideDatabaseFile?: string,
+): ArborConfigFileResult | undefined => {
+  for (const path of candidatePaths(overrideDatabaseFile)) {
     if (!existsSync(path)) {
       continue;
     }

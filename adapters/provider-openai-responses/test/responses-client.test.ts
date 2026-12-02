@@ -476,7 +476,7 @@ describe("OpenAI Responses adapter", () => {
             data: {
               type: "response.output_item.done",
               output_index: 0,
-              item: { type: "reasoning", id: "rs_1", summary: [] },
+              item: { type: "reasoning", id: "rs_1" },
             },
           },
           { event: "response.completed", data: { type: "response.completed" } },

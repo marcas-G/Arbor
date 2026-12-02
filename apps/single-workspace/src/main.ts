@@ -69,6 +69,26 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
     }),
   );
 
+/** Parse and validate `ARBOR_HTTP_PORT` (integer in 0..65535; 0 = ephemeral). */
+export const parseArborHttpPort = (
+  raw: string | undefined,
+): number | undefined => {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!/^[0-9]+$/u.test(trimmed)) {
+    throw new Error(
+      `Invalid ARBOR_HTTP_PORT "${raw}": expected an integer port in 0..65535`,
+    );
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 65535) {
+    throw new Error(
+      `Invalid ARBOR_HTTP_PORT "${raw}": expected an integer port in 0..65535`,
+    );
+  }
+  return parsed;
+};
+
 const entrypoint = process.argv[1];
 
 if (
@@ -76,13 +96,21 @@ if (
   import.meta.url === pathToFileURL(entrypoint).href
 ) {
   const workspaceId = process.env.ARBOR_WORKSPACE_ID;
-  const webPort = process.env.ARBOR_HTTP_PORT;
+  const parsedWebPort = parseArborHttpPort(process.env.ARBOR_HTTP_PORT);
   const webHost = process.env.ARBOR_HTTP_HOST;
-  let requestRestart: () => void = () => {};
-  const restart = new Promise<void>((resolveRestart) => {
-    requestRestart = resolveRestart;
+  let resolveStop: () => void = () => {};
+  const stopSignal = new Promise<void>((resolvePromise) => {
+    resolveStop = resolvePromise;
   });
   let restartRequested = false;
+  let shutdownRequested = false;
+  const requestGracefulShutdown = (): void => {
+    if (shutdownRequested) return;
+    shutdownRequested = true;
+    resolveStop();
+  };
+  process.once("SIGTERM", requestGracefulShutdown);
+  process.once("SIGINT", requestGracefulShutdown);
   const loadedConfig = findArborConfigFile();
   const firstRunProcessExecutionMode =
     process.platform === "linux" &&
@@ -97,7 +125,7 @@ if (
     firstRunProcessExecutionMode,
     requestRestart: () => {
       restartRequested = true;
-      requestRestart();
+      resolveStop();
     },
   });
   const runtimePaths = resolveDaemonRuntimePaths();
@@ -118,13 +146,13 @@ if (
     ...(workspaceId !== undefined
       ? { workspaceId: parse(WorkspaceId)(workspaceId) }
       : {}),
-    ...(process.env.ARBOR_WEB_DIST !== undefined || webPort !== undefined
+    ...(process.env.ARBOR_WEB_DIST !== undefined || parsedWebPort !== undefined
       ? {
           webTransport: {
             ...(process.env.ARBOR_WEB_DIST !== undefined
               ? { staticRoot: process.env.ARBOR_WEB_DIST }
               : {}),
-            ...(webPort !== undefined ? { port: Number(webPort) } : {}),
+            ...(parsedWebPort !== undefined ? { port: parsedWebPort } : {}),
             ...(webHost !== undefined ? { host: webHost } : {}),
           },
         }
@@ -137,13 +165,17 @@ if (
     Effect.provide(
       Effect.raceFirst(
         program,
-        Effect.promise(() => restart),
+        Effect.promise(() => stopSignal),
       ),
       main(config),
     ),
   )
     .then(() => {
-      if (restartRequested && process.execve !== undefined) {
+      if (
+        restartRequested &&
+        !shutdownRequested &&
+        process.execve !== undefined
+      ) {
         process.execve(
           process.execPath,
           [process.execPath, ...process.argv.slice(1)],
@@ -157,5 +189,9 @@ if (
         `arbor daemon failed: ${inspect(error, { depth: 6, breakLength: 120 })}\n`,
       );
       process.exitCode = 1;
+    })
+    .finally(() => {
+      process.off("SIGTERM", requestGracefulShutdown);
+      process.off("SIGINT", requestGracefulShutdown);
     });
 }

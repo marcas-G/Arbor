@@ -257,7 +257,7 @@ export const L1_RESPONSES_INCOMPLETE_REASONING_SSE = sseNamed([
     data: {
       type: "response.output_item.done",
       output_index: 0,
-      item: { type: "reasoning", id: "rs_bad", summary: [] },
+      item: { type: "reasoning", id: "rs_bad" },
     },
   },
 ]);

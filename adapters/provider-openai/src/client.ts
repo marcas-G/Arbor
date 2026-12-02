@@ -52,10 +52,23 @@ export interface OpenAICompatibleClientConfig {
 }
 
 const endpointOf = (baseUrl: string): string => {
-  const trimmed = baseUrl.replace(/\/+$/, "");
-  return trimmed.endsWith("/chat/completions")
-    ? trimmed
-    : `${trimmed}/chat/completions`;
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  const trimmed = baseUrl.slice(0, end);
+  if (trimmed.endsWith("/chat/completions")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.pathname === "/" || parsed.pathname === "") {
+      return `${trimmed}/v1/chat/completions`;
+    }
+  } catch {
+    // Non-URL string: fall through to default suffix.
+  }
+  return `${trimmed}/chat/completions`;
 };
 
 const isLoopbackEndpoint = (endpoint: string): boolean => {
@@ -334,6 +347,14 @@ const portableMessages = (
  * reimplement message lowering: doing so can turn one typed ToolCall batch
  * into invalid assistant/tool history.
  */
+const parseToolSchemaJson = (schemaJson: string): unknown => {
+  try {
+    return JSON.parse(schemaJson) as unknown;
+  } catch {
+    throw new OpenAISdkError(400, "portable_tool_schema_invalid");
+  }
+};
+
 export const openAICompatibleRequestBody = (
   modelRef: string,
   request: PortableModelRequest,
@@ -351,7 +372,7 @@ export const openAICompatibleRequestBody = (
           function: {
             name: tool.name,
             description: tool.description,
-            parameters: JSON.parse(tool.schemaJson) as unknown,
+            parameters: parseToolSchemaJson(tool.schemaJson),
           },
         })),
       }
@@ -461,7 +482,21 @@ const readSse = async function* (
         if (call === undefined) {
           continue;
         }
-        const index = typeof call.index === "number" ? call.index : calls.size;
+        let index: number;
+        if (typeof call.index === "number") {
+          index = call.index;
+        } else if (typeof call.id === "string" && call.id.length > 0) {
+          let existingIndex: number | undefined;
+          for (const [k, existing] of calls) {
+            if (existing.callRef === call.id) {
+              existingIndex = k;
+              break;
+            }
+          }
+          index = existingIndex ?? calls.size;
+        } else {
+          index = calls.size > 0 ? calls.size - 1 : 0;
+        }
         const current = calls.get(index) ?? {
           callRef: "",
           toolName: "",
@@ -582,8 +617,10 @@ const readSse = async function* (
     // only when the arguments JSON is complete. A truncated stream (observed
     // intermittently on the live endpoint) must fail closed as a malformed
     // wire output — never repaired, never passed through as silent bad data.
+    const argumentsJson =
+      call.argumentsJson.trim().length === 0 ? "{}" : call.argumentsJson;
     try {
-      JSON.parse(call.argumentsJson);
+      JSON.parse(argumentsJson);
     } catch {
       throw new OpenAISdkError(502, "tool_arguments_truncated");
     }
@@ -591,7 +628,7 @@ const readSse = async function* (
       type: "tool_call",
       callRef: call.callRef,
       toolName: call.toolName,
-      argumentsJson: call.argumentsJson,
+      argumentsJson,
     };
   }
   yield finishReasonOf(finishReason);

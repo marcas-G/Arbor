@@ -189,12 +189,14 @@ export const startWebTransport = async (
     void pollOnce().catch(() => undefined);
   }, config.pollIntervalMs ?? 300);
 
-  await new Promise<void>((resolveListening) => {
-    server.once("error", (error) => {
+  await new Promise<void>((resolveListening, rejectListening) => {
+    const onError = (error: Error) => {
       clearInterval(timer);
-      throw error;
-    });
+      rejectListening(error);
+    };
+    server.once("error", onError);
     server.listen(config.port ?? 0, config.host ?? "127.0.0.1", () => {
+      server.off("error", onError);
       resolveListening();
     });
   });

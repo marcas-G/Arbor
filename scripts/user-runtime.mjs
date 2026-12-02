@@ -270,10 +270,13 @@ export const resolveUserRuntimeContext = ({
   argv = [],
   env = process.env,
   platform = process.platform,
+  cwd = process.cwd(),
 }) => {
   const cliDataDir = nonEmpty(flagValue(argv, "--data-dir"));
+  const cliProjectRoot = nonEmpty(flagValue(argv, "--project-root"));
   const envDataDir = nonEmpty(env.ARBOR_DATA_DIR);
   const envDatabaseFile = nonEmpty(env.ARBOR_DB);
+  const envProjectRoot = nonEmpty(env.ARBOR_PROJECT_ROOT);
   if (
     cliDataDir === undefined &&
     envDataDir !== undefined &&
@@ -326,7 +329,7 @@ export const resolveUserRuntimeContext = ({
   const blobDir =
     explicitBlobDir !== undefined
       ? resolve(explicitBlobDir)
-      : `${databaseFile}.blobs`;
+      : resolve(dataDir, ".blobs");
   const explicitAuthorityDir = nonEmpty(env.ARBOR_SANDBOX_AUTHORITY_DIR);
   const sandboxAuthorityDir =
     explicitAuthorityDir !== undefined
@@ -344,6 +347,9 @@ export const resolveUserRuntimeContext = ({
       : explicitContext
         ? resolve(dataDir, "arbor.config.json")
         : resolve(defaultConfigRoot, "arbor", "arbor.config.json");
+  const rawProjectRoot = cliProjectRoot ?? envProjectRoot;
+  const projectRoot =
+    rawProjectRoot !== undefined ? resolve(cwd, rawProjectRoot) : undefined;
   return {
     databaseFile,
     dataDir,
@@ -351,6 +357,7 @@ export const resolveUserRuntimeContext = ({
     blobDir,
     sandboxAuthorityDir,
     configFile,
+    ...(projectRoot !== undefined ? { projectRoot } : {}),
     envBindings: {
       ARBOR_DATA_DIR: dataDir,
       XDG_DATA_HOME: xdgDataHome,
@@ -358,6 +365,7 @@ export const resolveUserRuntimeContext = ({
       ARBOR_BLOB_DIR: blobDir,
       ARBOR_SANDBOX_AUTHORITY_DIR: sandboxAuthorityDir,
       ARBOR_CONFIG: configFile,
+      ...(projectRoot !== undefined ? { ARBOR_PROJECT_ROOT: projectRoot } : {}),
     },
   };
 };
