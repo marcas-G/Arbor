@@ -4,9 +4,9 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import {
   layer,
-  P17_MIGRATIONS,
-  P18_MIGRATIONS,
   runMigrations,
+  V17_MIGRATIONS,
+  V18_MIGRATIONS,
 } from "../src/index.js";
 
 describe("project archive migration", () => {
@@ -14,12 +14,12 @@ describe("project archive migration", () => {
     "preserves existing messages and admits the Declined terminal state",
     () =>
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         const sql = yield* SqlClient;
         yield* sql.unsafe(
           "INSERT INTO human_messages (message_id, project_id, root_workspace_id, human_principal, body_ref, command_id, fingerprint, state, created_at, attempt_no) VALUES ('msg_1','prj_1','ws_1','user:test','body','cmd_1','fp','Pending','t',0)",
         );
-        yield* runMigrations(P18_MIGRATIONS);
+        yield* runMigrations(V18_MIGRATIONS);
         yield* sql.unsafe(
           "UPDATE human_messages SET state = 'Declined', settled_at = 't2' WHERE message_id = 'msg_1'",
         );

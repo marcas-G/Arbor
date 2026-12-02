@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
-import { unexpectedF18DaemonErrors } from "./f18-process-crash-oracle.js";
+import { unexpectedFlow18DaemonErrors } from "./f18-process-crash-oracle.js";
 import {
   beginOrgStage,
   finishOrgStage,
@@ -234,7 +234,7 @@ export const verifyConcurrentOrgRecoveryAndAcceptance = async (input: {
     return { stopped: additionalDaemon !== undefined };
   });
   expect(
-    unexpectedF18DaemonErrors(fixture.daemonErrors, expectedCrashMarker),
+    unexpectedFlow18DaemonErrors(fixture.daemonErrors, expectedCrashMarker),
   ).toEqual([]);
   run.complete = true;
   writeOrgProgress(run, "case-completed", {

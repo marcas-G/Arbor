@@ -11,9 +11,9 @@ import * as PersistenceSqlite from "../../../adapters/persistence-sqlite/src/ind
 import { PersistenceHealthProbe } from "../../../packages/ports/src/health.js";
 import { createSchema48TestDatabase } from "../../../tests/support/schema44-database.js";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import { buildSingleWorkspaceLayer } from "../src/composition.js";
 import {
@@ -27,19 +27,19 @@ let temporaryDirectory: string | undefined;
 let databaseSequence = 0;
 
 const databaseFile = () => {
-  temporaryDirectory ??= makeP39PrivateTestDirectory(
+  temporaryDirectory ??= makeV39PrivateTestDirectory(
     process.cwd(),
     ".schema-42-boundary-",
   );
   databaseSequence += 1;
   const filename = join(temporaryDirectory, `slice-${databaseSequence}.db`);
-  createP39PrivateTestFile(filename);
+  createV39PrivateTestFile(filename);
   return filename;
 };
 
 afterAll(() => {
   if (temporaryDirectory !== undefined)
-    removeP39PrivateTestDirectory(temporaryDirectory);
+    removeV39PrivateTestDirectory(temporaryDirectory);
 });
 
 const runWithRawDatabase = <A>(
@@ -78,15 +78,15 @@ const upgradeSchema48FixtureToCurrent = (filename: string) =>
     filename,
     PersistenceSqlite.runMigrations(
       [
-        PersistenceSqlite.P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
-        PersistenceSqlite.P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
-        PersistenceSqlite.P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
-        PersistenceSqlite.P52_WORK_CONTRACT_REVISION_MIGRATION,
-        PersistenceSqlite.P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
-        PersistenceSqlite.P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
-        PersistenceSqlite.P55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
-        PersistenceSqlite.P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
-        PersistenceSqlite.P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
+        PersistenceSqlite.V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
+        PersistenceSqlite.V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
+        PersistenceSqlite.V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
+        PersistenceSqlite.V52_WORK_CONTRACT_REVISION_MIGRATION,
+        PersistenceSqlite.V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
+        PersistenceSqlite.V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
+        PersistenceSqlite.V55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
+        PersistenceSqlite.V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
+        PersistenceSqlite.V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
         PersistenceSqlite.V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
         PersistenceSqlite.V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
       ],
@@ -371,9 +371,9 @@ describe("schema 59 runtime startup boundary", () => {
   it("keeps maintenance outside the ordinary 40–59 schema suffix", () => {
     expect(PersistenceSqlite.CURRENT_SCHEMA_VERSION).toBe(59);
     expect(PersistenceSqlite.CURRENT_MIGRATION_BASELINE).toBe(59);
-    expect(PersistenceSqlite.P38_MIGRATIONS.at(-1)?.id).toBe(38);
+    expect(PersistenceSqlite.V38_MIGRATIONS.at(-1)?.id).toBe(38);
     expect(PersistenceSqlite.CURRENT_MIGRATIONS.map(({ id }) => id)).toEqual([
-      ...PersistenceSqlite.P38_MIGRATIONS.map(({ id }) => id),
+      ...PersistenceSqlite.V38_MIGRATIONS.map(({ id }) => id),
       40,
       41,
       42,
@@ -399,7 +399,7 @@ describe("schema 59 runtime startup boundary", () => {
       PersistenceSqlite.CURRENT_MIGRATIONS.some(({ id }) => id === 39),
     ).toBe(false);
     expect(
-      PersistenceSqlite.P39_MAINTENANCE_MIGRATIONS.map(({ id }) => id),
+      PersistenceSqlite.V39_MAINTENANCE_MIGRATIONS.map(({ id }) => id),
     ).toEqual([37, 38, 39]);
     expect(
       PersistenceSqlite.CURRENT_MIGRATIONS.find(({ id }) => id === 40)

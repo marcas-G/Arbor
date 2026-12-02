@@ -43,9 +43,9 @@ import {
 import {
   commitGate,
   gatedTransactionPort,
-  makeP9ConsumerApp,
+  makeV9ConsumerApp,
   p9Boot,
-  runP9Consumer,
+  runV9Consumer,
 } from "../../support/consumer-app-support.js";
 import {
   p7Project,
@@ -414,7 +414,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
       "crash-injected",
     );
     const gate = commitGate();
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedBase;
         yield* seedDependency(
@@ -471,7 +471,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
         expect(after?.state).toBe("Satisfied");
         expect(after?.satisfiedByDeliverableId).toBe(DEL(1));
       }),
-      makeP9ConsumerApp({ transaction: gatedTransactionPort(gate) }),
+      makeV9ConsumerApp({ transaction: gatedTransactionPort(gate) }),
     );
   });
 
@@ -479,7 +479,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
     expect(labeled("CC-2-offset-loss", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedBase;
         yield* seedDependency(
@@ -544,7 +544,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
           (yield* deadLetterRows("cc2")).map((row) => row.sequence),
         ).toEqual([head + 2]);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -552,7 +552,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
     expect(labeled("CC-3-version-poison", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedBase;
         const head = yield* preconsume("cc3");
@@ -580,7 +580,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
         expect(next.quarantined).toBe(0);
         expect(next.lastSequence).toBe(head + 3);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -588,7 +588,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
     expect(labeled("CC-4-handler-defect", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedBase;
         const head = yield* preconsume("cc4a");
@@ -611,7 +611,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
         expect(dead.map((row) => row.sequence)).toEqual([head + 2]);
         expect(dead[0]?.reason).toContain("handler defect");
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -619,7 +619,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
     expect(labeled("CC-4-typed-not-poison", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedBase;
         const head = yield* preconsume("cc4b");
@@ -643,7 +643,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
         expect(yield* offsetOf("cc4b")).toBe(head + 1);
         expect(yield* deadLetterRows("cc4b")).toEqual([]);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -651,7 +651,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
     expect(labeled("CC-4-transient-abort", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedBase;
         const head = yield* preconsume("cc4c");
@@ -687,7 +687,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
         expect(retry.applied).toBe(1);
         expect(yield* offsetOf("cc4c")).toBe(head + 1);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -696,7 +696,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
       "crash-injected",
     );
     const dir = mkdtempSync(join(tmpdir(), "arbor-p9-cc6-"));
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedBase;
         yield* seedDependency(
@@ -752,7 +752,7 @@ describe("-consumer-crash (CC-1..CC-6, 02 §7 / 05 §1–§2)", () => {
         expect(stored?.state).toBe("Satisfied");
         expect(stored?.satisfiedByDeliverableId).toBe(DEL(6));
       }),
-      makeP9ConsumerApp({ filename: join(dir, "cc6.db") }),
+      makeV9ConsumerApp({ filename: join(dir, "cc6.db") }),
     );
   });
 });

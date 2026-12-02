@@ -11,9 +11,9 @@ import { makeBlobStorePortLive } from "../../blob-local/src/index.js";
 import {
   ArtifactMetadataRepositoryLive,
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 
 const directories: string[] = [];
@@ -39,7 +39,7 @@ describe("artifact service", () => {
     Effect.gen(function* () {
       const app = makeApp();
       const program = Effect.gen(function* () {
-        yield* runMigrations(P36_MIGRATIONS);
+        yield* runMigrations(V36_MIGRATIONS);
         const artifacts = yield* ArtifactService;
         const tx = yield* TransactionPort;
         const bytes = new TextEncoder().encode("hello artifact");

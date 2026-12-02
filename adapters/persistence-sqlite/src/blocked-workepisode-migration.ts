@@ -5,7 +5,7 @@
  * The current ordered registry adapts it to MigrationFile after P43/P44
  * activation authorization.
  */
-export const P43_BLOCKED_WORKEPISODE_MIGRATION = {
+export const V43_BLOCKED_WORKEPISODE_MIGRATION = {
   migrationVersion: 43,
   requiresUserVersion: 42,
   foreignKeysOff: false,

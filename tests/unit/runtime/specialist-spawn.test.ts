@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P6_MIGRATIONS,
   runMigrations,
+  V6_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   makeSpawnReadOnlySubagentHandler,
@@ -34,12 +34,12 @@ import {
   workEpisode,
 } from "../../support/execution-episode-fixtures.js";
 import {
-  makeP6App,
+  makeV6App,
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
   p6TestPrincipal,
-  runP6,
+  runV6,
 } from "../../support/workspace-harness.js";
 
 const specialistWorkId = parse2(WorkId)(
@@ -152,7 +152,7 @@ const makeSubagentHandler = Effect.gen(function* () {
 describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)", () => {
   it("rejects retired SpawnSpecialist for new writes without admitting an execution", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       const mainExecutionId = yield* admitMainExecution;
       const handler = yield* makeHandler;
@@ -170,7 +170,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
       );
       return { outcome, executions };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain(
@@ -182,7 +182,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
 
   it("admits a strictly ReadOnlySubagent (spawn_agent) with ReadOnly mount and no write/shell tools", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       const mainExecutionId = yield* admitMainExecution;
       const handler = yield* makeSubagentHandler;
@@ -210,7 +210,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
       );
       return { outcome, executions, scoped };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain(
@@ -224,7 +224,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
 
   it("rejects ReadOnlySubagent requesting fs:write or shell:exec capabilities", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       const mainExecutionId = yield* admitMainExecution;
       const handler = yield* makeSubagentHandler;
@@ -247,7 +247,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
       );
       return { outcome, executions };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain(
@@ -259,7 +259,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
 
   it("refuses new spawn_agent admission once stop has been requested (quiescence)", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       const mainExecutionId = yield* admitMainExecution;
       const handler = yield* makeSubagentHandler;
@@ -277,7 +277,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
       );
       return { outcome, executions };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
       expect(result.outcome.observation.text).toContain("quiescence");
@@ -287,7 +287,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
 
   it("malformed spawn_agent spec is a non-fatal observation", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       const mainExecutionId = yield* admitMainExecution;
       const handler = yield* makeSubagentHandler;
@@ -297,7 +297,7 @@ describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)
         context: yield* executionContext,
       });
     });
-    const outcome = await runP6(program, makeP6App());
+    const outcome = await runV6(program, makeV6App());
     expect(outcome._tag).toBe("Observation");
     if (outcome._tag === "Observation") {
       expect(outcome.observation.text).toContain("non-empty mission");

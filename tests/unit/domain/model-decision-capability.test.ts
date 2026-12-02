@@ -8,8 +8,8 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 import {
-  P16_MIGRATIONS,
   runMigrations,
+  V16_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { WorkspaceKnowledgePortLive } from "../../../apps/single-workspace/src/runtime/workspace-knowledge.js";
 import { WorkspacePlacementPortLive } from "../../../apps/single-workspace/src/runtime/workspace-placement.js";
@@ -57,7 +57,7 @@ describe("ModelDecisionService capability (B3)", () => {
     () => {
       const { app } = makeHarness();
       return Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         yield* seed;
         const service = yield* ModelDecisionService;
         const bound = yield* service.forExecution(forExecutionInput);
@@ -84,7 +84,7 @@ describe("ModelDecisionService capability (B3)", () => {
     () => {
       const { app } = makeHarness();
       return Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         yield* seed;
         const service = yield* ModelDecisionService;
         const bound = yield* service.forExecution(forExecutionInput);

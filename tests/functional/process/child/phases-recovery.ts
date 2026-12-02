@@ -20,7 +20,7 @@ import {
   requiredScenarioValue,
 } from "./support.js";
 import {
-  makePreBindingP32Copy,
+  makePreBindingV32Copy,
   schemaSnapshot,
 } from "./support-legacy-image.js";
 import { fencedReceipts, readRows, targetWorks } from "./support-rows.js";
@@ -169,7 +169,7 @@ export const ah10PhaseLeaseQualification = async (
   }
 
   if (crashSide === "legacy-p32-upgrade") {
-    s.recoveryDatabaseFile = await makePreBindingP32Copy(
+    s.recoveryDatabaseFile = await makePreBindingV32Copy(
       fixture.databaseFile,
       resolve(fixture.directory, "p32-pre-binding.db"),
       priorCommittedCommandId ?? "",
@@ -179,7 +179,7 @@ export const ah10PhaseLeaseQualification = async (
     const baseline = new DatabaseSync(s.recoveryDatabaseFile, {
       readOnly: true,
     });
-    const pristineP32 = new DatabaseSync(baselineFile, {
+    const pristineV32 = new DatabaseSync(baselineFile, {
       readOnly: true,
     });
     try {
@@ -204,10 +204,10 @@ export const ah10PhaseLeaseQualification = async (
           )
           .all(),
       ).toHaveLength(0);
-      expect(schemaSnapshot(baseline)).toEqual(schemaSnapshot(pristineP32));
+      expect(schemaSnapshot(baseline)).toEqual(schemaSnapshot(pristineV32));
     } finally {
       baseline.close();
-      pristineP32.close();
+      pristineV32.close();
     }
     await upgradeSchema44TestDatabase({
       databaseFilename: s.recoveryDatabaseFile,

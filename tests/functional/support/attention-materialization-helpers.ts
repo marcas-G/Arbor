@@ -17,12 +17,12 @@ import {
   layer,
   makeProjectAttentionProjectionStore,
   makeRecoveryAttentionFactStoreLive,
-  P10_ATTENTION_CONSUMER_ID,
   ProjectionStoreLive,
   rebuildProjection,
   TransactionPortLive,
+  V10_ATTENTION_CONSUMER_ID,
 } from "../../../adapters/persistence-sqlite/src/index.js";
-import { makeP51ActivationHighwaterFact } from "../../../adapters/persistence-sqlite/src/verification-v2-consumer-reconciliation-migration.js";
+import { makeV51ActivationHighwaterFact } from "../../../adapters/persistence-sqlite/src/verification-v2-consumer-reconciliation-migration.js";
 import { buildSingleWorkspaceLayer } from "../../../apps/single-workspace/src/index.js";
 import type {
   AttentionReq,
@@ -74,7 +74,7 @@ export const commandId = parse(CommandId)(
 );
 export const logicalActionId = "act_018f2b3c-4d5e-7abc-8def-0123456789ac";
 export const workId = "wrk_018f2b3c-4d5e-7abc-8def-0123456789ac";
-export const consumerId = P10_ATTENTION_CONSUMER_ID;
+export const consumerId = V10_ATTENTION_CONSUMER_ID;
 export const firstFixture = {
   projectId,
   parentWorkspaceId,
@@ -194,7 +194,7 @@ export const upgradeHistoricalAttentionFixtureToSchema51 = async (
       if (highwater === undefined) continue;
       expect(highwater).toMatchObject({
         max_event_sequence: Number(project.max_event_sequence),
-        fact_digest: makeP51ActivationHighwaterFact(
+        fact_digest: makeV51ActivationHighwaterFact(
           project.project_id,
           Number(project.max_event_sequence),
           highwater.captured_at,

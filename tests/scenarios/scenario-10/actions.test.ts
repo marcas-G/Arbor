@@ -4,8 +4,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandGateway,
@@ -32,14 +32,14 @@ import {
   submitQueryRequest,
 } from "../../../packages/projection-runtime/src/actions.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 import {
   insertWorkspaceRow,
@@ -63,7 +63,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
     const stopExecutionId = "exe_018f2b3c-4d5e-7abc-8def-0123456789b4";
 
     const seed = Effect.gen(function* () {
-      yield* runMigrations(P8_MIGRATIONS);
+      yield* runMigrations(V8_MIGRATIONS);
       yield* p7SeedProject;
       const receipt = yield* p7SeedWork(work, assignCmd);
       expect(receipt.resolution._tag).toBe("Committed");
@@ -79,7 +79,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
       );
     });
 
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
@@ -148,7 +148,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
           after.filter((candidate) => candidate.entryKey === `msg:${queryMsg}`),
         ).toHaveLength(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
 
     interface RecordedSubmission {
@@ -287,7 +287,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
       expect(submission.principal).toBe(p7TestPrincipal);
     }
 
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const gw = yield* CommandGateway;
@@ -311,7 +311,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         );
         expect(Number(rows[0]?.count ?? 0)).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
 
     const repoRoot = join(import.meta.dirname, "../../..");

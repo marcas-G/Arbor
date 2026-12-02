@@ -27,11 +27,11 @@ import { describe, expect } from "vitest";
 import {
   ClockLive,
   layer,
-  P1_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V1_MIGRATIONS,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
 } from "../src/index.js";
@@ -71,7 +71,7 @@ const boundary = {
 };
 
 const program = Effect.gen(function* () {
-  yield* runMigrations(P1_MIGRATIONS);
+  yield* runMigrations(V1_MIGRATIONS);
   const sql = yield* SqlClient;
   yield* sql.unsafe(
     `ALTER TABLE projects ADD COLUMN resource_source_json TEXT NOT NULL DEFAULT '{"_tag":"LegacyUnknown"}' CHECK (json_valid(resource_source_json))`,

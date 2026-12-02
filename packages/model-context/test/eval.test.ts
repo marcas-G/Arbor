@@ -3,15 +3,15 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 import {
   type EvalSuite,
-  P3_EVAL_SUITES,
   programCaseRunner,
   runSuite,
+  V3_EVAL_SUITES,
 } from "../src/index.js";
 
 describe("behavioral-eval harness", () => {
   it.effect("runs the P3 program suites deterministically", () =>
     Effect.gen(function* () {
-      for (const suite of P3_EVAL_SUITES) {
+      for (const suite of V3_EVAL_SUITES) {
         const report = yield* runSuite(suite, programCaseRunner);
         expect(report.passed).toBe(true);
         expect(report.manifestHashes.length).toBe(suite.programRefs.length);

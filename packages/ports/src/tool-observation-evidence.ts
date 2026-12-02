@@ -5,7 +5,7 @@ import type {
   LeaseFencingRejected,
   RepositoryFailure,
 } from "./errors.js";
-import type { SelectedP39RecoveryEvidence } from "./recovery-binding.js";
+import type { SelectedV39RecoveryEvidence } from "./recovery-binding.js";
 import type { TransactionScope } from "./session.js";
 import type {
   CanonicalToolObservation,
@@ -14,7 +14,7 @@ import type {
   ToolInvocationSettlement,
 } from "./tool.js";
 
-export const P4_TOOL_OBSERVATION_FORMAT_V1 =
+export const V4_TOOL_OBSERVATION_FORMAT_V1 =
   "p4-canonical-tool-observation-v1" as const;
 export const TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS = 24_576;
 
@@ -61,7 +61,7 @@ export interface SandboxProviderUnavailableObservationV1 {
 }
 
 export interface ToolObservationEvidence {
-  readonly formatVersion: typeof P4_TOOL_OBSERVATION_FORMAT_V1;
+  readonly formatVersion: typeof V4_TOOL_OBSERVATION_FORMAT_V1;
   readonly bytes: Uint8Array;
   readonly sha256: string;
   readonly observation: ToolObservationEvidenceObservation;
@@ -105,7 +105,7 @@ export interface ToolObservationEvidenceCandidate {
   };
   /** P39 has already authenticated the closed V1 binding and exact selected
    * attempt/fact tuple. P40 consumes it as typed evidence and never reparses it. */
-  readonly authenticatedRecoveryEvidence?: SelectedP39RecoveryEvidence;
+  readonly authenticatedRecoveryEvidence?: SelectedV39RecoveryEvidence;
   /** Called only after a current-fence read proves there is no settled winner;
    * the artifact and P4 terminal evidence share the surrounding transaction. */
   readonly materializeResultRef?: () => Effect.Effect<

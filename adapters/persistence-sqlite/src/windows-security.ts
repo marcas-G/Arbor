@@ -41,7 +41,7 @@ const executeProcess: WindowsSecurityQueryExecutor = (
   if (
     process.platform === "win32" &&
     (command !== WINDOWS_POWERSHELL_EXECUTABLE ||
-      !isP39WindowsPowerShellExecutableAvailable())
+      !isV39WindowsPowerShellExecutableAvailable())
   ) {
     throw new Error("P39 inbox Windows PowerShell is unavailable or unsafe");
   }
@@ -72,7 +72,7 @@ export interface WindowsExecutablePathOperations {
 /** Validate the fixed inbox executable and every parent component. Windows
  * environment variables and PATH are deliberately not consulted. The
  * injectable filesystem seam makes missing/reparse cases testable. */
-export const isP39WindowsPowerShellPathSafe = (
+export const isV39WindowsPowerShellPathSafe = (
   operations: WindowsExecutablePathOperations = {
     lstat: lstatSync,
     realpath: realpathSync.native,
@@ -109,13 +109,13 @@ export const isP39WindowsPowerShellPathSafe = (
 
 /** Validate the fixed inbox executable on Windows; other platforms do not
  * claim to provide the Windows security probe. */
-export const isP39WindowsPowerShellExecutableAvailable = (): boolean =>
-  process.platform === "win32" && isP39WindowsPowerShellPathSafe();
+export const isV39WindowsPowerShellExecutableAvailable = (): boolean =>
+  process.platform === "win32" && isV39WindowsPowerShellPathSafe();
 
 /** Run a bounded Windows P39 owner/ACL/filesystem probe. Errors (including
  * timeout) intentionally propagate so callers can fail closed. The injectable
  * executor keeps the timeout boundary testable without sleeping for 30s. */
-export const executeP39WindowsSecurityQuery = (
+export const executeV39WindowsSecurityQuery = (
   script: string,
   executor: WindowsSecurityQueryExecutor = executeProcess,
 ): string =>
@@ -133,7 +133,7 @@ export const executeP39WindowsSecurityQuery = (
  * high-water files. Paths/flags are data in dedicated environment values;
  * the PowerShell script is a fixed literal, never caller-authored text. Flag 8
  * is WRITE_THROUGH for create-only moves; flag 9 adds REPLACE_EXISTING. */
-export const moveP39ProtectedFileAtomically = (
+export const moveV39ProtectedFileAtomically = (
   sourcePath: string,
   destinationPath: string,
   replaceExisting: boolean,
@@ -143,7 +143,7 @@ export const moveP39ProtectedFileAtomically = (
   const destination = resolve(destinationPath);
   if (dirname(source).toLowerCase() !== dirname(destination).toLowerCase())
     return false;
-  if (!isP39WindowsPowerShellExecutableAvailable()) return false;
+  if (!isV39WindowsPowerShellExecutableAvailable()) return false;
   const environment = {
     ...process.env,
     PSModulePath: join(
@@ -220,7 +220,7 @@ export const validateWindowsProtectedPaths = (
   if (paths.length === 0) return false;
   try {
     return (
-      executeP39WindowsSecurityQuery(
+      executeV39WindowsSecurityQuery(
         p39WindowsProtectedPathsScript(paths),
         executor,
       ) === protectedPathsSuccess

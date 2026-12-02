@@ -21,7 +21,7 @@ import { it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
-import { P35_MIGRATIONS, runMigrations } from "../../src/index.js";
+import { runMigrations, V35_MIGRATIONS } from "../../src/index.js";
 import {
   address,
   FakeEnvironment,
@@ -60,7 +60,7 @@ describe("ownership write service", () => {
             }),
         });
         const program = Effect.gen(function* () {
-          yield* runMigrations(P35_MIGRATIONS);
+          yield* runMigrations(V35_MIGRATIONS);
           yield* seed;
           yield* seedActivationBoundaryAndIntent;
           const ownership = yield* OwnershipWriteService;
@@ -176,7 +176,7 @@ describe("ownership write service", () => {
           path: "C:/other-boundary",
         };
         const program = Effect.gen(function* () {
-          yield* runMigrations(P35_MIGRATIONS);
+          yield* runMigrations(V35_MIGRATIONS);
           yield* seed;
           yield* seedActivationBoundaryAndIntent;
           const ownership = yield* OwnershipWriteService;
@@ -239,7 +239,7 @@ describe("ownership write service", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P35_MIGRATIONS);
+          yield* runMigrations(V35_MIGRATIONS);
           yield* seed;
           yield* seedActivationBoundaryAndIntent;
           const ownership = yield* OwnershipWriteService;
@@ -287,7 +287,7 @@ describe("ownership write service", () => {
         (candidate) => candidate._tag !== "GitWorktree",
       );
       const program = Effect.gen(function* () {
-        yield* runMigrations(P35_MIGRATIONS);
+        yield* runMigrations(V35_MIGRATIONS);
         yield* seed;
         yield* seedGitWorktreeActivationBoundaryAndIntent;
         const ownership = yield* OwnershipWriteService;
@@ -341,7 +341,7 @@ describe("ownership write service", () => {
     const daemonA = makeApp(FakeEnvironment, undefined, databaseFile);
     const daemonB = makeApp(FakeEnvironment, undefined, databaseFile);
     const setup = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seed;
       yield* seedActivationBoundaryAndIntent;
     });
@@ -424,7 +424,7 @@ describe("ownership write service", () => {
           lastSequence: () => Effect.succeed(0),
         });
         const program = Effect.gen(function* () {
-          yield* runMigrations(P35_MIGRATIONS);
+          yield* runMigrations(V35_MIGRATIONS);
           yield* seed;
           yield* seedActivationBoundaryAndIntent;
           const ownership = yield* OwnershipWriteService;

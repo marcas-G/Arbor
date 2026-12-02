@@ -7,7 +7,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import {
   fnv1aHash,
-  isP20OverflowReplacementManifestBound,
+  isV20OverflowReplacementManifestBound,
   p20OverflowReplacementManifestBindingFailures,
   resolveOverflowReplacementChain,
 } from "../src/agent-loop-step-recovery.js";
@@ -148,7 +148,7 @@ const bound = (input: {
   );
   return (
     p20Chain !== undefined &&
-    isP20OverflowReplacementManifestBound({
+    isV20OverflowReplacementManifestBound({
       step: input.step ?? step(),
       sessionId,
       chain: p20Chain,

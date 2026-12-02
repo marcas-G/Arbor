@@ -3,10 +3,10 @@ import { closeSync, existsSync, openSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
-  P39_REPORT_APPLICATION_ID,
-  P39_REPORT_DATABASE_DDL,
-  P39_REPORT_USER_VERSION,
   layer as sqliteLayer,
+  V39_REPORT_APPLICATION_ID,
+  V39_REPORT_DATABASE_DDL,
+  V39_REPORT_USER_VERSION,
 } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
@@ -45,7 +45,7 @@ const failure = (code, cause) => ({
 
 /** Real SQLite cross-process exclusion plus the production P6 callback and
  * transaction code.  This is a process qualification adapter, not a product
- * fallback: the production default remains runP39SqliteMaintenanceWithPermit. */
+ * fallback: the production default remains runV39SqliteMaintenanceWithPermit. */
 const runQualifiedSqliteMaintenance = (
   options,
   continuation,
@@ -66,7 +66,7 @@ const runQualifiedSqliteMaintenance = (
           const sidecar = new DatabaseSync(options.sidecarFilename);
           try {
             sidecar.exec(
-              `PRAGMA application_id = ${P39_REPORT_APPLICATION_ID}; PRAGMA user_version = ${P39_REPORT_USER_VERSION}; ${P39_REPORT_DATABASE_DDL}`,
+              `PRAGMA application_id = ${V39_REPORT_APPLICATION_ID}; PRAGMA user_version = ${V39_REPORT_USER_VERSION}; ${V39_REPORT_DATABASE_DDL}`,
             );
           } finally {
             sidecar.close();

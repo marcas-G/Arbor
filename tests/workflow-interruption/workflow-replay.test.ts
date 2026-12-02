@@ -25,8 +25,8 @@ import {
   VerificationRepository,
 } from "../../packages/ports/src/index.js";
 import {
-  makeP9ConsumerApp,
-  runP9Consumer,
+  makeV9ConsumerApp,
+  runV9Consumer,
 } from "../support/consumer-app-support.js";
 import {
   p7Project,
@@ -66,7 +66,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
     expect(
       labeled("WF1-coordinator-interruption", "crash-injected").guarantee,
     ).toBe("crash-injected");
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedProjectAndWork;
         const producer = yield* p7SeedWork(WORK_P, ASSIGN_CMD_P);
@@ -121,7 +121,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
         ).toBe(1);
         expect(yield* offsetOf("wf1")).toBe(head + 1);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -129,7 +129,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
     expect(
       labeled("WF2-verifier-spawn-window", "crash-injected").guarantee,
     ).toBe("crash-injected");
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedProjectAndWork;
         const claimRef = "claim-wf2";
@@ -236,7 +236,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
             : [],
         ).toEqual([ids.verifierExecutionId]);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -244,7 +244,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
     expect(labeled("WF3-consumer-a", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedProjectAndWork;
         const head = yield* preconsume("wf3a");
@@ -278,7 +278,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
         expect(yield* countEvents("VerificationStarted")).toBe(1);
         expect(yield* offsetOf("wf3a")).toBe(head + 1);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 
@@ -286,7 +286,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
     expect(labeled("WF3-consumer-b", "crash-injected").guarantee).toBe(
       "crash-injected",
     );
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* seedProjectAndWork;
         const tx = yield* TransactionPort;
@@ -369,7 +369,7 @@ describe("-workflow-interruption (WF1–WF3 / DF1–DF2 / D5)", () => {
           ),
         ).toBe(1);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 });

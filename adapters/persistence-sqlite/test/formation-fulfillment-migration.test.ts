@@ -7,9 +7,9 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterEach, describe, expect } from "vitest";
 import {
   layer,
-  P30_MIGRATIONS,
-  P31_MIGRATIONS,
   runMigrations,
+  V30_MIGRATIONS,
+  V31_MIGRATIONS,
 } from "../src/index.js";
 
 const directories: string[] = [];
@@ -24,7 +24,7 @@ describe("MAC-formation fulfillment migration", () => {
         const app = layer({ filename: join(directory, "slice.db") });
         const rows = yield* Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P30_MIGRATIONS);
+            yield* runMigrations(V30_MIGRATIONS);
             const sql = yield* SqlClient;
             yield* sql.withTransaction(
               Effect.gen(function* () {
@@ -60,8 +60,8 @@ describe("MAC-formation fulfillment migration", () => {
                 }
               }),
             );
-            yield* runMigrations(P31_MIGRATIONS);
-            yield* runMigrations(P31_MIGRATIONS);
+            yield* runMigrations(V31_MIGRATIONS);
+            yield* runMigrations(V31_MIGRATIONS);
             return yield* sql.unsafe<{
               proposal_id: string;
               expected_child_workspace_id: string;

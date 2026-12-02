@@ -14,7 +14,7 @@ describe("harness (PB rows as capability proof)", () => {
     // The harness surface exposes exactly three envelope-internal modes;
     // no power-loss / wal-corrupt / page-tear mode exists (GQ5).
     const exported = Object.keys(modes).sort();
-    expect(exported).toContain("faultingTransactionP9");
+    expect(exported).toContain("faultingTransactionV9");
     const modeType: string[] = [
       "fail-on-begin",
       "rollback-after-body",

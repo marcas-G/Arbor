@@ -17,11 +17,11 @@ import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
   layer,
-  P31_MIGRATIONS,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V31_MIGRATIONS,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 
 export const projectId = parse(ProjectId)(
@@ -246,12 +246,12 @@ export const seedNullSourceConsumedApproval = Effect.gen(function* () {
   );
 });
 
-export const earlyMigrations = () => P31_MIGRATIONS;
+export const earlyMigrations = () => V31_MIGRATIONS;
 
 /** Seed the genuine early-era approval, then apply the full P31→P35→P36 chain. */
 export const prepareWithLegacyApproval = Effect.gen(function* () {
-  yield* runMigrations(P31_MIGRATIONS);
+  yield* runMigrations(V31_MIGRATIONS);
   yield* seedExecution;
   yield* seedApproval;
-  yield* runMigrations(P36_MIGRATIONS);
+  yield* runMigrations(V36_MIGRATIONS);
 });

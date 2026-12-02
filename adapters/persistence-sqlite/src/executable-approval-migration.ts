@@ -1,8 +1,8 @@
 /** P38 EA-DG-01 migration body. Registered only in the cumulative
- * P38_MIGRATIONS prefix after 0037. The runner must set foreign_keys=OFF
+ * V38_MIGRATIONS prefix after 0037. The runner must set foreign_keys=OFF
  * before its migration transaction because 0033 assigns a composite FK to
  * action_approvals(approval_id, project_id). */
-export const P38_EXECUTABLE_APPROVAL_MIGRATION = {
+export const V38_EXECUTABLE_APPROVAL_MIGRATION = {
   migrationVersion: 38,
   requiresUserVersion: 37,
   foreignKeysOff: true,

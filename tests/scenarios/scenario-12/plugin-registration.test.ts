@@ -3,10 +3,10 @@ import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P12_MIGRATIONS,
   ProjectToolRegistryLive,
   runMigrations,
   TransactionPortLive,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { validateCommandAuthority } from "../../../packages/application/src/authority.js";
 import { makeRegisterProjectToolHandler } from "../../../packages/application/src/commands/register-project-tool.js";
@@ -78,7 +78,7 @@ describe("-acceptance story 1-2 — plugin SDK + explicit project-tool registrat
 
     await runPlugin(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         yield* ensureLegacyProjectResourceSourceFixture();
         const tx = yield* TransactionPort;
         const registry = yield* ProjectToolRegistry;

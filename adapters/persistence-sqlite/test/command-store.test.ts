@@ -19,9 +19,9 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P1_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V1_MIGRATIONS,
 } from "../src/index.js";
 
 const base = layer({ filename: ":memory:" });
@@ -39,7 +39,7 @@ const fingerprint = parse(SemanticRequestFingerprint)("fp");
 const actor = parse(Actor)("user:test");
 
 const program = Effect.gen(function* () {
-  yield* runMigrations(P1_MIGRATIONS);
+  yield* runMigrations(V1_MIGRATIONS);
   const tx = yield* TransactionPort;
   const store = yield* CommandStore;
   const journal = yield* DomainEventJournal;
@@ -113,7 +113,7 @@ describe("command store & domain event journal", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P1_MIGRATIONS);
+          yield* runMigrations(V1_MIGRATIONS);
           const tx = yield* TransactionPort;
           const store = yield* CommandStore;
           return yield* tx.transact(

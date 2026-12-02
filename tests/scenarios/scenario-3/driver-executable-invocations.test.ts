@@ -2,8 +2,8 @@ import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P17_MIGRATIONS,
-  P19_MIGRATIONS,
+  V17_MIGRATIONS,
+  V19_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { ExecutableInvocationHandler } from "../../../packages/agent-runtime/src/index.js";
 import {
@@ -54,7 +54,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P19_MIGRATIONS);
+      yield* runMigrations(V19_MIGRATIONS);
       yield* seed;
       const driven = yield* driveAndCount(allowGate);
       const sql = yield* SqlClient;
@@ -171,7 +171,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
       failFirstTerminalRejectedActionTransition: true,
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P19_MIGRATIONS);
+      yield* runMigrations(V19_MIGRATIONS);
       yield* seed;
       const first = yield* Effect.exit(drive(allowGate));
       const sql = yield* SqlClient;
@@ -294,7 +294,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P19_MIGRATIONS);
+      yield* runMigrations(V19_MIGRATIONS);
       yield* seed;
       const first = yield* Effect.exit(drive(allowGate));
       const sql = yield* SqlClient;
@@ -382,7 +382,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P19_MIGRATIONS);
+      yield* runMigrations(V19_MIGRATIONS);
       yield* seed;
       const settlement = yield* drive(allowGate);
       const sql = yield* SqlClient;
@@ -454,7 +454,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P19_MIGRATIONS);
+      yield* runMigrations(V19_MIGRATIONS);
       yield* seed;
       const settlement = yield* drive(allowGate);
       const sql = yield* SqlClient;
@@ -531,7 +531,7 @@ describe("recovery — bounded repair + DecisionStale (B-9)", () => {
     });
     const settlement = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* seed;
         return yield* drive(allowGate);
       }),

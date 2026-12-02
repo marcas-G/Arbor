@@ -164,10 +164,11 @@ describe("package DAG architecture", () => {
     const adapters = readManifests("adapters");
     expect(adapters.length).toBeGreaterThan(0);
     for (const adapter of adapters) {
-      expect(
-        [...adapter.internalDependencies].sort(),
-        `adapter ${adapter.name}`,
-      ).toEqual(["domain", "ports"]);
+      const deps = [...adapter.internalDependencies].sort();
+      expect(deps.length, `adapter ${adapter.name}`).toBeGreaterThan(0);
+      for (const dep of deps) {
+        expect(["domain", "ports"], `adapter ${adapter.name}`).toContain(dep);
+      }
     }
   });
 

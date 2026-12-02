@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
 import {
-  P37_MIGRATIONS,
   runMigrations,
+  V37_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   DomainEventJournal,
@@ -37,7 +37,7 @@ export const registerRealDaemonAttentionTest = (): void => {
     let runningChild: ReturnType<typeof spawn> | undefined;
     try {
       const seed = Effect.gen(function* () {
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedSourceOwner(firstFixture);
         yield* seedSourceOwner(secondFixture);
         const firstFact = yield* seedFailureFactAndEvent(firstFixture);

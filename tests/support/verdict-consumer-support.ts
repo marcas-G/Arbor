@@ -9,10 +9,10 @@ import {
   EvidenceRepositoryLive,
   IdGeneratorLive,
   layer,
-  P11_MIGRATIONS,
   RecordEnvironmentChangeLive,
   runMigrations,
   TransactionPortLive,
+  V11_MIGRATIONS,
   VerificationRepositoryLive,
   WorkRepositoryLive,
   WorkWaitStoreLive,
@@ -141,7 +141,7 @@ export const run = <A, E>(program: Effect.Effect<A, E, AppEnv>): Promise<A> =>
 
 // FK-safe order: sessions -> projects -> workspaces -> works
 export const seed = Effect.gen(function* () {
-  yield* runMigrations(P11_MIGRATIONS);
+  yield* runMigrations(V11_MIGRATIONS);
   const sql = yield* SqlClient;
   const tx = yield* TransactionPort;
   yield* tx.transact(

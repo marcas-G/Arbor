@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P1_MIGRATIONS,
   runMigrations,
+  V1_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandGateway,
@@ -31,8 +31,8 @@ import {
 } from "../../../packages/domain/dist/index.js";
 import {
   ensureProjectResourceSourceTestColumn,
-  makeP1App,
-  runP1,
+  makeV1App,
+  runV1,
 } from "../../support/application-harness.js";
 
 const actor = parse(Actor)("user:test");
@@ -170,9 +170,9 @@ const seedProject = Effect.gen(function* () {
 
 describe("CreateChildWorkspace", () => {
   it("creates a child workspace + session and emits WorkspaceCreated", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       yield* ensureProjectResourceSourceTestColumn();
       yield* seedProject;
       const gw = yield* CommandGateway;
@@ -202,7 +202,7 @@ describe("CreateChildWorkspace", () => {
       );
       return { receipt, child };
     });
-    const { receipt, child } = await runP1(program, app);
+    const { receipt, child } = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("Committed");
     if (receipt.resolution._tag === "Committed") {
       expect(receipt.resolution.result).toEqual({
@@ -217,9 +217,9 @@ describe("CreateChildWorkspace", () => {
   });
 
   it("rejects a missing parent with WorkspaceNotFound", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       yield* ensureProjectResourceSourceTestColumn();
       yield* seedProject;
       const gw = yield* CommandGateway;
@@ -243,7 +243,7 @@ describe("CreateChildWorkspace", () => {
         ),
       );
     });
-    const receipt = await runP1(program, app);
+    const receipt = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("TerminalRejected");
     if (receipt.resolution._tag === "TerminalRejected") {
       expect(receipt.resolution.error._tag).toBe("WorkspaceNotFound");
@@ -251,9 +251,9 @@ describe("CreateChildWorkspace", () => {
   });
 
   it("rejects a foreign-project parent with AuthorityDenied", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       yield* ensureProjectResourceSourceTestColumn();
       yield* seedProject;
       const gw = yield* CommandGateway;
@@ -274,7 +274,7 @@ describe("CreateChildWorkspace", () => {
         ),
       );
     });
-    const receipt = await runP1(program, app);
+    const receipt = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("TerminalRejected");
     if (receipt.resolution._tag === "TerminalRejected") {
       expect(receipt.resolution.error._tag).toBe("AuthorityDenied");
@@ -282,9 +282,9 @@ describe("CreateChildWorkspace", () => {
   });
 
   it("rejects a retired parent with TerminalLifecycleMutation", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       yield* ensureProjectResourceSourceTestColumn();
       yield* seedProject;
       const sql = yield* SqlClient;
@@ -310,7 +310,7 @@ describe("CreateChildWorkspace", () => {
         ),
       );
     });
-    const receipt = await runP1(program, app);
+    const receipt = await runV1(program, app);
     expect(receipt.resolution._tag).toBe("TerminalRejected");
     if (receipt.resolution._tag === "TerminalRejected") {
       expect(receipt.resolution.error._tag).toBe("TerminalLifecycleMutation");

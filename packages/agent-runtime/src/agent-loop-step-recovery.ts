@@ -201,7 +201,7 @@ export const resolveOverflowReplacementChain = (
 /** A resumed step may name the accepted P20 replacement manifest rather than
  * the primary inference manifest. Accept that only when the exact linked
  * replacement has a complete, settled successful receipt. */
-export const isP20OverflowReplacementManifestBound = (input: {
+export const isV20OverflowReplacementManifestBound = (input: {
   readonly step: AgentLoopStepRecord;
   readonly sessionId: string;
   readonly chain: OverflowReplacementChain;

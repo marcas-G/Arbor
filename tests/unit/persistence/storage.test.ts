@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { P12_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
+import { V12_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   assertRestoreIsolation,
   DEFAULT_DURABILITY_ENVELOPE,
@@ -337,7 +337,7 @@ describe("§4 DurabilityEnvelope + restore drill", () => {
     expect(() => parseDuration("P")).toThrow();
   });
 
-  it("drill artifact exists; migrationUserVersion === max(P12_MIGRATIONS) === 13; measured RPO/RTO within declared", () => {
+  it("drill artifact exists; migrationUserVersion === max(V12_MIGRATIONS) === 13; measured RPO/RTO within declared", () => {
     const artifact = JSON.parse(
       readRepoFile("tests/fixtures/storage/restore-drill.json"),
     ) as RestoreDrillArtifact;
@@ -353,7 +353,7 @@ describe("§4 DurabilityEnvelope + restore drill", () => {
       expect(artifact[field], field).toBeDefined();
     }
 
-    const baseline = Math.max(...P12_MIGRATIONS.map((m) => m.id));
+    const baseline = Math.max(...V12_MIGRATIONS.map((m) => m.id));
     expect(baseline).toBe(13);
     expect(artifact.migrationUserVersion).toBe(baseline);
 

@@ -2,8 +2,8 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { expect } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   buildWaitGraph,
@@ -181,7 +181,7 @@ export const storyESecondWorkCompletesMutualCycle = async (): Promise<void> => {
   await runStory(
     app,
     Effect.gen(function* () {
-      yield* runMigrations(P7_MIGRATIONS);
+      yield* runMigrations(V7_MIGRATIONS);
       yield* p7SeedProject;
       yield* seedWorks([
         [WORK_E1, cmd("89e0000000e1")],

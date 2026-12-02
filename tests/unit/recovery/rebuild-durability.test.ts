@@ -11,13 +11,13 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P8_MIGRATIONS,
-  P12_MIGRATIONS,
   ProjectionStoreLive,
   rebuildProjection,
   runConsumerBatch,
   runMigrations,
   TransactionPortLive,
+  V8_MIGRATIONS,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandId,
@@ -40,9 +40,9 @@ import {
   type CommitGate,
   commitGate,
   gatedTransactionPort,
-  makeP9ConsumerApp,
+  makeV9ConsumerApp,
   p9Boot,
-  runP9Consumer,
+  runV9Consumer,
 } from "../../support/consumer-app-support.js";
 import { p7SeedProject, p7SeedWork } from "../../support/consumer-harness.js";
 import {
@@ -217,7 +217,7 @@ const dropOffset = (consumerId: string) =>
     ]);
   });
 
-const migrate = runMigrations(P8_MIGRATIONS);
+const migrate = runMigrations(V8_MIGRATIONS);
 
 describe("-rebuild (RB-1..RB-5 / PR1–PR4 — generic face, GQ2)", () => {
   it("RB-1/PR3 [crash-injected]: offset below the pruned floor — typed ConsumerRebuildRefused, no partial reset, no state destruction", async () => {
@@ -567,7 +567,7 @@ describe("-durability (GQ5 evidence protocol, 02 §12)", () => {
     const ASSIGN_CMD_P = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789b2",
     );
-    const expected = await runP9Consumer(
+    const expected = await runV9Consumer(
       Effect.gen(function* () {
         yield* p9Boot;
         yield* p7SeedProject;
@@ -591,7 +591,7 @@ describe("-durability (GQ5 evidence protocol, 02 §12)", () => {
           consumer_offsets: yield* snapshot("consumer_offsets"),
         };
       }),
-      makeP9ConsumerApp({ filename }),
+      makeV9ConsumerApp({ filename }),
     );
     expect(expected.works).toBe(2);
     expect(expected.domain_events).toBeGreaterThanOrEqual(3);
@@ -609,9 +609,9 @@ describe("-durability (GQ5 evidence protocol, 02 §12)", () => {
     // Step 2: reopen succeeded; integrity ok.
     expect(evidence.integrity).toBe("ok");
     // Step 3: user_version == frozen migration baseline (P1 `06` §5). The
-    // fixture is booted through `p9Boot` (`P9_CONSUMER_MIGRATIONS`), which at
+    // fixture is booted through `p9Boot` (`V9_CONSUMER_MIGRATIONS`), which at
     // P12 is the full ordered baseline (max applied id 13).
-    const baseline = P12_MIGRATIONS.reduce(
+    const baseline = V12_MIGRATIONS.reduce(
       (max, migration) => Math.max(max, migration.id),
       0,
     );
@@ -647,7 +647,7 @@ describe("-durability (GQ5 evidence protocol, 02 §12)", () => {
     );
     const evidence = await collectDurabilityEvidence(filename);
     expect(evidence.integrity).toBe("ok");
-    const baseline = P8_MIGRATIONS.reduce(
+    const baseline = V8_MIGRATIONS.reduce(
       (max, migration) => Math.max(max, migration.id),
       0,
     );

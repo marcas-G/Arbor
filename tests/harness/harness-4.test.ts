@@ -6,7 +6,7 @@ const repoRoot = join(import.meta.dirname, "..", "..");
 const read = (relative: string): string =>
   readFileSync(join(repoRoot, relative), "utf8");
 
-const P4_PACKAGES = [
+const V4_PACKAGES = [
   "packages/tool-runtime",
   "adapters/sandbox-local",
   "adapters/sandbox-native-posix",
@@ -15,7 +15,7 @@ const P4_PACKAGES = [
 
 describe("harness wiring", () => {
   it("creates each P4 package root with a manifest, tsconfig, and entry", () => {
-    for (const pkg of P4_PACKAGES) {
+    for (const pkg of V4_PACKAGES) {
       for (const file of ["package.json", "tsconfig.json", "src/index.ts"]) {
         expect(existsSync(join(repoRoot, pkg, file)), `${pkg}/${file}`).toBe(
           true,

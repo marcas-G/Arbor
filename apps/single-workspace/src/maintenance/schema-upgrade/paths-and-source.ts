@@ -4,10 +4,10 @@ import { backup, DatabaseSync } from "node:sqlite";
 import {
   databaseWriterLockFilename,
   layer,
-  P36_MIGRATIONS,
-  P37_MIGRATIONS,
-  P38_MIGRATIONS,
   runMigrations,
+  V36_MIGRATIONS,
+  V37_MIGRATIONS,
+  V38_MIGRATIONS,
   validateProtectedDirectory,
 } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
@@ -229,10 +229,10 @@ const verifySourcePrefixSchema = async (
     reserveNewFile(expectedDatabase);
     const migrations =
       version === 36
-        ? P36_MIGRATIONS
+        ? V36_MIGRATIONS
         : version === 37
-          ? P37_MIGRATIONS
-          : P38_MIGRATIONS;
+          ? V37_MIGRATIONS
+          : V38_MIGRATIONS;
     await runOnDatabase(expectedDatabase, runMigrations(migrations));
     const actualVersion = readUserVersion(filename);
     const expectedVersion = readUserVersion(expectedDatabase);
@@ -261,7 +261,7 @@ const verifySourcePrefixSchema = async (
 };
 
 const runFreshPrefix = async (targetPath: string): Promise<void> => {
-  await runOnDatabase(targetPath, runMigrations(P38_MIGRATIONS));
+  await runOnDatabase(targetPath, runMigrations(V38_MIGRATIONS));
   if (readUserVersion(targetPath) !== 38)
     throw new SchemaUpgradeRefusal(
       "fresh target did not reach the exact P38 prefix",

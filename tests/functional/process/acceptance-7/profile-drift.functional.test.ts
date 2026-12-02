@@ -6,11 +6,11 @@ import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
   readEffectAttempts,
-  readP4InvocationApprovalBinding,
-  readP39RecoveryBinding,
   readReconciliationFacts,
   readTestExternalEffects,
   readTestReconciliationCallCount,
+  readV4InvocationApprovalBinding,
+  readV39RecoveryBinding,
   reconciliationChild,
 } from "./support.js";
 
@@ -56,7 +56,7 @@ const restartWithAh7ProfileDrift = async (
     45_000,
   );
   expect(
-    readP4InvocationApprovalBinding(
+    readV4InvocationApprovalBinding(
       fixture.databaseFile,
       targetExecutionId,
       targetInvocationId,
@@ -79,7 +79,7 @@ const restartWithAh7ProfileDrift = async (
     attemptsBeforeRecovery,
   );
   expect(
-    readP39RecoveryBinding(fixture.databaseFile, targetInvocationId),
+    readV39RecoveryBinding(fixture.databaseFile, targetInvocationId),
   ).toEqual(bindingBeforeRecovery);
   expect(readTestExternalEffects(fixture.databaseFile)).toEqual([]);
   expect(

@@ -6,10 +6,10 @@ import { Effect, Layer } from "effect";
 import { describe, expect } from "vitest";
 import {
   layer,
-  P29_MIGRATIONS,
   PermissionGrantRepositoryLive,
   runMigrations,
   TransactionPortLive,
+  V29_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   AuthorityResolverPort,
@@ -55,7 +55,7 @@ describe("Workspace permission durable lifetime", () => {
         try {
           yield* Effect.provide(
             Effect.gen(function* () {
-              yield* runMigrations(P29_MIGRATIONS);
+              yield* runMigrations(V29_MIGRATIONS);
               const grant = grantPermission({
                 permissionGrantId,
                 scope: `fs:write@${workspaceId}`,

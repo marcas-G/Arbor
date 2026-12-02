@@ -26,7 +26,7 @@ import {
   writeSandboxPolicyV2TestPair,
 } from "./sandbox-policy-v2-source.js";
 
-export interface TrustedLocalP11CandidateRead {
+export interface TrustedLocalV11CandidateRead {
   readonly commonPreconditions: {
     readonly episodeBinding: Record<string, unknown>;
     readonly expectedEpisodeRevision: number;
@@ -45,11 +45,11 @@ export interface TrustedLocalP11CandidateRead {
   }>;
 }
 
-interface WorkspaceDetailForP11 {
-  readonly sandboxPolicyCandidateRead?: TrustedLocalP11CandidateRead;
+interface WorkspaceDetailForV11 {
+  readonly sandboxPolicyCandidateRead?: TrustedLocalV11CandidateRead;
 }
 
-export const createTrustedLocalP11FixtureEnvironment = () => {
+export const createTrustedLocalV11FixtureEnvironment = () => {
   const daemonEnvironment: Record<string, string> = {
     ARBOR_AUTH_TOKENS: "local=user:local,operator=user:operator",
     ARBOR_TEST_ONLY_TRUSTED_LOCAL_PROCESS_EXECUTION: "1",
@@ -71,7 +71,7 @@ export const createTrustedLocalP11FixtureEnvironment = () => {
 };
 
 /** Create the exact P11 primary GitWorktree that the public decision will bind. */
-export const initializeTrustedLocalP11Worktree = async (input: {
+export const initializeTrustedLocalV11Worktree = async (input: {
   readonly databaseFile: string;
   readonly projectId: string;
   readonly workspaceId: string;
@@ -150,7 +150,7 @@ export const initializeTrustedLocalP11Worktree = async (input: {
   );
 };
 
-export const grantTrustedLocalP11Permission = async (input: {
+export const grantTrustedLocalV11Permission = async (input: {
   readonly client: PublicClient;
   readonly projectId: string;
   readonly executionId: string;
@@ -165,7 +165,7 @@ export const grantTrustedLocalP11Permission = async (input: {
     expiresAt: input.expiresAt,
   });
 
-export const commitTrustedLocalP11Policy = async (input: {
+export const commitTrustedLocalV11Policy = async (input: {
   readonly client: PublicClient;
   readonly baseUrl: string;
   readonly databaseFile: string;
@@ -176,7 +176,7 @@ export const commitTrustedLocalP11Policy = async (input: {
 }) => {
   const detail = await waitForPublic(
     () =>
-      input.client.view<WorkspaceDetailForP11>("workspace-detail", {
+      input.client.view<WorkspaceDetailForV11>("workspace-detail", {
         workspaceId: input.workspaceId,
       }),
     (value) => value.sandboxPolicyCandidateRead !== undefined,
@@ -239,7 +239,7 @@ export const commitTrustedLocalP11Policy = async (input: {
       `DecideSandboxPolicy did not commit: ${JSON.stringify(body)}`,
     );
   }
-  const snapshot = readCommittedTrustedLocalP11Snapshot(
+  const snapshot = readCommittedTrustedLocalV11Snapshot(
     input.databaseFile,
     input.executionId,
   );
@@ -319,7 +319,7 @@ export const commitTrustedLocalP11Policy = async (input: {
   return { snapshot, read };
 };
 
-export const readCommittedTrustedLocalP11Snapshot = (
+export const readCommittedTrustedLocalV11Snapshot = (
   databaseFile: string,
   executionId: string,
 ): Record<string, unknown> | undefined => {

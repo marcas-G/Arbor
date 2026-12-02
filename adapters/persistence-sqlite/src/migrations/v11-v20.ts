@@ -1,12 +1,12 @@
 import type { MigrationFile } from "../migrate.js";
-import { P11B_MIGRATIONS } from "./v01-v10.js";
+import { V11B_MIGRATIONS } from "./v01-v10.js";
 
 /** P12 `01` §5.2 (TR-7): the durable Project-tool registration store. A
  * registration is project-scoped (`project_id`) and its identity is
  * `(plugin_id, plugin_version, content_hash)`; the row binds that key to the
  * exact `ToolDefinition` definitions the registration contributes (one
  * registration may contribute multiple definitions). */
-const P12_PROJECT_TOOL_REGISTRY_DDL = `
+const V12_PROJECT_TOOL_REGISTRY_DDL = `
 CREATE TABLE project_tool_registry (
   project_id       TEXT NOT NULL,
   plugin_id        TEXT NOT NULL,
@@ -23,7 +23,7 @@ CREATE INDEX idx_project_tool_registry_project
 /** P12 `02` §5.1 (TR-7): the durable `permission_grants` store. The frozen P0
  * `PermissionGrant` type is unchanged; `project_id` is the relational scope
  * key, not a new domain field. `state` is the only mutable lifecycle. */
-const P12_PERMISSION_GRANTS_DDL = `
+const V12_PERMISSION_GRANTS_DDL = `
 CREATE TABLE permission_grants (
   permission_grant_id TEXT PRIMARY KEY,
   project_id          TEXT NOT NULL,
@@ -41,7 +41,7 @@ CREATE INDEX permission_grants_active ON permission_grants (project_id, state);
  * / fence identity becomes `(worker_id, worker_incarnation_id, generation)`.
  * The `NOT NULL DEFAULT ''` backfill keeps pre-P12 rows valid; a fresh
  * acquisition records the acquiring incarnation. */
-const P12_LEASE_WORKER_INCARNATION_DDL = `
+const V12_LEASE_WORKER_INCARNATION_DDL = `
 ALTER TABLE execution_leases ADD COLUMN worker_incarnation_id TEXT NOT NULL DEFAULT '';
 `;
 
@@ -51,22 +51,22 @@ ALTER TABLE execution_leases ADD COLUMN worker_incarnation_id TEXT NOT NULL DEFA
  * keys on `PRAGMA user_version` and applies every migration with
  * `id > current` in ascending id order, so `user_version` settles at
  * `max(applied id)` = 13. */
-export const P12_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P11B_MIGRATIONS,
+export const V12_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V11B_MIGRATIONS,
   {
     id: 11,
     name: "lease_worker_incarnation",
-    sql: P12_LEASE_WORKER_INCARNATION_DDL,
+    sql: V12_LEASE_WORKER_INCARNATION_DDL,
   },
-  { id: 12, name: "permission_grants", sql: P12_PERMISSION_GRANTS_DDL },
-  { id: 13, name: "project_tool_registry", sql: P12_PROJECT_TOOL_REGISTRY_DDL },
+  { id: 12, name: "permission_grants", sql: V12_PERMISSION_GRANTS_DDL },
+  { id: 13, name: "project_tool_registry", sql: V12_PROJECT_TOOL_REGISTRY_DDL },
 ];
 
 /** P14 `01` §4: durable human chat-turn messages. `state` is the claim
  * lifecycle (Pending → Claimed → Answered); `fingerprint` is the semantic
  * request fingerprint (P1 §8) that makes replays converge; the
  * `(command_id, fingerprint)` UNIQUE is the physical idempotency anchor. */
-const P14_HUMAN_MESSAGES_DDL = `
+const V14_HUMAN_MESSAGES_DDL = `
 CREATE TABLE human_messages (
   message_id              TEXT PRIMARY KEY,
   project_id              TEXT NOT NULL,
@@ -88,16 +88,16 @@ CREATE INDEX human_messages_pending ON human_messages (project_id, state, create
 
 /** P14 ordered migration baseline. Forward-only runner keys on
  * `PRAGMA user_version`; this migration settles `user_version` at 14. */
-export const P14_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P12_MIGRATIONS,
-  { id: 14, name: "human_messages", sql: P14_HUMAN_MESSAGES_DDL },
+export const V14_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V12_MIGRATIONS,
+  { id: 14, name: "human_messages", sql: V14_HUMAN_MESSAGES_DDL },
 ];
 
 /** Provider Runtime Correctness Phase 1. Existing attempt rows retain their
  * original failure vocabulary (`legacy-v1`) and are deliberately not
  * reclassified. New attempts persist in-progress state, monotonic observation
  * evidence, retry decisions, and an explicit current taxonomy version. */
-const P15_PROVIDER_RUNTIME_CORRECTNESS_DDL = `
+const V15_PROVIDER_RUNTIME_CORRECTNESS_DDL = `
 ALTER TABLE provider_turns ADD COLUMN execution_policy_json TEXT;
 ALTER TABLE provider_turns ADD COLUMN turn_deadline_at TEXT;
 ALTER TABLE model_context_manifests ADD COLUMN portable_request_json TEXT;
@@ -186,12 +186,12 @@ CREATE TABLE provider_recovery_decisions (
 );
 `;
 
-export const P15_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P14_MIGRATIONS,
+export const V15_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V14_MIGRATIONS,
   {
     id: 15,
     name: "provider_runtime_correctness",
-    sql: P15_PROVIDER_RUNTIME_CORRECTNESS_DDL,
+    sql: V15_PROVIDER_RUNTIME_CORRECTNESS_DDL,
   },
 ];
 
@@ -199,24 +199,24 @@ export const P15_MIGRATIONS: ReadonlyArray<MigrationFile> = [
  * the conversation history (human_messages), NOT in provider transport rows.
  * The column carries the serialized `ReasoningAttachment` (or null). This is
  * the unambiguous existing-DDL carrier — no new table needed. */
-const P16_REASONING_ATTACHMENT_DDL = `
+const V16_REASONING_ATTACHMENT_DDL = `
 ALTER TABLE human_messages ADD COLUMN provider_reasoning_json TEXT;
 `;
 
 /** P16 ordered migration baseline; settles user_version at 16. */
-export const P16_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P15_MIGRATIONS,
+export const V16_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V15_MIGRATIONS,
   {
     id: 16,
     name: "p16_reasoning_attachment",
-    sql: P16_REASONING_ATTACHMENT_DDL,
+    sql: V16_REASONING_ATTACHMENT_DDL,
   },
 ];
 
 /** DID v1.21 ALS-I1: durable AgentLoopStep handoff. The source columns are
  * nullable only for pre-0017 rows; triggers require new/updated rows to use an
  * all-null legacy shape or an all-present source identity. */
-const P17_AGENT_LOOP_STEP_HANDOFF_DDL = `
+const V17_AGENT_LOOP_STEP_HANDOFF_DDL = `
 ALTER TABLE provider_attempts ADD COLUMN success_evidence_version TEXT;
 
 ALTER TABLE session_entries RENAME TO session_entries_legacy_v1;
@@ -313,16 +313,16 @@ CREATE TABLE agent_loop_step_actions (
 `;
 
 /** AgentLoopStep implementation baseline; settles user_version at 17. */
-export const P17_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P16_MIGRATIONS,
+export const V17_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V16_MIGRATIONS,
   {
     id: 17,
     name: "agent_loop_step_handoff",
-    sql: P17_AGENT_LOOP_STEP_HANDOFF_DDL,
+    sql: V17_AGENT_LOOP_STEP_HANDOFF_DDL,
   },
 ];
 
-const P18_PROJECT_ARCHIVE_DDL = `
+const V18_PROJECT_ARCHIVE_DDL = `
 ALTER TABLE human_messages RENAME TO human_messages_p17;
 CREATE TABLE human_messages (
   message_id TEXT PRIMARY KEY,
@@ -350,19 +350,19 @@ DROP TABLE human_messages_p17;
 CREATE INDEX human_messages_pending ON human_messages (project_id, state, created_at);
 `;
 
-export const P18_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P17_MIGRATIONS,
+export const V18_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V17_MIGRATIONS,
   {
     id: 18,
     name: "project_archive_human_message_terminal",
-    sql: P18_PROJECT_ARCHIVE_DDL,
+    sql: V18_PROJECT_ARCHIVE_DDL,
   },
 ];
 
 /** DID v1.22 / SCRC-002: versioned typed Session Timeline carrier. Legacy
  * rows remain byte-preserved evidence and intentionally receive no inferred
  * callRef or context epoch. */
-const P19_SESSION_CONTEXT_RUNTIME_CONVERGENCE_DDL = `
+const V19_SESSION_CONTEXT_RUNTIME_CONVERGENCE_DDL = `
 ALTER TABLE session_entries RENAME TO session_entries_legacy_v2;
 
 CREATE TABLE session_entries (
@@ -412,16 +412,16 @@ CREATE UNIQUE INDEX idx_session_entries_source
 `;
 
 /** SCRC implementation baseline; settles user_version at 19. */
-export const P19_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P18_MIGRATIONS,
+export const V19_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V18_MIGRATIONS,
   {
     id: 19,
     name: "session_context_runtime_convergence",
-    sql: P19_SESSION_CONTEXT_RUNTIME_CONVERGENCE_DDL,
+    sql: V19_SESSION_CONTEXT_RUNTIME_CONVERGENCE_DDL,
   },
 ];
 
-const P20_AGENT_LOOP_STEP_PROVIDER_TURN_CHAIN_DDL = `
+const V20_AGENT_LOOP_STEP_PROVIDER_TURN_CHAIN_DDL = `
 CREATE TABLE agent_loop_step_provider_turns (
   execution_id TEXT NOT NULL,
   logical_step_no INTEGER NOT NULL,
@@ -440,11 +440,11 @@ CREATE TABLE agent_loop_step_provider_turns (
 );
 `;
 
-export const P20_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P19_MIGRATIONS,
+export const V20_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V19_MIGRATIONS,
   {
     id: 20,
     name: "agent_loop_step_provider_turn_chain",
-    sql: P20_AGENT_LOOP_STEP_PROVIDER_TURN_CHAIN_DDL,
+    sql: V20_AGENT_LOOP_STEP_PROVIDER_TURN_CHAIN_DDL,
   },
 ];

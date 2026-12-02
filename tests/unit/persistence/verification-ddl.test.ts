@@ -5,9 +5,9 @@ import {
   AcceptanceRepositoryLive,
   EvidenceRepositoryLive,
   layer,
-  P8_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V8_MIGRATIONS,
   VerificationRepositoryLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { Acceptance } from "../../../packages/domain/dist/index.js";
@@ -30,12 +30,12 @@ import {
   VerificationRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_1 = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
@@ -64,7 +64,7 @@ const _p8Layer = () => {
 };
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -95,7 +95,7 @@ const acceptance: Acceptance = {
 
 describe("DDL + repositories", () => {
   it("migration 8 creates the four tables", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient;
@@ -109,12 +109,12 @@ describe("DDL + repositories", () => {
           "work_acceptances",
         ]);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("one-Open-per-revision; concluded history unrestricted", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const repos = yield* VerificationRepository;
@@ -143,12 +143,12 @@ describe("DDL + repositories", () => {
         );
         expect(Option.isSome(open)).toBe(true);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("conclude CAS + Orphaned reason + idempotent execution binding", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const repos = yield* VerificationRepository;
@@ -211,12 +211,12 @@ describe("DDL + repositories", () => {
             ).includes(EXE_1),
         ).toBe(true);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("evidence append-only; acceptance double uniqueness", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const evidence = yield* EvidenceRepository;
@@ -275,7 +275,7 @@ describe("DDL + repositories", () => {
         );
         expect(Option.isSome(found)).toBe(true);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

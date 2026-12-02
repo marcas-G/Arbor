@@ -16,9 +16,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   AttentionPollStoreLive,
   layer,
-  P37_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V37_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type AttentionPollStore,
@@ -114,7 +114,7 @@ const seedQueueProjects = (
 ) => {
   const projects = projectSeeds(suffixes);
   return Effect.gen(function* () {
-    yield* runMigrations(P37_MIGRATIONS);
+    yield* runMigrations(V37_MIGRATIONS);
     const tx = yield* TransactionPort;
     const sql = yield* SqlClient;
     yield* tx.transact(

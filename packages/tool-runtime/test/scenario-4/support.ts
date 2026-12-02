@@ -19,9 +19,9 @@ import {
   reconciliationFactId,
   recoveryBindingV1Digest,
   type SandboxProcessPolicy,
-  type SelectedP39EffectAttempt,
-  type SelectedP39ReconciliationFact,
-  type SelectedP39RecoveryEvidence,
+  type SelectedV39EffectAttempt,
+  type SelectedV39ReconciliationFact,
+  type SelectedV39RecoveryEvidence,
   type ToolInvocationRecord,
   type ToolObservationEvidence,
   type ToolReconciliationProfile,
@@ -402,7 +402,7 @@ export const p39NotOccurredRetryCase = (
     sha256: "c".repeat(64),
     observation,
   };
-  const attempt: SelectedP39EffectAttempt = {
+  const attempt: SelectedV39EffectAttempt = {
     invocationId,
     attemptNo: 0,
     admissionState: "MayHaveStarted",
@@ -483,7 +483,7 @@ export const p39TerminalReceiptCase = (
           sha256: "d".repeat(64),
           observation: p40Observation,
         };
-  const fact: SelectedP39ReconciliationFact = {
+  const fact: SelectedV39ReconciliationFact = {
     factId: retry.factId,
     invocationId,
     attemptNo: 0,
@@ -522,7 +522,7 @@ export const p39TerminalReceiptCase = (
       binding: retry.verifiedBinding,
       attempt: retry.attempt,
       fact,
-    } satisfies SelectedP39RecoveryEvidence,
+    } satisfies SelectedV39RecoveryEvidence,
   };
 };
 

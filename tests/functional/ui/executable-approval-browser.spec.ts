@@ -24,10 +24,10 @@ import {
   waitForPublic,
 } from "../support/public-client.js";
 import {
-  commitTrustedLocalP11Policy,
-  createTrustedLocalP11FixtureEnvironment,
-  grantTrustedLocalP11Permission,
-  initializeTrustedLocalP11Worktree,
+  commitTrustedLocalV11Policy,
+  createTrustedLocalV11FixtureEnvironment,
+  grantTrustedLocalV11Permission,
+  initializeTrustedLocalV11Worktree,
 } from "../support/trusted-local-fixture.js";
 
 test.use({ locale: "zh-CN" });
@@ -69,7 +69,7 @@ test("browser approval resumes the same action under explicitly configured Trust
       : `ARBOR_CANARY_TOKEN='${secretCanary}'; if [ -f proof.txt ]; then printf '%s\\n' "$ARBOR_CANARY_TOKEN" >> '${effectLog}' && mv proof.txt '${destination}' && printf '%s\\n' '${marker}'; fi`;
   const providerRoutes: Array<Readonly<Record<string, unknown>>> = [];
   const daemonStdout: string[] = [];
-  const trustedLocalRuntime = createTrustedLocalP11FixtureEnvironment();
+  const trustedLocalRuntime = createTrustedLocalV11FixtureEnvironment();
   trustedLocalRuntime.daemonEnvironment.ARBOR_TICK_INTERVAL_MS = "25";
   const trustedLocalPolicyExpiresAt = new Date(
     Date.now() + 60 * 60_000,
@@ -192,7 +192,7 @@ test("browser approval resumes the same action under explicitly configured Trust
     `P38 browser approval ${marker}`,
     { resourceSelection: "Profile" },
   );
-  await initializeTrustedLocalP11Worktree({
+  await initializeTrustedLocalV11Worktree({
     databaseFile: fixture.databaseFile,
     projectId: project.projectId,
     workspaceId: project.rootWorkspaceId,
@@ -231,7 +231,7 @@ test("browser approval resumes the same action under explicitly configured Trust
   if (trustedLocalExecutionId === undefined)
     throw new Error("P38 Work has no active Execution for P1 grant setup");
   diagnosticPhase = "granting-trusted-local-policy-authority";
-  await grantTrustedLocalP11Permission({
+  await grantTrustedLocalV11Permission({
     client,
     projectId: project.projectId,
     executionId: trustedLocalExecutionId,
@@ -325,7 +325,7 @@ test("browser approval resumes the same action under explicitly configured Trust
   // This journey explicitly tests the P38 browser approval surface under a
   // configured TrustedLocal P11 policy. It does not qualify an OS sandbox.
   diagnosticPhase = "committing-trusted-local-p1-policy";
-  await commitTrustedLocalP11Policy({
+  await commitTrustedLocalV11Policy({
     client,
     baseUrl: fixture.baseUrl,
     databaseFile: fixture.databaseFile,

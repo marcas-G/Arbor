@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { createSchema51TestDatabase } from "../../../tests/support/schema44-database.js";
-import { P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION } from "../src/canonical-ownership-carveouts-migration.js";
+import { V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION } from "../src/canonical-ownership-carveouts-migration.js";
 import {
   CURRENT_MIGRATIONS,
   CURRENT_SCHEMA_VERSION,
@@ -35,7 +35,7 @@ describe("schema 53 canonical ownership carve-outs", () => {
       ).toBe(2);
       expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(53);
       expect(CURRENT_MIGRATIONS.find(({ id }) => id === 53)).toEqual(
-        P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
+        V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
       );
       const db = new DatabaseSync(fixture.databaseFilename, {
         readOnly: true,
@@ -72,7 +72,7 @@ describe("schema 53 canonical ownership carve-outs", () => {
       }
       expect(
         await run(fixture.databaseFilename, [
-          P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
+          V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
         ]),
       ).toBe(0);
     } finally {

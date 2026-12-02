@@ -8,8 +8,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { EnvironmentResolverLocalLive } from "../../../adapters/environment-resolver-local/src/index.js";
 import {
   layer,
-  P11_MIGRATIONS,
   runMigrations,
+  V11_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type {
   ProjectId,
@@ -34,7 +34,7 @@ const run = <A, E>(
 ): Promise<A> =>
   Effect.runPromise(Effect.scoped(Effect.provide(program, appLayer())));
 
-const migrate = runMigrations(P11_MIGRATIONS);
+const migrate = runMigrations(V11_MIGRATIONS);
 
 describe("-resolver real environment resolver (observation-only)", () => {
   let root: string;

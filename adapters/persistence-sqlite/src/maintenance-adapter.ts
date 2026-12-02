@@ -22,17 +22,17 @@ import {
   type MigrationBlockReport,
   type PreflightSnapshot,
   p39UnsupportedDeployment,
-  readP39BlockReports,
-  runP39MaintenanceGateWithLease,
+  readV39BlockReports,
+  runV39MaintenanceGateWithLease,
   validateMigrationPrefix,
   type WriterExclusionLease,
-  writeP39BlockReportAndReadBack,
+  writeV39BlockReportAndReadBack,
 } from "./maintenance.js";
 import { splitStatements } from "./migrate.js";
 import {
   CURRENT_SCHEMA_VERSION,
-  P39_MAINTENANCE_MIGRATION_MANIFEST,
-  P39_MAINTENANCE_MIGRATIONS,
+  V39_MAINTENANCE_MIGRATION_MANIFEST,
+  V39_MAINTENANCE_MIGRATIONS,
 } from "./migrations.js";
 import {
   type ReportSidecarValidationPhase,
@@ -87,10 +87,10 @@ export interface SqliteMaintenanceCommandOptions {
  * maintenance lock and one primary BEGIN IMMEDIATE reservation across the
  * complete 0037→0038→0039 suffix. It exits in maintenance-only mode at version
  * 39 and never constructs Agent/P4 Runtime services. */
-export const runP39SqliteMaintenance = (
+export const runV39SqliteMaintenance = (
   options: SqliteMaintenanceCommandOptions,
 ): Effect.Effect<void, MaintenanceFailure | SqliteAdapterError | SqlError> =>
-  runP39SqliteMaintenanceWithPermit(options, () => Effect.void);
+  runV39SqliteMaintenanceWithPermit(options, () => Effect.void);
 
 /** Executes P39 and then the supplied continuation while retaining the exact
  * P39 MaintenanceExclusive permit. The continuation runs only after P39 has
@@ -98,7 +98,7 @@ export const runP39SqliteMaintenance = (
  * cross-process writer exclusion remains held until the continuation finishes.
  * Release failure is returned as a typed failure and cannot be reported as
  * successful maintenance. */
-export const runP39SqliteMaintenanceWithPermit = (
+export const runV39SqliteMaintenanceWithPermit = (
   options: SqliteMaintenanceCommandOptions,
   continuation: (
     primary: MaintenanceSqlClient,
@@ -248,7 +248,7 @@ export const runP39SqliteMaintenanceWithPermit = (
     const writeReport = (report: MigrationBlockReport) =>
       Effect.scoped(
         Effect.provide(
-          writeP39BlockReportAndReadBack(report),
+          writeV39BlockReportAndReadBack(report),
           reportSidecarLayer,
         ),
       ).pipe(
@@ -262,7 +262,7 @@ export const runP39SqliteMaintenanceWithPermit = (
         ),
       );
     const readReports = () =>
-      Effect.scoped(Effect.provide(readP39BlockReports(), reportSidecarLayer));
+      Effect.scoped(Effect.provide(readV39BlockReports(), reportSidecarLayer));
     settings.onPhase?.("writer-lock-initialization");
     const maintenance = Effect.gen(function* () {
       const writerLock = yield* DatabaseWriterLockClient;
@@ -381,7 +381,7 @@ export const runP39SqliteMaintenanceWithPermit = (
                   }
                   settings.onPhase?.("p39-reservation-and-gate");
                   const p39Gate = yield* Effect.result(
-                    runP39MaintenanceGateWithLease(port, {
+                    runV39MaintenanceGateWithLease(port, {
                       token: permit.token,
                     }),
                   );
@@ -711,12 +711,12 @@ const makeSqliteMaintenancePort = (
           "PRAGMA user_version",
         );
         const currentVersion = Number(versions[0]?.user_version);
-        const suffix = P39_MAINTENANCE_MIGRATIONS.filter(
+        const suffix = V39_MAINTENANCE_MIGRATIONS.filter(
           ({ id }) => id > currentVersion,
         );
         yield* validateMigrationPrefix(currentVersion, suffix);
         for (const migration of suffix) {
-          const approved = P39_MAINTENANCE_MIGRATION_MANIFEST[migration.id];
+          const approved = V39_MAINTENANCE_MIGRATION_MANIFEST[migration.id];
           if (
             approved === undefined ||
             approved.name !== migration.name ||

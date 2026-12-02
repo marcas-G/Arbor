@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Effect, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { P10_ATTENTION_CONSUMER_ID } from "../../../adapters/persistence-sqlite/src/index.js";
+import { V10_ATTENTION_CONSUMER_ID } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   buildSingleWorkspaceLayer,
   type SingleWorkspaceServices,
@@ -391,7 +391,7 @@ describe("production composition (B-6 / B-7 / B-8)", () => {
           .map((consumer) => consumer.consumerId)
           .sort(),
       ).toEqual(
-        ["dynamic-project-consumers", P10_ATTENTION_CONSUMER_ID].sort(),
+        ["dynamic-project-consumers", V10_ATTENTION_CONSUMER_ID].sort(),
       );
     },
   );

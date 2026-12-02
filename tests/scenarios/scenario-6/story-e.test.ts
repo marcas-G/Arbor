@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  P35_MIGRATIONS,
   runMigrations,
+  V35_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { SteerWorkPayload } from "../../../packages/application/src/commands/steer-work.js";
 import { submitCriticalSteer } from "../../../packages/application/src/critical-steer.js";
@@ -53,7 +53,7 @@ import {
 describe("-acceptance", () => {
   it("Story E: Normal steer never interrupts; Critical steer stops atomically", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seedProject;
       yield* seedLineage([
         {

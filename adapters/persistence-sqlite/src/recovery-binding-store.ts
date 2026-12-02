@@ -58,7 +58,7 @@ export type RecoveryBindingQualificationProbe = (
       }),
 ) => Promise<void>;
 
-export const makeP39RecoveryEvidenceStoreLive = (
+export const makeV39RecoveryEvidenceStoreLive = (
   qualificationProbe?: RecoveryBindingQualificationProbe,
 ): Layer.Layer<RecoveryEvidenceStore, never, SqlClient> =>
   Layer.effect(
@@ -640,4 +640,4 @@ export const makeP39RecoveryEvidenceStoreLive = (
   );
 
 /** Default production/test layer without diagnostic behavior. */
-export const RecoveryEvidenceStoreLive = makeP39RecoveryEvidenceStoreLive();
+export const RecoveryEvidenceStoreLive = makeV39RecoveryEvidenceStoreLive();

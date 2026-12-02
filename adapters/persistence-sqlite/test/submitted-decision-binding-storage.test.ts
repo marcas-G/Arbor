@@ -29,12 +29,12 @@ import {
   IdGeneratorLive,
   layer,
   makeRecoveryAttentionFactStoreLive,
-  P36_MIGRATIONS,
-  P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
-  P41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT,
-  P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,
   splitStatements,
   TransactionPortLive,
+  V36_MIGRATIONS,
+  V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
+  V41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT,
+  V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,
 } from "../src/index.js";
 
 const executionId = "exe_018f2b3c-4d5e-7abc-8def-0123456789ac";
@@ -49,7 +49,7 @@ let schema42Factory: Schema42TestDatabaseFactory | undefined;
 beforeAll(async () => {
   schema42Factory = await createSchema42TestDatabaseFactory({
     prefix: ".p41-storage-template-",
-    seedP38: seedP41Project,
+    seedV38: seedV41Project,
   });
 }, 120_000);
 
@@ -62,7 +62,7 @@ const createSchema42Case = () => {
   return schema42Factory.create();
 };
 
-const seedP41Project = (filename: string) =>
+const seedV41Project = (filename: string) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.provide(
@@ -118,14 +118,14 @@ const seedP41Project = (filename: string) =>
     ),
   );
 
-const expectP41Unavailable = <A, E>(exit: Exit.Exit<A, E>) => {
+const expectV41Unavailable = <A, E>(exit: Exit.Exit<A, E>) => {
   expect(Exit.isFailure(exit)).toBe(true);
   if (Exit.isFailure(exit)) {
     expect(JSON.stringify(exit.cause)).toContain("P41MigrationNotRegistered");
   }
 };
 
-const applyEquivalentP41Schema = Effect.gen(function* () {
+const applyEquivalentV41Schema = Effect.gen(function* () {
   const sql = yield* SqlClient;
   yield* sql.unsafe(`
     CREATE TABLE executions (
@@ -144,7 +144,7 @@ const applyEquivalentP41Schema = Effect.gen(function* () {
     workspaceId,
   ]);
   for (const statement of splitStatements(
-    P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
+    V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
   )) {
     yield* sql.unsafe(statement);
   }
@@ -232,13 +232,13 @@ const runStoreDb = <A>(
 
 describe("/ 0041 submitted DecisionEpisode storage", () => {
   it("pins the descriptor in the schema-42 prefix and fingerprints the corrected DDL", () => {
-    expect(P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION).toEqual({
+    expect(V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION).toEqual({
       id: 41,
       name: "p41_submitted_decision_binding_attention",
       requiresUserVersion: 40,
-      sql: P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
+      sql: V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
     });
-    expect(P36_MIGRATIONS.some(({ id }) => id === 41)).toBe(false);
+    expect(V36_MIGRATIONS.some(({ id }) => id === 41)).toBe(false);
     expect(CURRENT_MIGRATIONS.some(({ id }) => id === 39)).toBe(false);
     const currentSuffixIds = CURRENT_MIGRATIONS.map(({ id }) => id).filter(
       (id) => id >= 40,
@@ -257,13 +257,13 @@ describe("/ 0041 submitted DecisionEpisode storage", () => {
       id: 41,
       name: "p41_submitted_decision_binding_attention",
       requiresUserVersion: 40,
-      sql: P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
+      sql: V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
     });
 
     const sha256Hex = (value: string) =>
       createHash("sha256").update(value, "utf8").digest("hex");
     const ddlSha256 = sha256Hex(
-      P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL.trim(),
+      V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL.trim(),
     );
     expect(ddlSha256).toBe(
       "8b5908a58cbc9f75b8188df4fa6d22481f60b028581a603b022f1d883373846a",
@@ -274,7 +274,7 @@ describe("/ 0041 submitted DecisionEpisode storage", () => {
           "\n",
         ),
       ),
-    ).toBe(P41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT);
+    ).toBe(V41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT);
   });
 
   it.effect(
@@ -282,7 +282,7 @@ describe("/ 0041 submitted DecisionEpisode storage", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          const sql = yield* applyEquivalentP41Schema;
+          const sql = yield* applyEquivalentV41Schema;
           const versionBefore = yield* sql.unsafe<{ user_version: number }>(
             "PRAGMA user_version",
           );
@@ -322,7 +322,7 @@ describe("/ 0041 submitted DecisionEpisode storage", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          const sql = yield* applyEquivalentP41Schema;
+          const sql = yield* applyEquivalentV41Schema;
           yield* insertFact(sql, {
             attentionFactId,
             eventId,
@@ -675,10 +675,10 @@ describe("/ 0041 submitted DecisionEpisode storage", () => {
     );
     expect(result.available).toBe(false);
     expect(result.markerAvailable).toBe(false);
-    expectP41Unavailable(result.absent);
-    expectP41Unavailable(result.absentRecord);
-    expectP41Unavailable(result.absentList);
-    expectP41Unavailable(result.markerList);
-    expectP41Unavailable(result.markerWrite);
+    expectV41Unavailable(result.absent);
+    expectV41Unavailable(result.absentRecord);
+    expectV41Unavailable(result.absentList);
+    expectV41Unavailable(result.markerList);
+    expectV41Unavailable(result.markerWrite);
   });
 });

@@ -18,13 +18,13 @@ import {
   InboxProjectionStoreLive,
   layer,
   MessageStoreLive,
-  P8_MIGRATIONS,
   ProjectionStoreLive,
   ProjectRepositoryLive,
   rebuildProjection,
   runConsumerBatch,
   runMigrations,
   TransactionPortLive,
+  V8_MIGRATIONS,
   VerificationRepositoryLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
@@ -273,7 +273,7 @@ const makeRebuildHarness = (
 // --- canonical seed ------------------------------------------------------------
 
 const migrate = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
 });
 
 const seedBase = seedCanonical(

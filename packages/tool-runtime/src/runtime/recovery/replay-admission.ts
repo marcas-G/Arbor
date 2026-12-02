@@ -19,7 +19,7 @@ import {
   makeRecoveryBindingV1,
   recoveryApprovalSnapshotFromRecord,
 } from "../../recovery-binding.js";
-import { isP39ResourceResolutionStale, operationalFailure } from "../errors.js";
+import { isV39ResourceResolutionStale, operationalFailure } from "../errors.js";
 import type {
   AuthorityCapture,
   NoEffectSettlement,
@@ -108,7 +108,7 @@ export const verifyPriorReplayAdmission = (
         },
       );
       if (!replayAdmission.ok) {
-        if (isP39ResourceResolutionStale(replayAdmission.cause)) {
+        if (isV39ResourceResolutionStale(replayAdmission.cause)) {
           return {
             _tag: "Terminal" as const,
             observation: yield* refreshAfterStale(replayAdmission.cause),

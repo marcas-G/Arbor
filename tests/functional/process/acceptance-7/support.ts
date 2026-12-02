@@ -15,7 +15,7 @@ import { removeFunctionalFixtureDirectory } from "../../support/schema44-bootstr
 
 // This bounds the test's wait for a paused child-process source call to return;
 // it is not the duration or acceptance deadline for a reconciliation result.
-const AH7_CROSS_PROCESS_SOURCE_IO_OBSERVATION_BUDGET_MS = 60_000;
+const Case7_CROSS_PROCESS_SOURCE_IO_OBSERVATION_BUDGET_MS = 60_000;
 export const crashChild = resolve(
   "tests/functional/support/ah-crash-child.mjs",
 );
@@ -306,7 +306,7 @@ export const readProjectActiveGrantCount = (
   }
 };
 
-export const readP4InvocationApprovalBinding = (
+export const readV4InvocationApprovalBinding = (
   databaseFile: string,
   executionId: string,
   invocationId: string,
@@ -356,7 +356,7 @@ export const readP4InvocationApprovalBinding = (
   }
 };
 
-export const readP39RecoveryBinding = (
+export const readV39RecoveryBinding = (
   databaseFile: string,
   invocationId: string,
 ) => {
@@ -575,7 +575,7 @@ export const waitForReconciliationSourceReturn = async (
             typeof row.timestamp === "string" &&
             row.gatePath === expectedGatePath,
         ),
-      AH7_CROSS_PROCESS_SOURCE_IO_OBSERVATION_BUDGET_MS,
+      Case7_CROSS_PROCESS_SOURCE_IO_OBSERVATION_BUDGET_MS,
     );
   } catch (error) {
     let lastDatabaseRows: Array<Readonly<Record<string, unknown>>> | string;
@@ -589,7 +589,7 @@ export const waitForReconciliationSourceReturn = async (
         readError instanceof Error ? readError.message : String(readError);
     }
     throw new Error(
-      `AH7 ${role} source-I/O side-channel observation exceeded ${AH7_CROSS_PROCESS_SOURCE_IO_OBSERVATION_BUDGET_MS}ms; elapsedMs=${Date.now() - startedAt}; invocationId=${invocationId}; sideChannel=${JSON.stringify(readTestReconciliationSourceReturns(gateDirectory, invocationId))}; auxiliaryDatabaseRows=${JSON.stringify(lastDatabaseRows)}`,
+      `AH7 ${role} source-I/O side-channel observation exceeded ${Case7_CROSS_PROCESS_SOURCE_IO_OBSERVATION_BUDGET_MS}ms; elapsedMs=${Date.now() - startedAt}; invocationId=${invocationId}; sideChannel=${JSON.stringify(readTestReconciliationSourceReturns(gateDirectory, invocationId))}; auxiliaryDatabaseRows=${JSON.stringify(lastDatabaseRows)}`,
       { cause: error },
     );
   }
@@ -612,7 +612,7 @@ export const waitForReconciliationSourceReturn = async (
       invocationId,
       role,
       elapsedMs,
-      observationBudgetMs: AH7_CROSS_PROCESS_SOURCE_IO_OBSERVATION_BUDGET_MS,
+      observationBudgetMs: Case7_CROSS_PROCESS_SOURCE_IO_OBSERVATION_BUDGET_MS,
       sourceReturns: matchedReturns,
       sideChannel: records,
     })}\n`,

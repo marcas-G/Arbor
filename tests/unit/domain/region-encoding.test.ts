@@ -14,10 +14,10 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P11_MIGRATIONS,
   RecordEnvironmentChangeLive,
   runMigrations,
   TransactionPortLive,
+  V11_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { evaluateEnvironmentImpact } from "../../../packages/application/src/environment-impact.js";
@@ -112,7 +112,7 @@ describe("-region-encoding frozen object encoding (EC-10 / B1)", () => {
 
     await runResolver(
       Effect.gen(function* () {
-        yield* runMigrations(P11_MIGRATIONS);
+        yield* runMigrations(V11_MIGRATIONS);
         const resolver = yield* EnvironmentResolverPort;
         const observation = yield* resolver.observe(PROJECT, [
           { _tag: "FileTree", path: dir },
@@ -212,7 +212,7 @@ describe("-region-encoding frozen object encoding (EC-10 / B1)", () => {
     await mkdir(shared, { recursive: true });
     await runResolver(
       Effect.gen(function* () {
-        yield* runMigrations(P11_MIGRATIONS);
+        yield* runMigrations(V11_MIGRATIONS);
         const resolver = yield* EnvironmentResolverPort;
         const observation = yield* resolver.observe(PROJECT, [
           { _tag: "FileTree", path: shared },
@@ -235,7 +235,7 @@ describe("-region-encoding frozen object encoding (EC-10 / B1)", () => {
     // -- 1. real resolver --
     const resolverObservation = await runResolver(
       Effect.gen(function* () {
-        yield* runMigrations(P11_MIGRATIONS);
+        yield* runMigrations(V11_MIGRATIONS);
         const resolver = yield* EnvironmentResolverPort;
         return yield* resolver.observe(PROJECT, [
           { _tag: "FileTree", path: dir },
@@ -254,7 +254,7 @@ describe("-region-encoding frozen object encoding (EC-10 / B1)", () => {
       Effect.scoped(
         Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P11_MIGRATIONS);
+            yield* runMigrations(V11_MIGRATIONS);
             const environment = yield* ProjectEnvironmentPort;
             const resolved = yield* environment.resolve(PROJECT, [
               { _tag: "FileTree", path: dir },
@@ -312,7 +312,7 @@ describe("-region-encoding frozen object encoding (EC-10 / B1)", () => {
   it("deferred kinds -> typed CanonicalizationFailed (never a wrong space)", async () => {
     await runResolver(
       Effect.gen(function* () {
-        yield* runMigrations(P11_MIGRATIONS);
+        yield* runMigrations(V11_MIGRATIONS);
         const resolver = yield* EnvironmentResolverPort;
 
         const database = yield* Effect.flip(
@@ -380,7 +380,7 @@ const runRecRoundTrip = (
     Effect.scoped(
       Effect.provide(
         Effect.gen(function* () {
-          yield* runMigrations(P11_MIGRATIONS);
+          yield* runMigrations(V11_MIGRATIONS);
           const sql = yield* SqlClient;
           const rec = yield* RecordEnvironmentChange;
           const tx = yield* TransactionPort;

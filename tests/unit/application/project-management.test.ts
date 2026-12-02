@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P21_MIGRATIONS,
   runMigrations,
+  V21_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type CloseProjectPayload,
@@ -22,8 +22,8 @@ import {
 } from "../../../packages/domain/src/index.js";
 import {
   eventTypes,
-  makeP1App,
-  runP1,
+  makeV1App,
+  runV1,
   seedProject,
   testActor,
   testPrincipal,
@@ -59,10 +59,10 @@ const authority = (
 
 describe("project management commands", () => {
   it("renames then archives with durable events; Closed project refuses a new rename", async () => {
-    const app = makeP1App(":memory:", undefined, true);
-    const result = await runP1(
+    const app = makeV1App(":memory:", undefined, true);
+    const result = await runV1(
       Effect.gen(function* () {
-        yield* runMigrations(P21_MIGRATIONS);
+        yield* runMigrations(V21_MIGRATIONS);
         yield* seedProject({
           projectId,
           rootWorkspaceId: workspaceId,

@@ -3,8 +3,8 @@ import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext, Ah7RecoveredContext } from "./start-fixture.js";
 import {
   isToolResultFor,
-  readP4InvocationApprovalBinding,
   readReconciliationFacts,
+  readV4InvocationApprovalBinding,
 } from "./support.js";
 
 export const convergeAh7Recovery = async (
@@ -32,7 +32,7 @@ export const convergeAh7Recovery = async (
     if (noEffectRetryDenied) {
       await waitForPublic(
         async () =>
-          readP4InvocationApprovalBinding(
+          readV4InvocationApprovalBinding(
             fixture.databaseFile,
             targetExecutionId,
             targetInvocationId,
@@ -212,7 +212,7 @@ export const convergeAh7Recovery = async (
   } catch (error) {
     if (!noEffectRetryDenied) throw error;
     throw new Error(
-      `NotOccurred retry-denial recovery did not settle: ${error instanceof Error ? error.message : String(error)}; invocation=${JSON.stringify(readP4InvocationApprovalBinding(fixture.databaseFile, targetExecutionId, hit.invocationId))}; facts=${JSON.stringify(readReconciliationFacts(fixture.databaseFile, hit.invocationId))}; runtimeProbes=${JSON.stringify(ctx.runtimeProbeEvents.filter((event) => event.invocationId === hit.invocationId).map((event) => ({ boundary: event.boundary, outcomeTag: event.outcomeTag, admissionResult: event.admissionResult })))}; daemon=${fixture.daemonErrors.join(" | ")}`,
+      `NotOccurred retry-denial recovery did not settle: ${error instanceof Error ? error.message : String(error)}; invocation=${JSON.stringify(readV4InvocationApprovalBinding(fixture.databaseFile, targetExecutionId, hit.invocationId))}; facts=${JSON.stringify(readReconciliationFacts(fixture.databaseFile, hit.invocationId))}; runtimeProbes=${JSON.stringify(ctx.runtimeProbeEvents.filter((event) => event.invocationId === hit.invocationId).map((event) => ({ boundary: event.boundary, outcomeTag: event.outcomeTag, admissionResult: event.admissionResult })))}; daemon=${fixture.daemonErrors.join(" | ")}`,
     );
   }
 

@@ -3,10 +3,10 @@ import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   type MigrationFile,
-  P39_MAINTENANCE_MIGRATIONS,
   preflightVerificationEvidenceSnapshot,
-  runP39SqliteMaintenanceWithPermit,
+  runV39SqliteMaintenanceWithPermit,
   splitStatements,
+  V39_MAINTENANCE_MIGRATIONS,
 } from "@arbor/persistence-sqlite";
 import { sha256Hex } from "@arbor/ports";
 import { Effect } from "effect";
@@ -66,7 +66,7 @@ import {
 const CLI_MAINTENANCE_PERMIT_BUSY_TIMEOUT_MS = 1_200_000;
 
 type PrimarySqlClient = Parameters<
-  Parameters<typeof runP39SqliteMaintenanceWithPermit>[1]
+  Parameters<typeof runV39SqliteMaintenanceWithPermit>[1]
 >[0];
 
 const applySyncMigrationTransaction = (
@@ -379,7 +379,7 @@ const runMaintenanceAndMigrations = async (
     activationCapturedAt,
     hooks,
   );
-  const maintenanceHashes = P39_MAINTENANCE_MIGRATIONS.filter(
+  const maintenanceHashes = V39_MAINTENANCE_MIGRATIONS.filter(
     ({ id }) => id > previewVersion && id <= 39,
   ).map(({ id }) => {
     validateDescriptorPin(id);
@@ -400,7 +400,7 @@ const runMaintenanceAndMigrations = async (
   const stepId = "p39-0037-0039";
   try {
     await Effect.runPromise(
-      runP39SqliteMaintenanceWithPermit(
+      runV39SqliteMaintenanceWithPermit(
         {
           primaryFilename: targetPath,
           sidecarFilename: reportPath,

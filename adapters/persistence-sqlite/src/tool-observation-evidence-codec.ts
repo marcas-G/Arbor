@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { ArtifactId, parse } from "@arbor/domain";
 import {
-  P4_TOOL_OBSERVATION_FORMAT_V1,
   TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS,
   type ToolObservationEvidence,
   type ToolObservationEvidenceObservation,
   type ToolObservationReplayFailureCode,
   type ToolObservationSettlement,
+  V4_TOOL_OBSERVATION_FORMAT_V1,
 } from "@arbor/ports";
 
 const utf8 = new TextEncoder();
@@ -329,12 +329,12 @@ export const encodeToolObservationEvidence = (input: {
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_OBSERVATION_BYTES) {
     return { _tag: "Failure", failureCode: "Malformed" };
   }
-  const hashBytes = utf8.encode(`${P4_TOOL_OBSERVATION_FORMAT_V1}\n`);
+  const hashBytes = utf8.encode(`${V4_TOOL_OBSERVATION_FORMAT_V1}\n`);
   const digest = sha256(Uint8Array.from([...hashBytes, ...bytes]));
   return {
     _tag: "Encoded",
     evidence: {
-      formatVersion: P4_TOOL_OBSERVATION_FORMAT_V1,
+      formatVersion: V4_TOOL_OBSERVATION_FORMAT_V1,
       bytes,
       sha256: digest,
       observation,
@@ -364,7 +364,7 @@ export const decodeToolObservationEvidence = (input: {
   if (formatVersion === null || bytes === null || storedHash === null) {
     return { _tag: "Failure", failureCode: "Missing" };
   }
-  if (formatVersion !== P4_TOOL_OBSERVATION_FORMAT_V1) {
+  if (formatVersion !== V4_TOOL_OBSERVATION_FORMAT_V1) {
     return { _tag: "Failure", failureCode: "UnsupportedVersion" };
   }
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_OBSERVATION_BYTES) {
@@ -372,7 +372,7 @@ export const decodeToolObservationEvidence = (input: {
   }
   const expectedHash = sha256(
     Uint8Array.from([
-      ...utf8.encode(`${P4_TOOL_OBSERVATION_FORMAT_V1}\n`),
+      ...utf8.encode(`${V4_TOOL_OBSERVATION_FORMAT_V1}\n`),
       ...bytes,
     ]),
   );

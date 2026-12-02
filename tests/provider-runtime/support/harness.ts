@@ -11,11 +11,11 @@ import {
   ClockLive,
   IdGeneratorLive,
   layer,
-  P16_MIGRATIONS,
   ProviderTurnStoreLive,
   RuntimeClockLive,
   runMigrations,
   TransactionPortLive,
+  V16_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   OpenAIProviderLive,
@@ -285,7 +285,7 @@ export const initialize = async (
 ): Promise<void> =>
   harness.run(
     Effect.gen(function* () {
-      yield* runMigrations(P16_MIGRATIONS);
+      yield* runMigrations(V16_MIGRATIONS);
       yield* seed;
     }),
   );

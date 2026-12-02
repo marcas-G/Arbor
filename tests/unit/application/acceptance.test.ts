@@ -12,11 +12,11 @@ import {
   EnvironmentRevisionStoreLive,
   IdGeneratorLive,
   layer,
-  P16_MIGRATIONS,
   RecordEnvironmentChangeLive,
   RuntimeClockLive,
   runMigrations,
   TransactionPortLive,
+  V16_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
@@ -333,7 +333,7 @@ describe("-acceptance (P11 00 CI-1..CI-5 + end-to-end story)", () => {
 
     await runDriftApp(
       Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         const sql = yield* SqlClient;
         const resolver = yield* EnvironmentResolverPort;
         const rec = yield* RecordEnvironmentChange;
@@ -403,7 +403,7 @@ describe("-acceptance (P11 00 CI-1..CI-5 + end-to-end story)", () => {
 
     await runDriftApp(
       Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         const sql = yield* SqlClient;
         const resolver = yield* EnvironmentResolverPort;
         const rec = yield* RecordEnvironmentChange;
@@ -491,7 +491,7 @@ describe("-acceptance (P11 00 CI-1..CI-5 + end-to-end story)", () => {
 
     await runDriftApp(
       Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         const sql = yield* SqlClient;
         const resolver = yield* EnvironmentResolverPort;
         const rec = yield* RecordEnvironmentChange;

@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  P35_MIGRATIONS,
   runMigrations,
+  V35_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { makeSpawnReadOnlySubagentHandler } from "../../../apps/single-workspace/src/runtime/legacy-directive-handlers.js";
 import { CommandGateway } from "../../../packages/application/src/index.js";
@@ -40,7 +40,7 @@ import {
 describe("-acceptance", () => {
   it("Story C: specialist spawn, settlement dedup, parent session zero-write (D3)", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seedProject;
       const admitted = yield* admitMain({
         commandId: MAIN_ADMIT_C,

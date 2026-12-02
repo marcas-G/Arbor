@@ -8,11 +8,11 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P8_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V8_MIGRATIONS,
   VerificationRepositoryLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
@@ -79,7 +79,7 @@ const mission: VerificationMission = {
 };
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");

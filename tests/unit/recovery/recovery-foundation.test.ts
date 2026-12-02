@@ -14,15 +14,15 @@ import {
   IdGeneratorLive,
   layer,
   OwnershipWriteServiceLive,
-  P1_MIGRATIONS,
-  P36_MIGRATIONS,
-  P39_MAINTENANCE_MIGRATIONS,
   ProjectionStoreLive,
   ResourceOwnershipRepositoryLive,
   runConsumerBatch,
   runMigrations,
   splitStatements,
   TransactionPortLive,
+  V1_MIGRATIONS,
+  V36_MIGRATIONS,
+  V39_MAINTENANCE_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorkspaceResourceActivationStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -46,10 +46,10 @@ import {
 } from "../../../packages/ports/src/index.js";
 
 const prepareCurrentTestSchema = Effect.gen(function* () {
-  yield* runMigrations(P36_MIGRATIONS);
+  yield* runMigrations(V36_MIGRATIONS);
   const sql = yield* SqlClient;
   yield* sql.unsafe("PRAGMA foreign_keys = OFF");
-  for (const migration of P39_MAINTENANCE_MIGRATIONS) {
+  for (const migration of V39_MAINTENANCE_MIGRATIONS) {
     for (const statement of splitStatements(migration.sql))
       yield* sql.unsafe(statement);
     if (migration.onApply !== undefined) yield* migration.onApply(sql);
@@ -67,8 +67,8 @@ const prepareCurrentTestSchema = Effect.gen(function* () {
 import {
   countRows,
   faultingTransaction,
-  makeP1App,
-  runP1,
+  makeV1App,
+  runV1,
   seedProject,
   testActor,
 } from "../../support/application-harness.js";
@@ -105,7 +105,7 @@ const attemptRows = (commandId: string) =>
 
 describe("recovery matrix — command transaction", () => {
   it("C3/C4/C8 rollback-after-body leaves no partial state", async () => {
-    const app = makeP1App(
+    const app = makeV1App(
       ":memory:",
       faultingTransaction("rollback-after-body", 2),
     );
@@ -113,7 +113,7 @@ describe("recovery matrix — command transaction", () => {
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789d2",
     );
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       yield* seedProject({
         projectId: projectA,
         rootWorkspaceId: rootWorkspace,
@@ -134,7 +134,7 @@ describe("recovery matrix — command transaction", () => {
         attempts: yield* attemptRows(faultCommandId),
       };
     });
-    const result = await runP1(program, app);
+    const result = await runV1(program, app);
     expect((result.failure as { _tag: string })._tag).toBe(
       "TransactionOperationalFailure",
     );
@@ -145,12 +145,12 @@ describe("recovery matrix — command transaction", () => {
   });
 
   it("C2/C9 fail-on-begin produces no resolution and records a retryable attempt", async () => {
-    const app = makeP1App(":memory:", faultingTransaction("fail-on-begin", 2));
+    const app = makeV1App(":memory:", faultingTransaction("fail-on-begin", 2));
     const faultCommandId = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789d3",
     );
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       yield* seedProject({
         projectId: projectA,
         rootWorkspaceId: rootWorkspace,
@@ -169,7 +169,7 @@ describe("recovery matrix — command transaction", () => {
         attempts: yield* attemptRows(faultCommandId),
       };
     });
-    const result = await runP1(program, app);
+    const result = await runV1(program, app);
     expect((result.failure as { _tag: string })._tag).toBe(
       "TransactionOperationalFailure",
     );
@@ -179,9 +179,9 @@ describe("recovery matrix — command transaction", () => {
 
   it("C5/C10/C11 durability is asserted via synchronous=FULL and WAL", async () => {
     const dir = mkdtempSync(join(tmpdir(), "arbor-recovery-"));
-    const app = makeP1App(join(dir, "recovery.db"));
+    const app = makeV1App(join(dir, "recovery.db"));
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       const sql = yield* SqlClient;
       const synchronous = yield* sql.unsafe<{ synchronous: number }>(
         "PRAGMA synchronous",
@@ -194,18 +194,18 @@ describe("recovery matrix — command transaction", () => {
         journal: journal[0]?.journal_mode,
       };
     });
-    const result = await runP1(program, app);
+    const result = await runV1(program, app);
     expect(result.synchronous).toBe(2);
     expect(result.journal?.toLowerCase()).toBe("wal");
   });
 
   it("C6/C7 post-commit replay yields one authoritative resolution", async () => {
-    const app = makeP1App();
+    const app = makeV1App();
     const commandId = parse(CommandId)(
       "cmd_018f2b3c-4d5e-7abc-8def-0123456789d4",
     );
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       const first = yield* seedProject({
         projectId: projectA,
         rootWorkspaceId: rootWorkspace,
@@ -225,7 +225,7 @@ describe("recovery matrix — command transaction", () => {
       );
       return { first, replay, count: Number(rows[0]?.count ?? 0) };
     });
-    const result = await runP1(program, app);
+    const result = await runV1(program, app);
     expect(result.first.resolution._tag).toBe("Committed");
     expect(result.replay.resolution._tag).toBe("Committed");
     expect(result.count).toBe(1);
@@ -263,7 +263,7 @@ describe("recovery matrix — consumer / projection", () => {
   it("/P2 apply-then-advance and idempotent re-delivery", async () => {
     const app = makeConsumerApp(ProjectionStoreLive);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       const tx = yield* TransactionPort;
       const journal = yield* DomainEventJournal;
       const offsets = yield* ConsumerOffsetStore;
@@ -294,7 +294,7 @@ describe("recovery matrix — consumer / projection", () => {
     });
     const app = makeConsumerApp(failingProjection);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       const tx = yield* TransactionPort;
       const journal = yield* DomainEventJournal;
       const offsets = yield* ConsumerOffsetStore;
@@ -317,7 +317,7 @@ describe("recovery matrix — consumer / projection", () => {
   it("poison event is dead-lettered and skipped without stalling", async () => {
     const app = makeConsumerApp(ProjectionStoreLive);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       const tx = yield* TransactionPort;
       const journal = yield* DomainEventJournal;
       const offsets = yield* ConsumerOffsetStore;
@@ -488,7 +488,7 @@ describe("recovery matrix — ownership and migration", () => {
   it("ownership write reports ResourceResolutionStale when the revision moved", async () => {
     const app = makeOwnershipApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P1_MIGRATIONS);
+      yield* runMigrations(V1_MIGRATIONS);
       yield* seedOwnershipRows;
       const sql = yield* SqlClient;
       yield* sql.unsafe(
@@ -526,7 +526,7 @@ describe("recovery matrix — ownership and migration", () => {
       const versionAfterFailure = yield* sql.unsafe<{ user_version: number }>(
         "PRAGMA user_version",
       );
-      const applied = yield* runMigrations(P1_MIGRATIONS);
+      const applied = yield* runMigrations(V1_MIGRATIONS);
       const versionAfterRetry = yield* sql.unsafe<{ user_version: number }>(
         "PRAGMA user_version",
       );

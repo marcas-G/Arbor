@@ -10,7 +10,7 @@ import {
 
 const repoRoot = join(import.meta.dirname, "..", "..");
 
-const P6_APPLICATION_SOURCES: ReadonlyArray<string> = [
+const V6_APPLICATION_SOURCES: ReadonlyArray<string> = [
   "packages/application/src/formation-plan.ts",
   "packages/application/src/formation-consumer.ts",
   "packages/application/src/capability-ceiling.ts",
@@ -22,7 +22,7 @@ const P6_APPLICATION_SOURCES: ReadonlyArray<string> = [
   "packages/application/src/commands/steer-work.ts",
 ];
 
-const P6_PROMPT_PROGRAMS: ReadonlyArray<string> = [
+const V6_PROMPT_PROGRAMS: ReadonlyArray<string> = [
   "packages/agent-runtime/promptPrograms/formation/v1.md",
   "packages/agent-runtime/promptPrograms/communication/v1.md",
   "packages/agent-runtime/promptPrograms/bootstrap/v1.md",
@@ -104,7 +104,7 @@ const headDependencyKeys = (
 
 describe("-architecture", () => {
   it("production modules exist at their frozen locations", () => {
-    for (const relativePath of P6_APPLICATION_SOURCES) {
+    for (const relativePath of V6_APPLICATION_SOURCES) {
       const absolute = join(repoRoot, relativePath);
       expect(existsSync(absolute), relativePath).toBe(true);
       expect(
@@ -160,7 +160,7 @@ describe("-architecture", () => {
   });
 
   it("agent-runtime ships the four P6 prompt program families", () => {
-    for (const relativePath of P6_PROMPT_PROGRAMS) {
+    for (const relativePath of V6_PROMPT_PROGRAMS) {
       const absolute = join(repoRoot, relativePath);
       expect(existsSync(absolute), relativePath).toBe(true);
       const content = readFileSync(absolute, "utf8");

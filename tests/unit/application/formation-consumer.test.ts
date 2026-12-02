@@ -2,8 +2,8 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P6_MIGRATIONS,
   runMigrations,
+  V6_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandGateway,
@@ -23,13 +23,13 @@ import {
 } from "../../../packages/ports/src/index.js";
 import { FPR_1, minimalProposal } from "../../harness/fixtures.js";
 import {
-  makeP6App,
+  makeV6App,
   p6Project,
   p6RootWorkspace,
   p6SeedProject,
   p6TestActor,
   p6TestPrincipal,
-  runP6,
+  runV6,
 } from "../../support/workspace-harness.js";
 
 const decisionCommandId = parse(CommandId)(
@@ -37,7 +37,7 @@ const decisionCommandId = parse(CommandId)(
 );
 
 const approveSetup = Effect.gen(function* () {
-  yield* runMigrations(P6_MIGRATIONS);
+  yield* runMigrations(V6_MIGRATIONS);
   yield* p6SeedProject;
   const proposals = yield* FormationProposalStore;
   const tx = yield* TransactionPort;
@@ -417,7 +417,7 @@ describe("approve consumer (D1)", () => {
       };
       return { first, second, countsAfterFirst, countsAfterSecond };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.first.executed).toEqual([
       "CreateChildWorkspace",
       "AssignWork",
@@ -435,7 +435,7 @@ describe("approve consumer (D1)", () => {
 
   it("a rejected proposal never reaches the consumer's command path", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P6_MIGRATIONS);
+      yield* runMigrations(V6_MIGRATIONS);
       yield* p6SeedProject;
       const proposals = yield* FormationProposalStore;
       const tx = yield* TransactionPort;
@@ -483,7 +483,7 @@ describe("approve consumer (D1)", () => {
       const consumed = yield* runConsume;
       return { consumed, workspaces: yield* countRows("workspaces") };
     });
-    const result = await runP6(program, makeP6App());
+    const result = await runV6(program, makeV6App());
     expect(result.consumed.executed).toEqual([]);
     expect(result.consumed.ownershipActivations).toEqual([]);
     expect(result.workspaces).toBe(1);

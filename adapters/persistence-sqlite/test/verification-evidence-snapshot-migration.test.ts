@@ -2,8 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { splitStatements } from "../src/migrate.js";
 import {
-  P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
   preflightVerificationEvidenceSnapshot,
+  V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
 } from "../src/verification-evidence-snapshot-migration.js";
 
 const mission = {
@@ -76,7 +76,7 @@ const applyMigration46 = (database: DatabaseSync) => {
   try {
     preflightVerificationEvidenceSnapshot(database);
     for (const statement of splitStatements(
-      P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION.sql,
+      V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION.sql,
     )) {
       database.exec(statement);
     }
@@ -89,7 +89,7 @@ const applyMigration46 = (database: DatabaseSync) => {
 
 describe("migration 0046 verification evidence snapshots", () => {
   it("is pinned after schema 45 and passes a strict Open-row preflight before DDL", () => {
-    expect(P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION).toMatchObject({
+    expect(V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION).toMatchObject({
       id: 46,
       requiresUserVersion: 45,
       name: "verification_evidence_snapshot",

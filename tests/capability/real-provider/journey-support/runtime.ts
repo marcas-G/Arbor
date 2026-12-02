@@ -23,9 +23,9 @@ import {
 import { makePublicClient } from "../../../functional/support/public-client.js";
 import { removeFunctionalFixtureDirectory } from "../../../functional/support/schema44-bootstrap.js";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../../support/windows-deployment-qualification.js";
 import { readProviderCaptures } from "../provider-response-gate.js";
 import type { ProviderResponseGateSelector } from "../provider-response-gate.mjs";
@@ -74,7 +74,7 @@ export const startRealProviderFixture = async (input: {
   const safeJourneyId = input.journeyId
     .replace(/[^A-Za-z0-9_-]/gu, "-")
     .slice(0, 80);
-  const privateRunDirectory = makeP39PrivateTestDirectory(
+  const privateRunDirectory = makeV39PrivateTestDirectory(
     evidenceRoot.path,
     `real-public-${safeJourneyId}-`,
   );
@@ -88,17 +88,17 @@ export const startRealProviderFixture = async (input: {
     runPathFromResults.startsWith(`..${sep}`) ||
     runPathFromResults.includes(sep);
   const archiveResultDirectory = ownsArchiveResultDirectory
-    ? makeP39PrivateTestDirectory(resultsRoot, "real-public-fixture-archive-")
+    ? makeV39PrivateTestDirectory(resultsRoot, "real-public-fixture-archive-")
     : privateRunDirectory;
-  const evidenceDirectory = makeP39PrivateTestDirectory(
+  const evidenceDirectory = makeV39PrivateTestDirectory(
     privateRunDirectory,
     "evidence-",
   );
   const responseGateDirectory = input.responseGate
-    ? makeP39PrivateTestDirectory(evidenceDirectory, "response-gate-")
+    ? makeV39PrivateTestDirectory(evidenceDirectory, "response-gate-")
     : undefined;
   const captureFile = join(evidenceDirectory, "provider-captures.jsonl");
-  createP39PrivateTestFile(captureFile);
+  createV39PrivateTestFile(captureFile);
   let fixture: ProductionFixture | undefined;
   const daemonSetup = createRealProviderFixtureDaemonSetup({
     baseDaemonEnvironment: {
@@ -333,7 +333,7 @@ export const armProviderResponseGate = (
     );
   }
   if (selector !== undefined) updateProviderResponseGateSelector(run, selector);
-  createP39PrivateTestFile(join(run.responseGateDirectory, "armed"));
+  createV39PrivateTestFile(join(run.responseGateDirectory, "armed"));
 };
 
 export const updateProviderResponseGateSelector = (
@@ -350,7 +350,7 @@ export const updateProviderResponseGateSelector = (
     run.responseGateDirectory,
     `selector-${randomUUID()}.tmp`,
   );
-  createP39PrivateTestFile(temporarySelectorPath);
+  createV39PrivateTestFile(temporarySelectorPath);
   try {
     writeFileSync(temporarySelectorPath, `${JSON.stringify(selector)}\n`, {
       encoding: "utf8",
@@ -377,7 +377,7 @@ export const releaseProviderResponse = (
   ) {
     throw new Error("invalid private response-gate release target");
   }
-  createP39PrivateTestFile(
+  createV39PrivateTestFile(
     join(run.responseGateDirectory, `release-${requestId}`),
   );
 };
@@ -410,7 +410,7 @@ export const finishRealProviderFixture = async (
     run.ownsArchiveResultDirectory &&
     readdirSync(run.archiveResultDirectory).length === 0
   ) {
-    removeP39PrivateTestDirectory(run.archiveResultDirectory);
+    removeV39PrivateTestDirectory(run.archiveResultDirectory);
   }
   if (status === "FAIL" && run.fixture.daemonsExited()) {
     try {
@@ -470,7 +470,7 @@ export const writeRealProviderEvidence = (input: {
     input.run.evidenceDirectory,
     `${input.journeyId}-${new Date().toISOString().replaceAll(":", "-")}.json`,
   );
-  createP39PrivateTestFile(outputPath);
+  createV39PrivateTestFile(outputPath);
   const serialized = `${JSON.stringify(
     {
       schemaVersion: "arbor-real-public-journey-evidence-v1",
@@ -533,7 +533,7 @@ export const writeRealProviderStartupFailureEvidence = (input: {
     input.evidenceDirectory,
     `${input.journeyId}-startup-failure-${new Date().toISOString().replaceAll(":", "-")}.json`,
   );
-  createP39PrivateTestFile(outputPath);
+  createV39PrivateTestFile(outputPath);
   writeFileSync(
     outputPath,
     `${JSON.stringify(

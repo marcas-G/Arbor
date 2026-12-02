@@ -4,10 +4,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
 import type { SqliteAdapterError } from "./errors.js";
 
-export const P39_REPORT_APPLICATION_ID = 0x41523739;
-export const P39_REPORT_USER_VERSION = 1;
+export const V39_REPORT_APPLICATION_ID = 0x41523739;
+export const V39_REPORT_USER_VERSION = 1;
 
-export const P39_REPORT_DATABASE_DDL = `
+export const V39_REPORT_DATABASE_DDL = `
 CREATE TABLE p39_migration_block_reports (
   report_key TEXT PRIMARY KEY CHECK
     (length(report_key) = 64 AND report_key NOT GLOB '*[^0-9a-f]*'),
@@ -190,7 +190,7 @@ interface SidecarReportRow {
 /** Writes through the SqlClient supplied by the operator-selected sidecar
  * connection. The caller must validate its path, application_id, user_version,
  * exact schema and durability settings before providing this connection. */
-export const writeP39BlockReportAndReadBack = (
+export const writeV39BlockReportAndReadBack = (
   report: MigrationBlockReport,
 ): Effect.Effect<
   { readonly reportKey: string; readonly contentHash: string },
@@ -319,7 +319,7 @@ export const writeP39BlockReportAndReadBack = (
  * returns the stored JSON only after verifying both its key and content hash,
  * so the report remains useful after the primary snapshot has been rolled
  * back and the migration command has exited. */
-export const readP39BlockReports = (): Effect.Effect<
+export const readV39BlockReports = (): Effect.Effect<
   ReadonlyArray<StoredMigrationBlockReport>,
   MaintenanceFailure,
   SqlClient
@@ -457,7 +457,7 @@ export const validateMigrationPrefix = (
 
 /** Runtime entry points call this before creating any Agent/P4 service layer.
  * A P39-only database is maintenance-only until P40 has committed. */
-export const requireP39RuntimeSchema = (
+export const requireV39RuntimeSchema = (
   userVersion: number,
 ): Effect.Effect<void, MaintenanceFailure> =>
   userVersion >= 39
@@ -472,12 +472,12 @@ export const requireP39RuntimeSchema = (
  * one-way maintenance entrypoint and is refused before any sidecar report or
  * migration attempt. A blocker is reported/read back while both primary lock
  * and snapshot remain open, then the unchanged primary is rolled back. */
-export const runP39MaintenanceGate = (
+export const runV39MaintenanceGate = (
   port: MaintenancePort,
 ): Effect.Effect<void, MaintenanceFailure | SqlError | SqliteAdapterError> =>
   Effect.acquireUseRelease(
     port.acquireWriterExclusion(),
-    (lease) => runP39MaintenanceGateWithLease(port, lease),
+    (lease) => runV39MaintenanceGateWithLease(port, lease),
     (lease) => port.releaseWriterExclusion(lease).pipe(Effect.orDie),
   );
 
@@ -486,7 +486,7 @@ export const runP39MaintenanceGate = (
  * activation CLI retain one cross-process exclusive permit while it continues
  * from the privileged 0039 chain through 0042. Ownership and release of the
  * permit stay with that caller. */
-export const runP39MaintenanceGateWithLease = (
+export const runV39MaintenanceGateWithLease = (
   port: MaintenancePort,
   lease: WriterExclusionLease,
 ): Effect.Effect<void, MaintenanceFailure | SqlError | SqliteAdapterError> =>

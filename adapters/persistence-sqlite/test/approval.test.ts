@@ -26,10 +26,10 @@ import {
 } from "../../../packages/tool-runtime/src/index.js";
 import {
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 
 const workspaceId = parse(WorkspaceId)(
@@ -167,7 +167,7 @@ describe("InvocationApproval", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P36_MIGRATIONS);
+          yield* runMigrations(V36_MIGRATIONS);
           const sql = yield* SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {

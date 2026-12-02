@@ -22,7 +22,7 @@ import {
   type PublicClient,
 } from "../../support/public-client.js";
 import { removeFunctionalFixtureDirectory } from "../../support/schema44-bootstrap.js";
-import type { OutcomeProbe, readP9OutcomeSourceForProbe } from "./oracle.js";
+import type { OutcomeProbe, readV9OutcomeSourceForProbe } from "./oracle.js";
 
 export interface SandboxCandidate {
   readonly kind: string;
@@ -523,10 +523,10 @@ export const sandboxDecisionDebug = (
 };
 
 type ActionRowLike = NonNullable<
-  ReturnType<typeof readP9OutcomeSourceForProbe>["action"]
+  ReturnType<typeof readV9OutcomeSourceForProbe>["action"]
 >;
 type StepRowLike = NonNullable<
-  ReturnType<typeof readP9OutcomeSourceForProbe>["step"]
+  ReturnType<typeof readV9OutcomeSourceForProbe>["step"]
 >;
 
 export interface V6eScenarioState {
@@ -551,7 +551,7 @@ export interface V6eScenarioState {
   firstSettled:
     | {
         readonly probe: OutcomeProbe;
-        readonly source: ReturnType<typeof readP9OutcomeSourceForProbe>;
+        readonly source: ReturnType<typeof readV9OutcomeSourceForProbe>;
       }
     | undefined;
   firstActionState: ActionRowLike | undefined;

@@ -22,9 +22,9 @@ import {
   CURRENT_MIGRATIONS,
   InboxProjectionStoreLive,
   layer,
-  P43_BLOCKED_WORKEPISODE_MIGRATION,
   runMigrations,
   TransactionPortLive,
+  V43_BLOCKED_WORKEPISODE_MIGRATION,
   WorkBlockerStoreLive,
 } from "../src/index.js";
 
@@ -168,12 +168,12 @@ const baseBlocker: WorkBlocker = {
   revision: 0,
 };
 
-const applyP43AndSeed = Effect.gen(function* () {
+const applyV43AndSeed = Effect.gen(function* () {
   yield* runMigrations([
     {
-      id: P43_BLOCKED_WORKEPISODE_MIGRATION.migrationVersion,
+      id: V43_BLOCKED_WORKEPISODE_MIGRATION.migrationVersion,
       name: "blocked_work_episode_ledger_test_only",
-      sql: P43_BLOCKED_WORKEPISODE_MIGRATION.sql,
+      sql: V43_BLOCKED_WORKEPISODE_MIGRATION.sql,
     },
   ]);
   yield* seed;
@@ -227,7 +227,7 @@ describe("WorkBlocker and Inbox sequence adapters", () => {
         const database = createSchema42Case();
         try {
           const program = Effect.gen(function* () {
-            yield* applyP43AndSeed;
+            yield* applyV43AndSeed;
             const tx = yield* TransactionPort;
             const store = yield* WorkBlockerStore;
 
@@ -319,7 +319,7 @@ describe("WorkBlocker and Inbox sequence adapters", () => {
         const database = createSchema42Case();
         try {
           const program = Effect.gen(function* () {
-            yield* applyP43AndSeed;
+            yield* applyV43AndSeed;
             const tx = yield* TransactionPort;
             const inbox = yield* InboxProjectionStore;
             const entry: InboxEntry = {

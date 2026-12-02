@@ -7,7 +7,7 @@ import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { ControlApprovalStoreLive } from "../src/control-approval.js";
 import { runMigrations } from "../src/migrate.js";
-import { P30_MIGRATIONS } from "../src/migrations.js";
+import { V30_MIGRATIONS } from "../src/migrations.js";
 import { TransactionPortLive } from "../src/transaction.js";
 
 const record: ControlApprovalRecord = {
@@ -41,7 +41,7 @@ describe("CAPA migration 0030 control approval store", () => {
       );
       yield* Effect.provide(
         Effect.gen(function* () {
-          yield* runMigrations(P30_MIGRATIONS);
+          yield* runMigrations(V30_MIGRATIONS);
           const sql = yield* SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {

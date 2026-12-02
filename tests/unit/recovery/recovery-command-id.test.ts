@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandGateway,
@@ -20,12 +20,12 @@ import {
 } from "../../../packages/domain/dist/index.js";
 import { runRecovery } from "../../../packages/execution-runtime/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedCommandId,
   p7SeedProject,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const principal = parse(Principal)("user:gov");
@@ -101,9 +101,9 @@ const commandRecord = Effect.gen(function* () {
 });
 
 const exerciseRecoveryBranch = (branch: "completion" | "stop") =>
-  runP7(
+  runV7(
     Effect.gen(function* () {
-      yield* runMigrations(P8_MIGRATIONS);
+      yield* runMigrations(V8_MIGRATIONS);
       yield* p7SeedProject;
       const completion =
         branch === "completion" ? yield* insertCompletionFact : null;
@@ -179,7 +179,7 @@ const exerciseRecoveryBranch = (branch: "completion" | "stop") =>
       }
       return { commandId, fingerprint };
     }),
-    makeP7App(),
+    makeV7App(),
   );
 
 const sqlEventCount = Effect.gen(function* () {

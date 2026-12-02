@@ -6,7 +6,7 @@ const repoRoot = join(import.meta.dirname, "..", "..");
 const read = (relative: string): string =>
   readFileSync(join(repoRoot, relative), "utf8");
 
-const P3_PACKAGES = [
+const V3_PACKAGES = [
   "packages/model-context",
   "packages/provider-runtime",
   "adapters/provider-fake",
@@ -14,7 +14,7 @@ const P3_PACKAGES = [
 
 describe("harness wiring", () => {
   it("creates each P3 package root with a manifest, tsconfig, and entry", () => {
-    for (const pkg of P3_PACKAGES) {
+    for (const pkg of V3_PACKAGES) {
       for (const file of ["package.json", "tsconfig.json", "src/index.ts"]) {
         expect(existsSync(join(repoRoot, pkg, file)), `${pkg}/${file}`).toBe(
           true,

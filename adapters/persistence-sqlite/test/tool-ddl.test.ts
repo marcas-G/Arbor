@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { layer, P36_MIGRATIONS, runMigrations } from "../src/index.js";
+import { layer, runMigrations, V36_MIGRATIONS } from "../src/index.js";
 
 const withClient = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
   Effect.runPromise(Effect.provide(program, layer({ filename: ":memory:" })));
@@ -52,7 +52,7 @@ describe("DDL", () => {
   it("migrates to user_version 36 with the tool-invocation state", async () => {
     const result = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P36_MIGRATIONS);
+        yield* runMigrations(V36_MIGRATIONS);
         yield* seedExecution;
         const sql = yield* SqlClient;
         const version = yield* sql.unsafe<{ user_version: number }>(
@@ -83,7 +83,7 @@ describe("DDL", () => {
   it("rejects an invalid SideEffectSemantics or inconsistent settlement", async () => {
     const result = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P36_MIGRATIONS);
+        yield* runMigrations(V36_MIGRATIONS);
         yield* seedExecution;
         const sql = yield* SqlClient;
         const badSemantics = yield* sql

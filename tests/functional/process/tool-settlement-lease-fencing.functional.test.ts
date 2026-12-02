@@ -29,10 +29,10 @@ import {
   toolResultsForCall,
 } from "../support/tool-settlement-lease-fencing-helpers.js";
 import {
-  commitTrustedLocalP11Policy,
-  createTrustedLocalP11FixtureEnvironment,
-  grantTrustedLocalP11Permission,
-  initializeTrustedLocalP11Worktree,
+  commitTrustedLocalV11Policy,
+  createTrustedLocalV11FixtureEnvironment,
+  grantTrustedLocalV11Permission,
+  initializeTrustedLocalV11Worktree,
 } from "../support/trusted-local-fixture.js";
 
 const fixtures: ProductionFixture[] = [];
@@ -54,7 +54,7 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
     const events: FenceProbe[] = [];
     let manualWaitCalls = 0;
     let targetToolCalls = 0;
-    const p11Fixture = createTrustedLocalP11FixtureEnvironment();
+    const p11Fixture = createTrustedLocalV11FixtureEnvironment();
     let shellResponseGated = false;
     let releaseShellResponse!: () => void;
     let observeShellRequest!: () => void;
@@ -167,7 +167,7 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
       "P4 stale tool settlement fence",
       { resourceSelection: "Profile" },
     );
-    await initializeTrustedLocalP11Worktree({
+    await initializeTrustedLocalV11Worktree({
       databaseFile: fixture.databaseFile,
       projectId: project.projectId,
       workspaceId: project.rootWorkspaceId,
@@ -256,7 +256,7 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
     if (policyExecutionId === undefined)
       throw new Error("P4 settlement Current Work omitted active Execution");
     const p11ExpiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
-    await grantTrustedLocalP11Permission({
+    await grantTrustedLocalV11Permission({
       client,
       projectId: project.projectId,
       executionId: policyExecutionId,
@@ -336,7 +336,7 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
     );
     if (notAdmitted?.invocationId === undefined)
       throw new Error("P4 settlement did not expose exact NotAdmitted intent");
-    const { snapshot } = await commitTrustedLocalP11Policy({
+    const { snapshot } = await commitTrustedLocalV11Policy({
       client,
       baseUrl: fixture.baseUrl,
       databaseFile: fixture.databaseFile,
@@ -566,7 +566,7 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
     // settlement write or at the fenced P4 invocation lookup immediately
     // before that write. The latter is the expected point after P38 approval
     // resume has already advanced the old owner to G_old.
-    const oldFenceRejectedAtP4Settlement =
+    const oldFenceRejectedAtV4Settlement =
       oldSettlement?.boundary === "AH7ToolSettlementFenceRejected" ||
       (oldSettlement?.boundary === "P4ExecutableToolRuntimeOutcome" &&
         oldSettlement.errorTag === "LeaseFencingRejected" &&
@@ -574,7 +574,7 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
           approvalBinding.row.logical_action_id &&
         oldSettlement.actionIndex === approvalBinding.row.action_index &&
         oldSettlement.providerTurnId === approvalBinding.row.provider_turn_id);
-    expect.soft(oldFenceRejectedAtP4Settlement).toBe(true);
+    expect.soft(oldFenceRejectedAtV4Settlement).toBe(true);
     expect.soft(beforeNewDrive.invocation).toMatchObject({
       invocation_id: oldEffect.invocationId,
       approval_id: executableApproval.approvalId,

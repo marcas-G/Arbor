@@ -2,8 +2,8 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandId,
@@ -21,14 +21,14 @@ import {
   TransactionPort,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
   p7TestActor,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const DEP_1 = parse(
@@ -41,7 +41,7 @@ const WORK_1 = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000001");
 const ASSIGN_CMD = parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789a1");
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   const receipt = yield* p7SeedWork(WORK_1, ASSIGN_CMD);
   expect(receipt.resolution._tag).toBe("Committed");
@@ -61,7 +61,7 @@ const dependencyOf = () =>
 
 describe("DDL + repositories", () => {
   it("migration id 6 creates the three tables", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient;
@@ -74,12 +74,12 @@ describe("DDL + repositories", () => {
           "dependencies",
         ]);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("dependency CAS: first committer wins, stale replay observes None", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -117,12 +117,12 @@ describe("DDL + repositories", () => {
           expect(Option.isSome(after) && after.value.state).toBe("Satisfied");
         }
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("deliverables are immutable facts with artifact roles (No.49 binding)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seed;
         const tx = yield* TransactionPort;
@@ -167,7 +167,7 @@ describe("DDL + repositories", () => {
           repository: "DeliverableRepository",
         });
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

@@ -6,10 +6,10 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P11_MIGRATIONS,
   ResourceOwnershipRepositoryLive,
   runMigrations,
   TransactionPortLive,
+  V11_MIGRATIONS,
   WorkspaceRepositoryLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
@@ -71,7 +71,7 @@ const cmd = (suffix: string) =>
 // --- test-local worktrees DDL -------------------------------------------
 // DDL NOTE (task scope): the production `worktrees` migration is owned by
 // the MAIN SESSION (serial migration management, planned migration 10).
-// Tests create the table manually after runMigrations(P11_MIGRATIONS).
+// Tests create the table manually after runMigrations(V11_MIGRATIONS).
 const WORKTREES_TEST_DDL = `
 CREATE TABLE worktrees (
   worktree_id     TEXT PRIMARY KEY,
@@ -302,7 +302,7 @@ const run = <A, E>(
 // --- seed: sessions -> projects -> workspaces (FK-safe), Active + Retired ---
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P11_MIGRATIONS);
+  yield* runMigrations(V11_MIGRATIONS);
   const sql = yield* SqlClient;
   const tx = yield* TransactionPort;
   yield* sql.unsafe(WORKTREES_TEST_DDL, []);

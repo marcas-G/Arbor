@@ -4,10 +4,10 @@ import { durableSnapshot } from "../../support/ah-durable-snapshot.js";
 import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
-  readP4InvocationApprovalBinding,
   readReconciliationFacts,
   readTestExternalEffects,
   readToolResultForCall,
+  readV4InvocationApprovalBinding,
   reconciliationChild,
 } from "./support.js";
 
@@ -90,7 +90,7 @@ const runAh7RecoveryCrashBoundary = async (
     }
     const recoveryCallRef = recoveryHit.callRef;
     const boundarySnapshot = durableSnapshot(fixture.databaseFile);
-    const boundaryBinding = readP4InvocationApprovalBinding(
+    const boundaryBinding = readV4InvocationApprovalBinding(
       fixture.databaseFile,
       targetExecutionId,
       recoveryHit.invocationId,

@@ -4,9 +4,9 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import {
   layer,
-  P20_MIGRATIONS,
-  P21_MIGRATIONS,
   runMigrations,
+  V20_MIGRATIONS,
+  V21_MIGRATIONS,
 } from "../src/index.js";
 
 const insertMessage = (
@@ -44,7 +44,7 @@ describe("migration 0021 conversation response runtime", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P20_MIGRATIONS);
+          yield* runMigrations(V20_MIGRATIONS);
           yield* insertMessage(
             "msg_018f2b3c-4d5e-7abc-8def-0123456789a1",
             "Pending",
@@ -67,8 +67,8 @@ describe("migration 0021 conversation response runtime", () => {
             0,
           );
 
-          const first = yield* runMigrations(P21_MIGRATIONS);
-          const second = yield* runMigrations(P21_MIGRATIONS);
+          const first = yield* runMigrations(V21_MIGRATIONS);
+          const second = yield* runMigrations(V21_MIGRATIONS);
           const sql = yield* SqlClient;
           const version = yield* sql.unsafe<{ user_version: number }>(
             "PRAGMA user_version",

@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P17_MIGRATIONS,
-  P19_MIGRATIONS,
+  V17_MIGRATIONS,
+  V19_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { AgentActionHandler } from "../../../packages/agent-runtime/src/index.js";
 import { decideSessionProjection } from "../../../packages/model-context/src/index.js";
@@ -44,7 +44,7 @@ describe("agent driver", () => {
   it("persists a control settlement in the action ledger before returning", async () => {
     const app = makeApp([sendMessageTurn("settle now")]);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       const settlement = yield* drive(allowGate);
       const sql = yield* SqlClient;
@@ -129,7 +129,7 @@ describe("agent driver", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P17_MIGRATIONS);
+      yield* runMigrations(V17_MIGRATIONS);
       yield* seed;
       const settlement = yield* drive(allowGate);
       const sql = yield* SqlClient;
@@ -200,7 +200,7 @@ describe("agent driver", () => {
     ]);
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const driven = yield* driveAndCount(gate);
         const sql = yield* SqlClient;
@@ -282,7 +282,7 @@ describe("agent driver", () => {
     );
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const driven = yield* driveAndCount(gate);
         const sql = yield* SqlClient;
@@ -323,7 +323,7 @@ describe("agent driver", () => {
     });
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const settlement = yield* drive(allowGate);
         const sql = yield* SqlClient;
@@ -408,7 +408,7 @@ describe("agent driver", () => {
     });
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const settlement = yield* drive(allowGate);
         const sql = yield* SqlClient;
@@ -461,7 +461,7 @@ describe("agent driver", () => {
     const app = makeApp([twoCalls]);
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const settlement = yield* drive(allowGate);
         const sql = yield* SqlClient;
@@ -503,7 +503,7 @@ describe("agent driver", () => {
       "ptn_exe_018f2b3c-4d5e-7abc-8def-0123456789a9_0";
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         yield* sql.unsafe(

@@ -3,7 +3,7 @@ import type { MigrationFile } from "./migrate.js";
 /** P8 permanent RetryVerification origin and P6 UnboundLegacy Inbox schema.
  * The evidence-gated legacy backfill is owned by the offline upgrade runner;
  * this descriptor is also safe for an empty fresh database. */
-export const P45_RETRY_VERIFICATION_ORIGIN_MIGRATION = {
+export const V45_RETRY_VERIFICATION_ORIGIN_MIGRATION = {
   id: 45,
   name: "retry_verification_origin_and_unbound_legacy_inbox",
   requiresUserVersion: 44,

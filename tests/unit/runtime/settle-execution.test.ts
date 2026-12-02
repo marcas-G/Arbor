@@ -9,11 +9,11 @@ import {
   IdGeneratorLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -323,7 +323,7 @@ describe("SettleExecution", () => {
     );
     const payload = settlePayload(completed);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* bootstrap(admitId);
       const gw = yield* CommandGateway;
@@ -362,7 +362,7 @@ describe("SettleExecution", () => {
     );
     const payload = settlePayload(completed);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* bootstrap(admitId);
       const gw = yield* CommandGateway;
@@ -413,7 +413,7 @@ describe("SettleExecution", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* bootstrap(admitId);
       const gw = yield* CommandGateway;

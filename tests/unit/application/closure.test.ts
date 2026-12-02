@@ -6,22 +6,22 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   layer,
-  P11B_MIGRATIONS,
-  P12_MIGRATIONS,
   runMigrations,
+  V11B_MIGRATIONS,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
-import { P12_MIGRATION_BASELINE } from "../../../packages/ports/src/index.js";
+import { V12_MIGRATION_BASELINE } from "../../../packages/ports/src/index.js";
 
 /**
  * B-11 remediation (`planning/final-system-closure.md` §B-11):
  *  - the P11(10) -> P12(13) upgrade path was verified ad hoc, never persisted;
- *  - `P12_MIGRATION_BASELINE` was a hand-maintained literal decoupled from
- *    `P12_MIGRATIONS`.
+ *  - `V12_MIGRATION_BASELINE` was a hand-maintained literal decoupled from
+ *    `V12_MIGRATIONS`.
  *
  * This suite is the authoritative binding:
  *  - `ClosureMigrationBaseline` / `CLOSURE_BASELINE` are DERIVED from the migration arrays
  *    (never an independent magic literal), so drift fails mechanically;
- *  - `P12_MIGRATION_BASELINE` must equal the derived `max(P12_MIGRATIONS id)`;
+ *  - `V12_MIGRATION_BASELINE` must equal the derived `max(V12_MIGRATIONS id)`;
  *  - a real on-disk DB migrated to the P11 baseline is reopened (fresh
  *    connection) and upgraded to P12, proving persistence and the three P12
  *    schema additions (`execution_leases.worker_incarnation_id`,
@@ -31,8 +31,8 @@ import { P12_MIGRATION_BASELINE } from "../../../packages/ports/src/index.js";
 const maxId = (migrations: ReadonlyArray<{ readonly id: number }>): number =>
   migrations.reduce((max, migration) => Math.max(max, migration.id), 0);
 
-const ClosureMigrationBaseline = maxId(P11B_MIGRATIONS);
-const CLOSURE_BASELINE = maxId(P12_MIGRATIONS);
+const ClosureMigrationBaseline = maxId(V11B_MIGRATIONS);
+const CLOSURE_BASELINE = maxId(V12_MIGRATIONS);
 
 const suiteTmp = mkdtempSync(join(tmpdir(), "arbor-p12-closure-"));
 afterAll(() => {
@@ -54,9 +54,9 @@ const tableNames = (sql: SqlClient, names: ReadonlyArray<string>) =>
     .pipe(Effect.map((rows) => rows.map((row) => row.name)));
 
 describe("-closure migration/version baseline binding (B-11)", () => {
-  it("_MIGRATION_BASELINE is mechanically bound to max(P12_MIGRATIONS id)", () => {
+  it("_MIGRATION_BASELINE is mechanically bound to max(V12_MIGRATIONS id)", () => {
     // Authoritative binding: the literal must equal the derived max id.
-    expect(P12_MIGRATION_BASELINE).toBe(CLOSURE_BASELINE);
+    expect(V12_MIGRATION_BASELINE).toBe(CLOSURE_BASELINE);
     // Frozen baselines: the derivation is the source of truth; these pins
     // catch a missing/corrupted migration in either ordered array.
     expect(ClosureMigrationBaseline).toBe(10);
@@ -74,7 +74,7 @@ describe("-closure P11(10) -> P12(13) persisted upgrade path (B-11)", () => {
       Effect.scoped(
         Effect.provide(
           Effect.gen(function* () {
-            const applied = yield* runMigrations(P11B_MIGRATIONS);
+            const applied = yield* runMigrations(V11B_MIGRATIONS);
             expect(applied).toBe(ClosureMigrationBaseline);
 
             const sql = yield* SqlClient;
@@ -114,14 +114,14 @@ describe("-closure P11(10) -> P12(13) persisted upgrade path (B-11)", () => {
               ClosureMigrationBaseline,
             );
 
-            const applied = yield* runMigrations(P12_MIGRATIONS);
+            const applied = yield* runMigrations(V12_MIGRATIONS);
             expect(applied).toBe(CLOSURE_BASELINE - ClosureMigrationBaseline);
 
             const after = yield* sql.unsafe<{ user_version: number }>(
               "PRAGMA user_version",
             );
             expect(Number(after[0]?.user_version)).toBe(CLOSURE_BASELINE);
-            expect(Number(after[0]?.user_version)).toBe(P12_MIGRATION_BASELINE);
+            expect(Number(after[0]?.user_version)).toBe(V12_MIGRATION_BASELINE);
             expect(Number(after[0]?.user_version)).toBe(13);
 
             expect(yield* columnNames(sql, "execution_leases")).toContain(

@@ -26,7 +26,7 @@ import {
 import { Effect, Option } from "effect";
 import { type ModelDecisionOutcome, safetyStop } from "../agent-loop-policy.js";
 import {
-  isP20OverflowReplacementManifestBound,
+  isV20OverflowReplacementManifestBound,
   resolveOverflowReplacementChain,
 } from "../agent-loop-step-recovery.js";
 import { conversationCheckpointBindingUse } from "../checkpoint/conversation/binding.js";
@@ -503,7 +503,7 @@ export const loadConversationDecisionContext = (
             { concurrency: 1 },
           );
           if (
-            !isP20OverflowReplacementManifestBound({
+            !isV20OverflowReplacementManifestBound({
               step: pinnedStep,
               sessionId: String(input.execution.sessionId),
               chain: p20Chain,

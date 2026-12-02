@@ -20,9 +20,9 @@ import {
   ExecutionRepositoryLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V12_MIGRATIONS,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
@@ -73,7 +73,7 @@ describe("LeaseService", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P12_MIGRATIONS);
+          yield* runMigrations(V12_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const repo = yield* ExecutionRepository;
@@ -128,7 +128,7 @@ describe("LeaseService", () => {
     Effect.gen(function* () {
       const app = makeApp();
       const program = Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         yield* seed;
         const tx = yield* TransactionPort;
         const repo = yield* ExecutionRepository;

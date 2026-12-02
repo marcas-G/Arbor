@@ -68,7 +68,7 @@ export const inspectPriorInvocation = (
         )({ _tag: "ToolInvocationIdentityConflict" }),
       );
     }
-    const terminalP39ReceiptCandidate =
+    const terminalV39ReceiptCandidate =
       priorRecord !== undefined &&
       priorModelIdentityMatches &&
       priorRecord.settlement !== null &&
@@ -83,7 +83,7 @@ export const inspectPriorInvocation = (
       priorRecord.approvalId === intent.approvalId &&
       (context.executableApproval === undefined ||
         context.executableApproval.approvalId === priorRecord.approvalId);
-    if (terminalP39ReceiptCandidate && priorRecord !== undefined) {
+    if (terminalV39ReceiptCandidate && priorRecord !== undefined) {
       const receipt = yield* decodeRecordedEvidenceResult(
         intent,
         context,

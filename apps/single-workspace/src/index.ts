@@ -7,15 +7,15 @@ export type {
 export {
   buildSingleWorkspaceLayer,
   CURRENT_MIGRATIONS,
-  P12_MIGRATIONS,
-  P16_MIGRATIONS,
-  P17_MIGRATIONS,
-  P20_MIGRATIONS,
-  P21_MIGRATIONS,
-  P22_MIGRATIONS,
   resolveCompositionGovernance,
   runMigrations,
   selectProviderLayer,
+  V12_MIGRATIONS,
+  V16_MIGRATIONS,
+  V17_MIGRATIONS,
+  V20_MIGRATIONS,
+  V21_MIGRATIONS,
+  V22_MIGRATIONS,
 } from "./composition.js";
 export * from "./health.js";
 export * from "./loop.js";

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   CURRENT_MIGRATIONS,
-  P39_MAINTENANCE_MIGRATION_MANIFEST,
-  P39_MAINTENANCE_MIGRATIONS,
+  V39_MAINTENANCE_MIGRATION_MANIFEST,
+  V39_MAINTENANCE_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/migrations.js";
 
 // Exact SQL bytes of the formerly inline descriptors at ac71fef, before
@@ -260,11 +260,11 @@ describe("historical migration descriptor identity", () => {
         (id) => id !== 39,
       ),
     );
-    expect(P39_MAINTENANCE_MIGRATIONS.map((item) => item.id)).toEqual([
+    expect(V39_MAINTENANCE_MIGRATIONS.map((item) => item.id)).toEqual([
       37, 38, 39,
     ]);
-    for (const descriptor of P39_MAINTENANCE_MIGRATIONS) {
-      const pin = P39_MAINTENANCE_MIGRATION_MANIFEST[descriptor.id];
+    for (const descriptor of V39_MAINTENANCE_MIGRATIONS) {
+      const pin = V39_MAINTENANCE_MIGRATION_MANIFEST[descriptor.id];
       expect(pin).toBeDefined();
       expect(descriptor.name).toBe(pin?.name);
       expect(sqlDigest(descriptor.sql)).toBe(pin?.sha256);

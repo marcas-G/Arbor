@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { waitForPublic } from "../../support/public-client.js";
 import {
-  commitP1BeforeExecutableApproval,
-  expectP38ReceiptProjection,
+  commitV1BeforeExecutableApproval,
+  expectV38ReceiptProjection,
   p4FenceChild,
   p38AfterEach,
   resolveApproval,
@@ -39,7 +39,7 @@ describe("pending P38 public Executable approval qualification", () => {
         }
       },
     });
-    await commitP1BeforeExecutableApproval(run);
+    await commitV1BeforeExecutableApproval(run);
 
     await resolveApproval(
       run.client,
@@ -112,7 +112,7 @@ describe("pending P38 public Executable approval qualification", () => {
       admission_time_precision: "NotAdmitted",
       binding_sha256: claimed.recoveryBinding?.recovery_binding_sha256,
     });
-    expectP38ReceiptProjection(claimed, run);
+    expectV38ReceiptProjection(claimed, run);
 
     const peer = await run.fixture.startAdditionalDaemon({
       entry: p4FenceChild,
@@ -151,7 +151,7 @@ describe("pending P38 public Executable approval qualification", () => {
         admission_time_precision: "TransactionTimestamp",
         binding_sha256: recovered.recoveryBinding?.recovery_binding_sha256,
       });
-      expectP38ReceiptProjection(recovered, run, {
+      expectV38ReceiptProjection(recovered, run, {
         admissionState: "MayHaveStarted",
         admissionSource: "P39Admission",
       });
@@ -189,7 +189,7 @@ describe("pending P38 public Executable approval qualification", () => {
         }
       },
     });
-    await commitP1BeforeExecutableApproval(run);
+    await commitV1BeforeExecutableApproval(run);
 
     await resolveApproval(
       run.client,

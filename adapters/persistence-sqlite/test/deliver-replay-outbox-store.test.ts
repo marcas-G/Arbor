@@ -14,9 +14,9 @@ import {
   IdGeneratorLive,
   layer,
   makeRecoveryAttentionFactStoreLive,
-  P37_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V37_MIGRATIONS,
 } from "../src/index.js";
 
 const projectId = "prj_018f2b3c-4d5e-7abc-8def-0123456789ac";
@@ -105,7 +105,7 @@ describe("DeliverReplay durable outbox", () => {
         const tx = yield* TransactionPort;
         const facts = yield* RecoveryAttentionFactStore;
         const attention = yield* AttentionProjectionStore;
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedExecution;
         const input = {
           projectId: projectId as never,
@@ -171,7 +171,7 @@ describe("DeliverReplay durable outbox", () => {
         const sql = yield* SqlClient;
         const tx = yield* TransactionPort;
         const facts = yield* RecoveryAttentionFactStore;
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedExecution;
         const fact = yield* tx.transact(
           facts.recordDeliverReplayFailure({
@@ -204,7 +204,7 @@ describe("DeliverReplay durable outbox", () => {
       Effect.gen(function* () {
         const tx = yield* TransactionPort;
         const journal = yield* DomainEventJournal;
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* seedExecution;
         const payload = {
           attentionFactId: "att_legacy_payload_shape",

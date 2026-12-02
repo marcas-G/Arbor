@@ -23,13 +23,13 @@ import {
   ClockLive,
   IdGeneratorLive,
   layer,
-  P14_MIGRATIONS,
-  P15_MIGRATIONS,
-  P17_MIGRATIONS,
   ProviderTurnStoreLive,
   RuntimeClockLive,
   runMigrations,
   TransactionPortLive,
+  V14_MIGRATIONS,
+  V15_MIGRATIONS,
+  V17_MIGRATIONS,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
@@ -165,7 +165,7 @@ describe("ProviderRuntime + fake provider", () => {
       Effect.gen(function* () {
         const app = makeApp({ events });
         const program = Effect.gen(function* () {
-          yield* runMigrations(P17_MIGRATIONS);
+          yield* runMigrations(V17_MIGRATIONS);
           yield* seed;
           const sql = yield* SqlClient;
           yield* sql.unsafe(
@@ -212,7 +212,7 @@ describe("ProviderRuntime + fake provider", () => {
       Effect.gen(function* () {
         const app = makeApp({ events });
         const program = Effect.gen(function* () {
-          yield* runMigrations(P17_MIGRATIONS);
+          yield* runMigrations(V17_MIGRATIONS);
           yield* seed;
           const result = yield* runTurn(
             "ptn_018f2b3c-4d5e-7abc-8def-0123456789a1",
@@ -267,7 +267,7 @@ describe("ProviderRuntime + fake provider", () => {
       Effect.gen(function* () {
         const app = makeApp({ events });
         const program = Effect.gen(function* () {
-          yield* runMigrations(P17_MIGRATIONS);
+          yield* runMigrations(V17_MIGRATIONS);
           yield* seed;
           yield* runTurn("ptn_018f2b3c-4d5e-7abc-8def-0123456789a1");
           const tx = yield* TransactionPort;
@@ -325,7 +325,7 @@ describe("ProviderRuntime + fake provider", () => {
     Effect.gen(function* () {
       const app = makeApp({ events });
       const program = Effect.gen(function* () {
-        yield* runMigrations(P15_MIGRATIONS);
+        yield* runMigrations(V15_MIGRATIONS);
         yield* seed;
         const result = yield* runTurn(
           "ptn_018f2b3c-4d5e-7abc-8def-0123456789a1",
@@ -400,7 +400,7 @@ describe("ProviderRuntime + fake provider", () => {
     Effect.gen(function* () {
       const app = makeApp({ events, failures: ["ProviderUnavailable"] });
       const program = Effect.gen(function* () {
-        yield* runMigrations(P15_MIGRATIONS);
+        yield* runMigrations(V15_MIGRATIONS);
         yield* seed;
         yield* runTurn("ptn_018f2b3c-4d5e-7abc-8def-0123456789a1");
         const sql = yield* SqlClient;
@@ -430,7 +430,7 @@ describe("ProviderRuntime + fake provider", () => {
           "ptn_018f2b3c-4d5e-7abc-8def-0123456789a2",
         );
         const program = Effect.gen(function* () {
-          yield* runMigrations(P14_MIGRATIONS);
+          yield* runMigrations(V14_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const store = yield* ProviderTurnStore;
@@ -460,7 +460,7 @@ describe("ProviderRuntime + fake provider", () => {
               "ProtocolViolation",
             ],
           );
-          yield* runMigrations(P15_MIGRATIONS);
+          yield* runMigrations(V15_MIGRATIONS);
           const rows = yield* sql.unsafe<{
             outcome: string;
             provider_error_kind: string | null;

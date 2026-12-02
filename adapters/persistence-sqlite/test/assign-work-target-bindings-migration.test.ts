@@ -4,7 +4,7 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P32_MIGRATIONS, P33_MIGRATIONS } from "../src/migrations.js";
+import { V32_MIGRATIONS, V33_MIGRATIONS } from "../src/migrations.js";
 
 describe("DID v1.33 migration 0033 AssignWork target bindings", () => {
   it.effect(
@@ -14,7 +14,7 @@ describe("DID v1.33 migration 0033 AssignWork target bindings", () => {
         const base = layer({ filename: ":memory:" });
         yield* Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P32_MIGRATIONS);
+            yield* runMigrations(V32_MIGRATIONS);
             const sql = yield* SqlClient;
             yield* sql.withTransaction(
               Effect.gen(function* () {
@@ -33,9 +33,9 @@ describe("DID v1.33 migration 0033 AssignWork target bindings", () => {
               }),
             );
 
-            yield* runMigrations(P33_MIGRATIONS);
-            yield* runMigrations(P33_MIGRATIONS);
-            const oldBinary = yield* Effect.exit(runMigrations(P32_MIGRATIONS));
+            yield* runMigrations(V33_MIGRATIONS);
+            yield* runMigrations(V33_MIGRATIONS);
+            const oldBinary = yield* Effect.exit(runMigrations(V32_MIGRATIONS));
             expect(oldBinary._tag).toBe("Failure");
             const version = yield* sql.unsafe<{ user_version: number }>(
               "PRAGMA user_version",

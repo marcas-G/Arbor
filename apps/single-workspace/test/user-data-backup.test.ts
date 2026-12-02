@@ -25,7 +25,7 @@ import {
   it,
 } from "vitest";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootSession,
   p7RootWorkspace,
@@ -61,7 +61,7 @@ describe.skipIf(process.platform !== "linux")(
       fixture = factory.create();
       await Effect.runPromise(
         Effect.scoped(
-          Effect.provide(p7SeedProject, makeP7App(fixture.databaseFilename)),
+          Effect.provide(p7SeedProject, makeV7App(fixture.databaseFilename)),
         ),
       );
     });

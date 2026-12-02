@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P19_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
+import { V19_MIGRATIONS } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   ContextEpochNumber,
   ExecutionId,
@@ -42,7 +42,7 @@ describe("agent driver", () => {
     const app = makeApp([textTurn]);
     const prepared = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         const sessions = yield* SessionRepository;
@@ -419,7 +419,7 @@ describe("agent driver", () => {
     const app = makeApp([textTurn]);
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const sessions = yield* SessionRepository;
         const tx = yield* TransactionPort;
@@ -545,7 +545,7 @@ describe("agent driver", () => {
     const app = makeApp([], { providerFailures: ["RequestRejected"] });
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(P19_MIGRATIONS);
+        yield* runMigrations(V19_MIGRATIONS);
         yield* seed;
         const settlement = yield* Effect.exit(drive(allowGate));
         const sql = yield* SqlClient;

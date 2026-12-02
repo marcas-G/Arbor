@@ -2,8 +2,8 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P12_MIGRATIONS,
   runMigrations,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   ExecutionId,
@@ -45,7 +45,7 @@ describe("driver / dispatch / safety", () => {
   it("settles the driver's proposal through the command pipeline", async () => {
     const app = makeApp(yieldedSettlement);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const settlement = yield* runExecution(
@@ -80,7 +80,7 @@ describe("driver / dispatch / safety", () => {
   it("stops repeated action fingerprints at the safety gate", async () => {
     const app = makeApp(yieldedSettlement);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       const gate = yield* RuntimeSafetyGate;
       const decisions: string[] = [];
       for (let index = 0; index < 4; index += 1) {
@@ -136,7 +136,7 @@ describe("driver / dispatch / safety", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const result = yield* runExecution(
@@ -188,7 +188,7 @@ describe("driver / dispatch / safety", () => {
       },
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const result = yield* runExecution(
@@ -220,7 +220,7 @@ describe("driver / dispatch / safety", () => {
       omitExecutableApprovalStore: true,
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const exit = yield* Effect.exit(
@@ -246,7 +246,7 @@ describe("driver / dispatch / safety", () => {
       omitControlApprovalStore: true,
     });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const exit = yield* Effect.exit(
@@ -283,7 +283,7 @@ describe("driver / dispatch / safety", () => {
     } as never);
     const recoveryEvidence = Layer.succeed(RecoveryEvidenceStore, {} as never);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const result = yield* runExecution(
@@ -334,7 +334,7 @@ describe("driver / dispatch / safety", () => {
       },
     );
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       return yield* runExecution(executionId, { _tag: "Recovery" }, principal);
@@ -608,7 +608,7 @@ describe("driver / dispatch / safety", () => {
     } as never);
     const app = makeApp(outcome, { calls });
     const program = Effect.gen(function* () {
-      yield* runMigrations(P12_MIGRATIONS);
+      yield* runMigrations(V12_MIGRATIONS);
       yield* seed;
       yield* admit;
       const first = yield* runExecution(

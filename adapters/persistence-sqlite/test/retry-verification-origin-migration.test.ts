@@ -11,17 +11,17 @@ import { createSchema44TestDatabase } from "../../../tests/support/schema44-data
 import {
   InboxProjectionStoreLive,
   layer,
-  P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
   RetryVerificationOriginRepositoryLive,
   runMigrations,
   TransactionPortLive,
+  V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
 } from "../src/index.js";
 
-const runP45 = (filename: string) =>
+const runV45 = (filename: string) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.provide(
-        runMigrations([P45_RETRY_VERIFICATION_ORIGIN_MIGRATION], {
+        runMigrations([V45_RETRY_VERIFICATION_ORIGIN_MIGRATION], {
           allowOfflineOnly: true,
         }),
         layer({ filename }),
@@ -101,8 +101,8 @@ describe("RetryVerification origin and UnboundLegacy schema", () => {
         before.close();
       }
 
-      expect(await runP45(fixture.databaseFilename)).toBe(1);
-      expect(await runP45(fixture.databaseFilename)).toBe(0);
+      expect(await runV45(fixture.databaseFilename)).toBe(1);
+      expect(await runV45(fixture.databaseFilename)).toBe(0);
 
       const after = new DatabaseSync(fixture.databaseFilename, {
         readOnly: true,
@@ -174,7 +174,7 @@ describe("RetryVerification origin and UnboundLegacy schema", () => {
       } finally {
         db.close();
       }
-      await expect(runP45(fixture.databaseFilename)).rejects.toThrow();
+      await expect(runV45(fixture.databaseFilename)).rejects.toThrow();
       const after = new DatabaseSync(fixture.databaseFilename, {
         readOnly: true,
       });
@@ -204,7 +204,7 @@ describe("RetryVerification origin and UnboundLegacy schema", () => {
   it("moves one stable UnboundLegacy key once, preserves admission time, and treats a no-op as unchanged", async () => {
     const fixture = await createSchema44TestDatabase();
     try {
-      expect(await runP45(fixture.databaseFilename)).toBe(1);
+      expect(await runV45(fixture.databaseFilename)).toBe(1);
       const sqlite = layer({ filename: fixture.databaseFilename });
       const services = Layer.mergeAll(
         sqlite,
@@ -294,7 +294,7 @@ describe("RetryVerification origin and UnboundLegacy schema", () => {
   it("commits Parent route and same-key Inbox movement together or rolls both back", async () => {
     const fixture = await createSchema44TestDatabase();
     try {
-      expect(await runP45(fixture.databaseFilename)).toBe(1);
+      expect(await runV45(fixture.databaseFilename)).toBe(1);
       const projectId = "prj_p45_inbox_fixture";
       const rootWorkspaceId = "ws_018f2b3c-4d5e-7abc-8def-01234567a455";
       const parentWorkspaceId = "ws_018f2b3c-4d5e-7abc-8def-01234567a457";

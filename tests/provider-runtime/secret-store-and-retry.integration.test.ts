@@ -7,11 +7,11 @@ import {
   ClockLive,
   IdGeneratorLive,
   layer,
-  P16_MIGRATIONS,
   ProviderTurnStoreLive,
   RuntimeClockLive,
   runMigrations,
   TransactionPortLive,
+  V16_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { providerAnthropicAdapter } from "../../adapters/provider-anthropic/src/index.js";
 import { providerGeminiAdapter } from "../../adapters/provider-gemini/src/index.js";
@@ -78,7 +78,7 @@ const runWithLayers = async <A, E>(
     await Effect.runPromise(
       Effect.provide(
         Effect.gen(function* () {
-          yield* runMigrations(P16_MIGRATIONS);
+          yield* runMigrations(V16_MIGRATIONS);
           yield* seed;
         }),
         fullLayer,

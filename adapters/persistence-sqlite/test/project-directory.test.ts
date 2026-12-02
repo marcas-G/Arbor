@@ -5,9 +5,9 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import {
   layer,
-  P18_MIGRATIONS,
   ProjectDirectoryLive,
   runMigrations,
+  V18_MIGRATIONS,
 } from "../src/index.js";
 
 describe("local ProjectDirectory", () => {
@@ -22,7 +22,7 @@ describe("local ProjectDirectory", () => {
         );
         const rows = yield* Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P18_MIGRATIONS);
+            yield* runMigrations(V18_MIGRATIONS);
             const sql = yield* SqlClient;
             yield* sql.unsafe(
               `ALTER TABLE projects ADD COLUMN resource_source_json TEXT NOT NULL DEFAULT '{"_tag":"LegacyUnknown"}' CHECK (json_valid(resource_source_json))`,

@@ -28,7 +28,7 @@ import {
 } from "node:path";
 import type { SandboxAuthorityLoadErrorV1 } from "@arbor/domain";
 import {
-  moveP39ProtectedFileAtomically,
+  moveV39ProtectedFileAtomically,
   validateProtectedDirectory,
   validateProtectedFile,
 } from "@arbor/persistence-sqlite";
@@ -298,7 +298,7 @@ export const makeSandboxAuthorityProvisioningFileStore = (
           return false;
         let moved = false;
         if (process.platform === "win32") {
-          moved = moveP39ProtectedFileAtomically(temporary, target, false);
+          moved = moveV39ProtectedFileAtomically(temporary, target, false);
         } else {
           try {
             linkSync(temporary, target);
@@ -502,7 +502,7 @@ export const makeSandboxAuthorityProvisioningFileStore = (
         }
         let moved: boolean;
         if (process.platform === "win32") {
-          moved = moveP39ProtectedFileAtomically(temporary, target, true);
+          moved = moveV39ProtectedFileAtomically(temporary, target, true);
         } else {
           renameSync(temporary, target);
           flushDirectory(dirname(target));

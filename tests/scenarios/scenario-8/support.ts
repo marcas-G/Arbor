@@ -12,11 +12,11 @@ import {
   ExecutionRepositoryLive,
   IdGeneratorLive,
   layer,
-  P8_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V8_MIGRATIONS,
   VerificationRepositoryLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
@@ -452,7 +452,7 @@ export const runStory = <A>(
 ): Promise<A> => Effect.runPromise(Effect.scoped(Effect.provide(program, app)));
 
 export const seedProject = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
 });
 

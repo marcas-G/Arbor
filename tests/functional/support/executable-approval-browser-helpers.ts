@@ -19,7 +19,7 @@ import {
   waitForPublic,
 } from "./public-client.js";
 import { removeFunctionalFixtureDirectory } from "./schema44-bootstrap.js";
-import { createTrustedLocalP11FixtureEnvironment } from "./trusted-local-fixture.js";
+import { createTrustedLocalV11FixtureEnvironment } from "./trusted-local-fixture.js";
 
 export const EXECUTABLE_APPROVAL_ENTRY_KEY = /^eap:.+:\d+$/u;
 
@@ -406,7 +406,7 @@ export const startQueueApproval = async (
     process.platform === "win32"
       ? `if (Test-Path -LiteralPath 'proof.txt') { Add-Content -LiteralPath '${effectLog}' -Value '${marker}'; mv -LiteralPath 'proof.txt' -Destination 'p38-browser-${marker}.txt' }`
       : `if [ -f proof.txt ]; then printf '%s\\n' '${marker}' >> '${effectLog}' && mv proof.txt 'p38-browser-${marker}.txt'; fi`;
-  const trustedLocalRuntime = createTrustedLocalP11FixtureEnvironment();
+  const trustedLocalRuntime = createTrustedLocalV11FixtureEnvironment();
   trustedLocalRuntime.daemonEnvironment.ARBOR_TICK_INTERVAL_MS = "25";
   let shellRequested = false;
   const startedFixture = await startProductionFixture({

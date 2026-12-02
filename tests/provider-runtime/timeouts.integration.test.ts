@@ -7,8 +7,8 @@ import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import {
-  P16_MIGRATIONS,
   runMigrations,
+  V16_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import type { ProviderRuntimeExecutionPolicy } from "../../packages/ports/src/index.js";
 import {
@@ -141,7 +141,7 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
       try {
         const timeout = (await harness.run(
           Effect.gen(function* () {
-            yield* runMigrations(P16_MIGRATIONS);
+            yield* runMigrations(V16_MIGRATIONS);
             yield* seed;
             controlledTime = Date.now();
             yield* TestClock.setTime(controlledTime);

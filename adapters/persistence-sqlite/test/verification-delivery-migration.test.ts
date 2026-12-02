@@ -4,14 +4,14 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P22_MIGRATIONS } from "../src/migrations.js";
+import { V22_MIGRATIONS } from "../src/migrations.js";
 
 describe("verification delivery migration", () => {
   it.effect(
     "adds the durable summary_ref column and advances user_version",
     () =>
       Effect.gen(function* () {
-        yield* runMigrations(P22_MIGRATIONS);
+        yield* runMigrations(V22_MIGRATIONS);
         const sql = yield* SqlClient;
         const columns = yield* sql.unsafe<{ name: string }>(
           "PRAGMA table_info(verifications)",

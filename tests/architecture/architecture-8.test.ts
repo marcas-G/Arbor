@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = join(import.meta.dirname, "..", "..");
 
-const P8_APPLICATION_MODULES: ReadonlyArray<string> = [
+const V8_APPLICATION_MODULES: ReadonlyArray<string> = [
   "packages/application/src/commands/start-verification.ts",
   "packages/application/src/commands/conclude-verification.ts",
   "packages/application/src/commands/accept-complete.ts",
@@ -15,11 +15,11 @@ const P8_APPLICATION_MODULES: ReadonlyArray<string> = [
   "packages/application/src/verification-wake.ts",
 ];
 
-const P8_ADAPTER_MODULES: ReadonlyArray<string> = [
+const V8_ADAPTER_MODULES: ReadonlyArray<string> = [
   "adapters/persistence-sqlite/src/verification-store.ts",
 ];
 
-const P8_COMMAND_MODULES: ReadonlyArray<{
+const V8_COMMAND_MODULES: ReadonlyArray<{
   readonly file: string;
   readonly commandTypes: ReadonlyArray<string>;
 }> = [
@@ -37,7 +37,7 @@ const P8_COMMAND_MODULES: ReadonlyArray<{
   },
 ];
 
-const P8_CONSUMER_MODULES: ReadonlyArray<string> = [
+const V8_CONSUMER_MODULES: ReadonlyArray<string> = [
   "packages/application/src/verification-consumer.ts",
   "packages/application/src/completion-consumer.ts",
 ];
@@ -59,7 +59,7 @@ const CANONICAL_WRITE_PATTERNS: ReadonlyArray<{
   },
 ];
 
-const P8_PROGRAM_FAMILIES: ReadonlyArray<string> = [
+const V8_PROGRAM_FAMILIES: ReadonlyArray<string> = [
   "packages/agent-runtime/promptPrograms/formation/v1.md",
   "packages/agent-runtime/promptPrograms/communication/v1.md",
   "packages/agent-runtime/promptPrograms/bootstrap/v1.md",
@@ -68,7 +68,7 @@ const P8_PROGRAM_FAMILIES: ReadonlyArray<string> = [
   "packages/agent-runtime/promptPrograms/query-inspection/v1.md",
 ];
 
-const P8_TOUCHED_MANIFESTS: ReadonlyArray<string> = [
+const V8_TOUCHED_MANIFESTS: ReadonlyArray<string> = [
   "packages/domain/package.json",
   "packages/ports/package.json",
   "packages/application/package.json",
@@ -118,22 +118,22 @@ const directCanonicalWrites = (source: string): ReadonlyArray<string> =>
 describe("-architecture", () => {
   it("production modules exist at their frozen locations (7 application modules + adapter verification-store)", () => {
     for (const relativePath of [
-      ...P8_APPLICATION_MODULES,
-      ...P8_ADAPTER_MODULES,
+      ...V8_APPLICATION_MODULES,
+      ...V8_ADAPTER_MODULES,
     ]) {
       const absolute = join(repoRoot, relativePath);
       expect(existsSync(absolute), relativePath).toBe(true);
       expect(sourceOf(relativePath).length, relativePath).toBeGreaterThan(0);
     }
-    expect(P8_APPLICATION_MODULES).toHaveLength(7);
+    expect(V8_APPLICATION_MODULES).toHaveLength(7);
   });
 
   it("the five P8 command faces live in their command modules", () => {
-    const commandTypes = P8_COMMAND_MODULES.flatMap(
+    const commandTypes = V8_COMMAND_MODULES.flatMap(
       (entry) => entry.commandTypes,
     );
     expect(commandTypes).toHaveLength(5);
-    for (const entry of P8_COMMAND_MODULES) {
+    for (const entry of V8_COMMAND_MODULES) {
       const source = sourceOf(entry.file);
       for (const commandType of entry.commandTypes) {
         expect(
@@ -145,7 +145,7 @@ describe("-architecture", () => {
   });
 
   it("consumers never bypass the CommandGateway (canonical mutations only via gateway.execute; direct repository write calls are violations)", () => {
-    for (const relativePath of P8_CONSUMER_MODULES) {
+    for (const relativePath of V8_CONSUMER_MODULES) {
       const source = sourceOf(relativePath);
       expect(gatewaySubmissionCount(source), relativePath).toBeGreaterThan(0);
       expect(directCanonicalWrites(source), relativePath).toEqual([]);
@@ -180,7 +180,7 @@ describe("-architecture", () => {
   });
 
   it("-touched manifests add no dependency keys vs git HEAD", () => {
-    for (const relativePath of P8_TOUCHED_MANIFESTS) {
+    for (const relativePath of V8_TOUCHED_MANIFESTS) {
       const head = headDependencyKeys(relativePath);
       if (head === null) {
         continue;
@@ -194,12 +194,12 @@ describe("-architecture", () => {
   });
 
   it("promptPrograms: six family files exist and the two P8 families carry P8 contract references in their headers", () => {
-    for (const relativePath of P8_PROGRAM_FAMILIES) {
+    for (const relativePath of V8_PROGRAM_FAMILIES) {
       const absolute = join(repoRoot, relativePath);
       expect(existsSync(absolute), relativePath).toBe(true);
       expect(sourceOf(relativePath).length, relativePath).toBeGreaterThan(0);
     }
-    expect(P8_PROGRAM_FAMILIES).toHaveLength(6);
+    expect(V8_PROGRAM_FAMILIES).toHaveLength(6);
 
     const verification = sourceOf(
       "packages/agent-runtime/promptPrograms/verification/v1.md",

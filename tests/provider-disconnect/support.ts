@@ -4,11 +4,11 @@ import {
   ClockLive,
   IdGeneratorLive,
   layer,
-  P16_MIGRATIONS,
   ProviderTurnStoreLive,
   RuntimeClockLive,
   runMigrations,
   TransactionPortLive,
+  V16_MIGRATIONS,
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { recoverUnsettledProviderTurns } from "../../packages/application/src/provider-turn-recovery.js";
 import {
@@ -268,7 +268,7 @@ export const seed = Effect.gen(function* () {
 });
 
 export const boot = Effect.gen(function* () {
-  yield* runMigrations(P16_MIGRATIONS);
+  yield* runMigrations(V16_MIGRATIONS);
   yield* seed;
 });
 

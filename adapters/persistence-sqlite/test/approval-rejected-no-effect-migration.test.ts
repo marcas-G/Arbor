@@ -14,12 +14,12 @@ import { executableApprovalTerminalDenial } from "../../../packages/tool-runtime
 import { createSchema42TestDatabase } from "../../../tests/support/schema42-database.js";
 import {
   layer,
-  P40_TOOL_OBSERVATION_REPLAY_DDL,
-  P43_BLOCKED_WORKEPISODE_MIGRATION,
-  P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V40_TOOL_OBSERVATION_REPLAY_DDL,
+  V43_BLOCKED_WORKEPISODE_MIGRATION,
+  V44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
 } from "../src/index.js";
 
 const projectId = "prj_p44_fixture";
@@ -92,18 +92,18 @@ const seedExecution = (filename: string): void => {
   }
 };
 
-const runP43ThenP44 = (filename: string) =>
+const runV43ThenV44 = (filename: string) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.provide(
         runMigrations([
           {
-            id: P43_BLOCKED_WORKEPISODE_MIGRATION.migrationVersion,
+            id: V43_BLOCKED_WORKEPISODE_MIGRATION.migrationVersion,
             name: "blocked_work_episode_ledger_test_only",
             requiresUserVersion: 42,
-            sql: P43_BLOCKED_WORKEPISODE_MIGRATION.sql,
+            sql: V43_BLOCKED_WORKEPISODE_MIGRATION.sql,
           },
-          P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
+          V44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
         ]),
         layer({ filename }),
       ),
@@ -125,17 +125,17 @@ const guardSql = (filename: string, name: string): string => {
   }
 };
 
-const expectedP40Guard = (name: string): string => {
-  const start = P40_TOOL_OBSERVATION_REPLAY_DDL.indexOf(
+const expectedV40Guard = (name: string): string => {
+  const start = V40_TOOL_OBSERVATION_REPLAY_DDL.indexOf(
     `CREATE TRIGGER ${name}`,
   );
   const nextMarker =
     name === "tool_invocations_observation_insert_guard"
       ? "\nCREATE TRIGGER tool_invocations_observation_update_guard"
       : "\nCREATE TABLE tool_observation_replay_attention_facts";
-  const end = P40_TOOL_OBSERVATION_REPLAY_DDL.indexOf(nextMarker, start);
+  const end = V40_TOOL_OBSERVATION_REPLAY_DDL.indexOf(nextMarker, start);
   if (start < 0 || end < 0) throw new Error(`Missing P40 guard ${name}`);
-  return P40_TOOL_OBSERVATION_REPLAY_DDL.slice(start, end)
+  return V40_TOOL_OBSERVATION_REPLAY_DDL.slice(start, end)
     .trim()
     .replaceAll(
       "'InvocationAuthorityDenied','ApprovalRequired','ApprovalNotFound',",
@@ -161,7 +161,7 @@ describe("ApprovalRejected no-effect migration", () => {
       const direct = Effect.runPromise(
         Effect.scoped(
           Effect.provide(
-            runMigrations([P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION]),
+            runMigrations([V44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION]),
             layer({ filename: fixture.databaseFilename }),
           ),
         ),
@@ -209,7 +209,7 @@ describe("ApprovalRejected no-effect migration", () => {
         .all();
       before.close();
 
-      expect(await runP43ThenP44(fixture.databaseFilename)).toBe(2);
+      expect(await runV43ThenV44(fixture.databaseFilename)).toBe(2);
       const after = new DatabaseSync(fixture.databaseFilename, {
         readOnly: true,
       });
@@ -243,7 +243,7 @@ describe("ApprovalRejected no-effect migration", () => {
         "tool_invocations_observation_update_guard",
       ]) {
         expect(guardSql(fixture.databaseFilename, name)).toBe(
-          expectedP40Guard(name),
+          expectedV40Guard(name),
         );
       }
     } finally {
@@ -254,7 +254,7 @@ describe("ApprovalRejected no-effect migration", () => {
   it("records Reject/Expire denials on insert and update, while preserving other guard failures", async () => {
     const fixture = await createSchema42TestDatabase();
     try {
-      await runP43ThenP44(fixture.databaseFilename);
+      await runV43ThenV44(fixture.databaseFilename);
       seedExecution(fixture.databaseFilename);
       const insertedId = parse(ToolInvocationId)(
         "tin_018f2b3c-4d5e-7abc-8def-01234567a441",

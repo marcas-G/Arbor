@@ -9,16 +9,16 @@ import {
 import {
   CURRENT_MIGRATIONS,
   layer,
-  P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-  P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-  P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
   runMigrations,
+  V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+  V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+  V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
 } from "../src/index.js";
 
 const run = (
   filename: string,
   migrations: Parameters<typeof runMigrations>[0] = [
-    P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+    V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
   ],
 ) =>
   Effect.runPromise(
@@ -53,8 +53,8 @@ const createSchema46Clone = async (): Promise<Schema44TestDatabase> => {
   const fixture = createSchema44Clone();
   try {
     const applied = await run(fixture.databaseFilename, [
-      P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-      P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+      V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+      V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
     ]);
     if (applied !== 2) {
       throw new Error(
@@ -75,7 +75,7 @@ afterAll(() => {
 
 describe("legacy-adoption evidence Attention migration", () => {
   it("registers exact 0047 predecessor and supports both disposable upgrade prefixes", async () => {
-    expect(P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION).toMatchObject({
+    expect(V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION).toMatchObject({
       id: 47,
       name: "ah14_legacy_adoption_evidence_attention",
       requiresUserVersion: 46,
@@ -94,9 +94,9 @@ describe("legacy-adoption evidence Attention migration", () => {
       expect(await run(from46.databaseFilename)).toBe(0);
       expect(
         await run(from44.databaseFilename, [
-          P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-          P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-          P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+          V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+          V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+          V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
         ]),
       ).toBe(3);
       for (const filename of [

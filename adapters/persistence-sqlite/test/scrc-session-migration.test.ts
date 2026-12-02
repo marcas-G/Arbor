@@ -5,10 +5,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import {
   layer,
-  P18_MIGRATIONS,
-  P19_MIGRATIONS,
-  P20_MIGRATIONS,
   runMigrations,
+  V18_MIGRATIONS,
+  V19_MIGRATIONS,
+  V20_MIGRATIONS,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
@@ -41,9 +41,9 @@ describe("SCRC migration 0019", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P18_MIGRATIONS);
+          yield* runMigrations(V18_MIGRATIONS);
           yield* seedLegacySession;
-          const firstRun = yield* runMigrations(P19_MIGRATIONS);
+          const firstRun = yield* runMigrations(V19_MIGRATIONS);
           const sql = yield* SqlClient;
           const version = yield* sql.unsafe<{ user_version: number }>(
             "PRAGMA user_version",
@@ -61,7 +61,7 @@ describe("SCRC migration 0019", () => {
             "SELECT item_type, schema_version, context_epoch, payload_json, source_ref FROM session_entries WHERE session_id = ? ORDER BY sequence",
             [sessionId],
           );
-          const secondRun = yield* runMigrations(P19_MIGRATIONS);
+          const secondRun = yield* runMigrations(V19_MIGRATIONS);
           return {
             firstRun,
             secondRun,
@@ -102,8 +102,8 @@ describe("SCRC migration 0019", () => {
   it.effect("adds the bounded overflow chain table once", () =>
     Effect.gen(function* () {
       const program = Effect.gen(function* () {
-        const first = yield* runMigrations(P20_MIGRATIONS);
-        const second = yield* runMigrations(P20_MIGRATIONS);
+        const first = yield* runMigrations(V20_MIGRATIONS);
+        const second = yield* runMigrations(V20_MIGRATIONS);
         const sql = yield* SqlClient;
         const version = yield* sql.unsafe<{ user_version: number }>(
           "PRAGMA user_version",

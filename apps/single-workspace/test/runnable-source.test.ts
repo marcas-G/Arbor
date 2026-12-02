@@ -22,9 +22,9 @@ import {
   ExecutionRepositoryLive,
   IdGeneratorLive,
   layer,
-  P12_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V12_MIGRATIONS,
   VerificationRepositoryLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
@@ -294,7 +294,7 @@ const classify = (
     Effect.provide(
       Effect.gen(function* () {
         const sql = yield* SqlClient;
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         if (options.sealedWork === true) {
           yield* sql.unsafe(`
             CREATE TABLE work_sealing_records (

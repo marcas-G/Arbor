@@ -5,17 +5,17 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
-  createP39PrivateTestFile,
+  createV39PrivateTestFile,
   isWindowsPathQualificationEnabled,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   setPrivateWindowsAcl,
   windowsAclQualificationAvailable,
   windowsTestEnvironment,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import { layer } from "../src/client.js";
 import { validateProtectedDirectory } from "../src/database-writer-lock.js";
-import { runP39SqliteMaintenance } from "../src/maintenance-adapter.js";
+import { runV39SqliteMaintenance } from "../src/maintenance-adapter.js";
 import { runMigrations } from "../src/migrate.js";
 import * as migrations from "../src/migrations.js";
 import type { WindowsSecurityQueryExecutor } from "../src/windows-security.js";
@@ -35,7 +35,7 @@ export const inheritedTempQualificationAvailable = (() => {
     if (process.platform !== "win32") chmodSync(directory, 0o700);
     return validateProtectedDirectory(directory);
   } finally {
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 })();
 
@@ -89,25 +89,25 @@ export const createMaintenanceClientRunner = () => {
   let templateSidecarFilename: string | undefined;
 
   const prepareTemplate = async () => {
-    templateDirectory = makeP39PrivateTestDirectory(
+    templateDirectory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".p39-reality-proof-template-",
     );
     templateFilename = join(templateDirectory, "primary.sqlite");
     templateSidecarFilename = join(templateDirectory, "p39-report.sqlite");
-    createP39PrivateTestFile(templateFilename);
+    createV39PrivateTestFile(templateFilename);
     await Effect.runPromise(
       Effect.scoped(
         Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(migrations.P38_MIGRATIONS);
+            yield* runMigrations(migrations.V38_MIGRATIONS);
           }),
           layer({ filename: templateFilename }),
         ),
       ),
     );
     await Effect.runPromise(
-      runP39SqliteMaintenance({
+      runV39SqliteMaintenance({
         primaryFilename: templateFilename,
         sidecarFilename: templateSidecarFilename,
         protectedStoreFilenames: [],
@@ -119,14 +119,14 @@ export const createMaintenanceClientRunner = () => {
 
   const cleanupTemplate = () => {
     if (templateDirectory !== undefined) {
-      removeP39PrivateTestDirectory(templateDirectory);
+      removeV39PrivateTestDirectory(templateDirectory);
     }
   };
 
   const withMaintenanceClient = async <A>(
     program: Effect.Effect<A, unknown, SqlClient>,
   ) => {
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".p39-reality-proof-clone-",
     );
@@ -147,7 +147,7 @@ export const createMaintenanceClientRunner = () => {
         Effect.scoped(Effect.provide(program, layer({ filename }))),
       );
     } finally {
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     }
   };
 
@@ -160,11 +160,11 @@ export const withClient = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
 export const getReconciliationMigration = () =>
   (
     migrations as typeof migrations & {
-      readonly P39_RECONCILIATION_MIGRATION?: {
+      readonly V39_RECONCILIATION_MIGRATION?: {
         readonly id: number;
         readonly name: string;
         readonly sql: string;
         readonly foreignKeysOff?: boolean;
       };
     }
-  ).P39_RECONCILIATION_MIGRATION;
+  ).V39_RECONCILIATION_MIGRATION;

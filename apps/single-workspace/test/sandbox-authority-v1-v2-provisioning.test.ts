@@ -28,8 +28,8 @@ import {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   setPrivateWindowsAcl,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
@@ -159,7 +159,7 @@ const pathsFor = (root: string) => ({
 });
 
 const windowsQualificationAvailable = (() => {
-  const root = makeP39PrivateTestDirectory(
+  const root = makeV39PrivateTestDirectory(
     tmpdir(),
     "arbor-sandbox-p39-qualification-",
     false,
@@ -167,7 +167,7 @@ const windowsQualificationAvailable = (() => {
   try {
     return validateProtectedDirectory(root);
   } finally {
-    removeP39PrivateTestDirectory(root);
+    removeV39PrivateTestDirectory(root);
   }
 })();
 
@@ -207,7 +207,7 @@ describe.skipIf(!windowsQualificationAvailable)(
   "P5 operator-only V1→V2 sandbox authority provisioning",
   () => {
     it("runs the explicit file-based offline CLI over protected disposable inputs", async () => {
-      const root = makeP39PrivateTestDirectory(
+      const root = makeV39PrivateTestDirectory(
         tmpdir(),
         "arbor-sandbox-provision-cli-",
       );
@@ -240,12 +240,12 @@ describe.skipIf(!windowsQualificationAvailable)(
           ),
         ).toMatchObject({ version: 2, bundleRevision: 2, sourceIdentity });
       } finally {
-        removeP39PrivateTestDirectory(root);
+        removeV39PrivateTestDirectory(root);
       }
     }, 60_000);
 
     it("preserves V1 raw evidence and refuses invalid operator config before writes", async () => {
-      const root = makeP39PrivateTestDirectory(
+      const root = makeV39PrivateTestDirectory(
         tmpdir(),
         "arbor-sandbox-provision-refusal-",
       );
@@ -280,12 +280,12 @@ describe.skipIf(!windowsQualificationAvailable)(
           ),
         ).toEqual([]);
       } finally {
-        removeP39PrivateTestDirectory(root);
+        removeV39PrivateTestDirectory(root);
       }
     }, 60_000);
 
     it("fails closed when evidence preservation or V2 source readback cannot be proven", async () => {
-      const root = makeP39PrivateTestDirectory(
+      const root = makeV39PrivateTestDirectory(
         tmpdir(),
         "arbor-sandbox-provision-failures-",
       );
@@ -328,7 +328,7 @@ describe.skipIf(!windowsQualificationAvailable)(
           v1HighWaterJson,
         );
       } finally {
-        removeP39PrivateTestDirectory(root);
+        removeV39PrivateTestDirectory(root);
       }
     }, 60_000);
 
@@ -338,7 +338,7 @@ describe.skipIf(!windowsQualificationAvailable)(
     ] as const)(
       "process kill at %s preserves only the state allowed by the atomic boundary",
       async (stage, markerStage) => {
-        const root = makeP39PrivateTestDirectory(
+        const root = makeV39PrivateTestDirectory(
           tmpdir(),
           `arbor-sandbox-provision-${stage}-`,
         );
@@ -432,7 +432,7 @@ describe.skipIf(!windowsQualificationAvailable)(
             expect(restartedSnapshot._tag).toBe("Available");
           }
         } finally {
-          removeP39PrivateTestDirectory(root);
+          removeV39PrivateTestDirectory(root);
         }
       },
       120_000,

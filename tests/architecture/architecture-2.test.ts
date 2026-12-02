@@ -76,7 +76,7 @@ describe("package DAG", () => {
   });
 
   it("allows the worker-local adapter only domain/ports", () => {
-    expect([...depsOf("worker-local")].sort()).toEqual(["domain", "ports"]);
+    expect([...depsOf("worker-local")].sort()).toEqual(["ports"]);
     expect(ALLOWED_EDGES["worker-local"]).toEqual(["domain", "ports"]);
   });
 

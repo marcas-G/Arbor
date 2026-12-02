@@ -160,7 +160,7 @@ const isSha256 = (value: unknown): value is string =>
  * accepted P38/P39 projection stores this receipt value verbatim in
  * `approvalActionDigest`; it is not a SHA-256 projection.
  */
-export const isP38InvocationApprovalActionDigestV1 = (
+export const isV38InvocationApprovalActionDigestV1 = (
   value: unknown,
 ): value is string => typeof value === "string" && /^[0-9a-f]{8}$/.test(value);
 
@@ -245,7 +245,7 @@ const isRecoveryBindingV1 = (value: unknown): value is RecoveryBindingV1 => {
     (record.approvalTargetDigest === null ||
       isSha256(record.approvalTargetDigest)) &&
     (record.approvalActionDigest === null ||
-      isP38InvocationApprovalActionDigestV1(record.approvalActionDigest)) &&
+      isV38InvocationApprovalActionDigestV1(record.approvalActionDigest)) &&
     isNullableString(record.approvalConsumedBy) &&
     isNullableString(record.profileId) &&
     isNullableString(record.profileVersion) &&
@@ -366,7 +366,7 @@ export const verifyRecoveryBindingV1 = (input: {
   };
 };
 
-export interface SelectedP39EffectAttempt {
+export interface SelectedV39EffectAttempt {
   readonly invocationId: ToolInvocationId;
   readonly attemptNo: 0 | 1;
   readonly admissionState: "NotAdmitted" | "MayHaveStarted" | "LegacyUnknown";
@@ -390,7 +390,7 @@ export interface SelectedP39EffectAttempt {
     | "UnknownLegacy";
 }
 
-export interface SelectedP39ReconciliationFact {
+export interface SelectedV39ReconciliationFact {
   readonly factId: string;
   readonly invocationId: ToolInvocationId;
   readonly attemptNo: 0 | 1;
@@ -408,10 +408,10 @@ export interface SelectedP39ReconciliationFact {
   readonly observedAt: string;
 }
 
-export interface SelectedP39RecoveryEvidence {
+export interface SelectedV39RecoveryEvidence {
   readonly binding: VerifiedRecoveryBindingV1;
-  readonly attempt: SelectedP39EffectAttempt;
-  readonly fact: SelectedP39ReconciliationFact;
+  readonly attempt: SelectedV39EffectAttempt;
+  readonly fact: SelectedV39ReconciliationFact;
 }
 
 export interface RecoveryEvidenceStoreService {
@@ -431,7 +431,7 @@ export interface RecoveryEvidenceStoreService {
   readonly findLatestAttempt: (
     invocationId: ToolInvocationId,
   ) => Effect.Effect<
-    Option.Option<SelectedP39EffectAttempt>,
+    Option.Option<SelectedV39EffectAttempt>,
     RepositoryFailure<"RecoveryEvidenceStore">,
     TransactionScope
   >;
@@ -484,7 +484,7 @@ export interface RecoveryEvidenceStoreService {
   readonly findSelected: (
     invocationId: ToolInvocationId,
   ) => Effect.Effect<
-    Option.Option<SelectedP39RecoveryEvidence>,
+    Option.Option<SelectedV39RecoveryEvidence>,
     RepositoryFailure<"RecoveryEvidenceStore">,
     TransactionScope
   >;

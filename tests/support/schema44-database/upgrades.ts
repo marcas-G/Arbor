@@ -4,28 +4,28 @@ import { Cause, Effect, Exit, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
   CURRENT_SCHEMA_VERSION,
-  makeP51ActivationHighwaterFact,
-  P38_MIGRATIONS,
-  P43_MIGRATION,
-  P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
-  P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-  P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-  P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
-  P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
-  P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
-  P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
-  P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
-  P52_WORK_CONTRACT_REVISION_MIGRATION,
-  P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
-  P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
-  P55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
-  P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
-  P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
+  makeV51ActivationHighwaterFact,
   preflightVerificationEvidenceSnapshot,
   runMigrations,
-  runP39SqliteMaintenance,
+  runV39SqliteMaintenance,
   splitStatements,
   layer as sqliteLayer,
+  V38_MIGRATIONS,
+  V43_MIGRATION,
+  V44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
+  V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+  V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+  V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+  V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
+  V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
+  V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
+  V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,
+  V52_WORK_CONTRACT_REVISION_MIGRATION,
+  V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION,
+  V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION,
+  V55_SESSION_CAUSAL_PROVENANCE_MIGRATION,
+  V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
+  V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
   V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
   V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -92,7 +92,7 @@ export const upgradeSchema42TestDatabase = async (input: {
   await runPrimary(
     input.databaseFilename,
     Effect.gen(function* () {
-      yield* runMigrations(P38_MIGRATIONS);
+      yield* runMigrations(V38_MIGRATIONS);
     }),
   );
   const version38 = await readUserVersion(input.databaseFilename);
@@ -110,7 +110,7 @@ export const upgradeSchema42TestDatabase = async (input: {
   });
 
   const p39 = await Effect.runPromiseExit(
-    runP39SqliteMaintenance({
+    runV39SqliteMaintenance({
       primaryFilename: input.databaseFilename,
       sidecarFilename: input.p39ReportFilename,
       protectedStoreFilenames: [],
@@ -173,8 +173,8 @@ const upgradeSchema44Suffix = async (
     databaseFilename,
     Effect.gen(function* () {
       yield* runMigrations([
-        P43_MIGRATION,
-        P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
+        V43_MIGRATION,
+        V44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,
       ]);
     }),
   );
@@ -215,7 +215,7 @@ export const upgradeSchema45Suffix = async (
       throw new Error(`Schema-45 migration requires 44, found ${version}.`);
     }
     for (const statement of splitStatements(
-      P45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
+      V45_RETRY_VERIFICATION_ORIGIN_MIGRATION.sql,
     )) {
       database.exec(statement);
     }
@@ -263,7 +263,7 @@ export const upgradeSchema46Suffix = async (
       throw new Error(`Schema-46 migration requires 45, found ${version}.`);
     preflightVerificationEvidenceSnapshot(database);
     for (const statement of splitStatements(
-      P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION.sql,
+      V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION.sql,
     ))
       database.exec(statement);
     database.exec("PRAGMA user_version = 46");
@@ -291,7 +291,7 @@ export const upgradeSchema47Suffix = async (
   await runPrimary(
     databaseFilename,
     Effect.gen(function* () {
-      yield* runMigrations([P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION], {
+      yield* runMigrations([V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION], {
         allowOfflineOnly: true,
       });
     }),
@@ -313,9 +313,12 @@ export const upgradeSchema48Suffix = async (
   await runPrimary(
     databaseFilename,
     Effect.gen(function* () {
-      yield* runMigrations([P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION], {
-        allowOfflineOnly: true,
-      });
+      yield* runMigrations(
+        [V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION],
+        {
+          allowOfflineOnly: true,
+        },
+      );
     }),
   );
   const version = await readUserVersion(databaseFilename);
@@ -337,8 +340,8 @@ export const upgradeSchema50Suffix = async (
     Effect.gen(function* () {
       yield* runMigrations(
         [
-          P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
-          P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
+          V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
+          V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,
         ],
         { allowOfflineOnly: true },
       );
@@ -362,7 +365,7 @@ export const upgradeSchema51Suffix = async (
     databaseFilename,
     Effect.gen(function* () {
       yield* runMigrations(
-        [P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION],
+        [V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION],
         { allowOfflineOnly: true },
       );
     }),
@@ -384,7 +387,7 @@ export const upgradeSchema52Suffix = async (
   await runPrimary(
     databaseFilename,
     Effect.gen(function* () {
-      yield* runMigrations([P52_WORK_CONTRACT_REVISION_MIGRATION], {
+      yield* runMigrations([V52_WORK_CONTRACT_REVISION_MIGRATION], {
         allowOfflineOnly: true,
       });
     }),
@@ -418,7 +421,7 @@ export const upgradeSchema53Suffix = async (
   await runPrimary(
     databaseFilename,
     Effect.gen(function* () {
-      yield* runMigrations([P53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION], {
+      yield* runMigrations([V53_CANONICAL_OWNERSHIP_CARVEOUTS_MIGRATION], {
         allowOfflineOnly: true,
       });
     }),
@@ -441,7 +444,7 @@ export const upgradeSchema54Suffix = async (
     databaseFilename,
     Effect.gen(function* () {
       yield* runMigrations(
-        [P54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION],
+        [V54_NATIVE_PROCESS_MODE_NO_EFFECT_DENIAL_MIGRATION],
         {
           allowOfflineOnly: true,
         },
@@ -465,7 +468,7 @@ export const upgradeSchema55Suffix = async (
   await runPrimary(
     databaseFilename,
     Effect.gen(function* () {
-      yield* runMigrations([P55_SESSION_CAUSAL_PROVENANCE_MIGRATION], {
+      yield* runMigrations([V55_SESSION_CAUSAL_PROVENANCE_MIGRATION], {
         allowOfflineOnly: true,
       });
     }),
@@ -486,7 +489,7 @@ export const upgradeSchema56Suffix = async (
 ): Promise<void> => {
   await runPrimary(
     databaseFilename,
-    runMigrations([P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION], {
+    runMigrations([V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION], {
       allowOfflineOnly: true,
     }),
   );
@@ -505,7 +508,7 @@ export const upgradeSchema57Suffix = async (
 ): Promise<void> => {
   await runPrimary(
     databaseFilename,
-    runMigrations([P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION], {
+    runMigrations([V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION], {
       allowOfflineOnly: true,
     }),
   );
@@ -615,7 +618,7 @@ export const upgradeSchema44ToCurrentTestDatabase = async (input: {
         const expectedFact =
           project === undefined
             ? undefined
-            : makeP51ActivationHighwaterFact(
+            : makeV51ActivationHighwaterFact(
                 project.project_id,
                 Number(project.max_event_sequence),
                 highwater.captured_at,

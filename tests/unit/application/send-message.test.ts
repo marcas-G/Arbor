@@ -8,11 +8,11 @@ import {
   InboxProjectionStoreLive,
   layer,
   MessageStoreLive,
-  P6_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V6_MIGRATIONS,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -321,7 +321,7 @@ const seedLineage = Effect.gen(function* () {
 });
 
 const seed = Effect.gen(function* () {
-  yield* runMigrations(P6_MIGRATIONS);
+  yield* runMigrations(V6_MIGRATIONS);
   yield* p6SeedProject;
   yield* seedLineage;
 });

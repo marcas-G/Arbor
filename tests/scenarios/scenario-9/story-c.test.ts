@@ -9,8 +9,6 @@ import {
   IdGeneratorLive,
   LeaseServiceLive,
   layer,
-  P12_MIGRATIONS,
-  P36_MIGRATIONS,
   ProjectRepositoryLive,
   ProviderTurnStoreLive,
   RuntimeClockLive,
@@ -18,6 +16,8 @@ import {
   SessionRepositoryLive,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V12_MIGRATIONS,
+  V36_MIGRATIONS,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
@@ -481,8 +481,8 @@ describe("-acceptance", () => {
       Effect.gen(function* () {
         // Retain the historical P12 fixture schema, then apply current P4
         // P36 storage before running the current ToolInvocation store.
-        yield* runMigrations(P12_MIGRATIONS);
-        yield* runMigrations(P36_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
+        yield* runMigrations(V36_MIGRATIONS);
         yield* seedStoryC;
         // Takeover fixture: the old worker (g) resurrects across g+1.
         const old = yield* cAcquireLease("worker:a");

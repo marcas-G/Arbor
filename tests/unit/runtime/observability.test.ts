@@ -3,15 +3,15 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P12_MIGRATIONS,
   runMigrations,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   HealthPort,
-  P12_MIGRATION_BASELINE,
   PersistenceHealthProbe,
   type PersistenceHealthProbeService,
   type ReadinessState,
+  V12_MIGRATION_BASELINE,
 } from "../../../packages/ports/src/index.js";
 import {
   deriveUsage,
@@ -220,11 +220,11 @@ describe("Health readiness (E-17)", () => {
     expect(live).toEqual({ processAlive: true });
   });
 
-  it("migrationBaseline is PRAGMA user_version == max(P12_MIGRATIONS) == 13", async () => {
-    expect(P12_MIGRATION_BASELINE).toBe(
-      Math.max(...P12_MIGRATIONS.map((migration) => migration.id)),
+  it("migrationBaseline is PRAGMA user_version == max(V12_MIGRATIONS) == 13", async () => {
+    expect(V12_MIGRATION_BASELINE).toBe(
+      Math.max(...V12_MIGRATIONS.map((migration) => migration.id)),
     );
-    expect(P12_MIGRATION_BASELINE).toBe(13);
+    expect(V12_MIGRATION_BASELINE).toBe(13);
 
     const base = layer({ filename: ":memory:" });
     const probe = Layer.provide(
@@ -239,7 +239,7 @@ describe("Health readiness (E-17)", () => {
                   dbOpen: true,
                   migrationBaseline:
                     Number(rows[0]?.user_version ?? 0) ===
-                    P12_MIGRATION_BASELINE,
+                    V12_MIGRATION_BASELINE,
                   t1RecoveryComplete: true,
                 })),
                 Effect.orDie,
@@ -264,7 +264,7 @@ describe("Health readiness (E-17)", () => {
             expect(before.migrationBaseline).toBe(false);
             expect(isReady(before)).toBe(false);
 
-            yield* runMigrations(P12_MIGRATIONS);
+            yield* runMigrations(V12_MIGRATIONS);
 
             const after = yield* health.readiness();
             expect(after.migrationBaseline).toBe(true);

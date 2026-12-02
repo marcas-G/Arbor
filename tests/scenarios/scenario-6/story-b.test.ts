@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P35_MIGRATIONS,
   runMigrations,
+  V35_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { makeProposeChildWorkspaceHandler } from "../../../apps/single-workspace/src/runtime/legacy-directive-handlers.js";
 import {
@@ -61,7 +61,7 @@ describe("-acceptance", () => {
     const CHILD_B_STORY = ws("b1");
     const CHILD_B_STORY_SESSION = ses("b1");
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seedProject;
       yield* seedLineage([
         {

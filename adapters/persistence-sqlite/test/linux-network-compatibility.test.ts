@@ -9,8 +9,8 @@ import { createSchema42TestDatabase } from "../../../tests/support/schema44-data
 import {
   CURRENT_MIGRATIONS,
   layer,
-  P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
   runMigrations,
+  V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
 } from "../src/index.js";
 
 const run = (
@@ -103,7 +103,7 @@ describe("Linux V2 storage compatibility boundary", () => {
       const digest55 = logicalSqliteDigest(fixture.databaseFilename);
       expect(
         await run(fixture.databaseFilename, [
-          P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
+          V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
         ]),
       ).toBe(1);
       expect(rows(fixture.databaseFilename)).toEqual(before);
@@ -118,7 +118,7 @@ describe("Linux V2 storage compatibility boundary", () => {
       expect(digest56).not.toBe(digest55);
       expect(
         await run(fixture.databaseFilename, [
-          P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
+          V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
         ]),
       ).toBe(0);
       expect(logicalSqliteDigest(fixture.databaseFilename)).toBe(digest56);
@@ -144,7 +144,7 @@ describe("Linux V2 storage compatibility boundary", () => {
       const before = logicalSqliteDigest(fixture.databaseFilename);
       await expect(
         run(fixture.databaseFilename, [
-          P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
+          V56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION,
         ]),
       ).rejects.toMatchObject({
         message: "migration 56 requires database user_version 55, found 54",

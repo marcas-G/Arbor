@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { runP39MaintenanceGate } from "../src/maintenance.js";
+import { runV39MaintenanceGate } from "../src/maintenance.js";
 import {
   createMaintenanceClientRunner,
   withClient,
@@ -373,7 +373,7 @@ describe("reconciliation facts and writer exclusion", () => {
     const order: string[] = [];
     let writerLockHeld = false;
     const result = await withClient(
-      runP39MaintenanceGate({
+      runV39MaintenanceGate({
         acquireWriterExclusion: () =>
           Effect.sync(() => {
             order.push("acquire-writer-exclusion");
@@ -431,7 +431,7 @@ describe("reconciliation facts and writer exclusion", () => {
     const order: string[] = [];
     const result = await withClient(
       Effect.flip(
-        runP39MaintenanceGate({
+        runV39MaintenanceGate({
           acquireWriterExclusion: () =>
             Effect.sync(() => {
               order.push("acquire-lock");
@@ -487,7 +487,7 @@ describe("reconciliation facts and writer exclusion", () => {
     let writerLockHeld = false;
     const outcome = await withClient(
       Effect.flip(
-        runP39MaintenanceGate({
+        runV39MaintenanceGate({
           acquireWriterExclusion: () =>
             Effect.sync(() => {
               order.push("acquire-writer-exclusion");
@@ -552,7 +552,7 @@ describe("reconciliation facts and writer exclusion", () => {
       | undefined;
     const outcome = await withClient(
       Effect.flip(
-        runP39MaintenanceGate({
+        runV39MaintenanceGate({
           acquireWriterExclusion: () =>
             Effect.sync(() => {
               order.push("acquire-writer-exclusion");

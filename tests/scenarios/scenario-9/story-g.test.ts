@@ -23,9 +23,9 @@ import {
   VerificationRepository,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP9ConsumerApp,
+  makeV9ConsumerApp,
   p9Boot,
-  runP9Consumer,
+  runV9Consumer,
 } from "../../support/consumer-app-support.js";
 import {
   p7Project,
@@ -74,7 +74,7 @@ describe("-acceptance", () => {
       labeled("story-G-workflow-interruption-dispatch", "crash-injected")
         .guarantee,
     ).toBe("crash-injected");
-    await runP9Consumer(
+    await runV9Consumer(
       Effect.gen(function* () {
         yield* p9Boot;
         yield* p7SeedProject;
@@ -364,7 +364,7 @@ describe("-acceptance", () => {
           ),
         ).toBe(1);
       }),
-      makeP9ConsumerApp(),
+      makeV9ConsumerApp(),
     );
   });
 });

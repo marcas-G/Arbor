@@ -14,7 +14,7 @@ import type {
  * adapters expose their typed unavailable/empty-source behavior against that
  * schema: P41 availability is false, while older fact stores remain usable.
  */
-export const makeP41OptionalTestServices = <E, R>(
+export const makeV41OptionalTestServices = <E, R>(
   dependencies: Layer.Layer<SqlClient | DomainEventJournal | IdGenerator, E, R>,
 ) =>
   Layer.mergeAll(

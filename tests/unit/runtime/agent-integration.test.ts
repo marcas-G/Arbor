@@ -22,7 +22,6 @@ import {
   LeaseServiceLive,
   LocalPlanStoreLive,
   layer,
-  P26_MIGRATIONS,
   ProjectRepositoryLive,
   ProviderTurnStoreLive,
   RecoveryAttentionFactStoreLive,
@@ -32,6 +31,7 @@ import {
   SessionRepositoryLive,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V26_MIGRATIONS,
   VerificationRepositoryLive,
   WorkRepositoryLive,
   WorkspaceRepositoryLive,
@@ -90,7 +90,7 @@ import {
 } from "../../../packages/testkit/src/index.js";
 import { ExecutionLifecycleCommandRegistryTestLayer } from "../../support/command-registry-test-layers.js";
 import { ensureLegacyProjectResourceSourceFixture } from "../../support/legacy-project-resource-source.js";
-import { makeP41OptionalTestServices } from "../../support/optional-test-services.js";
+import { makeV41OptionalTestServices } from "../../support/optional-test-services.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(
@@ -171,7 +171,7 @@ const makeApp = () => {
     NoHoldWorkReadmissionGateStoreLive,
     Layer.provide(CommandStoreLive, infra),
     journal,
-    makeP41OptionalTestServices(Layer.merge(infra, journal)),
+    makeV41OptionalTestServices(Layer.merge(infra, journal)),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),
@@ -398,7 +398,7 @@ describe("I0 integration — Wait control route + P2 settle pipeline", () => {
   it("admits, leases, routes Wait, and durably registers WorkWait", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P26_MIGRATIONS);
+      yield* runMigrations(V26_MIGRATIONS);
       yield* seed;
       const gateway = yield* CommandGateway;
       const admitId = parse(CommandId)(

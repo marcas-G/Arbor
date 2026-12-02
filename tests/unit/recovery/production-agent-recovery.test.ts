@@ -8,10 +8,10 @@ import {
   AgentLoopStepStoreLive,
   ClockLive,
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { executeAgentLoopActions } from "../../../packages/agent-runtime/src/agent-loop-actions.js";
 import {
@@ -64,7 +64,7 @@ afterEach(() => {
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient;
-  yield* runMigrations(P36_MIGRATIONS);
+  yield* runMigrations(V36_MIGRATIONS);
   yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* sql.unsafe(

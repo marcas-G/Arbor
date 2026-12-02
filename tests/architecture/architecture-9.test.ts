@@ -8,7 +8,7 @@ const repoRoot = join(import.meta.dirname, "..", "..");
 /** P9 production modules (P9 `03`–`05` frozen locations): the recovery
  * drive, the unsettled-ProviderTurn recovery, the generic consumer loop,
  * the verification wake face, and the real reconciliation source. */
-const P9_RUNTIME_MODULES: ReadonlyArray<string> = [
+const V9_RUNTIME_MODULES: ReadonlyArray<string> = [
   "packages/execution-runtime/src/recovery.ts",
   "packages/execution-runtime/src/recovery-drive.ts",
   "packages/application/src/provider-turn-recovery.ts",
@@ -17,7 +17,7 @@ const P9_RUNTIME_MODULES: ReadonlyArray<string> = [
   "packages/tool-runtime/src/reconciliation.ts",
 ];
 
-const P9_MODULE_EXPORTS: ReadonlyArray<{
+const V9_MODULE_EXPORTS: ReadonlyArray<{
   readonly file: string;
   readonly symbol: string;
 }> = [
@@ -70,7 +70,7 @@ const P9_MODULE_EXPORTS: ReadonlyArray<{
  * direct repository settle CAS is a violation. The ProviderTurn failure
  * mark (`turns.failTurn`) is its frozen P9 `04` §2.2 disposition, not an
  * Execution settlement. */
-const P9_RECOVERY_ENTRY_MODULES: ReadonlyArray<string> = [
+const V9_RECOVERY_ENTRY_MODULES: ReadonlyArray<string> = [
   "packages/execution-runtime/src/recovery.ts",
   "packages/execution-runtime/src/recovery/submitted-decision-stop-close.ts",
   "packages/execution-runtime/src/recovery/escalation-recorder.ts",
@@ -102,7 +102,7 @@ const FAULT_MARKERS: ReadonlyArray<RegExp> = [
   /injected:fail/,
 ];
 
-const P9_TOUCHED_MANIFESTS: ReadonlyArray<string> = [
+const V9_TOUCHED_MANIFESTS: ReadonlyArray<string> = [
   "packages/domain/package.json",
   "packages/ports/package.json",
   "packages/application/package.json",
@@ -184,13 +184,13 @@ describe("-architecture", () => {
   });
 
   it("production modules exist at their frozen locations and export their contract faces", () => {
-    for (const relativePath of P9_RUNTIME_MODULES) {
+    for (const relativePath of V9_RUNTIME_MODULES) {
       const absolute = join(repoRoot, relativePath);
       expect(existsSync(absolute), relativePath).toBe(true);
       expect(sourceOf(relativePath).length, relativePath).toBeGreaterThan(0);
     }
-    expect(P9_RUNTIME_MODULES).toHaveLength(6);
-    for (const entry of P9_MODULE_EXPORTS) {
+    expect(V9_RUNTIME_MODULES).toHaveLength(6);
+    for (const entry of V9_MODULE_EXPORTS) {
       expect(
         new RegExp(`export (const|function) ${entry.symbol}\\b`).test(
           sourceOf(entry.file),
@@ -198,11 +198,11 @@ describe("-architecture", () => {
         `${entry.file}: ${entry.symbol}`,
       ).toBe(true);
     }
-    expect(P9_MODULE_EXPORTS).toHaveLength(12);
+    expect(V9_MODULE_EXPORTS).toHaveLength(12);
   });
 
   it("recovery entries never bypass the CommandGateway — Execution settles are gateway submissions only", () => {
-    for (const relativePath of P9_RECOVERY_ENTRY_MODULES) {
+    for (const relativePath of V9_RECOVERY_ENTRY_MODULES) {
       const source = sourceOf(relativePath);
       const violations = DIRECT_EXECUTION_SETTLE_PATTERNS.filter((entry) =>
         entry.pattern.test(source),
@@ -323,7 +323,7 @@ describe("-architecture", () => {
   });
 
   it("-touched manifests add no dependency keys vs git HEAD", () => {
-    for (const relativePath of P9_TOUCHED_MANIFESTS) {
+    for (const relativePath of V9_TOUCHED_MANIFESTS) {
       const head = headDependencyKeys(relativePath);
       if (head === null) {
         continue;

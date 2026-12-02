@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
   assertDistinctPaths,
@@ -177,7 +177,7 @@ describe("offline –schema-upgrade CLI unit checks", () => {
   });
 
   it("rejects hard-link identities and symlink path components before opening a source", () => {
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".schema-upgrade-alias-",
     );
@@ -186,7 +186,7 @@ describe("offline –schema-upgrade CLI unit checks", () => {
     const junctionTarget = join(directory, "junction-target");
     const junction = join(directory, "junction");
     try {
-      createP39PrivateTestFile(original);
+      createV39PrivateTestFile(original);
       linkSync(original, hardLink);
       expect(() => existingPathIdentity(original)).toThrow(
         /identity\/owner\/ACL/u,
@@ -210,7 +210,7 @@ describe("offline –schema-upgrade CLI unit checks", () => {
         ]),
       ).toThrow(/same file/u);
       mkdirSync(junctionTarget);
-      createP39PrivateTestFile(join(junctionTarget, "source.sqlite"));
+      createV39PrivateTestFile(join(junctionTarget, "source.sqlite"));
       symlinkSync(
         junctionTarget,
         junction,
@@ -220,7 +220,7 @@ describe("offline –schema-upgrade CLI unit checks", () => {
         existingPathIdentity(join(junction, "source.sqlite")),
       ).toThrow(/reparse path component/u);
     } finally {
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     }
   });
 });

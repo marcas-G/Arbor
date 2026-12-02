@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  isP39WindowsAclQualificationEnabled,
+  isV39WindowsAclQualificationEnabled,
   isWindowsPathQualificationEnabled,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
-  executeP39WindowsSecurityQuery,
-  isP39WindowsPowerShellPathSafe,
+  executeV39WindowsSecurityQuery,
+  isV39WindowsPowerShellPathSafe,
   p39WindowsProtectedPathsScript,
   validateWindowsProtectedPaths,
   WINDOWS_POWERSHELL_EXECUTABLE,
@@ -15,10 +15,10 @@ import {
 
 describe("Windows security query timeout", () => {
   it("enables Windows ACL qualification only on Windows with the module available", () => {
-    expect(isP39WindowsAclQualificationEnabled("linux", true)).toBe(false);
-    expect(isP39WindowsAclQualificationEnabled("darwin", true)).toBe(false);
-    expect(isP39WindowsAclQualificationEnabled("win32", false)).toBe(false);
-    expect(isP39WindowsAclQualificationEnabled("win32", true)).toBe(true);
+    expect(isV39WindowsAclQualificationEnabled("linux", true)).toBe(false);
+    expect(isV39WindowsAclQualificationEnabled("darwin", true)).toBe(false);
+    expect(isV39WindowsAclQualificationEnabled("win32", false)).toBe(false);
+    expect(isV39WindowsAclQualificationEnabled("win32", true)).toBe(true);
   });
 
   it("keeps cross-platform suites enabled on POSIX and gates only Windows without ACL support", () => {
@@ -76,7 +76,7 @@ describe("Windows security query timeout", () => {
     process.env.PATH = `C:\\attacker-shadow${originalPath ? `;${originalPath}` : ""}`;
     let invokedCommand: string | undefined;
     try {
-      const output = executeP39WindowsSecurityQuery("probe", (command) => {
+      const output = executeV39WindowsSecurityQuery("probe", (command) => {
         invokedCommand = command;
         return "P39_FIXED_BINARY";
       });
@@ -90,7 +90,7 @@ describe("Windows security query timeout", () => {
   });
 
   it("fails closed when the fixed inbox binary is missing or any path component is a reparse point", () => {
-    const missingFixedBinary = isP39WindowsPowerShellPathSafe({
+    const missingFixedBinary = isV39WindowsPowerShellPathSafe({
       lstat: (path) => {
         if (path === WINDOWS_POWERSHELL_EXECUTABLE) {
           throw new Error("fixed inbox binary missing");
@@ -103,7 +103,7 @@ describe("Windows security query timeout", () => {
       },
       realpath: (path) => path,
     });
-    const reparseAncestor = isP39WindowsPowerShellPathSafe({
+    const reparseAncestor = isV39WindowsPowerShellPathSafe({
       lstat: (path) => ({
         isDirectory: () => true,
         isFile: () => false,
@@ -171,7 +171,7 @@ describe("Windows security query timeout", () => {
       return "Fixed|NTFS\n";
     };
 
-    expect(executeP39WindowsSecurityQuery("probe", delayedExecutor)).toBe(
+    expect(executeV39WindowsSecurityQuery("probe", delayedExecutor)).toBe(
       "Fixed|NTFS",
     );
     expect(observedTimeout).toBe(WINDOWS_SECURITY_QUERY_TIMEOUT_MS);
@@ -194,7 +194,7 @@ describe("Windows security query timeout", () => {
     };
 
     expect(() =>
-      executeP39WindowsSecurityQuery("probe", timedOutExecutor),
+      executeV39WindowsSecurityQuery("probe", timedOutExecutor),
     ).toThrow(/ETIMEDOUT/u);
   });
 });

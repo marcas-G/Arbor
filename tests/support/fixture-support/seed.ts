@@ -1,10 +1,10 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
-  P8_MIGRATIONS,
-  P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
   runMigrations,
   splitStatements,
+  V8_MIGRATIONS,
+  V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type {
   ExecutionSettlement,
@@ -554,7 +554,7 @@ export const insertProposalRow = (input: {
 
 /** Migrations first. */
 export const migrate = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   const sql = yield* SqlClient;
   yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -562,7 +562,7 @@ export const migrate = Effect.gen(function* () {
         "ALTER TABLE verifications ADD COLUMN summary_ref TEXT",
       );
       for (const statement of splitStatements(
-        P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION.sql,
+        V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION.sql,
       )) {
         yield* sql.unsafe(statement);
       }

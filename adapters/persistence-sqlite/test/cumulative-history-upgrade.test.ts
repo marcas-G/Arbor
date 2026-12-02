@@ -4,9 +4,9 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
-import { P38_EXECUTABLE_APPROVAL_MIGRATION } from "../src/executable-approval-migration.js";
+import { V38_EXECUTABLE_APPROVAL_MIGRATION } from "../src/executable-approval-migration.js";
 import { runMigrations } from "../src/migrate.js";
-import { P37_MIGRATIONS, P38_MIGRATIONS } from "../src/migrations.js";
+import { V37_MIGRATIONS, V38_MIGRATIONS } from "../src/migrations.js";
 
 describe("cumulative historical database upgrade", () => {
   it.effect(
@@ -16,7 +16,7 @@ describe("cumulative historical database upgrade", () => {
         const db = layer({ filename: ":memory:" });
         const result = yield* Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P37_MIGRATIONS);
+            yield* runMigrations(V37_MIGRATIONS);
             const sql = yield* SqlClient;
             const sourceVersion = yield* sql.unsafe<{ user_version: number }>(
               "PRAGMA user_version",
@@ -70,8 +70,8 @@ describe("cumulative historical database upgrade", () => {
              )`,
             );
 
-            const applied = yield* runMigrations(P38_MIGRATIONS);
-            const repeated = yield* runMigrations(P38_MIGRATIONS);
+            const applied = yield* runMigrations(V38_MIGRATIONS);
+            const repeated = yield* runMigrations(V38_MIGRATIONS);
             const version = yield* sql.unsafe<{ user_version: number }>(
               "PRAGMA user_version",
             );
@@ -118,18 +118,18 @@ describe("cumulative historical database upgrade", () => {
               JSON.stringify({
                 sourceVersion: Number(sourceVersion[0]?.user_version),
                 sourceMigrationHighWater: Math.max(
-                  ...P37_MIGRATIONS.map(({ id }) => id),
+                  ...V37_MIGRATIONS.map(({ id }) => id),
                 ),
                 sourceColumns: sourceColumns.map(({ name }) => name),
                 p38DescriptorVersion:
-                  P38_EXECUTABLE_APPROVAL_MIGRATION.migrationVersion,
+                  V38_EXECUTABLE_APPROVAL_MIGRATION.migrationVersion,
                 p38DescriptorSqlSha256: createHash("sha256")
-                  .update(P38_EXECUTABLE_APPROVAL_MIGRATION.sql)
+                  .update(V38_EXECUTABLE_APPROVAL_MIGRATION.sql)
                   .digest("hex"),
                 currentCommit:
                   process.env.ARBOR_HISTORICAL_FIXTURE_HEAD ?? null,
                 p38DescriptorSelectsOldTable:
-                  P38_EXECUTABLE_APPROVAL_MIGRATION.sql.includes(
+                  V38_EXECUTABLE_APPROVAL_MIGRATION.sql.includes(
                     "FROM action_approvals",
                   ),
                 applied,
@@ -157,18 +157,18 @@ describe("cumulative historical database upgrade", () => {
             return {
               sourceVersion: Number(sourceVersion[0]?.user_version),
               sourceMigrationHighWater: Math.max(
-                ...P37_MIGRATIONS.map(({ id }) => id),
+                ...V37_MIGRATIONS.map(({ id }) => id),
               ),
               sourceColumns: sourceColumns.map(({ name }) => name),
               sourceApprovalStates,
               p38DescriptorVersion:
-                P38_EXECUTABLE_APPROVAL_MIGRATION.migrationVersion,
+                V38_EXECUTABLE_APPROVAL_MIGRATION.migrationVersion,
               p38DescriptorSqlSha256: createHash("sha256")
-                .update(P38_EXECUTABLE_APPROVAL_MIGRATION.sql)
+                .update(V38_EXECUTABLE_APPROVAL_MIGRATION.sql)
                 .digest("hex"),
               currentCommit: process.env.ARBOR_HISTORICAL_FIXTURE_HEAD ?? null,
               p38DescriptorSelectsOldTable:
-                P38_EXECUTABLE_APPROVAL_MIGRATION.sql.includes(
+                V38_EXECUTABLE_APPROVAL_MIGRATION.sql.includes(
                   "FROM action_approvals",
                 ),
               applied,

@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { layer, P3_MIGRATIONS, runMigrations } from "../src/index.js";
+import { layer, runMigrations, V3_MIGRATIONS } from "../src/index.js";
 
 const withClient = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
   Effect.runPromise(Effect.provide(program, layer({ filename: ":memory:" })));
@@ -10,7 +10,7 @@ describe("DDL", () => {
   it("migrates to user_version 3 with the provider/model-context tables", async () => {
     const result = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P3_MIGRATIONS);
+        yield* runMigrations(V3_MIGRATIONS);
         const sql = yield* SqlClient;
         const version = yield* sql.unsafe<{ user_version: number }>(
           "PRAGMA user_version",
@@ -35,7 +35,7 @@ describe("DDL", () => {
   it("enforces the provider_turns settled/finish consistency check", async () => {
     const result = await withClient(
       Effect.gen(function* () {
-        yield* runMigrations(P3_MIGRATIONS);
+        yield* runMigrations(V3_MIGRATIONS);
         const sql = yield* SqlClient;
         const bad = yield* sql
           .unsafe(

@@ -7,7 +7,7 @@ import {
 import { Effect, Exit, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P36_MIGRATIONS } from "../src/index.js";
+import { V36_MIGRATIONS } from "../src/index.js";
 import {
   approvalId,
   executionId,
@@ -27,7 +27,7 @@ import {
 
 describe("SQLite store contract", () => {
   it("provides the forward migration and fenced no-effect store operations", () => {
-    expect(P36_MIGRATIONS, "P36 migration must be exported").toBeDefined();
+    expect(V36_MIGRATIONS, "P36 migration must be exported").toBeDefined();
   });
 
   it("exposes fenced intent, denial, interruption and effect-admission store operations", async () => {

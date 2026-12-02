@@ -2,9 +2,9 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { expect } from "vitest";
 import {
-  makeP39PrivateTestDirectory,
+  makeV39PrivateTestDirectory,
   p39TestTempRoot,
-  removeP39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
   windowsTestEnvironment,
 } from "../../support/windows-deployment-qualification.js";
 
@@ -375,7 +375,7 @@ export const competeAcrossProcess = async (input: {
   readonly heldMode: "shared" | "exclusive";
   readonly competingMode: "shared" | "exclusive";
 }) => {
-  const directory = makeP39PrivateTestDirectory(
+  const directory = makeV39PrivateTestDirectory(
     p39TestTempRoot(),
     "arbor-database-writer-lock-",
   );
@@ -421,6 +421,6 @@ export const competeAcrossProcess = async (input: {
       await exited;
     }
     if (child !== undefined) await stopHolder(child);
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 };

@@ -6,10 +6,10 @@ import { describe, expect } from "vitest";
 import {
   layer,
   makeTransactionPortLive,
-  P1_MIGRATIONS,
   runMigrations,
   sqliteAdapterError,
   TransactionPortLive,
+  V1_MIGRATIONS,
 } from "../src/index.js";
 
 const app = Layer.provideMerge(
@@ -18,7 +18,7 @@ const app = Layer.provideMerge(
 );
 
 const program = Effect.gen(function* () {
-  yield* runMigrations(P1_MIGRATIONS);
+  yield* runMigrations(V1_MIGRATIONS);
   const tx = yield* TransactionPort;
 
   const scopeId = yield* tx.transact(
@@ -88,7 +88,7 @@ describe("transaction port", () => {
     () =>
       Effect.gen(function* () {
         const concurrent = Effect.gen(function* () {
-          yield* runMigrations(P1_MIGRATIONS);
+          yield* runMigrations(V1_MIGRATIONS);
           const tx = yield* TransactionPort;
           const write = (projectId: string, delayMs: number) =>
             tx.transact(
@@ -132,7 +132,7 @@ describe("transaction port", () => {
         layer({ filename: ":memory:" }),
       );
       const qualification = Effect.gen(function* () {
-        yield* runMigrations(P1_MIGRATIONS);
+        yield* runMigrations(V1_MIGRATIONS);
         const tx = yield* TransactionPort;
         yield* tx.transact(
           Effect.gen(function* () {

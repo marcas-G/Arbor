@@ -22,8 +22,8 @@ import {
 import {
   layer,
   makeProjectAttentionProjectionStore,
-  P10_ATTENTION_CONSUMER_ID,
   rebuildProjection,
+  V10_ATTENTION_CONSUMER_ID,
 } from "../src/index.js";
 import {
   evidence,
@@ -250,7 +250,7 @@ describe("/ legacy-adoption attention projection", () => {
           reset: projector.reset,
         };
         const aborted = yield* Effect.exit(
-          pollOnce(P10_ATTENTION_CONSUMER_ID, projectId as never, 10, {
+          pollOnce(V10_ATTENTION_CONSUMER_ID, projectId as never, 10, {
             tx,
             journal,
             offsets,
@@ -260,13 +260,13 @@ describe("/ legacy-adoption attention projection", () => {
           }),
         );
         const offsetAfterAbort = yield* tx.transact(
-          offsets.read(P10_ATTENTION_CONSUMER_ID, projectId as never),
+          offsets.read(V10_ATTENTION_CONSUMER_ID, projectId as never),
         );
         const rowsAfterAbort = yield* tx.transact(
           rows.listLegacyAdoptionFailures(projectId as never),
         );
         const consumed = yield* pollOnce(
-          P10_ATTENTION_CONSUMER_ID,
+          V10_ATTENTION_CONSUMER_ID,
           projectId as never,
           10,
           {
@@ -282,7 +282,7 @@ describe("/ legacy-adoption attention projection", () => {
           rows.listLegacyAdoptionFailures(projectId as never),
         );
         const offsetAfterCommit = yield* tx.transact(
-          offsets.read(P10_ATTENTION_CONSUMER_ID, projectId as never),
+          offsets.read(V10_ATTENTION_CONSUMER_ID, projectId as never),
         );
         const summary = canonicalizeLegacyActionDispositionSummaryV1([
           {
@@ -363,7 +363,7 @@ describe("/ legacy-adoption attention projection", () => {
           }),
         );
         const abortedResolutionPoll = yield* Effect.exit(
-          pollOnce(P10_ATTENTION_CONSUMER_ID, projectId as never, 10, {
+          pollOnce(V10_ATTENTION_CONSUMER_ID, projectId as never, 10, {
             tx,
             journal,
             offsets,
@@ -373,13 +373,13 @@ describe("/ legacy-adoption attention projection", () => {
           }),
         );
         const offsetAfterResolutionAbort = yield* tx.transact(
-          offsets.read(P10_ATTENTION_CONSUMER_ID, projectId as never),
+          offsets.read(V10_ATTENTION_CONSUMER_ID, projectId as never),
         );
         const rowsAfterResolutionAbort = yield* tx.transact(
           rows.listLegacyAdoptionFailures(projectId as never),
         );
         const resolutionConsumed = yield* pollOnce(
-          P10_ATTENTION_CONSUMER_ID,
+          V10_ATTENTION_CONSUMER_ID,
           projectId as never,
           10,
           {
@@ -392,7 +392,7 @@ describe("/ legacy-adoption attention projection", () => {
           },
         );
         const offsetAfterResolutionCommit = yield* tx.transact(
-          offsets.read(P10_ATTENTION_CONSUMER_ID, projectId as never),
+          offsets.read(V10_ATTENTION_CONSUMER_ID, projectId as never),
         );
         const rowsAfterResolutionCommit = yield* tx.transact(
           rows.listLegacyAdoptionFailures(projectId as never),
@@ -408,7 +408,7 @@ describe("/ legacy-adoption attention projection", () => {
           [projectId, fact.attentionFactId],
         );
         const rebuild = yield* rebuildProjection(
-          P10_ATTENTION_CONSUMER_ID,
+          V10_ATTENTION_CONSUMER_ID,
           projectId as never,
         ).pipe(
           Effect.provideService(TransactionPort, tx),
@@ -437,7 +437,7 @@ describe("/ legacy-adoption attention projection", () => {
             rows.listLegacyAdoptionFailures(projectId as never),
           ),
           offsetAfterRebuild: yield* tx.transact(
-            offsets.read(P10_ATTENTION_CONSUMER_ID, projectId as never),
+            offsets.read(V10_ATTENTION_CONSUMER_ID, projectId as never),
           ),
         };
       });

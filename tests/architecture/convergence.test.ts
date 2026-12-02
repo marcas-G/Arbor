@@ -39,7 +39,7 @@ describe("MAC-P4 final active-runtime convergence", () => {
     expect(approvalMigrations).toContain("DROP TABLE control_action_approvals");
     expect(approvalMigrations).toContain("binding_proven");
     expect(approvalMigrations).toMatch(
-      /export const P37_MIGRATIONS:[\s\S]*?id: 37,[\s\S]*?export const P38_MIGRATIONS:[\s\S]*?\.\.\.P37_MIGRATIONS,[\s\S]*?id: P38_EXECUTABLE_APPROVAL_MIGRATION\.migrationVersion/,
+      /export const V37_MIGRATIONS:[\s\S]*?id: 37,[\s\S]*?export const V38_MIGRATIONS:[\s\S]*?\.\.\.V37_MIGRATIONS,[\s\S]*?id: V38_EXECUTABLE_APPROVAL_MIGRATION\.migrationVersion/,
     );
     expect(
       source(
@@ -50,10 +50,10 @@ describe("MAC-P4 final active-runtime convergence", () => {
       "export const CURRENT_SCHEMA_VERSION = 59 as const;",
     );
     expect(migrations).toMatch(
-      /export const CURRENT_MIGRATIONS:[\s\S]*?\.\.\.P38_MIGRATIONS,[\s\S]*?P40_TOOL_OBSERVATION_REPLAY_MIGRATION,[\s\S]*?P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,[\s\S]*?P42_PROJECT_RESOURCE_SOURCE_MIGRATION,[\s\S]*?P43_MIGRATION,[\s\S]*?P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,[\s\S]*?P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,[\s\S]*?P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,[\s\S]*?P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,[\s\S]*?P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,[\s\S]*?P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,[\s\S]*?P50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,[\s\S]*?P51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,[\s\S]*?P52_WORK_CONTRACT_REVISION_MIGRATION/,
+      /export const CURRENT_MIGRATIONS:[\s\S]*?\.\.\.V38_MIGRATIONS,[\s\S]*?V40_TOOL_OBSERVATION_REPLAY_MIGRATION,[\s\S]*?V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION,[\s\S]*?V42_PROJECT_RESOURCE_SOURCE_MIGRATION,[\s\S]*?V43_MIGRATION,[\s\S]*?V44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION,[\s\S]*?V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,[\s\S]*?V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,[\s\S]*?V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,[\s\S]*?V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,[\s\S]*?V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,[\s\S]*?V50_SANDBOX_PROVIDER_UNAVAILABLE_FACT_MIGRATION,[\s\S]*?V51_VERIFICATION_V2_CONSUMER_RECONCILIATION_MIGRATION,[\s\S]*?V52_WORK_CONTRACT_REVISION_MIGRATION/,
     );
     expect(approvalMigrations).toContain(
-      "export const P39_MAINTENANCE_MIGRATIONS:",
+      "export const V39_MAINTENANCE_MIGRATIONS:",
     );
     const currentRegistryStart = migrations.indexOf(
       "export const CURRENT_MIGRATIONS:",
@@ -67,31 +67,31 @@ describe("MAC-P4 final active-runtime convergence", () => {
       currentRegistryStart,
       currentRegistryEnd,
     );
-    expect(currentRegistry).toContain("...P38_MIGRATIONS");
-    expect(currentRegistry).toContain("P40_TOOL_OBSERVATION_REPLAY_MIGRATION");
+    expect(currentRegistry).toContain("...V38_MIGRATIONS");
+    expect(currentRegistry).toContain("V40_TOOL_OBSERVATION_REPLAY_MIGRATION");
     expect(currentRegistry).toContain(
-      "P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION",
+      "V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION",
     );
-    expect(currentRegistry).toContain("P42_PROJECT_RESOURCE_SOURCE_MIGRATION");
-    expect(currentRegistry).toContain("P52_WORK_CONTRACT_REVISION_MIGRATION");
-    expect(currentRegistry).toContain("P43_MIGRATION");
+    expect(currentRegistry).toContain("V42_PROJECT_RESOURCE_SOURCE_MIGRATION");
+    expect(currentRegistry).toContain("V52_WORK_CONTRACT_REVISION_MIGRATION");
+    expect(currentRegistry).toContain("V43_MIGRATION");
     expect(currentRegistry).toContain(
-      "P44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION",
-    );
-    expect(currentRegistry).toContain(
-      "P45_RETRY_VERIFICATION_ORIGIN_MIGRATION",
+      "V44_APPROVAL_REJECTED_NO_EFFECT_DENIAL_MIGRATION",
     );
     expect(currentRegistry).toContain(
-      "P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION",
+      "V45_RETRY_VERIFICATION_ORIGIN_MIGRATION",
     );
     expect(currentRegistry).toContain(
-      "P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION",
+      "V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION",
     );
     expect(currentRegistry).toContain(
-      "P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION",
+      "V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION",
     );
-    expect(currentRegistry).not.toContain("P39_RECONCILIATION_MIGRATION");
-    expect(currentRegistry).not.toContain("P39_MAINTENANCE_MIGRATIONS");
+    expect(currentRegistry).toContain(
+      "V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION",
+    );
+    expect(currentRegistry).not.toContain("V39_RECONCILIATION_MIGRATION");
+    expect(currentRegistry).not.toContain("V39_MAINTENANCE_MIGRATIONS");
     expect(migrations).toContain(
       "export const CURRENT_MIGRATION_BASELINE = CURRENT_SCHEMA_VERSION;",
     );

@@ -10,10 +10,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   ExecutableApprovalStoreLive,
   layer,
-  P38_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V38_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { ToolInvocationId } from "../../../packages/domain/src/index.js";
 import {
@@ -136,7 +136,7 @@ const makeFixture = async () => {
   await Effect.runPromise(
     Effect.provide(
       Effect.gen(function* () {
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         const sql = yield* SqlClient;
         yield* sql.withTransaction(
           Effect.gen(function* () {

@@ -19,8 +19,8 @@ import {
 } from "@arbor/application";
 import {
   layer,
-  P12_MIGRATIONS,
   runMigrations,
+  V12_MIGRATIONS,
 } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
@@ -61,7 +61,7 @@ const withDb = <A>(
   );
 
 const seedProgram = Effect.gen(function* () {
-  yield* runMigrations(P12_MIGRATIONS);
+  yield* runMigrations(V12_MIGRATIONS);
   const sql = yield* SqlClient;
   // The P1 relational FKs are DEFERRABLE INITIALLY DEFERRED, so the seed rows
   // must be written in ONE transaction (the deferred checks resolve at COMMIT).

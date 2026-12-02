@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  P35_MIGRATIONS,
   runMigrations,
+  V35_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { consumeInboxEntry } from "../../../packages/application/src/inbox-consumption.js";
 import { CommandGateway } from "../../../packages/application/src/index.js";
@@ -41,7 +41,7 @@ import { submitSend } from "./support-submit.js";
 describe("-acceptance", () => {
   it("Story D: Report does not preempt, Reply closes correlation, illegal Query denied (D2)", async () => {
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seedProject;
       yield* seedLineage([
         {

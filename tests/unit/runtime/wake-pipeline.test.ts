@@ -3,8 +3,8 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CURRENT_SCHEMA_VERSION,
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { buildSingleWorkspaceLayer } from "../../../apps/single-workspace/src/index.js";
@@ -29,11 +29,11 @@ import {
   WorkWaitStore,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../support/schema44-database.js";
 
@@ -76,7 +76,7 @@ const makeSchedulerStub = () => {
 
 const makeWakeApp = () => {
   const scheduler = makeSchedulerStub();
-  const base = makeP7App();
+  const base = makeV7App();
   return {
     calls: scheduler.calls,
     app: Layer.mergeAll(
@@ -109,7 +109,7 @@ const insertWait = (
   });
 
 const seedWakeFixture = Effect.gen(function* () {
-  yield* runMigrations(P7_MIGRATIONS);
+  yield* runMigrations(V7_MIGRATIONS);
   yield* p7SeedProject;
   for (const [workId, commandId] of [
     [WORK_CONSUMER, CMD_CONSUMER],
@@ -136,7 +136,7 @@ describe("-wake-pipeline (P7-011, 06 §2/§3)", () => {
 
   it("DependencySatisfied clears the exact wait without requiring revision advance and reevaluates", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWakeFixture;
         yield* insertWait(WORK_CONSUMER, [
@@ -179,7 +179,7 @@ describe("-wake-pipeline (P7-011, 06 §2/§3)", () => {
 
   it("DependencySatisfied clears a matching wait even when observedRevision equals or exceeds the stable revision", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWakeFixture;
         yield* insertWait(WORK_CONSUMER, [
@@ -208,7 +208,7 @@ describe("-wake-pipeline (P7-011, 06 §2/§3)", () => {
 
   it("ChildDelivered reevaluates with its WakeReason and never clears waits", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWakeFixture;
         yield* insertWait(WORK_CONSUMER, [
@@ -245,7 +245,7 @@ describe("-wake-pipeline (P7-011, 06 §2/§3)", () => {
 
   it("replaying the same signal is an idempotent no-op clear; the duplicate reevaluate is harmless", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWakeFixture;
         yield* insertWait(WORK_CONSUMER, [
@@ -274,7 +274,7 @@ describe("-wake-pipeline (P7-011, 06 §2/§3)", () => {
 
   it("consumeWakeSignals delivers sequentially and aggregates outcomes", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWakeFixture;
         yield* insertWait(WORK_CONSUMER, [

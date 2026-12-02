@@ -1,10 +1,10 @@
-import { P38_EXECUTABLE_APPROVAL_MIGRATION } from "../executable-approval-migration.js";
+import { V38_EXECUTABLE_APPROVAL_MIGRATION } from "../executable-approval-migration.js";
 import type { MigrationFile } from "../migrate.js";
-import { P39_RECONCILIATION_DDL } from "../reconciliation-ddl.js";
-import { P36_TOOL_INVOCATION_ADMISSION_DDL } from "./v01-v10.js";
-import { P30_MIGRATIONS } from "./v21-v30.js";
+import { V39_RECONCILIATION_DDL } from "../reconciliation-ddl.js";
+import { V36_TOOL_INVOCATION_ADMISSION_DDL } from "./v01-v10.js";
+import { V30_MIGRATIONS } from "./v21-v30.js";
 
-export const P31_FORMATION_FULFILLMENT_DDL = `
+export const V31_FORMATION_FULFILLMENT_DDL = `
 CREATE TABLE formation_fulfillments (
   proposal_id TEXT NOT NULL REFERENCES formation_proposals(proposal_id),
   proposal_revision INTEGER NOT NULL CHECK (proposal_revision >= 1),
@@ -42,16 +42,16 @@ FROM formation_proposals;
 `;
 
 /** MAC-P2: durable distinction between formation decision and application. */
-export const P31_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P30_MIGRATIONS,
+export const V31_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V30_MIGRATIONS,
   {
     id: 31,
     name: "formation_fulfillment",
-    sql: P31_FORMATION_FULFILLMENT_DDL,
+    sql: V31_FORMATION_FULFILLMENT_DDL,
   },
 ];
 
-export const P32_ACTION_APPROVALS_DDL = `
+export const V32_ACTION_APPROVALS_DDL = `
 CREATE TABLE action_approvals (
   approval_id TEXT PRIMARY KEY,
   route_kind TEXT NOT NULL CHECK (route_kind IN ('Control','Executable')),
@@ -141,16 +141,16 @@ CREATE INDEX action_approvals_pending
 `;
 
 /** MAC-P4: one physical exact-intent approval ledger; user_version 32. */
-export const P32_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P31_MIGRATIONS,
+export const V32_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V31_MIGRATIONS,
   {
     id: 32,
     name: "action_approval_convergence",
-    sql: P32_ACTION_APPROVALS_DDL,
+    sql: V32_ACTION_APPROVALS_DDL,
   },
 ];
 
-export const P33_ASSIGN_WORK_TARGET_BINDINGS_DDL = `
+export const V33_ASSIGN_WORK_TARGET_BINDINGS_DDL = `
 CREATE UNIQUE INDEX commands_id_project ON commands(command_id, project_id);
 CREATE UNIQUE INDEX executions_id_project_workspace
   ON executions(execution_id, project_id, workspace_id);
@@ -235,16 +235,16 @@ CREATE INDEX assign_work_binding_attention_target
   ON assign_work_binding_attention_facts(project_id, target_workspace_id, first_detected_at);
 `;
 
-export const P33_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P32_MIGRATIONS,
+export const V33_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V32_MIGRATIONS,
   {
     id: 33,
     name: "assign_work_target_bindings",
-    sql: P33_ASSIGN_WORK_TARGET_BINDINGS_DDL,
+    sql: V33_ASSIGN_WORK_TARGET_BINDINGS_DDL,
   },
 ];
 
-export const P34_ATTENTION_PROJECTION_DDL = `
+export const V34_ATTENTION_PROJECTION_DDL = `
 CREATE TABLE attention_projection_rows (
   project_id TEXT NOT NULL,
   dedup_key TEXT NOT NULL,
@@ -271,19 +271,19 @@ CREATE INDEX attention_projection_target
 `;
 
 /** P10 durable Attention business rows; user_version 34. */
-export const P34_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P33_MIGRATIONS,
+export const V34_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V33_MIGRATIONS,
   {
     id: 34,
     name: "p10_attention_projection",
-    sql: P34_ATTENTION_PROJECTION_DDL,
+    sql: V34_ATTENTION_PROJECTION_DDL,
   },
 ];
 
 /** FT-DG-01 OPEN-3 P1 intent source; user_version 35. No historical rows are
  * inferred from Workspace boundaries, receipts, or ownership claims. */
-export const P35_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P34_MIGRATIONS,
+export const V35_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V34_MIGRATIONS,
   {
     id: 35,
     name: "workspace_resource_activation_intents",
@@ -327,28 +327,28 @@ export const P35_MIGRATIONS: ReadonlyArray<MigrationFile> = [
 /** AH7-DG-02 P39 owner migration descriptor. It is applied by the privileged
  * maintenance path after the P37/P38 descriptors; the P39 runtime remains
  * stopped at version 39 until P40 is available. */
-export const P39_RECONCILIATION_MIGRATION: MigrationFile = {
+export const V39_RECONCILIATION_MIGRATION: MigrationFile = {
   id: 39,
   name: "ah7_reconciliation_attempts",
-  sql: P39_RECONCILIATION_DDL,
+  sql: V39_RECONCILIATION_DDL,
   foreignKeysOff: true,
 };
 
 /** AH7-DG-03 accepted forward migration; preserves legacy rows as
  * LegacyUnknown and advances the production SQLite baseline to user_version 36. */
-export const P36_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P35_MIGRATIONS.filter((migration) => migration.id !== 36),
+export const V36_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V35_MIGRATIONS.filter((migration) => migration.id !== 36),
   {
     id: 36,
     name: "ah7_tool_invocation_admission",
-    sql: P36_TOOL_INVOCATION_ADMISSION_DDL,
+    sql: V36_TOOL_INVOCATION_ADMISSION_DDL,
     foreignKeysOff: true,
   },
 ];
 
 /** AH10 DeliverReplay durable fact, projection marker and fair Attention poll
  * state; user_version 37. This is forward-only after P36. */
-export const P37_DELIVER_REPLAY_DDL = `
+export const V37_DELIVER_REPLAY_DDL = `
 CREATE TABLE deliver_replay_attention_facts (
   attention_fact_id       TEXT PRIMARY KEY,
   event_id                TEXT NOT NULL UNIQUE,
@@ -431,30 +431,30 @@ INSERT INTO p10_attention_dispatch_state(singleton,next_attempt_sequence)
 VALUES (1,1);
 `;
 
-export const P37_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P36_MIGRATIONS,
+export const V37_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V36_MIGRATIONS,
   {
     id: 37,
     name: "ah10_deliver_replay_attention_rows",
-    sql: P37_DELIVER_REPLAY_DDL,
+    sql: V37_DELIVER_REPLAY_DDL,
   },
 ];
 
 /** EA-DG-01 P38 forward migration. P37/0037 must already be present in the
  * cumulative prefix; the runner preserves the accepted FK-off rebuild. */
-export const P38_MIGRATIONS: ReadonlyArray<MigrationFile> = [
-  ...P37_MIGRATIONS,
+export const V38_MIGRATIONS: ReadonlyArray<MigrationFile> = [
+  ...V37_MIGRATIONS,
   {
-    id: P38_EXECUTABLE_APPROVAL_MIGRATION.migrationVersion,
+    id: V38_EXECUTABLE_APPROVAL_MIGRATION.migrationVersion,
     name: "executable_approval_handoff",
-    sql: P38_EXECUTABLE_APPROVAL_MIGRATION.sql,
-    foreignKeysOff: P38_EXECUTABLE_APPROVAL_MIGRATION.foreignKeysOff,
+    sql: V38_EXECUTABLE_APPROVAL_MIGRATION.sql,
+    foreignKeysOff: V38_EXECUTABLE_APPROVAL_MIGRATION.foreignKeysOff,
   },
 ];
 
 /** P41 / 0041 physical storage descriptor; its exact cumulative predecessor
  * is enforced by requiresUserVersion before the descriptor transaction. */
-export const P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL = `
+export const V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL = `
 CREATE TABLE submitted_decision_binding_attention_facts (
   attention_fact_id TEXT NOT NULL PRIMARY KEY,
   event_id TEXT NOT NULL UNIQUE,
@@ -505,31 +505,31 @@ CREATE TABLE submitted_decision_binding_attention_rows (
 `;
 
 /** Fingerprint of LF UTF-8 descriptor lines: 41, migration name, DDL SHA-256. */
-export const P41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT =
+export const V41_SUBMITTED_DECISION_BINDING_ATTENTION_FINGERPRINT =
   "1c4b30b9fc08569c8b50a9333ea115562a2ac93ee81cc869cda97d5fe75149a1";
 
-export const P41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION: MigrationFile =
+export const V41_SUBMITTED_DECISION_BINDING_ATTENTION_MIGRATION: MigrationFile =
   {
     id: 41,
     name: "p41_submitted_decision_binding_attention",
-    sql: P41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
+    sql: V41_SUBMITTED_DECISION_BINDING_ATTENTION_DDL,
     requiresUserVersion: 40,
   };
 /** Trusted maintenance-only suffix. IDs and SQL pins are ordered after P36;
  * schema 39 is never part of ordinary runtime migration registration. */
-export const P39_MAINTENANCE_MIGRATIONS: ReadonlyArray<MigrationFile> =
+export const V39_MAINTENANCE_MIGRATIONS: ReadonlyArray<MigrationFile> =
   Object.freeze([
-    ...P37_MIGRATIONS.filter(({ id }) => id === 37).map((migration) =>
+    ...V37_MIGRATIONS.filter(({ id }) => id === 37).map((migration) =>
       Object.freeze(migration),
     ),
-    ...P38_MIGRATIONS.filter(({ id }) => id === 38).map((migration) =>
+    ...V38_MIGRATIONS.filter(({ id }) => id === 38).map((migration) =>
       Object.freeze(migration),
     ),
-    Object.freeze(P39_RECONCILIATION_MIGRATION),
+    Object.freeze(V39_RECONCILIATION_MIGRATION),
   ]);
 
 /** Pin every executable SQL body in the privileged migration path. */
-export const P39_MAINTENANCE_MIGRATION_MANIFEST: Readonly<
+export const V39_MAINTENANCE_MIGRATION_MANIFEST: Readonly<
   Record<number, { readonly name: string; readonly sha256: string }>
 > = Object.freeze({
   37: Object.freeze({

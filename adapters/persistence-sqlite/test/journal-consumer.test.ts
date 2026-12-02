@@ -15,12 +15,12 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P1_MIGRATIONS,
   ProjectionStoreLive,
   rebuildProjection,
   runConsumerBatch,
   runMigrations,
   TransactionPortLive,
+  V1_MIGRATIONS,
 } from "../src/index.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789ab");
@@ -79,7 +79,7 @@ describe("journal consumer", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P1_MIGRATIONS);
+          yield* runMigrations(V1_MIGRATIONS);
           const result = yield* Effect.result(
             append([draft("WorkspaceCreated", 2)]),
           );
@@ -109,7 +109,7 @@ describe("journal consumer", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P1_MIGRATIONS);
+          yield* runMigrations(V1_MIGRATIONS);
           const fresh = yield* readOffset(consumerId);
           yield* append([draft("ProjectCreated"), draft("WorkspaceCreated")]);
           const result = yield* runConsumerBatch(consumerId, projectId, 10);
@@ -133,7 +133,7 @@ describe("journal consumer", () => {
   it.effect("quarantines a poison event and advances past it", () =>
     Effect.gen(function* () {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P1_MIGRATIONS);
+        yield* runMigrations(V1_MIGRATIONS);
         yield* append([draft("ProjectCreated", 1)]);
         const tx = yield* TransactionPort;
         yield* tx.transact(
@@ -189,7 +189,7 @@ describe("journal consumer", () => {
   it.effect("re-applies idempotently on redelivery", () =>
     Effect.gen(function* () {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P1_MIGRATIONS);
+        yield* runMigrations(V1_MIGRATIONS);
         yield* append([draft("ProjectCreated"), draft("WorkspaceCreated")]);
         yield* runConsumerBatch(consumerId, projectId, 10);
         const second = yield* runConsumerBatch(consumerId, projectId, 10);
@@ -208,7 +208,7 @@ describe("journal consumer", () => {
     () =>
       Effect.gen(function* () {
         const program = Effect.gen(function* () {
-          yield* runMigrations(P1_MIGRATIONS);
+          yield* runMigrations(V1_MIGRATIONS);
           const tx = yield* TransactionPort;
           const offsets = yield* ConsumerOffsetStore;
           const sql = yield* SqlClient;

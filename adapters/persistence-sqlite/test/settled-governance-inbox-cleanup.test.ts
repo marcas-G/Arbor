@@ -4,12 +4,12 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import { layer } from "../src/client.js";
 import { runMigrations } from "../src/migrate.js";
-import { P27_MIGRATIONS, P28_MIGRATIONS } from "../src/migrations.js";
+import { V27_MIGRATIONS, V28_MIGRATIONS } from "../src/migrations.js";
 
 describe("DID v1.29 migration 0028 settled governance cleanup", () => {
   it.effect("consumes stale actionable rows for terminal proposals", () =>
     Effect.gen(function* () {
-      yield* runMigrations(P27_MIGRATIONS);
+      yield* runMigrations(V27_MIGRATIONS);
       const sql = yield* SqlClient;
       yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -31,7 +31,7 @@ describe("DID v1.29 migration 0028 settled governance cleanup", () => {
         }),
       );
 
-      const applied = yield* runMigrations(P28_MIGRATIONS);
+      const applied = yield* runMigrations(V28_MIGRATIONS);
       const rows = yield* sql.unsafe<{ consumed_at: string | null }>(
         "SELECT consumed_at FROM inbox_entries WHERE entry_key = 'gov:fpr_test:1'",
       );

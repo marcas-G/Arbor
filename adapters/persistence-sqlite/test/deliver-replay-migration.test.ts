@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import { layer } from "../src/index.js";
 import { runMigrations } from "../src/migrate.js";
 import {
-  P33_MIGRATIONS,
-  P34_MIGRATIONS,
-  P35_MIGRATIONS,
-  P36_MIGRATIONS,
-  P37_MIGRATIONS,
+  V33_MIGRATIONS,
+  V34_MIGRATIONS,
+  V35_MIGRATIONS,
+  V36_MIGRATIONS,
+  V37_MIGRATIONS,
 } from "../src/migrations.js";
 
 const runDb = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
@@ -17,10 +17,10 @@ const runDb = <A>(program: Effect.Effect<A, unknown, SqlClient>) =>
   );
 
 const prefixes = [
-  { label: "v33", migrations: P33_MIGRATIONS, expectedApplied: 4 },
-  { label: "v34", migrations: P34_MIGRATIONS, expectedApplied: 3 },
-  { label: "v35", migrations: P35_MIGRATIONS, expectedApplied: 2 },
-  { label: "v36", migrations: P36_MIGRATIONS, expectedApplied: 1 },
+  { label: "v33", migrations: V33_MIGRATIONS, expectedApplied: 4 },
+  { label: "v34", migrations: V34_MIGRATIONS, expectedApplied: 3 },
+  { label: "v35", migrations: V35_MIGRATIONS, expectedApplied: 2 },
+  { label: "v36", migrations: V36_MIGRATIONS, expectedApplied: 1 },
 ];
 
 describe("DeliverReplay migration", () => {
@@ -31,7 +31,7 @@ describe("DeliverReplay migration", () => {
         Effect.gen(function* () {
           const sql = yield* SqlClient;
           yield* runMigrations(migrations);
-          const applied = yield* runMigrations(P37_MIGRATIONS);
+          const applied = yield* runMigrations(V37_MIGRATIONS);
           const version = yield* sql.unsafe<{ user_version: number }>(
             "PRAGMA user_version",
           );
@@ -58,7 +58,7 @@ describe("DeliverReplay migration", () => {
     runDb(
       Effect.gen(function* () {
         const sql = yield* SqlClient;
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         const facts = yield* sql.unsafe<{ sql: string }>(
           "SELECT sql FROM sqlite_master WHERE type='table' AND name='deliver_replay_attention_facts'",
         );

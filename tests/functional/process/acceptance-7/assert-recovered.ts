@@ -7,13 +7,13 @@ import {
   readEffectAttempts,
   readExecutableApprovalAfterRecovery,
   readExecutionProviderTurns,
-  readP4InvocationApprovalBinding,
-  readP39RecoveryBinding,
   readProjectActiveGrantCount,
   readReconciliationFacts,
   readTestExternalEffects,
   readTestReconciliationCallCount,
   readToolResultForCall,
+  readV4InvocationApprovalBinding,
+  readV39RecoveryBinding,
 } from "./support.js";
 
 export const assertAh7Recovered = async (
@@ -64,7 +64,7 @@ export const assertAh7Recovered = async (
     execution_id: targetExecutionId,
     side_effect_semantics: semantics,
   });
-  const recoveredInvocationBinding = readP4InvocationApprovalBinding(
+  const recoveredInvocationBinding = readV4InvocationApprovalBinding(
     fixture.databaseFile,
     targetExecutionId,
     hit.invocationId,
@@ -96,7 +96,7 @@ export const assertAh7Recovered = async (
       admission_state: "MayHaveStarted",
     });
     expect(
-      readP39RecoveryBinding(fixture.databaseFile, hit.invocationId),
+      readV39RecoveryBinding(fixture.databaseFile, hit.invocationId),
     ).toEqual(bindingBeforeRecovery);
     expect(externalEffects).toEqual([]);
     expect(

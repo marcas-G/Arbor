@@ -8,11 +8,11 @@ import {
   ExecutionRepositoryLive,
   IdGeneratorLive,
   layer,
-  P2_MIGRATIONS,
   ProjectRepositoryLive,
   runMigrations,
   SessionRepositoryLive,
   TransactionPortLive,
+  V2_MIGRATIONS,
   WorkspaceRepositoryLive,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
@@ -216,7 +216,7 @@ describe("AdmitExecution", () => {
     ) as ExecutionId;
     const payload = payloadMain(executionId);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P2_MIGRATIONS);
+      yield* runMigrations(V2_MIGRATIONS);
       yield* seed;
       const gw = yield* CommandGateway;
       const result = yield* Effect.exit(
@@ -255,7 +255,7 @@ describe("AdmitExecution", () => {
     const app = makeApp(false, false);
     await expect(async () => {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P2_MIGRATIONS);
+        yield* runMigrations(V2_MIGRATIONS);
         yield* seed;
         yield* CommandGateway;
       });
@@ -273,7 +273,7 @@ describe("AdmitExecution", () => {
     ) as ExecutionId;
     const payload = payloadMain(executionId);
     const program = Effect.gen(function* () {
-      yield* runMigrations(P2_MIGRATIONS);
+      yield* runMigrations(V2_MIGRATIONS);
       yield* seed;
       const gw = yield* CommandGateway;
       const receipt = yield* gw.execute(
@@ -304,7 +304,7 @@ describe("AdmitExecution", () => {
   it("rejects a second active main with ActiveExecutionConflict", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
-      yield* runMigrations(P2_MIGRATIONS);
+      yield* runMigrations(V2_MIGRATIONS);
       yield* seed;
       const gw = yield* CommandGateway;
       const first = parse(CommandId)(
@@ -365,7 +365,7 @@ describe("AdmitExecution", () => {
       ) as ExecutionId,
     );
     const program = Effect.gen(function* () {
-      yield* runMigrations(P2_MIGRATIONS);
+      yield* runMigrations(V2_MIGRATIONS);
       yield* seed;
       const gw = yield* CommandGateway;
       yield* gw.execute(
@@ -420,7 +420,7 @@ describe("AdmitExecution", () => {
       sessionId: boundSession,
     };
     const program = Effect.gen(function* () {
-      yield* runMigrations(P2_MIGRATIONS);
+      yield* runMigrations(V2_MIGRATIONS);
       yield* seed;
       const gw = yield* CommandGateway;
       const receipt = yield* gw.execute(
@@ -460,7 +460,7 @@ describe("AdmitExecution", () => {
       ) as ExecutionId,
     );
     const program = Effect.gen(function* () {
-      yield* runMigrations(P2_MIGRATIONS);
+      yield* runMigrations(V2_MIGRATIONS);
       yield* seed;
       const gw = yield* CommandGateway;
       const badAuthority = yield* gw.execute(

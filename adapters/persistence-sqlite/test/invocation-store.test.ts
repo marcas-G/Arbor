@@ -16,10 +16,10 @@ import {
 } from "../../../tests/support/schema44-database.js";
 import {
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 import { seedWorkspaceGraph } from "./support/seed-workspace.js";
 
@@ -100,7 +100,7 @@ describe("tool invocation store", () => {
       Effect.gen(function* () {
         const app = makeApp();
         const program = Effect.gen(function* () {
-          yield* runMigrations(P36_MIGRATIONS);
+          yield* runMigrations(V36_MIGRATIONS);
           yield* seed;
           const tx = yield* TransactionPort;
           const store = yield* ToolInvocationStore;

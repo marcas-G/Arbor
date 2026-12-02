@@ -9,10 +9,10 @@ import {
   ArtifactMetadataRepositoryLive,
   ClockLive,
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
   WorkspaceRepositoryLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { SandboxPortLive } from "../../../adapters/sandbox-local/src/index.js";
@@ -224,7 +224,7 @@ const run = (
   Effect.runPromise(
     Effect.provide(
       Effect.gen(function* () {
-        yield* runMigrations(P36_MIGRATIONS);
+        yield* runMigrations(V36_MIGRATIONS);
         yield* seed;
         const runtime = yield* ToolRuntimePort;
         return yield* runtime.invoke(
@@ -244,7 +244,7 @@ describe("integration — tool runtime end to end", () => {
   // biome-ignore lint/suspicious/noExplicitAny: test helper erases framework types
   const migrate = (app: Layer.Layer<any, any, any>) =>
     Effect.runPromise(
-      Effect.provide(runMigrations(P36_MIGRATIONS), app) as Effect.Effect<
+      Effect.provide(runMigrations(V36_MIGRATIONS), app) as Effect.Effect<
         number,
         unknown,
         never

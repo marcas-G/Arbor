@@ -91,7 +91,7 @@ export const p7SeedCommandId = parse(CommandId)(
 
 /** P7 governance command set: the shared P6 triple plus DeliverMessage
  * (registered through the same shared factory). */
-export const makeP7CommandHandlers = (dependencies: {
+export const makeV7CommandHandlers = (dependencies: {
   readonly proposals: FormationProposalStoreService;
   readonly inbox: InboxProjectionStoreService;
   readonly messages: MessageStoreService;
@@ -105,10 +105,10 @@ const consumerCommandHandlerRegistry = makeGovernanceCommandRegistryLive({
   includeDeliverMessage: true,
 });
 
-/** sqlite infra; tests run `runMigrations(P8_MIGRATIONS)` first (P1 pattern).
+/** sqlite infra; tests run `runMigrations(V8_MIGRATIONS)` first (P1 pattern).
  * Exposes the P6 stores + TransactionPort + the P9 recovery-drive stores
  * (scheduler timers) so test bodies can seed directly. */
-export const makeP7App = (
+export const makeV7App = (
   filename = ":memory:",
   fenceStopCheck: Layer.Layer<FenceStopCheck> = FenceStopCheckInertLive,
 ): Layer.Layer<
@@ -200,7 +200,7 @@ export const makeP7App = (
   >;
 };
 
-export const runP7 = <A, R>(
+export const runV7 = <A, R>(
   program: Effect.Effect<A, unknown, CommandGateway | SqlClient | R>,
   app: Layer.Layer<CommandGateway | SqlClient>,
 ): Promise<A> =>

@@ -2,7 +2,7 @@ import type { MigrationFile } from "./migrate.js";
 
 /** Staged owner descriptor. Do not promote the runtime schema head until the
  * offline upgrader/signature/manifest and execution-policy consumers land. */
-export const P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION = {
+export const V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION = {
   id: 57,
   name: "workspace_sandbox_authorization",
   requiresUserVersion: 56,

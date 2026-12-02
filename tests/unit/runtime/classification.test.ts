@@ -2,8 +2,8 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P7_MIGRATIONS,
   runMigrations,
+  V7_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { DependencyAwareRunnableWorkSourceLive } from "../../../apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.js";
@@ -25,12 +25,12 @@ import {
   WorkReadmissionGateStore,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const WORK_WAIT_ONLY = parse(WorkId)(
@@ -62,7 +62,7 @@ const otherWorkspace = parse(WorkspaceId)(
 const makeClassificationApp = (
   heldWorkIds: ReadonlySet<WorkId> = new Set(),
 ) => {
-  const base = makeP7App();
+  const base = makeV7App();
   const waits = Layer.provide(WorkWaitStoreLive, base);
   const readmissionGate = Layer.succeed(WorkReadmissionGateStore, {
     hasBlockingSource: ({ workId }) =>
@@ -92,7 +92,7 @@ const seedWorks = (
   entries: ReadonlyArray<readonly [WorkId, CommandId]>,
 ): Effect.Effect<void, unknown, never> =>
   Effect.gen(function* () {
-    yield* runMigrations(P7_MIGRATIONS);
+    yield* runMigrations(V7_MIGRATIONS);
     yield* p7SeedProject;
     for (const [workId, commandId] of entries) {
       yield* seedWork(workId, commandId);
@@ -176,7 +176,7 @@ const decideFromTable = (
 
 describe("dependency-aware classification (03 §2/§3)", () => {
   it("wait × dependency matrix: waiting and blocked works leave runnable; unreferenced Unsatisfied stays runnable", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWorks([
           [WORK_WAIT_ONLY, CMD_WAIT_ONLY],
@@ -211,7 +211,7 @@ describe("dependency-aware classification (03 §2/§3)", () => {
   });
 
   it("blocked current resolves to None and decide() falls through to SelectCurrentWork (§8.18A row 3)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWorks([
           [WORK_BLOCKED, CMD_BLOCKED],
@@ -238,7 +238,7 @@ describe("dependency-aware classification (03 §2/§3)", () => {
   });
 
   it("waiting current with no other runnable decides Idle — no model call path (§8.18A row 2, SD No.20)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWorks([[WORK_WAIT_ONLY, CMD_WAIT_ONLY]]);
         yield* insertWait(WORK_WAIT_ONLY, [
@@ -257,7 +257,7 @@ describe("dependency-aware classification (03 §2/§3)", () => {
   });
 
   it("clean current is Some and decides Admit(current) (§8.18A row 1)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWorks([[WORK_CLEAN, CMD_CLEAN]]);
         yield* setCurrentWork(WORK_CLEAN);
@@ -273,7 +273,7 @@ describe("dependency-aware classification (03 §2/§3)", () => {
   });
 
   it("excludes the exact held revision from both current and runnable", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedWorks([
           [WORK_CLEAN, CMD_CLEAN],
@@ -292,7 +292,7 @@ describe("dependency-aware classification (03 §2/§3)", () => {
     // The gate is a required R-channel dependency of the classifier: a
     // composition without it can no longer be built, so the missing-port
     // failure moved from classify time to layer build time.
-    const base = makeP7App();
+    const base = makeV7App();
     const waits = Layer.provide(WorkWaitStoreLive, base);
     const classifier = Layer.provide(
       DependencyAwareRunnableWorkSourceLive,
@@ -300,7 +300,7 @@ describe("dependency-aware classification (03 §2/§3)", () => {
     );
     const program: Effect.Effect<unknown, unknown, RunnableWorkSource> =
       Effect.gen(function* () {
-        yield* runMigrations(P7_MIGRATIONS);
+        yield* runMigrations(V7_MIGRATIONS);
         yield* p7SeedProject;
         yield* seedWork(WORK_CLEAN, CMD_CLEAN);
         const source = yield* RunnableWorkSource;

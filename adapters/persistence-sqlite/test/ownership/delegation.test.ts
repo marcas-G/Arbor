@@ -18,7 +18,7 @@ import {
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
-import { P35_MIGRATIONS, runMigrations } from "../../src/index.js";
+import { runMigrations, V35_MIGRATIONS } from "../../src/index.js";
 import {
   childWorkspaceId,
   FakeEnvironment,
@@ -39,7 +39,7 @@ describe("ownership write service", () => {
     const daemonA = makeApp(FakeEnvironment, undefined, databaseFile);
     const daemonB = makeApp(FakeEnvironment, undefined, databaseFile);
     const setup = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seed;
       yield* seedDelegatedOwnershipIntent();
     });
@@ -156,7 +156,7 @@ describe("ownership write service", () => {
 
   it("reclaims only the exact delegated Child region and commits ownership and retirement together", async () => {
     const setup = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seed;
       yield* seedDelegatedOwnershipIntent();
       const ownership = yield* OwnershipWriteService;
@@ -200,7 +200,7 @@ describe("ownership write service", () => {
 
   it("rejects reclaim when the resolved environment revision is no longer anchored", async () => {
     const setup = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seed;
       yield* seedDelegatedOwnershipIntent();
       const ownership = yield* OwnershipWriteService;
@@ -246,7 +246,7 @@ describe("ownership write service", () => {
 
   it("rejects reclaim when canonical open Work appears despite all caller flags", async () => {
     const setup = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seed;
       yield* seedDelegatedOwnershipIntent();
       const ownership = yield* OwnershipWriteService;
@@ -300,7 +300,7 @@ describe("ownership write service", () => {
     "rejects reclaim for canonical %s despite all caller flags",
     async (scenario) => {
       const setup = Effect.gen(function* () {
-        yield* runMigrations(P35_MIGRATIONS);
+        yield* runMigrations(V35_MIGRATIONS);
         yield* seed;
         yield* seedDelegatedOwnershipIntent();
         const ownership = yield* OwnershipWriteService;
@@ -383,7 +383,7 @@ describe("ownership write service", () => {
       address: "https://example.test/exact-resource",
     };
     const program = Effect.gen(function* () {
-      yield* runMigrations(P35_MIGRATIONS);
+      yield* runMigrations(V35_MIGRATIONS);
       yield* seed;
       yield* seedDelegatedOwnershipIntent(externalAddress);
       const ownership = yield* OwnershipWriteService;

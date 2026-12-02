@@ -13,7 +13,7 @@ import {
   type MaintenanceFailure,
   makeTransactionPortLive,
   RetryVerificationOriginRepositoryLive,
-  runP39SqliteMaintenanceWithPermit,
+  runV39SqliteMaintenanceWithPermit,
 } from "@arbor/persistence-sqlite";
 import {
   RetryVerificationOriginRepository,
@@ -78,7 +78,7 @@ export {
 
 const productionInboxRebuildDependencies: InboxRebuildDependencies = {
   writerLockFilename: databaseWriterLockFilename,
-  runMaintenanceWithPermit: runP39SqliteMaintenanceWithPermit,
+  runMaintenanceWithPermit: runV39SqliteMaintenanceWithPermit,
 };
 
 export const runInboxRebuild = async (

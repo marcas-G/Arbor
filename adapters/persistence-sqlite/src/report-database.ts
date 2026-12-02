@@ -28,12 +28,12 @@ import {
 import { type SqliteAdapterError, sqliteAdapterError } from "./errors.js";
 import {
   type MaintenanceFailure,
-  P39_REPORT_APPLICATION_ID,
-  P39_REPORT_DATABASE_DDL,
-  P39_REPORT_USER_VERSION,
+  V39_REPORT_APPLICATION_ID,
+  V39_REPORT_DATABASE_DDL,
+  V39_REPORT_USER_VERSION,
 } from "./maintenance.js";
 import { splitStatements } from "./migrate.js";
-import { executeP39WindowsSecurityQuery } from "./windows-security.js";
+import { executeV39WindowsSecurityQuery } from "./windows-security.js";
 
 const failure = (
   code: MaintenanceFailure["code"],
@@ -132,7 +132,7 @@ const validateLocalFilesystem = (
         "$d=[IO.DriveInfo]::new($r)",
         "Write-Output ($d.DriveType.ToString()+'|'+$d.DriveFormat)",
       ].join(";");
-      const output = executeP39WindowsSecurityQuery(script);
+      const output = executeV39WindowsSecurityQuery(script);
       const [driveType, driveFormat] = output.split("|");
       if (
         (driveType !== "Fixed" && driveType !== "Removable") ||
@@ -302,7 +302,7 @@ interface SidecarObject {
 const normalizeSql = (sql: string | null): string =>
   (sql ?? "").replace(/\s+/gu, " ").trim().toLowerCase();
 
-const expectedSchema = splitStatements(P39_REPORT_DATABASE_DDL)
+const expectedSchema = splitStatements(V39_REPORT_DATABASE_DDL)
   .map((statement) => {
     const match = /^CREATE\s+(TABLE|TRIGGER)\s+(\w+)/iu.exec(statement);
     return match === null
@@ -362,21 +362,21 @@ const p39ReportSetup = (
       yield* sql.withTransaction(
         Effect.gen(function* () {
           onPhase?.("report-profile-init-transaction-open");
-          for (const statement of splitStatements(P39_REPORT_DATABASE_DDL)) {
+          for (const statement of splitStatements(V39_REPORT_DATABASE_DDL)) {
             yield* sql.unsafe(statement);
           }
           yield* sql.unsafe(
-            `PRAGMA application_id = ${P39_REPORT_APPLICATION_ID}`,
+            `PRAGMA application_id = ${V39_REPORT_APPLICATION_ID}`,
           );
-          yield* sql.unsafe(`PRAGMA user_version = ${P39_REPORT_USER_VERSION}`);
+          yield* sql.unsafe(`PRAGMA user_version = ${V39_REPORT_USER_VERSION}`);
           onPhase?.("report-profile-init-before-commit");
         }),
       );
       if (process.env.NODE_ENV === "test")
         onPhase?.("report-profile-init-commit-complete");
     } else if (
-      appId !== P39_REPORT_APPLICATION_ID ||
-      userVersion !== P39_REPORT_USER_VERSION ||
+      appId !== V39_REPORT_APPLICATION_ID ||
+      userVersion !== V39_REPORT_USER_VERSION ||
       journalBefore[0]?.journal_mode?.toLowerCase() !== "wal" ||
       !hasExactSchema(objects)
     ) {
@@ -403,8 +403,8 @@ const p39ReportSetup = (
     );
     const synchronous = yield* sql.unsafe<Synchronous>("PRAGMA synchronous");
     if (
-      Number(finalIdentity[0]?.application_id) !== P39_REPORT_APPLICATION_ID ||
-      Number(finalVersion[0]?.user_version) !== P39_REPORT_USER_VERSION ||
+      Number(finalIdentity[0]?.application_id) !== V39_REPORT_APPLICATION_ID ||
+      Number(finalVersion[0]?.user_version) !== V39_REPORT_USER_VERSION ||
       finalJournal[0]?.journal_mode?.toLowerCase() !== "wal" ||
       !hasExactSchema(finalObjects) ||
       Number(foreignKeys[0]?.foreign_keys) !== 1 ||

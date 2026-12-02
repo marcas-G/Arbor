@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { P39_MAINTENANCE_MIGRATIONS } from "@arbor/persistence-sqlite";
+import { V39_MAINTENANCE_MIGRATIONS } from "@arbor/persistence-sqlite";
 import { sha256Hex } from "@arbor/ports";
 import {
   appendSchemaUpgradeRecord,
@@ -68,7 +68,7 @@ const buildExpectedTransitions = (
             step: "p39-0037-0039",
             from: startingVersion,
             to: 39,
-            hashes: P39_MAINTENANCE_MIGRATIONS.filter(
+            hashes: V39_MAINTENANCE_MIGRATIONS.filter(
               ({ id }) => id > startingVersion && id <= 39,
             ).map(({ id }) => pinnedDescriptorHash(id)),
           },

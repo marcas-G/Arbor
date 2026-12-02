@@ -14,10 +14,10 @@ import {
   CURRENT_MIGRATIONS,
   CURRENT_SCHEMA_VERSION,
   type MigrationFile,
-  P38_MIGRATIONS,
   runMigrations,
-  runP39SqliteMaintenance,
+  runV39SqliteMaintenance,
   layer as sqliteLayer,
+  V38_MIGRATIONS,
 } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import {
@@ -224,13 +224,13 @@ const initializeFreshDatabase = async (input: {
     await Effect.runPromise(
       Effect.scoped(
         Effect.provide(
-          runMigrations(P38_MIGRATIONS),
+          runMigrations(V38_MIGRATIONS),
           sqliteLayer({ filename: stagingDb }),
         ),
       ),
     );
     await Effect.runPromise(
-      runP39SqliteMaintenance({
+      runV39SqliteMaintenance({
         primaryFilename: stagingDb,
         sidecarFilename: reportDb,
         protectedStoreFilenames: [],

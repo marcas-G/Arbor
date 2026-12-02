@@ -19,7 +19,7 @@ export type FaultMode =
   | "rollback-after-body"
   | "fail-on-commit";
 
-export const faultingTransactionP9 = (
+export const faultingTransactionV9 = (
   mode: FaultMode,
   injectOn = 1,
 ): Layer.Layer<TransactionPort, never, SqlClient> =>

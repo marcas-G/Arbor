@@ -14,12 +14,12 @@ import { afterEach, describe, expect } from "vitest";
 import {
   ControlApprovalStoreLive,
   layer,
-  P31_MIGRATIONS,
-  P32_MIGRATIONS,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V31_MIGRATIONS,
+  V32_MIGRATIONS,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 
 const directories: string[] = [];
@@ -67,7 +67,7 @@ describe("MAC-unified ActionApproval migration", () => {
 
         const result = yield* Effect.provide(
           Effect.gen(function* () {
-            yield* runMigrations(P31_MIGRATIONS);
+            yield* runMigrations(V31_MIGRATIONS);
             const sql = yield* SqlClient;
             yield* sql.withTransaction(
               Effect.gen(function* () {
@@ -95,9 +95,9 @@ describe("MAC-unified ActionApproval migration", () => {
               }),
             );
 
-            yield* runMigrations(P32_MIGRATIONS);
-            yield* runMigrations(P32_MIGRATIONS);
-            yield* runMigrations(P36_MIGRATIONS);
+            yield* runMigrations(V32_MIGRATIONS);
+            yield* runMigrations(V32_MIGRATIONS);
+            yield* runMigrations(V36_MIGRATIONS);
 
             const migrated = yield* sql.unsafe<{
               approval_id: string;

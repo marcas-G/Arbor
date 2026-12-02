@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  P38_MIGRATIONS,
   runMigrations,
+  V38_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   makeExternalSubmissionFromServices,
@@ -136,7 +136,7 @@ describe("transport forwards Commands through the composition root (EC-11)", () 
       Effect.gen(function* () {
         // Adapter-only resolver boundary qualification intentionally uses the
         // explicit P38 prefix; no current production composition is built.
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         const submission = yield* makeExternalSubmissionFromServices({
           authenticatedHumans: [],
           directParentOf: [],
@@ -167,7 +167,7 @@ describe("transport forwards Commands through the composition root (EC-11)", () 
       Effect.gen(function* () {
         // Adapter-only resolver boundary qualification intentionally uses the
         // explicit P38 prefix; no current production composition is built.
-        yield* runMigrations(P38_MIGRATIONS);
+        yield* runMigrations(V38_MIGRATIONS);
         const submission = yield* makeExternalSubmissionFromServices({
           authenticatedHumans: [HUMAN],
           directParentOf: [],

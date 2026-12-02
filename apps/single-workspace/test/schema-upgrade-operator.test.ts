@@ -2,12 +2,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   layer,
-  P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-  P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-  P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
-  P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
-  P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
   runMigrations,
+  V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+  V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+  V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+  V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
+  V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION,
 } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -20,8 +20,8 @@ import {
   type Schema44TestDatabaseFactory,
 } from "../../../tests/support/schema44-database.js";
 import {
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
   descriptorHashesThrough,
@@ -78,10 +78,10 @@ const createHistoricalSchemaClone = async (
     throw new Error("Schema-44 upgrade template is not ready.");
   const fixture = schema44Factory.create();
   const suffix = [
-    P45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
-    P46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
-    P47_AH14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
-    P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
+    V45_RETRY_VERIFICATION_ORIGIN_MIGRATION,
+    V46_VERIFICATION_EVIDENCE_SNAPSHOT_MIGRATION,
+    V47_Case14_LEGACY_ADOPTION_ATTENTION_MIGRATION,
+    V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION,
   ].filter(({ id }) => id <= targetVersion);
   try {
     if (suffix.length > 0) {
@@ -147,7 +147,7 @@ describe("offline –schema-upgrade CLI", () => {
   );
 
   it("creates a fresh target without accepting a source", async () => {
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".schema-upgrade-fresh-",
     );
@@ -181,12 +181,12 @@ describe("offline –schema-upgrade CLI", () => {
         toVersion: 59,
       });
     } finally {
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     }
   }, 600_000);
 
   it("upgrades a disposable schema-50 copy through 0058 and resumes as an exact no-op", async () => {
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".schema-upgrade-50-to-51-",
     );
@@ -222,12 +222,12 @@ describe("offline –schema-upgrade CLI", () => {
       });
     } finally {
       sourceFixture.cleanup();
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     }
   }, 600_000);
 
   it("upgrades an exact schema-48 copy through pinned 0049–0058 prefixes", async () => {
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".schema-upgrade-48-to-50-",
     );
@@ -275,7 +275,7 @@ describe("offline –schema-upgrade CLI", () => {
       });
     } finally {
       sourceFixture.cleanup();
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     }
   }, 600_000);
 
@@ -316,7 +316,7 @@ describe("offline –schema-upgrade CLI", () => {
   );
 
   it("refuses a schema-48 copy with an unreconciled NULL grant revision before persistent migration writes", async () => {
-    const directory = makeP39PrivateTestDirectory(
+    const directory = makeV39PrivateTestDirectory(
       process.cwd(),
       ".schema-upgrade-48-null-grant-",
     );
@@ -363,7 +363,7 @@ describe("offline –schema-upgrade CLI", () => {
       });
     } finally {
       sourceFixture.cleanup();
-      removeP39PrivateTestDirectory(directory);
+      removeV39PrivateTestDirectory(directory);
     }
   }, 600_000);
 
@@ -377,7 +377,7 @@ describe("offline –schema-upgrade CLI", () => {
           Effect.scoped(
             Effect.provide(
               runMigrations(
-                [P49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION],
+                [V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION],
                 {
                   allowOfflineOnly: true,
                 },
@@ -403,7 +403,7 @@ describe("offline –schema-upgrade CLI", () => {
   exhaustiveIt.each(["before commit", "after commit"])(
     "[exhaustive] rolls back or resumes migration 0049 %s and completes schema 58",
     async (boundary) => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".schema-upgrade-49-reentry-",
       );
@@ -440,7 +440,7 @@ describe("offline –schema-upgrade CLI", () => {
         expect(readUserVersion(sourceFixture.databaseFilename)).toBe(48);
       } finally {
         sourceFixture.cleanup();
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     600_000,
@@ -572,7 +572,7 @@ describe("offline –schema-upgrade CLI", () => {
   exhaustiveIt(
     "[exhaustive] closes and read-only reopens a copied target before successful return",
     async () => {
-      const directory = makeP39PrivateTestDirectory(
+      const directory = makeV39PrivateTestDirectory(
         process.cwd(),
         ".schema-upgrade-copy-reopen-",
       );
@@ -603,7 +603,7 @@ describe("offline –schema-upgrade CLI", () => {
           toVersion: 59,
         });
       } finally {
-        removeP39PrivateTestDirectory(directory);
+        removeV39PrivateTestDirectory(directory);
       }
     },
     1_200_000,

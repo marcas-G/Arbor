@@ -2,9 +2,9 @@ import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
-  P17_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
+  V17_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { Principal, parse } from "../../../packages/domain/dist/index.js";
 import {
@@ -20,10 +20,10 @@ import {
   TransactionPort,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7SeedProject,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 const principal = parse(Principal)("user:gov");
@@ -92,9 +92,9 @@ const executionState = (executionId: string) =>
 
 describe("recovery visibility (B-1 gate I-1..I-3)", () => {
   it("records StillUnknown escalation under the current Worker fence and deduplicates retries", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P17_MIGRATIONS);
+        yield* runMigrations(V17_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_EXECUTION(EXE_RED, null);
         const tx = yield* TransactionPort;
@@ -152,14 +152,14 @@ describe("recovery visibility (B-1 gate I-1..I-3)", () => {
         });
         return { state, facts, escalation };
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("I-1 [crash-injected]: stopped execution + unsettled NonIdempotent NEVER settles Interrupted; OutcomeUnknown or escalation only", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_EXECUTION(EXE_I1, "t");
         yield* INSERT_INVOCATION("tin_p9_i1", EXE_I1, "NonIdempotent");
@@ -170,14 +170,14 @@ describe("recovery visibility (B-1 gate I-1..I-3)", () => {
         const facts = yield* attentionFacts(EXE_I1);
         expect(facts).toBeGreaterThanOrEqual(1);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("I-2 [crash-injected]: clean stopped execution still settles Interrupted (no regression)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_EXECUTION(EXE_I2, "t");
         yield* runRecovery(principal);
@@ -186,14 +186,14 @@ describe("recovery visibility (B-1 gate I-1..I-3)", () => {
         const facts = yield* attentionFacts(EXE_I2);
         expect(facts).toBe(0);
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
   it("I-3 [crash-injected]: repeated recovery passes mint no new Attention facts (dedup by fingerprint)", async () => {
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_EXECUTION(EXE_I3, "t");
         yield* INSERT_INVOCATION("tin_p9_i3", EXE_I3, "Reconcilable");
@@ -205,7 +205,7 @@ describe("recovery visibility (B-1 gate I-1..I-3)", () => {
         const tx = yield* TransactionPort;
         void tx;
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 
@@ -213,9 +213,9 @@ describe("recovery visibility (B-1 gate I-1..I-3)", () => {
     // The stub is retired from production wiring; its behavior is pinned here
     // as the Story-A "before" evidence: a stub-backed source returns [] so a
     // NonIdempotent-carrying stopped execution would settle Interrupted.
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P8_MIGRATIONS);
+        yield* runMigrations(V8_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_EXECUTION(EXE_RED, "t");
         yield* INSERT_INVOCATION("tin_p9_red", EXE_RED, "NonIdempotent");
@@ -225,7 +225,7 @@ describe("recovery visibility (B-1 gate I-1..I-3)", () => {
         expect(pendingAsStubSees).toBe(0);
         void sql;
       }),
-      makeP7App(),
+      makeV7App(),
     );
   });
 });

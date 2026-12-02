@@ -5,11 +5,11 @@ import {
   ClockLive,
   IdGeneratorLive,
   layer,
-  P16_MIGRATIONS,
   ProviderTurnStoreLive,
   RuntimeClockLive,
   runMigrations,
   TransactionPortLive,
+  V16_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { recoverUnsettledProviderTurns } from "../../../packages/application/src/provider-turn-recovery.js";
 import {
@@ -496,7 +496,7 @@ describe("-acceptance", () => {
     const probe: DProbe = { calls: [] };
     await runOn(
       Effect.gen(function* () {
-        yield* runMigrations(P16_MIGRATIONS);
+        yield* runMigrations(V16_MIGRATIONS);
         yield* seedStoryD;
         const runtime = yield* ProviderRuntime;
         // Pre-response TransportFailed has complete no-effect evidence and

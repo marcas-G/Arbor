@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  commitP1BeforeExecutableApproval,
+  commitV1BeforeExecutableApproval,
   p38AfterEach,
   resolveApproval,
   sandboxPolicyV2DaemonChild,
@@ -17,7 +17,7 @@ describe("pending P38 public Executable approval qualification", () => {
     const run = await startExecutableApproval(marker, {
       trustedLocalSandboxPolicy: true,
     });
-    await commitP1BeforeExecutableApproval(run);
+    await commitV1BeforeExecutableApproval(run);
     const approved = await resolveApproval(
       run.client,
       run.project.projectId,
@@ -54,7 +54,7 @@ describe("pending P38 public Executable approval qualification", () => {
     const run = await startExecutableApproval(marker, {
       trustedLocalSandboxPolicy: true,
     });
-    await commitP1BeforeExecutableApproval(run);
+    await commitV1BeforeExecutableApproval(run);
     await run.fixture.crash();
     await run.fixture.restart({ entry: sandboxPolicyV2DaemonChild });
     await resolveApproval(

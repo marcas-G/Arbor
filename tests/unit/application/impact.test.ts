@@ -2,8 +2,8 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
-  P8_MIGRATIONS,
   runMigrations,
+  V8_MIGRATIONS,
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { evaluateEnvironmentImpact } from "../../../packages/application/src/environment-impact.js";
@@ -28,12 +28,12 @@ import {
   WorkWaitStore,
 } from "../../../packages/ports/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7Project,
   p7RootWorkspace,
   p7SeedProject,
   p7SeedWork,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 
 // -- narrow-side fixtures (pure; resolved canonical regions only) --
@@ -204,7 +204,7 @@ const makeSchedulerStub = () => {
 
 const makeWakeApp = () => {
   const scheduler = makeSchedulerStub();
-  const base = makeP7App();
+  const base = makeV7App();
   return {
     calls: scheduler.calls,
     app: Layer.mergeAll(
@@ -253,7 +253,7 @@ const waitOf = (workId: WorkId) =>
   });
 
 const seedFixture = Effect.gen(function* () {
-  yield* runMigrations(P8_MIGRATIONS);
+  yield* runMigrations(V8_MIGRATIONS);
   yield* p7SeedProject;
   for (const [workId, commandId] of [
     [WORK_WAITER, CMD_WAITER],
@@ -283,7 +283,7 @@ const envConclusion = (): EnvironmentChangedConclusion => ({
 describe("-impact broad wake (EnvironmentChanged, observedRevision < toRevision)", () => {
   it("waits on an older observedRevision are cleared and their workspace reevaluated once per workspace", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         yield* insertEnvWait(WORK_WAITER, "local", "1");
@@ -310,7 +310,7 @@ describe("-impact broad wake (EnvironmentChanged, observedRevision < toRevision)
 
   it("current or newer observedRevision never releases (equality is already-seen)", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         yield* insertEnvWait(WORK_WAITER, "local", "2");
@@ -331,7 +331,7 @@ describe("-impact broad wake (EnvironmentChanged, observedRevision < toRevision)
 
   it("a wait on a foreign environmentRef never releases", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         yield* insertEnvWait(WORK_WAITER, "staging", "1");
@@ -350,7 +350,7 @@ describe("-impact broad wake (EnvironmentChanged, observedRevision < toRevision)
 
   it("replay is a full no-op — clear is a DELETE no-op and no further reevaluate fires", async () => {
     const { calls, app } = makeWakeApp();
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
         yield* seedFixture;
         yield* insertEnvWait(WORK_WAITER, "local", "1");

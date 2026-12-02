@@ -3,10 +3,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import {
   layer,
-  P12_MIGRATIONS,
   PermissionGrantRepositoryLive,
   runMigrations,
   TransactionPortLive,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   type AuthorityDecisionInput,
@@ -71,7 +71,7 @@ describe("-acceptance story 3 — Authority Resolver production plane", () => {
 
     const outcome = await runAuthority(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         yield* ensureLegacyProjectResourceSourceFixture();
         const sql = yield* SqlClient;
         const tx = yield* TransactionPort;

@@ -18,9 +18,9 @@ import {
   ConversationAttemptStoreLive,
   ConversationResponseJobStoreLive,
   layer,
-  P21_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V21_MIGRATIONS,
 } from "../src/index.js";
 
 const messageId = parse(MessageId)("msg_018f2b3c-4d5e-7abc-8def-0123456789a1");
@@ -46,7 +46,7 @@ describe("conversation response stores", () => {
           base,
         );
         const program = Effect.gen(function* () {
-          yield* runMigrations(P21_MIGRATIONS);
+          yield* runMigrations(V21_MIGRATIONS);
           const sql = yield* SqlClient;
           yield* sql.unsafe(
             "INSERT INTO human_messages (message_id, project_id, root_workspace_id, human_principal, body_ref, command_id, fingerprint, state, claimed_by_execution_id, created_at, settled_at, response_body, attempt_no, provider_reasoning_json) VALUES (?,?,?,?,?,?,?,'Pending',NULL,?,NULL,NULL,0,NULL)",

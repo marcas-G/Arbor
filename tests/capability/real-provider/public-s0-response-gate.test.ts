@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  createP39PrivateTestFile,
-  makeP39PrivateTestDirectory,
-  removeP39PrivateTestDirectory,
+  createV39PrivateTestFile,
+  makeV39PrivateTestDirectory,
+  removeV39PrivateTestDirectory,
 } from "../../support/windows-deployment-qualification.js";
 import { providerResponseMatchesSelector } from "./provider-response-gate.mjs";
 import {
@@ -23,18 +23,18 @@ const privateDirectories: Array<string> = [];
 
 afterEach(() => {
   for (const directory of privateDirectories.splice(0)) {
-    removeP39PrivateTestDirectory(directory);
+    removeV39PrivateTestDirectory(directory);
   }
 });
 
 const makeRun = (): StartedRealProviderFixture => {
-  const privateDirectory = makeP39PrivateTestDirectory(
+  const privateDirectory = makeV39PrivateTestDirectory(
     tmpdir(),
     "arbor-real-provider-gate-unit-",
   );
   privateDirectories.push(privateDirectory);
   const captureFile = join(privateDirectory, "captures.jsonl");
-  createP39PrivateTestFile(captureFile);
+  createV39PrivateTestFile(captureFile);
   return {
     captureFile,
     evidenceDirectory: privateDirectory,

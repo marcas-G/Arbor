@@ -10,9 +10,9 @@ import {
   DomainEventJournalLive,
   IdGeneratorLive,
   layer,
-  P1_MIGRATIONS,
   runMigrations,
   TransactionPortLive,
+  V1_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
   CommandGateway,
@@ -163,7 +163,7 @@ const flakyTransaction = (): Layer.Layer<TransactionPort, never, SqlClient> =>
   );
 
 const setup = Effect.gen(function* () {
-  yield* runMigrations(P1_MIGRATIONS);
+  yield* runMigrations(V1_MIGRATIONS);
 });
 
 const commandCount = Effect.gen(function* () {

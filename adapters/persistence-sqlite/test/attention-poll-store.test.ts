@@ -8,7 +8,7 @@ import {
   TransactionPortLive,
 } from "../src/index.js";
 import { runMigrations } from "../src/migrate.js";
-import { P37_MIGRATIONS } from "../src/migrations.js";
+import { V37_MIGRATIONS } from "../src/migrations.js";
 
 const makeApp = () => {
   const sqlite = layer({ filename: ":memory:" });
@@ -34,7 +34,7 @@ describe("Attention poll claim store", () => {
         const sql = yield* SqlClient;
         const poll = yield* AttentionPollStore;
         const transactions = yield* TransactionPort;
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* sql.unsafe(
           `UPDATE p10_attention_dispatch_state
               SET active_project_id = 'prj_active', lease_owner = 'owner-a',
@@ -69,7 +69,7 @@ describe("Attention poll claim store", () => {
         const sql = yield* SqlClient;
         const poll = yield* AttentionPollStore;
         const transactions = yield* TransactionPort;
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* sql.unsafe(
           `INSERT INTO p10_attention_project_poll_state
              (project_id, last_attempt_sequence, next_eligible_at)
@@ -123,7 +123,7 @@ describe("Attention poll claim store", () => {
         const sql = yield* SqlClient;
         const poll = yield* AttentionPollStore;
         const transactions = yield* TransactionPort;
-        yield* runMigrations(P37_MIGRATIONS);
+        yield* runMigrations(V37_MIGRATIONS);
         yield* sql.unsafe(
           `INSERT INTO p10_attention_project_poll_state
              (project_id, last_attempt_sequence, next_eligible_at)

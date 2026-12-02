@@ -11,10 +11,10 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import {
   layer,
-  P36_MIGRATIONS,
   runMigrations,
   ToolInvocationStoreLive,
   TransactionPortLive,
+  V36_MIGRATIONS,
 } from "../src/index.js";
 
 const executionId = parse(ExecutionId)(
@@ -40,7 +40,7 @@ describe("SQLite ToolInvocationStore fence requirement", () => {
           Layer.provide(ToolInvocationStoreLive, base),
         );
         const program = Effect.gen(function* () {
-          yield* runMigrations(P36_MIGRATIONS);
+          yield* runMigrations(V36_MIGRATIONS);
           const store = yield* ToolInvocationStore;
           const tx = yield* TransactionPort;
           const capture = (effect: Parameters<typeof tx.transact>[0]) =>

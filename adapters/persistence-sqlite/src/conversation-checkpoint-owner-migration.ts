@@ -1,7 +1,7 @@
 import type { MigrationFile } from "./migrate.js";
 
 /** P14's separate, durable Root Workspace Conversation checkpoint owner. */
-export const P48_AH19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION = {
+export const V48_Case19_CONVERSATION_CHECKPOINT_OWNER_MIGRATION = {
   id: 48,
   name: "conversation_checkpoint_owner",
   requiresUserVersion: 47,

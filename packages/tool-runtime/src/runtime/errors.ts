@@ -162,7 +162,7 @@ export const executableApprovalTerminalDenial = (
   return null;
 };
 
-export const P39_RESOURCE_RESOLUTION_STALE = {
+export const V39_RESOURCE_RESOLUTION_STALE = {
   _tag: "ResourceResolutionStale",
 } as const;
 
@@ -219,13 +219,13 @@ export const hasCompleteExecutionFence = (fence: unknown): boolean => {
   );
 };
 
-export const isP39ResourceResolutionStale = (
+export const isV39ResourceResolutionStale = (
   cause: unknown,
-): cause is typeof P39_RESOURCE_RESOLUTION_STALE =>
+): cause is typeof V39_RESOURCE_RESOLUTION_STALE =>
   typeof cause === "object" &&
   cause !== null &&
   "_tag" in cause &&
-  cause._tag === P39_RESOURCE_RESOLUTION_STALE._tag;
+  cause._tag === V39_RESOURCE_RESOLUTION_STALE._tag;
 
 export const operationalFailure =
   (

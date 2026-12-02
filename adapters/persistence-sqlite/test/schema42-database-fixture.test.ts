@@ -17,8 +17,8 @@ import {
 } from "../../../tests/support/schema44-database.js";
 import {
   layer,
-  P42_PROJECT_RESOURCE_SOURCE_MIGRATION,
   runMigrations,
+  V42_PROJECT_RESOURCE_SOURCE_MIGRATION,
 } from "../src/index.js";
 
 const projectId = "prj_schema42_fixture";
@@ -27,7 +27,7 @@ const sessionId = "ses_schema42_fixture";
 const executionId = "exe_schema42_fixture";
 const attentionFactId = `att_${"a".repeat(64)}`;
 
-const seedP38 = (filename: string) =>
+const seedV38 = (filename: string) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.provide(
@@ -177,7 +177,7 @@ describe("central schema-42 test database fixture", () => {
   });
 
   it("copies rows from a verified schema-42 fixture into a real pre-binding image", async () => {
-    const schema42 = await createSchema42TestDatabase({ seedP38 });
+    const schema42 = await createSchema42TestDatabase({ seedV38 });
     const p32Filename = join(schema42.directory, "historical-p32.sqlite");
     try {
       const source = new DatabaseSync(schema42.databaseFilename, {
@@ -274,7 +274,7 @@ describe("central schema-42 test database fixture", () => {
   });
 
   it("uses , privileged , standalone –and reopens as a no-op", async () => {
-    const database = await createSchema42TestDatabase({ seedP38 });
+    const database = await createSchema42TestDatabase({ seedV38 });
     try {
       expect(database.databaseFilename).not.toBe(database.p39ReportFilename);
       expect(existsSync(database.p39ReportFilename)).toBe(true);
@@ -356,7 +356,7 @@ describe("central schema-42 test database fixture", () => {
         Effect.gen(function* () {
           const sql = yield* SqlClient;
           const applied = yield* runMigrations([
-            P42_PROJECT_RESOURCE_SOURCE_MIGRATION,
+            V42_PROJECT_RESOURCE_SOURCE_MIGRATION,
           ]);
           const version = yield* sql.unsafe<{ user_version: number }>(
             "PRAGMA user_version",

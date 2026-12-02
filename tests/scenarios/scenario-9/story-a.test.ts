@@ -1,15 +1,15 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  P12_MIGRATIONS,
   runMigrations,
+  V12_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { runRecovery } from "../../../packages/execution-runtime/src/index.js";
 import {
-  makeP7App,
+  makeV7App,
   p7SeedProject,
   p7TestPrincipal,
-  runP7,
+  runV7,
 } from "../../support/consumer-harness.js";
 import { labeled } from "../../support/harness-api.js";
 import {
@@ -32,9 +32,9 @@ describe("-acceptance", () => {
     expect(
       labeled("story-A-recovery-visibility-gate", "crash-injected").guarantee,
     ).toBe("crash-injected");
-    await runP7(
+    await runV7(
       Effect.gen(function* () {
-        yield* runMigrations(P12_MIGRATIONS);
+        yield* runMigrations(V12_MIGRATIONS);
         yield* p7SeedProject;
         yield* INSERT_EXECUTION(EXE_SA_DIRTY, "t");
         yield* INSERT_INVOCATION("tin_sa_non", EXE_SA_DIRTY, "NonIdempotent");
@@ -65,7 +65,7 @@ describe("-acceptance", () => {
         expect(yield* countEventsFor(EXE_SA_DIRTY, "ExecutionSettled")).toBe(0);
         expect(yield* countEventsFor(EXE_SA_CLEAN, "ExecutionSettled")).toBe(1);
       }),
-      makeP7App(durableFile("a")),
+      makeV7App(durableFile("a")),
     );
   });
 });

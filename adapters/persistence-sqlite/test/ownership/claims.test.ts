@@ -7,7 +7,7 @@ import {
 import { it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { describe, expect } from "vitest";
-import { P1_MIGRATIONS, runMigrations } from "../../src/index.js";
+import { runMigrations, V1_MIGRATIONS } from "../../src/index.js";
 import {
   address,
   claim,
@@ -22,7 +22,7 @@ describe("ownership write service", () => {
   it.effect("writes claims and records the observed environment revision", () =>
     Effect.gen(function* () {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P1_MIGRATIONS);
+        yield* runMigrations(V1_MIGRATIONS);
         yield* seed;
         const ownership = yield* OwnershipWriteService;
         const revisions = yield* EnvironmentRevisionStore;
@@ -54,7 +54,7 @@ describe("ownership write service", () => {
   it.effect("rejects overlapping active claims", () =>
     Effect.gen(function* () {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P1_MIGRATIONS);
+        yield* runMigrations(V1_MIGRATIONS);
         yield* seed;
         const ownership = yield* OwnershipWriteService;
         yield* ownership.resolveAndWrite(
@@ -78,7 +78,7 @@ describe("ownership write service", () => {
   it.effect("allows a new claim once the conflicting claim is released", () =>
     Effect.gen(function* () {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P1_MIGRATIONS);
+        yield* runMigrations(V1_MIGRATIONS);
         yield* seed;
         const ownership = yield* OwnershipWriteService;
         const repository = yield* ResourceOwnershipRepository;
@@ -103,7 +103,7 @@ describe("ownership write service", () => {
   it.effect("fails with ResourceResolutionStale when the revision moved", () =>
     Effect.gen(function* () {
       const program = Effect.gen(function* () {
-        yield* runMigrations(P1_MIGRATIONS);
+        yield* runMigrations(V1_MIGRATIONS);
         yield* seed;
         const revisions = yield* EnvironmentRevisionStore;
         const ownership = yield* OwnershipWriteService;
