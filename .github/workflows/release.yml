@@ -230,13 +230,14 @@ jobs:
           "${bin_dir}/arbor" --version
           "${bin_dir}/arbor" --help >/dev/null
 
-          # Doctor exits 1 when no model config or sandbox authority is present
-          # yet; verify it exits cleanly (0 or 1, never a crash/signal) with the
-          # bundled runtime and reports app + storage ready in English locale.
+          # Doctor exits 3 (EXIT_CODES.ENV_NOT_READY) when no model config or
+          # sandbox authority is present yet; verify it exits cleanly (0 or 3,
+          # never a crash/signal) with the bundled runtime and reports app +
+          # storage ready in English locale.
           doctor_rc=0
           doctor_out="$("${bin_dir}/arbor" doctor --lang en --data-dir "$data_dir" 2>&1)" || doctor_rc=$?
           printf '%s\n' "$doctor_out"
-          if [ "$doctor_rc" -ne 0 ] && [ "$doctor_rc" -ne 1 ]; then
+          if [ "$doctor_rc" -ne 0 ] && [ "$doctor_rc" -ne 3 ]; then
             echo "Unexpected arbor doctor exit code: $doctor_rc" >&2
             exit 1
           fi
