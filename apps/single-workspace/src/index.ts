@@ -7,7 +7,6 @@ export type {
 export {
   buildSingleWorkspaceLayer,
   CURRENT_MIGRATIONS,
-  makeProductionWindowsSandboxProcessPort,
   P12_MIGRATIONS,
   P16_MIGRATIONS,
   P17_MIGRATIONS,

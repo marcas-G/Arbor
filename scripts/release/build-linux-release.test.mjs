@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { recordDeploymentBuild } from "../user-runtime.mjs";
 import {
   ALLOWED_BUNDLE_SRC_TS,
+  ARBOR_BIN_WRAPPER,
   assertReleaseBundleClean,
   assertReleaseBundleStructure,
   buildBundleReleaseManifest,
@@ -48,6 +49,8 @@ function createCleanBundleFixture(bundle) {
     "runtime/LICENSE",
     "scripts/start-user.mjs",
     "scripts/user-runtime.mjs",
+    "scripts/cli/i18n-cli.mjs",
+    "scripts/cli/upgrade-cli.mjs",
     "apps/web/dist/index.html",
     "apps/single-workspace/dist/main.js",
     ...ALLOWED_BUNDLE_SRC_TS,
@@ -195,6 +198,10 @@ test("assertReleaseBundleClean accepts clean bundles and rejects forbidden resid
         rel: "apps/single-workspace/node_modules/@arbor/sandbox-worktree/dist/index.js",
       },
       {
+        label: "sandbox-windows package",
+        rel: "apps/single-workspace/node_modules/@arbor/sandbox-windows/dist/index.js",
+      },
+      {
         label: "worker-transport package",
         rel: "apps/single-workspace/node_modules/@arbor/worker-transport/dist/index.js",
       },
@@ -232,6 +239,20 @@ test("assertReleaseBundleClean accepts clean bundles and rejects forbidden resid
         `Expected rejection for ${item.label}`,
       );
     }
+
+    // devDependencies from pnpm deploy --prod (e.g. @arbor/testkit) are allowed
+    // when not installed in node_modules, while runtime dependencies are rejected.
+    const devDepAllowedDir = join(root, "dev-dep-allowed");
+    createCleanBundleFixture(devDepAllowedDir);
+    writeFileSync(
+      join(devDepAllowedDir, "apps/single-workspace/package.json"),
+      JSON.stringify({
+        name: "@arbor/single-workspace",
+        dependencies: { "@arbor/domain": "workspace:*" },
+        devDependencies: { "@arbor/testkit": "workspace:*" },
+      }),
+    );
+    assertReleaseBundleClean(devDepAllowedDir);
 
     // Forbidden dependency declared in package.json
     const badPkgDir = join(root, "bad-pkg-dep");
@@ -469,3 +490,61 @@ function sha256FileForTest(file) {
     .trim()
     .split(/\s+/u)[0];
 }
+
+test("assertReleaseBundleStructure requires scripts/cli/{i18n-cli,upgrade-cli}.mjs", () => {
+  for (const requiredCli of [
+    "scripts/cli/i18n-cli.mjs",
+    "scripts/cli/upgrade-cli.mjs",
+  ]) {
+    withTempDir((dir) => {
+      createCleanBundleFixture(dir);
+      rmSync(join(dir, requiredCli));
+      assert.throws(
+        () => assertReleaseBundleStructure(dir),
+        new RegExp(requiredCli.replaceAll("/", "\\/")),
+      );
+    });
+  }
+});
+
+test("bin/arbor wrapper dereferences absolute and relative symlinks to locate ARBOR_INSTALL_ROOT", () => {
+  if (process.platform === "win32") return;
+  withTempDir((root) => {
+    const installRoot = join(root, "share/arbor");
+    const binDir = join(root, "local/bin");
+    mkdirSync(join(installRoot, "bin"), { recursive: true });
+    mkdirSync(join(installRoot, "runtime/bin"), { recursive: true });
+    mkdirSync(join(installRoot, "scripts"), { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+
+    writeFileSync(join(installRoot, "bin/arbor"), ARBOR_BIN_WRAPPER, {
+      mode: 0o755,
+    });
+    writeFileSync(
+      join(installRoot, "runtime/bin/node"),
+      '#!/bin/sh\nprintf "SCRIPT=%s ARGS=%s\\n" "$1" "$2"\n',
+      { mode: 0o755 },
+    );
+    writeFileSync(join(installRoot, "scripts/start-user.mjs"), "// stub\n");
+
+    const absLink = join(binDir, "arbor-abs");
+    symlinkSync(join(installRoot, "bin/arbor"), absLink);
+    const absOut = execFileSync(absLink, ["--version"], {
+      encoding: "utf8",
+    }).trim();
+    assert.equal(
+      absOut,
+      `SCRIPT=${join(installRoot, "scripts/start-user.mjs")} ARGS=--version`,
+    );
+
+    const relLink = join(binDir, "arbor-rel");
+    symlinkSync("../../share/arbor/bin/arbor", relLink);
+    const relOut = execFileSync(relLink, ["--help"], {
+      encoding: "utf8",
+    }).trim();
+    assert.equal(
+      relOut,
+      `SCRIPT=${join(installRoot, "scripts/start-user.mjs")} ARGS=--help`,
+    );
+  });
+});

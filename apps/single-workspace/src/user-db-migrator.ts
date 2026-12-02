@@ -17,7 +17,6 @@ import {
   P38_MIGRATIONS,
   runMigrations,
   runP39SqliteMaintenance,
-  splitStatements,
   layer as sqliteLayer,
 } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
@@ -27,6 +26,8 @@ import {
   verifyManagedBackup,
 } from "./backup-manager.js";
 import { withMaintenance } from "./user-data-backup.js";
+
+export const PUBLIC_RELEASE_BASELINE_SCHEMA_VERSION = 59 as const;
 
 export type UserDbMigrationErrorCode =
   | "unreleased-dev-database-unsupported"
@@ -285,28 +286,26 @@ const applyStagedMigrations = async (input: {
       source.close();
     }
 
+    for (const migration of input.pending) {
+      input.beforeApplyMigration?.(migration);
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.provide(
+            runMigrations([migration], {
+              allowOfflineOnly: true,
+              migrationContext: { capturedAt: input.now },
+            }),
+            sqliteLayer({ filename: stagingDb }),
+          ),
+        ),
+      );
+    }
+
     const db = new DatabaseSync(stagingDb);
     try {
       db.exec(
         "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; BEGIN IMMEDIATE",
       );
-      for (const migration of input.pending) {
-        input.beforeApplyMigration?.(migration);
-        const versionRow = db.prepare("PRAGMA user_version").get() as {
-          user_version: number;
-        };
-        const actual = Number(versionRow?.user_version ?? 0);
-        const required = migration.requiresUserVersion ?? migration.id - 1;
-        if (actual !== required) {
-          throw new Error(
-            `migration ${migration.id} requires user_version ${required}, found ${actual}`,
-          );
-        }
-        for (const statement of splitStatements(migration.sql)) {
-          db.exec(statement);
-        }
-        db.exec(`PRAGMA user_version = ${migration.id}`);
-      }
       db.prepare(
         `UPDATE arbor_release_lineage
             SET release_version = ?
@@ -401,7 +400,7 @@ export const migrateUserDatabase = async (
 
   if (
     inspection.baselineSchemaVersion === undefined ||
-    inspection.baselineSchemaVersion < CURRENT_SCHEMA_VERSION ||
+    inspection.baselineSchemaVersion < PUBLIC_RELEASE_BASELINE_SCHEMA_VERSION ||
     inspection.baselineSchemaVersion > inspection.userVersion
   ) {
     throw new UserDbMigrationError("migration-plan-invalid", {

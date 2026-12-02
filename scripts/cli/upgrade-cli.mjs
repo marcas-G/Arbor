@@ -4,16 +4,33 @@ import { pathToFileURL } from "node:url";
 import { readRuntime } from "../user-runtime.mjs";
 import { formatCliMessage } from "./i18n-cli.mjs";
 
-const readTargetVersion = (root) => {
-  try {
-    const raw = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
-    if (typeof raw?.version === "string" && raw.version !== "0.0.0") {
-      return raw.version;
+export const readTargetVersion = (root) => {
+  for (const filename of ["RELEASE_MANIFEST.json", "package.json"]) {
+    try {
+      const raw = JSON.parse(readFileSync(resolve(root, filename), "utf8"));
+      if (
+        typeof raw?.version === "string" &&
+        raw.version.length > 0 &&
+        raw.version !== "0.0.0"
+      ) {
+        return raw.version;
+      }
+    } catch {
+      // Installed bundles omit repo-root package.json; checkouts omit RELEASE_MANIFEST.json.
     }
-  } catch {
-    // Fallback below if package.json cannot be read.
   }
   return "1.0.0";
+};
+
+export const resolvePersistenceSqliteDistPath = (root) => {
+  const candidates = [
+    resolve(
+      root,
+      "apps/single-workspace/node_modules/@arbor/persistence-sqlite/dist/index.js",
+    ),
+    resolve(root, "adapters/persistence-sqlite/dist/index.js"),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
 };
 
 export const runUpgradeCli = async ({
@@ -52,11 +69,8 @@ export const runUpgradeCli = async ({
     root,
     "apps/single-workspace/dist/user-db-migrator.js",
   );
-  const sqliteDistPath = resolve(
-    root,
-    "adapters/persistence-sqlite/dist/index.js",
-  );
-  if (!existsSync(migratorPath) || !existsSync(sqliteDistPath)) {
+  const sqliteDistPath = resolvePersistenceSqliteDistPath(root);
+  if (!existsSync(migratorPath) || sqliteDistPath === null) {
     stderr(`${formatCliMessage("cli.upgrade.buildFailed", locale)}\n`);
     return 1;
   }

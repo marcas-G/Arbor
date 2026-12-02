@@ -29,14 +29,14 @@ import type {
   WorktreeRecord,
 } from "@arbor/ports";
 import { TransactionScope } from "@arbor/ports";
+import { Effect, Option } from "effect";
 import {
   encodeWindowsNativeArtifactManifestV1,
   fixedWindowsNativeProductionArtifactPaths,
   WINDOWS_NATIVE_PROCESS_HOST_COMPILER_ARGUMENTS_V1,
   type WindowsNativeArtifactManifestV1,
   type WindowsNativeQualificationIo,
-} from "@arbor/sandbox-windows";
-import { Effect, Option } from "effect";
+} from "../../../adapters/sandbox-windows/src/index.js";
 import { sandboxPolicyCurrentHostV1 } from "../src/current-sandbox-authority-snapshot-port.js";
 import type { SandboxPolicyDecisionPreparationDependencies } from "../src/sandbox-policy-decision-preparation.js";
 import { makeSandboxPolicyDecisionPreparation } from "../src/sandbox-policy-decision-preparation.js";

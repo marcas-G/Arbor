@@ -119,14 +119,14 @@ describe("offline –schema-upgrade CLI", () => {
     const kats = schemaUpgradeDescriptorPinKats();
     expect(kats.map(({ version }) => version)).toEqual([
       37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54,
-      55, 56, 57, 58,
+      55, 56, 57, 58, 59,
     ]);
     expect(kats.map(({ requiresUserVersion }) => requiresUserVersion)).toEqual([
       36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
-      54, 55, 56, 57,
+      54, 55, 56, 57, 58,
     ]);
     expect(kats.map(({ sha256 }) => sha256)).toEqual(
-      descriptorHashesThrough(58),
+      descriptorHashesThrough(59),
     );
   });
 
@@ -159,7 +159,7 @@ describe("offline –schema-upgrade CLI", () => {
     };
     try {
       let reopenedEvidence:
-        | { readonly userVersion: 58; readonly reopenedReadOnly: true }
+        | { readonly userVersion: 59; readonly reopenedReadOnly: true }
         | undefined;
       await runSchemaUpgrade(args, {
         afterLatestVersionNoOpVerification: (evidence) => {
@@ -167,18 +167,18 @@ describe("offline –schema-upgrade CLI", () => {
         },
       });
       expect(reopenedEvidence).toEqual({
-        userVersion: 58,
+        userVersion: 59,
         reopenedReadOnly: true,
       });
-      expect(readUserVersion(args.database)).toBe(58);
+      expect(readUserVersion(args.database)).toBe(59);
       expect(readSchemaUpgradeManifest(args.copyManifest).header.mode).toBe(
         "fresh",
       );
       expect(lastManifestRecord(args)).toMatchObject({
         kind: "Committed",
-        step: "0058",
-        fromVersion: 57,
-        toVersion: 58,
+        step: "0059",
+        fromVersion: 58,
+        toVersion: 59,
       });
     } finally {
       removeP39PrivateTestDirectory(directory);
@@ -203,22 +203,22 @@ describe("offline –schema-upgrade CLI", () => {
       expect(
         readUserVersion(args.database),
         `prepared=${JSON.stringify(preparedVersions)}; committed=${JSON.stringify(committedVersions)}; records=${JSON.stringify(readSchemaUpgradeManifest(args.copyManifest).records.map(({ record }) => record))}`,
-      ).toBe(58);
+      ).toBe(59);
       expect(readUserVersion(sourceFixture.databaseFilename)).toBe(50);
       const committed = lastManifestRecord(args);
       expect(committed).toMatchObject({
         kind: "Committed",
-        step: "0058",
-        fromVersion: 57,
-        toVersion: 58,
+        step: "0059",
+        fromVersion: 58,
+        toVersion: 59,
       });
       const digest = logicalSqliteDigest(args.database);
       await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-      expect(readUserVersion(args.database)).toBe(58);
+      expect(readUserVersion(args.database)).toBe(59);
       expect(logicalSqliteDigest(args.database)).toBe(digest);
       expect(lastManifestRecord(args)).toMatchObject({
         kind: "Committed",
-        step: "0058",
+        step: "0059",
       });
     } finally {
       sourceFixture.cleanup();
@@ -245,13 +245,13 @@ describe("offline –schema-upgrade CLI", () => {
       await runSchemaUpgrade(args, {
         afterDatabaseCommit: (version) => committedVersions.push(version),
       });
-      expect(committedVersions.slice(-10)).toEqual([
-        49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+      expect(committedVersions.slice(-11)).toEqual([
+        49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
       ]);
       expect(readUserVersion(sourceFixture.databaseFilename)).toBe(48);
-      expect(readUserVersion(args.database)).toBe(58);
+      expect(readUserVersion(args.database)).toBe(59);
       expect(sqliteSchemaSignature(args.database)).toBe(
-        "0f61a574b8f7128071a3b3306a973103b362064cf825d20ac174e01708129801",
+        "09fcbbffa188957e9a833c28c351a8d83282afd82387440158938735bf71f4b7",
       );
       withReadOnlyTarget(args.database, (target) => {
         expect(target.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -269,9 +269,9 @@ describe("offline –schema-upgrade CLI", () => {
       );
       expect(records.at(-1)).toMatchObject({
         kind: "Committed",
-        step: "0058",
-        fromVersion: 57,
-        toVersion: 58,
+        step: "0059",
+        fromVersion: 58,
+        toVersion: 59,
       });
     } finally {
       sourceFixture.cleanup();
@@ -436,7 +436,7 @@ describe("offline –schema-upgrade CLI", () => {
           boundary === "before commit" ? 48 : 49,
         );
         await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-        expect(readUserVersion(args.database)).toBe(58);
+        expect(readUserVersion(args.database)).toBe(59);
         expect(readUserVersion(sourceFixture.databaseFilename)).toBe(48);
       } finally {
         sourceFixture.cleanup();
@@ -446,10 +446,10 @@ describe("offline –schema-upgrade CLI", () => {
     600_000,
   );
 
-  it("upgrades an exact schema-51 source through backfill and accepts schema-58 exact no-op", async () => {
+  it("upgrades an exact schema-51 source through backfill and accepts schema-59 exact no-op", async () => {
     const sourceFixture = await createSchema51TestDatabase();
     await runSchema51BackfillQualification(sourceFixture, () =>
-      createSchema42TestDatabase({ targetSchemaVersion: 58 }),
+      createSchema42TestDatabase({ targetSchemaVersion: 59 }),
     );
   }, 600_000);
 
@@ -516,7 +516,7 @@ describe("offline –schema-upgrade CLI", () => {
         const targetDigest = logicalSqliteDigest(args.database);
         await runSchemaUpgrade({ ...args, mode: "resume-copy" });
         expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-        expect(readUserVersion(args.database)).toBe(58);
+        expect(readUserVersion(args.database)).toBe(59);
       },
     );
   }, 600_000);
@@ -580,7 +580,7 @@ describe("offline –schema-upgrade CLI", () => {
       try {
         await seedVersion38(args.sourceDatabase as string);
         let reopenedEvidence:
-          | { readonly userVersion: 58; readonly reopenedReadOnly: true }
+          | { readonly userVersion: 59; readonly reopenedReadOnly: true }
           | undefined;
         await runSchemaUpgrade(args, {
           ...(version38PreviewCache.template === undefined
@@ -591,16 +591,16 @@ describe("offline –schema-upgrade CLI", () => {
           },
         });
         expect(reopenedEvidence).toEqual({
-          userVersion: 58,
+          userVersion: 59,
           reopenedReadOnly: true,
         });
-        expect(readUserVersion(args.database)).toBe(58);
+        expect(readUserVersion(args.database)).toBe(59);
         expect(readUserVersion(args.sourceDatabase as string)).toBe(38);
         expect(lastManifestRecord(args)).toMatchObject({
           kind: "Committed",
-          step: "0058",
-          fromVersion: 57,
-          toVersion: 58,
+          step: "0059",
+          fromVersion: 58,
+          toVersion: 59,
         });
       } finally {
         removeP39PrivateTestDirectory(directory);

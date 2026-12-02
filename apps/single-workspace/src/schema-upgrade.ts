@@ -44,7 +44,7 @@ export {
  */
 export const schemaUpgradeDescriptorPinKats =
   (): ReadonlyArray<SchemaUpgradeDescriptorPinKat> =>
-    Array.from({ length: 22 }, (_, index) => index + 37).map((version) => {
+    Array.from({ length: 23 }, (_, index) => index + 37).map((version) => {
       validateDescriptorPin(version);
       return {
         version,
