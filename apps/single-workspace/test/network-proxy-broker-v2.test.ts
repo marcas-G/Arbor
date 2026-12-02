@@ -283,9 +283,33 @@ describe("network proxy broker v2", () => {
       expect(Buffer.byteLength(shortBroker.socketPath)).toBeLessThanOrEqual(
         104,
       );
+      expect(shortBroker.socketDirectory.startsWith(join(dataDir, "nb"))).toBe(
+        true,
+      );
     } finally {
       await shortBroker.close();
     }
+  });
+
+  it("never falls back to tmpdir() when explicit socketBaseDirectory and env dirs are unset or too long (BE-P1-08)", async () => {
+    const longBase = await makeTempDir("arbor-long-only-");
+    const deepDir = join(
+      longBase,
+      "x".repeat(40),
+      "y".repeat(40),
+      "z".repeat(40),
+    );
+    await mkdir(deepDir, { recursive: true });
+    vi.stubEnv("ARBOR_DATA_DIR", deepDir);
+    vi.stubEnv("ARBOR_RUNTIME_DIR", deepDir);
+    vi.stubEnv("XDG_RUNTIME_DIR", deepDir);
+    vi.stubEnv("HOME", deepDir);
+    await expect(
+      openNetworkProxyBrokerV2(enabledPolicy, {
+        socketBaseDirectory: deepDir,
+        upstreamProxy: null,
+      }),
+    ).rejects.toThrow("sandbox/network-socket-path-too-long");
   });
 
   it("wires optional per-project git credential socket into the broker binding", async () => {

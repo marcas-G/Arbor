@@ -105,14 +105,27 @@ export const validateBrokerExtraSockets = (binding: {
   );
 };
 
-const immutableToolchainSubtrees = ["/etc/alternatives", "/etc/ssl"] as const;
+const immutableToolchainSubtrees = [
+  "/etc/alternatives",
+  "/etc/ssl",
+  "/etc/pki",
+  "/etc/ca-certificates",
+] as const;
 
-/** Check admitted project mounts (fail-closed) and mutable host config trees. */
+/** Check read-only admitted host mounts (fail-closed) and read-only host config
+ * subtrees. Writable workspace mounts are intentionally excluded so stray
+ * sockets or unreadable subdirectories inside a project tree never block
+ * `shell` execution with a synchronous full-workspace crawl. */
 export const findHostSocketInMounts = (
-  roots: ReadonlyArray<{ readonly root: string }>,
+  roots: ReadonlyArray<{
+    readonly root: string;
+    readonly access?: "ReadOnly" | "ReadWrite";
+  }>,
 ): string | undefined =>
   findHostSocketInDirectories(
-    roots.map((entry) => entry.root),
+    roots
+      .filter((entry) => entry.access !== "ReadWrite")
+      .map((entry) => entry.root),
     { failClosedOnUnreadable: true },
   ) ??
   findHostSocketInDirectories(immutableToolchainSubtrees, {

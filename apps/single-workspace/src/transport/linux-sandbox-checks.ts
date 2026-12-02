@@ -415,7 +415,7 @@ export const checkLinuxSandboxEnvironment = async (input: {
     await runCase("file-outside-denied", async () =>
       success(
         await run(
-          "const fs=require('node:fs'),a=require('node:assert/strict');a.equal(fs.existsSync(process.argv[1]),false);a.equal(fs.existsSync('/etc/passwd'),false);a.equal(fs.existsSync('/home'),false);",
+          "const fs=require('node:fs'),a=require('node:assert/strict');a.equal(fs.existsSync(process.argv[1]),false);a.equal(fs.existsSync('/etc/shadow'),false);a.equal(fs.existsSync('/home'),false);",
           { args: [outside] },
         ),
       ),
@@ -444,7 +444,7 @@ export const checkLinuxSandboxEnvironment = async (input: {
       return outcomes;
     });
     await runCase("socket-outside-denied", async () => {
-      const mountSocketPath = join(workspace, "host.sock");
+      const mountSocketPath = join(shared, "host.sock");
       const mountHost = createServer((socket) => {
         socket.destroy();
       });

@@ -8,7 +8,7 @@ import {
   request as sendHttpRequest,
 } from "node:http";
 import { createConnection, type Socket } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { type Duplex, pipeline } from "node:stream";
 import { connect as tlsConnect } from "node:tls";
@@ -30,7 +30,6 @@ import {
   type UpstreamProxySettings,
   validateEgressAnswersV2,
 } from "./network-egress.js";
-import type { NetworkProxyBrokerDependencies } from "./network-proxy-broker.js";
 import { NETWORK_PROXY_HELPER_PATH } from "./network-proxy-helper.js";
 
 export type { UpstreamProxySettings };
@@ -43,8 +42,11 @@ const MAX_SUN_PATH_BYTES = 104;
 const CONNECT_PATTERN =
   /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*):443$/u;
 
-export interface NetworkProxyBrokerV2Dependencies
-  extends Pick<NetworkProxyBrokerDependencies, "resolveAll"> {
+export interface NetworkProxyBrokerV2Dependencies {
+  readonly resolveAll?: (
+    hostname: string,
+    signal: AbortSignal,
+  ) => Promise<ReadonlyArray<string>>;
   /** T2 transport fixture only. Production always dials validated addresses. */
   readonly connect?: (options: {
     readonly host: string;
@@ -70,12 +72,13 @@ const resolveBrokerSocketDirectory = async (
   const envDataDir = process.env.ARBOR_DATA_DIR?.trim();
   const envRuntimeDir = process.env.ARBOR_RUNTIME_DIR?.trim();
   const xdgRuntimeDir = process.env.XDG_RUNTIME_DIR?.trim();
+  const home = homedir();
   const candidates = [
     explicitBase?.trim(),
     envRuntimeDir,
     envDataDir ? join(envDataDir, "nb") : undefined,
     xdgRuntimeDir ? join(xdgRuntimeDir, "arbor-nb") : undefined,
-    tmpdir(),
+    home ? join(home, ".local", "share", "Arbor", "nb") : undefined,
   ].filter((value): value is string => value !== undefined && value.length > 0);
 
   for (const base of candidates) {
@@ -89,9 +92,7 @@ const resolveBrokerSocketDirectory = async (
     }
     await rm(directory, { recursive: true, force: true });
   }
-  const fallback = await mkdtemp(join(tmpdir(), "nb-"));
-  await chmod(fallback, 0o700);
-  return fallback;
+  throw new Error("sandbox/network-socket-path-too-long");
 };
 
 /** Standard resolver shared with the independent qualification DNS fixture.

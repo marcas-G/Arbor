@@ -469,11 +469,10 @@ describe("unqualified native command boundary regression", () => {
       expect(child.stdout.trim()).toBe("native-build-ok");
     },
   );
-  it
-    .skipIf(process.env.ARBOR_RUN_NATIVE_POSIX !== "1")
-    .each(["ReadOnly" as const, "ReadWrite" as const])(
-    "rejects pre-existing host S_IFSOCK in a %s project mount before launch",
-    async (access) => {
+  it.skipIf(process.env.ARBOR_RUN_NATIVE_POSIX !== "1")(
+    "rejects pre-existing host S_IFSOCK in a ReadOnly project mount before launch",
+    async () => {
+      const access = "ReadOnly" as const;
       const root = makeRoot();
       const host = createServer((socket) => {
         socket.end("host-reached");

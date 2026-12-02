@@ -12,6 +12,7 @@ import {
   readlink,
   realpath,
   rm,
+  rmdir,
   symlink,
 } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -222,6 +223,7 @@ export const createVerificationInputCopy = async (input: {
   };
   const check = budget();
   let temporaryDirectory: string | undefined;
+  let verificationRunDirectory: string | undefined;
   let source: FileHandle | undefined;
   const directoryFlags =
     constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
@@ -271,7 +273,32 @@ export const createVerificationInputCopy = async (input: {
       fail("OverlappingDirectories");
     }
     source = await open(sourcePath, directoryFlags);
-    temporaryDirectory = await mkdtemp(join(runtimePath, "verification-"));
+    verificationRunDirectory = join(runtimePath, binding.verificationId);
+    try {
+      await mkdir(verificationRunDirectory, { mode: 0o700 });
+    } catch (error) {
+      if (
+        !(
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          error.code === "EEXIST"
+        )
+      ) {
+        fail("InputUnavailable");
+      }
+    }
+    const verificationRunStat = await lstat(verificationRunDirectory);
+    if (
+      !verificationRunStat.isDirectory() ||
+      verificationRunStat.isSymbolicLink() ||
+      (verificationRunStat.mode & 0o777) !== 0o700 ||
+      verificationRunStat.uid !== process.getuid?.() ||
+      (await realpath(verificationRunDirectory)) !== verificationRunDirectory
+    ) {
+      fail("UnsafeRuntimeDirectory");
+    }
+    temporaryDirectory = await mkdtemp(join(verificationRunDirectory, "copy-"));
     const copyRoot = join(temporaryDirectory, "project");
     await mkdir(copyRoot, { mode: 0o700 });
 
@@ -428,11 +455,13 @@ export const createVerificationInputCopy = async (input: {
       entries: captured.entries,
     });
     const ownedDirectory = temporaryDirectory;
+    const ownedVerificationDirectory = verificationRunDirectory;
     // Do not memoize a failed cleanup: stop/recovery may need to retry it.
     let disposed = false;
-    const dispose = () => {
+    const dispose = async () => {
       disposed = true;
-      return rm(ownedDirectory, { recursive: true, force: true });
+      await rm(ownedDirectory, { recursive: true, force: true });
+      await rmdir(ownedVerificationDirectory).catch(() => undefined);
     };
     const sourceIsCurrent = async (): Promise<boolean> => {
       if (disposed) return false;
@@ -466,6 +495,9 @@ export const createVerificationInputCopy = async (input: {
   } catch (cause) {
     if (temporaryDirectory !== undefined) {
       await rm(temporaryDirectory, { recursive: true, force: true });
+    }
+    if (verificationRunDirectory !== undefined) {
+      await rmdir(verificationRunDirectory).catch(() => undefined);
     }
     if (cause instanceof VerificationInputCopyError) throw cause;
     if (input.signal?.aborted === true) fail("Cancelled");

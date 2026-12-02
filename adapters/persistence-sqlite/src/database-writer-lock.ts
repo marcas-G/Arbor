@@ -93,15 +93,23 @@ const validateProtectedPaths = (
       return validateWindowsProtectedPaths(paths);
     }
     const currentUid = process.getuid?.();
+    const currentGid = process.getgid?.();
     if (currentUid === undefined) return false;
     for (const { path, kind, stat } of entries) {
       if (!isSupportedLocalFilesystem(path)) {
         return false;
       }
       const mode = Number(stat.mode & 0o7777n);
+      const worldWritable = (mode & 0o002) !== 0;
+      const groupWritable = (mode & 0o020) !== 0;
+      const allowedGroupWritable =
+        groupWritable &&
+        currentGid !== undefined &&
+        stat.gid === BigInt(currentGid);
       if (
         !sameOperatingSystemIdentity(`uid:${stat.uid}`, `uid:${currentUid}`) ||
-        (mode & 0o022) !== 0 ||
+        worldWritable ||
+        (groupWritable && !allowedGroupWritable) ||
         (kind === "directory" ? (mode & 0o100) === 0 : (mode & 0o200) === 0)
       ) {
         return false;
@@ -369,18 +377,25 @@ const normalizeForPlatform = (path: string): string => {
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 };
 
+const SUPPORTED_LOCAL_FILESYSTEM_TYPES = new Set([
+  0x0000ef53, // ext2/3/4
+  0x58465342, // XFS
+  0x9123683e, // Btrfs
+  0xf2f52010, // F2FS
+  0x2011bab0, // exFAT
+  0x00004d44, // FAT
+  0x794c7630, // overlayfs (OVERLAYFS_SUPER_MAGIC)
+  0x01021994, // tmpfs (TMPFS_MAGIC)
+  0x2fc12fc1, // ZFS (ZFS_SUPER_MAGIC)
+]);
+
+export const isSupportedLocalFilesystemType = (
+  filesystemType: number,
+): boolean => SUPPORTED_LOCAL_FILESYSTEM_TYPES.has(filesystemType);
+
 const isSupportedLocalFilesystem = (path: string): boolean => {
   try {
-    const filesystemType = statfsSync(path).type;
-    const supportedLocalTypes = new Set([
-      0x0000ef53, // ext2/3/4
-      0x58465342, // XFS
-      0x9123683e, // Btrfs
-      0xf2f52010, // F2FS
-      0x2011bab0, // exFAT
-      0x00004d44, // FAT
-    ]);
-    return supportedLocalTypes.has(filesystemType);
+    return isSupportedLocalFilesystemType(statfsSync(path).type);
   } catch {
     return false;
   }

@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -167,6 +174,64 @@ describe("secret-file adapter", () => {
     expect(result.missing).toBe("SecretNotFound");
     expect(result.escaped).toBe("SecretInaccessible");
     expect(result.expired).toBe("SecretExpired");
+  });
+
+  it("rejects direct symlinks and ancestor-directory symlink escapes with SecretInaccessible (BE-P1-14)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arbor-secret-symlink-root-"));
+    const outside = mkdtempSync(join(tmpdir(), "arbor-secret-symlink-out-"));
+    try {
+      const outsideSecret = join(outside, "stolen.txt");
+      writeFileSync(outsideSecret, "do-not-read");
+      symlinkSync(outsideSecret, join(root, "direct-link"));
+      symlinkSync(join(outside, "missing.txt"), join(root, "dangling-link"));
+      symlinkSync(outside, join(root, "dir-link"));
+      mkdirSync(join(root, "nested"));
+      writeFileSync(join(root, "nested", "valid"), "nested-secret");
+
+      const layer = SecretFileLive({ root });
+      const result = await Effect.runPromise(
+        Effect.provide(
+          Effect.gen(function* () {
+            const store = yield* SecretStorePort;
+            const direct = yield* Effect.flip(
+              store.resolve(secretRef("direct-link")),
+            );
+            const dangling = yield* Effect.flip(
+              store.resolve(secretRef("dangling-link")),
+            );
+            const ancestor = yield* Effect.flip(
+              store.resolve(secretRef("dir-link/stolen.txt")),
+            );
+            const valid = yield* store.resolve(secretRef("nested/valid"));
+            return {
+              direct: direct._tag,
+              dangling: dangling._tag,
+              ancestor: ancestor._tag,
+              valid: valid.reveal(),
+            };
+          }),
+          layer,
+        ) as Effect.Effect<
+          {
+            direct: string;
+            dangling: string;
+            ancestor: string;
+            valid: string;
+          },
+          unknown,
+          never
+        >,
+      );
+      expect(result).toEqual({
+        direct: "SecretInaccessible",
+        dangling: "SecretInaccessible",
+        ancestor: "SecretInaccessible",
+        valid: "nested-secret",
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 

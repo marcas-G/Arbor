@@ -8,9 +8,17 @@ import {
   runConversationResponseTrigger,
   runFormationConsumer,
   runVerificationSignalReconciliationSweep,
+  semanticRequestFingerprint,
   type VerificationConsumerDependencies,
 } from "@arbor/application";
-import { conversationResponseEpisode, type ProjectId } from "@arbor/domain";
+import {
+  type Actor,
+  type CommandId,
+  conversationResponseEpisode,
+  type ExecutionId,
+  type ProjectId,
+  type VerificationId,
+} from "@arbor/domain";
 import type {
   BlobStorePortService,
   ClockService,
@@ -24,6 +32,7 @@ import type {
   ExecutionRepositoryService,
   FormationFulfillmentStoreService,
   FormationProposalStoreService,
+  IdGeneratorService,
   InboxProjectionStoreService,
   OwnershipWriteService,
   ProjectRepositoryService,
@@ -45,7 +54,15 @@ import {
   publishConversationSettled,
   registerExecutionMessageLink,
 } from "../transport/conversation-progress-bridge.js";
+import {
+  cleanupOrphanVerificationDirectories,
+  MAX_ORPHAN_VERIFICATION_RETRIES,
+  resolveVerificationRuntimeDirectory,
+  shouldAutoRetryOrphanedVerification,
+} from "../verification-runtime-directory.js";
 import type { ProductionDaemonConfig } from "./daemon-types.js";
+
+export { MAX_ORPHAN_VERIFICATION_RETRIES };
 
 export const makeVerificationSignalReconciler = (deps: {
   readonly config: ProductionDaemonConfig;
@@ -492,6 +509,158 @@ export const processConversationProjectsTick = <R = never>(deps: {
         }
       }
     }
+  });
+
+export const makeOrphanVerificationRecovery = (deps: {
+  readonly sql: SqlClient;
+  readonly tx: TransactionPortService;
+  readonly verifications: VerificationRepositoryService;
+  readonly executions: ExecutionRepositoryService;
+  readonly gateway: CommandGatewayService;
+  readonly clock: ClockService;
+  readonly ids: IdGeneratorService;
+  readonly principal: ProductionDaemonConfig["principal"];
+  readonly runtimeDirectory?: string;
+}): Effect.Effect<
+  {
+    readonly cleanedDirectories: ReadonlyArray<string>;
+    readonly retriedVerificationIds: ReadonlyArray<string>;
+    readonly escalatedVerificationIds: ReadonlyArray<string>;
+  },
+  unknown
+> =>
+  Effect.gen(function* () {
+    const runtimeDirectory =
+      deps.runtimeDirectory ?? resolveVerificationRuntimeDirectory();
+    const openRows = yield* deps.sql.unsafe<{
+      readonly verification_id: string;
+      readonly project_id: string;
+    }>(
+      "SELECT verification_id, project_id FROM verifications WHERE state = 'Open' ORDER BY created_at, verification_id",
+    );
+    const activeVerificationIds = new Set<string>();
+    const retriedVerificationIds: string[] = [];
+    const escalatedVerificationIds: string[] = [];
+
+    for (const row of openRows) {
+      const verification = yield* deps.tx.transact(
+        deps.verifications.findById(row.verification_id as VerificationId),
+      );
+      if (Option.isNone(verification)) continue;
+      const v = verification.value;
+      const boundIds = v.verificationExecutionIds;
+      if (boundIds.length === 0) {
+        activeVerificationIds.add(String(v.verificationId));
+        continue;
+      }
+      let hasActiveExecution = false;
+      const settledIds: ExecutionId[] = [];
+      for (const executionId of boundIds) {
+        const execution = yield* deps.tx.transact(
+          deps.executions.findById(executionId),
+        );
+        if (
+          Option.isNone(execution) ||
+          execution.value.state.status === "Active"
+        ) {
+          hasActiveExecution = true;
+        } else {
+          settledIds.push(executionId);
+        }
+      }
+      if (hasActiveExecution) {
+        activeVerificationIds.add(String(v.verificationId));
+        continue;
+      }
+      const workVerifications = yield* deps.tx.transact(
+        deps.verifications.listByWork(v.workId),
+      );
+      const priorRetries = workVerifications.filter(
+        (candidate) =>
+          candidate.targetWorkRevision === v.targetWorkRevision &&
+          candidate.verificationId !== v.verificationId,
+      ).length;
+      if (!shouldAutoRetryOrphanedVerification(priorRetries)) {
+        escalatedVerificationIds.push(String(v.verificationId));
+        continue;
+      }
+      const ownerWorkspaceId = v.ownerWorkspaceId;
+      if (ownerWorkspaceId === undefined || settledIds.length === 0) {
+        continue;
+      }
+      const commandId = yield* deps.ids.generate<CommandId>("CommandId");
+      const successorVerificationId =
+        yield* deps.ids.generate<VerificationId>("VerificationId");
+      const verifierExecutionId =
+        yield* deps.ids.generate<ExecutionId>("ExecutionId");
+      const now = yield* deps.clock.now();
+      const payload = {
+        workId: v.workId,
+        verificationId: v.verificationId,
+        expectedWorkRevision: v.targetWorkRevision,
+        summaryContent:
+          "Automatic startup recovery retry after orphaned verifier execution.",
+        successorVerificationId,
+        verifierExecutionId,
+      };
+      const projectId = row.project_id as ProjectId;
+      const actor = String(deps.principal) as Actor;
+      const outcome = yield* deps.gateway
+        .execute(
+          {
+            commandType: "RetryVerification",
+            commandId,
+            projectId,
+            actor,
+            issuedAt: now,
+            payload,
+          },
+          {
+            _tag: "System",
+            principal: deps.principal,
+            causationRef: `startup-orphan-verification-recovery:${v.verificationId}`,
+          },
+          {
+            _tag: "RetryVerificationAuthority",
+            principal: deps.principal,
+            commandId,
+            semanticRequestFingerprint: semanticRequestFingerprint({
+              commandType: "RetryVerification",
+              projectId,
+              actor,
+              schemaVersion: "1",
+              payload,
+            }),
+            projectId,
+            targetWorkspaceId: ownerWorkspaceId,
+            currentOwnerId: ownerWorkspaceId,
+            workId: v.workId,
+            expectedWorkRevision: v.targetWorkRevision,
+            verificationId: v.verificationId,
+            settledVerifierExecutionIds: settledIds,
+          },
+        )
+        .pipe(Effect.result);
+      if (
+        outcome._tag === "Success" &&
+        outcome.success.resolution._tag === "Committed"
+      ) {
+        retriedVerificationIds.push(String(v.verificationId));
+        activeVerificationIds.add(String(successorVerificationId));
+      }
+    }
+
+    const cleanedDirectories = yield* Effect.sync(() =>
+      cleanupOrphanVerificationDirectories(
+        runtimeDirectory,
+        activeVerificationIds,
+      ),
+    );
+    return {
+      cleanedDirectories,
+      retriedVerificationIds,
+      escalatedVerificationIds,
+    };
   });
 
 export type VerificationDeps = VerificationConsumerDependencies<never>;
