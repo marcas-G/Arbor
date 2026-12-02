@@ -1,163 +1,121 @@
+<div align="center">
+
 # Arbor
 
-[English](README.md) | **简体中文**
+**面向长期演进的编程 Agent 工作台——把注意力聚焦在任务划分与长期管理，而非反复照看临时会话。**
 
-[![Arbor CI](https://github.com/marcas-G/Arbor/actions/workflows/ci.yml/badge.svg)](https://github.com/marcas-G/Arbor/actions/workflows/ci.yml)
-[![Arbor CodeQL](https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml/badge.svg)](https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml)
-[![Arbor Nightly](https://github.com/marcas-G/Arbor/actions/workflows/nightly.yml/badge.svg)](https://github.com/marcas-G/Arbor/actions/workflows/nightly.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node.js 24.21.0](https://img.shields.io/badge/Node.js-24.21.0-339933?logo=node.js&logoColor=white)](.nvmrc)
-[![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-0969da)](CHANGELOG.md)
+将代码库划分为可长期演进的隔离工作区：Agent 各守边界并行开发、独立验证、跨中断延续上下文，只在关键决策、越界审批与最终 Diff 验收时唤起你的注意力。
 
-Arbor 是开源的 Linux 优先、本机单用户 coding agent，围绕长生命周期的 **Workspace** 与 **Work** 组织工程任务。它在用户选择的项目目录中接入真实大模型 Provider，完成文件读取与修改、受隔离命令执行、构建与测试、独立验证、审批治理，以及中断和重启后的干净恢复。
+<p>
+  <a href="https://github.com/marcas-G/Arbor/actions/workflows/ci.yml"><img src="https://github.com/marcas-G/Arbor/actions/workflows/ci.yml/badge.svg" alt="Arbor CI" /></a>
+  <a href="https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml"><img src="https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.0.0-0969da" alt="v1.0.0" /></a>
+</p>
 
-Arbor 不是仅支持对话的壳应用。对话只是进入可审计工程工作台的入口；真实 Provider、显式权限上限、隔离执行根目录与持久化状态跃迁共同约束每一次工程动作。
+<p>
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+
+</div>
 
 ---
 
-## 核心词汇（v2.0）
+## 为什么选择 Arbor？
+
+大多数编程 Agent 把软件工程塞进一次性对话线程；Arbor 把它组织为可长期演进、边界清晰、可委托与可审计的持久化工作区。
+
+| | 典型会话式编程 Agent | Arbor |
+|---|---|---|
+| **任务划分** | 所有改动挤在同一条脆弱的对话线程中 | 清晰的根工作区 + 隔离并行的子工作区（`git worktree` 或快照副本） |
+| **长期管理** | 会话结束即丢失上下文、约定与架构取舍 | 持久化工作区跨任务保留决策、边界、权限与演进历史 |
+| **你的注意力** | 反复提醒、逐条盯防与高频微管理 | 常规开发自主推进，仅在高风险审批、未知阻塞与最终 Diff 验收时打断你 |
+| **信任与恢复** | 仅靠提示词约束与自写自测 | Linux 操作系统级沙箱（`bwrap` + seccomp）、独立只读验证与崩溃原地恢复 |
+
+---
+
+## 工作方式
 
 ```text
-Workspace   长生命周期的责任主体，不是目录、会话或操作系统进程
-Work        阶段性结果要求：Open、Completed 或 Cancelled
-Execution   可恢复的执行片段；每个 Workspace 同一时刻仅有一个活动主执行
-Agent       运行时执行角色，不是持久化的长期实体
-核心不变量   Verification PASS != Parent Acceptance != Work Completed
+你（设定目标、划分任务边界、审批越界操作、验收最终 Diff）
+ │
+ ▼
+根工作区（长期统筹仓库目标与子任务分工）
+ ├── 子工作区 A（git worktree / 快照 · Linux 沙箱隔离）
+ ├── 子工作区 B（git worktree / 快照 · Linux 沙箱隔离）
+ └─► 独立验证（临时隔离副本 · 仅只读检查与测试命令）
+      └─► 上级与人工验收 ──► 合并变更
 ```
+
+- **清晰划分** — 为长期模块或并行特性分配独立的隔离工作区与权限上限，互不干扰。
+- **独立验证** — 每次提交验收的改动都在全新临时副本中仅用只读工具与测试命令独立校验。
+- **明确验收** — 验证通过只是评审依据，绝不绕过上级或人工验收而直接合并。
 
 ---
 
-## 核心能力与架构
-
-- **Linux 优先单用户运行时（`v1.0.0`，SQLite schema `59`）**：
-  - 基于 SQLite 与本地 Blob 的持久化存储（`arbor_release_lineage` 公开基线位于 schema `59`），提供跨进程写锁、离线副本升级以及备份/校验/恢复工具。
-  - 进程执行默认采用 fail-closed 的 `NativeOsSupportedOnly` 模式，由 Linux `bwrap` + seccomp BPF 沙箱提供隔离（`adapters/sandbox-native-posix`）。未通过资格检查的环境保持 `Disabled` 并展示诊断信息，绝不静默退回宿主直接执行。
-- **双轴 Workspace 权限模型与隔离执行根目录**：
-  - 每个 Workspace 统一实施双轴权限上限（`Sandbox Ceiling × Plan/Ask/Bypass`）。在合格 Linux 环境中，新 Workspace 自动初始化边界内的 `WorkspaceWrite × Enabled` 基础能力与默认 `Ask` 权限模式。授权跨任务与重启持久有效；Parent 只能在其自身当前上限内分配；用户撤权持续生效直至用户显式恢复。
-  - 执行根目录按角色隔离：Root Workspace 使用 `ProjectRootDirect`，Child Workspace 使用 `IsolatedGitWorktree` / `IsolatedSnapshotCopy`；临时子代理（`spawn_agent`）严格只读。
-- **四协议真实 Provider 支持与首次模型配置**：
-  - 首次启动的 `ModelSetupGate` 仅接受真实 Provider 配置，执行在线连通性检查后将凭据私有保存到本地（`0600` / `0700`）并重载进入工作台。配置缺失或失败时阻止启动任务；`adapters/provider-fake` 仅用于测试夹具，绝非运行时 fallback。
-  - 内置四大原生协议适配器（`openai`、`openai-responses`、`anthropic`、`gemini`），覆盖 OpenAI、Anthropic、Google Gemini、DeepSeek、Qwen、OpenRouter 及通用 OpenAI-compatible 端点。
-- **独立 Verification 与原子 Acceptance**：
-  - 独立验证基于临时副本设计（`${ARBOR_DATA_DIR}/verification-runs`），仅开放只读工具与测试用 `shell`（禁止源码写入工具）。
-  - `AcceptWorkOutcome` 在单一事务内原子完成 `Work`（Root Work 仅限人工验收；Child Work 由 Parent 验收并执行变更集范围守卫）。
-- **Web 工作台与 CLI**：
-  - `@arbor/web`：基于 React 19、TanStack Query、Tailwind CSS v4 与 Radix UI 构建的双语/双主题 Web 工作台，支持 WebSocket 实时失效刷新与 Attention/审批流程。
-  - `arbor` CLI（`scripts/start-user.mjs`）：支持后台守护进程管理（`open`、`start`、`status`、`stop`、`doctor`）、环境资格检查与安装（`check-environment`、`install-environment`）、schema 升级（`upgrade`）以及用户数据备份恢复（`backup`、`verify-backup`、`restore`）。
-- **六边形 Effect v4 包依赖图（DAG）**：
-  - 包含 27 个 TypeScript 后端/共享包（`packages/*`、`adapters/*`、`apps/single-workspace`）与 `@arbor/web`（共 28 个 workspace 包），由 AST 架构测试（`pnpm architecture`）和生产导入审计（`scripts/governance/audit-imports.mjs`）强制守卫。
-
-```text
-                        ┌────────────────────────┐
-                        │       apps/web         │
-                        │ React 19 + Query + UI  │
-                        └───────────┬────────────┘
-                                    │ HTTP / WS
-                        ┌───────────▼────────────┐
-                        │ apps/single-workspace  │
-                        │  composition + daemon  │
-                        └─────┬────────────┬─────┘
-                              │            │
-                ┌─────────────▼─┐        ┌─▼──────────────────┐
-                │  application  │        │ projection-runtime │
-                │  & runtimes   │        └─────────┬──────────┘
-                └───────┬───────┘                  │
-                        │ ports                    │ ports
-                ┌───────▼──────────────────────────▼──────────┐
-                │                   ports                     │
-                └───────┬──────────────────────────┬──────────┘
-                        │                          │
-                ┌───────▼───────┐        ┌─────────▼──────────┐
-                │    domain     │        │     adapters/*     │
-                │  (R = never)  │        │ SQLite/sandbox/LLM │
-                └───────────────┘        └────────────────────┘
-```
-
----
-
-## 快速开始（从源码运行）
+## 快速开始
 
 ### 环境要求
 
-- Linux（`x64` 或 `arm64`）
-- Node.js `24.21.0`（固定于 [`.nvmrc`](.nvmrc) 与 [`.node-version`](.node-version)）
-- `pnpm 12.4.2`（通过 [`package.json`](package.json) 的 `packageManager` 字段固定）
+- **Linux**（`x64` 或 `arm64`），需安装 **`bwrap`**（Bubblewrap）以启用原生系统沙箱
+- **Node.js `24.21.0`**（[`.nvmrc`](.nvmrc)）与 **`pnpm 12.4.2`**（[`package.json`](package.json)）
 
-### 安装与构建
+### 安装、构建与启动
 
 ```bash
+git clone https://github.com/marcas-G/Arbor.git && cd Arbor
 pnpm install --frozen-lockfile
-pnpm build
-pnpm --filter @arbor/web build
-```
-
-### 本地运行
-
-```bash
-# 用户后台启动入口（自动初始化 XDG 用户数据目录并打开浏览器工作台）
+pnpm build && pnpm --filter @arbor/web build
 node scripts/start-user.mjs open
-
-# 增量开发模式（TypeScript 构建 + daemon + Vite 热重载前端）
-pnpm dev
-
-# 本地前台 daemon（要求数据库已预先初始化）
-pnpm start
 ```
 
-> **提示：** 首次启动后请在 Web 界面配置真实模型 Provider，连通性检查通过后即可进入工作台选择或创建项目目录。`ARBOR_DB`、`ARBOR_CONFIG`、`ARBOR_PROJECT_ROOT` 及端口参数仅用于测试或高级部署，不是普通用户的默认启动步骤。
+首次启动会自动打开浏览器向导，配置真实模型服务商（**OpenAI**、**Anthropic**、**Google Gemini**，或 DeepSeek、Qwen、OpenRouter 等 **OpenAI 兼容接口**），通过连通性检测并将凭据私有保存至本地后进入工作台。
 
-### 备份与恢复
-
-执行备份前请先停止 Arbor。备份会一并保存 SQLite 数据库、内容 Blob 与项目目录登记（项目源码、Provider API 密钥和独立沙箱授权文件需单独保存，详见 [`docs/BACKUP_RESTORE.md`](docs/BACKUP_RESTORE.md)）：
+### 管理本地服务
 
 ```bash
-node scripts/start-user.mjs backup --to /path/to/backup-dir
-node scripts/start-user.mjs verify-backup --from /path/to/backup-dir
-node scripts/start-user.mjs restore --from /path/to/backup-dir --data-dir /path/to/new-data-dir
+node scripts/start-user.mjs start   # 后台启动服务
+node scripts/start-user.mjs status  # 查看运行状态
+node scripts/start-user.mjs stop    # 停止后台服务
 ```
 
-### 验证与测试命令
-
-```bash
-# 完整本地静态、单测、架构与 Web 门禁
-pnpm check
-
-# 分项检查
-pnpm lint
-pnpm typecheck
-pnpm architecture
-pnpm test
-pnpm --filter @arbor/web typecheck
-pnpm --filter @arbor/web build
-pnpm --filter @arbor/web test
-
-# 完整发布门禁（pnpm check + 真实进程功能测试套件）
-pnpm check:release
-```
-
-关于当前可执行状态、`v2.0` 收敛边界以及 Linux 发行资格验证证据，请参阅 [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) 与 [`docs/RELEASE_PROGRESS.md`](docs/RELEASE_PROGRESS.md)。
+可运行 `node scripts/start-user.mjs doctor` 检查本地环境就绪状态，或使用 `pnpm start`（前台启动）与 `pnpm dev`（热重载开发模式）。
 
 ---
 
-## 文档导航
+## 核心能力
 
-| 类别 | 文档 | 说明 |
+- **持久化工作区与并行隔离** — 将代码库拆分为长期演进的根工作区和并行子工作区（`git worktree` 或快照副本），Agent 各守边界协同开发且跨任务保留上下文。
+
+- **Linux 系统级强制沙箱** — 使用 `bwrap` + seccomp 隔离 Agent 命令执行，结合持久化工作区权限上限（`Plan` / `Ask` / `Bypass`）与默认 fail-closed 策略，而非仅依赖提示词约束。
+
+- **注意力优先的治理机制** — 常规编码任务自主完成，只在真正需要人类判断的节点生成待办队列：越界操作审批、未知阻塞决策与最终 Diff 验收。
+
+- **独立验证与显式验收** — 在临时隔离副本中仅使用只读工具与测试命令验证改动；测试通过绝不绕过上级或人工验收流程。
+
+- **多模型接入与本地可恢复运行时** — 原生支持 OpenAI、Anthropic、Google Gemini 与 OpenAI 兼容端点，配合本地 SQLite 持久化、崩溃原地恢复及内置[备份与恢复](docs/BACKUP_RESTORE.md)能力。
+
+---
+
+## 开发与文档
+
+贡献者可使用 `pnpm dev` 进行本地联调，并在提交 Pull Request 前运行完整发布门禁 `pnpm check:release`。
+
+| 类别 | 文档 | 内容说明 |
 |---|---|---|
-| 文档总览 | [`docs/README.md`](docs/README.md) | 产品、设计、工程规范与决策记录完整索引 |
-| 冻结设计链（v2.0） | [`docs/design/00-problem-goals.md`](docs/design/00-problem-goals.md) | 权威问题与目标定义，以及 `00`–`03` 规范设计链入口 |
-| 系统架构 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 当前实现导览、运行时边界与包依赖图概览 |
-| 当前状态 | [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) | 可执行基线、schema `59` 现状与诚实的资格边界 |
-| CI 架构 | [`docs/engineering/ci-architecture.md`](docs/engineering/ci-architecture.md) | 基于影响面的 PR / Main / Nightly / Release 流水线与分片设计 |
-| 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 变更生命周期、必跑门禁与评审规范 |
-| 仓库治理 | [`GOVERNANCE.md`](GOVERNANCE.md) | 权威地图、人工设计治理流程与线上分支保护 |
-| 安全策略 | [`SECURITY.md`](SECURITY.md) | 支持版本、安全边界与私有漏洞披露渠道 |
-| 变更日志 | [`CHANGELOG.md`](CHANGELOG.md) | 版本发布历史（`[1.0.0]` 与 `[Unreleased]`） |
-| 支持渠道 | [`SUPPORT.md`](SUPPORT.md) | 使用答疑、结构化 Issue 表单与安全上报路由 |
-| 行为准则 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Contributor Covenant v2.1 社区规范 |
-| 许可证 | [`LICENSE`](LICENSE) | MIT 许可证 |
+| 文档总览 | [`docs/README.md`](docs/README.md) | 产品、设计、工程实践与决策记录完整索引 |
+| 问题与目标 | [`docs/design/00-problem-goals.md`](docs/design/00-problem-goals.md) | 核心产品目标与规范设计链入口 |
+| 系统架构 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 运行时边界、包依赖结构与实现导览 |
+| 当前状态 | [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) | 当前可执行能力基线与诚实的发布边界 |
+| CI 架构 | [`docs/engineering/ci-architecture.md`](docs/engineering/ci-architecture.md) | 基于变更影响面的 PR / Main / Nightly / Release 流水线 |
+| 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 研发流程、必跑门禁与代码评审标准 |
+| 仓库治理 | [`GOVERNANCE.md`](GOVERNANCE.md) | 维护者权限、人工设计治理与分支保护机制 |
+| 安全策略 | [`SECURITY.md`](SECURITY.md) | 安全边界说明、支持版本与私有漏洞披露方式 |
+| 变更日志 | [`CHANGELOG.md`](CHANGELOG.md) | 版本发布历史与未发布变更 |
+| 支持渠道 | [`SUPPORT.md`](SUPPORT.md) | 使用答疑、Issue 提交规范与支持路由 |
+| 行为准则 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | 社区行为规范与协作准则 |
+| 许可证 | [`LICENSE`](LICENSE) | MIT 开源许可证 |
 
 ---
 
-## 许可证
-
-Arbor 采用 [MIT 许可证](LICENSE)。发行物捆绑的 Node.js 及第三方依赖保留其各自许可证。
+Arbor 基于 [MIT 许可证](LICENSE) 开源发布。
