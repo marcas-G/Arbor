@@ -1,8 +1,8 @@
-# Arbor 架构复杂度专项审阅报告（`5991b43e`）
+# Arbor 架构复杂度专项审阅报告（`7174b985`）
 
 ## 零、审阅基线与可复现元数据
 
-- **Git Commit**：`5991b43e9dc8d1ddc1e3c102a6e342c02e992797`（分支 `docs/refresh-architecture-audit`，工作树 dirty=`false`）
+- **Git Commit**：`7174b9859bbc9f770e0665fb24e1cd1b2a8d74c5`（分支 `fix/architecture-audit-accuracy`，工作树 dirty=`true`）
 - **复现命令**：`pnpm audit:architecture`
 - **工具版本（实装）**：Node `v24.21.0` · TypeScript `7.0.2` · `@babel/parser` `7.29.15` · `rev-dep` `rev-dep version 3.4.0` · `ast-grep` `ast-grep 0.51.3` · `jscpd` `5.4.3` · `knip` `6.49.0` · Biome `2.5.14`
 - **覆盖范围**：总追踪文件 `2502`，代码文件 `2210`（已解析 `2210`），生产 `src/` 文件 `962`（生产文件级可达 `939`），声明生产入口 `12`（缺失 `0`，失败关闭）
@@ -109,23 +109,23 @@
 
 ## 五、核心架构发现与责任重叠判断（共 5 项）
 
-### ARCH-01：CommandHandlerRegistry 存在多层历史阶段叠加供应路径
+### ARCH-01：CommandHandlerRegistry 存在多处声明，且静态分析尚未确认生产装配边（待核查）
 - **源码位置**：`apps/single-workspace/src/registry.ts:148, packages/application/src/command-handler-registry.ts:15`
 - **分析方法**：Effect DI Provider Graph & Production Assembly Graph
-- **证据**：2 个声明 Layer（其中 0 个装配入生产），跨越 application / execution-runtime / single-workspace。
-- **置信度**：`High`
-- **分析局限**：静态图仅证明多层包装存在，未包含运行时单次命令分发延迟开销测量（Unknown）。
-- **建议动作**：保留按领域分组的处理器模块，在组合根一次性装配单一 CommandHandlerRegistry，退役 P1/P2 阶段命名包装层。
-- **潜在风险**：需同步更新依赖 P1CommandHandlerRegistryLive / P2CommandHandlerRegistryLive 的集成测试夹具。
+- **证据**：共 2 个声明 Layer（makeSingleWorkspaceCommandHandlerRegistryLive、CommandHandlerRegistryLive），跨越 apps/single-workspace / packages/application；装配状态分布：Assembled=0、Unknown=1、Unassembled=1。不能仅凭声明数量大于 1 判定存在生产重复供应。
+- **置信度**：`Low`
+- **分析局限**：当前静态装配图未追踪到函数参数透传或工厂返回层的运行时提供边（0 个确认 Assembled），无法仅凭静态分析确认生产装配是否冗余。
+- **建议动作**：先核查组合根对 CommandHandlerRegistry 工厂层的实际调用与装配路径，区分正式生产工厂与通用辅助构造器，避免误判为历史重复包装。
+- **潜在风险**：若在未核实工厂装配边前直接删除辅助构造器（如 CommandHandlerRegistryLive），会破坏单测或组合根编译。
 
 ### ARCH-03：存在未在生产装配的 Effect Port 声明
 - **源码位置**：`packages/ports/src/environment-change.ts:41, packages/ports/src/provider/model-context.ts:143, packages/ports/src/sandbox-policy-requirement.ts:121, packages/ports/src/sandbox-process.ts:233, packages/ports/src/sandbox-provider-unavailable.ts:91, packages/ports/src/sandbox-provider-unavailable.ts:160, packages/ports/src/session.ts:7, packages/ports/src/tool-observation-replay-attention.ts:66`
 - **分析方法**：Port Inventory + Production Assembly Graph + AST Receiver-Bound Method Matrix
-- **证据**：packages/ports/src/ 共 112 个 Port，其中 9 个确认未装配（Unassembled），6 个动态/未知装配（Unknown）。
+- **证据**：packages/ports/src/ 共 112 个 Port，其中 9 个确认未装配（Unassembled，如 EnvironmentReProbePort、ControlToolCatalogPort、SandboxPolicyRequirementReadPort、TrustedLocalProcessPort、SandboxProviderUnavailableStore、SandboxOutcomeReadPort），6 个动态/未知装配（Unknown）。
 - **置信度**：`High`
-- **分析局限**：部分 Port 的 *Service 接口仍以普通参数传递（如 TrustedHostConfigurationSourceService），仅其 Context.Service Tag 未装配；动态注入的 Port 已单独标为 Unknown。
-- **建议动作**：逐一区分“远期预留接口”与“仅参数传递的接口”：保留仍在使用的 *Service 接口，清理确认废弃的 Context.Service Tag。
-- **潜在风险**：若误删仍被架构测试断言 .key 的预留 Port，会导致架构门禁失败。
+- **分析局限**：部分 Port 的 *Service 接口可能仍以普通参数传递或用于离线运维工具，仅其 Context.Service Tag 未接入主守护进程；动态注入的 Port 已单独标为 Unknown。
+- **建议动作**：逐项建立所有权分类（普通参数接口 / 动态装配 / 仅测试使用 / 历史遗留 / 远期预留），仅清理确认废弃的 Tag 与接口。
+- **潜在风险**：若误删仍被架构测试或离线运维 CLI 依赖的 Port，会导致门禁或工具链失败。
 
 ### ARCH-04：部分 Port 存在未调用或仅测试调用的方法（需按业务语义人工复核）
 - **源码位置**：`packages/ports/src/agent-loop-step.ts:237 (AgentLoopStepStore), packages/ports/src/assign-work-target-binding.ts:169 (AssignWorkTargetBindingRepository), packages/ports/src/assign-work-target-binding.ts:397 (RecoveryAttentionFactStore), packages/ports/src/attention-poll.ts:69 (AttentionPollStore), packages/ports/src/attention-projection.ts:316 (AttentionProjectionStore), packages/ports/src/command.ts:74 (CommandStore)`
@@ -146,10 +146,10 @@
 - **潜在风险**：过早合并无关服务会造成反向耦合，破坏最小权限（R-channel）可见性原则。
 
 ### ARCH-06：存在仅由测试入口可达的生产 src/ 文件
-- **源码位置**：`adapters/persistence-sqlite/src/environment-advancement.ts, apps/single-workspace/src/runtime/legacy-directive-handlers.ts, apps/single-workspace/src/runtime/legacy-governance-directive-handler.ts, apps/single-workspace/src/sandbox/sandbox-authority-v2-v3-provisioning.ts, apps/single-workspace/src/sandbox/sandbox-authority-v3-rotation.ts, packages/application/src/commands/dependency-transitions.ts, packages/application/src/environment-drift-startup.ts, packages/application/src/environment-impact-wake.ts`
+- **源码位置**：`adapters/persistence-sqlite/src/environment-advancement.ts, apps/single-workspace/src/runtime/legacy-directive-handlers.ts, apps/single-workspace/src/runtime/legacy-governance-directive-handler.ts, apps/single-workspace/src/sandbox/sandbox-authority-v2-v3-provisioning.ts, apps/single-workspace/src/sandbox/sandbox-authority-v3-rotation.ts, packages/application/src/commands/dependency-transitions.ts, packages/application/src/environment-drift-startup.ts, packages/application/src/environment-impact-wake.ts, packages/application/src/environment-impact.ts, packages/application/src/environment-staleness.ts, packages/application/src/inbox-consumption.ts, packages/application/src/wait-graph.ts`
 - **分析方法**：3-Level Production vs Test Reachability BFS (Fail-Closed Entrypoints)
-- **证据**：排除 testkit 与 fake provider 后，共 12 个生产 src/ 文件仅从测试入口可达（含 runtime-layer-factory.ts、legacy-directive-handlers.ts 等）。
+- **证据**：排除 testkit 与 fake provider 后，共 12 个生产 src/ 文件仅从测试入口可达（如 environment-advancement.ts、legacy-directive-handlers.ts、legacy-governance-directive-handler.ts、sandbox-authority-v2-v3-provisioning.ts、sandbox-authority-v3-rotation.ts）。
 - **置信度**：`High`
 - **分析局限**：动态字符串导入（non-literal import，全仓共 16 处）无法被静态 BFS 穷尽。
-- **建议动作**：将纯测试工厂（如 runtime-layer-factory.ts）迁入 packages/testkit；对其余受架构测试锁定的旧模块，按设计收敛计划分批退役。
-- **潜在风险**：多个文件被 tests/architecture/* 与 tests/scenario-* 显式断言存在，迁移需同步更新对应架构测试。
+- **建议动作**：逐一核查上述仅测试可达文件的动态导入与实际运行入口，区分纯测试夹具（迁入测试设施）、已废弃模块（退役）与需保留的运行入口。
+- **潜在风险**：部分文件可能被架构测试、场景测试或运行时动态路径引用，迁移或删除前需逐项确认调用链。

@@ -531,7 +531,15 @@ export function extractServiceLayerGraph({ reachability }) {
     .map(([service, list]) => ({
       service,
       declaredLayerCount: list.length,
-      assembledProdLayerCount: list.filter((x) => x.assembledInProd).length,
+      assembledProdLayerCount: list.filter(
+        (x) => x.assemblyStatus === "Assembled",
+      ).length,
+      unknownAssemblyLayerCount: list.filter(
+        (x) => x.assemblyStatus === "Unknown",
+      ).length,
+      unassembledLayerCount: list.filter(
+        (x) => x.assemblyStatus === "Unassembled",
+      ).length,
       layers: list,
     }))
     .sort((a, b) => b.declaredLayerCount - a.declaredLayerCount);

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const BUSINESS_CHAIN_SPECS = [
   {
@@ -267,57 +267,125 @@ export function buildResponsibilityOverlaps({
 }) {
   const findings = [];
 
-  // Finding 1: Stacked CommandHandlerRegistry providers
+  // Finding 1: CommandHandlerRegistry providers (distinguishes Assembled / Unknown / Unassembled)
   const cmdReg = serviceLayerGraph.duplicateProviders.find(
     (d) => d.service === "CommandHandlerRegistry",
   );
   if (cmdReg) {
-    findings.push({
-      id: "ARCH-01",
-      category: "effect-layer-stacking",
-      title: "CommandHandlerRegistry 存在多层历史阶段叠加供应路径",
-      location: cmdReg.layers.map((l) => `${l.file}:${l.line ?? 1}`).join(", "),
-      method: "Effect DI Provider Graph & Production Assembly Graph",
-      evidence: `${cmdReg.declaredLayerCount} 个声明 Layer（其中 ${cmdReg.assembledProdLayerCount} 个装配入生产），跨越 application / execution-runtime / single-workspace。`,
-      confidence: "High",
-      limitations:
-        "静态图仅证明多层包装存在，未包含运行时单次命令分发延迟开销测量（Unknown）。",
-      recommendation:
-        "保留按领域分组的处理器模块，在组合根一次性装配单一 CommandHandlerRegistry，退役 P1/P2 阶段命名包装层。",
-      risks:
-        "需同步更新依赖 P1CommandHandlerRegistryLive / P2CommandHandlerRegistryLive 的集成测试夹具。",
-    });
+    const assembledCount =
+      cmdReg.assembledProdLayerCount ??
+      cmdReg.layers.filter((l) => l.assemblyStatus === "Assembled").length;
+    const unknownCount =
+      cmdReg.unknownAssemblyLayerCount ??
+      cmdReg.layers.filter((l) => l.assemblyStatus === "Unknown").length;
+    const unassembledCount =
+      cmdReg.unassembledLayerCount ??
+      cmdReg.layers.filter((l) => l.assemblyStatus === "Unassembled").length;
+    const layerNames = cmdReg.layers.map((l) => l.layer).join("、");
+    const pkgs = [
+      ...new Set(
+        cmdReg.layers.map((l) => l.file.split("/").slice(0, 2).join("/")),
+      ),
+    ].join(" / ");
+
+    if (assembledCount > 1) {
+      findings.push({
+        id: "ARCH-01",
+        category: "effect-layer-stacking",
+        title: "CommandHandlerRegistry 存在多条生产已装配供应路径",
+        location: cmdReg.layers
+          .map((l) => `${l.file}:${l.line ?? 1}`)
+          .join(", "),
+        method: "Effect DI Provider Graph & Production Assembly Graph",
+        evidence: `共 ${cmdReg.declaredLayerCount} 个声明 Layer（${layerNames}），跨越 ${pkgs}；装配状态分布：Assembled=${assembledCount}、Unknown=${unknownCount}、Unassembled=${unassembledCount}。`,
+        confidence: "High",
+        limitations:
+          "静态图仅证明多条已装配供应路径存在，未包含运行时单次命令分发延迟开销测量（Unknown）。",
+        recommendation:
+          "核查重复生产装配的组合边界，在组合根收敛为单一生产 CommandHandlerRegistry 供应路径。",
+        risks: "收敛生产装配路径时需确保全部命令注册完整性与覆盖顺序不变。",
+      });
+    } else if (assembledCount === 0) {
+      findings.push({
+        id: "ARCH-01",
+        category: "effect-layer-assembly-unverified",
+        title:
+          "CommandHandlerRegistry 存在多处声明，且静态分析尚未确认生产装配边（待核查）",
+        location: cmdReg.layers
+          .map((l) => `${l.file}:${l.line ?? 1}`)
+          .join(", "),
+        method: "Effect DI Provider Graph & Production Assembly Graph",
+        evidence: `共 ${cmdReg.declaredLayerCount} 个声明 Layer（${layerNames}），跨越 ${pkgs}；装配状态分布：Assembled=${assembledCount}、Unknown=${unknownCount}、Unassembled=${unassembledCount}。不能仅凭声明数量大于 1 判定存在生产重复供应。`,
+        confidence: "Low",
+        limitations:
+          "当前静态装配图未追踪到函数参数透传或工厂返回层的运行时提供边（0 个确认 Assembled），无法仅凭静态分析确认生产装配是否冗余。",
+        recommendation:
+          "先核查组合根对 CommandHandlerRegistry 工厂层的实际调用与装配路径，区分正式生产工厂与通用辅助构造器，避免误判为历史重复包装。",
+        risks:
+          "若在未核实工厂装配边前直接删除辅助构造器（如 CommandHandlerRegistryLive），会破坏单测或组合根编译。",
+      });
+    } else {
+      findings.push({
+        id: "ARCH-01",
+        category: "effect-layer-declared-duplicates",
+        title: "CommandHandlerRegistry 存在 1 个生产装配及额外未装配声明",
+        location: cmdReg.layers
+          .map((l) => `${l.file}:${l.line ?? 1}`)
+          .join(", "),
+        method: "Effect DI Provider Graph & Production Assembly Graph",
+        evidence: `共 ${cmdReg.declaredLayerCount} 个声明 Layer（${layerNames}），跨越 ${pkgs}；装配状态分布：Assembled=${assembledCount}、Unknown=${unknownCount}、Unassembled=${unassembledCount}。`,
+        confidence: "Medium",
+        limitations:
+          "仅 1 个 Layer 确认为生产装配；其余声明可能是通用辅助构造器或测试夹具，不构成生产重复供应。",
+        recommendation:
+          "逐项确认非生产装配的 Layer 属于通用构造器还是测试专用实现；如仅测试使用则迁入测试设施。",
+        risks: "直接删除通用辅助构造器会影响引用该构造器的单测。",
+      });
+    }
   }
 
-  // Finding 2: Test/Stub layers inside production src
+  // Finding 2: Duplicate RunnableWorkSource layers inside production src (dynamic, zero hardcoded names)
   const runnableDup = serviceLayerGraph.duplicateProviders.find(
     (d) => d.service === "RunnableWorkSource",
   );
   if (runnableDup) {
+    const rAssembled =
+      runnableDup.assembledProdLayerCount ??
+      runnableDup.layers.filter((l) => l.assemblyStatus === "Assembled").length;
+    const rUnknown =
+      runnableDup.unknownAssemblyLayerCount ??
+      runnableDup.layers.filter((l) => l.assemblyStatus === "Unknown").length;
+    const rUnassembled =
+      runnableDup.unassembledLayerCount ??
+      runnableDup.layers.filter((l) => l.assemblyStatus === "Unassembled")
+        .length;
     findings.push({
       id: "ARCH-02",
       category: "test-double-in-prod-src",
-      title:
-        "RunnableWorkSource 及 Clock/IdGenerator 测试/桩 Layer 驻留在生产 src/ 目录",
+      title: "RunnableWorkSource 在生产 src/ 中存在多个 Layer 声明",
       location: runnableDup.layers
         .map((l) => `${l.file}:${l.line ?? 1}`)
         .join(", "),
       method: "Effect DI Provider Graph + Production Assembly Reachability",
-      evidence: `RunnableWorkSource 有 ${runnableDup.declaredLayerCount} 个声明 Layer（仅 ${runnableDup.assembledProdLayerCount} 个生产装配）；同属此类的还有 ClockTest / RuntimeClockTest / IdGeneratorTest / FenceStopCheckInertLive / ReconciliationSourceStubLive。`,
-      confidence: "High",
+      evidence: `RunnableWorkSource 有 ${runnableDup.declaredLayerCount} 个声明 Layer（${runnableDup.layers.map((l) => l.layer).join("、")}），装配状态：Assembled=${rAssembled}、Unknown=${rUnknown}、Unassembled=${rUnassembled}。`,
+      confidence: rAssembled === 1 && rUnassembled > 0 ? "High" : "Medium",
       limitations:
-        "部分测试夹具可能通过包根 index.ts 直接引用这些测试 Layer，迁出前需完整排查测试导入。",
+        "部分测试夹具可能通过包根 index.ts 直接引用未装配的 Layer，迁出前需完整排查测试导入。",
       recommendation:
-        "将测试与桩 Layer 统一迁入 packages/testkit，使生产 src/ 仅保留正式实现。",
+        "核查未装配的 RunnableWorkSource Layer，若仅用于测试则迁入 packages/testkit，使生产 src/ 仅保留正式实现。",
       risks: "直接删除会破坏引用这些 Layer 的单元测试；必须先迁移导入再删除。",
     });
   }
 
-  // Finding 3: Unassembled Ports (explicitly excluding Unknown dynamic assembly)
+  // Finding 3: Unassembled Ports (explicitly excluding Unknown dynamic assembly; zero hardcoded names)
   const unwiredPortList = portInventory.ports.filter(
     (p) => p.productionAssemblyStatus === "Unassembled",
   );
   if (unwiredPortList.length > 0) {
+    const sampleNames = unwiredPortList
+      .slice(0, 6)
+      .map((p) => p.port)
+      .join("、");
     findings.push({
       id: "ARCH-03",
       category: "unwired-ports",
@@ -328,13 +396,14 @@ export function buildResponsibilityOverlaps({
         .join(", "),
       method:
         "Port Inventory + Production Assembly Graph + AST Receiver-Bound Method Matrix",
-      evidence: `packages/ports/src/ 共 ${portInventory.summary.totalPortsInPackagesPorts} 个 Port，其中 ${portInventory.summary.unwiredPorts} 个确认未装配（Unassembled），${portInventory.summary.unknownAssemblyPorts} 个动态/未知装配（Unknown）。`,
+      evidence: `packages/ports/src/ 共 ${portInventory.summary.totalPortsInPackagesPorts} 个 Port，其中 ${portInventory.summary.unwiredPorts} 个确认未装配（Unassembled，如 ${sampleNames}），${portInventory.summary.unknownAssemblyPorts} 个动态/未知装配（Unknown）。`,
       confidence: "High",
       limitations:
-        "部分 Port 的 *Service 接口仍以普通参数传递（如 TrustedHostConfigurationSourceService），仅其 Context.Service Tag 未装配；动态注入的 Port 已单独标为 Unknown。",
+        "部分 Port 的 *Service 接口可能仍以普通参数传递或用于离线运维工具，仅其 Context.Service Tag 未接入主守护进程；动态注入的 Port 已单独标为 Unknown。",
       recommendation:
-        "逐一区分“远期预留接口”与“仅参数传递的接口”：保留仍在使用的 *Service 接口，清理确认废弃的 Context.Service Tag。",
-      risks: "若误删仍被架构测试断言 .key 的预留 Port，会导致架构门禁失败。",
+        "逐项建立所有权分类（普通参数接口 / 动态装配 / 仅测试使用 / 历史遗留 / 远期预留），仅清理确认废弃的 Tag 与接口。",
+      risks:
+        "若误删仍被架构测试或离线运维 CLI 依赖的 Port，会导致门禁或工具链失败。",
     });
   }
 
@@ -389,24 +458,28 @@ export function buildResponsibilityOverlaps({
     });
   }
 
-  // Finding 6: Test-only production files
+  // Finding 6: Test-only production files (strictly generated from live testOnlyProdFiles, zero hardcoded names!)
   if (reachability.testOnlyProdFiles.length > 0) {
+    const sampleBasenames = reachability.testOnlyProdFiles
+      .slice(0, 5)
+      .map((f) => basename(f))
+      .join("、");
     findings.push({
       id: "ARCH-06",
       category: "test-only-prod-files",
       title: "存在仅由测试入口可达的生产 src/ 文件",
-      location: reachability.testOnlyProdFiles.slice(0, 8).join(", "),
+      location: reachability.testOnlyProdFiles.join(", "),
       method:
         "3-Level Production vs Test Reachability BFS (Fail-Closed Entrypoints)",
-      evidence: `排除 testkit 与 fake provider 后，共 ${reachability.testOnlyProdFiles.length} 个生产 src/ 文件仅从测试入口可达（含 runtime-layer-factory.ts、legacy-directive-handlers.ts 等）。`,
+      evidence: `排除 testkit 与 fake provider 后，共 ${reachability.testOnlyProdFiles.length} 个生产 src/ 文件仅从测试入口可达（如 ${sampleBasenames}）。`,
       confidence: "High",
       limitations:
         "动态字符串导入（non-literal import，全仓共 " +
         `${reachability.diagnostics.dynamicNonLiteralImportCount} 处）无法被静态 BFS 穷尽。`,
       recommendation:
-        "将纯测试工厂（如 runtime-layer-factory.ts）迁入 packages/testkit；对其余受架构测试锁定的旧模块，按设计收敛计划分批退役。",
+        "逐一核查上述仅测试可达文件的动态导入与实际运行入口，区分纯测试夹具（迁入测试设施）、已废弃模块（退役）与需保留的运行入口。",
       risks:
-        "多个文件被 tests/architecture/* 与 tests/scenario-* 显式断言存在，迁移需同步更新对应架构测试。",
+        "部分文件可能被架构测试、场景测试或运行时动态路径引用，迁移或删除前需逐项确认调用链。",
     });
   }
 
@@ -436,6 +509,8 @@ export function buildResponsibilityOverlaps({
       mediumConfidenceFindings: findings.filter(
         (f) => f.confidence === "Medium",
       ).length,
+      lowConfidenceFindings: findings.filter((f) => f.confidence === "Low")
+        .length,
       stateMachinesAudited: stateMachines.summary.totalStateMachines,
       portsAudited: portInventory.summary.totalPortsInPackagesPorts,
       layersAudited: serviceLayerGraph.summary.totalDeclaredProdLayers,
@@ -446,7 +521,8 @@ export function buildResponsibilityOverlaps({
 }
 
 /**
- * Cross-report consistency validator: guarantees zero metric conflicts
+ * Cross-report consistency validator: guarantees zero metric conflicts,
+ * zero stale/deleted file references, and evidence-to-JSON consistency
  * across all 5 JSON reports and README.md.
  */
 export function validateAuditConsistency({
@@ -456,6 +532,7 @@ export function validateAuditConsistency({
   businessCallChains,
   responsibilityOverlaps,
   readmeText,
+  trackedFiles,
 }) {
   const errors = [];
   const reports = [
@@ -547,7 +624,65 @@ export function validateAuditConsistency({
     }
   }
 
-  // 4. README.md matches commit and headline counts
+  // 4. Path existence & evidence-to-JSON consistency checks
+  if (Array.isArray(trackedFiles)) {
+    const trackedSet = new Set(trackedFiles);
+    const trackedBasenames = new Set(trackedFiles.map((f) => basename(f)));
+    const repoPathRe =
+      /(?:packages|adapters|apps|scripts|tests)\/[A-Za-z0-9_./-]+\.(?:ts|tsx|js|mjs|cjs|json)/gu;
+    const bareFileRe = /\b([A-Za-z0-9_-]+\.(?:ts|tsx|mjs))\b/gu;
+
+    for (const f of responsibilityOverlaps.findings) {
+      const fieldsToScan = [
+        ["location", f.location],
+        ["evidence", f.evidence],
+        ["recommendation", f.recommendation],
+        ["risks", f.risks],
+      ];
+      for (const [fieldName, text] of fieldsToScan) {
+        if (!text) continue;
+        const str = String(text);
+        for (const m of str.matchAll(repoPathRe)) {
+          if (!trackedSet.has(m[0])) {
+            errors.push(
+              `Finding ${f.id} (${fieldName}) references non-existent repo path: ${m[0]}`,
+            );
+          }
+        }
+        for (const m of str.matchAll(bareFileRe)) {
+          if (!trackedBasenames.has(m[1])) {
+            errors.push(
+              `Finding ${f.id} (${fieldName}) references non-existent filename: ${m[1]}`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Evidence consistency for ARCH-01 against serviceLayerGraph.duplicateProviders
+  const arch01 = responsibilityOverlaps.findings.find(
+    (f) => f.id === "ARCH-01",
+  );
+  if (arch01 && Array.isArray(serviceLayerGraph.duplicateProviders)) {
+    const cmdReg = serviceLayerGraph.duplicateProviders.find(
+      (d) => d.service === "CommandHandlerRegistry",
+    );
+    if (!cmdReg) {
+      errors.push(
+        "Finding ARCH-01 present but CommandHandlerRegistry is not in serviceLayerGraph.duplicateProviders",
+      );
+    } else if (
+      (cmdReg.assembledProdLayerCount ?? 0) === 0 &&
+      arch01.confidence === "High"
+    ) {
+      errors.push(
+        "Finding ARCH-01 claims High confidence despite 0 confirmed Assembled production CommandHandlerRegistry layers",
+      );
+    }
+  }
+
+  // 6. README.md matches commit and headline counts
   if (readmeText) {
     const shortCommit = stateMachines.auditMetadata?.shortCommit;
     if (shortCommit && !readmeText.includes(shortCommit)) {
