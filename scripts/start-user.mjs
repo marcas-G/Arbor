@@ -589,10 +589,10 @@ const run = async () => {
     if (record === null) {
       const msg =
         info === null
-          ? locale === "zh-CN"
+          ? startupLocale === "zh-CN"
             ? "Arbor 当前未由此启动器管理"
             : "Arbor is not currently managed by this launcher"
-          : locale === "zh-CN"
+          : startupLocale === "zh-CN"
             ? "此 Arbor 实例没有可核验的启动记录，未发送停止信号。"
             : "No verifiable PID record for this Arbor instance; stop signal not sent.";
       if (flags.json) {
@@ -610,7 +610,7 @@ const run = async () => {
     ) {
       removeDaemonPidFiles(runtimeContext, port);
       const msg =
-        locale === "zh-CN"
+        startupLocale === "zh-CN"
           ? "启动记录已失效或属于其他进程，未发送停止信号。"
           : "PID record is stale or belongs to another process; stop signal not sent.";
       if (flags.json)
@@ -619,7 +619,7 @@ const run = async () => {
       return EXIT_CODES.RUNTIME_ERROR;
     }
     if (await stopManagedDaemon()) {
-      const msg = locale === "zh-CN" ? "Arbor 已停止" : "Arbor stopped";
+      const msg = startupLocale === "zh-CN" ? "Arbor 已停止" : "Arbor stopped";
       if (flags.json)
         process.stdout.write(
           `${JSON.stringify({ ok: true, stopped: true, message: msg })}\n`,
@@ -628,7 +628,7 @@ const run = async () => {
       return EXIT_CODES.SUCCESS;
     }
     const msg =
-      locale === "zh-CN"
+      startupLocale === "zh-CN"
         ? "已请求 Arbor 停止，仍在等待进程退出；启动记录已保留。"
         : "Stop requested; still waiting for Arbor to exit. PID record preserved.";
     if (flags.json)
@@ -644,7 +644,7 @@ const run = async () => {
       const stopped = await stopManagedDaemon();
       if (!stopped) {
         const msg =
-          locale === "zh-CN"
+          startupLocale === "zh-CN"
             ? "无法停止正在运行的 Arbor 实例，未执行重启。"
             : "Unable to stop the running Arbor instance; restart aborted.";
         if (flags.json)
