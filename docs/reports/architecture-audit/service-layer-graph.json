@@ -1,0 +1,4394 @@
+{
+  "auditMetadata": {
+    "commit": "1ebb5e1f4a3851c7e3def0e9b97398e73b311042",
+    "shortCommit": "1ebb5e1f",
+    "branch": "feat/knip-reachability-analysis",
+    "generatedAt": "2026-12-02T11:06:00.194Z",
+    "reproduceCommand": "pnpm audit:architecture",
+    "scope": {
+      "includedProductionGlobs": [
+        "packages/*/src/**/*.{ts,tsx,mjs}",
+        "adapters/*/src/**/*.{ts,tsx,mjs}",
+        "apps/*/src/**/*.{ts,tsx,mjs}"
+      ],
+      "includedTestAndToolingGlobs": [
+        "tests/**/*.{ts,tsx,mjs}",
+        "packages/*/test/**/*.ts",
+        "adapters/*/test/**/*.ts",
+        "apps/*/test/**/*.{ts,tsx}",
+        "scripts/**/*.{mjs,js,ts}"
+      ],
+      "excludedGlobs": [
+        "**/dist/**",
+        "**/coverage/**",
+        "apps/web/public/**",
+        "tests/fixtures/**"
+      ],
+      "excludedTestOnlyPackages": [
+        "packages/testkit",
+        "adapters/provider-fake",
+        "adapters/provider-testecho"
+      ],
+      "declaredProductionEntrypoints": [
+        "apps/single-workspace/src/main.ts",
+        "apps/single-workspace/src/index.ts",
+        "apps/single-workspace/src/schema-upgrade.ts",
+        "apps/single-workspace/src/retry-verification-origin-backfill.ts",
+        "apps/single-workspace/src/maintenance/restore-drill.ts",
+        "apps/single-workspace/src/maintenance/storage-assessment-harness.ts",
+        "apps/single-workspace/src/maintenance/inbox-rebuild-operator.ts",
+        "apps/single-workspace/src/maintenance/user-db-migrator.ts",
+        "apps/single-workspace/src/maintenance/user-data-backup.ts",
+        "apps/single-workspace/src/runtime/resource-boundary-shrink-ops.ts",
+        "apps/single-workspace/src/sandbox/sandbox-linux-capability.ts",
+        "apps/single-workspace/src/sandbox/sandbox-authority-default.ts",
+        "apps/single-workspace/src/settings/external-service-settings.ts",
+        "apps/single-workspace/src/settings/provider-config.ts",
+        "apps/single-workspace/src/transport/linux-environment-install.ts",
+        "apps/single-workspace/src/transport/linux-sandbox-checks.ts",
+        "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
+        "apps/single-workspace/src/transport/network-proxy-helper.ts",
+        "apps/single-workspace/src/transport/network-proxy-helper.mjs",
+        "apps/single-workspace/src/transport/git-credential-helper.mjs",
+        "apps/web/src/main.tsx",
+        "scripts/cli/start-user.mjs"
+      ]
+    },
+    "toolVersions": {
+      "node": "v24.21.0",
+      "typescript": "7.0.2",
+      "babelParser": "7.29.15",
+      "biome": "2.5.14",
+      "jscpd": "5.4.3",
+      "knip": "^6.49.0",
+      "revDep": "rev-dep version 3.4.0",
+      "astGrep": "ast-grep 0.51.3"
+    },
+    "coverage": {
+      "totalTrackedFiles": 2495,
+      "totalCodeFiles": 2203,
+      "parsedCodeFiles": 2203,
+      "totalProdSrcFiles": 963,
+      "prodFileReachableSrcFiles": 940,
+      "declaredProdEntrypoints": 22,
+      "missingProdEntrypoints": 0
+    },
+    "diagnostics": {
+      "parseErrorCount": 0,
+      "parseErrors": [],
+      "unresolvedRelativeImportCount": 1,
+      "unresolvedRelativeImports": [
+        {
+          "from": "apps/single-workspace/test/writer-lock-holder.mjs",
+          "specifier": "../../../node_modules/effect/dist/Effect.js"
+        }
+      ],
+      "dynamicNonLiteralImportCount": 16
+    }
+  },
+  "schema": "arbor/architecture-audit/service-layer-graph/v2",
+  "summary": {
+    "totalDeclaredProdLayers": 156,
+    "assembledProdLayers": 128,
+    "unwiredDeclaredLayers": 28,
+    "servicesInDependencyGraph": 116,
+    "duplicateProviderServices": 10,
+    "analyzedEffectFunctions": 67,
+    "passThroughLayerCandidates": 56
+  },
+  "methodology": {
+    "distinction": "Explicitly separates declared Layers vs production-assembled Layers, and measures function-level direct yield* dependencies (static lower bound) rather than file-level symbol reference counts.",
+    "limitations": "Higher-order Effect combinators, helper functions yielding services transitively without being Effect Layers, and dynamic Layer.unwrap/suspend are marked as static approximations or Unknown."
+  },
+  "serviceDependencyGraph": {
+    "AcceptanceRepository": ["SqlClient", "TransactionScope"],
+    "AgentExecutionStateStore": ["SqlClient", "TransactionScope"],
+    "AgentLoopStepStore": ["Clock", "SqlClient", "TransactionScope"],
+    "ArtifactMetadataRepository": ["SqlClient", "TransactionScope"],
+    "ArtifactService": [
+      "ArtifactMetadataRepository",
+      "BlobStorePort",
+      "TransactionScope"
+    ],
+    "AssignWorkTargetBindingRepository": ["SqlClient", "TransactionScope"],
+    "AttentionPollStore": ["SqlClient", "TransactionScope"],
+    "AttentionProjectionStore": [],
+    "AuthorityResolverPort": [],
+    "BlobStorePort": [],
+    "Clock": [],
+    "CommandGateway": [
+      "Clock",
+      "CommandHandlerRegistry",
+      "CommandStore",
+      "DomainEventJournal",
+      "FenceStopCheck",
+      "IdGenerator",
+      "ProjectRepository",
+      "TransactionPort"
+    ],
+    "CommandHandlerRegistry": [
+      "AcceptanceRepository",
+      "AgentLoopStepStore",
+      "AssignWorkTargetBindingRepository",
+      "BlobStorePort",
+      "Clock",
+      "ControlApprovalStore",
+      "ConversationAttemptStore",
+      "ConversationResponseJobStore",
+      "DeliverableRepository",
+      "DependencyRepository",
+      "DomainEventJournal",
+      "EnvironmentRevisionStore",
+      "EvidenceRepository",
+      "ExecutableApprovalStore",
+      "ExecutionRepository",
+      "FormationFulfillmentStore",
+      "FormationProposalStore",
+      "HumanMessageStore",
+      "InboxProjectionStore",
+      "MessageStore",
+      "OutcomeUnknownDispositionStore",
+      "PermissionGrantRepository",
+      "ProjectRepository",
+      "ProjectResourceProfilePort",
+      "ProviderTurnStore",
+      "ResourceOwnershipRepository",
+      "RetryVerificationOriginRepository",
+      "SandboxPolicyDecisionStore",
+      "SessionRepository",
+      "SqlClient",
+      "ToolDefinitionStore",
+      "VerificationRepository",
+      "WorkBlockerStore",
+      "WorkContractRevisionRepository",
+      "WorkReadmissionGateStore",
+      "WorkRepository",
+      "WorkWaitStore",
+      "WorkspacePermissionStore",
+      "WorkspaceRepository",
+      "WorkspaceResourceActivationStore",
+      "WorkspaceSandboxAuthorizationInitializationPort",
+      "WorkspaceSandboxAuthorizationStore"
+    ],
+    "CommandStore": ["Clock", "SqlClient", "TransactionScope"],
+    "CompletionHoldRead": ["SqlClient"],
+    "ConsumerDeadLetterStore": ["Clock", "SqlClient", "TransactionScope"],
+    "ConsumerOffsetStore": ["Clock", "SqlClient", "TransactionScope"],
+    "ControlActionAuthorizer": [
+      "Clock",
+      "CommandHandlerRegistry",
+      "CommandStore",
+      "ControlApprovalStore",
+      "InboxProjectionStore",
+      "PermissionGrantRepository",
+      "TransactionPort",
+      "WorkspacePermissionStore",
+      "WorkspaceRepository"
+    ],
+    "ControlApprovalStore": [
+      "SqlClient",
+      "TransactionScope",
+      "hasUnifiedLedger"
+    ],
+    "ControlBasisResolver": [
+      "EnvironmentRevisionStore",
+      "ProjectRepository",
+      "TransactionPort",
+      "WorkRepository",
+      "WorkspaceRepository"
+    ],
+    "ConversationAttemptStore": ["SqlClient", "TransactionScope"],
+    "ConversationCheckpointStore": ["SqlClient", "TransactionScope"],
+    "ConversationResponseJobStore": ["SqlClient", "TransactionScope"],
+    "CurrentSandboxAuthoritySnapshotPort": ["Clock"],
+    "DecisionRequestStore": ["SqlClient", "TransactionScope"],
+    "DeliverableRepository": ["SqlClient", "TransactionScope"],
+    "DependencyRepository": ["SqlClient", "TransactionScope"],
+    "DomainEventJournal": ["IdGenerator", "SqlClient", "TransactionScope"],
+    "EnvironmentResolverPort": ["SqlClient"],
+    "EnvironmentRevisionStore": ["Clock", "SqlClient", "TransactionScope"],
+    "EvidenceRepository": ["SqlClient", "TransactionScope"],
+    "ExecutableApprovalStore": [
+      "DomainEventJournal",
+      "IdGenerator",
+      "InboxProjectionStore",
+      "SqlClient",
+      "TransactionScope"
+    ],
+    "ExecutableToolHandler": [
+      "AuthorityResolverPort",
+      "BlobStorePort",
+      "Clock",
+      "CurrentSandboxAuthoritySnapshotPort",
+      "EnvironmentResolverPort",
+      "ExecutableApprovalStore",
+      "ExecutionRepository",
+      "PermissionGrantRepository",
+      "ResourceOwnershipRepository",
+      "SandboxPolicyCandidateBoundaryReadPort",
+      "SandboxPolicyDecisionStore",
+      "ToolCatalogPort",
+      "ToolInvocationStore",
+      "ToolRuntimePort",
+      "TransactionPort",
+      "VerificationRepository",
+      "WorkRepository",
+      "WorkspaceRepository",
+      "WorkspaceSandboxAuthorizationStore",
+      "WorkspaceSandboxPolicyBindingPort",
+      "WorktreeStore"
+    ],
+    "ExecutionDriverPort": [
+      "AgentLoopStepStore",
+      "Clock",
+      "ConversationCheckpointStore",
+      "DecisionRequestStore",
+      "InboxProjectionStore",
+      "InputPromotionService",
+      "ModelDecisionService",
+      "ProviderTurnStore",
+      "RecoveryEvidenceStore",
+      "SessionRepository",
+      "ToolInvocationStore",
+      "TransactionPort"
+    ],
+    "ExecutionRepository": ["Clock", "SqlClient", "TransactionScope"],
+    "ExecutionScheduler": [
+      "ExecutionRepository",
+      "RunnableWorkSource",
+      "SchedulerTimerStore",
+      "TransactionPort",
+      "WorkWaitStore"
+    ],
+    "FenceStopCheck": ["Clock", "ExecutionRepository"],
+    "FormationFulfillmentStore": ["SqlClient", "TransactionScope"],
+    "FormationProposalStore": ["SqlClient", "TransactionScope"],
+    "HealthPort": ["PersistenceHealthProbe"],
+    "HumanMessageStore": ["SqlClient", "TransactionScope"],
+    "IdGenerator": [],
+    "InboxProjectionStore": ["SqlClient", "TransactionScope"],
+    "LeaseService": ["Clock", "ExecutionRepository"],
+    "LocalPlanStore": ["SqlClient", "TransactionScope"],
+    "MessageStore": ["SqlClient", "TransactionScope"],
+    "ModelCapabilityPort": [],
+    "ModelContext": ["ModelCapabilityPort", "SkillRegistry"],
+    "ModelDecisionService": [
+      "BlobStorePort",
+      "ControlBasisResolver",
+      "ConversationAttemptStore",
+      "ConversationCheckpointStore",
+      "ConversationResponseJobStore",
+      "DecisionRequestStore",
+      "ExecutionRepository",
+      "HumanMessageStore",
+      "LocalPlanStore",
+      "ModelCapabilityPort",
+      "ModelContext",
+      "ProviderRuntime",
+      "RecoveryAttentionFactStore",
+      "SessionRepository",
+      "TransactionPort",
+      "TurnProfileResolver",
+      "WorkRepository",
+      "WorkspaceKnowledgePort",
+      "WorkspacePlacementPort",
+      "WorkspaceRepository"
+    ],
+    "OutcomeUnknownDispositionStore": ["SqlClient", "TransactionScope"],
+    "OwnershipWriteService": [],
+    "PermissionGrantRepository": ["SqlClient", "TransactionScope"],
+    "PersistenceHealthProbe": ["SqlClient", "T1RecoveryState"],
+    "ProductionDaemonService": [
+      "AttentionPollStore",
+      "AttentionProjectionStore",
+      "BlobStorePort",
+      "Clock",
+      "CommandGateway",
+      "CommandStore",
+      "ConsumerDeadLetterStore",
+      "ConsumerOffsetStore",
+      "ControlApprovalStore",
+      "ConversationAttemptStore",
+      "ConversationResponseJobStore",
+      "DeliverableRepository",
+      "DependencyRepository",
+      "DomainEventJournal",
+      "EnvironmentResolverPort",
+      "EnvironmentRevisionStore",
+      "ExecutableApprovalStore",
+      "ExecutionRepository",
+      "ExecutionScheduler",
+      "FormationFulfillmentStore",
+      "FormationProposalStore",
+      "IdGenerator",
+      "InboxProjectionStore",
+      "OwnershipWriteService",
+      "ProjectEnvironmentPort",
+      "ProjectRepository",
+      "ProjectionStore",
+      "ProviderDeploymentBreaker",
+      "RecordEnvironmentChange",
+      "RecoveryAttentionFactStore",
+      "RetryVerificationOriginRepository",
+      "SandboxProviderUnavailableAttentionQueue",
+      "SandboxProviderUnavailableStore",
+      "SqlClient",
+      "T1RecoveryState",
+      "ToolObservationReplayAttentionFactStore",
+      "TransactionPort",
+      "VerificationRepository",
+      "VerificationSignalReconciliationStore",
+      "WorkRepository",
+      "WorkWaitStore",
+      "WorkflowSignalConsumer",
+      "WorkspaceRepository",
+      "WorkspaceResourceActivationStore",
+      "expireExecutableApprovals",
+      "reconcileVerificationSignals",
+      "recoverIncompleteFormations",
+      "recoverOrphanVerifications",
+      "recoverProjectResourceActivations"
+    ],
+    "ProjectDirectory": ["SqlClient"],
+    "ProjectEnvironmentPort": ["EnvironmentResolverPort"],
+    "ProjectionQueryPort": [],
+    "ProjectionStore": ["SqlClient", "TransactionScope"],
+    "ProjectRepository": ["Clock", "SqlClient", "TransactionScope"],
+    "ProjectToolRegistry": ["SqlClient", "TransactionScope"],
+    "ProviderDeploymentBreaker": ["SqlClient", "TransactionScope"],
+    "ProviderRuntime": [
+      "Clock",
+      "ExecutionRepository",
+      "IdGenerator",
+      "ProviderPort",
+      "ProviderTurnStore",
+      "RuntimeClock",
+      "SecretStorePort",
+      "TransactionPort"
+    ],
+    "ProviderTurnStore": ["SqlClient"],
+    "ReconciliationSource": ["ToolInvocationStore"],
+    "RecordEnvironmentChange": [
+      "DomainEventJournal",
+      "EnvironmentReProbePort",
+      "IdGenerator",
+      "SqlClient",
+      "TransactionScope",
+      "WorkWaitStore"
+    ],
+    "RecoveryAttentionFactStore": [],
+    "RecoveryEvidenceStore": ["SqlClient", "TransactionScope"],
+    "RemoteWorkerMediationPort": [
+      "Clock",
+      "CommandGateway",
+      "CommandHandlerRegistry"
+    ],
+    "ResourceAdmission": ["ResourceOwnershipRepository"],
+    "ResourceOwnershipRepository": [
+      "Clock",
+      "SqlClient",
+      "TransactionScope",
+      "supportsCarveouts"
+    ],
+    "RetryVerificationOriginRepository": ["SqlClient", "TransactionScope"],
+    "RunnableWorkSource": [
+      "AcceptanceRepository",
+      "CompletionHoldRead",
+      "DependencyRepository",
+      "ExecutionRepository",
+      "TransactionPort",
+      "TransactionScope",
+      "VerificationRepository",
+      "WorkReadmissionGateStore",
+      "WorkRepository",
+      "WorkWaitStore",
+      "WorkspaceRepository"
+    ],
+    "RuntimeClock": [],
+    "RuntimeSafetyGate": [],
+    "SandboxAuthoritySnapshot": ["Clock"],
+    "SandboxPolicyCandidateBoundaryReadPort": [
+      "EnvironmentResolverPort",
+      "ResourceOwnershipRepository",
+      "TransactionScope",
+      "WorkspaceRepository",
+      "WorktreeStore"
+    ],
+    "SandboxPolicyDecisionStore": ["SqlClient", "TransactionScope"],
+    "SandboxPort": [],
+    "SandboxProviderUnavailableAttentionQueue": [
+      "IdGenerator",
+      "SqlClient",
+      "TransactionScope"
+    ],
+    "SchedulerTimerStore": ["SqlClient", "TransactionScope"],
+    "SecretStorePort": [],
+    "SessionRepository": [
+      "Clock",
+      "SqlClient",
+      "TransactionScope",
+      "hasCausalBindingColumn",
+      "hasExecutionEpisodeColumns",
+      "hasTimelineColumns"
+    ],
+    "SkillRegistry": [],
+    "SnapshotRetention": ["SqlClient"],
+    "SqlClient": [],
+    "T1RecoveryState": [],
+    "ToolAuthorityResolver": [
+      "AuthorityResolverPort",
+      "PermissionGrantRepository",
+      "ProjectRepository",
+      "TransactionPort",
+      "VerificationRepository",
+      "WorkspacePermissionStore",
+      "WorkspaceRepository",
+      "WorkspaceSandboxAuthorizationStore"
+    ],
+    "ToolCatalogPort": ["ProjectToolRegistry"],
+    "ToolDefinitionStore": [],
+    "ToolInvocationStore": [
+      "SqlClient",
+      "TransactionScope",
+      "hasUnifiedLedger"
+    ],
+    "ToolObservationEvidenceStore": ["SqlClient", "TransactionScope"],
+    "ToolReconciliationFactStore": ["SqlClient", "TransactionScope"],
+    "ToolRuntimePort": [
+      "ArtifactService",
+      "Clock",
+      "EnvironmentRevisionStore",
+      "ExecutableApprovalStore",
+      "ProjectEnvironmentPort",
+      "RecoveryEvidenceStore",
+      "ResourceAdmission",
+      "SandboxPort",
+      "SandboxProcessPort",
+      "ToolAuthorityResolver",
+      "ToolDefinitionStore",
+      "ToolInvocationStore",
+      "ToolObservationEvidenceStore",
+      "ToolObservationReplayAttentionFactStore",
+      "ToolReconciliationFactStore",
+      "ToolReconciliationPort",
+      "ToolReconciliationProfileRegistry",
+      "TransactionPort",
+      "TrustedLocalProcessPort",
+      "WebSearchPort",
+      "WorkspacePermissionStore",
+      "WorkspaceRepository"
+    ],
+    "TransactionPort": ["SqlClient", "TransactionScope"],
+    "TransportBoundary": [
+      "AuthorityResolverPort",
+      "ProjectionQueryPort",
+      "RetryVerificationOriginRepository",
+      "SandboxAuthoritySnapshot",
+      "TransactionPort"
+    ],
+    "TurnProfileResolver": [
+      "ControlToolCatalogPort",
+      "ToolCatalogPort",
+      "TransactionPort",
+      "VerificationRepository"
+    ],
+    "UsageService": [],
+    "VerificationRepository": ["SqlClient", "TransactionScope"],
+    "VerificationSignalReconciliationStore": ["SqlClient"],
+    "WorkBlockerStore": ["SqlClient", "TransactionScope"],
+    "WorkContractRevisionRepository": ["SqlClient", "TransactionScope"],
+    "WorkerDispatchPort": [],
+    "WorkflowSignalConsumer": [
+      "DependencyRepository",
+      "ExecutionRepository",
+      "ExecutionScheduler",
+      "InboxProjectionStore",
+      "MessageStore",
+      "TransactionPort",
+      "WorkBlockerStore",
+      "WorkRepository",
+      "WorkWaitStore",
+      "WorkspaceRepository"
+    ],
+    "WorkReadmissionGateStore": [
+      "SandboxProviderUnavailableStore",
+      "SqlClient",
+      "TransactionScope"
+    ],
+    "WorkRepository": ["Clock", "SqlClient", "TransactionScope"],
+    "WorkSealingStore": ["SqlClient", "TransactionScope"],
+    "WorkspaceKnowledgePort": [
+      "AcceptanceRepository",
+      "TransactionPort",
+      "VerificationRepository",
+      "WorkRepository"
+    ],
+    "WorkspacePermissionService": [
+      "AuthorityResolverPort",
+      "Clock",
+      "CommandGateway",
+      "DomainEventJournal",
+      "ExecutionRepository",
+      "IdGenerator",
+      "OutcomeUnknownDispositionStore",
+      "ProjectRepository",
+      "TransactionPort",
+      "WorkRepository",
+      "WorkspacePermissionStore",
+      "WorkspaceRepository",
+      "WorkspaceSandboxAuthorizationStore"
+    ],
+    "WorkspacePermissionStore": ["SqlClient", "TransactionScope"],
+    "WorkspacePlacementPort": [
+      "AcceptanceRepository",
+      "FormationFulfillmentStore",
+      "FormationProposalStore",
+      "TransactionPort",
+      "VerificationRepository",
+      "WorkRepository",
+      "WorkspaceRepository"
+    ],
+    "WorkspaceRepository": ["Clock", "SqlClient", "TransactionScope"],
+    "WorkspaceResourceActivationStore": [
+      "SqlClient",
+      "TransactionScope",
+      "supportsDelegation"
+    ],
+    "WorkspaceSandboxAuthorizationInitializationPort": [
+      "WorkspaceSandboxAuthorizationStore"
+    ],
+    "WorkspaceSandboxAuthorizationStore": ["SqlClient", "TransactionScope"],
+    "WorktreeStore": ["SqlClient", "TransactionScope"],
+    "WorkWaitStore": ["SqlClient", "TransactionScope"]
+  },
+  "providerGraph": {
+    "BlobStorePort": [
+      {
+        "layer": "makeBlobStorePortLive",
+        "file": "adapters/blob-local/src/index.ts",
+        "line": 41,
+        "kind": "Layer.sync",
+        "assembledInProd": true
+      }
+    ],
+    "EnvironmentResolverPort": [
+      {
+        "layer": "EnvironmentResolverLocalLive",
+        "file": "adapters/environment-resolver-local/src/index.ts",
+        "line": 234,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ProjectEnvironmentPort": [
+      {
+        "layer": "ProjectEnvironmentPortFromResolverLive",
+        "file": "adapters/environment-resolver-local/src/index.ts",
+        "line": 324,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "AgentLoopStepStore": [
+      {
+        "layer": "AgentLoopStepStoreLive",
+        "file": "adapters/persistence-sqlite/src/agent-loop-steps.ts",
+        "line": 244,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "AgentExecutionStateStore": [
+      {
+        "layer": "AgentExecutionStateStoreLive",
+        "file": "adapters/persistence-sqlite/src/agent-state.ts",
+        "line": 127,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ArtifactMetadataRepository": [
+      {
+        "layer": "ArtifactMetadataRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/artifacts.ts",
+        "line": 34,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "AssignWorkTargetBindingRepository": [
+      {
+        "layer": "AssignWorkTargetBindingRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/assign-work-target-binding.ts",
+        "line": 94,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "AttentionPollStore": [
+      {
+        "layer": "AttentionPollStoreLive",
+        "file": "adapters/persistence-sqlite/src/attention-poll.ts",
+        "line": 65,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "AttentionProjectionStore": [
+      {
+        "layer": "makeAttentionProjectionStoreLive",
+        "file": "adapters/persistence-sqlite/src/attention-projection.ts",
+        "line": 19,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "CommandStore": [
+      {
+        "layer": "CommandStoreLive",
+        "file": "adapters/persistence-sqlite/src/command-store.ts",
+        "line": 45,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "MessageStore": [
+      {
+        "layer": "MessageStoreLive",
+        "file": "adapters/persistence-sqlite/src/communication.ts",
+        "line": 66,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "InboxProjectionStore": [
+      {
+        "layer": "InboxProjectionStoreLive",
+        "file": "adapters/persistence-sqlite/src/communication.ts",
+        "line": 145,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ConsumerOffsetStore": [
+      {
+        "layer": "ConsumerOffsetStoreLive",
+        "file": "adapters/persistence-sqlite/src/consumer.ts",
+        "line": 55,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ConsumerDeadLetterStore": [
+      {
+        "layer": "ConsumerDeadLetterStoreLive",
+        "file": "adapters/persistence-sqlite/src/consumer.ts",
+        "line": 94,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ProjectionStore": [
+      {
+        "layer": "ProjectionStoreLive",
+        "file": "adapters/persistence-sqlite/src/consumer.ts",
+        "line": 122,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ControlApprovalStore": [
+      {
+        "layer": "ControlApprovalStoreLive",
+        "file": "adapters/persistence-sqlite/src/control-approval.ts",
+        "line": 101,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ConversationCheckpointStore": [
+      {
+        "layer": "ConversationCheckpointStoreLive",
+        "file": "adapters/persistence-sqlite/src/conversation-checkpoint-owner.ts",
+        "line": 232,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ConversationResponseJobStore": [
+      {
+        "layer": "ConversationResponseJobStoreLive",
+        "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+        "line": 214,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ConversationAttemptStore": [
+      {
+        "layer": "ConversationAttemptStoreLive",
+        "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+        "line": 371,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ProviderDeploymentBreaker": [
+      {
+        "layer": "ProviderDeploymentBreakerLive",
+        "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+        "line": 486,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "DecisionRequestStore": [
+      {
+        "layer": "DecisionRequestStoreLive",
+        "file": "adapters/persistence-sqlite/src/decision-request.ts",
+        "line": 42,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "DependencyRepository": [
+      {
+        "layer": "DependencyRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/dependency-store.ts",
+        "line": 52,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "DeliverableRepository": [
+      {
+        "layer": "DeliverableRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/dependency-store.ts",
+        "line": 153,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "EnvironmentRevisionAdvancement": [
+      {
+        "layer": "EnvironmentRevisionAdvancementLive",
+        "file": "adapters/persistence-sqlite/src/environment-advancement.ts",
+        "line": 46,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      }
+    ],
+    "RecordEnvironmentChange": [
+      {
+        "layer": "RecordEnvironmentChangeLive",
+        "file": "adapters/persistence-sqlite/src/environment-change.ts",
+        "line": 65,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ExecutableApprovalStore": [
+      {
+        "layer": "ExecutableApprovalStoreLive",
+        "file": "adapters/persistence-sqlite/src/executable-approval.ts",
+        "line": 23,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ExecutionRepository": [
+      {
+        "layer": "ExecutionRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/execution.ts",
+        "line": 274,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "CompletionHoldRead": [
+      {
+        "layer": "CompletionHoldReadLive",
+        "file": "adapters/persistence-sqlite/src/execution.ts",
+        "line": 587,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "FormationFulfillmentStore": [
+      {
+        "layer": "FormationFulfillmentStoreLive",
+        "file": "adapters/persistence-sqlite/src/formation-fulfillment.ts",
+        "line": 33,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "FormationProposalStore": [
+      {
+        "layer": "FormationProposalStoreLive",
+        "file": "adapters/persistence-sqlite/src/formation.ts",
+        "line": 31,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "HumanMessageStore": [
+      {
+        "layer": "HumanMessageStoreLive",
+        "file": "adapters/persistence-sqlite/src/human-messages.ts",
+        "line": 61,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "DomainEventJournal": [
+      {
+        "layer": "DomainEventJournalLive",
+        "file": "adapters/persistence-sqlite/src/journal.ts",
+        "line": 163,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "LeaseService": [
+      {
+        "layer": "LeaseServiceLive",
+        "file": "adapters/persistence-sqlite/src/lease.ts",
+        "line": 15,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "OutcomeUnknownDispositionStore": [
+      {
+        "layer": "OutcomeUnknownDispositionStoreLive",
+        "file": "adapters/persistence-sqlite/src/outcome-unknown-disposition-store.ts",
+        "line": 69,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "OwnershipWriteService": [
+      {
+        "layer": "OwnershipWriteServiceWithQualificationProbe",
+        "file": "adapters/persistence-sqlite/src/ownership.ts",
+        "line": 40,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "EnvironmentRevisionStore": [
+      {
+        "layer": "EnvironmentRevisionStoreLive",
+        "file": "adapters/persistence-sqlite/src/ownership/environment-revision.ts",
+        "line": 11,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ResourceOwnershipRepository": [
+      {
+        "layer": "ResourceOwnershipRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/ownership/repository.ts",
+        "line": 12,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "PermissionGrantRepository": [
+      {
+        "layer": "PermissionGrantRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/permission-grant-repository.ts",
+        "line": 76,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ProjectDirectory": [
+      {
+        "layer": "ProjectDirectoryLive",
+        "file": "adapters/persistence-sqlite/src/project-directory.ts",
+        "line": 22,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ProjectRepository": [
+      {
+        "layer": "ProjectRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/project-repository.ts",
+        "line": 100,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ProjectToolRegistry": [
+      {
+        "layer": "ProjectToolRegistryLive",
+        "file": "adapters/persistence-sqlite/src/project-tool-registry.ts",
+        "line": 33,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ProviderTurnStore": [
+      {
+        "layer": "ProviderTurnStoreLive",
+        "file": "adapters/persistence-sqlite/src/provider-turns.ts",
+        "line": 15,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "RecoveryAttentionFactStore": [
+      {
+        "layer": "makeRecoveryAttentionFactStoreLive",
+        "file": "adapters/persistence-sqlite/src/recovery-attention-fact-store.ts",
+        "line": 20,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "RecoveryEvidenceStore": [
+      {
+        "layer": "makeP39RecoveryEvidenceStoreLive",
+        "file": "adapters/persistence-sqlite/src/recovery-binding-store.ts",
+        "line": 61,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "RetryVerificationOriginRepository": [
+      {
+        "layer": "RetryVerificationOriginRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/retry-verification-origin.ts",
+        "line": 83,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "Clock": [
+      {
+        "layer": "ClockLive",
+        "file": "adapters/persistence-sqlite/src/runtime.ts",
+        "line": 9,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      },
+      {
+        "layer": "ClockTest",
+        "file": "adapters/persistence-sqlite/src/runtime.ts",
+        "line": 29,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      }
+    ],
+    "RuntimeClock": [
+      {
+        "layer": "RuntimeClockLive",
+        "file": "adapters/persistence-sqlite/src/runtime.ts",
+        "line": 13,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      },
+      {
+        "layer": "RuntimeClockTest",
+        "file": "adapters/persistence-sqlite/src/runtime.ts",
+        "line": 18,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      }
+    ],
+    "IdGenerator": [
+      {
+        "layer": "IdGeneratorLive",
+        "file": "adapters/persistence-sqlite/src/runtime.ts",
+        "line": 24,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      },
+      {
+        "layer": "IdGeneratorTest",
+        "file": "adapters/persistence-sqlite/src/runtime.ts",
+        "line": 32,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      }
+    ],
+    "SandboxPolicyDecisionStore": [
+      {
+        "layer": "SandboxPolicyDecisionStoreLive",
+        "file": "adapters/persistence-sqlite/src/sandbox-policy-decision-store.ts",
+        "line": 231,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "SandboxProviderUnavailableAttentionQueue": [
+      {
+        "layer": "makeQueueLayer",
+        "file": "adapters/persistence-sqlite/src/sandbox-provider-unavailable/queue.ts",
+        "line": 27,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkSealingStore": [
+      {
+        "layer": "SealingRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/sealing-repository.ts",
+        "line": 33,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "SessionRepository": [
+      {
+        "layer": "SessionRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/session-repository.ts",
+        "line": 30,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ToolInvocationStore": [
+      {
+        "layer": "ToolInvocationStoreLive",
+        "file": "adapters/persistence-sqlite/src/tool-invocations.ts",
+        "line": 23,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ToolObservationEvidenceStore": [
+      {
+        "layer": "ToolObservationEvidenceStoreLive",
+        "file": "adapters/persistence-sqlite/src/tool-observation-evidence.ts",
+        "line": 147,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ToolObservationReplayAttentionFactStore": [
+      {
+        "layer": "ToolObservationReplayAttentionFactStoreLive",
+        "file": "adapters/persistence-sqlite/src/tool-observation-replay-attention-facts.ts",
+        "line": 68,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      }
+    ],
+    "ToolReconciliationFactStore": [
+      {
+        "layer": "ToolReconciliationFactStoreLive",
+        "file": "adapters/persistence-sqlite/src/tool-reconciliation-store.ts",
+        "line": 33,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "TransactionPort": [
+      {
+        "layer": "makeTransactionPortLive",
+        "file": "adapters/persistence-sqlite/src/transaction.ts",
+        "line": 22,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "VerificationSignalReconciliationStore": [
+      {
+        "layer": "VerificationSignalReconciliationStoreLive",
+        "file": "adapters/persistence-sqlite/src/verification-signal-reconciliation-store.ts",
+        "line": 75,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "VerificationRepository": [
+      {
+        "layer": "VerificationRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/verification-store.ts",
+        "line": 215,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "EvidenceRepository": [
+      {
+        "layer": "EvidenceRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/verification-store.ts",
+        "line": 401,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "AcceptanceRepository": [
+      {
+        "layer": "AcceptanceRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/verification-store.ts",
+        "line": 498,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkBlockerStore": [
+      {
+        "layer": "WorkBlockerStoreLive",
+        "file": "adapters/persistence-sqlite/src/work-blocker.ts",
+        "line": 87,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkContractRevisionRepository": [
+      {
+        "layer": "WorkContractRevisionRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/work-contract-revision-store.ts",
+        "line": 95,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "LocalPlanStore": [
+      {
+        "layer": "LocalPlanStoreLive",
+        "file": "adapters/persistence-sqlite/src/work-plan.ts",
+        "line": 29,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkReadmissionGateStore": [
+      {
+        "layer": "WorkReadmissionGateStoreLive",
+        "file": "adapters/persistence-sqlite/src/work-readmission-gate.ts",
+        "line": 22,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkRepository": [
+      {
+        "layer": "WorkRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/work-repository.ts",
+        "line": 90,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkWaitStore": [
+      {
+        "layer": "WorkWaitStoreLive",
+        "file": "adapters/persistence-sqlite/src/work-wait.ts",
+        "line": 50,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "SchedulerTimerStore": [
+      {
+        "layer": "SchedulerTimerStoreLive",
+        "file": "adapters/persistence-sqlite/src/work-wait.ts",
+        "line": 111,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkspacePermissionStore": [
+      {
+        "layer": "WorkspacePermissionStoreLive",
+        "file": "adapters/persistence-sqlite/src/workspace-permission-store.ts",
+        "line": 85,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkspaceRepository": [
+      {
+        "layer": "WorkspaceRepositoryLive",
+        "file": "adapters/persistence-sqlite/src/workspace-repository.ts",
+        "line": 78,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkspaceResourceActivationStore": [
+      {
+        "layer": "WorkspaceResourceActivationStoreLive",
+        "file": "adapters/persistence-sqlite/src/workspace-resource-activation.ts",
+        "line": 109,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkspaceSandboxAuthorizationInitializationPort": [
+      {
+        "layer": "WorkspaceSandboxAuthorizationInitializationPortLive",
+        "file": "adapters/persistence-sqlite/src/workspace-sandbox-authorization-initialization.ts",
+        "line": 100,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkspaceSandboxAuthorizationStore": [
+      {
+        "layer": "WorkspaceSandboxAuthorizationStoreLive",
+        "file": "adapters/persistence-sqlite/src/workspace-sandbox-authorization-store.ts",
+        "line": 90,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorktreeStore": [
+      {
+        "layer": "WorktreeStoreLive",
+        "file": "adapters/persistence-sqlite/src/worktree-store.ts",
+        "line": 73,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ProviderPort": [
+      {
+        "layer": "AnthropicProviderLive",
+        "file": "adapters/provider-anthropic/src/index.ts",
+        "line": 369,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      },
+      {
+        "layer": "GeminiProviderLive",
+        "file": "adapters/provider-gemini/src/index.ts",
+        "line": 293,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      },
+      {
+        "layer": "OpenAIResponsesProviderLive",
+        "file": "adapters/provider-openai-responses/src/index.ts",
+        "line": 360,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      },
+      {
+        "layer": "OpenAIProviderLive",
+        "file": "adapters/provider-openai/src/index.ts",
+        "line": 360,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      }
+    ],
+    "SandboxPort": [
+      {
+        "layer": "SandboxPortLive",
+        "file": "adapters/sandbox-local/src/index.ts",
+        "line": 43,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "TrustedLocalProcessPort": [
+      {
+        "layer": "TrustedLocalProcessPortLive",
+        "file": "adapters/sandbox-local/src/trusted-local-process.ts",
+        "line": 108,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      }
+    ],
+    "SandboxProcessPort": [
+      {
+        "layer": "NativePosixSandboxProcessPortLive",
+        "file": "adapters/sandbox-native-posix/src/index.ts",
+        "line": 349,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      }
+    ],
+    "SecretStorePort": [
+      {
+        "layer": "SecretEnvLive",
+        "file": "adapters/secret-env/src/index.ts",
+        "line": 22,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      },
+      {
+        "layer": "SecretFileLive",
+        "file": "adapters/secret-file/src/index.ts",
+        "line": 80,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      }
+    ],
+    "WorkerDispatchPort": [
+      {
+        "layer": "WorkerDispatchPortLive",
+        "file": "adapters/worker-local/src/index.ts",
+        "line": 5,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      }
+    ],
+    "SkillRegistry": [
+      {
+        "layer": "buildEmptySkillRegistryLayer",
+        "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
+        "line": 463,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      }
+    ],
+    "T1RecoveryState": [
+      {
+        "layer": "T1RecoveryStateLive",
+        "file": "apps/single-workspace/src/health.ts",
+        "line": 36,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "PersistenceHealthProbe": [
+      {
+        "layer": "PersistenceHealthProbeSqliteLive",
+        "file": "apps/single-workspace/src/health.ts",
+        "line": 51,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "HealthPort": [
+      {
+        "layer": "ProductionHealthPortLive",
+        "file": "apps/single-workspace/src/health.ts",
+        "line": 84,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      },
+      {
+        "layer": "HealthPortLive",
+        "file": "packages/projection-runtime/src/observability/health.ts",
+        "line": 22,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      }
+    ],
+    "SqlClient": [
+      {
+        "layer": "sqlLayerFor",
+        "file": "apps/single-workspace/src/maintenance/inbox-rebuild/sql-digest.ts",
+        "line": 17,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      }
+    ],
+    "ProductionDaemonService": [
+      {
+        "layer": "ProductionDaemonServiceLive",
+        "file": "apps/single-workspace/src/production.ts",
+        "line": 132,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "SnapshotRetention": [
+      {
+        "layer": "SnapshotRetentionLive",
+        "file": "apps/single-workspace/src/production/snapshot-retention.ts",
+        "line": 39,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "TransportBoundary": [
+      {
+        "layer": "TransportBoundaryLive",
+        "file": "apps/single-workspace/src/production/transport-boundary.ts",
+        "line": 95,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "CommandHandlerRegistry": [
+      {
+        "layer": "makeSingleWorkspaceCommandHandlerRegistryLive",
+        "file": "apps/single-workspace/src/registry.ts",
+        "line": 148,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      },
+      {
+        "layer": "CommandHandlerRegistryLive",
+        "file": "packages/application/src/command-handler-registry.ts",
+        "line": 15,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      },
+      {
+        "layer": "P1CommandHandlerRegistryLive",
+        "file": "packages/application/src/commands/registry.ts",
+        "line": 130,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      },
+      {
+        "layer": "P2CommandHandlerRegistryLive",
+        "file": "packages/execution-runtime/src/commands/registry.ts",
+        "line": 87,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      }
+    ],
+    "ControlActionAuthorizer": [
+      {
+        "layer": "ControlActionAuthorizerLive",
+        "file": "apps/single-workspace/src/runtime/control-action-authorizer.ts",
+        "line": 233,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "RunnableWorkSource": [
+      {
+        "layer": "DependencyAwareRunnableWorkSourceLive",
+        "file": "apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.ts",
+        "line": 65,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      },
+      {
+        "layer": "ProvisionalRunnableWorkSourceLive",
+        "file": "apps/single-workspace/src/runtime/provisional-runnable-source.ts",
+        "line": 18,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      },
+      {
+        "layer": "RunnableWorkSourceStubLive",
+        "file": "packages/execution-runtime/src/scheduler.ts",
+        "line": 154,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      }
+    ],
+    "ExecutableToolHandler": [
+      {
+        "layer": "ExecutableToolHandlerLive",
+        "file": "apps/single-workspace/src/runtime/executable-tool-handler.ts",
+        "line": 65,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "LegacyLegacyDirectiveHandlers": [
+      {
+        "layer": "LegacyLegacyDirectiveHandlersLive",
+        "file": "apps/single-workspace/src/runtime/legacy-directive-handlers.ts",
+        "line": 379,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      }
+    ],
+    "ProjectionQueryPort": [
+      {
+        "layer": "ProjectionQueryPortLive",
+        "file": "apps/single-workspace/src/runtime/projection-query.ts",
+        "line": 347,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkspaceKnowledgePort": [
+      {
+        "layer": "WorkspaceKnowledgePortLive",
+        "file": "apps/single-workspace/src/runtime/workspace-knowledge.ts",
+        "line": 14,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkspacePermissionService": [
+      {
+        "layer": "WorkspacePermissionServiceLive",
+        "file": "apps/single-workspace/src/runtime/workspace-permission-service.ts",
+        "line": 164,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkspacePlacementPort": [
+      {
+        "layer": "WorkspacePlacementPortLive",
+        "file": "apps/single-workspace/src/runtime/workspace-placement.ts",
+        "line": 47,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "CurrentSandboxAuthoritySnapshotPort": [
+      {
+        "layer": "CurrentSandboxAuthoritySnapshotPortLive",
+        "file": "apps/single-workspace/src/sandbox/current-sandbox-authority-snapshot-port.ts",
+        "line": 56,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "SandboxAuthoritySnapshot": [
+      {
+        "layer": "SandboxAuthoritySnapshotLive",
+        "file": "apps/single-workspace/src/sandbox/sandbox-authority-bundle.ts",
+        "line": 432,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "SandboxAuthoritySnapshotV2": [
+      {
+        "layer": "SandboxAuthoritySnapshotV2Live",
+        "file": "apps/single-workspace/src/sandbox/sandbox-authority-bundle.ts",
+        "line": 658,
+        "kind": "Layer.effect",
+        "assembledInProd": false
+      }
+    ],
+    "SandboxPolicyCandidateBoundaryReadPort": [
+      {
+        "layer": "SandboxPolicyCandidateBoundaryReadPortLive",
+        "file": "apps/single-workspace/src/sandbox/sandbox-policy-candidate-boundary-read-port.ts",
+        "line": 59,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ToolAuthorityResolver": [
+      {
+        "layer": "ToolAuthorityResolverLive",
+        "file": "apps/single-workspace/src/sandbox/tool-authority-resolver.ts",
+        "line": 31,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ExecutionDriverPort": [
+      {
+        "layer": "AgentLoopDriverLive",
+        "file": "packages/agent-runtime/src/agent-loop-driver.ts",
+        "line": 68,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ControlBasisResolver": [
+      {
+        "layer": "ControlBasisResolverLive",
+        "file": "packages/agent-runtime/src/control-basis-resolver.ts",
+        "line": 121,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ModelDecisionService": [
+      {
+        "layer": "ModelDecisionServiceLive",
+        "file": "packages/agent-runtime/src/model-decision-service.ts",
+        "line": 104,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "AuthorityResolverPort": [
+      {
+        "layer": "AuthorityResolverPortLive",
+        "file": "packages/application/src/authority-resolver.ts",
+        "line": 237,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      }
+    ],
+    "FenceStopCheck": [
+      {
+        "layer": "FenceStopCheckInertLive",
+        "file": "packages/application/src/fence-stop.ts",
+        "line": 24,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      },
+      {
+        "layer": "FenceStopCheckLive",
+        "file": "packages/execution-runtime/src/fence-stop.ts",
+        "line": 11,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "CommandGateway": [
+      {
+        "layer": "makeCommandGatewayLive",
+        "file": "packages/application/src/gateway.ts",
+        "line": 76,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "RemoteWorkerMediationPort": [
+      {
+        "layer": "RemoteWorkerMediationPortLive",
+        "file": "packages/application/src/remote-worker-mediation.ts",
+        "line": 105,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "WorkflowSignalConsumer": [
+      {
+        "layer": "WorkflowSignalConsumerLive",
+        "file": "packages/application/src/workflow-signal-consumer.ts",
+        "line": 442,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ReconciliationSource": [
+      {
+        "layer": "ReconciliationSourceStubLive",
+        "file": "packages/execution-runtime/src/recovery.ts",
+        "line": 728,
+        "kind": "Layer.succeed",
+        "assembledInProd": false
+      },
+      {
+        "layer": "ReconciliationSourceLive",
+        "file": "packages/tool-runtime/src/reconciliation.ts",
+        "line": 19,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "RuntimeSafetyGate": [
+      {
+        "layer": "RuntimeSafetyGateLive",
+        "file": "packages/execution-runtime/src/runtime-safety.ts",
+        "line": 199,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ExecutionScheduler": [
+      {
+        "layer": "ExecutionSchedulerLive",
+        "file": "packages/execution-runtime/src/scheduler.ts",
+        "line": 81,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ModelCapabilityPort": [
+      {
+        "layer": "ModelCapabilityPortLive",
+        "file": "packages/model-context/src/model-catalog.ts",
+        "line": 76,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      }
+    ],
+    "ModelContext": [
+      {
+        "layer": "ModelContextLive",
+        "file": "packages/model-context/src/prepare-turn.ts",
+        "line": 133,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "TurnProfileResolver": [
+      {
+        "layer": "TurnProfileResolverLive",
+        "file": "packages/model-context/src/turn-profile.ts",
+        "line": 267,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "UsageService": [
+      {
+        "layer": "UsageServiceLive",
+        "file": "packages/projection-runtime/src/observability/usage.ts",
+        "line": 187,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      }
+    ],
+    "ProviderRuntime": [
+      {
+        "layer": "ProviderRuntimeLive",
+        "file": "packages/provider-runtime/src/runtime.ts",
+        "line": 48,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ResourceAdmission": [
+      {
+        "layer": "ResourceAdmissionLive",
+        "file": "packages/tool-runtime/src/admission.ts",
+        "line": 30,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ArtifactService": [
+      {
+        "layer": "ArtifactServiceLive",
+        "file": "packages/tool-runtime/src/artifact.ts",
+        "line": 18,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ToolDefinitionStore": [
+      {
+        "layer": "ToolDefinitionStoreLive",
+        "file": "packages/tool-runtime/src/catalog.ts",
+        "line": 486,
+        "kind": "Layer.succeed",
+        "assembledInProd": true
+      }
+    ],
+    "ToolCatalogPort": [
+      {
+        "layer": "ToolCatalogPortLive",
+        "file": "packages/tool-runtime/src/catalog.ts",
+        "line": 535,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ],
+    "ToolRuntimePort": [
+      {
+        "layer": "ToolRuntimeLive",
+        "file": "packages/tool-runtime/src/runtime.ts",
+        "line": 75,
+        "kind": "Layer.effect",
+        "assembledInProd": true
+      }
+    ]
+  },
+  "compositionGraph": {
+    "apps/single-workspace/src/composition/provider-and-repos.ts::buildSecretStoreLayer": {
+      "kind": "Layer.provide",
+      "assembledInProd": true,
+      "dynamic": false,
+      "composedLayers": ["baseLayer"]
+    },
+    "apps/single-workspace/src/runtime/executable-tool-handler.ts::ExecutableToolHandlerLive": {
+      "kind": "Layer.effect",
+      "assembledInProd": true,
+      "dynamic": false,
+      "composedLayers": ["materializeCurrentSandboxProcessPolicy"]
+    }
+  },
+  "productionAssemblyGraph": [
+    {
+      "layer": "makeBlobStorePortLive",
+      "file": "adapters/blob-local/src/index.ts",
+      "line": 41,
+      "kind": "Layer.sync",
+      "providedService": "BlobStorePort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "EnvironmentResolverLocalLive",
+      "file": "adapters/environment-resolver-local/src/index.ts",
+      "line": 234,
+      "kind": "Layer.effect",
+      "providedService": "EnvironmentResolverPort",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectEnvironmentPortFromResolverLive",
+      "file": "adapters/environment-resolver-local/src/index.ts",
+      "line": 324,
+      "kind": "Layer.effect",
+      "providedService": "ProjectEnvironmentPort",
+      "directYieldServices": ["EnvironmentResolverPort"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AgentLoopStepStoreLive",
+      "file": "adapters/persistence-sqlite/src/agent-loop-steps.ts",
+      "line": 244,
+      "kind": "Layer.effect",
+      "providedService": "AgentLoopStepStore",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AgentExecutionStateStoreLive",
+      "file": "adapters/persistence-sqlite/src/agent-state.ts",
+      "line": 127,
+      "kind": "Layer.effect",
+      "providedService": "AgentExecutionStateStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ArtifactMetadataRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/artifacts.ts",
+      "line": 34,
+      "kind": "Layer.effect",
+      "providedService": "ArtifactMetadataRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AssignWorkTargetBindingRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/assign-work-target-binding.ts",
+      "line": 94,
+      "kind": "Layer.effect",
+      "providedService": "AssignWorkTargetBindingRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AttentionPollStoreLive",
+      "file": "adapters/persistence-sqlite/src/attention-poll.ts",
+      "line": 65,
+      "kind": "Layer.effect",
+      "providedService": "AttentionPollStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "makeAttentionProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/attention-projection.ts",
+      "line": 19,
+      "kind": "Layer.effect",
+      "providedService": "AttentionProjectionStore",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "layer",
+      "file": "adapters/persistence-sqlite/src/client.ts",
+      "line": 25,
+      "kind": "Layer.provideMerge",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "CommandStoreLive",
+      "file": "adapters/persistence-sqlite/src/command-store.ts",
+      "line": 45,
+      "kind": "Layer.effect",
+      "providedService": "CommandStore",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "MessageStoreLive",
+      "file": "adapters/persistence-sqlite/src/communication.ts",
+      "line": 66,
+      "kind": "Layer.effect",
+      "providedService": "MessageStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "InboxProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/communication.ts",
+      "line": 145,
+      "kind": "Layer.effect",
+      "providedService": "InboxProjectionStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ConsumerOffsetStoreLive",
+      "file": "adapters/persistence-sqlite/src/consumer.ts",
+      "line": 55,
+      "kind": "Layer.effect",
+      "providedService": "ConsumerOffsetStore",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ConsumerDeadLetterStoreLive",
+      "file": "adapters/persistence-sqlite/src/consumer.ts",
+      "line": 94,
+      "kind": "Layer.effect",
+      "providedService": "ConsumerDeadLetterStore",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/consumer.ts",
+      "line": 122,
+      "kind": "Layer.effect",
+      "providedService": "ProjectionStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ControlApprovalStoreLive",
+      "file": "adapters/persistence-sqlite/src/control-approval.ts",
+      "line": 101,
+      "kind": "Layer.effect",
+      "providedService": "ControlApprovalStore",
+      "directYieldServices": [
+        "SqlClient",
+        "TransactionScope",
+        "hasUnifiedLedger"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ConversationCheckpointStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-checkpoint-owner.ts",
+      "line": 232,
+      "kind": "Layer.effect",
+      "providedService": "ConversationCheckpointStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ConversationResponseJobStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "line": 214,
+      "kind": "Layer.effect",
+      "providedService": "ConversationResponseJobStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ConversationAttemptStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "line": 371,
+      "kind": "Layer.effect",
+      "providedService": "ConversationAttemptStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProviderDeploymentBreakerLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "line": 486,
+      "kind": "Layer.effect",
+      "providedService": "ProviderDeploymentBreaker",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "DecisionRequestStoreLive",
+      "file": "adapters/persistence-sqlite/src/decision-request.ts",
+      "line": 42,
+      "kind": "Layer.effect",
+      "providedService": "DecisionRequestStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "DependencyRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/dependency-store.ts",
+      "line": 52,
+      "kind": "Layer.effect",
+      "providedService": "DependencyRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "DeliverableRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/dependency-store.ts",
+      "line": 153,
+      "kind": "Layer.effect",
+      "providedService": "DeliverableRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "RecordEnvironmentChangeLive",
+      "file": "adapters/persistence-sqlite/src/environment-change.ts",
+      "line": 65,
+      "kind": "Layer.effect",
+      "providedService": "RecordEnvironmentChange",
+      "directYieldServices": [
+        "DomainEventJournal",
+        "EnvironmentReProbePort",
+        "IdGenerator",
+        "SqlClient",
+        "TransactionScope",
+        "WorkWaitStore"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ExecutableApprovalStoreLive",
+      "file": "adapters/persistence-sqlite/src/executable-approval.ts",
+      "line": 23,
+      "kind": "Layer.effect",
+      "providedService": "ExecutableApprovalStore",
+      "directYieldServices": [
+        "DomainEventJournal",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "SqlClient",
+        "TransactionScope"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ExecutionRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/execution.ts",
+      "line": 274,
+      "kind": "Layer.effect",
+      "providedService": "ExecutionRepository",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "CompletionHoldReadLive",
+      "file": "adapters/persistence-sqlite/src/execution.ts",
+      "line": 587,
+      "kind": "Layer.effect",
+      "providedService": "CompletionHoldRead",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "FormationFulfillmentStoreLive",
+      "file": "adapters/persistence-sqlite/src/formation-fulfillment.ts",
+      "line": 33,
+      "kind": "Layer.effect",
+      "providedService": "FormationFulfillmentStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "FormationProposalStoreLive",
+      "file": "adapters/persistence-sqlite/src/formation.ts",
+      "line": 31,
+      "kind": "Layer.effect",
+      "providedService": "FormationProposalStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "HumanMessageStoreLive",
+      "file": "adapters/persistence-sqlite/src/human-messages.ts",
+      "line": 61,
+      "kind": "Layer.effect",
+      "providedService": "HumanMessageStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "DomainEventJournalLive",
+      "file": "adapters/persistence-sqlite/src/journal.ts",
+      "line": 163,
+      "kind": "Layer.effect",
+      "providedService": "DomainEventJournal",
+      "directYieldServices": ["IdGenerator", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "LeaseServiceLive",
+      "file": "adapters/persistence-sqlite/src/lease.ts",
+      "line": 15,
+      "kind": "Layer.effect",
+      "providedService": "LeaseService",
+      "directYieldServices": ["Clock", "ExecutionRepository"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "OutcomeUnknownDispositionStoreLive",
+      "file": "adapters/persistence-sqlite/src/outcome-unknown-disposition-store.ts",
+      "line": 69,
+      "kind": "Layer.effect",
+      "providedService": "OutcomeUnknownDispositionStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "OwnershipWriteServiceWithQualificationProbe",
+      "file": "adapters/persistence-sqlite/src/ownership.ts",
+      "line": 40,
+      "kind": "Layer.effect",
+      "providedService": "OwnershipWriteService",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "OwnershipWriteServiceLive",
+      "file": "adapters/persistence-sqlite/src/ownership.ts",
+      "line": 61,
+      "kind": "named-live",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "EnvironmentRevisionStoreLive",
+      "file": "adapters/persistence-sqlite/src/ownership/environment-revision.ts",
+      "line": 11,
+      "kind": "Layer.effect",
+      "providedService": "EnvironmentRevisionStore",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ResourceOwnershipRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/ownership/repository.ts",
+      "line": 12,
+      "kind": "Layer.effect",
+      "providedService": "ResourceOwnershipRepository",
+      "directYieldServices": [
+        "Clock",
+        "SqlClient",
+        "TransactionScope",
+        "supportsCarveouts"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "PermissionGrantRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/permission-grant-repository.ts",
+      "line": 76,
+      "kind": "Layer.effect",
+      "providedService": "PermissionGrantRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectDirectoryLive",
+      "file": "adapters/persistence-sqlite/src/project-directory.ts",
+      "line": 22,
+      "kind": "Layer.effect",
+      "providedService": "ProjectDirectory",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/project-repository.ts",
+      "line": 100,
+      "kind": "Layer.effect",
+      "providedService": "ProjectRepository",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectToolRegistryLive",
+      "file": "adapters/persistence-sqlite/src/project-tool-registry.ts",
+      "line": 33,
+      "kind": "Layer.effect",
+      "providedService": "ProjectToolRegistry",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProviderTurnStoreLive",
+      "file": "adapters/persistence-sqlite/src/provider-turns.ts",
+      "line": 15,
+      "kind": "Layer.effect",
+      "providedService": "ProviderTurnStore",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "makeRecoveryAttentionFactStoreLive",
+      "file": "adapters/persistence-sqlite/src/recovery-attention-fact-store.ts",
+      "line": 20,
+      "kind": "Layer.effect",
+      "providedService": "RecoveryAttentionFactStore",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "makeP39RecoveryEvidenceStoreLive",
+      "file": "adapters/persistence-sqlite/src/recovery-binding-store.ts",
+      "line": 61,
+      "kind": "Layer.effect",
+      "providedService": "RecoveryEvidenceStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "RetryVerificationOriginRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/retry-verification-origin.ts",
+      "line": 83,
+      "kind": "Layer.effect",
+      "providedService": "RetryVerificationOriginRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ClockLive",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "line": 9,
+      "kind": "Layer.succeed",
+      "providedService": "Clock",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "RuntimeClockLive",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "line": 13,
+      "kind": "Layer.succeed",
+      "providedService": "RuntimeClock",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "IdGeneratorLive",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "line": 24,
+      "kind": "Layer.succeed",
+      "providedService": "IdGenerator",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SandboxOutcomeReadPortLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-outcome-read-port.ts",
+      "line": 237,
+      "kind": "named-live",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SandboxPolicyDecisionStoreLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-policy-decision-store.ts",
+      "line": 231,
+      "kind": "Layer.effect",
+      "providedService": "SandboxPolicyDecisionStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SandboxPolicyRequirementReadPortLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-policy-requirement-read-port.ts",
+      "line": 432,
+      "kind": "named-live",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SandboxProviderUnavailableStoreLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-provider-unavailable.ts",
+      "line": 339,
+      "kind": "named-live",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SandboxProviderUnavailableAttentionQueueLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-provider-unavailable.ts",
+      "line": 340,
+      "kind": "named-live",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "makeQueueLayer",
+      "file": "adapters/persistence-sqlite/src/sandbox-provider-unavailable/queue.ts",
+      "line": 27,
+      "kind": "Layer.effect",
+      "providedService": "SandboxProviderUnavailableAttentionQueue",
+      "directYieldServices": ["IdGenerator", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SealingRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/sealing-repository.ts",
+      "line": 33,
+      "kind": "Layer.effect",
+      "providedService": "WorkSealingStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SessionRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/session-repository.ts",
+      "line": 30,
+      "kind": "Layer.effect",
+      "providedService": "SessionRepository",
+      "directYieldServices": [
+        "Clock",
+        "SqlClient",
+        "TransactionScope",
+        "hasCausalBindingColumn",
+        "hasExecutionEpisodeColumns",
+        "hasTimelineColumns"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ToolInvocationStoreLive",
+      "file": "adapters/persistence-sqlite/src/tool-invocations.ts",
+      "line": 23,
+      "kind": "Layer.effect",
+      "providedService": "ToolInvocationStore",
+      "directYieldServices": [
+        "SqlClient",
+        "TransactionScope",
+        "hasUnifiedLedger"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ToolObservationEvidenceStoreLive",
+      "file": "adapters/persistence-sqlite/src/tool-observation-evidence.ts",
+      "line": 147,
+      "kind": "Layer.effect",
+      "providedService": "ToolObservationEvidenceStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ToolReconciliationFactStoreLive",
+      "file": "adapters/persistence-sqlite/src/tool-reconciliation-store.ts",
+      "line": 33,
+      "kind": "Layer.effect",
+      "providedService": "ToolReconciliationFactStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "makeTransactionPortLive",
+      "file": "adapters/persistence-sqlite/src/transaction.ts",
+      "line": 22,
+      "kind": "Layer.effect",
+      "providedService": "TransactionPort",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "TransactionPortLive",
+      "file": "adapters/persistence-sqlite/src/transaction.ts",
+      "line": 138,
+      "kind": "named-live",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "VerificationSignalReconciliationStoreLive",
+      "file": "adapters/persistence-sqlite/src/verification-signal-reconciliation-store.ts",
+      "line": 75,
+      "kind": "Layer.effect",
+      "providedService": "VerificationSignalReconciliationStore",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "VerificationRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/verification-store.ts",
+      "line": 215,
+      "kind": "Layer.effect",
+      "providedService": "VerificationRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "EvidenceRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/verification-store.ts",
+      "line": 401,
+      "kind": "Layer.effect",
+      "providedService": "EvidenceRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AcceptanceRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/verification-store.ts",
+      "line": 498,
+      "kind": "Layer.effect",
+      "providedService": "AcceptanceRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkBlockerStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-blocker.ts",
+      "line": 87,
+      "kind": "Layer.effect",
+      "providedService": "WorkBlockerStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkContractRevisionRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/work-contract-revision-store.ts",
+      "line": 95,
+      "kind": "Layer.effect",
+      "providedService": "WorkContractRevisionRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "LocalPlanStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-plan.ts",
+      "line": 29,
+      "kind": "Layer.effect",
+      "providedService": "LocalPlanStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkReadmissionGateStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-readmission-gate.ts",
+      "line": 22,
+      "kind": "Layer.effect",
+      "providedService": "WorkReadmissionGateStore",
+      "directYieldServices": [
+        "SandboxProviderUnavailableStore",
+        "SqlClient",
+        "TransactionScope"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/work-repository.ts",
+      "line": 90,
+      "kind": "Layer.effect",
+      "providedService": "WorkRepository",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkWaitStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-wait.ts",
+      "line": 50,
+      "kind": "Layer.effect",
+      "providedService": "WorkWaitStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SchedulerTimerStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-wait.ts",
+      "line": 111,
+      "kind": "Layer.effect",
+      "providedService": "SchedulerTimerStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkspacePermissionStoreLive",
+      "file": "adapters/persistence-sqlite/src/workspace-permission-store.ts",
+      "line": 85,
+      "kind": "Layer.effect",
+      "providedService": "WorkspacePermissionStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkspaceRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/workspace-repository.ts",
+      "line": 78,
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceRepository",
+      "directYieldServices": ["Clock", "SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkspaceResourceActivationStoreLive",
+      "file": "adapters/persistence-sqlite/src/workspace-resource-activation.ts",
+      "line": 109,
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceResourceActivationStore",
+      "directYieldServices": [
+        "SqlClient",
+        "TransactionScope",
+        "supportsDelegation"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkspaceSandboxAuthorizationInitializationPortLive",
+      "file": "adapters/persistence-sqlite/src/workspace-sandbox-authorization-initialization.ts",
+      "line": 100,
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceSandboxAuthorizationInitializationPort",
+      "directYieldServices": ["WorkspaceSandboxAuthorizationStore"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkspaceSandboxAuthorizationStoreLive",
+      "file": "adapters/persistence-sqlite/src/workspace-sandbox-authorization-store.ts",
+      "line": 90,
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceSandboxAuthorizationStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorktreeStoreLive",
+      "file": "adapters/persistence-sqlite/src/worktree-store.ts",
+      "line": 73,
+      "kind": "Layer.effect",
+      "providedService": "WorktreeStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SandboxPortLive",
+      "file": "adapters/sandbox-local/src/index.ts",
+      "line": 43,
+      "kind": "Layer.effect",
+      "providedService": "SandboxPort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SecretEnvLive",
+      "file": "adapters/secret-env/src/index.ts",
+      "line": 22,
+      "kind": "Layer.succeed",
+      "providedService": "SecretStorePort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SecretFileLive",
+      "file": "adapters/secret-file/src/index.ts",
+      "line": 80,
+      "kind": "Layer.succeed",
+      "providedService": "SecretStorePort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkerDispatchPortLive",
+      "file": "adapters/worker-local/src/index.ts",
+      "line": 5,
+      "kind": "Layer.succeed",
+      "providedService": "WorkerDispatchPort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "buildSecretStoreLayer",
+      "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
+      "line": 154,
+      "kind": "Layer.provide",
+      "providedService": null,
+      "directYieldServices": ["SecretStorePort"],
+      "composedLayers": ["baseLayer"],
+      "dynamic": false
+    },
+    {
+      "layer": "buildEmptySkillRegistryLayer",
+      "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
+      "line": 463,
+      "kind": "Layer.succeed",
+      "providedService": "SkillRegistry",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "T1RecoveryStateLive",
+      "file": "apps/single-workspace/src/health.ts",
+      "line": 36,
+      "kind": "Layer.effect",
+      "providedService": "T1RecoveryState",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "PersistenceHealthProbeSqliteLive",
+      "file": "apps/single-workspace/src/health.ts",
+      "line": 51,
+      "kind": "Layer.effect",
+      "providedService": "PersistenceHealthProbe",
+      "directYieldServices": ["SqlClient", "T1RecoveryState"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProductionHealthPortLive",
+      "file": "apps/single-workspace/src/health.ts",
+      "line": 84,
+      "kind": "Layer.effect",
+      "providedService": "HealthPort",
+      "directYieldServices": ["PersistenceHealthProbe"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "sqlLayerFor",
+      "file": "apps/single-workspace/src/maintenance/inbox-rebuild/sql-digest.ts",
+      "line": 17,
+      "kind": "Layer.succeed",
+      "providedService": "SqlClient",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProductionDaemonServiceLive",
+      "file": "apps/single-workspace/src/production.ts",
+      "line": 132,
+      "kind": "Layer.effect",
+      "providedService": "ProductionDaemonService",
+      "directYieldServices": [
+        "AttentionPollStore",
+        "AttentionProjectionStore",
+        "BlobStorePort",
+        "Clock",
+        "CommandGateway",
+        "CommandStore",
+        "ConsumerDeadLetterStore",
+        "ConsumerOffsetStore",
+        "ControlApprovalStore",
+        "ConversationAttemptStore",
+        "ConversationResponseJobStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EnvironmentResolverPort",
+        "EnvironmentRevisionStore",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "ExecutionScheduler",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "OwnershipWriteService",
+        "ProjectEnvironmentPort",
+        "ProjectRepository",
+        "ProjectionStore",
+        "ProviderDeploymentBreaker",
+        "RecordEnvironmentChange",
+        "RecoveryAttentionFactStore",
+        "RetryVerificationOriginRepository",
+        "SandboxProviderUnavailableAttentionQueue",
+        "SandboxProviderUnavailableStore",
+        "SqlClient",
+        "T1RecoveryState",
+        "ToolObservationReplayAttentionFactStore",
+        "TransactionPort",
+        "VerificationRepository",
+        "VerificationSignalReconciliationStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkflowSignalConsumer",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore",
+        "expireExecutableApprovals",
+        "reconcileVerificationSignals",
+        "recoverIncompleteFormations",
+        "recoverOrphanVerifications",
+        "recoverProjectResourceActivations"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SnapshotRetentionLive",
+      "file": "apps/single-workspace/src/production/snapshot-retention.ts",
+      "line": 39,
+      "kind": "Layer.effect",
+      "providedService": "SnapshotRetention",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "TransportBoundaryLive",
+      "file": "apps/single-workspace/src/production/transport-boundary.ts",
+      "line": 95,
+      "kind": "Layer.effect",
+      "providedService": "TransportBoundary",
+      "directYieldServices": [
+        "AuthorityResolverPort",
+        "ProjectionQueryPort",
+        "RetryVerificationOriginRepository",
+        "SandboxAuthoritySnapshot",
+        "TransactionPort"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "makeSingleWorkspaceCommandHandlerRegistryLive",
+      "file": "apps/single-workspace/src/registry.ts",
+      "line": 148,
+      "kind": "Layer.effect",
+      "providedService": "CommandHandlerRegistry",
+      "directYieldServices": [
+        "AcceptanceRepository",
+        "AgentLoopStepStore",
+        "AssignWorkTargetBindingRepository",
+        "BlobStorePort",
+        "Clock",
+        "ControlApprovalStore",
+        "ConversationAttemptStore",
+        "ConversationResponseJobStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EnvironmentRevisionStore",
+        "EvidenceRepository",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "HumanMessageStore",
+        "InboxProjectionStore",
+        "MessageStore",
+        "OutcomeUnknownDispositionStore",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "ProjectResourceProfilePort",
+        "ProviderTurnStore",
+        "ResourceOwnershipRepository",
+        "RetryVerificationOriginRepository",
+        "SandboxPolicyDecisionStore",
+        "SessionRepository",
+        "SqlClient",
+        "ToolDefinitionStore",
+        "VerificationRepository",
+        "WorkBlockerStore",
+        "WorkContractRevisionRepository",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore",
+        "WorkspaceSandboxAuthorizationInitializationPort",
+        "WorkspaceSandboxAuthorizationStore"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ControlActionAuthorizerLive",
+      "file": "apps/single-workspace/src/runtime/control-action-authorizer.ts",
+      "line": 233,
+      "kind": "Layer.effect",
+      "providedService": "ControlActionAuthorizer",
+      "directYieldServices": [
+        "Clock",
+        "CommandHandlerRegistry",
+        "CommandStore",
+        "ControlApprovalStore",
+        "InboxProjectionStore",
+        "PermissionGrantRepository",
+        "TransactionPort",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SingleWorkspaceControlActionHandlersLive",
+      "file": "apps/single-workspace/src/runtime/control-actions.ts",
+      "line": 521,
+      "kind": "named-live",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "DependencyAwareRunnableWorkSourceLive",
+      "file": "apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.ts",
+      "line": 65,
+      "kind": "Layer.effect",
+      "providedService": "RunnableWorkSource",
+      "directYieldServices": [
+        "AcceptanceRepository",
+        "CompletionHoldRead",
+        "DependencyRepository",
+        "ExecutionRepository",
+        "TransactionPort",
+        "TransactionScope",
+        "VerificationRepository",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ExecutableToolHandlerLive",
+      "file": "apps/single-workspace/src/runtime/executable-tool-handler.ts",
+      "line": 65,
+      "kind": "Layer.effect",
+      "providedService": "ExecutableToolHandler",
+      "directYieldServices": [
+        "AuthorityResolverPort",
+        "BlobStorePort",
+        "Clock",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "EnvironmentResolverPort",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "PermissionGrantRepository",
+        "ResourceOwnershipRepository",
+        "SandboxPolicyCandidateBoundaryReadPort",
+        "SandboxPolicyDecisionStore",
+        "ToolCatalogPort",
+        "ToolInvocationStore",
+        "ToolRuntimePort",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore",
+        "WorkspaceSandboxPolicyBindingPort",
+        "WorktreeStore"
+      ],
+      "composedLayers": ["materializeCurrentSandboxProcessPolicy"],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectionQueryPortLive",
+      "file": "apps/single-workspace/src/runtime/projection-query.ts",
+      "line": 347,
+      "kind": "Layer.effect",
+      "providedService": "ProjectionQueryPort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkspaceKnowledgePortLive",
+      "file": "apps/single-workspace/src/runtime/workspace-knowledge.ts",
+      "line": 14,
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceKnowledgePort",
+      "directYieldServices": [
+        "AcceptanceRepository",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkspacePermissionServiceLive",
+      "file": "apps/single-workspace/src/runtime/workspace-permission-service.ts",
+      "line": 164,
+      "kind": "Layer.effect",
+      "providedService": "WorkspacePermissionService",
+      "directYieldServices": [
+        "AuthorityResolverPort",
+        "Clock",
+        "CommandGateway",
+        "DomainEventJournal",
+        "ExecutionRepository",
+        "IdGenerator",
+        "OutcomeUnknownDispositionStore",
+        "ProjectRepository",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkspacePlacementPortLive",
+      "file": "apps/single-workspace/src/runtime/workspace-placement.ts",
+      "line": 47,
+      "kind": "Layer.effect",
+      "providedService": "WorkspacePlacementPort",
+      "directYieldServices": [
+        "AcceptanceRepository",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "CurrentSandboxAuthoritySnapshotPortLive",
+      "file": "apps/single-workspace/src/sandbox/current-sandbox-authority-snapshot-port.ts",
+      "line": 56,
+      "kind": "Layer.effect",
+      "providedService": "CurrentSandboxAuthoritySnapshotPort",
+      "directYieldServices": ["Clock"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SandboxAuthoritySnapshotLive",
+      "file": "apps/single-workspace/src/sandbox/sandbox-authority-bundle.ts",
+      "line": 432,
+      "kind": "Layer.effect",
+      "providedService": "SandboxAuthoritySnapshot",
+      "directYieldServices": ["Clock"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "SandboxPolicyCandidateBoundaryReadPortLive",
+      "file": "apps/single-workspace/src/sandbox/sandbox-policy-candidate-boundary-read-port.ts",
+      "line": 59,
+      "kind": "Layer.effect",
+      "providedService": "SandboxPolicyCandidateBoundaryReadPort",
+      "directYieldServices": [
+        "EnvironmentResolverPort",
+        "ResourceOwnershipRepository",
+        "TransactionScope",
+        "WorkspaceRepository",
+        "WorktreeStore"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ToolAuthorityResolverLive",
+      "file": "apps/single-workspace/src/sandbox/tool-authority-resolver.ts",
+      "line": 31,
+      "kind": "Layer.effect",
+      "providedService": "ToolAuthorityResolver",
+      "directYieldServices": [
+        "AuthorityResolverPort",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AgentLoopDriverLive",
+      "file": "packages/agent-runtime/src/agent-loop-driver.ts",
+      "line": 68,
+      "kind": "Layer.effect",
+      "providedService": "ExecutionDriverPort",
+      "directYieldServices": [
+        "AgentLoopStepStore",
+        "Clock",
+        "ConversationCheckpointStore",
+        "DecisionRequestStore",
+        "InboxProjectionStore",
+        "InputPromotionService",
+        "ModelDecisionService",
+        "ProviderTurnStore",
+        "RecoveryEvidenceStore",
+        "SessionRepository",
+        "ToolInvocationStore",
+        "TransactionPort"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ControlBasisResolverLive",
+      "file": "packages/agent-runtime/src/control-basis-resolver.ts",
+      "line": 121,
+      "kind": "Layer.effect",
+      "providedService": "ControlBasisResolver",
+      "directYieldServices": [
+        "EnvironmentRevisionStore",
+        "ProjectRepository",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ControlToolRegistryLive",
+      "file": "packages/agent-runtime/src/control.ts",
+      "line": 224,
+      "kind": "Layer.merge",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ModelDecisionServiceLive",
+      "file": "packages/agent-runtime/src/model-decision-service.ts",
+      "line": 104,
+      "kind": "Layer.effect",
+      "providedService": "ModelDecisionService",
+      "directYieldServices": [
+        "BlobStorePort",
+        "ControlBasisResolver",
+        "ConversationAttemptStore",
+        "ConversationCheckpointStore",
+        "ConversationResponseJobStore",
+        "DecisionRequestStore",
+        "ExecutionRepository",
+        "HumanMessageStore",
+        "LocalPlanStore",
+        "ModelCapabilityPort",
+        "ModelContext",
+        "ProviderRuntime",
+        "RecoveryAttentionFactStore",
+        "SessionRepository",
+        "TransactionPort",
+        "TurnProfileResolver",
+        "WorkRepository",
+        "WorkspaceKnowledgePort",
+        "WorkspacePlacementPort",
+        "WorkspaceRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AuthorityResolverPortLive",
+      "file": "packages/application/src/authority-resolver.ts",
+      "line": 237,
+      "kind": "Layer.succeed",
+      "providedService": "AuthorityResolverPort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "makeCommandGatewayLive",
+      "file": "packages/application/src/gateway.ts",
+      "line": 76,
+      "kind": "Layer.effect",
+      "providedService": "CommandGateway",
+      "directYieldServices": [
+        "Clock",
+        "CommandHandlerRegistry",
+        "CommandStore",
+        "DomainEventJournal",
+        "FenceStopCheck",
+        "IdGenerator",
+        "ProjectRepository",
+        "TransactionPort"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "InputPromotionServiceLive",
+      "file": "packages/application/src/input-promotion.ts",
+      "line": 196,
+      "kind": "named-live",
+      "providedService": null,
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "RemoteWorkerMediationPortLive",
+      "file": "packages/application/src/remote-worker-mediation.ts",
+      "line": 105,
+      "kind": "Layer.effect",
+      "providedService": "RemoteWorkerMediationPort",
+      "directYieldServices": [
+        "Clock",
+        "CommandGateway",
+        "CommandHandlerRegistry"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "WorkflowSignalConsumerLive",
+      "file": "packages/application/src/workflow-signal-consumer.ts",
+      "line": 442,
+      "kind": "Layer.effect",
+      "providedService": "WorkflowSignalConsumer",
+      "directYieldServices": [
+        "DependencyRepository",
+        "ExecutionRepository",
+        "ExecutionScheduler",
+        "InboxProjectionStore",
+        "MessageStore",
+        "TransactionPort",
+        "WorkBlockerStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "FenceStopCheckLive",
+      "file": "packages/execution-runtime/src/fence-stop.ts",
+      "line": 11,
+      "kind": "Layer.effect",
+      "providedService": "FenceStopCheck",
+      "directYieldServices": ["Clock", "ExecutionRepository"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "RuntimeSafetyGateLive",
+      "file": "packages/execution-runtime/src/runtime-safety.ts",
+      "line": 199,
+      "kind": "Layer.effect",
+      "providedService": "RuntimeSafetyGate",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ExecutionSchedulerLive",
+      "file": "packages/execution-runtime/src/scheduler.ts",
+      "line": 81,
+      "kind": "Layer.effect",
+      "providedService": "ExecutionScheduler",
+      "directYieldServices": [
+        "ExecutionRepository",
+        "RunnableWorkSource",
+        "SchedulerTimerStore",
+        "TransactionPort",
+        "WorkWaitStore"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ModelCapabilityPortLive",
+      "file": "packages/model-context/src/model-catalog.ts",
+      "line": 76,
+      "kind": "Layer.succeed",
+      "providedService": "ModelCapabilityPort",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ModelContextLive",
+      "file": "packages/model-context/src/prepare-turn.ts",
+      "line": 133,
+      "kind": "Layer.effect",
+      "providedService": "ModelContext",
+      "directYieldServices": ["ModelCapabilityPort", "SkillRegistry"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "TurnProfileResolverLive",
+      "file": "packages/model-context/src/turn-profile.ts",
+      "line": 267,
+      "kind": "Layer.effect",
+      "providedService": "TurnProfileResolver",
+      "directYieldServices": [
+        "ControlToolCatalogPort",
+        "ToolCatalogPort",
+        "TransactionPort",
+        "VerificationRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "UsageServiceLive",
+      "file": "packages/projection-runtime/src/observability/usage.ts",
+      "line": 187,
+      "kind": "Layer.succeed",
+      "providedService": "UsageService",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProviderRuntimeLive",
+      "file": "packages/provider-runtime/src/runtime.ts",
+      "line": 48,
+      "kind": "Layer.effect",
+      "providedService": "ProviderRuntime",
+      "directYieldServices": [
+        "Clock",
+        "ExecutionRepository",
+        "IdGenerator",
+        "ProviderPort",
+        "ProviderTurnStore",
+        "RuntimeClock",
+        "SecretStorePort",
+        "TransactionPort"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ResourceAdmissionLive",
+      "file": "packages/tool-runtime/src/admission.ts",
+      "line": 30,
+      "kind": "Layer.effect",
+      "providedService": "ResourceAdmission",
+      "directYieldServices": ["ResourceOwnershipRepository"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ArtifactServiceLive",
+      "file": "packages/tool-runtime/src/artifact.ts",
+      "line": 18,
+      "kind": "Layer.effect",
+      "providedService": "ArtifactService",
+      "directYieldServices": [
+        "ArtifactMetadataRepository",
+        "BlobStorePort",
+        "TransactionScope"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ToolDefinitionStoreLive",
+      "file": "packages/tool-runtime/src/catalog.ts",
+      "line": 486,
+      "kind": "Layer.succeed",
+      "providedService": "ToolDefinitionStore",
+      "directYieldServices": [],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ToolCatalogPortLive",
+      "file": "packages/tool-runtime/src/catalog.ts",
+      "line": 535,
+      "kind": "Layer.effect",
+      "providedService": "ToolCatalogPort",
+      "directYieldServices": ["ProjectToolRegistry"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ReconciliationSourceLive",
+      "file": "packages/tool-runtime/src/reconciliation.ts",
+      "line": 19,
+      "kind": "Layer.effect",
+      "providedService": "ReconciliationSource",
+      "directYieldServices": ["ToolInvocationStore"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ToolRuntimeLive",
+      "file": "packages/tool-runtime/src/runtime.ts",
+      "line": 75,
+      "kind": "Layer.effect",
+      "providedService": "ToolRuntimePort",
+      "directYieldServices": [
+        "ArtifactService",
+        "Clock",
+        "EnvironmentRevisionStore",
+        "ExecutableApprovalStore",
+        "ProjectEnvironmentPort",
+        "RecoveryEvidenceStore",
+        "ResourceAdmission",
+        "SandboxPort",
+        "SandboxProcessPort",
+        "ToolAuthorityResolver",
+        "ToolDefinitionStore",
+        "ToolInvocationStore",
+        "ToolObservationEvidenceStore",
+        "ToolObservationReplayAttentionFactStore",
+        "ToolReconciliationFactStore",
+        "ToolReconciliationPort",
+        "ToolReconciliationProfileRegistry",
+        "TransactionPort",
+        "TrustedLocalProcessPort",
+        "WebSearchPort",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository"
+      ],
+      "composedLayers": [],
+      "dynamic": false
+    }
+  ],
+  "duplicateProviders": [
+    {
+      "service": "ProviderPort",
+      "declaredLayerCount": 4,
+      "assembledProdLayerCount": 0,
+      "layers": [
+        {
+          "layer": "AnthropicProviderLive",
+          "file": "adapters/provider-anthropic/src/index.ts",
+          "line": 369,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        },
+        {
+          "layer": "GeminiProviderLive",
+          "file": "adapters/provider-gemini/src/index.ts",
+          "line": 293,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        },
+        {
+          "layer": "OpenAIResponsesProviderLive",
+          "file": "adapters/provider-openai-responses/src/index.ts",
+          "line": 360,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        },
+        {
+          "layer": "OpenAIProviderLive",
+          "file": "adapters/provider-openai/src/index.ts",
+          "line": 360,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        }
+      ]
+    },
+    {
+      "service": "CommandHandlerRegistry",
+      "declaredLayerCount": 4,
+      "assembledProdLayerCount": 1,
+      "layers": [
+        {
+          "layer": "makeSingleWorkspaceCommandHandlerRegistryLive",
+          "file": "apps/single-workspace/src/registry.ts",
+          "line": 148,
+          "kind": "Layer.effect",
+          "assembledInProd": true
+        },
+        {
+          "layer": "CommandHandlerRegistryLive",
+          "file": "packages/application/src/command-handler-registry.ts",
+          "line": 15,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        },
+        {
+          "layer": "P1CommandHandlerRegistryLive",
+          "file": "packages/application/src/commands/registry.ts",
+          "line": 130,
+          "kind": "Layer.effect",
+          "assembledInProd": false
+        },
+        {
+          "layer": "P2CommandHandlerRegistryLive",
+          "file": "packages/execution-runtime/src/commands/registry.ts",
+          "line": 87,
+          "kind": "Layer.effect",
+          "assembledInProd": false
+        }
+      ]
+    },
+    {
+      "service": "RunnableWorkSource",
+      "declaredLayerCount": 3,
+      "assembledProdLayerCount": 1,
+      "layers": [
+        {
+          "layer": "DependencyAwareRunnableWorkSourceLive",
+          "file": "apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.ts",
+          "line": 65,
+          "kind": "Layer.effect",
+          "assembledInProd": true
+        },
+        {
+          "layer": "ProvisionalRunnableWorkSourceLive",
+          "file": "apps/single-workspace/src/runtime/provisional-runnable-source.ts",
+          "line": 18,
+          "kind": "Layer.effect",
+          "assembledInProd": false
+        },
+        {
+          "layer": "RunnableWorkSourceStubLive",
+          "file": "packages/execution-runtime/src/scheduler.ts",
+          "line": 154,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        }
+      ]
+    },
+    {
+      "service": "Clock",
+      "declaredLayerCount": 2,
+      "assembledProdLayerCount": 1,
+      "layers": [
+        {
+          "layer": "ClockLive",
+          "file": "adapters/persistence-sqlite/src/runtime.ts",
+          "line": 9,
+          "kind": "Layer.succeed",
+          "assembledInProd": true
+        },
+        {
+          "layer": "ClockTest",
+          "file": "adapters/persistence-sqlite/src/runtime.ts",
+          "line": 29,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        }
+      ]
+    },
+    {
+      "service": "RuntimeClock",
+      "declaredLayerCount": 2,
+      "assembledProdLayerCount": 1,
+      "layers": [
+        {
+          "layer": "RuntimeClockLive",
+          "file": "adapters/persistence-sqlite/src/runtime.ts",
+          "line": 13,
+          "kind": "Layer.succeed",
+          "assembledInProd": true
+        },
+        {
+          "layer": "RuntimeClockTest",
+          "file": "adapters/persistence-sqlite/src/runtime.ts",
+          "line": 18,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        }
+      ]
+    },
+    {
+      "service": "IdGenerator",
+      "declaredLayerCount": 2,
+      "assembledProdLayerCount": 1,
+      "layers": [
+        {
+          "layer": "IdGeneratorLive",
+          "file": "adapters/persistence-sqlite/src/runtime.ts",
+          "line": 24,
+          "kind": "Layer.succeed",
+          "assembledInProd": true
+        },
+        {
+          "layer": "IdGeneratorTest",
+          "file": "adapters/persistence-sqlite/src/runtime.ts",
+          "line": 32,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        }
+      ]
+    },
+    {
+      "service": "SecretStorePort",
+      "declaredLayerCount": 2,
+      "assembledProdLayerCount": 2,
+      "layers": [
+        {
+          "layer": "SecretEnvLive",
+          "file": "adapters/secret-env/src/index.ts",
+          "line": 22,
+          "kind": "Layer.succeed",
+          "assembledInProd": true
+        },
+        {
+          "layer": "SecretFileLive",
+          "file": "adapters/secret-file/src/index.ts",
+          "line": 80,
+          "kind": "Layer.succeed",
+          "assembledInProd": true
+        }
+      ]
+    },
+    {
+      "service": "HealthPort",
+      "declaredLayerCount": 2,
+      "assembledProdLayerCount": 1,
+      "layers": [
+        {
+          "layer": "ProductionHealthPortLive",
+          "file": "apps/single-workspace/src/health.ts",
+          "line": 84,
+          "kind": "Layer.effect",
+          "assembledInProd": true
+        },
+        {
+          "layer": "HealthPortLive",
+          "file": "packages/projection-runtime/src/observability/health.ts",
+          "line": 22,
+          "kind": "Layer.effect",
+          "assembledInProd": false
+        }
+      ]
+    },
+    {
+      "service": "FenceStopCheck",
+      "declaredLayerCount": 2,
+      "assembledProdLayerCount": 1,
+      "layers": [
+        {
+          "layer": "FenceStopCheckInertLive",
+          "file": "packages/application/src/fence-stop.ts",
+          "line": 24,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        },
+        {
+          "layer": "FenceStopCheckLive",
+          "file": "packages/execution-runtime/src/fence-stop.ts",
+          "line": 11,
+          "kind": "Layer.effect",
+          "assembledInProd": true
+        }
+      ]
+    },
+    {
+      "service": "ReconciliationSource",
+      "declaredLayerCount": 2,
+      "assembledProdLayerCount": 1,
+      "layers": [
+        {
+          "layer": "ReconciliationSourceStubLive",
+          "file": "packages/execution-runtime/src/recovery.ts",
+          "line": 728,
+          "kind": "Layer.succeed",
+          "assembledInProd": false
+        },
+        {
+          "layer": "ReconciliationSourceLive",
+          "file": "packages/tool-runtime/src/reconciliation.ts",
+          "line": 19,
+          "kind": "Layer.effect",
+          "assembledInProd": true
+        }
+      ]
+    }
+  ],
+  "topFunctionEffectDependencies": [
+    {
+      "function": "runExecution",
+      "location": "packages/execution-runtime/src/execution-runtime.ts:95",
+      "directYieldServiceCount": 25,
+      "directYieldServices": [
+        "AgentExecutionStateStore",
+        "AgentLoopStepStore",
+        "AttentionProjectionStore",
+        "Clock",
+        "CommandGateway",
+        "ControlApprovalStore",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "DecisionRequestStore",
+        "ExecutableApprovalStore",
+        "ExecutionDriverPort",
+        "ExecutionRepository",
+        "LeaseService",
+        "ProviderTurnStore",
+        "ReconciliationSource",
+        "RecoveryAttentionFactStore",
+        "RecoveryEvidenceStore",
+        "RuntimeSafetyGate",
+        "SandboxPolicyDecisionStore",
+        "SandboxPolicyRequirementReadPort",
+        "SandboxProviderUnavailableStore",
+        "SessionRepository",
+        "TransactionPort",
+        "WorkerDispatchPort",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ],
+      "transitiveServiceCount": 87,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "assembleDaemonAndTransportLayers",
+      "location": "apps/single-workspace/src/composition/runtime-layers.ts:183",
+      "directYieldServiceCount": 19,
+      "directYieldServices": [
+        "AuthorityResolverPort",
+        "Clock",
+        "CommandGateway",
+        "ControlActionAuthorizer",
+        "ControlToolRegistry",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "DomainEventJournal",
+        "ExecutableToolHandler",
+        "ExecutionRepository",
+        "IdGenerator",
+        "LeaseService",
+        "SandboxAuthoritySnapshot",
+        "SandboxPolicyCandidateBoundaryReadPort",
+        "SandboxPolicyDecisionStore",
+        "SandboxProviderUnavailableStore",
+        "SingleWorkspaceControlActionHandlers",
+        "TransactionPort",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ],
+      "transitiveServiceCount": "Unknown",
+      "hasDynamicProvide": true,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "makeExternalSubmissionFromServices",
+      "location": "apps/single-workspace/src/transport/composition/external-submission.ts:455",
+      "directYieldServiceCount": 18,
+      "directYieldServices": [
+        "AttentionProjectionStore",
+        "AuthorityResolverPort",
+        "Clock",
+        "CommandGateway",
+        "CommandHandlerRegistry",
+        "ExecutionRepository",
+        "ExecutionScheduler",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "OwnershipWriteService",
+        "ProjectEnvironmentPort",
+        "ResourceOwnershipRepository",
+        "TransactionPort",
+        "WorkBlockerStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore"
+      ],
+      "transitiveServiceCount": 65,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "buildCommandAndToolFoundation",
+      "location": "apps/single-workspace/src/composition/command-tool-foundation.ts:59",
+      "directYieldServiceCount": 14,
+      "directYieldServices": [
+        "Clock",
+        "DependencyRepository",
+        "EnvironmentResolverPort",
+        "ExecutionRepository",
+        "OwnershipWriteService",
+        "ResourceOwnershipRepository",
+        "SandboxAuthoritySnapshot",
+        "SandboxPolicyDecisionStore",
+        "SandboxPolicyRequirementReadPort",
+        "ToolInvocationStore",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository",
+        "WorktreeStore"
+      ],
+      "transitiveServiceCount": "Unknown",
+      "hasDynamicProvide": true,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "runRecovery",
+      "location": "packages/execution-runtime/src/recovery.ts:142",
+      "directYieldServiceCount": 13,
+      "directYieldServices": [
+        "AgentLoopStepStore",
+        "Clock",
+        "CommandGateway",
+        "DecisionRequestStore",
+        "DomainEventJournal",
+        "ExecutionRepository",
+        "LeaseService",
+        "ProviderTurnStore",
+        "ReconciliationSource",
+        "RecoveryAttentionFactStore",
+        "SessionRepository",
+        "ToolInvocationStore",
+        "TransactionPort"
+      ],
+      "transitiveServiceCount": 61,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "makeOwnershipContext",
+      "location": "adapters/persistence-sqlite/src/ownership/context.ts:18",
+      "directYieldServiceCount": 11,
+      "directYieldServices": [
+        "Clock",
+        "DomainEventJournal",
+        "EnvironmentResolverPort",
+        "EnvironmentRevisionStore",
+        "IdGenerator",
+        "ProjectEnvironmentPort",
+        "ResourceOwnershipRepository",
+        "SqlClient",
+        "TransactionPort",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore"
+      ],
+      "transitiveServiceCount": 14,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "makeRepositoryInputsLoader",
+      "location": "apps/single-workspace/src/transport/composition/repository-inputs-loader.ts:89",
+      "directYieldServiceCount": 10,
+      "directYieldServices": [
+        "Clock",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "RetryVerificationOriginRepository",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ],
+      "transitiveServiceCount": 15,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "makeMaintenanceService",
+      "location": "apps/single-workspace/src/maintenance/maintenance-service.ts:454",
+      "directYieldServiceCount": 9,
+      "directYieldServices": [
+        "Clock",
+        "DomainEventJournal",
+        "IdGenerator",
+        "ProjectRepository",
+        "TransactionPort",
+        "WorkContractRevisionRepository",
+        "WorkRepository",
+        "WorkSealingStore",
+        "WorkspaceRepository"
+      ],
+      "transitiveServiceCount": 11,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "consumeWorkspaceWake",
+      "location": "packages/execution-runtime/src/wake-consumer.ts:79",
+      "directYieldServiceCount": 9,
+      "directYieldServices": [
+        "Clock",
+        "CommandGateway",
+        "DecisionRequestStore",
+        "ExecutionScheduler",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ],
+      "transitiveServiceCount": 61,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "materializeCurrentSandboxProcessPolicy",
+      "location": "apps/single-workspace/src/sandbox/sandbox-process-policy-materializer.ts:41",
+      "directYieldServiceCount": 8,
+      "directYieldServices": [
+        "EnvironmentResolverPort",
+        "ExecutionRepository",
+        "ResourceOwnershipRepository",
+        "SandboxPolicyDecisionStore",
+        "TransactionPort",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore",
+        "WorktreeStore"
+      ],
+      "transitiveServiceCount": 12,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "admitExecution",
+      "location": "apps/single-workspace/src/loop.ts:146",
+      "directYieldServiceCount": 6,
+      "directYieldServices": [
+        "Clock",
+        "CommandGateway",
+        "IdGenerator",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ],
+      "transitiveServiceCount": 56,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "runProductionDaemon",
+      "location": "apps/single-workspace/src/main/daemon.ts:156",
+      "directYieldServiceCount": 6,
+      "directYieldServices": [
+        "ProductionDaemonService",
+        "ProjectDirectory",
+        "ProjectResourceProfilePort",
+        "RuntimeIdentity",
+        "SqlClient",
+        "TransportBoundary"
+      ],
+      "transitiveServiceCount": 89,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "runConsumerBatch",
+      "location": "adapters/persistence-sqlite/src/consumer.ts:160",
+      "directYieldServiceCount": 5,
+      "directYieldServices": [
+        "ConsumerDeadLetterStore",
+        "ConsumerOffsetStore",
+        "DomainEventJournal",
+        "ProjectionStore",
+        "TransactionPort"
+      ],
+      "transitiveServiceCount": 9,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "evaluateAndSelect",
+      "location": "apps/single-workspace/src/loop.ts:49",
+      "directYieldServiceCount": 5,
+      "directYieldServices": [
+        "Clock",
+        "CommandGateway",
+        "ExecutionScheduler",
+        "TransactionPort",
+        "WorkspaceRepository"
+      ],
+      "transitiveServiceCount": 60,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "makeSchedulerTick",
+      "location": "apps/single-workspace/src/main/scheduler.ts:96",
+      "directYieldServiceCount": 5,
+      "directYieldServices": [
+        "ExecutionRepository",
+        "SqlClient",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ],
+      "transitiveServiceCount": 7,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "rebuildProjection",
+      "location": "adapters/persistence-sqlite/src/consumer.ts:249",
+      "directYieldServiceCount": 4,
+      "directYieldServices": [
+        "ConsumerOffsetStore",
+        "ProjectionStore",
+        "SqlClient",
+        "TransactionPort"
+      ],
+      "transitiveServiceCount": 6,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "loadConversationDecisionContext",
+      "location": "packages/agent-runtime/src/decision/conversation-context.ts:90",
+      "directYieldServiceCount": 4,
+      "directYieldServices": [
+        "ConversationAttemptStore",
+        "ConversationResponseJobStore",
+        "ExecutionRepository",
+        "HumanMessageStore"
+      ],
+      "transitiveServiceCount": 7,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "fireDueTimers",
+      "location": "packages/execution-runtime/src/recovery-drive.ts:20",
+      "directYieldServiceCount": 4,
+      "directYieldServices": [
+        "Clock",
+        "ExecutionScheduler",
+        "SchedulerTimerStore",
+        "TransactionPort"
+      ],
+      "transitiveServiceCount": 17,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "runP39SqliteMaintenanceWithPermit",
+      "location": "adapters/persistence-sqlite/src/maintenance-adapter.ts:101",
+      "directYieldServiceCount": 3,
+      "directYieldServices": [
+        "DatabaseWriterLockClient",
+        "PrimarySqlClient",
+        "SqlClient"
+      ],
+      "transitiveServiceCount": 3,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "makeFactContext",
+      "location": "adapters/persistence-sqlite/src/recovery-attention-fact-store/context.ts:26",
+      "directYieldServiceCount": 3,
+      "directYieldServices": ["DomainEventJournal", "IdGenerator", "SqlClient"],
+      "transitiveServiceCount": 4,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "runOnce",
+      "location": "apps/single-workspace/src/main/daemon.ts:124",
+      "directYieldServiceCount": 3,
+      "directYieldServices": [
+        "Clock",
+        "ExecutableApprovalStore",
+        "TransactionPort"
+      ],
+      "transitiveServiceCount": 8,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "dispatchWave5CommandWithReceipt",
+      "location": "apps/single-workspace/src/maintenance/maintenance-command-dispatch.ts:52",
+      "directYieldServiceCount": 3,
+      "directYieldServices": ["CommandStore", "IdGenerator", "TransactionPort"],
+      "transitiveServiceCount": 6,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "loadDecisionWorkspaceContext",
+      "location": "packages/agent-runtime/src/decision/context/workspace.ts:24",
+      "directYieldServiceCount": 3,
+      "directYieldServices": [
+        "LocalPlanStore",
+        "WorkspaceKnowledgePort",
+        "WorkspacePlacementPort"
+      ],
+      "transitiveServiceCount": 13,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "providerTurnRecoveryDeps",
+      "location": "packages/application/src/provider-turn-recovery.ts:60",
+      "directYieldServiceCount": 3,
+      "directYieldServices": ["Clock", "ProviderTurnStore", "TransactionPort"],
+      "transitiveServiceCount": 5,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "preDispatchCheck",
+      "location": "packages/execution-runtime/src/recovery-drive.ts:79",
+      "directYieldServiceCount": 3,
+      "directYieldServices": [
+        "Clock",
+        "ExecutionRepository",
+        "TransactionPort"
+      ],
+      "transitiveServiceCount": 5,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "createAdmissionOperation",
+      "location": "adapters/persistence-sqlite/src/tool-invocations/admission.ts:17",
+      "directYieldServiceCount": 2,
+      "directYieldServices": ["TransactionScope", "hasUnifiedLedger"],
+      "transitiveServiceCount": 2,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "makeProviderHotReloadController",
+      "location": "apps/single-workspace/src/composition/provider-and-repos.ts:317",
+      "directYieldServiceCount": 2,
+      "directYieldServices": ["ProviderPort", "SecretStorePort"],
+      "transitiveServiceCount": 2,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "runDaemonForever",
+      "location": "apps/single-workspace/src/main.ts:48",
+      "directYieldServiceCount": 2,
+      "directYieldServices": ["conversationTick", "schedulerTick"],
+      "transitiveServiceCount": 2,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "runDaemonOnce",
+      "location": "apps/single-workspace/src/main/daemon.ts:309",
+      "directYieldServiceCount": 2,
+      "directYieldServices": ["conversationTick", "schedulerTick"],
+      "transitiveServiceCount": 2,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    },
+    {
+      "function": "runInboxRebuild",
+      "location": "apps/single-workspace/src/maintenance/inbox-rebuild-operator.ts:84",
+      "directYieldServiceCount": 2,
+      "directYieldServices": [
+        "RetryVerificationOriginRepository",
+        "TransactionPort"
+      ],
+      "transitiveServiceCount": 4,
+      "hasDynamicProvide": false,
+      "metricNote": "directYieldServiceCount is a static lower bound of Effect R-channel services yielded directly inside this function; transitiveServiceCount is a static approximation."
+    }
+  ],
+  "passThroughLayerCandidates": [
+    {
+      "layer": "EnvironmentResolverLocalLive",
+      "file": "adapters/environment-resolver-local/src/index.ts",
+      "line": 234,
+      "kind": "Layer.effect",
+      "providedService": "EnvironmentResolverPort",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectEnvironmentPortFromResolverLive",
+      "file": "adapters/environment-resolver-local/src/index.ts",
+      "line": 324,
+      "kind": "Layer.effect",
+      "providedService": "ProjectEnvironmentPort",
+      "directYieldServices": ["EnvironmentResolverPort"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AgentExecutionStateStoreLive",
+      "file": "adapters/persistence-sqlite/src/agent-state.ts",
+      "line": 127,
+      "kind": "Layer.effect",
+      "providedService": "AgentExecutionStateStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ArtifactMetadataRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/artifacts.ts",
+      "line": 34,
+      "kind": "Layer.effect",
+      "providedService": "ArtifactMetadataRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AssignWorkTargetBindingRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/assign-work-target-binding.ts",
+      "line": 94,
+      "kind": "Layer.effect",
+      "providedService": "AssignWorkTargetBindingRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "AttentionPollStoreLive",
+      "file": "adapters/persistence-sqlite/src/attention-poll.ts",
+      "line": 65,
+      "kind": "Layer.effect",
+      "providedService": "AttentionPollStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "MessageStoreLive",
+      "file": "adapters/persistence-sqlite/src/communication.ts",
+      "line": 66,
+      "kind": "Layer.effect",
+      "providedService": "MessageStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "InboxProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/communication.ts",
+      "line": 145,
+      "kind": "Layer.effect",
+      "providedService": "InboxProjectionStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/consumer.ts",
+      "line": 122,
+      "kind": "Layer.effect",
+      "providedService": "ProjectionStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ConversationCheckpointStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-checkpoint-owner.ts",
+      "line": 232,
+      "kind": "Layer.effect",
+      "providedService": "ConversationCheckpointStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ConversationResponseJobStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "line": 214,
+      "kind": "Layer.effect",
+      "providedService": "ConversationResponseJobStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ConversationAttemptStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "line": 371,
+      "kind": "Layer.effect",
+      "providedService": "ConversationAttemptStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProviderDeploymentBreakerLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "line": 486,
+      "kind": "Layer.effect",
+      "providedService": "ProviderDeploymentBreaker",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "DecisionRequestStoreLive",
+      "file": "adapters/persistence-sqlite/src/decision-request.ts",
+      "line": 42,
+      "kind": "Layer.effect",
+      "providedService": "DecisionRequestStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "DependencyRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/dependency-store.ts",
+      "line": 52,
+      "kind": "Layer.effect",
+      "providedService": "DependencyRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "DeliverableRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/dependency-store.ts",
+      "line": 153,
+      "kind": "Layer.effect",
+      "providedService": "DeliverableRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "CompletionHoldReadLive",
+      "file": "adapters/persistence-sqlite/src/execution.ts",
+      "line": 587,
+      "kind": "Layer.effect",
+      "providedService": "CompletionHoldRead",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "FormationFulfillmentStoreLive",
+      "file": "adapters/persistence-sqlite/src/formation-fulfillment.ts",
+      "line": 33,
+      "kind": "Layer.effect",
+      "providedService": "FormationFulfillmentStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "FormationProposalStoreLive",
+      "file": "adapters/persistence-sqlite/src/formation.ts",
+      "line": 31,
+      "kind": "Layer.effect",
+      "providedService": "FormationProposalStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "HumanMessageStoreLive",
+      "file": "adapters/persistence-sqlite/src/human-messages.ts",
+      "line": 61,
+      "kind": "Layer.effect",
+      "providedService": "HumanMessageStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "LeaseServiceLive",
+      "file": "adapters/persistence-sqlite/src/lease.ts",
+      "line": 15,
+      "kind": "Layer.effect",
+      "providedService": "LeaseService",
+      "directYieldServices": ["Clock", "ExecutionRepository"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "OutcomeUnknownDispositionStoreLive",
+      "file": "adapters/persistence-sqlite/src/outcome-unknown-disposition-store.ts",
+      "line": 69,
+      "kind": "Layer.effect",
+      "providedService": "OutcomeUnknownDispositionStore",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "PermissionGrantRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/permission-grant-repository.ts",
+      "line": 76,
+      "kind": "Layer.effect",
+      "providedService": "PermissionGrantRepository",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectDirectoryLive",
+      "file": "adapters/persistence-sqlite/src/project-directory.ts",
+      "line": 22,
+      "kind": "Layer.effect",
+      "providedService": "ProjectDirectory",
+      "directYieldServices": ["SqlClient"],
+      "composedLayers": [],
+      "dynamic": false
+    },
+    {
+      "layer": "ProjectToolRegistryLive",
+      "file": "adapters/persistence-sqlite/src/project-tool-registry.ts",
+      "line": 33,
+      "kind": "Layer.effect",
+      "providedService": "ProjectToolRegistry",
+      "directYieldServices": ["SqlClient", "TransactionScope"],
+      "composedLayers": [],
+      "dynamic": false
+    }
+  ]
+}

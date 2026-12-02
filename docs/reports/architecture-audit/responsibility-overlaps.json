@@ -1,0 +1,185 @@
+{
+  "auditMetadata": {
+    "commit": "1ebb5e1f4a3851c7e3def0e9b97398e73b311042",
+    "shortCommit": "1ebb5e1f",
+    "branch": "feat/knip-reachability-analysis",
+    "generatedAt": "2026-12-02T11:06:00.194Z",
+    "reproduceCommand": "pnpm audit:architecture",
+    "scope": {
+      "includedProductionGlobs": [
+        "packages/*/src/**/*.{ts,tsx,mjs}",
+        "adapters/*/src/**/*.{ts,tsx,mjs}",
+        "apps/*/src/**/*.{ts,tsx,mjs}"
+      ],
+      "includedTestAndToolingGlobs": [
+        "tests/**/*.{ts,tsx,mjs}",
+        "packages/*/test/**/*.ts",
+        "adapters/*/test/**/*.ts",
+        "apps/*/test/**/*.{ts,tsx}",
+        "scripts/**/*.{mjs,js,ts}"
+      ],
+      "excludedGlobs": [
+        "**/dist/**",
+        "**/coverage/**",
+        "apps/web/public/**",
+        "tests/fixtures/**"
+      ],
+      "excludedTestOnlyPackages": [
+        "packages/testkit",
+        "adapters/provider-fake",
+        "adapters/provider-testecho"
+      ],
+      "declaredProductionEntrypoints": [
+        "apps/single-workspace/src/main.ts",
+        "apps/single-workspace/src/index.ts",
+        "apps/single-workspace/src/schema-upgrade.ts",
+        "apps/single-workspace/src/retry-verification-origin-backfill.ts",
+        "apps/single-workspace/src/maintenance/restore-drill.ts",
+        "apps/single-workspace/src/maintenance/storage-assessment-harness.ts",
+        "apps/single-workspace/src/maintenance/inbox-rebuild-operator.ts",
+        "apps/single-workspace/src/maintenance/user-db-migrator.ts",
+        "apps/single-workspace/src/maintenance/user-data-backup.ts",
+        "apps/single-workspace/src/runtime/resource-boundary-shrink-ops.ts",
+        "apps/single-workspace/src/sandbox/sandbox-linux-capability.ts",
+        "apps/single-workspace/src/sandbox/sandbox-authority-default.ts",
+        "apps/single-workspace/src/settings/external-service-settings.ts",
+        "apps/single-workspace/src/settings/provider-config.ts",
+        "apps/single-workspace/src/transport/linux-environment-install.ts",
+        "apps/single-workspace/src/transport/linux-sandbox-checks.ts",
+        "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
+        "apps/single-workspace/src/transport/network-proxy-helper.ts",
+        "apps/single-workspace/src/transport/network-proxy-helper.mjs",
+        "apps/single-workspace/src/transport/git-credential-helper.mjs",
+        "apps/web/src/main.tsx",
+        "scripts/cli/start-user.mjs"
+      ]
+    },
+    "toolVersions": {
+      "node": "v24.21.0",
+      "typescript": "7.0.2",
+      "babelParser": "7.29.15",
+      "biome": "2.5.14",
+      "jscpd": "5.4.3",
+      "knip": "^6.49.0",
+      "revDep": "rev-dep version 3.4.0",
+      "astGrep": "ast-grep 0.51.3"
+    },
+    "coverage": {
+      "totalTrackedFiles": 2495,
+      "totalCodeFiles": 2203,
+      "parsedCodeFiles": 2203,
+      "totalProdSrcFiles": 963,
+      "prodFileReachableSrcFiles": 940,
+      "declaredProdEntrypoints": 22,
+      "missingProdEntrypoints": 0
+    },
+    "diagnostics": {
+      "parseErrorCount": 0,
+      "parseErrors": [],
+      "unresolvedRelativeImportCount": 1,
+      "unresolvedRelativeImports": [
+        {
+          "from": "apps/single-workspace/test/writer-lock-holder.mjs",
+          "specifier": "../../../node_modules/effect/dist/Effect.js"
+        }
+      ],
+      "dynamicNonLiteralImportCount": 16
+    }
+  },
+  "schema": "arbor/architecture-audit/responsibility-overlaps/v2",
+  "summary": {
+    "totalFindings": 7,
+    "highConfidenceFindings": 5,
+    "mediumConfidenceFindings": 2,
+    "stateMachinesAudited": 10,
+    "portsAudited": 116,
+    "layersAudited": 156,
+    "chainsAudited": 14
+  },
+  "findings": [
+    {
+      "id": "ARCH-01",
+      "category": "effect-layer-stacking",
+      "title": "CommandHandlerRegistry 存在多层历史阶段叠加供应路径",
+      "location": "apps/single-workspace/src/registry.ts:148, packages/application/src/command-handler-registry.ts:15, packages/application/src/commands/registry.ts:130, packages/execution-runtime/src/commands/registry.ts:87",
+      "method": "Effect DI Provider Graph & Production Assembly Graph",
+      "evidence": "4 个声明 Layer（其中 1 个装配入生产），跨越 application / execution-runtime / single-workspace。",
+      "confidence": "High",
+      "limitations": "静态图仅证明多层包装存在，未包含运行时单次命令分发延迟开销测量（Unknown）。",
+      "recommendation": "保留按领域分组的处理器模块，在组合根一次性装配单一 CommandHandlerRegistry，退役 P1/P2 阶段命名包装层。",
+      "risks": "需同步更新依赖 P1CommandHandlerRegistryLive / P2CommandHandlerRegistryLive 的集成测试夹具。"
+    },
+    {
+      "id": "ARCH-02",
+      "category": "test-double-in-prod-src",
+      "title": "RunnableWorkSource 及 Clock/IdGenerator 测试/桩 Layer 驻留在生产 src/ 目录",
+      "location": "apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.ts:65, apps/single-workspace/src/runtime/provisional-runnable-source.ts:18, packages/execution-runtime/src/scheduler.ts:154",
+      "method": "Effect DI Provider Graph + Production Assembly Reachability",
+      "evidence": "RunnableWorkSource 有 3 个声明 Layer（仅 1 个生产装配）；同属此类的还有 ClockTest / RuntimeClockTest / IdGeneratorTest / FenceStopCheckInertLive / ReconciliationSourceStubLive。",
+      "confidence": "High",
+      "limitations": "部分测试夹具可能通过包根 index.ts 直接引用这些测试 Layer，迁出前需完整排查测试导入。",
+      "recommendation": "将测试与桩 Layer 统一迁入 packages/testkit，使生产 src/ 仅保留正式实现。",
+      "risks": "直接删除会破坏引用这些 Layer 的单元测试；必须先迁移导入再删除。"
+    },
+    {
+      "id": "ARCH-03",
+      "category": "unwired-ports",
+      "title": "存在未在生产装配的 Effect Port 声明",
+      "location": "packages/ports/src/environment-change.ts:41, packages/ports/src/project-resource-profile.ts:33, packages/ports/src/provider/model-context.ts:108, packages/ports/src/provider/model-context.ts:127, packages/ports/src/provider/model-context.ts:183, packages/ports/src/provider/protocol.ts:212, packages/ports/src/sandbox-policy-requirement.ts:121, packages/ports/src/sandbox-process.ts:219",
+      "method": "Port Inventory + Production Assembly Graph + Method-Level Consumer Matrix",
+      "evidence": "packages/ports/src/ 共 116 个 Port，其中 20 个无生产装配实现（含 RemoteWorkerTransportPort、TrustedHostConfigurationSource Tag、AgentContextSourcePort、KnowledgeQueryPort 等）。",
+      "confidence": "High",
+      "limitations": "部分 Port 的 *Service 接口仍以普通参数传递（如 TrustedHostConfigurationSourceService），仅其 Context.Service Tag 未装配。",
+      "recommendation": "逐一区分“远期预留接口”与“仅参数传递的接口”：保留仍在使用的 *Service 接口，清理确认废弃的 Context.Service Tag。",
+      "risks": "若误删仍被架构测试断言 .key 的预留 Port（如 tests/agent-ports.test.ts），会导致架构门禁失败。"
+    },
+    {
+      "id": "ARCH-04",
+      "category": "low-cohesion-ports",
+      "title": "部分宽 Port 接口方法级消费者内聚度偏低（混合读写/多职责）",
+      "location": "packages/ports/src/agent-loop-step.ts:237 (AgentLoopStepStore), packages/ports/src/assign-work-target-binding.ts:397 (RecoveryAttentionFactStore), packages/ports/src/attention-projection.ts:316 (AttentionProjectionStore), packages/ports/src/conversation-response.ts:172 (ConversationResponseJobStore), packages/ports/src/executable-approval.ts:198 (ExecutableApprovalStore), packages/ports/src/execution.ts:190 (ExecutionRepository)",
+      "method": "Method-Level Consumer Matrix & Consumer Cohesion Metric",
+      "evidence": "共 13 个 ≥8 方法的 Port 平均单消费者方法使用率 < 35%，如 AgentLoopStepStore(13 方法, cohesion=0.141)、RecoveryAttentionFactStore(19 方法, cohesion=0.023)、AttentionProjectionStore(21 方法, cohesion=0.024)、ConversationResponseJobStore(8 方法, cohesion=0.125)。",
+      "confidence": "Medium",
+      "limitations": "方法调用统计基于 `.method(` 静态模式，解构赋值或动态调用可能略微拉低计算出的 cohesion 值。",
+      "recommendation": "优先对读写消费者天然分离的 Store（如 AttentionProjectionStore）按 CQRS 拆分为 WritePort 与 ReadPort。",
+      "risks": "过度拆分会增加 Layer 装配与事务边界复杂度；仅应在读写消费者明确分离时拆分。"
+    },
+    {
+      "id": "ARCH-05",
+      "category": "function-effect-width",
+      "title": "核心编排函数直接 yield* 依赖的 Effect Service 较宽",
+      "location": "packages/execution-runtime/src/execution-runtime.ts:95 (runExecution), apps/single-workspace/src/composition/runtime-layers.ts:183 (assembleDaemonAndTransportLayers), apps/single-workspace/src/transport/composition/external-submission.ts:455 (makeExternalSubmissionFromServices), apps/single-workspace/src/composition/command-tool-foundation.ts:59 (buildCommandAndToolFoundation), packages/execution-runtime/src/recovery.ts:142 (runRecovery)",
+      "method": "Function-Level AST Direct yield* Dependency Analysis (Static Lower Bound)",
+      "evidence": "函数级直接 yield* 服务数 Top 5：runExecution(直接 25 / 传递 87)、assembleDaemonAndTransportLayers(直接 19 / 传递 Unknown)、makeExternalSubmissionFromServices(直接 18 / 传递 65)、buildCommandAndToolFoundation(直接 14 / 传递 Unknown)、runRecovery(直接 13 / 传递 61)。",
+      "confidence": "Medium",
+      "limitations": "直接 yield* 数为静态下界；未展开所有辅助函数内部隐式 yield*，动态 Layer.unwrap 标记为 Unknown。",
+      "recommendation": "将高耦合组合函数按垂直子系统（Persistence / Sandbox / Provider / Projection）收敛依赖面。",
+      "risks": "过早合并无关服务会造成反向耦合，破坏最小权限（R-channel）可见性原则。"
+    },
+    {
+      "id": "ARCH-06",
+      "category": "test-only-prod-files",
+      "title": "存在仅由测试入口可达的生产 src/ 文件",
+      "location": "adapters/persistence-sqlite/src/environment-advancement.ts, apps/single-workspace/src/runtime/legacy-directive-handlers.ts, apps/single-workspace/src/runtime/legacy-governance-directive-handler.ts, apps/single-workspace/src/runtime/runtime-layer-factory.ts, apps/single-workspace/src/sandbox/sandbox-authority-v2-v3-provisioning.ts, apps/single-workspace/src/sandbox/sandbox-authority-v3-rotation.ts, packages/application/src/commands/dependency-transitions.ts, packages/application/src/environment-drift-startup.ts",
+      "method": "3-Level Production vs Test Reachability BFS (Fail-Closed Entrypoints)",
+      "evidence": "排除 testkit 与 fake provider 后，共 13 个生产 src/ 文件仅从测试入口可达（含 runtime-layer-factory.ts、legacy-directive-handlers.ts 等）。",
+      "confidence": "High",
+      "limitations": "动态字符串导入（non-literal import，全仓共 16 处）无法被静态 BFS 穷尽。",
+      "recommendation": "将纯测试工厂（如 runtime-layer-factory.ts）迁入 packages/testkit；对其余受架构测试锁定的旧模块，按设计收敛计划分批退役。",
+      "risks": "多个文件被 tests/architecture/* 与 tests/scenario-* 显式断言存在，迁移需同步更新对应架构测试。"
+    },
+    {
+      "id": "ARCH-07",
+      "category": "stale-cli-script-paths",
+      "title": "根 package.json 中 drill:restore 与 assess:storage 仍指向 #193 重构前的旧 dist 路径",
+      "location": "package.json:66, package.json:67",
+      "method": "Fail-Closed Entrypoint Verification against #193 Reorganized Layout",
+      "evidence": "源文件已迁移至 apps/single-workspace/src/maintenance/{restore-drill,storage-assessment-harness}.ts，但根 package.json 仍指向 apps/single-workspace/dist/{restore-drill,storage-assessment-harness}.js。",
+      "confidence": "High",
+      "limitations": "仅静态核对了 package.json 脚本路径与源文件位置映射。",
+      "recommendation": "在独立修复 PR 中将两处脚本更新为 apps/single-workspace/dist/maintenance/*.js。",
+      "risks": "低风险；修复前直接执行 pnpm drill:restore 或 pnpm assess:storage 会报 MODULE_NOT_FOUND。"
+    }
+  ]
+}

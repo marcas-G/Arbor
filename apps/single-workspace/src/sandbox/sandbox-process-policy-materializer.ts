@@ -11,7 +11,7 @@ import {
   WorkspaceSandboxAuthorizationStore,
   WorktreeStore,
 } from "@arbor/ports";
-import { Context, Effect, Option } from "effect";
+import { Effect, Option } from "effect";
 import { loadSandboxAuthorityBundleSnapshotCurrent } from "./sandbox-authority-bundle.js";
 import {
   assembleSandboxProcessPolicy,
@@ -198,8 +198,3 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
     if (policy === undefined) return undefined;
     return { policy, mounts: boundaryMounts.mounts };
   }).pipe(Effect.catch(() => Effect.succeed(undefined)));
-
-export class SandboxProcessPolicyMaterializer extends Context.Service<
-  SandboxProcessPolicyMaterializer,
-  typeof materializeCurrentSandboxProcessPolicy
->()("arbor/SandboxProcessPolicyMaterializer") {}

@@ -1,0 +1,72 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": [
+    "**/dist/**",
+    "**/coverage/**",
+    "apps/web/public/**",
+    "tests/fixtures/**"
+  ],
+  "ignoreBinaries": ["actionlint", "bwrap", "git", "node", "pnpm", "tsc"],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/cli/start-user.mjs!",
+        "scripts/dev/dev.mjs",
+        "scripts/dev/start-local.mjs",
+        "scripts/ci/*.mjs",
+        "scripts/governance/*.mjs",
+        "scripts/release/*.mjs",
+        "scripts/testing/*.mjs",
+        "tests/**/*.test.{ts,tsx}",
+        "tests/configs/*.ts"
+      ],
+      "project": ["scripts/**/*.{mjs,js,ts}", "tests/**/*.{ts,tsx,mjs}"]
+    },
+    "apps/single-workspace": {
+      "entry": [
+        "src/index.ts!",
+        "src/main.ts!",
+        "src/schema-upgrade.ts!",
+        "src/retry-verification-origin-backfill.ts!",
+        "src/maintenance/restore-drill.ts!",
+        "src/maintenance/storage-assessment-harness.ts!",
+        "src/maintenance/inbox-rebuild-operator.ts!",
+        "src/maintenance/user-db-migrator.ts!",
+        "src/maintenance/user-data-backup.ts!",
+        "src/runtime/resource-boundary-shrink-ops.ts!",
+        "src/sandbox/sandbox-linux-capability.ts!",
+        "src/sandbox/sandbox-authority-default.ts!",
+        "src/settings/external-service-settings.ts!",
+        "src/settings/provider-config.ts!",
+        "src/transport/linux-environment-install.ts!",
+        "src/transport/linux-sandbox-checks.ts!",
+        "src/transport/sandbox-authority-provisioning-cli.ts!",
+        "src/transport/network-proxy-helper.{ts,mjs}!",
+        "src/transport/git-credential-helper.mjs!",
+        "test/**/*.test.ts"
+      ],
+      "project": ["src/**/*.{ts,mjs}", "test/**/*.{ts,mjs}"]
+    },
+    "apps/web": {
+      "entry": [
+        "src/main.tsx!",
+        "vite.config.ts",
+        "vitest.config.ts",
+        "test/**/*.test.{ts,tsx}"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "test/**/*.{ts,tsx}"]
+    },
+    "packages/*": {
+      "entry": ["src/index.ts!", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/testkit": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "adapters/*": {
+      "entry": ["src/index.ts!", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    }
+  }
+}
