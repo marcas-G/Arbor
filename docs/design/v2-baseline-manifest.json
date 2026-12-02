@@ -1,8 +1,8 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
   "version": "2.0",
-  "decisionRecord": "docs/decisions/2026-12-01-design-v2-convergence.md",
-  "decisionSha256": "afc9a2ae7505e6719450896cef23e8ccbb5cd096b7761f91a3c246de83904fc0",
+  "decisionRecord": "docs/decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md",
+  "decisionSha256": "8779e3c616e7c6c1757a0b3c1e3121ceb50b0f7b3f04805453756589decb723b",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "5220a332a319b9ce7acac1c74426db46295094bd1186d6408e2026e6f86a7c56"
+      "sha256": "adde7e41e049a1389c3ab43dcff768c6cd6f88769385360df25e018a0f152772"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",

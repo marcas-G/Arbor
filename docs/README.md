@@ -21,7 +21,7 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Current implementation map, package DAG, and runtime wiring |
 | [reports/RELEASE_PROGRESS.md](reports/RELEASE_PROGRESS.md) | Linux delivery readiness matrix and remaining release blockers |
 | [KNOWN_PROBLEMS.md](KNOWN_PROBLEMS.md) | Historical `KP-000`–`KP-021` index mapped to active GitHub Issues |
-| [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | Resolved product decisions archive and open Design Gaps (`R1-01`, `R1-02`) |
+| [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | Resolved product decisions and closed Design Gaps (`R1-01`, `R1-02`) |
 | [reports/ENGINEERING_HEALTH.md](reports/ENGINEERING_HEALTH.md) | Health metrics, coverage, complexity, and quality-gate baselines |
 | [reports/architecture-audit/README.md](reports/architecture-audit/README.md) | Reproducible architecture complexity audit reports |
 | [reports/USER_JOURNEY_ACCEPTANCE.md](reports/USER_JOURNEY_ACCEPTANCE.md) | End-to-end user journey acceptance criteria |
@@ -62,6 +62,7 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 ## 5. Accepted Decisions (`docs/decisions/`)
 
 - [`docs/decisions/`](decisions/) — Active current-cycle governance decision records:
+  - [`2026-12-02-r1-01-r1-02-design-gap-resolution.md`](decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md) — `R1-01` (`del_`) & `R1-02` (`backup.json`) design-gap resolution
   - [`2026-12-01-design-v2-convergence.md`](decisions/2026-12-01-design-v2-convergence.md) — `v2.0` design-chain convergence decision (SHA-256 pinned by `docs/design/v2-baseline-manifest.json`)
   - [`2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md) — Backend `v1` product decisions
   - [`2026-11-29-v1-frontend-product-decisions.md`](decisions/2026-11-29-v1-frontend-product-decisions.md) — Frontend `v1` product decisions

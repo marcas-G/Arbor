@@ -66,7 +66,8 @@
 ### 2.1 权威标识符集合
 
 仅定义以下带前缀强类型品牌标识：
-`ProjectId`（`prj_`）、`WorkspaceId`（`ws_`）、`WorkId`（`wrk_`）、`ExecutionId`（`exe_`）、`SessionId`（`ses_`）、`DeliverableId`（`dlv_`）、`DependencyId`（`dep_`）、`VerificationId`（`ver_`）、`AcceptanceId`（`acc_`）、`CommandId`（`cmd_`）、`ApprovalId`（`apr_`）、`RuleId`（`rul_`）。
+- **核心领域标识**：`ProjectId`（`prj_`）、`WorkspaceId`（`ws_`）、`WorkId`（`wrk_`）、`ExecutionId`（`exe_`）、`SessionId`（`ses_`）、`DeliverableId`（`del_`）、`DependencyId`（`dep_`）、`VerificationId`（`ver_`）、`AcceptanceId`（`acc_`）、`CommandId`（`cmd_`）、`ApprovalId`（`apr_`）、`RuleId`（`rul_`）。
+- **活跃内部事件与证据标识**：`MessageId`（`msg_`）、`ProviderTurnId`（`ptn_`）、`ToolInvocationId`（`tin_`）、`EventId`（`evt_`）、`EvidenceId`（`evd_`）、`ArtifactId`（`art_`）、`DecisionId`（`dec_`）、`PermissionGrantId`（`pgr_`）。
 **明确不存在**：`AgentId`、`MemoryId`、`SpecialistId`。
 
 ### 2.2 `Workspace` 与物理隔离根类型
@@ -253,7 +254,7 @@ export type ExecutionEpisodeBinding =
 
 ### 7.2 自动一致性备份与无损升级恢复
 - 当启动检测到较低公开谱系版本（`v1.0.0+`）或执行 `arbor upgrade` 时：
-  1. 在执行任何迁移 SQL 前，执行 `PRAGMA wal_checkpoint(TRUNCATE)` 并完整复制 `arbor.db`、`.blobs/` 与项目目录登记至 `${ARBOR_DATA_DIR}/backups/auto-<timestamp>-from-v<old>/`，写入逐文件 SHA-256 `backup-manifest.json` 并校验；
+  1. 在执行任何迁移 SQL 前，执行 `PRAGMA wal_checkpoint(TRUNCATE)` 并完整复制 `arbor.db`、`.blobs/` 与项目目录登记至 `${ARBOR_DATA_DIR}/backups/auto-<timestamp>-from-v<old>/`，写入逐文件 SHA-256 `backup.json` 并校验；
   2. 自动备份按 FIFO 保留**最近 5 份且不超过 30 天**（用户手动创建的备份永久保留不自动清理）；
   3. 若迁移或迁移后外键/完整性校验失败，立即中止且绝不覆盖原库，向 CLI 与 Web 诊断面返回结构化恢复指引。
 
