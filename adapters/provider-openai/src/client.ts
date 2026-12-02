@@ -676,14 +676,17 @@ export const OpenAICompatibleFetchClient = (
         }
         throw new OpenAISdkError(503, "server_error");
       }
-      yield { type: "response_started" };
       if (!response.ok) {
+        if (response.status !== 429 && response.status < 500) {
+          yield { type: "response_started" };
+        }
         const errorBody = await readErrorBody(response);
         throw new OpenAISdkError(
           response.status,
           extractErrorCode(errorBody, response.status),
         );
       }
+      yield { type: "response_started" };
       yield* readSse(response);
     } finally {
       clearTimeout(timeout);

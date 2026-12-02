@@ -126,6 +126,18 @@ const allReplayFactsAbsent = (
   observation: ProviderAttemptObservation,
 ): boolean => OBSERVATION_KEYS.every((key) => observation[key] === false);
 
+const preResponseProviderRejectionSafe = (
+  cause: ProviderRetryCause,
+  observation: ProviderAttemptObservation,
+): boolean =>
+  cause._tag === "ProviderFailure" &&
+  (cause.kind === "RateLimited" || cause.kind === "ProviderUnavailable") &&
+  observation.responseStarted === false &&
+  observation.canonicalEventEmitted === false &&
+  observation.consumerVisibleOutput === false &&
+  observation.toolCallProposed === false &&
+  observation.continuationAvailable === false;
+
 const validResumeCheckpoint = (
   observation: ProviderAttemptObservation,
   checkpoint: ProviderContinuationCheckpoint | null | undefined,
@@ -184,7 +196,11 @@ export const decideProviderRetry = (
   if (validResumeCheckpoint(observation, input.continuationCheckpoint)) {
     safety = "SafeResume";
     strategy = "Resume";
-  } else if (allFactsKnown(observation) && allReplayFactsAbsent(observation)) {
+  } else if (
+    allFactsKnown(observation) &&
+    (allReplayFactsAbsent(observation) ||
+      preResponseProviderRejectionSafe(input.cause, observation))
+  ) {
     safety = "SafeReplay";
     strategy = "Replay";
   }

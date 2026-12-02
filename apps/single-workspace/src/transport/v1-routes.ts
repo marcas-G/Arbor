@@ -401,7 +401,21 @@ export const handleV1Request = async (
     const handlers =
       config.wave4Handlers ??
       makeV1Wave4Handlers(
-        config.externalServiceSettings ?? makeExternalServiceSettings(),
+        config.externalServiceSettings ??
+          makeExternalServiceSettings({
+            ...(config.modelSetup?.configPath !== undefined
+              ? { configPath: config.modelSetup.configPath }
+              : {}),
+            ...(config.modelSetup?.firstRunProcessExecutionMode !== undefined
+              ? {
+                  firstRunProcessExecutionMode:
+                    config.modelSetup.firstRunProcessExecutionMode,
+                }
+              : {}),
+            onConfiguredChange: (configured) => {
+              config.modelSetup?.notifyConfiguredChange?.(configured);
+            },
+          }),
       );
     const handled = await handleWave4SettingsRequest(
       request,

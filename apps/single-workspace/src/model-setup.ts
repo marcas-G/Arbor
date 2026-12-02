@@ -8,12 +8,16 @@ import {
 
 export interface ModelSetup {
   readonly configured: boolean;
+  readonly configPath?: string;
+  readonly firstRunProcessExecutionMode?: FirstRunProcessExecutionMode;
   readonly status: () => {
     readonly configured: boolean;
     readonly model: string | null;
   };
   readonly save: (input: unknown) => Promise<void>;
   readonly requestRestart: () => void;
+  readonly notifyConfiguredChange?: (configured: boolean) => void;
+  readonly waitUntilConfigured?: () => Promise<void>;
 }
 
 export type FirstRunProcessExecutionMode = "Disabled" | "NativeOsSupportedOnly";
@@ -34,15 +38,14 @@ const decode = (input: unknown) => {
   if (
     typeof data.endpoint !== "string" ||
     typeof data.model !== "string" ||
-    typeof data.apiKey !== "string"
+    (data.apiKey !== undefined && typeof data.apiKey !== "string")
   )
     throw new ModelSetupError("invalid-input");
   const model = data.model.trim();
-  const apiKey = data.apiKey.trim();
+  const apiKey = typeof data.apiKey === "string" ? data.apiKey.trim() : "";
   if (
     !model ||
     model.length > 200 ||
-    !apiKey ||
     apiKey.length > 16384 ||
     /[\r\n\0]/u.test(apiKey)
   )
@@ -64,6 +67,8 @@ const decode = (input: unknown) => {
     )
   )
     throw new ModelSetupError("invalid-endpoint");
+  if (!apiKey && !isLocal(endpoint.hostname))
+    throw new ModelSetupError("invalid-input");
   endpoint.pathname = endpoint.pathname.replace(/\/+$/u, "");
   return { endpoint: endpoint.href.replace(/\/+$/u, ""), model, apiKey };
 };
@@ -76,7 +81,9 @@ const checkConnection = async (
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${input.apiKey}`,
+        ...(input.apiKey.length > 0
+          ? { authorization: `Bearer ${input.apiKey}` }
+          : {}),
       },
       body: JSON.stringify({
         model: input.model,
@@ -143,18 +150,56 @@ export const makeModelSetup = (options: {
       ? { firstRunProcessExecutionMode: options.firstRunProcessExecutionMode }
       : {}),
   });
+  let configuredState = options.configured;
+  let resolveConfigured: (() => void) | undefined;
+  const configuredPromise = configuredState
+    ? Promise.resolve()
+    : new Promise<void>((res) => {
+        resolveConfigured = res;
+      });
+  const notifyConfiguredChange = (next: boolean): void => {
+    configuredState = next;
+    if (next) {
+      resolveConfigured?.();
+      resolveConfigured = undefined;
+    }
+  };
   let saving = false;
   return {
-    configured: options.configured,
-    status: () => ({
-      configured: options.configured,
-      model:
-        options.loaded?.ok === true
-          ? (options.loaded.config.provider.wireModelName ??
+    get configured() {
+      return configuredState;
+    },
+    configPath,
+    ...(options.firstRunProcessExecutionMode !== undefined
+      ? { firstRunProcessExecutionMode: options.firstRunProcessExecutionMode }
+      : {}),
+    notifyConfiguredChange,
+    waitUntilConfigured: () => configuredPromise,
+    status: () => {
+      if (!configuredState) {
+        return { configured: false, model: null };
+      }
+      if (options.loaded?.ok === true) {
+        return {
+          configured: true,
+          model:
+            options.loaded.config.provider.wireModelName ??
             options.loaded.config.provider.modelRef ??
-            null)
-          : null,
-    }),
+            null,
+        };
+      }
+      try {
+        const listed = settings.listModelDeployments();
+        const def =
+          listed.deployments.find((d) => d.isDefault) ?? listed.deployments[0];
+        return {
+          configured: true,
+          model: def?.wireModelName ?? def?.modelRef ?? null,
+        };
+      } catch {
+        return { configured: true, model: null };
+      }
+    },
     requestRestart: options.requestRestart,
     save: async (value) => {
       if (saving) throw new ModelSetupError("save-in-progress");
@@ -183,32 +228,41 @@ export const makeModelSetup = (options: {
   };
 };
 
+const isLoopbackEndpointUrl = (endpoint: string | undefined): boolean => {
+  if (!endpoint) return false;
+  try {
+    return isLocal(new URL(endpoint).hostname);
+  } catch {
+    return false;
+  }
+};
+
 /** Existing file/env/inline deployments remain valid. This tests material
  * availability only; a network probe occurs on setup save. */
 export const hasConfiguredModel = (
   loaded: ArborConfigFileResult | undefined,
 ): boolean => {
-  if (loaded?.ok !== true)
+  if (loaded?.ok !== true) {
+    const baseUrl = process.env.ARBOR_MODEL_BASE_URL;
+    const modelName = process.env.ARBOR_MODEL_NAME;
+    const key =
+      process.env[process.env.ARBOR_MODEL_API_KEY_VAR ?? "ARBOR_MODEL_API_KEY"];
     return Boolean(
-      process.env.ARBOR_MODEL_BASE_URL &&
-        process.env.ARBOR_MODEL_NAME &&
-        process.env[
-          process.env.ARBOR_MODEL_API_KEY_VAR ?? "ARBOR_MODEL_API_KEY"
-        ],
+      baseUrl && modelName && (key || isLoopbackEndpointUrl(baseUrl)),
     );
+  }
   const provider = loaded.config.provider;
   if (
     provider.modelRef === "model-fake" ||
     provider.modelRef === "model-testecho"
   )
     return false;
-  if (
-    !provider.endpoint ||
-    (!provider.wireModelName && !provider.modelRef) ||
-    !provider.secret
-  )
+  if (!provider.endpoint || (!provider.wireModelName && !provider.modelRef))
     return false;
   const secret = provider.secret;
+  if (!secret) {
+    return isLoopbackEndpointUrl(provider.endpoint);
+  }
   try {
     if (secret.kind === "inline") return Boolean(secret.value?.trim());
     if (secret.kind === "env")

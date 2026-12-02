@@ -297,10 +297,14 @@ const gitDto = (g: StoredGit): V1GitHttpsCredentialDto =>
 export interface ExternalServiceSettingsOptions {
   readonly configPath?: string;
   readonly fetch?: typeof globalThis.fetch;
+  readonly probeConnection?: typeof probeV1DeploymentConnection;
   readonly manifest?: QualifiedModelsManifest;
   readonly firstRunProcessExecutionMode?: "Disabled" | "NativeOsSupportedOnly";
   readonly onConfiguredChange?: (configured: boolean) => void;
   readonly onDefaultDeploymentChange?: (deploymentId: string | null) => void;
+  readonly onDeploymentConfigChange?: (
+    defaultDeploymentId: string | null,
+  ) => void;
 }
 interface Ctx {
   readonly configPath: string;
@@ -344,6 +348,7 @@ const saveConfigState = (
     if (priorDef !== undefined && priorDef !== null) {
       c.opts.onDefaultDeploymentChange?.(null);
     }
+    c.opts.onDeploymentConfigChange?.(null);
     return;
   }
   const def =
@@ -375,6 +380,7 @@ const saveConfigState = (
     c.opts.onConfiguredChange?.(nextCfg);
   if (priorDef !== undefined && priorDef !== nextDef)
     c.opts.onDefaultDeploymentChange?.(nextDef);
+  c.opts.onDeploymentConfigChange?.(nextDef);
 };
 const saveServicesState = (c: Ctx, next: ConfigState): void => {
   const hasServices =
@@ -503,6 +509,38 @@ export const makeExternalServiceSettings = (
     secretRoot: c.secretRoot,
     listModelDeployments: () => {
       const s = readState(configPath, servicesPath);
+      if (s.deployments.length === 0) {
+        const envUrl = process.env.ARBOR_MODEL_BASE_URL?.trim();
+        const envModel = process.env.ARBOR_MODEL_NAME?.trim();
+        const envKeyVar =
+          process.env.ARBOR_MODEL_API_KEY_VAR ?? "ARBOR_MODEL_API_KEY";
+        const envKey = process.env[envKeyVar]?.trim();
+        if (envUrl && envModel && isSafeServiceEndpoint(envUrl)) {
+          let loopback = false;
+          try {
+            loopback = isLoopbackHost(new URL(envUrl).hostname);
+          } catch {
+            loopback = false;
+          }
+          if (envKey || loopback) {
+            const envDep: StoredDep = clean<StoredDep>({
+              deploymentId: "env-default",
+              protocolFamily: "openai-chat-completions",
+              modelRef: "model-openai",
+              endpoint: envUrl.replace(/\/+$/u, ""),
+              wireModelName: envModel,
+              ...(envKey ? { secret: { kind: "env", ref: envKeyVar } } : {}),
+            });
+            return {
+              configured: true,
+              defaultDeploymentId: envDep.deploymentId,
+              deployments: [
+                toDto(envDep, envDep.deploymentId, options.manifest),
+              ],
+            };
+          }
+        }
+      }
       return {
         configured: cfgOf(s),
         defaultDeploymentId: s.defaultDeploymentId,
@@ -571,7 +609,7 @@ export const makeExternalServiceSettings = (
         i.endpoint !== undefined ? normUrl(i.endpoint) : saved?.endpoint;
       if (!pf || !mr || !ep)
         fail("not-found", `deployment ${id ?? "unknown"} not found`);
-      return probeV1DeploymentConnection(
+      return (options.probeConnection ?? probeV1DeploymentConnection)(
         clean({
           deploymentId: id ?? saved?.deploymentId ?? "draft",
           protocolFamily: pf as V1ProviderProtocolFamily,
@@ -604,7 +642,7 @@ export const makeExternalServiceSettings = (
           modelRef: "model-openai",
           endpoint: i.endpoint,
           wireModelName: norm(i.model, "model"),
-          apiKey: i.apiKey,
+          ...(i.apiKey.length > 0 ? { apiKey: i.apiKey } : {}),
           setAsDefault: true,
         },
         i.firstRunProcessExecutionMode ?? options.firstRunProcessExecutionMode,

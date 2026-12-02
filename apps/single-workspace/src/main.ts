@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { parse, WorkspaceId } from "@arbor/domain";
 import { Duration, Effect } from "effect";
+import { makeProviderHotReloadController } from "./composition/provider-and-repos.js";
 import type { SingleWorkspaceServices } from "./composition.js";
 import {
   isTransientSqliteLock,
@@ -41,7 +42,15 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
     Effect.gen(function* () {
       const { deployment, schedulerTick, conversationTick } =
         yield* runProductionDaemon(config);
-      if (config.modelSetup?.configured === false) yield* Effect.never;
+      if (config.modelSetup?.configured === false) {
+        if (config.modelSetup.waitUntilConfigured !== undefined) {
+          const waitUntilConfigured = config.modelSetup.waitUntilConfigured;
+          yield* Effect.promise(() => waitUntilConfigured());
+          yield* deployment.daemon.start;
+        } else {
+          yield* Effect.never;
+        }
+      }
       yield* Effect.forever(
         Effect.gen(function* () {
           yield* schedulerTick;
@@ -96,12 +105,14 @@ if (
     registryDirectory: `${resolve(runtimePaths.databaseFile)}.project-directories`,
     startupProfiles: projectResourceProfilesFromEnvironment(),
   });
+  const providerHotReload = makeProviderHotReloadController();
   const config: ProductionDaemonRunConfig = {
     databaseFile: runtimePaths.databaseFile,
     ...(runtimePaths.blobRoot !== undefined
       ? { blobRoot: runtimePaths.blobRoot }
       : {}),
     modelSetup,
+    providerHotReload,
     projectResourceProfiles: projectDirectories.profiles,
     projectDirectories,
     ...(workspaceId !== undefined
