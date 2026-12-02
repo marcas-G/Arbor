@@ -32,18 +32,13 @@ describe("DID v1.31 MAC architecture", () => {
     expect(adapter).toContain("work_plans");
   });
 
-  it("records the accepted four-phase contract and prevents later-phase tool leakage", () => {
+  it("prevents later-phase tool leakage in the turn profile", () => {
     const profile = source("packages/model-context/src/turn-profile.ts");
-    const mac = source(
-      "docs/design/implementation/MAC/03-golden-paths-and-fulfillment.md",
-    );
     expect(profile).toContain('"core.control.assign-work"');
     expect(profile).toContain('"core.control.list-workspaces"');
     expect(profile).toContain('"core.control.read-workspace"');
     expect(profile).toContain('"core.control.propose-workspace"');
     expect(profile).toContain("const specialistControls = new Set<string>()");
     expect(profile).toContain("const inputControls = new Set([");
-    expect(mac).toContain("MAC-P1 single Workspace correctness");
-    expect(mac).toContain("MAC-P4 optional subagent");
   });
 });

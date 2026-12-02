@@ -7,7 +7,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const vitestCli = resolve(repoRoot, "node_modules/vitest/vitest.mjs");
 const outputFile = resolve(
   repoRoot,
-  "planning/testing/core-capability/suite-evidence-inventory.json",
+  ".arbor/testing/core-capability/suite-evidence-inventory.json",
 );
 
 const mixedFiles = new Set([
@@ -47,7 +47,6 @@ const mixedReasons = new Map([
 ]);
 
 const unknownFiles = new Set([
-  "tests/convergence/result-record.test.ts",
   "tests/harness.test.ts",
   "tests/closure.test.ts",
   // Mechanical halves split out of the former mixed p9/p10 acceptance

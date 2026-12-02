@@ -1,0 +1,108 @@
+{
+  "deploymentId": "dep-openai-compat-echo",
+  "adapterId": "provider-openai",
+  "modelRef": "model-openai-compat-echo",
+  "bindingFingerprint": "p16fp_c89969f679b6c4ea31352a7e1a7c773b77681bf19ad67dabad2d6d39cb64cfb9",
+  "identity": {
+    "adapterId": "provider-openai",
+    "providerSite": "http://compat-echo.test/v1",
+    "wireModelName": "echo-1",
+    "protocolFamily": "openai-chat-completions-sse",
+    "failureTaxonomy": "phase1-v2"
+  },
+  "qualificationRunnerVersion": "qrun-1.0.0",
+  "capabilities": [
+    {
+      "capability": "text",
+      "status": "PROVEN",
+      "evidence": [
+        {
+          "layer": "L2",
+          "artifact": "conformance:A1@provider-openai@dep-openai-compat-echo"
+        }
+      ]
+    },
+    {
+      "capability": "streaming",
+      "status": "PROVEN",
+      "evidence": [
+        {
+          "layer": "L2",
+          "artifact": "conformance:A1@provider-openai@dep-openai-compat-echo"
+        }
+      ]
+    },
+    {
+      "capability": "tool-simple",
+      "status": "PROVEN",
+      "evidence": [
+        {
+          "layer": "L1",
+          "artifact": "conformance:A2@provider-openai@dep-openai-compat-echo"
+        },
+        {
+          "layer": "L2",
+          "artifact": "conformance:A2@provider-openai@dep-openai-compat-echo"
+        }
+      ]
+    },
+    {
+      "capability": "tool-fragmented-args",
+      "status": "PROVEN",
+      "evidence": [
+        {
+          "layer": "L1",
+          "artifact": "conformance:A2/A3@provider-openai@dep-openai-compat-echo"
+        },
+        {
+          "layer": "L2",
+          "artifact": "conformance:A2/A3@provider-openai@dep-openai-compat-echo"
+        }
+      ]
+    },
+    {
+      "capability": "tool-multiple",
+      "status": "PROVEN",
+      "evidence": [
+        {
+          "layer": "L1",
+          "artifact": "conformance:A2 parallel@provider-openai@dep-openai-compat-echo"
+        },
+        {
+          "layer": "L2",
+          "artifact": "conformance:A2 parallel@provider-openai@dep-openai-compat-echo"
+        }
+      ]
+    },
+    { "capability": "reasoning", "status": "NOT_RUN", "evidence": [] },
+    {
+      "capability": "reasoning-with-tools",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    { "capability": "structured-output", "status": "NOT_RUN", "evidence": [] },
+    { "capability": "cache-usage", "status": "NOT_RUN", "evidence": [] },
+    {
+      "capability": "provider-continuation",
+      "status": "UNSUPPORTED",
+      "evidence": []
+    },
+    {
+      "capability": "reasoning-round-trip",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "capability": "cancellation",
+      "status": "PROVEN",
+      "evidence": [
+        {
+          "layer": "L2",
+          "artifact": "conformance:A6@provider-openai@dep-openai-compat-echo"
+        }
+      ]
+    }
+  ],
+  "qualifiedAt": "2026-09-29T04:30:00.000Z",
+  "offlineProofDeployment": true
+}

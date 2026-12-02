@@ -22,6 +22,4 @@ adapters/sandbox-windows/test/native/*.cs text eol=lf
 *.db binary
 *.sqlite binary
 
-planning/** linguist-documentation=true
 pnpm-lock.yaml linguist-generated=true
-docs/design/implementation/P*/** linguist-documentation=true

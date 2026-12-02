@@ -6,7 +6,7 @@
       "disposition": "DesignGap",
       "owner": "area/tool-runtime",
       "designGapId": "AH7-DG-03",
-      "referencePath": "planning/proposals/AH7-approval-settlement-atomicity-governance-draft.md",
+      "referencePath": "docs/design/03-detailed-implementation-design.md",
       "rationale": "Intentionally unleased single-transaction diagnostic retained pending manual governance disposition on whether unleased P4 invocation atomicity should be re-specified or retired in favor of the leased P38 claim/fencing suites."
     },
     {

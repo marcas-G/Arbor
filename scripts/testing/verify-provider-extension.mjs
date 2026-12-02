@@ -19,9 +19,28 @@
 // Exit: 0 pass / 1 fail (violating paths or failed checks listed on stdout).
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const readJsonIfPresent = (filePath) => {
+  try {
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return undefined;
+    throw error;
+  }
+};
+
+const fileReadable = (filePath) => {
+  try {
+    readFileSync(filePath, "utf8");
+    return true;
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+};
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const arg = (name) => {
@@ -50,7 +69,6 @@ const ALWAYS_ALLOWED = [
   /^tests\//,
   /^scripts\//,
   /^docs\//,
-  /^planning\//,
   /\/[^/]*\.md$/,
   /^[^/]*\.md$/,
   /^package\.json$/,
@@ -132,37 +150,36 @@ const {
 
 const checkQualification = async (deploymentId) => {
   const failures = [];
-  const dir = join(
-    root,
-    "planning/testing/provider-qualification",
-    deploymentId,
-  );
+  const dir = join(root, "tests/fixtures/provider-qualification", deploymentId);
   const file = join(dir, "qualification.json");
-  if (!existsSync(file)) {
+  const qualification = readJsonIfPresent(file);
+  if (qualification === undefined) {
     console.error(`FAIL: missing ${file}`);
     return false;
   }
-  const qualification = JSON.parse(readFileSync(file, "utf8"));
   if (qualification.deploymentId !== deploymentId) {
     failures.push("deploymentId mismatch");
   }
   // bindingFingerprint consistency (when the live resolver is importable and
   // the deployment fixture exists).
   const fixture = join(dir, "deployment.json");
-  if (resolvedModelBindingFingerprint !== undefined && existsSync(fixture)) {
-    const deployment = JSON.parse(readFileSync(fixture, "utf8"));
+  const deployment =
+    resolvedModelBindingFingerprint !== undefined
+      ? readJsonIfPresent(fixture)
+      : undefined;
+  if (deployment !== undefined) {
     const registryFixture = join(
       root,
-      "planning/testing/provider-qualification/registry.snapshot.json",
+      "tests/fixtures/provider-qualification/registry.snapshot.json",
     );
     const catalogFixture = join(
       root,
       "packages/model-context/src/model-catalog.data.ts",
     );
-    if (existsSync(registryFixture) && existsSync(catalogFixture)) {
+    const snapshot = readJsonIfPresent(registryFixture);
+    if (snapshot !== undefined && fileReadable(catalogFixture)) {
       // The snapshot binds the adapter profile fields needed for the
       // fingerprint; a mismatch here means the evidence is stale.
-      const snapshot = JSON.parse(readFileSync(registryFixture, "utf8"));
       const expected = {
         adapterId: qualification.adapterId,
         authMode: snapshot.authMode,

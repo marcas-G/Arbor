@@ -49,7 +49,6 @@ test("path rule only considers source files and in-scope trees", () => {
     },
   );
   assert.equal(pathViolation("docs/engineering/p3-note.md"), null);
-  assert.equal(pathViolation("planning/p1-governance-patch.md"), null);
   assert.equal(pathViolation("assets/p10-diagram.svg"), null);
 });
 
@@ -221,9 +220,9 @@ test("symbol rule catches SCREAMING_SNAKE_CASE, mid-word codes, F<N> prefixes, t
   }
 });
 
-test("scope helpers exclude frozen inventory trees", () => {
-  assert.deepEqual(OUT_OF_SCOPE_PREFIXES, ["docs/", "planning/"]);
-  assert.equal(isOutOfScope("planning/history/p3-map.md"), true);
+test("scope helpers exclude documentation trees", () => {
+  assert.deepEqual(OUT_OF_SCOPE_PREFIXES, ["docs/"]);
+  assert.equal(isOutOfScope("docs/engineering/p3-map.md"), true);
   assert.equal(isOutOfScope("packages/p3-helper/src/x.ts"), false);
   assert.equal(isSourcePath("a/x.test.ts"), true);
   assert.equal(isSourcePath("a/x.md"), false);

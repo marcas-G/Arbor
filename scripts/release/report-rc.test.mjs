@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -91,10 +92,39 @@ test("contract validation rejects unbound PASS and unknown evidence classes", as
   assert.throws(() => validateContract(badClass), /Unknown evidenceClass/);
 });
 
-test("every RC contract evidence path exists on disk in the repository", async () => {
+test("every RC contract evidence path exists on disk or in git history", async () => {
   const contract = await loadContract();
+  let isShallow = false;
+  try {
+    isShallow =
+      execFileSync("git", ["rev-parse", "--is-shallow-repository"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      }).trim() === "true";
+  } catch {
+    isShallow = true;
+  }
   for (const item of contract.items) {
     for (const entry of item.evidence) {
+      if (entry.startsWith("git:")) {
+        const spec = entry.slice("git:".length);
+        assert.match(
+          spec,
+          /^[0-9a-zA-Z._-]+:.+$/,
+          `${item.id} has malformed git provenance reference: ${entry}`,
+        );
+        if (!isShallow) {
+          assert.doesNotThrow(
+            () =>
+              execFileSync("git", ["cat-file", "-e", spec], {
+                cwd: repoRoot,
+                stdio: "ignore",
+              }),
+            `${item.id} references missing historical git object: ${entry}`,
+          );
+        }
+        continue;
+      }
       assert.equal(
         existsSync(path.join(repoRoot, entry)),
         true,

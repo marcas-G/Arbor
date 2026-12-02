@@ -19,20 +19,7 @@ const titles = [
 export const activeBaselineManifestPath =
   "docs/design/v2-baseline-manifest.json";
 
-export const activeManifestSpecs = [
-  {
-    manifestPath:
-      "docs/proposals/2026-11-29-v1-backend-contract-alignment/manifest.json",
-    verifyTargetFiles: false,
-    required: true,
-  },
-  {
-    manifestPath:
-      "docs/proposals/2026-11-15-linux-workspace-network-v2/manifest.json",
-    verifyTargetFiles: false,
-    required: true,
-  },
-];
+export const activeManifestSpecs = [];
 
 function sha256Hex(bytes) {
   return createHash("sha256").update(bytes).digest("hex");

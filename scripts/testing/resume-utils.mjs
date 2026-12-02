@@ -11,7 +11,6 @@ const resumeOrchestrationPaths = new Set([
   "scripts/testing/resume-utils.test.mjs",
   "scripts/testing/runner-startup.test.mjs",
   "scripts/testing/runner-utils.test.mjs",
-  "planning/testing/README.md",
 ]);
 
 const additiveManifestPaths = new Set([
@@ -24,8 +23,8 @@ const isDirectTestFile = (path) =>
   path.startsWith("tests/") &&
   (path.endsWith(".test.ts") || path.endsWith(".spec.ts"));
 
-const isNonExecutablePlanningMarkdown = (path) =>
-  path.startsWith("planning/") && path.endsWith(".md");
+const isNonExecutableDocMarkdown = (path) =>
+  path.startsWith("docs/") && path.endsWith(".md");
 
 export function analyzeSelectedFileCompatibility({
   previousSelectedFiles,
@@ -166,14 +165,14 @@ export function buildResumePlan({
     (path) =>
       !selected.has(path) &&
       !resumeOrchestrationPaths.has(path) &&
-      !isNonExecutablePlanningMarkdown(path) &&
+      !isNonExecutableDocMarkdown(path) &&
       !promotedPendingPaths.has(path) &&
       !(selection.mode === "additive" && additiveManifestPaths.has(path)),
   );
   if (sharedChanges.length > 0)
     return incompatible(`shared-input-changed:${sharedChanges.join(",")}`);
   const ignoredNonExecutableChanges = changed.filter(
-    isNonExecutablePlanningMarkdown,
+    isNonExecutableDocMarkdown,
   );
 
   const passed = collectPreviouslyPassedFiles({

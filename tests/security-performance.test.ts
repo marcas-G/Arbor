@@ -454,7 +454,7 @@ const CONTRACT_MECHANISMS: ReadonlyArray<string> = [
 describe("§4 performance operating envelope + measurement method", () => {
   it("declares the operating envelope and a measurement method per dimension (05 StorageScaleAssessment)", () => {
     const artifact = JSON.parse(
-      readRepoFile("planning/results/P12.storage-assessment.json"),
+      readRepoFile("tests/fixtures/storage/storage-assessment.json"),
     ) as {
       operatingEnvelope: OperatingEnvelope;
       measurements: ReadonlyArray<Measurement>;

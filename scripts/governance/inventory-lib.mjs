@@ -9,18 +9,6 @@ export function classify(path) {
   if (path.startsWith("docs/design/")) return "normative-design";
   if (path.startsWith("docs/decisions/")) return "decision-record";
   if (
-    path.startsWith("docs/proposals/") ||
-    path.startsWith("planning/proposals/") ||
-    path.startsWith("planning/gaps/")
-  )
-    return "proposal-or-gap";
-  if (
-    path.startsWith("docs/verification/") ||
-    path.startsWith("planning/results/")
-  )
-    return "verification-evidence";
-  if (
-    path.startsWith("planning/") ||
     path.startsWith(".planning/") ||
     /^(findings|progress|task_plan)\.md$/.test(path)
   )
@@ -54,7 +42,7 @@ export function collectExactRefs(markdown) {
     ...new Set(
       [
         ...markdown.matchAll(
-          /`((?:docs|planning|packages|adapters|apps|tests|scripts)\/[A-Za-z0-9_./-]+\.(?:md|ts|tsx|mjs|json|yaml|yml))`/g,
+          /`((?:docs|packages|adapters|apps|tests|scripts)\/[A-Za-z0-9_./-]+\.(?:md|ts|tsx|mjs|json|yaml|yml))`/g,
         ),
       ].map((m) => m[1]),
     ),

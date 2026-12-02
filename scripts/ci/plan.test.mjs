@@ -161,7 +161,7 @@ test("provider changes run full sharded unit plus functional smoke, excluding sh
   const plan = buildCiPlan([
     "packages/model-context/src/model-catalog.ts",
     "docs/engineering/provider-boundaries.md",
-    "planning/testing/provider-qualification/dep-env/qualification.json",
+    "tests/fixtures/provider-qualification/dep-env/qualification.json",
   ]);
   assert.equal(plan.classification, "provider");
   assert.equal(plan.selection.core.scope, "full");

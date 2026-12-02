@@ -51,10 +51,10 @@ export const NUMBER_EXEMPT_PATTERN =
 const SOURCE_PATTERN = /\.(?:[cm]?[jt]sx?|[cm]?js|py|sh|bash|rs|go)$/u;
 
 /**
- * Planning evidence and its indexes quote the historical codes as data.
- * The frozen inventory (`docs/**`, `planning/**`) is out of scope entirely.
+ * Documentation quotes historical codes as prose/data.
+ * The documentation tree (`docs/**`) is out of scope entirely.
  */
-export const OUT_OF_SCOPE_PREFIXES = ["docs/", "planning/"];
+export const OUT_OF_SCOPE_PREFIXES = ["docs/"];
 
 export function isSourcePath(path) {
   return SOURCE_PATTERN.test(path);

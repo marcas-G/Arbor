@@ -85,7 +85,10 @@ const SEAMS: ReadonlyArray<SeamEvidence> = [
 
 const _EC_FILES: ReadonlyArray<{ readonly ec: string; readonly file: string }> =
   [
-    { ec: "EC-1", file: "planning/results/P14.result.md" },
+    {
+      ec: "EC-1",
+      file: "docs/design/implementation/domains/04-conversation-context-runtime.md",
+    },
     { ec: "EC-2", file: "tests/architecture/closure-14.test.ts" },
     { ec: "EC-3", file: "tests/human-message.test.ts" },
     { ec: "EC-4", file: "apps/web/src/commands/catalog.ts" },
@@ -149,20 +152,12 @@ describe("-closure", () => {
     expect(webScan).toContain("AdmitExecution");
   });
 
-  it("EC-1/EC-5: the phase result record exists and the contracts are frozen", () => {
-    expect(exists("planning/results/P14.result.md")).toBe(true);
-    for (const contract of [
-      "00-contract-index.md",
-      "01-human-message.md",
-      "02-conversation-execution.md",
-      "03-transcript-read-model.md",
-      "04-web-surface.md",
-      "05-acceptance.md",
-    ]) {
-      expect(exists(join("docs/design/implementation/P14", contract))).toBe(
-        true,
-      );
-    }
+  it("EC-1/EC-5: the v2.0 conversation-context-runtime domain contract is frozen", () => {
+    expect(
+      exists(
+        "docs/design/implementation/domains/04-conversation-context-runtime.md",
+      ),
+    ).toBe(true);
   });
 
   it("G-B/EGP: the trigger admits an exact ConversationResponseEpisode", () => {

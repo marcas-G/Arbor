@@ -116,12 +116,6 @@ const BLOCKERS: ReadonlyArray<{
     file: "apps/web/src/tokens.ts",
     marker: "statusTone",
   },
-  {
-    id: "M5",
-    blocker: "six hard requirements mechanically evidenced",
-    file: "docs/design/implementation/P13/06-acceptance.md",
-    marker: "EC-2/3/4/5/6/9",
-  },
 ];
 
 describe("-closure", () => {
@@ -182,22 +176,12 @@ describe("-closure", () => {
     expect(query).toMatch(/second (server )?response/);
   });
 
-  it("no-open-gap: the P13 contract set is frozen and the phase result record exists", () => {
-    for (const contract of [
-      "00-contract-index.md",
-      "01-client-boundary-role.md",
-      "02-command-exposure-matrix.md",
-      "03-view-rendering.md",
-      "04-design-tokens.md",
-      "05-transport-build.md",
-      "06-acceptance.md",
-    ]) {
-      expect(
-        exists(join("docs/design/implementation/P13", contract)),
-        contract,
-      ).toBe(true);
-    }
-    expect(exists("planning/results/P13.result.md")).toBe(true);
+  it("no-open-gap: the v2.0 transport and web-surface domain contract is frozen", () => {
+    expect(
+      exists(
+        "docs/design/implementation/domains/07-transport-and-web-surface.md",
+      ),
+    ).toBe(true);
   });
 
   it("chat-first stays deferred: no message input surface in the client", () => {

@@ -68,3 +68,17 @@ investment.
   surveying Effect's own package and OpenCode's test organization
   (flat scenario-family files, shared `test/lib`, recorded provider
   transcripts). Full migration; existing files convert when touched.
+
+## Test proof levels
+
+Every test claim must identify the level of behavior it proves. The repository
+layout is the default label; a test that crosses a boundary must use the
+higher-level label.
+
+| Level | Default location | What it may claim | What it cannot claim |
+|---|---|---|---|
+| Pure | `packages/*/test` for dependency-free functions | deterministic transformation, ADT transition, projection | persistence, process restart, public HTTP behavior |
+| Port | `adapters/*/test`, port contract tests | adapter/port contract, codec, SQL mapping | application lifecycle or user-visible flow |
+| Application | `packages/application/test`, `tests/*.test.ts` | command transaction, authority, idempotency, consumer behavior | daemon crash/restart unless explicitly injected |
+| Process | `tests/functional/process`, `tests/functional/pending` | real daemon, SQLite, lease, restart, crash window | public browser layout |
+| Public | `tests/capability/black-box`, `tests/functional/ui` | public HTTP/browser/user journey | internal repository facts as the only oracle |

@@ -362,16 +362,8 @@ describe("-closure", () => {
     );
   });
 
-  it("no open P12 Design Gap — every planning/gaps/P12-*.md is absent or CLOSED", () => {
-    const gapsDir = join(repoRoot, "planning", "gaps");
-    const gapFiles = existsSync(gapsDir)
-      ? readdirSync(gapsDir).filter((entry) => /^P12-.*\.md$/.test(entry))
-      : [];
-    for (const file of gapFiles) {
-      const content = readFileSync(join(gapsDir, file), "utf8");
-      expect(content.toUpperCase(), file).toContain("CLOSED");
-      expect(/^\s*STATUS:\s*OPEN/im.test(content), file).toBe(false);
-    }
+  it("no open P12 Design Gap — retired planning/gaps/ archive stays absent", () => {
+    expect(exists("planning/gaps")).toBe(false);
   });
 
   it("TR-1 (`05` §5.1): advanceAnchor is ABSENT from the ports public surface; advancement is the internal capability", () => {
