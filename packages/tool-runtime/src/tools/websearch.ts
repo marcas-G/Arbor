@@ -7,7 +7,6 @@ import {
 import { Effect } from "effect";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import {
-  downloadPublicHttp,
   type NetworkRequestResponse,
   validatePublicHttpUrl,
 } from "./network-safety.js";
@@ -77,10 +76,13 @@ export const makeWebSearchPort = (
         const endpoint = validatePublicHttpUrl(config.endpoint);
         if (endpoint === undefined || endpoint.protocol !== "https:")
           throw { _tag: "WebSearchRequestFailed", reason: "endpoint denied" };
-        const headers = {
+        const headers: Record<string, string> = {
           Accept: "application/json",
           Authorization: `Bearer ${config.apiKey}`,
           "Content-Type": "application/json",
+          ...(config.providerKind === "brave"
+            ? { "X-Subscription-Token": config.apiKey }
+            : {}),
         };
         const method = config.providerKind === "brave" ? "GET" : "POST";
         const url = new URL(endpoint.href);
@@ -89,41 +91,67 @@ export const makeWebSearchPort = (
           url.searchParams.set("q", input.query);
           url.searchParams.set("count", String(input.maxResults));
         }
-        const response = config.request
+        const requestBody =
+          method === "POST"
+            ? JSON.stringify({
+                query: input.query,
+                max_results: input.maxResults,
+              })
+            : undefined;
+        const response: NetworkRequestResponse = config.request
           ? await config.request({
               url,
               method,
               headers,
-              ...(method === "POST"
-                ? {
-                    body: JSON.stringify({
-                      query: input.query,
-                      max_results: input.maxResults,
-                    }),
-                  }
-                : {}),
+              ...(requestBody === undefined ? {} : { body: requestBody }),
             })
-          : await downloadPublicHttp({
-              url: url.href,
-              maxBytes: 512 * 1024,
-              timeoutMs: 30_000,
-            }).then((downloaded) => ({
-              status: 200,
-              headers: { "content-type": downloaded.contentType },
-              body: (async function* () {
-                yield downloaded.bytes;
-              })(),
-              close: () => undefined,
-            }));
+          : await (async (): Promise<NetworkRequestResponse> => {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 30_000);
+              const onAbort = () => controller.abort();
+              input.signal?.addEventListener("abort", onAbort, { once: true });
+              try {
+                const fetched = await fetch(url, {
+                  method,
+                  headers,
+                  ...(requestBody === undefined ? {} : { body: requestBody }),
+                  redirect: "error",
+                  signal: controller.signal,
+                });
+                const bytes = new Uint8Array(await fetched.arrayBuffer());
+                if (bytes.byteLength > 512 * 1024) {
+                  throw {
+                    _tag: "WebSearchResponseInvalid",
+                    reason: "response exceeded 512 KiB limit",
+                  };
+                }
+                const responseHeaders: Record<string, string> = {};
+                fetched.headers.forEach((value, key) => {
+                  responseHeaders[key.toLowerCase()] = value;
+                });
+                return {
+                  status: fetched.status,
+                  headers: responseHeaders,
+                  body: (async function* () {
+                    yield bytes;
+                  })(),
+                  close: () => undefined,
+                };
+              } finally {
+                clearTimeout(timer);
+                input.signal?.removeEventListener("abort", onAbort);
+              }
+            })();
         if (response.status < 200 || response.status >= 300)
           throw {
             _tag: "WebSearchRequestFailed",
             reason: "provider rejected request",
           };
         try {
+          const parsedResults = await parseResponse(response);
           return {
             providerKind: config.providerKind,
-            results: (await parseResponse(response)).slice(0, input.maxResults),
+            results: parsedResults.slice(0, input.maxResults + 1),
           };
         } finally {
           response.close();
@@ -152,15 +180,37 @@ export const websearchExecutor: ToolExecutor = {
           resultRef: null,
         };
       }
-      const args = JSON.parse(intent.argumentsJson) as {
-        query: string;
-        maxResults?: number;
+      let rawArgs: unknown;
+      try {
+        rawArgs = JSON.parse(intent.argumentsJson);
+      } catch {
+        return {
+          settlement: { _tag: "ExpectedFailure" as const },
+          observation: bounded("invalid websearch arguments JSON"),
+          resultRef: null,
+        };
+      }
+      if (
+        typeof rawArgs !== "object" ||
+        rawArgs === null ||
+        Array.isArray(rawArgs)
+      ) {
+        return {
+          settlement: { _tag: "ExpectedFailure" as const },
+          observation: bounded("invalid websearch query"),
+          resultRef: null,
+        };
+      }
+      const args = rawArgs as {
+        query?: unknown;
+        maxResults?: unknown;
       };
-      const maxResults = args.maxResults ?? 5;
+      const maxResults = args.maxResults === undefined ? 5 : args.maxResults;
       if (
         typeof args.query !== "string" ||
         args.query.trim().length === 0 ||
         args.query.length > 500 ||
+        typeof maxResults !== "number" ||
         !Number.isSafeInteger(maxResults) ||
         maxResults < 1 ||
         maxResults > 10
@@ -171,9 +221,10 @@ export const websearchExecutor: ToolExecutor = {
           resultRef: null,
         };
       }
+      const query = args.query;
       const response = yield* Effect.match(
         webSearch.search({
-          query: args.query,
+          query,
           maxResults,
           signal: new AbortController().signal,
         }),
@@ -184,18 +235,20 @@ export const websearchExecutor: ToolExecutor = {
             resultRef: null,
           }),
           onSuccess: (value) => {
-            const sourceUrls = value.results.map((result) => result.url);
+            const truncated = value.results.length > maxResults;
+            const boundedResults = value.results.slice(0, maxResults);
+            const sourceUrls = boundedResults.map((result) => result.url);
             return {
               settlement: { _tag: "Success" as const },
               observation: bounded(
                 JSON.stringify({
                   providerKind: value.providerKind,
-                  querySummary: args.query.slice(0, 200),
+                  querySummary: query.slice(0, 200),
                   sourceUrls,
-                  results: value.results,
+                  results: boundedResults,
                   untrustedExternalContent: true,
                   provenance: "ExternalUntrustedWebContent",
-                  truncated: value.results.length > maxResults,
+                  truncated,
                 }),
               ),
               resultRef: null,

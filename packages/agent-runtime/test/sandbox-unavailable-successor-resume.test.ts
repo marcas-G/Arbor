@@ -679,6 +679,49 @@ describe("SandboxUnavailableV1 successor recovery", () => {
     expect(resumed).toBe(false);
   });
 
+  it("does not resume on a WorkspaceAuthorization re-bind with unchanged provider capabilities", async () => {
+    const unchangedWorkspaceDecision = {
+      ...decision,
+      authorityKind: "WorkspaceAuthorization" as const,
+      policyRevision: 8,
+    };
+    const unchangedWorkspaceResult = {
+      ...result,
+      policyRevision: 8,
+      effectivePolicySnapshot: {
+        ...result.effectivePolicySnapshot,
+        policyRevision: 8,
+        providerVersion: disposition.providerVersion,
+        capabilityRevision: disposition.capabilityRevision,
+      },
+    };
+    const resumed = await Effect.runPromise(
+      Effect.provideService(
+        verifySandboxUnavailableStepActionResume({
+          execution,
+          step: step as never,
+          action: terminalAction as never,
+          facts: {
+            findByExecutionAndRevision: () => Effect.succeed(fact),
+          } as never,
+          decisions: {
+            findCurrentForExecution: () =>
+              Effect.succeed(
+                Option.some({
+                  decision: unchangedWorkspaceDecision,
+                  result: unchangedWorkspaceResult,
+                }),
+              ),
+          } as never,
+          now: "2026-10-18T10:01:00.000Z",
+        }),
+        TransactionScope,
+        { session: { id: "p9-sandbox-successor-unchanged-capabilities" } },
+      ),
+    );
+    expect(resumed).toBe(false);
+  });
+
   it("accepts the exact TrustedLocalUnconfinedV1 runtime literals from a joined, current result", async () => {
     const fixture = trustedLocalCommittedFixture();
     expect(

@@ -125,6 +125,8 @@ describe("workspace preview gateway", () => {
       headers: {
         "x-arbor-token": "must-strip",
         "proxy-authorization": "Basic leak",
+        authorization: "Bearer secret-control-plane-token",
+        cookie: "arbor_session=secret-cookie",
       },
     });
     expect(httpResp.status).toBe(200);
@@ -135,6 +137,10 @@ describe("workspace preview gateway", () => {
     const lastForwarded = seenRequests.at(-1)?.toLowerCase() ?? "";
     expect(lastForwarded).not.toContain("x-arbor-token");
     expect(lastForwarded).not.toContain("proxy-authorization");
+    expect(lastForwarded).not.toContain("authorization:");
+    expect(lastForwarded).not.toContain("secret-control-plane-token");
+    expect(lastForwarded).not.toContain("cookie:");
+    expect(lastForwarded).not.toContain("secret-cookie");
 
     // Host mismatch rejected via raw fetch? Node's fetch ignores custom Host,
     // while WebSocket / upgrade origin mismatch is verified directly via global WebSocket:

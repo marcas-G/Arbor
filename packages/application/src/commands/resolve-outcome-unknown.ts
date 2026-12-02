@@ -33,9 +33,11 @@ export interface ResolveOutcomeUnknownActionResult {
 }
 
 export interface ResolveOutcomeUnknownActionDependencies {
-  readonly works: Pick<WorkRepositoryService, "findById">;
+  readonly works: Pick<WorkRepositoryService, "findById"> &
+    Partial<Pick<WorkRepositoryService, "cancelIfRevision">>;
   readonly executions: Pick<ExecutionRepositoryService, "findById">;
-  readonly dispositions: Pick<OutcomeUnknownDispositionStoreService, "record">;
+  readonly dispositions: Pick<OutcomeUnknownDispositionStoreService, "record"> &
+    Partial<Pick<OutcomeUnknownDispositionStoreService, "findByExecution">>;
   readonly clock: Pick<ClockService, "now">;
 }
 
@@ -109,6 +111,44 @@ export const makeResolveOutcomeUnknownActionHandler = (
             "execution is not settled as OutcomeUnknown and cannot be resolved via ResolveOutcomeUnknownAction",
         });
       }
+      const invocationRefs =
+        execution.state.settlement.reconciliation.invocationRefs;
+      if (
+        invocationRefs.length === 0 ||
+        !invocationRefs.includes(payload.actionId)
+      ) {
+        return commandErr({
+          _tag: "AuthorityDenied",
+          reason:
+            "actionId is not an unresolved invocation of this OutcomeUnknown execution",
+        });
+      }
+
+      const existingDispositions =
+        dependencies.dispositions.findByExecution !== undefined
+          ? yield* dependencies.dispositions.findByExecution(
+              payload.executionId,
+            )
+          : [];
+      const priorForAction = existingDispositions.find(
+        (entry) => entry.actionId === payload.actionId,
+      );
+      if (
+        priorForAction !== undefined &&
+        priorForAction.disposition !== payload.disposition
+      ) {
+        return commandErr({
+          _tag: "AuthorityDenied",
+          reason:
+            "OutcomeUnknown action was already resolved with a different disposition",
+        });
+      }
+      if (workOpt.value.lifecycle !== "Open" && priorForAction === undefined) {
+        return commandErr({
+          _tag: "AuthorityDenied",
+          reason: "cannot apply OutcomeUnknown disposition to a non-Open Work",
+        });
+      }
 
       const decidedAt = yield* dependencies.clock.now();
       const dispositionId = `oud_${envelope.commandId}`;
@@ -126,6 +166,27 @@ export const makeResolveOutcomeUnknownActionHandler = (
         commandId: envelope.commandId,
       });
 
+      const resolvedActionIds = new Set<string>(
+        existingDispositions.map((entry) => entry.actionId),
+      );
+      resolvedActionIds.add(recorded.actionId);
+      const remainingUnresolvedActionIds = invocationRefs.filter(
+        (ref) => !resolvedActionIds.has(ref),
+      );
+
+      let workCancelled = false;
+      if (
+        recorded.disposition === "Abandon" &&
+        workOpt.value.lifecycle === "Open" &&
+        dependencies.works.cancelIfRevision !== undefined
+      ) {
+        yield* dependencies.works.cancelIfRevision(
+          workOpt.value.workId,
+          workOpt.value.revision,
+        );
+        workCancelled = true;
+      }
+
       const events: PendingDomainEvent[] = [
         {
           projectId: envelope.projectId,
@@ -142,9 +203,31 @@ export const makeResolveOutcomeUnknownActionHandler = (
             actionId: recorded.actionId,
             disposition: recorded.disposition,
             note: recorded.note,
+            remainingUnresolvedActionIds,
+            allActionsResolved: remainingUnresolvedActionIds.length === 0,
+            workCancelled,
           },
         },
       ];
+      if (workCancelled) {
+        events.push({
+          projectId: envelope.projectId,
+          eventType: "WorkCancelled",
+          eventVersion: 1,
+          occurredAt: envelope.issuedAt,
+          aggregateRef: workOpt.value.workId,
+          actor: envelope.actor,
+          causedByCommandId: envelope.commandId,
+          payload: {
+            workId: workOpt.value.workId,
+            workspaceId: workOpt.value.workspaceId,
+            reason: "OutcomeUnknownAbandoned",
+            executionId: recorded.executionId,
+            actionId: recorded.actionId,
+            dispositionId: recorded.dispositionId,
+          },
+        });
+      }
 
       return commandOk({
         events,

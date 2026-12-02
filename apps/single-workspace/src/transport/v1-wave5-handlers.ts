@@ -255,6 +255,15 @@ const problemForCommandFailure = (failure: {
       return makeProblem("work/sealed-read-only", "stale", "non-retryable", {
         tag: failure._tag,
       });
+    case "IdempotencyConflict":
+      return makeProblem(
+        "command/idempotency-conflict",
+        "stale",
+        "non-retryable",
+        {
+          commandId: String(failure.commandId ?? ""),
+        },
+      );
     case "AuthorityDenied":
       return makeProblem("authority/denied", "forbidden", "non-retryable", {
         reason: String(failure.reason ?? "denied"),
@@ -467,6 +476,13 @@ const handleWave5V1RequestInner = async (
   }
 
   const sealMatch = /^\/api\/v1\/works\/([^/]+)\/seal$/u.exec(path);
+  const rawIdempotencyKey =
+    request.headers["idempotency-key"] ?? request.headers["x-arbor-command-id"];
+  const commandIdHeader =
+    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim().length > 0
+      ? rawIdempotencyKey.trim()
+      : undefined;
+
   if (method === "POST" && sealMatch !== null) {
     const workId = safeDecodePathSegment(sealMatch[1] ?? "");
     if (workId === null || !/^wrk_[A-Za-z0-9_-]+$/u.test(workId)) {
@@ -495,6 +511,8 @@ const handleWave5V1RequestInner = async (
       reasonCode: (body.reasonCode ??
         "WorkIntegrityCorrupted") as SealedRecordReasonCode,
       auditSummary: body.auditSummary ?? "sealed via operator maintenance API",
+      principal,
+      ...(commandIdHeader !== undefined ? { commandId: commandIdHeader } : {}),
     });
     if (!outcome.ok) {
       sendProblem(response, problemForCommandFailure(outcome.error));
@@ -532,6 +550,8 @@ const handleWave5V1RequestInner = async (
       sealedWorkId: body.sealedWorkId,
       ...(body.objective !== undefined ? { objective: body.objective } : {}),
       confirmFromSealed: body.confirmFromSealed,
+      principal,
+      ...(commandIdHeader !== undefined ? { commandId: commandIdHeader } : {}),
     });
     if (!outcome.ok) {
       sendProblem(response, problemForCommandFailure(outcome.error));
@@ -573,6 +593,8 @@ const handleWave5V1RequestInner = async (
       ...(body.auditSummary !== undefined
         ? { auditSummary: body.auditSummary }
         : {}),
+      principal,
+      ...(commandIdHeader !== undefined ? { commandId: commandIdHeader } : {}),
     });
     if (!outcome.ok) {
       sendProblem(response, problemForCommandFailure(outcome.error));

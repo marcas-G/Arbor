@@ -215,7 +215,7 @@ describe("automatic Workspace execution policy binding", () => {
     expect(parse(CommandId)(commandId)).toBe(commandId);
   });
 
-  it("renews an otherwise current policy after that revision recorded provider unavailability", async () => {
+  it("blocks re-binding under unchanged environment after provider unavailability, and re-binds only when environment capabilities change", async () => {
     const f = await fixture();
     await f.run();
     const envelope = f.gateway.execute.mock.calls[0]?.[0];
@@ -312,6 +312,20 @@ describe("automatic Workspace execution policy binding", () => {
     ).mockReturnValue(
       Effect.succeed({ executionId, policyRevision: 1 } as never),
     );
+    // BE-P0-09: Under identical environment capabilities and authorization,
+    // must NOT auto-mint policyRevision + 1 (prevents 1s infinite loop).
+    expect(await f.run()).toEqual({ _tag: "Unavailable" });
+    expect(f.gateway.execute).not.toHaveBeenCalled();
+
+    // Once the environment capability changes (e.g. capabilityRevision bumped),
+    // re-binding is permitted.
+    const updatedHost = structuredClone(host);
+    const updatedEntry =
+      updatedHost.snapshot.bundle.providerRegistry.entries[0];
+    if (updatedEntry !== undefined) {
+      (updatedEntry as { capabilityRevision: number }).capabilityRevision = 2;
+    }
+    f.loadHost.mockReturnValue(Effect.succeed(updatedHost));
     f.gateway.execute.mockImplementation(() =>
       Effect.succeed({
         resolution: { _tag: "Committed", result: { policyRevision: 2 } },

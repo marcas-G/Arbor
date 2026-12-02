@@ -25,6 +25,7 @@ import {
   ToolReconciliationPort,
   ToolReconciliationProfileRegistry,
   TransactionPort,
+  WebSearchPort,
   WorkRepository,
   WorkspaceRepository,
   WorktreeStore,
@@ -37,7 +38,10 @@ import {
   ToolRuntimeLive,
 } from "@arbor/tool-runtime";
 import { Effect, Layer } from "effect";
-import { productionToolExecutors } from "../production-tool-executors.js";
+import {
+  makeProductionWebSearchPort,
+  productionToolExecutors,
+} from "../production-tool-executors.js";
 import { makeProjectResourceProfilePort } from "../project-resource-profiles.js";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../registry.js";
 import {
@@ -183,6 +187,7 @@ export const buildCommandAndToolFoundation = <
         ? [options.trustedLocalProcessLayer]
         : []),
       nativeSandboxProcessPort as never,
+      Layer.succeed(WebSearchPort, makeProductionWebSearchPort()),
       infra as never,
       toolAuthority as never,
       artifactService,

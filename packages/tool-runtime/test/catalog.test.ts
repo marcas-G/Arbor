@@ -261,7 +261,7 @@ describe("tool catalog", () => {
       patch: "Idempotent",
       shell: "NonIdempotent",
       list: "ReadOnly",
-      write: "NonIdempotent",
+      write: "Idempotent",
       glob: "ReadOnly",
       grep: "ReadOnly",
       edit: "Idempotent",

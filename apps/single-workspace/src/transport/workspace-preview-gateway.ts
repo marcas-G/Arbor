@@ -272,7 +272,12 @@ const sanitizePreviewHeaders = (
     if (value === undefined) continue;
     const lower = key.toLowerCase();
     if (lower.startsWith("x-arbor-")) continue;
-    if (lower === "proxy-authorization" || lower === "proxy-connection")
+    if (
+      lower === "authorization" ||
+      lower === "cookie" ||
+      lower === "proxy-authorization" ||
+      lower === "proxy-connection"
+    )
       continue;
     if (
       !preserveUpgrade &&

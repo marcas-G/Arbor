@@ -38,13 +38,60 @@ const normalizeWorkspaceCwd = (
 export const shellPolicy = (command: string): ShellPolicyDecision =>
   classifyShellCommand(command, { mode: "Ask" }).decision;
 
-const destructive = (intent: { readonly argumentsJson: string }): boolean => {
+const parseShellArgs = (
+  argumentsJson: string,
+):
+  | {
+      readonly ok: true;
+      readonly command: string;
+      readonly cwd: { readonly mount: string; readonly path: string };
+      readonly timeoutMs?: number;
+    }
+  | { readonly ok: false; readonly reason: string } => {
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(intent.argumentsJson) as { command?: string };
-    return shellPolicy(parsed.command ?? "") === "RequireApproval";
+    parsed = JSON.parse(argumentsJson);
   } catch {
-    return true;
+    return { ok: false, reason: "shell arguments are not valid JSON" };
   }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { ok: false, reason: "shell arguments must be a JSON object" };
+  }
+  const record = parsed as Record<string, unknown>;
+  if (typeof record.command !== "string" || record.command.length === 0) {
+    return { ok: false, reason: "shell command must be a non-empty string" };
+  }
+  const cwd = record.cwd;
+  if (typeof cwd !== "object" || cwd === null || Array.isArray(cwd)) {
+    return { ok: false, reason: "shell cwd must be an object" };
+  }
+  const cwdRecord = cwd as Record<string, unknown>;
+  if (
+    typeof cwdRecord.mount !== "string" ||
+    typeof cwdRecord.path !== "string"
+  ) {
+    return { ok: false, reason: "shell cwd requires string mount and path" };
+  }
+  if (
+    record.timeoutMs !== undefined &&
+    (typeof record.timeoutMs !== "number" ||
+      !Number.isFinite(record.timeoutMs) ||
+      record.timeoutMs <= 0)
+  ) {
+    return { ok: false, reason: "shell timeoutMs must be a positive number" };
+  }
+  return {
+    ok: true,
+    command: record.command,
+    cwd: { mount: cwdRecord.mount, path: cwdRecord.path },
+    ...(record.timeoutMs === undefined ? {} : { timeoutMs: record.timeoutMs }),
+  };
+};
+
+const destructive = (intent: { readonly argumentsJson: string }): boolean => {
+  const parsed = parseShellArgs(intent.argumentsJson);
+  if (!parsed.ok) return true;
+  return shellPolicy(parsed.command) === "RequireApproval";
 };
 
 /** P4 `08` §4. Reconcilable: reconcile before replay on ambiguity. */
@@ -56,12 +103,15 @@ export const createShellExecutor = (): ToolExecutor => ({
   execute: (input) => {
     const { intent, runProcess, sandbox } = input;
     return Effect.gen(function* () {
-      const args = JSON.parse(intent.argumentsJson) as {
-        command: string;
-        cwd: { mount: string; path: string };
-        timeoutMs?: number;
-      };
-      const decision = shellPolicy(args.command);
+      const parsed = parseShellArgs(intent.argumentsJson);
+      if (!parsed.ok) {
+        return {
+          settlement: { _tag: "ExpectedFailure" },
+          observation: bounded(parsed.reason),
+          resultRef: null,
+        };
+      }
+      const decision = shellPolicy(parsed.command);
       if (decision === "Deny") {
         return {
           settlement: { _tag: "ExpectedFailure" },
@@ -72,9 +122,22 @@ export const createShellExecutor = (): ToolExecutor => ({
       const executable = process.platform === "win32" ? "pwsh" : "bash";
       const shellArgs =
         process.platform === "win32"
-          ? ["-NoProfile", "-NonInteractive", "-Command", args.command]
-          : ["-lc", args.command];
-      const cwd = normalizeWorkspaceCwd(sandbox, args.cwd);
+          ? ["-NoProfile", "-NonInteractive", "-Command", parsed.command]
+          : ["-lc", parsed.command];
+      let cwd: { readonly mount: string; readonly path: string };
+      try {
+        cwd = normalizeWorkspaceCwd(sandbox, parsed.cwd);
+      } catch (error) {
+        return {
+          settlement: { _tag: "ExpectedFailure" },
+          observation: bounded(
+            error instanceof Error
+              ? error.message
+              : "invalid shell working directory",
+          ),
+          resultRef: null,
+        };
+      }
       const result =
         runProcess === undefined
           ? {
@@ -85,9 +148,9 @@ export const createShellExecutor = (): ToolExecutor => ({
               executable,
               args: shellArgs,
               cwd,
-              ...(args.timeoutMs === undefined
+              ...(parsed.timeoutMs === undefined
                 ? {}
-                : { requestedTimeoutMs: args.timeoutMs }),
+                : { requestedTimeoutMs: parsed.timeoutMs }),
               ambientEnvironment: process.env,
             });
       if (result._tag === "SandboxProviderUnavailable") {

@@ -119,7 +119,17 @@ export const verifySandboxUnavailableStepActionResume = (input: {
           snapshot.profile === "FullAccess" &&
           snapshot.networkBoundary === "Unconfined" &&
           decision.profile === "FullAccess";
+    const workspaceAutoBindUnchanged =
+      snapshot.kind === "OsEnforced" &&
+      decision.authorityKind === "WorkspaceAuthorization" &&
+      snapshot.providerId === fact.providerId &&
+      snapshot.profile === fact.profileId &&
+      (snapshot.providerVersion === undefined ||
+        snapshot.providerVersion === fact.providerVersion) &&
+      (snapshot.capabilityRevision === undefined ||
+        String(snapshot.capabilityRevision) === disposition.capabilityRevision);
     return (
+      !workspaceAutoBindUnchanged &&
       fact.attentionFactId === disposition.attentionFactId &&
       fact.executionId === input.execution.executionId &&
       fact.projectId === input.execution.projectId &&
@@ -129,6 +139,7 @@ export const verifySandboxUnavailableStepActionResume = (input: {
       encodeExecutionEpisodeBinding(decision.episodeBinding) === episodeJson &&
       fact.policyRevision === disposition.policyRevision &&
       fact.policyDigest === disposition.policyDigest &&
+      fact.policyDigest !== decision.policyDigest &&
       fact.policyRevision < decision.policyRevision &&
       result.projectId === input.execution.projectId &&
       result.workspaceId === input.execution.workspaceId &&

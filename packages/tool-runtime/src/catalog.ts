@@ -367,13 +367,13 @@ export const LIST_DEFINITION: ToolDefinition = {
 export const WRITE_DEFINITION: ToolDefinition = {
   name: "write",
   version: "1",
-  hash: "write-v1-mount-relative-atomic-non-idempotent",
+  hash: "write-v1-mount-relative-atomic-idempotent",
   description:
     "Create or replace a workspace-relative text file, creating missing parent directories inside the writable mount.",
   inputSchemaJson: WRITE_INPUT_SCHEMA,
   resultSchemaJson: WRITE_RESULT_SCHEMA,
   capabilityMetadata: ["fs:write"],
-  sideEffectSemantics: "NonIdempotent",
+  sideEffectSemantics: "Idempotent",
   source: "Builtin",
 };
 
@@ -450,7 +450,7 @@ export const FETCH_DEFINITION: ToolDefinition = {
     "Read bounded public HTTP or HTTPS content as untrusted external material.",
   inputSchemaJson: FETCH_INPUT_SCHEMA,
   resultSchemaJson: FETCH_RESULT_SCHEMA,
-  capabilityMetadata: [],
+  capabilityMetadata: ["net:read"],
   sideEffectSemantics: "ReadOnly",
   source: "Builtin",
 };
@@ -463,7 +463,7 @@ export const WEBSEARCH_DEFINITION: ToolDefinition = {
     "Search through the configured web-search provider and return untrusted source material.",
   inputSchemaJson: WEBSEARCH_INPUT_SCHEMA,
   resultSchemaJson: WEBSEARCH_RESULT_SCHEMA,
-  capabilityMetadata: [],
+  capabilityMetadata: ["net:read"],
   sideEffectSemantics: "ReadOnly",
   source: "Builtin",
 };

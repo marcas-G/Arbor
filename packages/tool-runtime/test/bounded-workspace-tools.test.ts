@@ -224,6 +224,41 @@ describe("Part 3B network tools", () => {
     );
     expect(configured.settlement._tag).toBe("Success");
     expect(configured.observation.text).toContain("https://example.com/a");
+    expect(JSON.parse(configured.observation.text).truncated).toBe(false);
+
+    // BE-P0-18: truncated must be true when provider returns more than maxResults
+    const multiPort = makeWebSearchPort({
+      providerKind: "custom-json",
+      endpoint: "https://search.example.test/",
+      apiKey: "secret",
+      request: async () => ({
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: (async function* () {
+          yield new TextEncoder().encode(
+            JSON.stringify({
+              results: [
+                { title: "A", url: "https://example.com/a", snippet: "a" },
+                { title: "B", url: "https://example.com/b", snippet: "b" },
+              ],
+            }),
+          );
+        })(),
+        close: () => undefined,
+      }),
+    });
+    const truncatedRes = await invoke(
+      websearchExecutor,
+      { query: "arbor", maxResults: 1 },
+      { webSearch: multiPort },
+    );
+    expect(truncatedRes.settlement._tag).toBe("Success");
+    const parsedTruncated = JSON.parse(truncatedRes.observation.text) as {
+      results: ReadonlyArray<unknown>;
+      truncated: boolean;
+    };
+    expect(parsedTruncated.results).toHaveLength(1);
+    expect(parsedTruncated.truncated).toBe(true);
 
     const unavailable = await invoke(websearchExecutor, { query: "arbor" });
     expect(unavailable.settlement._tag).toBe("ExpectedFailure");
