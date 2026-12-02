@@ -341,11 +341,13 @@ export const ProviderRuntimeLive = (
             void manifestIdentity;
 
             const authResult = yield* Effect.timeoutOption(
-              Effect.gen(function* () {
-                return input.secretRef === undefined
-                  ? undefined
-                  : yield* secretStore.resolve(input.secretRef);
-              }),
+              Effect.result(
+                Effect.gen(function* () {
+                  return input.secretRef === undefined
+                    ? undefined
+                    : yield* secretStore.resolve(input.secretRef);
+                }),
+              ),
               Math.max(1, turnDeadlineAtMs - runtimeClock.epochMillis()),
             );
             if (Option.isNone(authResult)) {
@@ -361,7 +363,22 @@ export const ProviderRuntimeLive = (
               turnSettled = true;
               return yield* Effect.fail(timeoutFailure("TurnDeadline"));
             }
-            const secretMaterial = authResult.value;
+            if (Result.isFailure(authResult.value)) {
+              const secretError = authResult.value.failure;
+              const settledAt = yield* clock.now();
+              yield* Effect.ignore(
+                tx.transact(store.failTurn(input.providerTurnId, settledAt)),
+              );
+              turnSettled = true;
+              removeExternalAbort();
+              return yield* Effect.fail<ProviderFailure>({
+                _tag: "ProviderFailure",
+                kind: "AuthenticationFailed",
+                taxonomyVersion: "phase1-v2",
+                safeDiagnostic: `secret-store-${secretError._tag}`,
+              });
+            }
+            const secretMaterial = authResult.value.success;
             const retryDecisions =
               recovery === undefined ? [] : [recovery.retryDecision];
 
@@ -439,36 +456,48 @@ export const ProviderRuntimeLive = (
               const settledAt = yield* clock.now();
               if (Result.isFailure(consumed)) {
                 const failure = consumed.failure;
-                yield* tx.transact(
-                  store.settleAttempt(
-                    input.providerTurnId,
-                    attemptNo,
-                    {
-                      outcome: "TerminalFailure",
-                      providerErrorKind:
-                        failure._tag === "ProviderFailure"
-                          ? failure.kind
-                          : "UnknownProviderFailure",
-                      taxonomyVersion: "phase1-v2",
-                      observation: activeObservation,
-                      ...(activeCheckpoint === null
-                        ? {}
-                        : { continuationCheckpoint: activeCheckpoint }),
-                      canonicalEventPrefixJson: JSON.stringify(activeEvents),
-                      deliveredPosition: 0,
-                      retryDecision: {
-                        safety: "UnsafeReplay",
-                        decision: "Stop",
-                        strategy: null,
-                        reason:
-                          "attempt persistence or stream processing failed; fail closed",
-                      },
-                    },
-                    settledAt,
+                yield* Effect.ignore(
+                  tx.transact(
+                    Effect.gen(function* () {
+                      yield* store.settleAttempt(
+                        input.providerTurnId,
+                        attemptNo,
+                        {
+                          outcome: "TerminalFailure",
+                          providerErrorKind:
+                            failure._tag === "ProviderFailure"
+                              ? failure.kind
+                              : "UnknownProviderFailure",
+                          taxonomyVersion: "phase1-v2",
+                          observation: activeObservation,
+                          ...(activeCheckpoint === null
+                            ? {}
+                            : { continuationCheckpoint: activeCheckpoint }),
+                          canonicalEventPrefixJson:
+                            JSON.stringify(activeEvents),
+                          deliveredPosition: 0,
+                          retryDecision: {
+                            safety: "UnsafeReplay",
+                            decision: "Stop",
+                            strategy: null,
+                            reason:
+                              "attempt persistence or stream processing failed; fail closed",
+                          },
+                        },
+                        settledAt,
+                      );
+                      yield* store.failTurn(input.providerTurnId, settledAt);
+                    }),
                   ),
                 );
                 activeAttemptNo = null;
-                return yield* Effect.fail(failure);
+                turnSettled = true;
+                removeExternalAbort();
+                return yield* Effect.fail<ProviderFailure>(
+                  failure._tag === "ProviderFailure"
+                    ? failure
+                    : unknownFailure("provider-attempt-settlement-failed"),
+                );
               }
               const attempt = consumed.success;
               if (attempt._tag === "Success") {
@@ -690,8 +719,10 @@ export const ProviderRuntimeLive = (
               if (attemptNo + 1 >= policy.maxAttempts) {
                 return yield* Effect.fail(attempt.failure);
               }
+              const exponentialBackoffMs =
+                policy.retryBackoffMs * 2 ** Math.min(attemptNo, 10);
               const backoffMs = Math.min(
-                policy.retryBackoffMs,
+                exponentialBackoffMs,
                 Math.max(0, turnDeadlineAtMs - runtimeClock.epochMillis()),
               );
               if (backoffMs > 0) {

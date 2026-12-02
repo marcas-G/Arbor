@@ -57,6 +57,7 @@ import {
   type ProjectResourceProfilePort,
   type ProjectResourceProfilePortService,
   type ProviderPort,
+  type ProviderPortService,
   type ReconciliationSource,
   type ResourceOwnershipRepository,
   type RetryVerificationOriginRepository,
@@ -65,6 +66,7 @@ import {
   type SandboxPolicyRequirementReadPort,
   type SandboxProcessPort,
   type SecretRef,
+  type SecretStorePortService,
   type SessionRepository,
   type ToolCatalogPort,
   type ToolReconciliationPortService,
@@ -85,7 +87,10 @@ import {
   type WorkWaitStore,
 } from "@arbor/ports";
 import type { UsageService } from "@arbor/projection-runtime";
+import type { AnthropicSdkClient } from "@arbor/provider-anthropic";
+import type { GeminiSdkClient } from "@arbor/provider-gemini";
 import type { OpenAISdkClient } from "@arbor/provider-openai";
+import type { OpenAIResponsesSdkClient } from "@arbor/provider-openai-responses";
 import type { ProviderRuntimeConfig } from "@arbor/provider-runtime";
 import type {
   ToolExecutor,
@@ -128,10 +133,29 @@ export type SecretStoreConfig =
 /** Production provider adapter selection resolved through the static
  * ProviderRegistry. A real adapter is never auto-discovered and never
  * chosen by a runtime/LLM decision. */
-export type ProviderAdapterConfig = {
-  readonly adapterId: "provider-openai";
-  readonly client: OpenAISdkClient;
-};
+export type ProviderAdapterConfig =
+  | {
+      readonly adapterId: "provider-openai";
+      readonly client: OpenAISdkClient;
+    }
+  | {
+      readonly adapterId: "provider-openai-responses";
+      readonly client: OpenAIResponsesSdkClient;
+    }
+  | {
+      readonly adapterId: "provider-anthropic";
+      readonly client: AnthropicSdkClient;
+    }
+  | {
+      readonly adapterId: "provider-gemini";
+      readonly client: GeminiSdkClient;
+    };
+
+export interface ProviderHotReloadController {
+  readonly reloadFromConfigPath: (configPath?: string) => boolean;
+  readonly getProviderPort: () => ProviderPortService | undefined;
+  readonly getSecretStorePort: () => SecretStorePortService | undefined;
+}
 
 /** Composition-Root registry (single construction site). */
 export const providerRegistry = makeProviderRegistry(PROVIDER_REGISTRY_TABLE);
@@ -181,6 +205,14 @@ export interface SingleWorkspaceConfig {
   /** An explicit ModelDeployment (env-constructed in main.ts).
    * Takes precedence over `provider`; resolution failure throws. */
   readonly deployment?: ModelDeployment;
+  /** Optional explicit protocol family for custom modelRef deployments. */
+  readonly providerProtocolFamily?:
+    | "openai-chat-completions"
+    | "openai-responses"
+    | "anthropic-messages"
+    | "gemini-generate-content";
+  /** Optional in-process hot-reload controller for ProviderPort & SecretStorePort. */
+  readonly providerHotReload?: ProviderHotReloadController;
   /** The credential reference bound to ProviderTurns. */
   readonly secretRef?: SecretRef;
   /** Which real secret adapter backs `SecretStorePort` (default `Env`). */

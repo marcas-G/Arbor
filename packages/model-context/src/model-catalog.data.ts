@@ -23,6 +23,75 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
       priceSheetVersion: "openai-2026-01",
     },
     {
+      modelRef: "model-openai-responses",
+      adapterId: "provider-openai-responses",
+      capability: {
+        modelRef: "model-openai-responses",
+        family: "openai-responses",
+        contextWindow: 200000,
+        outputCeiling: 16384,
+        toolProtocol: "json",
+        portableRequestCompatibility: {
+          operationKinds: ["Inference", "CompactionSummary"],
+          inputItemKinds: [
+            "Message",
+            "ToolCall",
+            "ToolResult",
+            "ControlResult",
+            "ContextUpdate",
+            "ReasoningAttachment",
+          ],
+        },
+        capabilities: ["text", "tools", "reasoning"],
+      },
+    },
+    {
+      modelRef: "model-anthropic",
+      adapterId: "provider-anthropic",
+      capability: {
+        modelRef: "model-anthropic",
+        family: "anthropic",
+        contextWindow: 200000,
+        outputCeiling: 16384,
+        toolProtocol: "json",
+        portableRequestCompatibility: {
+          operationKinds: ["Inference", "CompactionSummary"],
+          inputItemKinds: [
+            "Message",
+            "ToolCall",
+            "ToolResult",
+            "ControlResult",
+            "ContextUpdate",
+            "ReasoningAttachment",
+          ],
+        },
+        capabilities: ["text", "tools", "reasoning"],
+      },
+    },
+    {
+      modelRef: "model-gemini",
+      adapterId: "provider-gemini",
+      capability: {
+        modelRef: "model-gemini",
+        family: "gemini",
+        contextWindow: 1000000,
+        outputCeiling: 16384,
+        toolProtocol: "json",
+        portableRequestCompatibility: {
+          operationKinds: ["Inference", "CompactionSummary"],
+          inputItemKinds: [
+            "Message",
+            "ToolCall",
+            "ToolResult",
+            "ControlResult",
+            "ContextUpdate",
+            "ReasoningAttachment",
+          ],
+        },
+        capabilities: ["text", "tools", "reasoning"],
+      },
+    },
+    {
       // Local DeepSeek Flash deployment profile (2026-09-30). A distinct
       // modelRef preserves the qualified model-openai binding fingerprint.
       modelRef: "model-deepseek-v4-flash",

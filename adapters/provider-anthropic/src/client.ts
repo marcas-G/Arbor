@@ -180,10 +180,10 @@ export const AnthropicMessagesFetchClient = (
         }
         throw new AnthropicSdkError(503, "api_error");
       }
-      yield { type: "response_started" };
       if (!response.ok) {
         throw await errorFromHttpResponse(response);
       }
+      yield { type: "response_started" };
       yield* readAnthropicSse(response);
     } finally {
       clearTimeout(timeout);

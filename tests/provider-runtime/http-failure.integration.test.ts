@@ -22,10 +22,12 @@ import {
 } from "./support.js";
 
 describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter", () => {
-  it("records provider response start before mapping an HTTP failure", async () => {
+  it("keeps responseStarted=false on HTTP 429 and retries safely with exponential backoff", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () =>
-      new Response(
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return new Response(
         JSON.stringify({
           error: { code: "rate_limit_exceeded" },
         }),
@@ -34,6 +36,7 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
           headers: { "content-type": "application/json" },
         },
       );
+    };
 
     const runtime: HttpProviderRuntime = {
       endpoint: "http://127.0.0.1:18080/v1",
@@ -47,22 +50,41 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
       contextWindow: 8_192,
       outputCeiling: 2_048,
     };
+    const policy = {
+      ...SEMANTIC_TEST_POLICY,
+      maxAttempts: 3,
+      retryBackoffMs: 1,
+    } satisfies ProviderRuntimeExecutionPolicy;
     const harness = makeHarness(
       makeHttpProviderClient({ runtime, captures: [] }),
+      policy,
     );
     try {
       await initialize(harness);
       const failure = (await harness.run(
-        Effect.flip(runtimeEffect()) as never,
+        Effect.flip(runtimeEffect(undefined, policy)) as never,
       )) as ProviderFailure;
       expect(failure).toMatchObject({
         _tag: "ProviderFailure",
         kind: "RateLimited",
       });
+      expect(calls).toBe(3);
       expect(
-        JSON.parse(readAttempt(harness.databaseFile)?.observation_json ?? "{}"),
+        JSON.parse(
+          readAttempt(harness.databaseFile, 0)?.observation_json ?? "{}",
+        ),
       ).toMatchObject({
-        responseStarted: true,
+        responseStarted: false,
+      });
+      expect(readAttempt(harness.databaseFile, 0)).toMatchObject({
+        outcome: "RetryableFailure",
+        retry_safety: "SafeReplay",
+        retry_decision: "Retry",
+      });
+      expect(readAttempt(harness.databaseFile, 2)).toMatchObject({
+        outcome: "TerminalFailure",
+        retry_safety: "SafeReplay",
+        retry_decision: "Stop",
       });
     } finally {
       globalThis.fetch = originalFetch;

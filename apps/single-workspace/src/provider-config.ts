@@ -44,6 +44,11 @@ export interface ArborProviderConfigFile {
   };
   readonly provider: {
     readonly deploymentId: string;
+    readonly protocolFamily?:
+      | "openai-chat-completions"
+      | "openai-responses"
+      | "anthropic-messages"
+      | "gemini-generate-content";
     readonly modelRef: string;
     readonly endpoint?: string;
     readonly wireModelName?: string;
@@ -172,6 +177,11 @@ export const INLINE_SECRET_REF = "arbor:inline-secret";
 
 export interface LoadedProviderConfig {
   readonly deployment: ModelDeployment;
+  readonly protocolFamily?:
+    | "openai-chat-completions"
+    | "openai-responses"
+    | "anthropic-messages"
+    | "gemini-generate-content";
   /** Which secret adapter must back the SecretStorePort for this ref kind. */
   readonly secretStore:
     | { readonly _tag: "Env" }
@@ -322,13 +332,13 @@ export const findArborConfigFile = (): ArborConfigFileResult | undefined => {
 /** Build the deployment + secret-store selection from a parsed config file. */
 export const providerDeploymentOfConfig = (
   config: ArborProviderConfigFile,
-): {
-  readonly deployment: ModelDeployment;
-  readonly secretStore: LoadedProviderConfig["secretStore"];
-} => {
+): LoadedProviderConfig => {
   const provider = config.provider;
   const secret = provider.secret;
   return {
+    ...(provider.protocolFamily !== undefined
+      ? { protocolFamily: provider.protocolFamily }
+      : {}),
     deployment: {
       deploymentId: provider.deploymentId,
       modelRef: provider.modelRef,
@@ -362,7 +372,14 @@ export const providerDeploymentOfConfig = (
       secret?.kind === "inline"
         ? { _tag: "Inline", material: secret.value as string }
         : secret?.kind === "file"
-          ? { _tag: "File", root: secret.root ?? resolve(process.cwd()) }
+          ? {
+              _tag: "File",
+              root:
+                secret.root ??
+                (typeof secret.ref === "string" && isAbsolute(secret.ref)
+                  ? dirname(secret.ref)
+                  : resolve(process.cwd())),
+            }
           : { _tag: "Env" },
   };
 };

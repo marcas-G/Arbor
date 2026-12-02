@@ -214,13 +214,13 @@ export const OpenAIResponsesFetchClient = (
         }
         throw new OpenAIResponsesSdkError(503, "server_error");
       }
-      yield { type: "response_started" };
       if (!response.ok) {
         const errorCode =
           (await readErrorCodeFromResponse(response)) ??
           fallbackErrorCodeForStatus(response.status);
         throw new OpenAIResponsesSdkError(response.status, errorCode);
       }
+      yield { type: "response_started" };
       yield* readOpenAIResponsesSse(response.body);
     } finally {
       clearTimeout(timeout);

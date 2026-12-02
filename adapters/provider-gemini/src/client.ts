@@ -171,11 +171,11 @@ export const GeminiGenerateContentFetchClient = (
         }
         throw new GeminiSdkError(503, "unavailable");
       }
-      yield { type: "response_started" };
       if (!response.ok) {
         const errorBody = await readErrorBody(response);
         throw geminiErrorFromWire(response.status, errorBody);
       }
+      yield { type: "response_started" };
       yield* readGeminiSse(response);
     } finally {
       clearTimeout(timeout);

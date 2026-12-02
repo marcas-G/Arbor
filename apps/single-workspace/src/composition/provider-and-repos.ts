@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import type { makeBlobStorePortLive } from "@arbor/blob-local";
 import {
   EnvironmentResolverLocalLive,
@@ -75,12 +76,15 @@ import {
   type Clock,
   type IdGenerator,
   ProviderPort,
+  type ProviderPortService,
   type ResolvedModelBinding,
   type RuntimeClock,
   resolveModelBinding,
   SecretMaterial,
   SecretStorePort,
+  type SecretStorePortService,
   SkillRegistry,
+  secretRef,
 } from "@arbor/ports";
 import { SandboxPortLive } from "@arbor/sandbox-local";
 import { makeNativePosixSandboxProcessPort } from "@arbor/sandbox-native-posix";
@@ -93,7 +97,18 @@ import {
 import { Effect, Layer, Stream } from "effect";
 import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClient";
 import { CurrentSandboxAuthoritySnapshotPortLive } from "../current-sandbox-authority-snapshot-port.js";
-import { INLINE_SECRET_REF } from "../provider-config.js";
+import {
+  adapterIdForV1ProtocolFamily,
+  isLoopbackHost,
+  type V1ProviderProtocolFamily,
+  v1ProtocolFamilyFromModelRef,
+} from "../provider-adapters-v1.js";
+import {
+  type ArborProviderConfigFile,
+  defaultArborConfigPath,
+  INLINE_SECRET_REF,
+  providerDeploymentOfConfig,
+} from "../provider-config.js";
 import type { RuntimeIdentity } from "../runtime-info.js";
 import { SandboxAuthoritySnapshotLive } from "../sandbox-authority-bundle.js";
 import { probeInstalledLinuxSandbox } from "../sandbox-linux-capability.js";
@@ -101,8 +116,10 @@ import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox-policy-ca
 import { openNetworkProxyBroker } from "../transport/network-proxy-broker.js";
 import { openNetworkProxyBrokerV2 } from "../transport/network-proxy-broker-v2.js";
 import {
+  type ProviderHotReloadController,
   providerRegistry,
   type RuntimeLayerInjectionOptions,
+  type SecretStoreConfig,
   type SingleWorkspaceConfig,
   selectProviderLayer,
 } from "./config.js";
@@ -112,12 +129,14 @@ export type InfraLayer = Layer.Layer<
   unknown
 >;
 
-export const buildSecretStoreLayer = (config: SingleWorkspaceConfig) => {
-  if (config.secretStore?._tag === "File") {
-    return SecretFileLive({ root: config.secretStore.root });
+const buildRawSecretStoreLayer = (
+  secretStore: SecretStoreConfig | undefined,
+): Layer.Layer<SecretStorePort> => {
+  if (secretStore?._tag === "File") {
+    return SecretFileLive({ root: secretStore.root });
   }
-  if (config.secretStore?._tag === "Inline") {
-    const material = config.secretStore.material;
+  if (secretStore?._tag === "Inline") {
+    const material = secretStore.material;
     return Layer.succeed(SecretStorePort, {
       resolve: (ref) =>
         ref === INLINE_SECRET_REF
@@ -131,13 +150,74 @@ export const buildSecretStoreLayer = (config: SingleWorkspaceConfig) => {
   return SecretEnvLive();
 };
 
+export const buildSecretStoreLayer = (config: SingleWorkspaceConfig) => {
+  const baseLayer = buildRawSecretStoreLayer(config.secretStore);
+  const hotReload = config.providerHotReload;
+  if (hotReload === undefined) return baseLayer;
+  return Layer.provide(
+    Layer.effect(
+      SecretStorePort,
+      Effect.gen(function* () {
+        const initial = yield* SecretStorePort;
+        return SecretStorePort.of({
+          resolve: (ref) =>
+            (hotReload.getSecretStorePort() ?? initial).resolve(ref),
+        });
+      }),
+    ),
+    baseLayer,
+  );
+};
+
+const isKeylessLoopbackDeployment = (
+  endpoint: string | undefined,
+  secretRefValue: unknown,
+): boolean => {
+  if (secretRefValue !== undefined || endpoint === undefined) return false;
+  try {
+    return isLoopbackHost(new URL(endpoint).hostname);
+  } catch {
+    return false;
+  }
+};
+
 export const resolveProviderSelection = (
   config: SingleWorkspaceConfig,
   options: RuntimeLayerInjectionOptions,
 ) => {
-  const catalog = config.modelCatalog ?? DEFAULT_MODEL_CATALOG;
+  let catalog = config.modelCatalog ?? DEFAULT_MODEL_CATALOG;
   const modelRef = config.modelRef ?? catalog.defaultModelRef;
-  const modelEntry = resolveModelCatalogEntry(catalog, modelRef);
+  let modelEntry = resolveModelCatalogEntry(catalog, modelRef);
+  if (
+    modelEntry === undefined &&
+    modelRef !== "model-fake" &&
+    modelRef !== "model-testecho"
+  ) {
+    const inferredFamily: V1ProviderProtocolFamily | undefined =
+      config.providerProtocolFamily ?? v1ProtocolFamilyFromModelRef(modelRef);
+    const fallbackAdapterId =
+      inferredFamily !== undefined
+        ? adapterIdForV1ProtocolFamily(inferredFamily)
+        : config.provider !== undefined
+          ? config.provider.adapterId
+          : config.deployment?.endpoint !== undefined
+            ? "provider-openai"
+            : undefined;
+    if (fallbackAdapterId !== undefined) {
+      const base = catalog.entries.find(
+        (entry) => entry.adapterId === fallbackAdapterId,
+      );
+      if (base !== undefined) {
+        const synthesized = {
+          ...base,
+          modelRef,
+          capability: { ...base.capability, modelRef },
+        };
+        catalog = { ...catalog, entries: [...catalog.entries, synthesized] };
+        modelEntry = synthesized;
+      }
+    }
+  }
   if (modelEntry === undefined) {
     throw new Error(`model catalog: unknown modelRef "${modelRef}"`);
   }
@@ -156,11 +236,22 @@ export const resolveProviderSelection = (
     );
   }
   let deploymentBinding: ResolvedModelBinding | undefined;
+  let keylessLoopback = false;
   if (config.deployment !== undefined) {
+    keylessLoopback = isKeylessLoopbackDeployment(
+      config.deployment.endpoint,
+      config.deployment.secretRef,
+    );
+    const deploymentForBinding = keylessLoopback
+      ? {
+          ...config.deployment,
+          secretRef: secretRef("arbor:loopback-unauthenticated"),
+        }
+      : config.deployment;
     const resolved = resolveModelBinding(
       providerRegistry,
       catalog,
-      config.deployment,
+      deploymentForBinding,
     );
     if ("_tag" in resolved) {
       throw new Error(
@@ -174,11 +265,18 @@ export const resolveProviderSelection = (
       );
     }
   }
-  const provider =
+  const baseProvider =
     options.providerLayer !== undefined && config.requireRealProvider !== true
       ? options.providerLayer
       : deploymentBinding !== undefined
-        ? deploymentBinding.adapter.layerFor(deploymentBinding.deployment)
+        ? deploymentBinding.adapter.layerFor(
+            keylessLoopback
+              ? {
+                  ...deploymentBinding.deployment,
+                  transportOverride: { allowUnauthenticated: true },
+                }
+              : deploymentBinding.deployment,
+          )
         : config.provider !== undefined
           ? selectProviderLayer(config.provider)
           : Layer.succeed(ProviderPort, {
@@ -188,6 +286,24 @@ export const resolveProviderSelection = (
                   kind: "RequestRejected" as const,
                 }),
             });
+  const hotReload = config.providerHotReload;
+  const provider =
+    hotReload !== undefined &&
+    (options.providerLayer === undefined || config.requireRealProvider === true)
+      ? Layer.provide(
+          Layer.effect(
+            ProviderPort,
+            Effect.gen(function* () {
+              const initial = yield* ProviderPort;
+              return ProviderPort.of({
+                runTurn: (turnInput) =>
+                  (hotReload.getProviderPort() ?? initial).runTurn(turnInput),
+              });
+            }),
+          ),
+          baseProvider,
+        )
+      : baseProvider;
   return {
     catalog,
     modelRef,
@@ -196,6 +312,72 @@ export const resolveProviderSelection = (
     provider,
   };
 };
+
+export const makeProviderHotReloadController =
+  (): ProviderHotReloadController => {
+    let activeProvider: ProviderPortService | undefined;
+    let activeSecretStore: SecretStorePortService | undefined;
+    return {
+      reloadFromConfigPath: (configPath) => {
+        const targetPath = configPath ?? defaultArborConfigPath();
+        if (!existsSync(targetPath)) {
+          activeProvider = undefined;
+          activeSecretStore = undefined;
+          return false;
+        }
+        try {
+          const parsed = JSON.parse(
+            readFileSync(targetPath, "utf8"),
+          ) as ArborProviderConfigFile;
+          if (
+            typeof parsed !== "object" ||
+            parsed === null ||
+            typeof parsed.provider !== "object" ||
+            parsed.provider === null ||
+            typeof parsed.provider.deploymentId !== "string" ||
+            typeof parsed.provider.modelRef !== "string"
+          ) {
+            return false;
+          }
+          const loaded = providerDeploymentOfConfig(parsed);
+          const selection = resolveProviderSelection(
+            {
+              databaseFile: ":memory:",
+              deployment: loaded.deployment,
+              modelRef: loaded.deployment.modelRef,
+              ...(loaded.protocolFamily !== undefined
+                ? { providerProtocolFamily: loaded.protocolFamily }
+                : {}),
+              secretStore: loaded.secretStore,
+              requireRealProvider: true,
+            },
+            {},
+          );
+          activeProvider = Effect.runSync(
+            Effect.provide(
+              Effect.gen(function* () {
+                return yield* ProviderPort;
+              }),
+              selection.provider,
+            ),
+          );
+          activeSecretStore = Effect.runSync(
+            Effect.provide(
+              Effect.gen(function* () {
+                return yield* SecretStorePort;
+              }),
+              buildRawSecretStoreLayer(loaded.secretStore),
+            ),
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      getProviderPort: () => activeProvider,
+      getSecretStorePort: () => activeSecretStore,
+    };
+  };
 
 export const buildNativePosixSandboxPort = (
   config: SingleWorkspaceConfig,

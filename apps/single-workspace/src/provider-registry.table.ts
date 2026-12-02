@@ -1,5 +1,8 @@
 import type { ProtocolAdapter } from "@arbor/ports";
+import { providerAnthropicAdapter } from "@arbor/provider-anthropic";
+import { providerGeminiAdapter } from "@arbor/provider-gemini";
 import { providerOpenaiAdapter } from "@arbor/provider-openai";
+import { providerOpenaiResponsesAdapter } from "@arbor/provider-openai-responses";
 
 /**
  * The static, closed production provider registry table.
@@ -10,4 +13,7 @@ import { providerOpenaiAdapter } from "@arbor/provider-openai";
  */
 export const PROVIDER_REGISTRY_TABLE: ReadonlyArray<ProtocolAdapter> = [
   providerOpenaiAdapter,
+  providerOpenaiResponsesAdapter,
+  providerAnthropicAdapter,
+  providerGeminiAdapter,
 ];

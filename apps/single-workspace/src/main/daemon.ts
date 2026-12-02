@@ -1,3 +1,4 @@
+import type { WorkDiffFileEntry, WorkDiffRes } from "@arbor/api-contracts";
 import { Principal, parse, WorkspaceId } from "@arbor/domain";
 import { startupRecovery } from "@arbor/execution-runtime";
 import {
@@ -13,10 +14,16 @@ import { CURRENT_MIGRATIONS, runMigrations } from "../composition.js";
 import { makeExternalServiceSettings } from "../external-service-settings.js";
 import { evaluateAndSelect } from "../loop.js";
 import { ProductionDaemonService, TransportBoundary } from "../production.js";
+import { probeV1DeploymentConnection } from "../provider-adapters-v1.js";
+import { defaultArborConfigPath } from "../provider-config.js";
 import { resolveDaemonRuntimePaths } from "../runtime-context.js";
 import { RuntimeIdentity } from "../runtime-info.js";
 import { startWebTransport } from "../transport/server.js";
-import { createWorkspacePreviewLifecycle } from "../transport/v1-wave2-handlers.js";
+import {
+  createEnvironmentRecheckService,
+  createWorkspacePreviewLifecycle,
+} from "../transport/v1-wave2-handlers.js";
+import type { WorkDiffProvider } from "../transport/v1-wave3-handlers.js";
 import { makeV1Wave4Handlers } from "../transport/v1-wave4-handlers.js";
 import {
   type ProductionDaemonRunConfig,
@@ -24,6 +31,76 @@ import {
 } from "./config.js";
 import { makeSchedulerTick } from "./scheduler.js";
 import { withRuntimeWriterPermit } from "./writer-permit.js";
+
+const MAX_DIFF_FILES = 200;
+
+const makeDaemonWorkDiffProvider = (
+  sql: import("effect/unstable/sql/SqlClient").SqlClient,
+): WorkDiffProvider => {
+  return async (workId): Promise<WorkDiffRes | null> => {
+    const workRows = await Effect.runPromise(
+      sql.unsafe<{
+        readonly work_id: string;
+        readonly project_id: string;
+        readonly workspace_id: string;
+        readonly revision: number;
+      }>(
+        "SELECT work_id, project_id, workspace_id, revision FROM works WHERE work_id = ?",
+        [workId],
+      ),
+    );
+    const work = workRows[0];
+    if (work === undefined) return null;
+    const seen = new Map<string, WorkDiffFileEntry>();
+    let truncated = false;
+    try {
+      const changeRows = await Effect.runPromise(
+        sql.unsafe<{ readonly changed_regions_json: string }>(
+          `SELECT changed_regions_json FROM environment_changes
+           WHERE project_id = ? ORDER BY recorded_at DESC LIMIT 25`,
+          [work.project_id],
+        ),
+      );
+      for (const row of changeRows) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(row.changed_regions_json);
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(parsed)) continue;
+        for (const item of parsed) {
+          if (seen.size >= MAX_DIFF_FILES) {
+            truncated = true;
+            break;
+          }
+          const rec =
+            typeof item === "object" && item !== null
+              ? (item as Record<string, unknown>)
+              : null;
+          const pathVal =
+            typeof rec?.path === "string" ? rec.path.trim() : undefined;
+          if (pathVal && !seen.has(pathVal)) {
+            seen.set(pathVal, {
+              path: pathVal,
+              status: "Modified",
+              unifiedDiff: "",
+              truncated: false,
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore missing environment_changes rows.
+    }
+    return {
+      workId: work.work_id,
+      baseRevision: Number(work.revision),
+      files: [...seen.values()],
+      truncated,
+    };
+  };
+};
 
 /** Migrate, then run one scheduler loop step for a workspace. */
 export const runOnce = (workspaceId: string, principalRef = "runtime:system") =>
@@ -86,8 +163,33 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
       const projectDirectory = yield* ProjectDirectory;
       const projectResourceProfiles = yield* ProjectResourceProfilePort;
       const runtimeInfo = yield* RuntimeIdentity;
-      const externalServiceSettings = makeExternalServiceSettings();
+      const settingsConfigPath =
+        config.modelSetup?.configPath ?? defaultArborConfigPath();
+      const externalServiceSettings = makeExternalServiceSettings({
+        configPath: settingsConfigPath,
+        ...(config.modelSetup?.firstRunProcessExecutionMode !== undefined
+          ? {
+              firstRunProcessExecutionMode:
+                config.modelSetup.firstRunProcessExecutionMode,
+            }
+          : {}),
+        probeConnection: probeV1DeploymentConnection,
+        onConfiguredChange: (configured) => {
+          if (configured) {
+            config.providerHotReload?.reloadFromConfigPath(settingsConfigPath);
+          }
+          config.modelSetup?.notifyConfiguredChange?.(configured);
+        },
+        onDefaultDeploymentChange: () => {
+          config.providerHotReload?.reloadFromConfigPath(settingsConfigPath);
+        },
+        onDeploymentConfigChange: () => {
+          config.providerHotReload?.reloadFromConfigPath(settingsConfigPath);
+        },
+      });
       const wave4Handlers = makeV1Wave4Handlers(externalServiceSettings);
+      const environmentService = createEnvironmentRecheckService();
+      const workDiffProvider = makeDaemonWorkDiffProvider(sql);
       reportStartupPhase(
         config.startupDiagnosticProbe,
         "web-transport.bind.before",
@@ -103,6 +205,11 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
           authenticatorConfigured: boundary.authenticatorConfigured,
           runtimeInfo,
           modelSetup: config.modelSetup,
+          environmentService,
+          probeEnvironment: async () => ({
+            ...(await environmentService.probeEnvironment()),
+          }),
+          workDiffProvider,
           sql,
           projectDirectory,
           projectResourceProfiles,
