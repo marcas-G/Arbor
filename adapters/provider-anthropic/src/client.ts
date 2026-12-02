@@ -181,6 +181,9 @@ export const AnthropicMessagesFetchClient = (
         throw new AnthropicSdkError(503, "api_error");
       }
       if (!response.ok) {
+        if (response.status !== 429 && response.status < 500) {
+          yield { type: "response_started" };
+        }
         throw await errorFromHttpResponse(response);
       }
       yield { type: "response_started" };
