@@ -26,7 +26,7 @@ import {
   migrateExternalAgentConfigs,
 } from "../settings/project-memory.js";
 import { makeProblem } from "./errors.js";
-import { queryGlobalSearch } from "./search.js";
+import { queryGlobalSearch } from "./v1-global-search.js";
 import { readJsonBody, sendJson, type V1TransportConfig } from "./v1-routes.js";
 
 const sharedCheckpointMgr = makeWorkspaceCheckpointAndBridgeManager();

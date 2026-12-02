@@ -6,7 +6,6 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  statSync,
 } from "node:fs";
 import { extname, join, relative } from "node:path";
 
@@ -301,26 +300,24 @@ export const buildWorkspaceRepoMap = (
   if (existsSync(workspaceRoot)) {
     const walk = (dir: string, depth: number): void => {
       if (depth > 8 || fileCount >= maxFiles) return;
-      let entries: ReadonlyArray<string> = [];
+      let entries: ReadonlyArray<import("node:fs").Dirent> = [];
       try {
-        entries = readdirSync(dir).sort();
+        entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+          a.name.localeCompare(b.name),
+        );
       } catch {
         return;
       }
-      for (const name of entries) {
+      for (const entry of entries) {
         if (fileCount >= maxFiles) break;
-        if (IGNORED_DIRS.has(name)) continue;
+        const name = entry.name;
+        if (IGNORED_DIRS.has(name) || entry.isSymbolicLink()) continue;
         const full = join(dir, name);
-        let st: ReturnType<typeof statSync>;
-        try {
-          st = statSync(full);
-        } catch {
-          continue;
-        }
-        if (st.isDirectory()) {
+        if (entry.isDirectory()) {
           walk(full, depth + 1);
           continue;
         }
+        if (!entry.isFile()) continue;
         if (!SUPPORTED_EXTS.has(extname(name).toLowerCase())) continue;
         let text = "";
         let fd: number | undefined;
