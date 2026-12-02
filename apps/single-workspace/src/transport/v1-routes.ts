@@ -46,6 +46,10 @@ import {
   type WorkspacePreviewGateway,
   type WorkspacePreviewLifecycle,
 } from "./v1-runtime-preview-handlers.js";
+import {
+  handleWorkspaceInteractionRoute,
+  isWorkspaceInteractionRoute,
+} from "./v1-workspace-interactions-handlers.js";
 
 export interface V1TransportConfig {
   readonly authenticator?: AuthenticatorService | undefined;
@@ -427,6 +431,17 @@ export const handleV1Request = async (
       method,
       handlers,
       { isConfigured: () => config.modelSetup?.configured !== false },
+    );
+    if (handled) return;
+  }
+
+  if (isWorkspaceInteractionRoute(path)) {
+    const handled = await handleWorkspaceInteractionRoute(
+      request,
+      response,
+      path,
+      method,
+      config,
     );
     if (handled) return;
   }

@@ -1,6 +1,7 @@
 import type { ConversationStreamEvent } from "@arbor/api-contracts";
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "../session/SessionContext.js";
+import type { InlineToolEventSummary } from "./InlineToolActivityCard.js";
 
 export interface ConversationProgressState {
   readonly text: string;
@@ -13,6 +14,8 @@ export interface ConversationProgressState {
     | "done"
     | "error";
   readonly toolNames: ReadonlyArray<string>;
+  readonly toolEvents: ReadonlyArray<InlineToolEventSummary>;
+  readonly reasoningSummaries: ReadonlyArray<string>;
   readonly attemptNo: number | null;
 }
 
@@ -20,6 +23,8 @@ const initialState = (): ConversationProgressState => ({
   text: "",
   stage: "connecting",
   toolNames: [],
+  toolEvents: [],
+  reasoningSummaries: [],
   attemptNo: null,
 });
 
@@ -129,6 +134,45 @@ export function useConversationProgress(
                   toolNames: current.toolNames.includes(event.toolName)
                     ? current.toolNames
                     : [...current.toolNames, event.toolName],
+                  toolEvents: [
+                    ...current.toolEvents,
+                    { toolName: event.toolName, status: "running" },
+                  ],
+                };
+              case "tool-finished": {
+                const updatedEvents = current.toolEvents.map((item, idx) =>
+                  idx === current.toolEvents.length - 1 &&
+                  item.toolName === event.toolName &&
+                  item.status === "running"
+                    ? {
+                        toolName: event.toolName,
+                        status: event.ok
+                          ? ("done" as const)
+                          : ("error" as const),
+                        ...(event.durationMs !== undefined
+                          ? { durationMs: event.durationMs }
+                          : {}),
+                        ...(event.summary !== undefined
+                          ? { summary: event.summary }
+                          : {}),
+                      }
+                    : item,
+                );
+                return {
+                  ...current,
+                  attemptNo: event.attemptNo,
+                  toolEvents: updatedEvents,
+                };
+              }
+              case "reasoning-summary":
+                return {
+                  ...current,
+                  stage: "thinking",
+                  attemptNo: event.attemptNo,
+                  reasoningSummaries: [
+                    ...current.reasoningSummaries,
+                    event.summary,
+                  ],
                 };
               case "retrying":
                 return {
@@ -146,6 +190,8 @@ export function useConversationProgress(
                   ...current,
                   text: "",
                   toolNames: [],
+                  toolEvents: [],
+                  reasoningSummaries: [],
                   stage: "thinking",
                 };
               default:

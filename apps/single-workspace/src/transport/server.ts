@@ -33,6 +33,10 @@ import {
   readJsonBody as readBody,
   sendJson,
 } from "./v1-routes.js";
+import {
+  handleWorkspaceInteractionRoute,
+  isWorkspaceInteractionRoute,
+} from "./v1-workspace-interactions-handlers.js";
 
 export type { WebTransportConfig, WebTransportHandle };
 
@@ -82,6 +86,17 @@ export const startWebTransport = async (
 
       if (path === "/api/v1" || path.startsWith("/api/v1/")) {
         await handleV1Request(request, response, path, method, config);
+        return;
+      }
+
+      if (isWorkspaceInteractionRoute(path)) {
+        await handleWorkspaceInteractionRoute(
+          request,
+          response,
+          path,
+          method,
+          config,
+        );
         return;
       }
 

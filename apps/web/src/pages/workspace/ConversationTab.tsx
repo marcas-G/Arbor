@@ -1,7 +1,9 @@
+import type { ClarificationRequestDto } from "@arbor/api-contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { Virtuoso } from "react-virtuoso";
 import { useViewQuery } from "../../api/useViewQuery.js";
+import { fetchWorkspaceClarifications } from "../../api/workspaceInteractions.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { StopExecutionForm } from "../../commands/forms/StopExecutionForm.js";
 import { SubmitHumanMessageForm } from "../../commands/forms/SubmitHumanMessageForm.js";
@@ -10,7 +12,10 @@ import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
+import { ClarificationCard } from "../../conversation/ClarificationCard.js";
 import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
+import { InlineToolActivityCard } from "../../conversation/InlineToolActivityCard.js";
+import { useAttentionNotifications } from "../../conversation/useAttentionNotifications.js";
 import {
   type ConversationMessage,
   useConversation,
@@ -224,6 +229,12 @@ function ResponseStatusPanel({
             {t("views.conversationTab.toolCallPrefix", { toolName })}
           </span>
         ))}
+        {progress !== null ? (
+          <InlineToolActivityCard
+            reasoningSummaries={progress.reasoningSummaries}
+            toolEvents={progress.toolEvents}
+          />
+        ) : null}
         {progress?.text ? (
           <div
             className="max-h-64 overflow-auto rounded-sm border border-solid border-border/80 bg-card px-3 py-2 text-body text-foreground"
@@ -491,6 +502,35 @@ export function ConversationTab({
         : [],
     ),
   );
+  const isResponseRunning = conversation.messages.some(
+    (message) =>
+      message.role === "human" &&
+      message.messageId !== undefined &&
+      !answeredMessageIds.has(message.messageId) &&
+      message.responseStatus?.state === "Running",
+  );
+  const [clarifications, setClarifications] = useState<
+    ReadonlyArray<ClarificationRequestDto>
+  >([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchWorkspaceClarifications(workspaceId, token, controller.signal)
+      .then((res) => {
+        setClarifications(
+          (res?.requests ?? []).filter((req) => req.status === "Pending"),
+        );
+      })
+      .catch(() => {
+        setClarifications([]);
+      });
+    return () => controller.abort();
+  }, [workspaceId, token]);
+
+  useAttentionNotifications({
+    pendingCount: clarifications.length,
+    tabBadgeEnabled: true,
+    browserNotificationsEnabled: false,
+  });
 
   return (
     <div
@@ -581,6 +621,19 @@ export function ConversationTab({
       )}
       <div className="px-ui-4 empty:hidden">
         <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
+        {clarifications.map((req) => (
+          <ClarificationCard
+            key={req.requestId}
+            request={req}
+            token={token}
+            onAnswered={(updated) => {
+              setClarifications((prev) =>
+                prev.filter((item) => item.requestId !== updated.requestId),
+              );
+              conversation.retryHistory();
+            }}
+          />
+        ))}
       </div>
       {isRoot ? (
         <div className="mt-auto bg-card px-ui-4 pt-2 pb-3">
@@ -589,6 +642,7 @@ export function ConversationTab({
             token={token ?? undefined}
             projectId={projectId}
             targetWorkspaceId={workspaceId}
+            isResponseRunning={isResponseRunning}
           />
         </div>
       ) : presented !== undefined ? (

@@ -21,6 +21,7 @@ import {
 } from "../workbench/layoutPreference.js";
 import { BackupRestorePanel } from "./BackupRestorePanel.js";
 import { ModelServicesPanel } from "./ModelServicesPanel.js";
+import { NotificationSettingsPanel } from "./NotificationSettingsPanel.js";
 import { RememberedRulesPanel } from "./RememberedRulesPanel.js";
 import styles from "./settings.styles.js";
 import { VersionCheckPanel } from "./VersionCheckPanel.js";
@@ -394,8 +395,12 @@ export function SettingsPage({
           </a>
         </nav>
         <div className={styles.primaryColumn}>
-          <div id="settings-preferences" className="scroll-mt-16">
+          <div
+            id="settings-preferences"
+            className="flex scroll-mt-16 flex-col gap-ui-4"
+          >
             <WorkbenchPreferences />
+            <NotificationSettingsPanel token={token} />
           </div>
           <div id="settings-models" className="scroll-mt-16">
             <ModelServicesPanel projectId={route.projectId} token={token} />

@@ -10,3 +10,4 @@ export * from "./problem.js";
 export * from "./schemas.js";
 export * from "./settings-contracts.js";
 export * from "./views.js";
+export * from "./workspace-interactions.js";

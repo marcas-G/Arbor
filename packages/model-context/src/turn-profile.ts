@@ -124,6 +124,7 @@ const workControls = new Set([
   "core.control.declare-dependency",
   "core.control.produce-deliverable",
   "core.control.deliver",
+  "core.control.ask-question",
 ]);
 
 /** Cross-Workspace Inbox cognition reopens only with the complete MAC-P3
@@ -146,6 +147,7 @@ const conversationControls = new Set([
   "core.control.list-workspaces",
   "core.control.read-workspace",
   "core.control.propose-workspace",
+  "core.control.ask-question",
 ]);
 
 export const makeTurnProfileResolver = (dependencies: {
