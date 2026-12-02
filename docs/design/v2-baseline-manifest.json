@@ -1,8 +1,8 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
   "version": "2.0",
-  "decisionRecord": "docs/decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md",
-  "decisionSha256": "8779e3c616e7c6c1757a0b3c1e3121ceb50b0f7b3f04805453756589decb723b",
+  "decisionRecord": "docs/decisions/2026-12-03-batch4-tui-memory-routing-ops-contracts.md",
+  "decisionSha256": "f89b51dc343b6d01b8c19b82547471e9685e1e01b50213cb87de50b83520fedf",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "adde7e41e049a1389c3ab43dcff768c6cd6f88769385360df25e018a0f152772"
+      "sha256": "d1ba0fe39a40b34be5f7475084537ffc25bc42ef76acfc29096346293b8f9346"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -42,11 +42,11 @@
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
-      "sha256": "a9930701f65258651ffc33d402fb66fba61914b24813a870708e9a80f463fa32"
+      "sha256": "78eba6eb206d44c8b98edf8adc9d051100535584ffa7158d0aa677dd5a0879d4"
     },
     {
       "path": "docs/design/implementation/domains/05-tools-and-providers.md",
-      "sha256": "4fe74724b527ce71ae65e5ddea383568db7ff97257d7d45b199e60f16da735dd"
+      "sha256": "b6b67bedb8732b4bc14eb3b42186eb53b7a100bbe9b1e9ef00bc19445a30461f"
     },
     {
       "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
@@ -54,7 +54,7 @@
     },
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
-      "sha256": "db883b865e302e7162cba6b80d8132ea2f53f1a728260ca16b8b04ead9cabd17"
+      "sha256": "e2c10997edc51dc5a146faba90b756686a3ffe23449cbe6acd3db9997d39474f"
     }
   ]
 }

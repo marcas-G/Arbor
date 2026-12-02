@@ -52,6 +52,8 @@ export const isApiPath = (path: string): boolean =>
   path === "/projects" ||
   path === "/project-resources" ||
   path === "/project-directories" ||
+  path.startsWith("/host-workspace/") ||
+  path.startsWith("/host-config/") ||
   path.startsWith("/views/") ||
   path === "/views" ||
   path.startsWith("/conversation-progress/");

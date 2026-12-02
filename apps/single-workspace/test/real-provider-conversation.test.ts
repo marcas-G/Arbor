@@ -766,6 +766,7 @@ describe("production conversation model context", () => {
           "grep",
           "list",
           "list_workspaces",
+          "load_skill",
           "propose_workspace",
           "read",
           "read_workspace",

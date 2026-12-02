@@ -33,6 +33,23 @@ export type ConversationStreamEvent =
       readonly toolName: string;
     }
   | {
+      readonly type: "tool-finished";
+      readonly executionId: string;
+      readonly providerTurnId: string;
+      readonly attemptNo: number;
+      readonly toolName: string;
+      readonly ok: boolean;
+      readonly durationMs?: number;
+      readonly summary?: string;
+    }
+  | {
+      readonly type: "reasoning-summary";
+      readonly executionId: string;
+      readonly providerTurnId: string;
+      readonly attemptNo: number;
+      readonly summary: string;
+    }
+  | {
       readonly type: "reset";
       readonly executionId?: string;
       readonly providerTurnId?: string;

@@ -32,6 +32,7 @@ const GEMINI_COMPATIBILITY = {
     "ToolResult",
     "ControlResult",
     "ContextUpdate",
+    "AttachmentRef",
     "ReasoningAttachment",
   ],
 } as const satisfies PortableRequestCompatibility;
@@ -544,8 +545,42 @@ const lowerConversationItems = (
         index += 1;
         break;
       case "CompactionCheckpoint":
-      case "AttachmentRef":
         throw new GeminiSdkError(400, "portable_request_incompatible");
+      case "AttachmentRef": {
+        if (
+          typeof item.base64Data === "string" &&
+          item.base64Data.length > 0 &&
+          (item.mediaType === "image/png" ||
+            item.mediaType === "image/jpeg" ||
+            item.mediaType === "image/webp" ||
+            item.mediaType === "image/gif" ||
+            item.mediaType === "application/pdf")
+        ) {
+          pushContent(contents, "user", [
+            {
+              inlineData: {
+                mimeType: item.mediaType,
+                data: item.base64Data,
+              },
+            },
+          ]);
+          index += 1;
+          break;
+        }
+        if (
+          typeof item.textExcerpt === "string" &&
+          item.textExcerpt.length > 0
+        ) {
+          pushContent(contents, "user", [
+            {
+              text: `[Attachment ${item.filename ?? item.ref} (${item.mediaType})]\n${item.textExcerpt}`,
+            },
+          ]);
+          index += 1;
+          break;
+        }
+        throw new GeminiSdkError(400, "portable_request_incompatible");
+      }
       case "ReasoningAttachment":
         throw new GeminiSdkError(400, "portable_reasoning_attachment_orphan");
     }

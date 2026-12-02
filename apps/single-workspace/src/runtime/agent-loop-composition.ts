@@ -11,6 +11,7 @@ interface ModelDecisionCompositionOptions {
   readonly protocolFamily: ModelDecisionServiceOptions["protocolFamily"];
   readonly onProviderProgress: ModelDecisionServiceOptions["onProviderProgress"];
   readonly qualificationProbe: AgentLoopQualificationProbe | undefined;
+  readonly loadProjectInstructions?: ModelDecisionServiceOptions["loadProjectInstructions"];
 }
 
 export const makeModelDecisionServiceOptions = (
@@ -32,6 +33,9 @@ export const makeModelDecisionServiceOptions = (
   ...(input.qualificationProbe === undefined
     ? {}
     : { qualificationProbe: input.qualificationProbe }),
+  ...(input.loadProjectInstructions === undefined
+    ? {}
+    : { loadProjectInstructions: input.loadProjectInstructions }),
 });
 
 export const makeAgentLoopDriverOptions = (

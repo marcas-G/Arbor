@@ -2,6 +2,7 @@ import type { ModelFacingControlToolDefinition } from "@arbor/ports";
 import {
   ACCEPT_RESULT_SCHEMA,
   ALLOCATE_WORKSPACE_SANDBOX_SCHEMA,
+  ASK_QUESTION_SCHEMA,
   ASSIGN_WORK_SCHEMA,
   CLAIM_COMPLETION_SCHEMA,
   CONCLUDE_VERIFICATION_SCHEMA,
@@ -252,6 +253,16 @@ export const controlToolDefinitions =
             hash: "45e7af3c",
           },
         ],
+      },
+      {
+        stableId: "core.control.ask-question",
+        name: "ask_question",
+        description:
+          "Ask the user 1–4 structured single-select or multi-select clarification questions (e.g., for /grill-me requirement alignment) and suspend until answered.",
+        schemaJson: ASK_QUESTION_SCHEMA,
+        version: "1",
+        requiredCapability: "agent:communicate",
+        legacyNames: [],
       },
     ] as const;
     return raw.map((tool) => ({

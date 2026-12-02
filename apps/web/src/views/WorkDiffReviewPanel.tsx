@@ -37,6 +37,7 @@ import {
   type ProjectedCommandRun,
   type ProjectedVerifierSummary,
 } from "./diffModel.js";
+import { InlineDiffCommentsPanel } from "./InlineDiffCommentsPanel.js";
 import { EnumBadge } from "./shared.js";
 import { VerificationView } from "./VerificationView.js";
 
@@ -348,16 +349,21 @@ export function WorkDiffReviewPanel({
   );
 
   const gridContent = (
-    <div
-      className={cn(
-        "grid gap-ui-4",
-        compact
-          ? "grid-cols-1"
-          : "grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)] max-[80rem]:grid-cols-1",
-      )}
-    >
-      {diffColumn}
-      {verifierColumn}
+    <div className="flex flex-col gap-ui-3">
+      <div
+        className={cn(
+          "grid gap-ui-4",
+          compact
+            ? "grid-cols-1"
+            : "grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)] max-[80rem]:grid-cols-1",
+        )}
+      >
+        {diffColumn}
+        {verifierColumn}
+      </div>
+      <InlineDiffCommentsPanel
+        filePaths={computedFiles.map((file) => file.path)}
+      />
     </div>
   );
 

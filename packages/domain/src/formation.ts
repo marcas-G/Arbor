@@ -67,6 +67,7 @@ export interface ReadOnlySubagentSpec {
   readonly mission: string;
   readonly constraints: ReadonlyArray<string>;
   readonly skillIds: ReadonlyArray<string>;
+  readonly agentProfile?: string;
   readonly mountAccess: typeof READ_ONLY_SUBAGENT_MOUNT_ACCESS;
   readonly allowedCapabilities: ReadonlyArray<ReadOnlySubagentCapability>;
 }
@@ -126,10 +127,24 @@ export const validateReadOnlySubagentSpec = (
   const skillIds = Array.isArray(record.skillIds)
     ? record.skillIds.filter((s): s is string => typeof s === "string")
     : [];
+  let agentProfile: string | undefined;
+  if (record.agentProfile !== undefined) {
+    if (
+      typeof record.agentProfile !== "string" ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u.test(record.agentProfile.trim())
+    ) {
+      return err({
+        _tag: "AuthorityDenied",
+        reason: "ReadOnlySubagent agentProfile must be a valid profile name",
+      });
+    }
+    agentProfile = record.agentProfile.trim();
+  }
   return ok({
     mission: record.mission,
     constraints,
     skillIds,
+    ...(agentProfile !== undefined ? { agentProfile } : {}),
     mountAccess: READ_ONLY_SUBAGENT_MOUNT_ACCESS,
     allowedCapabilities,
   });

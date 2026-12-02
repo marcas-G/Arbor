@@ -6,13 +6,17 @@ import { COMPACTION_PROGRAM } from "./prompt.js";
  * Checkpoint persistence seam. */
 export const COMPACTION_OUTPUT_CONTRACT = "compaction-result-v1";
 
-export type CompactionReason = "ContextUnsatisfiable" | "BudgetPressure";
+export type CompactionReason =
+  | "ContextUnsatisfiable"
+  | "BudgetPressure"
+  | "UserRequested";
 
 export interface CompactionRequest {
   readonly executionId: ExecutionId;
   readonly sessionId: SessionId;
   readonly currentEpoch: ContextEpochNumber;
   readonly reason: CompactionReason;
+  readonly focusHint?: string;
   readonly programId: string;
   readonly programRevision: number;
   readonly programHash: string;
@@ -34,11 +38,15 @@ export const buildCompactionRequest = (input: {
   readonly sessionId: SessionId;
   readonly currentEpoch: ContextEpochNumber;
   readonly reason: CompactionReason;
+  readonly focusHint?: string;
 }): CompactionRequest => ({
   executionId: input.executionId,
   sessionId: input.sessionId,
   currentEpoch: input.currentEpoch,
   reason: input.reason,
+  ...(input.focusHint !== undefined && input.focusHint.trim().length > 0
+    ? { focusHint: input.focusHint.trim() }
+    : {}),
   programId: COMPACTION_PROGRAM.programId,
   programRevision: COMPACTION_PROGRAM.revision,
   programHash: COMPACTION_PROGRAM.hash,

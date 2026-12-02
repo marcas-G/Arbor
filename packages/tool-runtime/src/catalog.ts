@@ -154,6 +154,14 @@ const GREP_INPUT_SCHEMA = JSON.stringify({
     caseSensitive: { type: "boolean" },
     maxResults: { type: "integer", minimum: 1, maximum: 200 },
     maxDepth: { type: "integer", minimum: 0, maximum: 32 },
+    beforeContext: { type: "integer", minimum: 0, maximum: 10 },
+    afterContext: { type: "integer", minimum: 0, maximum: 10 },
+    includeGlobs: {
+      type: "array",
+      items: { type: "string", minLength: 1, maxLength: 200 },
+      maxItems: 20,
+    },
+    respectGitignore: { type: "boolean" },
   },
 });
 
@@ -196,6 +204,41 @@ const EDIT_RESULT_SCHEMA = JSON.stringify({
   properties: {
     replaced: { type: "boolean" },
     count: { type: "integer" },
+    byteSize: { type: "integer" },
+  },
+});
+
+const MULTI_EDIT_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["target", "edits"],
+  additionalProperties: false,
+  properties: {
+    target: TARGET_SCHEMA,
+    edits: {
+      type: "array",
+      minItems: 1,
+      maxItems: 50,
+      items: {
+        type: "object",
+        required: ["oldString", "newString"],
+        additionalProperties: false,
+        properties: {
+          oldString: { type: "string", minLength: 1 },
+          newString: { type: "string" },
+          replaceAll: { type: "boolean" },
+        },
+      },
+    },
+  },
+});
+
+const MULTI_EDIT_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["applied", "editsApplied", "replacements", "byteSize"],
+  properties: {
+    applied: { type: "boolean" },
+    editsApplied: { type: "integer" },
+    replacements: { type: "integer" },
     byteSize: { type: "integer" },
   },
 });
@@ -299,6 +342,36 @@ const WEBSEARCH_RESULT_SCHEMA = JSON.stringify({
     results: { type: "array" },
     untrustedExternalContent: { type: "boolean" },
     provenance: { const: "ExternalUntrustedWebContent" },
+    truncated: { type: "boolean" },
+  },
+});
+
+const LOAD_SKILL_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["skillId"],
+  additionalProperties: false,
+  properties: {
+    skillId: { type: "string", minLength: 1, maxLength: 128 },
+    includeReferences: { type: "boolean" },
+  },
+});
+
+const LOAD_SKILL_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: [
+    "skillId",
+    "name",
+    "description",
+    "content",
+    "references",
+    "truncated",
+  ],
+  properties: {
+    skillId: { type: "string" },
+    name: { type: "string" },
+    description: { type: "string" },
+    content: { type: "string" },
+    references: { type: "array", items: { type: "string" } },
     truncated: { type: "boolean" },
   },
 });
@@ -416,6 +489,19 @@ export const EDIT_DEFINITION: ToolDefinition = {
   source: "Builtin",
 };
 
+export const MULTI_EDIT_DEFINITION: ToolDefinition = {
+  name: "multi_edit",
+  version: "1",
+  hash: "multi_edit-v1-mount-relative-atomic-batch",
+  description:
+    "Atomically apply multiple sequential string replacements to a single workspace-relative file with full rollback on any failed hunk.",
+  inputSchemaJson: MULTI_EDIT_INPUT_SCHEMA,
+  resultSchemaJson: MULTI_EDIT_RESULT_SCHEMA,
+  capabilityMetadata: ["fs:write"],
+  sideEffectSemantics: "Idempotent",
+  source: "Builtin",
+};
+
 export const DELETE_DEFINITION: ToolDefinition = {
   name: "delete",
   version: "1",
@@ -468,10 +554,24 @@ export const WEBSEARCH_DEFINITION: ToolDefinition = {
   source: "Builtin",
 };
 
+export const LOAD_SKILL_DEFINITION: ToolDefinition = {
+  name: "load_skill",
+  version: "1",
+  hash: "load_skill-v1-progressive-disclosure-readonly",
+  description:
+    "Load the full SKILL.md instructions and reference inventory for a discovered skill by skillId.",
+  inputSchemaJson: LOAD_SKILL_INPUT_SCHEMA,
+  resultSchemaJson: LOAD_SKILL_RESULT_SCHEMA,
+  capabilityMetadata: ["fs:read"],
+  sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};
+
 export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   READ_DEFINITION,
   WRITE_DEFINITION,
   EDIT_DEFINITION,
+  MULTI_EDIT_DEFINITION,
   PATCH_DEFINITION,
   DELETE_DEFINITION,
   MOVE_DEFINITION,
@@ -481,6 +581,7 @@ export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   SHELL_DEFINITION,
   FETCH_DEFINITION,
   WEBSEARCH_DEFINITION,
+  LOAD_SKILL_DEFINITION,
 ];
 
 export const ToolDefinitionStoreLive: Layer.Layer<ToolDefinitionStore> =
@@ -551,9 +652,15 @@ export const ToolCatalogPortLive = (
             (webSearchAvailable || tool.name !== "websearch") &&
             (process.platform === "linux" ||
               tool.source !== "Builtin" ||
-              !["write", "glob", "grep", "edit", "delete", "move"].includes(
-                tool.name,
-              )),
+              ![
+                "write",
+                "glob",
+                "grep",
+                "edit",
+                "multi_edit",
+                "delete",
+                "move",
+              ].includes(tool.name)),
         );
 
       const catalogued = (): Effect.Effect<ReadonlyArray<ToolDefinition>> =>

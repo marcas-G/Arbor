@@ -19,6 +19,7 @@ const ANTHROPIC_MESSAGES_COMPATIBILITY = {
     "ToolResult",
     "ControlResult",
     "ContextUpdate",
+    "AttachmentRef",
     "ReasoningAttachment",
   ],
 } as const satisfies PortableRequestCompatibility;
@@ -52,6 +53,23 @@ type AnthropicContentBlock =
       readonly content: string;
       readonly is_error?: true;
       readonly cache_control?: AnthropicCacheControl;
+    }
+  | {
+      readonly type: "image";
+      readonly source: {
+        readonly type: "base64";
+        readonly media_type: string;
+        readonly data: string;
+      };
+    }
+  | {
+      readonly type: "document";
+      readonly source: {
+        readonly type: "base64";
+        readonly media_type: "application/pdf";
+        readonly data: string;
+      };
+      readonly title?: string;
     };
 
 interface AnthropicMessage {
@@ -462,6 +480,69 @@ const lowerMessagesAndSystem = (
       });
       index += 1;
       continue;
+    }
+
+    if (item._tag === "AttachmentRef") {
+      if (
+        typeof item.base64Data === "string" &&
+        item.base64Data.length > 0 &&
+        (item.mediaType === "image/png" ||
+          item.mediaType === "image/jpeg" ||
+          item.mediaType === "image/webp" ||
+          item.mediaType === "image/gif")
+      ) {
+        rawMessages.push({
+          role: "user",
+          content: [
+            {
+              type: "image",
+              source: {
+                type: "base64",
+                media_type: item.mediaType,
+                data: item.base64Data,
+              },
+            },
+          ],
+        });
+        index += 1;
+        continue;
+      }
+      if (
+        typeof item.base64Data === "string" &&
+        item.base64Data.length > 0 &&
+        item.mediaType === "application/pdf"
+      ) {
+        rawMessages.push({
+          role: "user",
+          content: [
+            {
+              type: "document",
+              source: {
+                type: "base64",
+                media_type: "application/pdf",
+                data: item.base64Data,
+              },
+              ...(item.filename !== undefined ? { title: item.filename } : {}),
+            },
+          ],
+        });
+        index += 1;
+        continue;
+      }
+      if (typeof item.textExcerpt === "string" && item.textExcerpt.length > 0) {
+        rawMessages.push({
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: `[Attachment ${item.filename ?? item.ref} (${item.mediaType})]\n${item.textExcerpt}`,
+            },
+          ],
+        });
+        index += 1;
+        continue;
+      }
+      throw new AnthropicSdkError(400, "portable_request_incompatible");
     }
 
     if (item._tag === "ReasoningAttachment") {

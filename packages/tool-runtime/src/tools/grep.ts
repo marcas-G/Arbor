@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { RE2JS } from "re2js";
@@ -17,6 +17,42 @@ import {
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
+const globToRegExp = (pattern: string): RegExp => {
+  const escaped = pattern
+    .trim()
+    .replace(/[.+^${}()|[\]\\]/gu, "\\$&")
+    .replace(/\*\*/gu, "§§DOUBLESTAR§§")
+    .replace(/\*/gu, "[^/]*")
+    .replace(/§§DOUBLESTAR§§/gu, ".*")
+    .replace(/\?/gu, "[^/]");
+  return new RegExp(`(^|/)${escaped}$`, "u");
+};
+
+const loadGitignoreMatchers = (
+  rootPath: string | undefined,
+): ReadonlyArray<RegExp> => {
+  if (rootPath === undefined) return [];
+  const ignoreFile = join(rootPath, ".gitignore");
+  if (!existsSync(ignoreFile)) return [];
+  try {
+    const raw = readFileSync(ignoreFile, "utf8");
+    return raw
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .filter(
+        (line) =>
+          line.length > 0 && !line.startsWith("#") && !line.startsWith("!"),
+      )
+      .slice(0, 128)
+      .map((pattern) => {
+        const cleaned = pattern.replace(/^\/+|\/+$/gu, "");
+        return globToRegExp(cleaned.includes("*") ? cleaned : `${cleaned}**`);
+      });
+  } catch {
+    return [];
+  }
+};
+
 export const grepExecutor: ToolExecutor = {
   name: "grep",
   write: false,
@@ -30,6 +66,10 @@ export const grepExecutor: ToolExecutor = {
           caseSensitive?: boolean;
           maxResults?: number;
           maxDepth?: number;
+          beforeContext?: number;
+          afterContext?: number;
+          includeGlobs?: ReadonlyArray<string>;
+          respectGitignore?: boolean;
         };
         if (
           typeof args.query !== "string" ||
@@ -39,6 +79,28 @@ export const grepExecutor: ToolExecutor = {
             typeof args.caseSensitive !== "boolean")
         )
           throw new Error("invalid grep query");
+        const beforeCtx = Math.max(
+          0,
+          Math.min(10, Math.floor(args.beforeContext ?? 0)),
+        );
+        const afterCtx = Math.max(
+          0,
+          Math.min(10, Math.floor(args.afterContext ?? 0)),
+        );
+        const includeMatchers = Array.isArray(args.includeGlobs)
+          ? args.includeGlobs
+              .filter((g): g is string => typeof g === "string" && g.length > 0)
+              .slice(0, 20)
+              .map(globToRegExp)
+          : [];
+        const mountRoot = sandbox.mounts?.find(
+          (m) => m.ref === args.target.mount,
+        )?.rootPath;
+        const gitignoreMatchers =
+          args.respectGitignore === true
+            ? loadGitignoreMatchers(mountRoot)
+            : [];
+
         // Linear-time engine: model input must never run a backtracking regex in
         // the daemon. Unsupported syntax becomes ExpectedFailure.
         const pattern = RE2JS.compile(
@@ -52,10 +114,24 @@ export const grepExecutor: ToolExecutor = {
           line: number;
           column: number;
           text: string;
+          before?: ReadonlyArray<string>;
+          after?: ReadonlyArray<string>;
         }> = [];
         let bytes = 0;
         let truncated = false;
         const searchFile = (file: WalkedFile): boolean => {
+          if (
+            includeMatchers.length > 0 &&
+            !includeMatchers.some((re) => re.test(file.mountRelativePath))
+          ) {
+            return true;
+          }
+          if (
+            gitignoreMatchers.length > 0 &&
+            gitignoreMatchers.some((re) => re.test(file.mountRelativePath))
+          ) {
+            return true;
+          }
           if (file.byteSize > MAX_FILE_BYTES) {
             truncated = true;
             return true;
@@ -84,6 +160,23 @@ export const grepExecutor: ToolExecutor = {
               line: index + 1,
               column: column + 1,
               text: line.slice(Math.max(0, column - 100), column + 300),
+              ...(beforeCtx > 0
+                ? {
+                    before: lines
+                      .slice(Math.max(0, index - beforeCtx), index)
+                      .map((l) => l.slice(0, 300)),
+                  }
+                : {}),
+              ...(afterCtx > 0
+                ? {
+                    after: lines
+                      .slice(
+                        index + 1,
+                        Math.min(lines.length, index + 1 + afterCtx),
+                      )
+                      .map((l) => l.slice(0, 300)),
+                  }
+                : {}),
             });
           }
           return true;

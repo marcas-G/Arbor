@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import type {
   LegacyDirectiveHandler,
   LegacyDirectiveOutcome,
@@ -30,6 +31,10 @@ import type {
 } from "@arbor/ports";
 import { bounded } from "@arbor/tool-runtime";
 import { Effect, Option } from "effect";
+import {
+  defaultGlobalCustomizationRoots,
+  discoverSubagentProfilesFromRoots,
+} from "../settings/workspace-customization-loader.js";
 
 const driverError = (cause: unknown): ExecutionDriverError => ({
   _tag: "ExecutionDriverOperationalFailure",
@@ -289,6 +294,43 @@ export const makeSpawnReadOnlySubagentHandler = (
         );
       }
       const spec = validated.value;
+      let resolvedMission = spec.mission;
+      if (spec.agentProfile !== undefined) {
+        const workspaceRecord = yield* Effect.match(
+          dependencies.tx.transact(
+            dependencies.workspaces.findById(execution.workspaceId),
+          ),
+          {
+            onFailure: () => Option.none(),
+            onSuccess: (found) => found,
+          },
+        );
+        const workspaceAddresses = Option.isSome(workspaceRecord)
+          ? workspaceRecord.value.resourceBoundary?.addresses
+          : undefined;
+        const rootAddress = Array.isArray(workspaceAddresses)
+          ? workspaceAddresses.find(
+              (entry) =>
+                (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
+                typeof entry.path === "string" &&
+                entry.path.length > 0,
+            )
+          : undefined;
+        const workspaceRoot =
+          rootAddress && "path" in rootAddress ? rootAddress.path : undefined;
+        const profileRoots = [
+          ...defaultGlobalCustomizationRoots().agentRoots,
+          ...(workspaceRoot !== undefined
+            ? [join(workspaceRoot, ".arbor", "agents")]
+            : []),
+        ];
+        const profile = discoverSubagentProfilesFromRoots(profileRoots).find(
+          (candidate) => candidate.name === spec.agentProfile,
+        );
+        if (profile !== undefined) {
+          resolvedMission = `[Subagent Profile: ${profile.name} (${profile.description})]\n${profile.instructions}\n\n[Mission]\n${spec.mission}`;
+        }
+      }
       const executionId = parse(ExecutionId)(
         `exe_${newUuid7("subagent", execution.executionId)}`,
       );
@@ -303,7 +345,7 @@ export const makeSpawnReadOnlySubagentHandler = (
         executionId,
         workspaceId: execution.workspaceId,
         parentExecutionId: execution.executionId,
-        mission: spec.mission,
+        mission: resolvedMission,
         sessionId,
       };
       const authority = {

@@ -84,6 +84,16 @@ describe("-web-boundaries", () => {
       "/host-config/models",
       "/host-config/websearch",
       "/host-config/external-services",
+      "/host-config/notifications",
+      "/host-config/finops",
+      "/host-config/mcp",
+      "/host-config/plugins",
+      "/host-config/hooks",
+      "/host-config/memory",
+      "/host-config/migrate",
+      "/host-config/routing",
+      "/host-config/ollama",
+      "/host-config/schedules",
       "/host-preview",
       "/host-maintenance/backups",
       "/host-maintenance/version-check",
@@ -103,6 +113,7 @@ describe("-web-boundaries", () => {
         const isAllowed =
           literal.startsWith("/views/") ||
           literal.startsWith("/conversation-progress/") ||
+          literal.startsWith("/host-workspace/") ||
           literal.startsWith("/host-preview") ||
           literal.startsWith("/host-maintenance/") ||
           allowed.has(literal);

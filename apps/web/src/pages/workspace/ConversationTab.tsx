@@ -1,7 +1,9 @@
+import type { ClarificationRequestDto } from "@arbor/api-contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { Virtuoso } from "react-virtuoso";
 import { useViewQuery } from "../../api/useViewQuery.js";
+import { fetchWorkspaceClarifications } from "../../api/workspaceInteractions.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { StopExecutionForm } from "../../commands/forms/StopExecutionForm.js";
 import { SubmitHumanMessageForm } from "../../commands/forms/SubmitHumanMessageForm.js";
@@ -10,7 +12,10 @@ import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
+import { ClarificationCard } from "../../conversation/ClarificationCard.js";
 import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
+import { InlineToolActivityCard } from "../../conversation/InlineToolActivityCard.js";
+import { useAttentionNotifications } from "../../conversation/useAttentionNotifications.js";
 import {
   type ConversationMessage,
   useConversation,
@@ -22,6 +27,8 @@ import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
 import { TimeText } from "../../views/shared.js";
+import { WorkspaceFileBrowser } from "../../views/WorkspaceFileBrowser.js";
+import { WorkspaceTerminalPanel } from "../../views/WorkspaceTerminalPanel.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 
 interface ConversationVirtuosoContext {
@@ -224,6 +231,12 @@ function ResponseStatusPanel({
             {t("views.conversationTab.toolCallPrefix", { toolName })}
           </span>
         ))}
+        {progress !== null ? (
+          <InlineToolActivityCard
+            reasoningSummaries={progress.reasoningSummaries}
+            toolEvents={progress.toolEvents}
+          />
+        ) : null}
         {progress?.text ? (
           <div
             className="max-h-64 overflow-auto rounded-sm border border-solid border-border/80 bg-card px-3 py-2 text-body text-foreground"
@@ -491,6 +504,59 @@ export function ConversationTab({
         : [],
     ),
   );
+  const isResponseRunning = conversation.messages.some(
+    (message) =>
+      message.role === "human" &&
+      message.messageId !== undefined &&
+      !answeredMessageIds.has(message.messageId) &&
+      message.responseStatus?.state === "Running",
+  );
+  const [clarifications, setClarifications] = useState<
+    ReadonlyArray<ClarificationRequestDto>
+  >([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchWorkspaceClarifications(workspaceId, token, controller.signal)
+      .then((res) => {
+        setClarifications(
+          (res?.requests ?? []).filter((req) => req.status === "Pending"),
+        );
+      })
+      .catch(() => {
+        setClarifications([]);
+      });
+    return () => controller.abort();
+  }, [workspaceId, token]);
+
+  useAttentionNotifications({
+    pendingCount: clarifications.length,
+    tabBadgeEnabled: true,
+    browserNotificationsEnabled: false,
+  });
+
+  const [showFileBrowser, setShowFileBrowser] = useState(false);
+  const [showTerminal, setShowTerminal] = useState(false);
+
+  const exportTranscript = (format: "md" | "json"): void => {
+    const content =
+      format === "json"
+        ? JSON.stringify(conversation.messages, null, 2)
+        : conversation.messages
+            .map(
+              (m) =>
+                `### ${m.role === "human" ? "You" : "Arbor"} (${m.occurredAt})\n\n${m.body}\n`,
+            )
+            .join("\n---\n\n");
+    const blob = new Blob([content], {
+      type: format === "json" ? "application/json" : "text/markdown",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `arbor-conversation-${workspaceId}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div
@@ -501,6 +567,54 @@ export function ConversationTab({
           : "rounded-md border border-solid border-border bg-card overflow-hidden",
       )}
     >
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-0 border-b border-solid border-border/60 bg-surface-subtle/40 px-ui-3 py-1 font-mono text-caption">
+        <button
+          type="button"
+          onClick={() => setShowFileBrowser((prev) => !prev)}
+          className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+        >
+          {showFileBrowser
+            ? "隐藏文件浏览 / Hide Files"
+            : "📁 文件浏览 / Files"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowTerminal((prev) => !prev)}
+          className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+        >
+          {showTerminal
+            ? "隐藏终端 / Hide Terminal"
+            : "⌘ 终端 & 索引 / Terminal"}
+        </button>
+        {conversation.messages.length > 0 ? (
+          <>
+            <button
+              type="button"
+              onClick={() => exportTranscript("md")}
+              className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+            >
+              导出 MD
+            </button>
+            <button
+              type="button"
+              onClick={() => exportTranscript("json")}
+              className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+            >
+              导出 JSON
+            </button>
+          </>
+        ) : null}
+      </div>
+      {showFileBrowser ? (
+        <div className="border-0 border-b border-solid border-border p-ui-3">
+          <WorkspaceFileBrowser workspaceId={workspaceId} token={token} />
+        </div>
+      ) : null}
+      {showTerminal ? (
+        <div className="border-0 border-b border-solid border-border p-ui-3">
+          <WorkspaceTerminalPanel workspaceId={workspaceId} token={token} />
+        </div>
+      ) : null}
       {isRoot ? (
         <p className="sr-only">{t("views.conversationTab.mainLabel")}</p>
       ) : null}
@@ -581,6 +695,19 @@ export function ConversationTab({
       )}
       <div className="px-ui-4 empty:hidden">
         <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
+        {clarifications.map((req) => (
+          <ClarificationCard
+            key={req.requestId}
+            request={req}
+            token={token}
+            onAnswered={(updated) => {
+              setClarifications((prev) =>
+                prev.filter((item) => item.requestId !== updated.requestId),
+              );
+              conversation.retryHistory();
+            }}
+          />
+        ))}
       </div>
       {isRoot ? (
         <div className="mt-auto bg-card px-ui-4 pt-2 pb-3">
@@ -589,6 +716,7 @@ export function ConversationTab({
             token={token ?? undefined}
             projectId={projectId}
             targetWorkspaceId={workspaceId}
+            isResponseRunning={isResponseRunning}
           />
         </div>
       ) : presented !== undefined ? (

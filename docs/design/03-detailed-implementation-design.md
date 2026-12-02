@@ -151,7 +151,9 @@ export type ExecutionEpisodeBinding =
 |---|---|---|
 | `CreateProject` | 人类 | 绑定经宿主机校验的真实目录创建 `Project` 与 `Root Workspace`；若 Linux 沙箱合格则同事务写入 `SystemInitialization`（`WorkspaceWrite × Enabled`）与默认 `Ask` 档位。**拒绝空目录或 `ConversationOnly`** |
 | `RebindProjectDirectory` | 人类 | 针对 `LegacyUnknown` 只读旧项目绑定真实宿主机目录，生成新 `ResourceBoundary` 修订；历史记录保持只读可审计 |
-| `SubmitHumanMessage` / `ResumeConversationResponse` | 人类 | 提交根工作区对话消息并准入 `ConversationResponseEpisode`；若响应中途异常中断支持显式重试生成新 Attempt |
+| `SubmitHumanMessage` / `ResumeConversationResponse` | 人类 | 提交根工作区对话消息（支持可选 `pinnedSkillIds` 与 `contextMentions` `@file`/`@folder`/`@git_diff`/`@git_status`）并准入 `ConversationResponseEpisode`；若响应中途异常中断支持显式重试生成新 Attempt |
+| `CompactSessionContext` / `ClearRootConversation` | 人类 | 人工触发上下文压缩（`reason: "UserRequested"` + 可选 `focusHint` 推进 `ContextEpochNumber + 1`）或在不删除历史审计记录的前提下开启全新根对话上下文纪元 |
+| `AnswerClarificationQuestion` | 人类 | 回复由 `ask_question` 控制工具挂起的结构化单选/多选/自由补充澄清问答，原位恢复对应 `Execution` |
 | `AssignWork` | 人类 / Agent | 在目标工作区创建 `Open Work`（常规内部调用免人类弹窗审批） |
 | `CreateChildWorkspace` | 人类 / Parent | 建立子工作区记录、`ResponsibilityScope`、不超父级上限的初始权限，并在受控目录初始化 `IsolatedGitWorktree` 或 `IsolatedSnapshotCopy` |
 | `SteerWork` | 人类 / Parent | 支持自然语言输入：`intent = "DirectionGuidance"` 追加引导记录且**不递增 `WorkRevision`、不作废已有验证**；`intent = "ContractAmendment"` 更新结构化要求并推进 `WorkRevision + 1`（`urgency = "Critical"` 同步触发当前执行安全停止） |
@@ -174,9 +176,9 @@ export type ExecutionEpisodeBinding =
 
 | `TurnProfile` 用途 | 允许的可执行工具（`executableTools`） | 允许的控制工具（`controlTools`） |
 |---|---|---|
-| **`RootConversation`** | **只读探索子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `fetch@1`, `websearch@1`（按配置与网络开关可见） | `assign_work`, `propose_workspace`, `accept_result`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox` |
-| **`WorkspaceWork`** | 全部当前工作区可见的 **12 内置工具**（受 `Plan/Ask/Bypass` 与沙箱上限约束） | `claim_completion`, `revise_local_plan`, `spawn_agent`, `assign_work`, `propose_workspace`, `produce_deliverable`, `declare_dependency`, `send_message`, `wait` |
-| **`ReadOnlySubagent`** | **严格只读子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `fetch@1`, `websearch@1`（**物理屏蔽一切写工具与 `shell`**） | 仅返回调查结果控制出口 |
+| **`RootConversation`** | **只读探索子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（按配置与网络开关可见） | `assign_work`, `propose_workspace`, `accept_result`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `ask_question` |
+| **`WorkspaceWork`** | 全部当前工作区可见的 **13 内置工具**（受 `Plan/Ask/Bypass` 与沙箱上限约束） | `claim_completion`, `revise_local_plan`, `spawn_agent`, `assign_work`, `propose_workspace`, `produce_deliverable`, `declare_dependency`, `send_message`, `wait`, `ask_question` |
+| **`ReadOnlySubagent`** | **严格只读子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（**物理屏蔽一切写工具与 `shell`**；支持 `.arbor/agents/*.md` 角色画像） | 仅返回调查结果控制出口 |
 | **`Verifier`** | **防篡改验证子集**：`read@2`, `list@2`, `glob@1`, `grep@1` + 临时副本内的 `shell@3`（**严禁暴露 `write`/`edit`/`patch`/`delete`/`move`**） | `conclude_verification` |
 | **`WorkspaceInput`** | 只读文件查看：`read@2`, `list@2` | `accept_result`, `send_message`, `assign_work`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox` |
 
@@ -198,6 +200,7 @@ export type ExecutionEpisodeBinding =
 | `shell@3` | `["shell:exec"]` | **`NonIdempotent`** | 在 `SandboxProcessPort` 中运行 `bash -lc`；返回 `{ exitCode, stdout, stderr, stdoutRef, stderrRef, truncated }`（短输出直接内联，超长写入 Blob 引用）；中断超时进入 `OutcomeUnknown` 严禁自动重放 |
 | `fetch@1` | **`["net:read"]`** | `ReadOnly` | 宿主受信无登录态 HTTP/HTTPS 只读抓取；逐跳重验 DNS/IP 阻断私网/回环/宿主机/`file://`，上限 2 MiB / 30s，结果标记 `ExternalUntrustedWebContent`；工作区禁网时拒绝 |
 | `websearch@1` | **`["net:read"]`** | `ReadOnly` | 使用用户自配搜索服务 API Key 查询（未配 Key 时对模型隐藏）；记录服务商与来源 URL，结果 URL 不豁免后续 `fetch@1` 校验；工作区禁网时拒绝 |
+| `load_skill@1` | `["fs:read"]` | `ReadOnly` | 按需渐进加载已发现技能（全局与工作区 `.arbor/skills` / `.claude/skills`）的 `SKILL.md` 正文与技能目录引用列表，结果编译为 `A5` 非覆盖指导 |
 
 ### 4.3 `Ask` 模式 `shell` 风险分类与去脱敏审批投影
 

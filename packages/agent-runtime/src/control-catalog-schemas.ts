@@ -419,6 +419,13 @@ export const SPAWN_SPECIALIST_SCHEMA = JSON.stringify({
       items: { type: "string" },
       description: "Optional constraints the specialist must respect.",
     },
+    agentProfile: {
+      type: "string",
+      minLength: 1,
+      maxLength: 128,
+      description:
+        "Optional custom read-only subagent role profile name from .arbor/agents/*.md.",
+    },
   },
   required: ["mission"],
 });
@@ -547,5 +554,43 @@ export const CONCLUDE_VERIFICATION_SCHEMA = JSON.stringify({
       },
     },
     summary: { type: "string", minLength: 1 },
+  },
+});
+
+export const ASK_QUESTION_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  required: ["questions"],
+  properties: {
+    questions: {
+      type: "array",
+      minItems: 1,
+      maxItems: 4,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "question", "options"],
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: 64 },
+          question: { type: "string", minLength: 1, maxLength: 500 },
+          multiSelect: { type: "boolean" },
+          options: {
+            type: "array",
+            minItems: 2,
+            maxItems: 8,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label"],
+              properties: {
+                label: { type: "string", minLength: 1, maxLength: 160 },
+                description: { type: "string", maxLength: 300 },
+                recommended: { type: "boolean" },
+              },
+            },
+          },
+        },
+      },
+    },
   },
 });

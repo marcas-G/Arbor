@@ -18,6 +18,7 @@ import { useI18n } from "../i18n/I18nProvider.js";
 import { BootstrapPage } from "../pages/bootstrap/BootstrapPage.js";
 import { usePath } from "../providers/AppProviders.js";
 import { useSession } from "../session/SessionContext.js";
+import { CommandPaletteDialog } from "./CommandPaletteDialog.js";
 import { DisconnectedBanner } from "./DisconnectedBanner.js";
 import { MobileTabbar } from "./MobileTabbar.js";
 import { ProjectPanel } from "./ProjectPanel.js";
@@ -130,6 +131,10 @@ export function AppShell({
         route={route}
         onClose={() => setProjectPanelOpen(false)}
         onProjectCreated={projectCreated}
+      />
+      <CommandPaletteDialog
+        projectId={route?.projectId ?? session.projectId}
+        token={session.token}
       />
     </div>
   );

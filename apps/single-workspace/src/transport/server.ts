@@ -28,11 +28,27 @@ import {
 } from "./server/local-routes.js";
 import { attachWebSocketUpgradeHandler } from "./server/websocket-upgrade.js";
 import {
+  handleBatch4PlatformRoute,
+  isBatch4PlatformRoute,
+} from "./v1-batch4-platform-handlers.js";
+import {
+  handleMcpHooksTerminalRoute,
+  isMcpHooksTerminalRoute,
+} from "./v1-mcp-hooks-terminal-handlers.js";
+import {
   handleV1Request,
   isLoopbackListenerHost,
   readJsonBody as readBody,
   sendJson,
 } from "./v1-routes.js";
+import {
+  handleWorkspaceFilesFinOpsRoute,
+  isWorkspaceFilesFinOpsRoute,
+} from "./v1-workspace-files-handlers.js";
+import {
+  handleWorkspaceInteractionRoute,
+  isWorkspaceInteractionRoute,
+} from "./v1-workspace-interactions-handlers.js";
 
 export type { WebTransportConfig, WebTransportHandle };
 
@@ -82,6 +98,50 @@ export const startWebTransport = async (
 
       if (path === "/api/v1" || path.startsWith("/api/v1/")) {
         await handleV1Request(request, response, path, method, config);
+        return;
+      }
+
+      if (isWorkspaceFilesFinOpsRoute(path)) {
+        await handleWorkspaceFilesFinOpsRoute(
+          request,
+          response,
+          path,
+          method,
+          config,
+        );
+        return;
+      }
+
+      if (isMcpHooksTerminalRoute(path)) {
+        await handleMcpHooksTerminalRoute(
+          request,
+          response,
+          path,
+          method,
+          config,
+        );
+        return;
+      }
+
+      if (isBatch4PlatformRoute(path)) {
+        await handleBatch4PlatformRoute(
+          request,
+          response,
+          path,
+          method,
+          config,
+        );
+        return;
+      }
+
+      if (isWorkspaceInteractionRoute(path)) {
+        await handleWorkspaceInteractionRoute(
+          request,
+          response,
+          path,
+          method,
+          config,
+        );
         return;
       }
 

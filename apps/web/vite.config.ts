@@ -49,6 +49,10 @@ export default defineConfig({
         target: "http://127.0.0.1:8787",
         changeOrigin: false,
       },
+      "/host-workspace": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: false,
+      },
       "/host-preview": {
         target: "http://127.0.0.1:8787",
         changeOrigin: false,

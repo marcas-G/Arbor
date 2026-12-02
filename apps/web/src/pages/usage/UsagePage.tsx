@@ -14,7 +14,9 @@ import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import { useSession } from "../../session/SessionContext.js";
 import { UsageView } from "../../views/UsageView.js";
+import { FinOpsBudgetCard } from "./FinOpsBudgetCard.js";
 import styles from "./usage.styles.js";
 
 export function UsagePage({
@@ -23,6 +25,7 @@ export function UsagePage({
   readonly route: Extract<Route, { name: "usage" }>;
 }) {
   const { t } = useI18n();
+  const { token } = useSession();
   const [groupBy, setGroupBy] = useState<UsageReq["groupBy"]>("workspace");
   const query = useViewQuery("usage", {
     projectId: route.projectId as never,
@@ -62,6 +65,7 @@ export function UsagePage({
           />
         )}
       </Card>
+      <FinOpsBudgetCard token={token} />
     </div>
   );
 }

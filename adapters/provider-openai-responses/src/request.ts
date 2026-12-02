@@ -21,6 +21,7 @@ const OPENAI_RESPONSES_COMPATIBILITY = {
     "ToolResult",
     "ControlResult",
     "ContextUpdate",
+    "AttachmentRef",
     "ReasoningAttachment",
   ],
 } as const satisfies PortableRequestCompatibility;
@@ -152,8 +153,53 @@ const lowerSingleItem = (
         content: `[Context ${item.updateKind} ${item.sourceRef}@${item.revision}]\n${item.text}`,
       };
     case "CompactionCheckpoint":
-    case "AttachmentRef":
       throw new OpenAIResponsesSdkError(400, "portable_request_incompatible");
+    case "AttachmentRef": {
+      if (
+        typeof item.base64Data === "string" &&
+        item.base64Data.length > 0 &&
+        (item.mediaType === "image/png" ||
+          item.mediaType === "image/jpeg" ||
+          item.mediaType === "image/webp" ||
+          item.mediaType === "image/gif")
+      ) {
+        return {
+          type: "message",
+          role: "user",
+          content: [
+            {
+              type: "input_image",
+              image_url: `data:${item.mediaType};base64,${item.base64Data}`,
+            },
+          ],
+        };
+      }
+      if (
+        typeof item.base64Data === "string" &&
+        item.base64Data.length > 0 &&
+        item.mediaType === "application/pdf"
+      ) {
+        return {
+          type: "message",
+          role: "user",
+          content: [
+            {
+              type: "input_file",
+              filename: item.filename ?? "document.pdf",
+              file_data: `data:application/pdf;base64,${item.base64Data}`,
+            },
+          ],
+        };
+      }
+      if (typeof item.textExcerpt === "string" && item.textExcerpt.length > 0) {
+        return {
+          type: "message",
+          role: "user",
+          content: `[Attachment ${item.filename ?? item.ref} (${item.mediaType})]\n${item.textExcerpt}`,
+        };
+      }
+      throw new OpenAIResponsesSdkError(400, "portable_request_incompatible");
+    }
     case "ReasoningAttachment":
       throw new OpenAIResponsesSdkError(
         400,

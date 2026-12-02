@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -5,6 +6,7 @@ import {
   openSync,
   readFileSync,
 } from "node:fs";
+import { extname } from "node:path";
 import { Effect } from "effect";
 import { boundedJsonObservation, truncateHeadTail } from "../runtime/errors.js";
 import type { ToolExecutionResult, ToolExecutor } from "../runtime.js";
@@ -14,6 +16,65 @@ import { executeFilesystemTool } from "./filesystem-result.js";
 /** Same single-file ceiling as the grep walker: a workspace-local file the
  * model asks to read must not be able to exhaust daemon memory. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_INLINE_MEDIA_BYTES = 512 * 1024;
+
+const BINARY_MEDIA_MIME: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".pdf": "application/pdf",
+};
+
+const formatNotebookContent = (rawJson: string): string => {
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      cells?: ReadonlyArray<{
+        cell_type?: string;
+        source?: string | ReadonlyArray<string>;
+        outputs?: ReadonlyArray<{
+          text?: string | ReadonlyArray<string>;
+          data?: Readonly<Record<string, string | ReadonlyArray<string>>>;
+        }>;
+      }>;
+    };
+    if (!Array.isArray(parsed.cells)) return rawJson;
+    return parsed.cells
+      .map((cell, index) => {
+        const src = Array.isArray(cell.source)
+          ? cell.source.join("")
+          : (cell.source ?? "");
+        const header = `### Cell ${index + 1} [${cell.cell_type ?? "code"}]`;
+        const outputLines = (cell.outputs ?? [])
+          .map(
+            (out: {
+              text?: string | ReadonlyArray<string>;
+              data?: Readonly<Record<string, string | ReadonlyArray<string>>>;
+            }): string => {
+              if (out.text !== undefined) {
+                return typeof out.text === "string"
+                  ? out.text
+                  : out.text.join("");
+              }
+              const plain = out.data?.["text/plain"];
+              return plain !== undefined
+                ? typeof plain === "string"
+                  ? plain
+                  : plain.join("")
+                : "";
+            },
+          )
+          .filter((s: string) => s.length > 0);
+        return outputLines.length > 0
+          ? `${header}\n${src}\n--- Output ---\n${outputLines.join("\n")}`
+          : `${header}\n${src}`;
+      })
+      .join("\n\n");
+  } catch {
+    return rawJson;
+  }
+};
 
 const formatNumberedLines = (
   text: string,
@@ -88,7 +149,41 @@ export const readExecutor: ToolExecutor = {
                 resultRef: null,
               };
             }
-            content = readFileSync(descriptor, "utf8");
+            const ext = extname(resolved).toLowerCase();
+            const mediaMime = BINARY_MEDIA_MIME[ext];
+            if (mediaMime !== undefined) {
+              const rawBytes = readFileSync(descriptor);
+              const digest = createHash("sha256")
+                .update(rawBytes)
+                .digest("hex");
+              const inlineAllowed =
+                rawBytes.byteLength <= MAX_INLINE_MEDIA_BYTES;
+              const mediaPayload = {
+                text: JSON.stringify({
+                  mediaType: mediaMime,
+                  byteSize: rawBytes.byteLength,
+                  sha256: digest,
+                  inlineIncluded: inlineAllowed,
+                  ...(inlineAllowed
+                    ? { base64Data: rawBytes.toString("base64") }
+                    : {}),
+                }),
+                truncated: !inlineAllowed,
+                byteSize: rawBytes.byteLength,
+              };
+              const raw = JSON.stringify(mediaPayload);
+              return {
+                settlement: { _tag: "Success" },
+                observation: boundedJsonObservation(
+                  () => ({ value: mediaPayload, truncated: !inlineAllowed }),
+                  { fullRawText: raw },
+                ),
+                resultRef: null,
+              };
+            }
+            const rawText = readFileSync(descriptor, "utf8");
+            content =
+              ext === ".ipynb" ? formatNotebookContent(rawText) : rawText;
           } finally {
             closeSync(descriptor);
           }

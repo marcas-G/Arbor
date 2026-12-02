@@ -26,6 +26,7 @@ const visibleNames = (shell = false, webSearch = false) =>
   [
     "read",
     "list",
+    "load_skill",
     "patch",
     "edit",
     "delete",
@@ -33,7 +34,9 @@ const visibleNames = (shell = false, webSearch = false) =>
     "fetch",
     ...(webSearch ? ["websearch"] : []),
     ...(shell ? ["shell"] : []),
-    ...(process.platform === "linux" ? ["write", "glob", "grep"] : []),
+    ...(process.platform === "linux"
+      ? ["write", "glob", "grep", "multi_edit"]
+      : []),
   ].sort();
 
 const emptyRegistry = Layer.succeed(ProjectToolRegistry, {
@@ -190,7 +193,9 @@ describe("tool catalog", () => {
       "glob",
       "grep",
       "list",
+      "load_skill",
       "move",
+      "multi_edit",
       "patch",
       "read",
       "shell",
@@ -265,10 +270,12 @@ describe("tool catalog", () => {
       glob: "ReadOnly",
       grep: "ReadOnly",
       edit: "Idempotent",
+      multi_edit: "Idempotent",
       delete: "Idempotent",
       move: "Idempotent",
       fetch: "ReadOnly",
       websearch: "ReadOnly",
+      load_skill: "ReadOnly",
     });
     expect(SHELL_DEFINITION.version).toBe("3");
     expect(SHELL_DEFINITION.hash).not.toBe(LEGACY_SHELL_DEFINITION.hash);

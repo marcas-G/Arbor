@@ -1,0 +1,99 @@
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import type {
+  ClarificationQuestionItem,
+  ClarificationRequestDto,
+} from "@arbor/api-contracts";
+
+interface PersistedClarificationsFile {
+  readonly requests: ReadonlyArray<ClarificationRequestDto>;
+}
+
+export interface ClarificationStore {
+  readonly create: (input: {
+    readonly workspaceId: string;
+    readonly executionId?: string;
+    readonly questions: ReadonlyArray<ClarificationQuestionItem>;
+  }) => ClarificationRequestDto;
+  readonly listForWorkspace: (
+    workspaceId: string,
+  ) => ReadonlyArray<ClarificationRequestDto>;
+  readonly answer: (input: {
+    readonly workspaceId: string;
+    readonly requestId: string;
+    readonly answers: Readonly<Record<string, ReadonlyArray<string>>>;
+  }) => ClarificationRequestDto | null;
+}
+
+export const makeClarificationStore = (dataDir: string): ClarificationStore => {
+  const filePath = join(dataDir, "clarification-requests.json");
+
+  const readAll = (): ClarificationRequestDto[] => {
+    if (!existsSync(filePath)) return [];
+    try {
+      const parsed = JSON.parse(
+        readFileSync(filePath, "utf8"),
+      ) as PersistedClarificationsFile;
+      return Array.isArray(parsed.requests) ? [...parsed.requests] : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const writeAll = (requests: ReadonlyArray<ClarificationRequestDto>): void => {
+    mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
+    const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+    writeFileSync(tmp, `${JSON.stringify({ requests }, null, 2)}\n`, {
+      mode: 0o600,
+      encoding: "utf8",
+    });
+    renameSync(tmp, filePath);
+  };
+
+  return {
+    create: (input) => {
+      const all = readAll();
+      const created: ClarificationRequestDto = {
+        requestId: `clr_${randomUUID()}`,
+        workspaceId: input.workspaceId,
+        ...(input.executionId !== undefined
+          ? { executionId: input.executionId }
+          : {}),
+        status: "Pending",
+        createdAt: new Date().toISOString(),
+        questions: input.questions.slice(0, 4),
+      };
+      all.push(created);
+      writeAll(all.slice(-200));
+      return created;
+    },
+    listForWorkspace: (workspaceId) =>
+      readAll().filter((entry) => entry.workspaceId === workspaceId),
+    answer: ({ workspaceId, requestId, answers }) => {
+      const all = readAll();
+      const index = all.findIndex(
+        (entry) =>
+          entry.workspaceId === workspaceId && entry.requestId === requestId,
+      );
+      if (index === -1) return null;
+      const existing = all[index];
+      if (existing === undefined) return null;
+      const updated: ClarificationRequestDto = {
+        ...existing,
+        status: "Answered",
+        answeredAt: new Date().toISOString(),
+        answers,
+      };
+      all[index] = updated;
+      writeAll(all);
+      return updated;
+    },
+  };
+};
