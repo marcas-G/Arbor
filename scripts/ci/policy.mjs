@@ -69,7 +69,7 @@ export const POLICY = {
         "tests/provider-conformance/**",
         "tests/provider-runtime/**",
         "tests/provider-disconnect/**",
-        "planning/testing/provider-qualification/**",
+        "tests/fixtures/provider-qualification/**",
         "tests/providers-tools.test.ts",
         "tests/provider-runtime-policy.test.ts",
         "apps/single-workspace/test/provider-config.test.ts",

@@ -8,10 +8,10 @@ import {
   summarize,
 } from "./inventory-lib.mjs";
 
-test("classification distinguishes authority, evidence and unreviewed planning", () => {
+test("classification distinguishes authority, decisions and unreviewed scratch notes", () => {
   assert.equal(classify("docs/design/x.md"), "normative-design");
-  assert.equal(classify("planning/results/x.md"), "verification-evidence");
-  assert.equal(classify("planning/tasks/x.md"), "planning-review-required");
+  assert.equal(classify("docs/decisions/x.md"), "decision-record");
+  assert.equal(classify(".planning/tasks/x.md"), "planning-review-required");
   assert.equal(classify("packages/domain/test/x.ts"), "test");
 });
 test("module and inventory counts", () => {

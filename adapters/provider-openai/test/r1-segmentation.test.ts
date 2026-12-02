@@ -24,7 +24,7 @@ const ROOT = join(fileURLToPath(import.meta.url), "..", "..", "..", "..");
 const RAW = readFileSync(
   join(
     ROOT,
-    "planning/testing/provider-qualification/dep-env/l3/tool-fragmented-args-raw-wire-evidence.txt",
+    "tests/fixtures/provider-qualification/dep-env/l3/tool-fragmented-args-raw-wire-evidence.txt",
   ),
   "utf8",
 );

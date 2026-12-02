@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const contractPath = fileURLToPath(
-  new URL("../../planning/release/rc-contract.json", import.meta.url),
+  new URL("./rc-contract.json", import.meta.url),
 );
 
 const allowedStatuses = new Set(["OPEN", "PASS", "BLOCKED"]);

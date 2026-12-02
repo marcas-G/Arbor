@@ -14,12 +14,12 @@ Status: Active (enforced alongside live GitHub Branch Protection and Repository 
 | docs/PROJECT_INTENT.md | Product-facing summary; not normative |
 | docs/ARCHITECTURE.md | Current implementation map; not normative |
 | docs/CURRENT_STATE.md | Current implementation and evidence limits |
-| docs/KNOWN_PROBLEMS.md | Current defect inventory, including release blockers |
+| docs/KNOWN_PROBLEMS.md | Historical `KP-000`–`KP-021` redirect index; active defects are tracked in GitHub Issues |
 | docs/OPEN_QUESTIONS.md | Outstanding decisions, not implicit authorization |
 | docs/RELEASE_PROGRESS.md | Release progress and exact qualification limits |
 | AGENTS.md | Agent entry point and existing hard rules |
 | docs/engineering/ | Repository engineering practices; may not change product contracts |
-| planning/ and verification records | Work plans, historical decisions and evidence scoped to their revision |
+| GitHub Issues and CI/release artifacts | Active work tracking and commit-scoped verification evidence (historical `planning/` archives are preserved in git history / `v0.1.0`) |
 
 The project owner (marcas-G) retains manual governance authority. Agents propose, implement and verify within authorized scope; they cannot self-authorize product semantics, broaden permissions, waive an invariant, redefine completion, or claim independent human approval. Package ownership describes technical responsibility, not an additional user or security principal.
 

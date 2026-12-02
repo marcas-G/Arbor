@@ -46,10 +46,7 @@ const selectedCapabilities = catalog.capabilities.filter((capability) =>
 
 const startedAt = new Date();
 const runId = `${startedAt.toISOString().replaceAll(":", "-")}-${randomUUID()}`;
-const reportRoot = resolve(
-  repoRoot,
-  "planning/testing/core-capability/reports",
-);
+const reportRoot = resolve(repoRoot, ".arbor/testing/core-capability/reports");
 const reportPath = join(reportRoot, `capability-${mode}-${runId}.json`);
 const markdownPath = join(reportRoot, `capability-${mode}-${runId}.md`);
 const tempRoot = join(tmpdir(), `arbor-capability-${runId}`);
@@ -58,11 +55,14 @@ mkdirSync(tempRoot, {
 });
 const inventoryPath = resolve(
   repoRoot,
-  "planning/testing/core-capability/suite-evidence-inventory.json",
+  ".arbor/testing/core-capability/suite-evidence-inventory.json",
 );
-const inventory = existsSync(inventoryPath)
-  ? JSON.parse(readFileSync(inventoryPath, "utf8"))
-  : undefined;
+let inventory;
+try {
+  inventory = JSON.parse(readFileSync(inventoryPath, "utf8"));
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
+}
 
 const normalize = (path) => path.split(sep).join("/");
 const unique = (values) => [...new Set(values)];
@@ -203,13 +203,17 @@ const realProviderRuns = new Map();
 const evidenceDirectory = resolve(
   process.env.ARBOR_CAPABILITY_EVIDENCE_DIR?.trim() ||
     providerConfigFile()?.value?.evidenceDir?.trim() ||
-    "planning/testing/core-capability/evidence/real-provider",
+    ".arbor/testing/core-capability/evidence/real-provider",
 );
-const existingEvidence = new Set(
-  existsSync(evidenceDirectory)
-    ? readdirSync(evidenceDirectory).filter((name) => name.endsWith(".json"))
-    : [],
-);
+let existingEvidenceNames = [];
+try {
+  existingEvidenceNames = readdirSync(evidenceDirectory).filter((name) =>
+    name.endsWith(".json"),
+  );
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
+}
+const existingEvidence = new Set(existingEvidenceNames);
 
 if (mode === "real-provider") {
   providerState = configuredProvider();

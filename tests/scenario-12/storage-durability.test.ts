@@ -27,7 +27,7 @@ import { readRepoFile } from "./support.js";
 describe("-acceptance story 6 — storage scale + durability envelope", () => {
   it("story 6: the checked-in assessment yields a verdict and the declared envelope holds", () => {
     const assessment = JSON.parse(
-      readRepoFile("planning/results/P12.storage-assessment.json"),
+      readRepoFile("tests/fixtures/storage/storage-assessment.json"),
     ) as {
       operatingEnvelope: OperatingEnvelope;
       measurements: ReadonlyArray<Measurement>;
@@ -52,7 +52,7 @@ describe("-acceptance story 6 — storage scale + durability envelope", () => {
     );
 
     const artifact = JSON.parse(
-      readRepoFile("planning/results/P12.restore-drill.json"),
+      readRepoFile("tests/fixtures/storage/restore-drill.json"),
     ) as RestoreDrillArtifact;
     expect(artifact.migrationUserVersion).toBe(13);
     expect(

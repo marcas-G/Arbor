@@ -99,7 +99,7 @@ const measurement = (
 describe("§2 StorageScaleAssessment", () => {
   it("checked-in artifact validates, covers every declared dimension, and reproduces its verdict", () => {
     const artifact = JSON.parse(
-      readRepoFile("planning/results/P12.storage-assessment.json"),
+      readRepoFile("tests/fixtures/storage/storage-assessment.json"),
     ) as {
       operatingEnvelope: OperatingEnvelope;
       measurements: ReadonlyArray<Measurement>;
@@ -232,7 +232,7 @@ describe("§2 StorageScaleAssessment", () => {
 
 describe("B-5 executable storage-assessment evidence", () => {
   const artifact = JSON.parse(
-    readRepoFile("planning/results/P12.storage-assessment.json"),
+    readRepoFile("tests/fixtures/storage/storage-assessment.json"),
   ) as StorageAssessmentArtifact;
 
   it("checked-in artifact validates against the full artifact schema (core + harness report)", () => {
@@ -339,7 +339,7 @@ describe("§4 DurabilityEnvelope + restore drill", () => {
 
   it("drill artifact exists; migrationUserVersion === max(P12_MIGRATIONS) === 13; measured RPO/RTO within declared", () => {
     const artifact = JSON.parse(
-      readRepoFile("planning/results/P12.restore-drill.json"),
+      readRepoFile("tests/fixtures/storage/restore-drill.json"),
     ) as RestoreDrillArtifact;
 
     for (const field of [

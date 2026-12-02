@@ -104,7 +104,7 @@ const foundConfig = configPaths.find((candidate) => existsSync(candidate));
 
 const evidenceDir = join(
   root,
-  "planning/testing/core-capability/evidence/real-provider",
+  ".arbor/testing/core-capability/evidence/real-provider",
 );
 let evidenceCount = 0;
 try {

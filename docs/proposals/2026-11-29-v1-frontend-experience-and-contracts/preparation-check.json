@@ -1,7 +1,0 @@
-{
-  "status": "PREPARED_NOT_ACCEPTED",
-  "owners": 7,
-  "proposalSha256": "f38d3db121fd0b5859b8c80ea244c3f71890a116cbdbdf71c32fe0dd9a03626b",
-  "patchSha256": "9e165b65ced34e74ceee117f260cf01b9e1394c428dfe8e96533afc314ed5198",
-  "designFilesModifiedByPreparation": false
-}

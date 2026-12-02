@@ -381,14 +381,17 @@ export function loadL3QualificationSummary(root, l3ManifestPath) {
 
   const dir = join(
     root,
-    "planning/testing/core-capability/evidence/real-provider",
+    ".arbor/testing/core-capability/evidence/real-provider",
   );
-  const evidenceFiles = existsSync(dir)
-    ? readdirSync(dir)
-        .filter((name) => /-L3-REAL-.*\.json$/u.test(name))
-        .sort()
-        .map((name) => relative(root, join(dir, name)).replaceAll("\\", "/"))
-    : [];
+  let evidenceFiles = [];
+  try {
+    evidenceFiles = readdirSync(dir)
+      .filter((name) => /-L3-REAL-.*\.json$/u.test(name))
+      .sort()
+      .map((name) => relative(root, join(dir, name)).replaceAll("\\", "/"));
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
   if (evidenceFiles.length < 3) {
     return {
       status: "NOT_RUN",

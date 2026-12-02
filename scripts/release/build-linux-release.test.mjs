@@ -293,7 +293,7 @@ test("loadL3QualificationSummary and buildReleaseManifest record NOT_RUN honestl
 
     const evidenceDir = join(
       fakeRoot,
-      "planning/testing/core-capability/evidence/real-provider",
+      ".arbor/testing/core-capability/evidence/real-provider",
     );
     mkdirSync(evidenceDir, { recursive: true });
     for (const idx of [1, 2, 3]) {

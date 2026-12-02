@@ -35,7 +35,7 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
   - [06-persistence-recovery-ops.md](design/implementation/domains/06-persistence-recovery-ops.md)
   - [07-transport-and-web-surface.md](design/implementation/domains/07-transport-and-web-surface.md)
 
-> **Historical archives:** `docs/design/implementation/P1`–`P17` and `MAC` are read-only historical phase archives superseded by the `v2.0` design chain.
+> **Historical archives:** Prior pre-`v2.0` phase archives (`P1`–`P17`, `MAC`), proposals, verification reports, and planning records are preserved in git history (tag `v0.1.0`) and superseded by the `v2.0` design chain above.
 
 ## 3. Engineering Practices (`docs/engineering/`)
 
@@ -50,12 +50,12 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 - [engineering/test-effectiveness.md](engineering/test-effectiveness.md) — Proof levels, escape analysis, and test governance
 - [engineering/source-governance-backlog.md](engineering/source-governance-backlog.md) & [engineering/agent-runtime-module-audit.md](engineering/agent-runtime-module-audit.md) — Oversized file and runtime module audits
 
-## 4. Decisions, Proposals, Verification & Research
+## 4. Accepted Decisions (`docs/decisions/`)
 
-- [`docs/decisions/`](decisions/) — Accepted governance decision records (for example, [`2026-12-01-design-v2-convergence.md`](decisions/2026-12-01-design-v2-convergence.md) and [`2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md))
-- [`docs/proposals/`](proposals/) — Design proposals and landing packages reviewed under manual governance
-- [`docs/verification/`](verification/) — Date- and commit-scoped verification reports
-- [`docs/research/`](research/) — Background research notes (non-normative)
+- [`docs/decisions/`](decisions/) — Active current-cycle governance decision records:
+  - [`2026-12-01-design-v2-convergence.md`](decisions/2026-12-01-design-v2-convergence.md) — `v2.0` design-chain convergence decision (SHA-256 pinned by `docs/design/v2-baseline-manifest.json`)
+  - [`2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md) — Backend `v1` product decisions
+  - [`2026-11-29-v1-frontend-product-decisions.md`](decisions/2026-11-29-v1-frontend-product-decisions.md) — Frontend `v1` product decisions
 
 ## 5. Repository-Root Policies & Guides
 

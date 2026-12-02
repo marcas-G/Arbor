@@ -90,7 +90,7 @@ describe("-acceptance story 13 — security hardening + performance", () => {
     ).toBe(true);
 
     const assessment = JSON.parse(
-      readRepoFile("planning/results/P12.storage-assessment.json"),
+      readRepoFile("tests/fixtures/storage/storage-assessment.json"),
     ) as {
       operatingEnvelope: OperatingEnvelope;
       measurements: ReadonlyArray<Measurement>;

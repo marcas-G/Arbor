@@ -98,7 +98,7 @@ test("an additive manifest inherits old passes and executes every new file", () 
       "tests/manifest.json",
       "scripts/testing/check-manifest.mjs",
       "scripts/testing/manifest.test.mjs",
-      "planning/testing/README.md",
+      "docs/engineering/test-effectiveness.md",
       "tests/new.functional.test.ts",
     ],
     currentGitDirty: false,
@@ -189,13 +189,12 @@ test("audited resume-runner changes do not invalidate runtime test evidence", ()
       "scripts/testing/resume-utils.mjs",
       "scripts/testing/resume-utils.test.mjs",
       "scripts/testing/runner-utils.test.mjs",
-      "planning/testing/README.md",
     ],
     currentGitDirty: false,
   });
   assert.equal(plan.compatible, true);
   assert.deepEqual(plan.inheritedFiles, ["tests/a.test.ts"]);
-  assert.equal(plan.ignoredOrchestrationChanges.length, 5);
+  assert.equal(plan.ignoredOrchestrationChanges.length, 4);
 });
 
 test("dirty trees and incompatible manifests never inherit evidence", () => {

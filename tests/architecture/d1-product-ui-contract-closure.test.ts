@@ -67,17 +67,15 @@ describe("D-1 product UI contract closure", () => {
     expect(runtime).not.toContain("children: undefined");
   });
 
-  it("requires the planned Workbench to select its root from the server parent carrier", () => {
-    const implementationSpec = sourceOf(
-      "planning/proposals/web-product-ui/01-implementation-spec.md",
+  it("requires the Workbench to select its root from the server parent carrier", () => {
+    const treePresentation = sourceOf(
+      "apps/web/src/pages/tree/treePresentation.ts",
     );
-    const closure = sourceOf(
-      "planning/proposals/web-product-ui/02-contract-closure.md",
-    );
+    const sideRail = sourceOf("apps/web/src/shell/SideRail.tsx");
 
-    expect(implementationSpec).toContain("parentWorkspaceId === null");
-    expect(closure).toContain("parentWorkspaceId === null");
-    expect(implementationSpec).not.toContain("nodes[0]");
-    expect(closure).not.toContain("nodes[0]");
+    expect(treePresentation).toContain("parentWorkspaceId === null");
+    expect(sideRail).toContain("parentWorkspaceId === null");
+    expect(treePresentation).not.toContain("nodes[0]");
+    expect(sideRail).not.toContain("nodes[0]");
   });
 });

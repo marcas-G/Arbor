@@ -46,7 +46,7 @@ export const evidenceDirectory = (): string => {
   const resolved = resolveProviderConfig();
   return resolve(
     resolved.evidenceDir ??
-      "planning/testing/core-capability/evidence/real-provider",
+      ".arbor/testing/core-capability/evidence/real-provider",
   );
 };
 

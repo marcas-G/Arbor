@@ -109,8 +109,12 @@
       "lanes": ["quick", "core", "process", "ui", "provider", "package"]
     },
     {
-      "pattern": "planning/testing/**",
-      "lanes": ["quick", "core", "process", "ui", "provider", "package"]
+      "pattern": "tests/fixtures/provider-qualification/**",
+      "lanes": ["provider"]
+    },
+    {
+      "pattern": "tests/fixtures/storage/**",
+      "lanes": ["core"]
     },
     {
       "pattern": "package.json",

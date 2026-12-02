@@ -552,7 +552,7 @@ describe("E4a/E5 — dep-openai-compat-echo qualification", () => {
     const deployment = JSON.parse(
       readFileSync(
         new URL(
-          "../../planning/testing/provider-qualification/dep-openai-compat-echo/deployment.json",
+          "../fixtures/provider-qualification/dep-openai-compat-echo/deployment.json",
           import.meta.url,
         ),
         "utf8",
@@ -575,7 +575,7 @@ describe("E4a/E5 — dep-openai-compat-echo qualification", () => {
     const qualification = JSON.parse(
       readFileSync(
         new URL(
-          "../../planning/testing/provider-qualification/dep-openai-compat-echo/qualification.json",
+          "../fixtures/provider-qualification/dep-openai-compat-echo/qualification.json",
           import.meta.url,
         ),
         "utf8",
@@ -592,7 +592,7 @@ describe("E5 — dep-env qualification", () => {
     const deployment = JSON.parse(
       readFileSync(
         new URL(
-          "../../planning/testing/provider-qualification/dep-env/deployment.json",
+          "../fixtures/provider-qualification/dep-env/deployment.json",
           import.meta.url,
         ),
         "utf8",
@@ -612,7 +612,7 @@ describe("E5 — dep-env qualification", () => {
     const qualification = JSON.parse(
       readFileSync(
         new URL(
-          "../../planning/testing/provider-qualification/dep-env/qualification.json",
+          "../fixtures/provider-qualification/dep-env/qualification.json",
           import.meta.url,
         ),
         "utf8",

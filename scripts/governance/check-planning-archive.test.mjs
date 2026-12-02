@@ -5,59 +5,14 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   checkPlanningArchive,
-  FROZEN_PLANNING_GAP_FILES,
   findOpenGapStatusInDoc,
   stripHtmlCommentBlocks,
   validateKnownProblemsStub,
 } from "./check-planning-archive.mjs";
 
-function buildValidArchiveFixture(dir) {
-  const gapsDir = join(dir, "planning", "gaps");
-  const releaseDir = join(dir, "planning", "release");
+function buildValidRepoFixture(dir) {
   const docsDir = join(dir, "docs");
-  mkdirSync(gapsDir, { recursive: true });
-  mkdirSync(releaseDir, { recursive: true });
   mkdirSync(docsDir, { recursive: true });
-
-  writeFileSync(
-    join(gapsDir, "README.md"),
-    [
-      "# Design Gaps (Frozen Historical Archive)",
-      "",
-      "| ID | Title | Owning design doc | Affected tasks | Status |",
-      "|---|---|---|---|---|",
-      "| DG-01 | Sample | DID | task | RESOLVED |",
-    ].join("\n"),
-    "utf8",
-  );
-
-  for (const filename of FROZEN_PLANNING_GAP_FILES) {
-    writeFileSync(
-      join(gapsDir, filename),
-      [
-        `# ${filename}`,
-        "",
-        "> [!NOTE]",
-        "> **Archived Design Gap (2026-11-29)**: Historical record.",
-        "",
-        "## Status",
-        "",
-        "CLOSED — verified in code.",
-      ].join("\n"),
-      "utf8",
-    );
-  }
-
-  writeFileSync(
-    join(releaseDir, "full-delivery-gap-and-acceptance-matrix.md"),
-    [
-      "# Full Delivery Gap and Acceptance Matrix",
-      "",
-      "Status: **CLOSED / ARCHIVED — superseded by GitHub Milestones and Issues.**",
-    ].join("\n"),
-    "utf8",
-  );
-
   writeFileSync(
     join(docsDir, "KNOWN_PROBLEMS.md"),
     [
@@ -75,71 +30,44 @@ function buildValidArchiveFixture(dir) {
   );
 }
 
-test("live repository satisfies planning/gaps archive and KNOWN_PROBLEMS stub invariants", () => {
+test("live repository keeps retired planning/ archive absent and KNOWN_PROBLEMS stub valid", () => {
   const result = checkPlanningArchive();
   assert.equal(result.ok, true, result.errors.join("\n"));
-  assert.equal(result.gapFileCount, 44);
+  assert.equal(result.gapFileCount, 0);
 });
 
-test("checkPlanningArchive rejects newly added gap files, OPEN gap statuses, and missing archival stamps", () => {
+test("checkPlanningArchive rejects reintroducing planning/ or missing KNOWN_PROBLEMS stub", () => {
   const dir = mkdtempSync(join(tmpdir(), "arbor-planning-archive-"));
   try {
-    buildValidArchiveFixture(dir);
+    buildValidRepoFixture(dir);
     assert.equal(checkPlanningArchive({ rootDir: dir }).ok, true);
 
-    // 1. Reject adding a new phase-numbered gap doc beyond the frozen 44-file set
-    const extraGapPath = join(dir, "planning", "gaps", "NEW-DG-99-drift.md");
+    // 1. Reject reintroducing the retired planning/ archive directory
+    const planningGapsDir = join(dir, "planning", "gaps");
+    mkdirSync(planningGapsDir, { recursive: true });
     writeFileSync(
-      extraGapPath,
-      "# NEW-DG-99\n\n> **Archived Design Gap**\n\nStatus: CLOSED\n",
+      join(planningGapsDir, "NEW-DG-99-drift.md"),
+      "# NEW-DG-99\n",
       "utf8",
     );
-    const withExtra = checkPlanningArchive({ rootDir: dir });
-    assert.equal(withExtra.ok, false);
+    const withPlanning = checkPlanningArchive({ rootDir: dir });
+    assert.equal(withPlanning.ok, false);
     assert.ok(
-      withExtra.errors.some((err) =>
-        err.includes("new file added to frozen planning/gaps/ archive"),
+      withPlanning.errors.some((err) =>
+        err.includes(
+          "retired planning/ archive directory must not be reintroduced",
+        ),
       ),
     );
-    rmSync(extraGapPath);
+    rmSync(join(dir, "planning"), { recursive: true, force: true });
 
-    // 2. Reject any gap doc flipped back to Status: OPEN (both English and Chinese headers)
-    const sampleGap = join(
-      dir,
-      "planning",
-      "gaps",
-      FROZEN_PLANNING_GAP_FILES[0],
-    );
-    writeFileSync(
-      sampleGap,
-      [
-        "# Sample Gap",
-        "",
-        "> **Archived Design Gap (2026-11-29)**",
-        "",
-        "状态：**OPEN / 需人工治理**",
-      ].join("\n"),
-      "utf8",
-    );
-    const withOpenGap = checkPlanningArchive({ rootDir: dir });
-    assert.equal(withOpenGap.ok, false);
+    // 2. Reject missing docs/KNOWN_PROBLEMS.md governance stub
+    rmSync(join(dir, "docs", "KNOWN_PROBLEMS.md"));
+    const missingStub = checkPlanningArchive({ rootDir: dir });
+    assert.equal(missingStub.ok, false);
     assert.ok(
-      withOpenGap.errors.some((err) =>
-        err.includes("declares active OPEN status"),
-      ),
-    );
-
-    // 3. Reject missing archival banner
-    writeFileSync(
-      sampleGap,
-      "# Sample Gap\n\nStatus: **CLOSED — resolved**\n",
-      "utf8",
-    );
-    const missingBanner = checkPlanningArchive({ rootDir: dir });
-    assert.equal(missingBanner.ok, false);
-    assert.ok(
-      missingBanner.errors.some((err) =>
-        err.includes("missing its Archived Design Gap header"),
+      missingStub.errors.some((err) =>
+        err.includes("missing docs/KNOWN_PROBLEMS.md governance stub"),
       ),
     );
   } finally {

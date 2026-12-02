@@ -19,7 +19,7 @@ import {
  * Real-endpoint L3 oracles over the 12 frozen capability dimensions, three
  * runs each. NOT part of `pnpm check` (tests/capability/real-provider/** is
  * excluded): a governance-triggered activity. Evidence artifacts are written
- * verbatim under planning/testing/provider-qualification/dep-env/l3/.
+ * verbatim under .arbor/testing/provider-qualification/dep-env/l3/.
  *
  * Rules (frozen): no capability is promoted from its declaration without a
  * passing oracle; absent provider capabilities are UNSUPPORTED by wire
@@ -29,7 +29,7 @@ import {
 const ROOT = join(fileURLToPath(import.meta.url), "..", "..", "..", "..");
 const EVIDENCE_DIR = join(
   ROOT,
-  "planning/testing/provider-qualification/dep-env/l3",
+  ".arbor/testing/provider-qualification/dep-env/l3",
 );
 mkdirSync(EVIDENCE_DIR, { recursive: true });
 
