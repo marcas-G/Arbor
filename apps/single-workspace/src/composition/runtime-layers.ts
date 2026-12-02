@@ -355,7 +355,9 @@ export const assembleDaemonAndTransportLayers = (params: {
             onFailure: () => [],
             onSuccess: (found) => {
               if (Option.isNone(found)) return [];
-              const address = found.value.resourceBoundary.addresses.find(
+              const addresses = found.value.resourceBoundary?.addresses;
+              if (!Array.isArray(addresses)) return [];
+              const address = addresses.find(
                 (entry) =>
                   (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
                   typeof entry.path === "string" &&

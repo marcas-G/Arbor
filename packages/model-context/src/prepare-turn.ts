@@ -171,10 +171,10 @@ export const ModelContextLive: Layer.Layer<
           }
         }
 
-        const availableSkills = yield* skills.available(
-          input.binding,
-          input.workspaceId,
-        );
+        const availableSkills =
+          typeof skills.available === "function"
+            ? yield* skills.available(input.binding, input.workspaceId)
+            : [];
         if (availableSkills.length > 0) {
           const catalogEntries: Array<{
             readonly skillId: string;

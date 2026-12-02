@@ -305,8 +305,11 @@ export const makeSpawnReadOnlySubagentHandler = (
             onSuccess: (found) => found,
           },
         );
-        const rootAddress = Option.isSome(workspaceRecord)
-          ? workspaceRecord.value.resourceBoundary.addresses.find(
+        const workspaceAddresses = Option.isSome(workspaceRecord)
+          ? workspaceRecord.value.resourceBoundary?.addresses
+          : undefined;
+        const rootAddress = Array.isArray(workspaceAddresses)
+          ? workspaceAddresses.find(
               (entry) =>
                 (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
                 typeof entry.path === "string" &&

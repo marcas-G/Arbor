@@ -66,12 +66,22 @@ const filesystemToolNames =
         "glob",
         "grep",
         "list",
+        "load_skill",
         "move",
         "patch",
         "read",
         "write",
       ]
-    : ["delete", "edit", "fetch", "list", "move", "patch", "read"];
+    : [
+        "delete",
+        "edit",
+        "fetch",
+        "list",
+        "load_skill",
+        "move",
+        "patch",
+        "read",
+      ];
 
 const refOf = (name: string): ToolDefinitionRef => {
   const found = BUILTIN_TOOLS.find((tool) => tool.name === name);
@@ -289,6 +299,7 @@ describe("compiler emits real tool metadata (CI-6)", () => {
       "glob",
       "grep",
       "list",
+      "load_skill",
       "move",
       "patch",
       "read",
