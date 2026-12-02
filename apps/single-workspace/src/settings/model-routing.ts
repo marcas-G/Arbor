@@ -100,7 +100,30 @@ export const discoverOllamaModels = async (
 }> => {
   const fetchFn: OllamaFetch =
     fetchImpl ?? ((url, init) => fetch(url, init) as ReturnType<OllamaFetch>);
-  const endpoint = `${baseUrl.replace(/\/+$/u, "")}/api/tags`;
+  let port = 11434;
+  try {
+    const parsed = new URL(baseUrl);
+    if (
+      parsed.hostname !== "127.0.0.1" &&
+      parsed.hostname !== "localhost" &&
+      parsed.hostname !== "::1"
+    ) {
+      return { reachable: false, models: [] };
+    }
+    if (parsed.port.length > 0) {
+      const candidate = Number.parseInt(parsed.port, 10);
+      if (
+        Number.isSafeInteger(candidate) &&
+        candidate >= 1 &&
+        candidate <= 65535
+      ) {
+        port = candidate;
+      }
+    }
+  } catch {
+    return { reachable: false, models: [] };
+  }
+  const endpoint = `http://127.0.0.1:${String(port)}/api/tags`;
   try {
     const res = await fetchFn(endpoint, {
       method: "GET",

@@ -34,7 +34,7 @@ export const queryGlobalSearch = async (
     return { query, hits: [] };
   }
   const limit = Math.max(1, Math.min(50, options?.limit ?? 20));
-  const like = `%${query.replace(/[%_]/gu, "\\$&")}%`;
+  const like = `%${query.replace(/[\\%_]/gu, "\\$&")}%`;
   const hits: GlobalSearchHitDto[] = [];
 
   const safeQuery = async <Row extends object>(

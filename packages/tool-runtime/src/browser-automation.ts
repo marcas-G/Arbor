@@ -81,7 +81,11 @@ export const discoverCdpTargets = async (
 ): Promise<ReadonlyArray<CdpTargetInfo>> => {
   const fetchFn: CdpFetch =
     fetchImpl ?? ((url, init) => fetch(url, init) as ReturnType<CdpFetch>);
-  const endpoint = `${cdpHttpBaseUrl.replace(/\/+$/u, "")}/json/list`;
+  let normalizedBase = cdpHttpBaseUrl;
+  while (normalizedBase.endsWith("/")) {
+    normalizedBase = normalizedBase.slice(0, -1);
+  }
+  const endpoint = `${normalizedBase}/json/list`;
   const res = await fetchFn(endpoint, { method: "GET" });
   if (!res.ok) {
     throw new Error(`CDP target discovery failed with HTTP ${res.status}`);

@@ -459,10 +459,13 @@ export const handleWorkspaceFilesFinOpsRoute = async (
         base64Data: body.base64Data,
       });
       sendJson(response, 200, { ok: true, status: 200, body: stored });
-    } catch (error) {
+    } catch {
       sendJson(response, 400, {
         ok: false,
-        problem: { code: "attachment/rejected", message: String(error) },
+        problem: {
+          code: "attachment/rejected",
+          message: "Attachment upload rejected",
+        },
       });
     }
     return true;

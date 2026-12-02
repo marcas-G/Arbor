@@ -187,9 +187,23 @@ export function WorkspaceFileBrowser({
                   </p>
                 ) : null}
                 {selectedFile.encoding === "base64" &&
-                selectedFile.mediaType.startsWith("image/") ? (
+                (selectedFile.mediaType === "image/png" ||
+                  selectedFile.mediaType === "image/jpeg" ||
+                  selectedFile.mediaType === "image/webp" ||
+                  selectedFile.mediaType === "image/gif") &&
+                /^[A-Za-z0-9+/=\r\n]+$/u.test(selectedFile.content) ? (
                   <img
-                    src={`data:${selectedFile.mediaType};base64,${selectedFile.content}`}
+                    src={(() => {
+                      const mime =
+                        selectedFile.mediaType === "image/jpeg"
+                          ? "image/jpeg"
+                          : selectedFile.mediaType === "image/webp"
+                            ? "image/webp"
+                            : selectedFile.mediaType === "image/gif"
+                              ? "image/gif"
+                              : "image/png";
+                      return `data:${mime};base64,${selectedFile.content.replace(/[^A-Za-z0-9+/=]/gu, "")}`;
+                    })()}
                     alt={selectedFile.path}
                     className="max-h-72 max-w-full rounded object-contain"
                   />

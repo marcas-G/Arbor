@@ -389,12 +389,12 @@ export const handleWorkspaceInteractionRoute = async (
       try {
         const updated = store.update(decoded.value);
         sendJson(response, 200, { ok: true, status: 200, body: updated });
-      } catch (error) {
+      } catch {
         sendJson(response, 400, {
           ok: false,
           problem: {
             code: "notifications/invalid-webhook-url",
-            message: String(error),
+            message: "Invalid notification webhook URL",
           },
         });
       }

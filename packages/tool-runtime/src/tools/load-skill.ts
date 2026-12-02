@@ -38,10 +38,16 @@ export const parseSkillFrontmatter = (
   let name: string | undefined;
   let description: string | undefined;
   for (const line of frontmatter.split(/\r?\n/u)) {
-    const kv = /^([a-zA-Z0-9_-]+)\s*:\s*(.+?)\s*$/u.exec(line);
-    if (kv === null) continue;
-    const key = kv[1]?.toLowerCase();
-    const rawVal = (kv[2] ?? "").replace(/^["']|["']$/gu, "").trim();
+    const colonIndex = line.indexOf(":");
+    if (colonIndex <= 0) continue;
+    const rawKey = line.slice(0, colonIndex).trim();
+    if (!/^[a-zA-Z0-9_-]+$/u.test(rawKey)) continue;
+    const key = rawKey.toLowerCase();
+    const rawVal = line
+      .slice(colonIndex + 1)
+      .trim()
+      .replace(/^["']|["']$/gu, "")
+      .trim();
     if (key === "name" && rawVal.length > 0) name = rawVal;
     if (key === "description" && rawVal.length > 0) description = rawVal;
   }

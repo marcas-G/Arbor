@@ -1,4 +1,13 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { extname, join, relative } from "node:path";
 
 /**
@@ -135,10 +144,9 @@ export const extractSymbolsFromSource = (
         });
         continue;
       }
-      const typeMatch =
-        /^(export\s+)?type\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:<[^>]*>)?\s*=/u.exec(
-          trimmed,
-        );
+      const typeMatch = trimmed.includes("=")
+        ? /^(export\s+)?type\s+([A-Za-z_$][A-Za-z0-9_$]*)/u.exec(trimmed)
+        : null;
       if (typeMatch !== null) {
         symbols.push({
           name: typeMatch[2] ?? "",
@@ -313,15 +321,20 @@ export const buildWorkspaceRepoMap = (
           walk(full, depth + 1);
           continue;
         }
-        if (!st.isFile() || st.size > 256 * 1024) continue;
         if (!SUPPORTED_EXTS.has(extname(name).toLowerCase())) continue;
-        fileCount += 1;
         let text = "";
+        let fd: number | undefined;
         try {
-          text = readFileSync(full, "utf8");
+          fd = openSync(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+          const fdStat = fstatSync(fd);
+          if (!fdStat.isFile() || fdStat.size > 256 * 1024) continue;
+          text = readFileSync(fd, "utf8");
         } catch {
           continue;
+        } finally {
+          if (fd !== undefined) closeSync(fd);
         }
+        fileCount += 1;
         const rel = relative(workspaceRoot, full).replace(/\\/gu, "/");
         for (const sym of extractSymbolsFromSource(rel, text)) {
           if (

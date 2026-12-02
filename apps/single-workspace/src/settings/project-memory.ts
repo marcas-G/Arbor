@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
+  closeSync,
+  constants,
   copyFileSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -148,18 +152,30 @@ export const migrateExternalAgentConfigs = (
     }
   }
   const claudeMd = join(workspaceRoot, "CLAUDE.md");
-  if (existsSync(claudeMd) && statSync(claudeMd).isFile()) {
-    sourcesScanned.push("CLAUDE.md");
-    const content = readFileSync(claudeMd, "utf8").trim();
-    if (content.length > 0) {
-      memoryStore.upsert({
-        id: "migrated-claude-md",
-        category: "convention",
-        title: "Imported from CLAUDE.md",
-        content: content.slice(0, 8000),
-      });
-      memoriesImported += 1;
+  try {
+    const fd = openSync(
+      claudeMd,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
+    try {
+      if (fstatSync(fd).isFile()) {
+        sourcesScanned.push("CLAUDE.md");
+        const content = readFileSync(fd, "utf8").trim();
+        if (content.length > 0) {
+          memoryStore.upsert({
+            id: "migrated-claude-md",
+            category: "convention",
+            title: "Imported from CLAUDE.md",
+            content: content.slice(0, 8000),
+          });
+          memoriesImported += 1;
+        }
+      }
+    } finally {
+      closeSync(fd);
     }
+  } catch {
+    // CLAUDE.md not present or unreadable
   }
 
   // 3. Codex (.codex/instructions.md)

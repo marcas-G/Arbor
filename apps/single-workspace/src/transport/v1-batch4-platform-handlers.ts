@@ -362,11 +362,11 @@ const handleGitPrRoute = async (
       token: body.token,
     });
     sendJson(response, 200, { ok: true, status: 200, body: pr });
-  } catch (error) {
+  } catch {
     sendJson(response, 502, {
       ok: false,
       problem: makeProblem("git/pr-failed", "unavailable", "retryable", {
-        detail: error instanceof Error ? error.message : String(error),
+        detail: "GitHub pull request creation failed",
       }),
     });
   }
