@@ -46,7 +46,7 @@ export type { ProviderRuntimeConfig } from "./runtime/config.js";
 export { decodeContinuationPrefix } from "./runtime/continuation-evidence.js";
 
 export const ProviderRuntimeLive = (
-  config: ProviderRuntimeConfig = {},
+  configInput: ProviderRuntimeConfig | (() => ProviderRuntimeConfig) = {},
 ): Layer.Layer<
   ProviderRuntime,
   never,
@@ -86,6 +86,8 @@ export const ProviderRuntimeLive = (
         input: ProviderRunInput,
       ) =>
         Effect.gen(function* () {
+          const config =
+            typeof configInput === "function" ? configInput() : configInput;
           const callExecutionRepo =
             yield* Effect.serviceOption(ExecutionRepository);
           const executionRepoOption = Option.isSome(callExecutionRepo)

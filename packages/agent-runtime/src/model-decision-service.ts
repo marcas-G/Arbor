@@ -102,7 +102,9 @@ export class ModelDecisionService extends Context.Service<
 >()("arbor/ModelDecisionService") {}
 
 export const ModelDecisionServiceLive = (
-  options: ModelDecisionServiceOptions = {},
+  options:
+    | ModelDecisionServiceOptions
+    | (() => ModelDecisionServiceOptions) = {},
 ): Layer.Layer<
   ModelDecisionService,
   never,
@@ -213,6 +215,8 @@ export const ModelDecisionServiceLive = (
             ): Effect.Effect<ModelDecisionOutcome, ExecutionDriverError> =>
               provideInternalCapabilities(
                 Effect.gen(function* () {
+                  const resolvedOptions =
+                    typeof options === "function" ? options() : options;
                   const outcome = yield* runModelDecision(
                     {
                       input: {
@@ -229,7 +233,7 @@ export const ModelDecisionServiceLive = (
                       works,
                       workspaces,
                       options: {
-                        ...options,
+                        ...resolvedOptions,
                         ...(input.cancellationSignal === undefined
                           ? {}
                           : {
@@ -285,9 +289,12 @@ export const ModelDecisionServiceLive = (
                     // fail closed as ReasoningRoundTripBindingUnavailable.
                     blobs,
                     now: input.now,
-                    ...(options.qualificationProbe === undefined
+                    ...(resolvedOptions.qualificationProbe === undefined
                       ? {}
-                      : { qualificationProbe: options.qualificationProbe }),
+                      : {
+                          qualificationProbe:
+                            resolvedOptions.qualificationProbe,
+                        }),
                   }).pipe(Effect.mapError(foldModelOutputJournalError));
                   return {
                     ...outcome,

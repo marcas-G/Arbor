@@ -7,6 +7,7 @@ import {
 } from "@arbor/environment-resolver-local";
 import {
   DEFAULT_MODEL_CATALOG,
+  ModelCapabilityPortLive,
   resolveModelCatalogEntry,
 } from "@arbor/model-context";
 import {
@@ -76,10 +77,13 @@ import {
   BlobStorePort,
   type Clock,
   type IdGenerator,
+  ModelCapabilityPort,
+  type ModelCapabilityPortService,
   ProviderPort,
   type ProviderPortService,
   type ResolvedModelBinding,
   type RuntimeClock,
+  resolvedModelBindingFingerprint,
   resolveModelBinding,
   SecretMaterial,
   SecretStorePort,
@@ -118,6 +122,7 @@ import {
 import { openNetworkProxyBrokerV2 } from "../transport/network-proxy-broker-v2.js";
 import {
   type ProviderHotReloadController,
+  type ProviderHotReloadSelection,
   providerRegistry,
   type RuntimeLayerInjectionOptions,
   type SecretStoreConfig,
@@ -310,20 +315,46 @@ export const resolveProviderSelection = (
     modelRef,
     modelAdapter,
     deploymentBinding,
+    keylessLoopback,
     provider,
   };
+};
+
+export const wrapModelCapabilityHotReload = (
+  config: SingleWorkspaceConfig,
+  baseLayer: Layer.Layer<ModelCapabilityPort>,
+): Layer.Layer<ModelCapabilityPort> => {
+  const hotReload = config.providerHotReload;
+  if (hotReload?.getModelCapabilityPort === undefined) return baseLayer;
+  return Layer.provide(
+    Layer.effect(
+      ModelCapabilityPort,
+      Effect.gen(function* () {
+        const initial = yield* ModelCapabilityPort;
+        return ModelCapabilityPort.of({
+          resolve: (request) =>
+            (hotReload.getModelCapabilityPort?.() ?? initial).resolve(request),
+        });
+      }),
+    ),
+    baseLayer,
+  );
 };
 
 export const makeProviderHotReloadController =
   (): ProviderHotReloadController => {
     let activeProvider: ProviderPortService | undefined;
     let activeSecretStore: SecretStorePortService | undefined;
+    let activeCapabilityPort: ModelCapabilityPortService | undefined;
+    let activeSelection: ProviderHotReloadSelection | undefined;
     return {
       reloadFromConfigPath: (configPath) => {
         const targetPath = configPath ?? defaultArborConfigPath();
         if (!existsSync(targetPath)) {
           activeProvider = undefined;
           activeSecretStore = undefined;
+          activeCapabilityPort = undefined;
+          activeSelection = undefined;
           return false;
         }
         try {
@@ -354,6 +385,10 @@ export const makeProviderHotReloadController =
             },
             {},
           );
+          const deploymentFingerprint =
+            selection.deploymentBinding === undefined
+              ? undefined
+              : resolvedModelBindingFingerprint(selection.deploymentBinding);
           activeProvider = Effect.runSync(
             Effect.provide(
               Effect.gen(function* () {
@@ -370,6 +405,36 @@ export const makeProviderHotReloadController =
               buildRawSecretStoreLayer(loaded.secretStore),
             ),
           );
+          activeCapabilityPort = Effect.runSync(
+            Effect.provide(
+              Effect.gen(function* () {
+                return yield* ModelCapabilityPort;
+              }),
+              ModelCapabilityPortLive(
+                selection.catalog,
+                selection.deploymentBinding?.deployment.modelRef ??
+                  selection.modelRef,
+                deploymentFingerprint,
+                selection.deploymentBinding?.adapter.profile.capabilityFlags
+                  .supportsContinuation ?? false,
+              ),
+            ),
+          );
+          activeSelection = {
+            catalog: selection.catalog,
+            modelRef: selection.modelRef,
+            protocolFamily: selection.modelAdapter.profile.protocolFamily,
+            providerRef:
+              selection.deploymentBinding?.adapter.adapterId ??
+              selection.modelAdapter.adapterId,
+            deploymentBinding: selection.deploymentBinding,
+            deploymentFingerprint,
+            secretRef: selection.keylessLoopback
+              ? undefined
+              : selection.deploymentBinding?.deployment.secretRef,
+            executionPolicyOverrides:
+              selection.deploymentBinding?.deployment.executionPolicyOverrides,
+          };
           return true;
         } catch {
           return false;
@@ -377,6 +442,8 @@ export const makeProviderHotReloadController =
       },
       getProviderPort: () => activeProvider,
       getSecretStorePort: () => activeSecretStore,
+      getModelCapabilityPort: () => activeCapabilityPort,
+      getActiveSelection: () => activeSelection,
     };
   };
 

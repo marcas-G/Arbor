@@ -23,6 +23,7 @@ import {
   assertReleaseBundleStructure,
   buildBundleReleaseManifest,
   buildReleaseManifest,
+  deployWorkspaceProd,
   loadL3QualificationSummary,
   NODE_VERSION,
   PROVENANCE_FILES,
@@ -694,4 +695,44 @@ test("release workflow pins all actions to 40-char SHAs and wires SLSA provenanc
     workflow,
     /gh attestation verify arbor-\$\{version\}-linux-x64\.tar\.gz --repo marcas-G\/Arbor/u,
   );
+  assert.match(workflow, /warm_dir="\$\{warm_root\}\/deployed"/u);
+});
+
+test("deployWorkspaceProd falls back to --prefer-offline only on ERR_PNPM_NO_OFFLINE_META", () => {
+  withTempDir((dir) => {
+    const deployed = join(dir, "deployed");
+    const offlineCalls = [];
+    const okRes = deployWorkspaceProd(repoRoot, deployed, (args) => {
+      offlineCalls.push(args);
+    });
+    assert.equal(okRes.mode, "offline");
+    assert.equal(offlineCalls.length, 1);
+    assert.ok(offlineCalls[0].includes("--offline"));
+
+    const fallbackCalls = [];
+    const fallbackRes = deployWorkspaceProd(repoRoot, deployed, (args) => {
+      fallbackCalls.push(args);
+      if (args.includes("--offline")) {
+        const err = new Error("pnpm deploy failed");
+        err.stderr = "ERR_PNPM_NO_OFFLINE_META\nmissing offline metadata";
+        throw err;
+      }
+    });
+    assert.equal(fallbackRes.mode, "prefer-offline");
+    assert.equal(fallbackCalls.length, 2);
+    assert.ok(fallbackCalls[0].includes("--offline"));
+    assert.ok(fallbackCalls[1].includes("--prefer-offline"));
+
+    const fatalCalls = [];
+    assert.throws(
+      () =>
+        deployWorkspaceProd(repoRoot, deployed, (args) => {
+          fatalCalls.push(args);
+          const err = new Error("ERR_PNPM_OUTDATED_LOCKFILE");
+          throw err;
+        }),
+      /ERR_PNPM_OUTDATED_LOCKFILE/u,
+    );
+    assert.equal(fatalCalls.length, 1);
+  });
 });

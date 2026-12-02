@@ -1,13 +1,28 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  Principal,
+  ProjectId,
+  parse,
+  SessionId,
+  WorkspaceId,
+} from "@arbor/domain";
 import { DEFAULT_MODEL_CATALOG } from "@arbor/model-context";
 import { secretRef } from "@arbor/ports";
+import { Effect } from "effect";
+import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ensureLegacyProjectResourceSourceFixture } from "../../../tests/support/legacy-project-resource-source.js";
+import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import {
   makeProviderHotReloadController,
   resolveProviderSelection,
 } from "../src/composition/provider-and-repos.js";
+import {
+  buildSingleWorkspaceLayer,
+  ProductionDaemonService,
+} from "../src/index.js";
 import { makeExternalServiceSettings } from "../src/settings/external-service-settings.js";
 import {
   hasConfiguredModel,
@@ -174,4 +189,219 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
       isDefault: true,
     });
   });
+
+  it("applies hot-reloaded modelRef, secretRef, and executionPolicyOverrides on live turns without restart", async () => {
+    const dir = makeTempDir("arbor-hot-reload-live-turn-");
+    const secretFile = join(dir, "provider-deepseek-chat.key");
+    const configPath = join(dir, "arbor.config.json");
+    writeFileSync(secretFile, "sk-hot-reload-live-secret\n", { mode: 0o600 });
+
+    let receivedAuthHeader: string | undefined;
+    let receivedWireModel: string | undefined;
+    const ssePayload = [
+      `data: ${JSON.stringify({
+        id: "chatcmpl-hot-reload",
+        object: "chat.completion.chunk",
+        choices: [
+          {
+            index: 0,
+            delta: { role: "assistant", content: "HOT_RELOAD_OK" },
+            finish_reason: null,
+          },
+        ],
+      })}`,
+      `data: ${JSON.stringify({
+        id: "chatcmpl-hot-reload",
+        object: "chat.completion.chunk",
+        choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 4,
+          total_tokens: 14,
+        },
+      })}`,
+      "data: [DONE]",
+      "",
+    ].join("\n\n");
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) => {
+        const headers = new Headers(init?.headers);
+        receivedAuthHeader = headers.get("authorization") ?? undefined;
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+          model?: string;
+        };
+        receivedWireModel = parsed.model;
+        return new Response(ssePayload, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      });
+
+    const dbFactory = await createCurrentSchemaTestDatabaseFactory({
+      prefix: ".arbor-hot-reload-db-",
+    });
+    const dbFixture = dbFactory.create();
+    const projectId = parse(ProjectId)(
+      "prj_018f2b3c-4d5e-7abc-8def-0123456789b1",
+    );
+    const workspaceId = parse(WorkspaceId)(
+      "ws_018f2b3c-4d5e-7abc-8def-0123456789b1",
+    );
+    const sessionId = parse(SessionId)(
+      "ses_018f2b3c-4d5e-7abc-8def-0123456789b1",
+    );
+
+    try {
+      // Start an unconfigured composition layer (no deployment, no modelRef, no secretRef).
+      const hotReload = makeProviderHotReloadController();
+      expect(hotReload.getActiveSelection?.()).toBeUndefined();
+      const app = buildSingleWorkspaceLayer({
+        databaseFile: dbFixture.databaseFilename,
+        projectId,
+        providerHotReload: hotReload,
+        requireRealProvider: true,
+      });
+
+      const turns = await Effect.runPromise(
+        Effect.provide(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient;
+            yield* sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql.unsafe(
+                  "INSERT INTO projects (project_id, name, root_workspace_id, project_policy, project_policy_revision, default_configuration, environment_ref, lifecycle, revision, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                  [
+                    projectId,
+                    "Hot Reload Project",
+                    workspaceId,
+                    "{}",
+                    0,
+                    "{}",
+                    "local",
+                    "Open",
+                    0,
+                    "2026-12-01T00:00:00.000Z",
+                    "2026-12-01T00:00:00.000Z",
+                  ],
+                );
+                yield* sql.unsafe(
+                  "INSERT INTO sessions (session_id, binding_kind, workspace_id, execution_id, context_epoch, created_at) VALUES (?,?,?,NULL,?,?)",
+                  [
+                    sessionId,
+                    "WorkspacePrimary",
+                    workspaceId,
+                    0,
+                    "2026-12-01T00:00:00.000Z",
+                  ],
+                );
+                yield* sql.unsafe(
+                  "INSERT INTO workspaces (workspace_id, project_id, parent_workspace_id, name, responsibility_definition, responsibility_revision, resource_boundary, resource_boundary_revision, agent_binding, primary_session_id, current_work_id, workspace_policy, workspace_policy_revision, revision, lifecycle, created_at, updated_at) VALUES (?,?,NULL,?,?,?,?,?,?,?,NULL,?,?,?,?,?,?)",
+                  [
+                    workspaceId,
+                    projectId,
+                    "root",
+                    JSON.stringify({
+                      purpose: "Verify first-run hot-reload binding.",
+                      ownedResponsibilities: [],
+                      obligations: [],
+                      includes: [],
+                      excludes: [],
+                      interfaces: [],
+                    }),
+                    0,
+                    JSON.stringify({ addresses: [] }),
+                    0,
+                    "{}",
+                    sessionId,
+                    "{}",
+                    0,
+                    0,
+                    "Active",
+                    "2026-12-01T00:00:00.000Z",
+                    "2026-12-01T00:00:00.000Z",
+                  ],
+                );
+                yield* sql.unsafe(
+                  "INSERT INTO human_messages (message_id, project_id, root_workspace_id, human_principal, body_ref, command_id, fingerprint, state, claimed_by_execution_id, created_at, settled_at, response_body, attempt_no) VALUES (?,?,?,?,?,?,?,'Pending',NULL,?,NULL,NULL,0)",
+                  [
+                    "msg_018f2b3c-4d5e-7abc-8def-0123456789b2",
+                    projectId,
+                    workspaceId,
+                    parse(Principal)("user:local"),
+                    "Say hello after hot-reload",
+                    "cmd_018f2b3c-4d5e-7abc-8def-0123456789b2",
+                    "hot-reload-msg-fp",
+                    "2026-12-01T00:00:00.000Z",
+                  ],
+                );
+                yield* sql.unsafe(
+                  "INSERT INTO conversation_response_jobs (message_id, project_id, root_workspace_id, state, active_execution_id, next_attempt_no, next_eligible_at, attention_reason, last_failure_class, last_failure_fingerprint, policy_version, response_body, response_execution_id, provider_reasoning_json, revision, created_at, updated_at) VALUES (?,?,?,'Queued',NULL,0,NULL,NULL,NULL,NULL,'conversation-retry-v1',NULL,NULL,NULL,0,?,?)",
+                  [
+                    "msg_018f2b3c-4d5e-7abc-8def-0123456789b2",
+                    projectId,
+                    workspaceId,
+                    "2026-12-01T00:00:00.000Z",
+                    "2026-12-01T00:00:00.000Z",
+                  ],
+                );
+              }),
+            );
+            yield* ensureLegacyProjectResourceSourceFixture();
+
+            // Write first-run model config + secret and hot-reload WITHOUT restarting the layer.
+            writeFileSync(
+              configPath,
+              JSON.stringify({
+                provider: {
+                  deploymentId: "deepseek-chat",
+                  protocolFamily: "openai-chat-completions",
+                  modelRef: "deepseek-chat",
+                  endpoint: "https://api.deepseek.com/v1",
+                  wireModelName: "deepseek-chat",
+                  secret: { kind: "file", ref: secretFile, root: dir },
+                  executionPolicyOverrides: { connectTimeoutMs: 45000 },
+                },
+              }),
+            );
+            expect(hotReload.reloadFromConfigPath(configPath)).toBe(true);
+            expect(hotReload.getActiveSelection?.()).toMatchObject({
+              modelRef: "deepseek-chat",
+              providerRef: "provider-openai",
+              protocolFamily: "openai-chat-completions-sse",
+              secretRef: secretFile,
+              executionPolicyOverrides: { connectTimeoutMs: 45000 },
+            });
+
+            const daemon = yield* ProductionDaemonService;
+            yield* daemon.daemon.conversationTick;
+            yield* daemon.daemon.conversationTick;
+
+            return yield* sql.unsafe<{
+              readonly model_ref: string;
+              readonly execution_policy_json: string;
+              readonly finish_reason: string | null;
+            }>(
+              "SELECT model_ref, execution_policy_json, finish_reason FROM provider_turns",
+            );
+          }),
+          app,
+        ),
+      );
+
+      expect(receivedAuthHeader).toBe("Bearer sk-hot-reload-live-secret");
+      expect(receivedWireModel).toBe("deepseek-chat");
+      expect(turns.length).toBeGreaterThanOrEqual(1);
+      expect(turns[0]?.model_ref).toBe("deepseek-chat");
+      expect(turns[0]?.finish_reason?.toLowerCase()).toBe("stop");
+      const policy = JSON.parse(turns[0]?.execution_policy_json ?? "{}") as {
+        connectTimeoutMs?: number;
+      };
+      expect(policy.connectTimeoutMs).toBe(45000);
+    } finally {
+      fetchSpy.mockRestore();
+      dbFixture.cleanup();
+      dbFactory.cleanup();
+    }
+  }, 60_000);
 });
