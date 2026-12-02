@@ -46,6 +46,7 @@ export const resolvePersistenceSqliteDistPath = (root) => {
 export const runUpgradeCli = async ({
   root,
   databaseFile,
+  blobDir,
   url,
   locale = "en",
   checkOnly = false,
@@ -169,6 +170,7 @@ export const runUpgradeCli = async ({
   try {
     const result = await migrator.migrateUserDatabase({
       databaseFile,
+      ...(blobDir !== undefined ? { blobDir } : {}),
       targetReleaseVersion: targetVersion,
     });
     if (json) {
@@ -270,6 +272,7 @@ export const runBackupCli = async ({
   root,
   command,
   databaseFile,
+  blobDir,
   locale = "en",
   from,
   to,
@@ -343,7 +346,11 @@ export const runBackupCli = async ({
       ).href
     );
     if (normalizedCommand === "backup") {
-      const report = await operator.createUserDataBackup(databaseFile, to);
+      const report = await operator.createUserDataBackup(
+        databaseFile,
+        to,
+        blobDir !== undefined ? { blobDir } : {},
+      );
       const sha256 =
         report.files.find((f) => f.path === "arbor.db")?.sha256 ?? "";
       if (json) {
@@ -380,9 +387,14 @@ export const runBackupCli = async ({
           );
       }
     } else {
+      const targetBlobDir =
+        blobDir !== undefined
+          ? blobDir
+          : join(resolve(explicitDataDir), "blobs");
       const report = await operator.restoreUserDataBackup(
         from,
         explicitDataDir,
+        { blobDir: targetBlobDir },
       );
       if (json) {
         stdout(

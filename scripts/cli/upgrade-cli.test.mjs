@@ -236,3 +236,92 @@ test("upgrade-cli resolves deployed node_modules/@arbor/persistence-sqlite and R
   assert.equal(readTargetVersion(bundleRoot), "1.2.3");
   assert.equal(resolvePersistenceSqliteDistPath(bundleRoot), deployedSqlite);
 });
+
+test("runBackupCli create -> verify -> restore threads runtime <dataDir>/blobs", async () => {
+  if (process.platform !== "linux") return;
+  const { createHash } = await import("node:crypto");
+  const { readFileSync } = await import("node:fs");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { runBackupCli, runUpgradeCli } = await import("./upgrade-cli.mjs");
+
+  const dataDir = scratchDir("backup-cli-data");
+  const dbPath = join(dataDir, "arbor.db");
+  const blobDir = join(dataDir, "blobs");
+  const backupDir = join(scratchDir("backup-cli-out"), "snap1");
+  const restoredDir = join(scratchDir("backup-cli-restore"), "restored");
+
+  const initCode = await runUpgradeCli({
+    root,
+    databaseFile: dbPath,
+    blobDir,
+    url: "http://127.0.0.1:1",
+    locale: "en",
+    json: true,
+    stdout: () => {},
+    stderr: () => {},
+  });
+  assert.equal(initCode, 0);
+
+  const payload = "cli backup blob payload";
+  const sha = createHash("sha256").update(payload).digest("hex");
+  mkdirSync(blobDir, { mode: 0o700, recursive: true });
+  writeFileSync(join(blobDir, sha), payload, { mode: 0o600 });
+
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.prepare(
+      "INSERT INTO domain_events(event_id,project_id,sequence,event_type,event_version,occurred_at,aggregate_ref,actor,payload_json) VALUES ('evt_cli','prj_cli',1,'VerificationConcluded',1,'t','ver_cli','system',?)",
+    ).run(JSON.stringify({ summaryRef: sha }));
+  } finally {
+    db.close();
+  }
+
+  let createOut = "";
+  const createCode = await runBackupCli({
+    root,
+    command: "create",
+    databaseFile: dbPath,
+    blobDir,
+    to: backupDir,
+    locale: "en",
+    json: true,
+    stdout: (chunk) => {
+      createOut += chunk;
+    },
+    stderr: () => {},
+  });
+  assert.equal(createCode, 0, createOut);
+  const created = JSON.parse(createOut);
+  assert.equal(created.ok, true);
+  assert.equal(
+    created.files.some((file) => file.path === `arbor.db.blobs/${sha}`),
+    true,
+  );
+
+  const verifyCode = await runBackupCli({
+    root,
+    command: "verify",
+    databaseFile: dbPath,
+    from: backupDir,
+    locale: "en",
+    json: true,
+    stdout: () => {},
+    stderr: () => {},
+  });
+  assert.equal(verifyCode, 0);
+
+  const restoreCode = await runBackupCli({
+    root,
+    command: "restore",
+    databaseFile: join(restoredDir, "arbor.db"),
+    blobDir: join(restoredDir, "blobs"),
+    from: backupDir,
+    explicitDataDir: restoredDir,
+    locale: "en",
+    json: true,
+    stdout: () => {},
+    stderr: () => {},
+  });
+  assert.equal(restoreCode, 0);
+  assert.equal(readFileSync(join(restoredDir, "blobs", sha), "utf8"), payload);
+});

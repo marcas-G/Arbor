@@ -92,6 +92,7 @@ export interface DatabaseLineageInspection {
 
 export interface MigrateUserDatabaseOptions {
   readonly databaseFile: string;
+  readonly blobDir?: string;
   readonly reportDatabaseFile?: string;
   readonly migrations?: ReadonlyArray<MigrationFile>;
   readonly targetSchemaVersion?: number;
@@ -475,6 +476,7 @@ export const migrateUserDatabase = async (
     await withMaintenance(databaseFile, async () => {
       const createdBackup = await createManagedBackup({
         databaseFile,
+        ...(options.blobDir !== undefined ? { blobDir: options.blobDir } : {}),
         kind: "auto",
         fromVersion:
           inspection.releaseVersion ?? String(inspection.userVersion),

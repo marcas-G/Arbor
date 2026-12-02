@@ -502,6 +502,7 @@ export const makeMaintenanceService = (config: {
     createBackup: (label) =>
       createManagedBackup({
         databaseFile,
+        blobDir: blobRoot,
         kind: "manual",
         online: true,
         ...(label !== undefined ? { label } : {}),
