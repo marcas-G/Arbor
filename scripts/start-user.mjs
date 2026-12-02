@@ -652,33 +652,60 @@ const start = async () => {
   }
 
   mkdirSync(dirname(databaseFile), { recursive: true, mode: 0o700 });
-  if (!existsSync(databaseFile)) {
+  const existedBefore = existsSync(databaseFile);
+  if (!existedBefore) {
     process.stdout.write("正在初始化 Arbor 本地数据库…\n");
+  }
+  try {
+    const migratorPath = resolve(
+      root,
+      "apps",
+      "single-workspace",
+      "dist",
+      "user-db-migrator.js",
+    );
+    const { migrateUserDatabase, UserDbMigrationError } = await import(
+      pathToFileURL(migratorPath).href
+    );
     try {
-      const migratorPath = resolve(
-        root,
-        "apps",
-        "single-workspace",
-        "dist",
-        "user-db-migrator.js",
-      );
-      const { migrateUserDatabase } = await import(
-        pathToFileURL(migratorPath).href
-      );
-      const initialized = await migrateUserDatabase({
+      const migrated = await migrateUserDatabase({
         databaseFile,
         reportDatabaseFile: `${databaseFile}.initialization-report.db`,
+        targetReleaseVersion: packageVersion,
       });
-      process.stdout.write(
-        `Schema upgrade completed at version ${initialized.schemaVersion}.\n`,
-      );
-    } catch {
-      process.stderr.write(
-        "Arbor 数据库初始化未完成；请保留报告和 manifest，检查目录保护与离线初始化诊断后再启动。\n",
-      );
+      if (migrated.status === "initialized" || migrated.status === "migrated") {
+        process.stdout.write(
+          `Schema upgrade completed at version ${migrated.schemaVersion}.\n`,
+        );
+      }
+    } catch (error) {
+      if (error instanceof UserDbMigrationError) {
+        if (error.code === "backup/migration-aborted") {
+          process.stderr.write(
+            `${formatCliMessage("cli.upgrade.aborted", locale, {
+              backupId: error.backupId ?? "unknown",
+            })}\n`,
+          );
+        }
+        process.stderr.write(
+          `${error.recoveryGuidance[locale] ?? error.recoveryGuidance.en}\n`,
+        );
+      } else {
+        process.stderr.write(
+          existedBefore
+            ? `${error instanceof Error ? error.message : String(error)}\n`
+            : "Arbor 数据库初始化未完成；请保留报告和 manifest，检查目录保护与离线初始化诊断后再启动。\n",
+        );
+      }
       process.exitCode = 1;
       return;
     }
+  } catch {
+    process.stderr.write(
+      "Arbor 数据库初始化未完成；请保留报告和 manifest，检查目录保护与离线初始化诊断后再启动。\n",
+    );
+    process.exitCode = 1;
+    return;
   }
 
   const environment = {

@@ -120,7 +120,20 @@ try {
   mkdirSync(join(bundle, "bin"));
   writeFileSync(
     join(bundle, "bin/arbor"),
-    '#!/bin/sh\nARBOR_INSTALL_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 1\nexec "$ARBOR_INSTALL_ROOT/runtime/bin/node" "$ARBOR_INSTALL_ROOT/scripts/start-user.mjs" "$@"\n',
+    `#!/bin/sh
+set -eu
+SOURCE="$0"
+while [ -L "$SOURCE" ]; do
+  DIR=$(CDPATH= cd -- "$(dirname -- "$SOURCE")" && pwd) || exit 1
+  TARGET=$(readlink "$SOURCE") || exit 1
+  case "$TARGET" in
+    /*) SOURCE="$TARGET" ;;
+    *) SOURCE="$DIR/$TARGET" ;;
+  esac
+done
+ARBOR_INSTALL_ROOT=$(CDPATH= cd -- "$(dirname -- "$SOURCE")/.." && pwd) || exit 1
+exec "$ARBOR_INSTALL_ROOT/runtime/bin/node" "$ARBOR_INSTALL_ROOT/scripts/start-user.mjs" "$@"
+`,
     { mode: 0o755 },
   );
 

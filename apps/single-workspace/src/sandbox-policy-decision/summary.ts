@@ -14,10 +14,6 @@ import {
   sandboxEnvironmentBasisDigestOfV1,
 } from "@arbor/domain";
 import { sha256Hex } from "@arbor/ports";
-import {
-  fixedWindowsNativeProductionArtifactPaths,
-  inspectWindowsNativeQualificationForRegistryEntryV3,
-} from "@arbor/sandbox-windows";
 import { Effect } from "effect";
 import { sandboxPolicyCurrentHostV1 } from "../current-sandbox-authority-snapshot-port.js";
 import {
@@ -182,14 +178,10 @@ export const selectSandboxPolicyProvider = (input: {
     }
     const inspection =
       currentHost.osFamily === "Windows"
-        ? inspectWindowsNativeQualificationForRegistryEntryV3(
-            fixedWindowsNativeProductionArtifactPaths(),
-            selectedOsEntry,
-            authoritySnapshot,
-            currentHost,
-            now,
-            dependencies.qualificationIo,
-          )
+        ? {
+            _tag: "Unavailable" as const,
+            reason: "WindowsSandboxUnsupportedInLinuxRelease",
+          }
         : { _tag: "ManifestVerified" as const };
     if (inspection._tag !== "ManifestVerified") {
       yield* probe(

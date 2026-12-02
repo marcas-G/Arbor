@@ -5,12 +5,12 @@ import {
   sandboxEnforcementRuleSetV2ForProvider,
 } from "@arbor/domain";
 import type { EnvironmentResolverService } from "@arbor/ports";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
 import {
   fixedWindowsNativeProductionArtifactPaths,
   type WindowsNativeQualificationIo,
-} from "@arbor/sandbox-windows";
-import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+} from "../../../adapters/sandbox-windows/src/index.js";
 import { sandboxPolicyCurrentHostV1 } from "../src/current-sandbox-authority-snapshot-port.js";
 import {
   authority,

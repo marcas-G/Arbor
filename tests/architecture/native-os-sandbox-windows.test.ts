@@ -6,21 +6,15 @@ const repoRoot = join(import.meta.dirname, "..", "..");
 const source = (path: string) => readFileSync(join(repoRoot, path), "utf8");
 
 describe("Windows native sandbox boundary", () => {
-  it("registers the closed provider with the current P5 source at composition", () => {
+  it("excludes @arbor/sandbox-windows from Linux production composition (CONV-06)", () => {
     const appPackage = JSON.parse(
       source("apps/single-workspace/package.json"),
     ) as { dependencies: Record<string, string> };
     const composition = source("apps/single-workspace/src/composition.ts");
 
-    expect(appPackage.dependencies["@arbor/sandbox-windows"]).toBe(
-      "workspace:*",
-    );
-    expect(composition).toContain('from "@arbor/sandbox-windows"');
-    expect(composition).toContain("makeWindowsSandboxProcessPort(");
-    expect(composition).toContain(
-      "makeCurrentSandboxAuthoritySnapshotPortService(",
-    );
-    expect(composition).toContain("config.trustedHostConfigurationSource");
+    expect(appPackage.dependencies["@arbor/sandbox-windows"]).toBeUndefined();
+    expect(composition).not.toContain('from "@arbor/sandbox-windows"');
+    expect(composition).not.toContain("makeWindowsSandboxProcessPort(");
     expect(composition).toContain("nativeSandboxProcessPort");
   });
 

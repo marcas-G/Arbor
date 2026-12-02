@@ -120,7 +120,8 @@ for (const path of changedSourcePaths) {
           .flatMap((header) => {
             const plus = header.slice(header.indexOf("+") + 1);
             const start = Number(plus.split(",")[0].split(" ")[0]);
-            const count = Number((plus.split(",")[1] ?? "").split(" ")[0]) || 1;
+            const rawCount = (plus.split(",")[1] ?? "").split(" ")[0];
+            const count = rawCount === "" ? 1 : Number(rawCount);
             return Array.from({ length: count }, (_, index) => start + index);
           }),
       );

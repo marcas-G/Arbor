@@ -6,7 +6,6 @@ import {
   SandboxProcessPort,
 } from "@arbor/ports";
 import { nativePosixProviderIds } from "@arbor/sandbox-native-posix";
-import { WINDOWS_SANDBOX_PROVIDER_IDS } from "@arbor/sandbox-windows";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
@@ -87,10 +86,7 @@ describe("composition root", () => {
           });
           expect(
             result.sandboxProviders.map((provider) => provider.providerId),
-          ).toEqual([
-            ...nativePosixProviderIds,
-            ...Object.values(WINDOWS_SANDBOX_PROVIDER_IDS),
-          ]);
+          ).toEqual([...nativePosixProviderIds]);
           expect(
             result.sandboxProviders.every(
               (provider) =>

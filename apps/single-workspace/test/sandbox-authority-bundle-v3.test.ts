@@ -13,15 +13,16 @@ import {
   type SandboxProviderQualificationEntryV1,
 } from "@arbor/domain";
 import { SANDBOX_ENV_ALLOWLIST } from "@arbor/ports";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
 import {
   encodeWindowsNativeArtifactManifestV1,
   fixedWindowsNativeProductionArtifactPaths,
+  makeWindowsSandboxProcessPort,
   WINDOWS_NATIVE_PROCESS_HOST_COMPILER_ARGUMENTS_V1,
   type WindowsNativeQualificationIo,
-} from "@arbor/sandbox-windows";
-import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
-import { makeProductionWindowsSandboxProcessPort } from "../src/composition.js";
+} from "../../../adapters/sandbox-windows/src/index.js";
+import { makeCurrentSandboxAuthoritySnapshotPortService } from "../src/current-sandbox-authority-snapshot-port.js";
 import { loadSandboxAuthorityBundleSnapshotCurrent } from "../src/sandbox-authority-bundle.js";
 import { inspectWindowsQualificationAtP4Admission } from "../src/sandbox-process-policy-materializer.js";
 
@@ -303,8 +304,14 @@ describe("Windows D2 V3 current protected authority", () => {
             io,
           }),
         );
-      const productionProvider =
-        makeProductionWindowsSandboxProcessPort(source);
+      const clock = { now: () => Effect.sync(() => new Date().toISOString()) };
+      const productionProvider = makeWindowsSandboxProcessPort(undefined, {
+        currentAuthority: makeCurrentSandboxAuthoritySnapshotPortService(
+          source,
+          clock,
+        ),
+        clock,
+      });
       const capabilities = await Effect.runPromise(
         productionProvider.capabilities(),
       );

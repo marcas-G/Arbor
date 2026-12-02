@@ -40,13 +40,8 @@ import {
 import {
   resolvedModelBindingFingerprint,
   SandboxProcessPort,
-  type TrustedHostConfigurationSourceService,
 } from "@arbor/ports";
 import { ProviderRuntimeLive } from "@arbor/provider-runtime";
-import {
-  makeWindowsSandboxProcessPort,
-  WINDOWS_SANDBOX_PROVIDER_IDS,
-} from "@arbor/sandbox-windows";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { buildCommandAndToolFoundation } from "./composition/command-tool-foundation.js";
@@ -64,7 +59,6 @@ import {
   resolveProviderSelection,
 } from "./composition/provider-and-repos.js";
 import { assembleDaemonAndTransportLayers } from "./composition/runtime-layers.js";
-import { makeCurrentSandboxAuthoritySnapshotPortService } from "./current-sandbox-authority-snapshot-port.js";
 import { DependencyAwareRunnableWorkSourceLive } from "./runnable-source-p7.js";
 import { makeRuntimeInfo, RuntimeIdentity } from "./runtime-info.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox-linux-qualification.js";
@@ -84,22 +78,6 @@ export {
 export interface SingleWorkspaceConfig extends BaseSingleWorkspaceConfig {
   readonly p39RecoveryBindingQualificationProbe?: RecoveryBindingQualificationProbe;
 }
-
-/** One production construction path shared by composition and qualification
- * journeys. The only trust input is P5's protected source service; it never
- * accepts an arbitrary signature verifier or operator path. */
-export const makeProductionWindowsSandboxProcessPort = (
-  source: TrustedHostConfigurationSourceService | undefined,
-) => {
-  const clock = { now: () => Effect.sync(() => new Date().toISOString()) };
-  return makeWindowsSandboxProcessPort(undefined, {
-    currentAuthority: makeCurrentSandboxAuthoritySnapshotPortService(
-      source,
-      clock,
-    ),
-    clock,
-  });
-};
 
 /** The single-workspace composition root: wires P1–P4 into one runtime. */
 const buildSingleWorkspaceLayerInternal = (
@@ -163,23 +141,10 @@ const buildSingleWorkspaceLayerInternal = (
     allowTrustedLocalForFunctionalTests,
   );
   const nativePosixSandbox = buildNativePosixSandboxPort(config, blobStore);
-  const windowsSandbox = makeProductionWindowsSandboxProcessPort(
-    config.trustedHostConfigurationSource,
+  const nativeSandboxProcessPort = Layer.succeed(
+    SandboxProcessPort,
+    nativePosixSandbox,
   );
-  const windowsSandboxProviderIds = new Set<string>(
-    Object.values(WINDOWS_SANDBOX_PROVIDER_IDS),
-  );
-  const nativeSandboxProcessPort = Layer.succeed(SandboxProcessPort, {
-    capabilities: () =>
-      Effect.all([
-        nativePosixSandbox.capabilities(),
-        windowsSandbox.capabilities(),
-      ]).pipe(Effect.map((groups) => groups.flat())),
-    run: (request) =>
-      windowsSandboxProviderIds.has(request.policy.providerId)
-        ? windowsSandbox.run(request)
-        : nativePosixSandbox.run(request),
-  });
   const fence = Layer.provide(
     FenceStopCheckLive,
     Layer.merge(infra, baseRepoBundle.repo),

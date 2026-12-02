@@ -460,9 +460,6 @@ importers:
       '@arbor/sandbox-native-posix':
         specifier: workspace:*
         version: link:../../adapters/sandbox-native-posix
-      '@arbor/sandbox-windows':
-        specifier: workspace:*
-        version: link:../../adapters/sandbox-windows
       '@arbor/secret-env':
         specifier: workspace:*
         version: link:../../adapters/secret-env

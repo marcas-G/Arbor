@@ -7,7 +7,7 @@ import {
   SANDBOX_ENV_ALLOWLIST as localAllowlist,
   sandboxEnvironment as localProjection,
 } from "../adapters/sandbox-local/src/index.js";
-import { makeProductionWindowsSandboxProcessPort } from "../apps/single-workspace/src/composition.js";
+import { makeWindowsSandboxProcessPort } from "../adapters/sandbox-windows/src/index.js";
 import {
   assessStorage,
   ENVELOPE_DIMENSIONS,
@@ -393,7 +393,7 @@ describe("§3 sandbox trajectory + env allow-list", () => {
     expect(windowsSource).not.toMatch(/node:child_process|\bspawn\s*\(/u);
 
     const productionCapabilities = await Effect.runPromise(
-      makeProductionWindowsSandboxProcessPort(undefined).capabilities(),
+      makeWindowsSandboxProcessPort(undefined).capabilities(),
     );
     expect(productionCapabilities).toHaveLength(3);
     expect(

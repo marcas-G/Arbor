@@ -74,6 +74,7 @@ jobs:
           set -euo pipefail
           pnpm build
           pnpm --filter @arbor/web build
+          node -e 'import("./scripts/user-runtime.mjs").then((m) => m.recordBuild(process.cwd(), m.sourceFingerprint(process.cwd())))'
 
       - name: Warm deployed supply-chain metadata cache
         run: |

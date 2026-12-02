@@ -11,7 +11,6 @@ import {
   WorkspaceSandboxAuthorizationStore,
   WorktreeStore,
 } from "@arbor/ports";
-import { WINDOWS_SANDBOX_PROVIDER_IDS } from "@arbor/sandbox-windows";
 import { Context, Effect, Option } from "effect";
 import { loadSandboxAuthorityBundleSnapshotCurrent } from "./sandbox-authority-bundle.js";
 import {
@@ -146,11 +145,7 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
     });
     if (currentEpisode === undefined) return undefined;
 
-    if (
-      summary.kind === "OsEnforced" &&
-      summary.providerId ===
-        WINDOWS_SANDBOX_PROVIDER_IDS.restrictedAppContainerJob
-    ) {
+    if (summary.kind === "OsEnforced" && summary.osFamily === "Windows") {
       const inspection = yield* inspectWindowsQualificationAtSandboxAdmission({
         source: input.source,
         now: input.now,
