@@ -7,12 +7,21 @@ import type {
 export class OpenAIResponsesSdkError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly retryAfterMs?: number;
 
-  constructor(status: number, code: string, message?: string) {
+  constructor(
+    status: number,
+    code: string,
+    message?: string,
+    retryAfterMs?: number,
+  ) {
     super(message ?? `openai responses sdk error ${status} ${code}`);
     this.name = "OpenAIResponsesSdkError";
     this.status = status;
     this.code = code;
+    if (retryAfterMs !== undefined) {
+      this.retryAfterMs = retryAfterMs;
+    }
   }
 }
 

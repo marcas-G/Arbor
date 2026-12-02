@@ -1,7 +1,10 @@
 import type { ReadableStream } from "node:stream/web";
 import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
-import type { ProviderReasoningConfig } from "@arbor/ports";
+import {
+  type ProviderReasoningConfig,
+  parseRetryAfterHeaderMs,
+} from "@arbor/ports";
 import { openAIResponsesRequestBody } from "./request.js";
 import {
   type OpenAIResponsesSdkClient,
@@ -19,6 +22,7 @@ export interface OpenAIResponsesFetchInit {
 export interface OpenAIResponsesFetchResponse {
   readonly ok: boolean;
   readonly status: number;
+  readonly headers?: { readonly get: (name: string) => string | null };
   readonly body: ReadableStream<Uint8Array> | null;
   readonly json?: () => Promise<unknown>;
   readonly text?: () => Promise<string>;
@@ -218,10 +222,19 @@ export const OpenAIResponsesFetchClient = (
         if (response.status !== 429 && response.status < 500) {
           yield { type: "response_started" };
         }
+        const retryAfterMs =
+          response.status === 429 || response.status === 503
+            ? parseRetryAfterHeaderMs(response.headers?.get("retry-after"))
+            : undefined;
         const errorCode =
           (await readErrorCodeFromResponse(response)) ??
           fallbackErrorCodeForStatus(response.status);
-        throw new OpenAIResponsesSdkError(response.status, errorCode);
+        throw new OpenAIResponsesSdkError(
+          response.status,
+          errorCode,
+          undefined,
+          retryAfterMs,
+        );
       }
       yield { type: "response_started" };
       yield* readOpenAIResponsesSse(response.body);

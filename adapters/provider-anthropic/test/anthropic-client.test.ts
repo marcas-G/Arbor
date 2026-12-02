@@ -314,9 +314,15 @@ describe("Anthropic request lowering and validation", () => {
       effort: "high",
       enabled: true,
     });
-    expect(body.system).toBe("System A.\n\nSystem B.\n\nSummary checkpoint.");
+    expect(body.system).toEqual([
+      {
+        type: "text",
+        text: "System A.\n\nSystem B.\n\nSummary checkpoint.",
+        cache_control: { type: "ephemeral" },
+      },
+    ]);
     expect(body.max_tokens).toBe(8192);
-    expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 8191 });
+    expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 6144 });
     expect(body.tools).toEqual([
       {
         name: "read",
@@ -325,6 +331,7 @@ describe("Anthropic request lowering and validation", () => {
           type: "object",
           properties: { path: { type: "string" } },
         },
+        cache_control: { type: "ephemeral" },
       },
     ]);
     expect(body.messages).toEqual([
@@ -359,7 +366,11 @@ describe("Anthropic request lowering and validation", () => {
             content: "[Failed] not found",
             is_error: true,
           },
-          { type: "text", text: "Try b.ts instead" },
+          {
+            type: "text",
+            text: "Try b.ts instead",
+            cache_control: { type: "ephemeral" },
+          },
         ],
       },
     ]);
@@ -378,7 +389,7 @@ describe("Anthropic request lowering and validation", () => {
     });
     expect(enabledOnly.thinking).toEqual({
       type: "enabled",
-      budget_tokens: 4095,
+      budget_tokens: 3072,
     });
 
     const unrelatedDisabled = anthropicRequestBody(

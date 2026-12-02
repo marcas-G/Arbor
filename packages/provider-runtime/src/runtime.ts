@@ -1,6 +1,7 @@
 import {
   type CanonicalProviderEvent,
   Clock,
+  computeRetryBackoffMs,
   ExecutionRepository,
   IdGenerator,
   type LeaseRecord,
@@ -745,10 +746,13 @@ export const ProviderRuntimeLive = (
               if (attemptNo + 1 >= policy.maxAttempts) {
                 return yield* Effect.fail(attempt.failure);
               }
-              const exponentialBackoffMs =
-                policy.retryBackoffMs * 2 ** Math.min(attemptNo, 10);
+              const retryDelayMs = computeRetryBackoffMs(
+                policy,
+                attemptNo,
+                attempt.failure.retryAfterMs,
+              );
               const backoffMs = Math.min(
-                exponentialBackoffMs,
+                retryDelayMs,
                 Math.max(0, turnDeadlineAtMs - runtimeClock.epochMillis()),
               );
               if (backoffMs > 0) {

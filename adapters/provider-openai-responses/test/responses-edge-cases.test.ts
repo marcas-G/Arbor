@@ -44,4 +44,39 @@ describe("BE-P1-13 OpenAI Responses adapter edge cases", () => {
       ).kind,
     ).toBe("RequestRejected");
   });
+
+  it("normalizes top-level oneOf/anyOf/allOf tool schemas for OpenAI Responses", async () => {
+    const { openAIResponsesRequestBody } = await import("../src/request.js");
+    const body = openAIResponsesRequestBody("gpt-5", {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "gpt-5",
+      instructions: [],
+      inputItems: [{ _tag: "Message", role: "user", text: "wait" }],
+      toolDefinitions: [
+        {
+          name: "wait",
+          description: "Wait tool",
+          schemaJson: JSON.stringify({
+            type: "object",
+            oneOf: [
+              { properties: { until: { type: "string" } } },
+              { properties: { workId: { type: "string" } } },
+            ],
+          }),
+        },
+      ],
+      outputContractRef: "oc-v1",
+      budget: { maxOutputTokens: 256 },
+      cacheHints: [],
+    });
+    const tools = body.tools as Array<{ parameters: Record<string, unknown> }>;
+    expect(tools[0]?.parameters).toEqual({
+      type: "object",
+      properties: {
+        until: { type: "string" },
+        workId: { type: "string" },
+      },
+    });
+  });
 });

@@ -69,6 +69,214 @@ export const geminiEndpointOf = (
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const GEMINI_UNSUPPORTED_SCHEMA_KEYS = new Set([
+  "additionalProperties",
+  "$schema",
+  "$id",
+  "$ref",
+  "$defs",
+  "definitions",
+  "const",
+  "contains",
+  "minContains",
+  "maxContains",
+  "patternProperties",
+  "dependentRequired",
+  "dependentSchemas",
+  "if",
+  "then",
+  "else",
+  "not",
+  "propertyNames",
+  "unevaluatedProperties",
+  "oneOf",
+  "anyOf",
+  "allOf",
+]);
+
+const inferGeminiTypeFromValue = (value: unknown): string | undefined => {
+  if (typeof value === "string") return "string";
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? "integer" : "number";
+  }
+  if (typeof value === "boolean") return "boolean";
+  if (Array.isArray(value)) return "array";
+  if (isPlainObject(value)) return "object";
+  return undefined;
+};
+
+const mergeGeminiCombinatorBranches = (
+  base: Record<string, unknown>,
+  branches: ReadonlyArray<unknown>,
+  combinator: "oneOf" | "anyOf" | "allOf",
+): Record<string, unknown> => {
+  const objectBranches = branches.filter(isPlainObject);
+  if (objectBranches.length === 0) return base;
+
+  // Handle nullable union like anyOf: [{ type: "string" }, { type: "null" }]
+  const nonNullBranches = objectBranches.filter((b) => b.type !== "null");
+  const hasNullBranch = objectBranches.some((b) => b.type === "null");
+  if (
+    combinator !== "allOf" &&
+    hasNullBranch &&
+    nonNullBranches.length === 1 &&
+    base.type === undefined
+  ) {
+    const merged = sanitizeGeminiToolSchema({
+      ...base,
+      ...nonNullBranches[0],
+    });
+    return { ...merged, nullable: true };
+  }
+
+  const mergedProperties: Record<string, unknown> = isPlainObject(
+    base.properties,
+  )
+    ? { ...base.properties }
+    : {};
+  const baseRequired = Array.isArray(base.required)
+    ? base.required.filter((k): k is string => typeof k === "string")
+    : [];
+  const requiredSet = new Set<string>(baseRequired);
+
+  let hasObjectBranch =
+    base.type === "object" || isPlainObject(base.properties);
+  for (const branch of objectBranches) {
+    if (branch.type === "object" || isPlainObject(branch.properties)) {
+      hasObjectBranch = true;
+    }
+    if (isPlainObject(branch.properties)) {
+      for (const [key, propSchema] of Object.entries(branch.properties)) {
+        if (!(key in mergedProperties)) {
+          mergedProperties[key] = propSchema;
+        }
+      }
+    }
+    if (combinator === "allOf" && Array.isArray(branch.required)) {
+      for (const reqKey of branch.required) {
+        if (typeof reqKey === "string") requiredSet.add(reqKey);
+      }
+    }
+  }
+
+  if (hasObjectBranch) {
+    return {
+      ...base,
+      type: "object",
+      properties: mergedProperties,
+      ...(requiredSet.size > 0 ? { required: [...requiredSet] } : {}),
+    };
+  }
+  const firstNonNull = nonNullBranches[0];
+  return firstNonNull !== undefined
+    ? {
+        ...base,
+        ...firstNonNull,
+        ...(hasNullBranch ? { nullable: true } : {}),
+      }
+    : base;
+};
+
+/**
+ * Sanitizes standard JSON Schema into Gemini's OpenAPI 3.0 Schema subset so
+ * Arbor's built-in and control tools never trigger 400 INVALID_ARGUMENT.
+ */
+export const sanitizeGeminiToolSchema = (
+  schema: Record<string, unknown>,
+): Record<string, unknown> => {
+  let working: Record<string, unknown> = { ...schema };
+
+  for (const combinator of ["allOf", "oneOf", "anyOf"] as const) {
+    const branches = working[combinator];
+    if (Array.isArray(branches)) {
+      const { [combinator]: _removed, ...rest } = working;
+      working = mergeGeminiCombinatorBranches(rest, branches, combinator);
+    }
+  }
+
+  const out: Record<string, unknown> = {};
+  let nullable = working.nullable === true;
+
+  for (const [key, value] of Object.entries(working)) {
+    if (GEMINI_UNSUPPORTED_SCHEMA_KEYS.has(key)) continue;
+    if (key === "type") {
+      if (Array.isArray(value)) {
+        const types = value.filter((t): t is string => typeof t === "string");
+        if (types.includes("null")) nullable = true;
+        const primary = types.find((t) => t !== "null") ?? "string";
+        out.type = primary;
+      } else if (typeof value === "string") {
+        if (value === "null") {
+          out.type = "string";
+          nullable = true;
+        } else {
+          out.type = value;
+        }
+      }
+      continue;
+    }
+    if (key === "properties" && isPlainObject(value)) {
+      const sanitizedProps: Record<string, unknown> = {};
+      for (const [propKey, propVal] of Object.entries(value)) {
+        sanitizedProps[propKey] = isPlainObject(propVal)
+          ? sanitizeGeminiToolSchema(propVal)
+          : propVal;
+      }
+      out.properties = sanitizedProps;
+      continue;
+    }
+    if (key === "items") {
+      if (isPlainObject(value)) {
+        out.items = sanitizeGeminiToolSchema(value);
+      } else if (Array.isArray(value) && isPlainObject(value[0])) {
+        out.items = sanitizeGeminiToolSchema(value[0]);
+      }
+      continue;
+    }
+    if (key === "enum" && Array.isArray(value)) {
+      const nonNull = value.filter((v) => v !== null);
+      if (nonNull.length < value.length) nullable = true;
+      if (nonNull.length > 0) {
+        out.enum = nonNull;
+      }
+      continue;
+    }
+    out[key] = value;
+  }
+
+  if ("const" in working) {
+    const constVal = working.const;
+    if (constVal === null) {
+      nullable = true;
+      out.type ??= "string";
+    } else {
+      const inferred = inferGeminiTypeFromValue(constVal);
+      if (out.type === undefined && inferred !== undefined) {
+        out.type = inferred;
+      }
+      if (typeof constVal === "string" && out.enum === undefined) {
+        out.enum = [constVal];
+      }
+    }
+  }
+
+  if (out.type === undefined) {
+    if (Array.isArray(out.enum) && out.enum.length > 0) {
+      out.type = inferGeminiTypeFromValue(out.enum[0]) ?? "string";
+    } else if (isPlainObject(out.properties)) {
+      out.type = "object";
+    } else if (out.items !== undefined) {
+      out.type = "array";
+    }
+  }
+
+  if (nullable) {
+    out.nullable = true;
+  }
+
+  return out;
+};
+
 const parseJsonObject = (
   rawJson: string,
   errorCode: string,
@@ -414,9 +622,11 @@ export const geminiRequestBody = (
               functionDeclarations: request.toolDefinitions.map((tool) => ({
                 name: tool.name,
                 description: tool.description,
-                parameters: parseJsonObject(
-                  tool.schemaJson,
-                  "portable_tool_schema_invalid",
+                parameters: sanitizeGeminiToolSchema(
+                  parseJsonObject(
+                    tool.schemaJson,
+                    "portable_tool_schema_invalid",
+                  ),
                 ),
               })),
             },

@@ -489,7 +489,7 @@ describe("L1 adapter contract — provider-anthropic", () => {
       dialect: "anthropic" as never,
       effort: "medium",
     });
-    expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 2047 });
+    expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 1024 });
     const msgs = body.messages as Array<{
       role: string;
       content: Array<Record<string, unknown>>;

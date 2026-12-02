@@ -171,7 +171,73 @@ describe("first-run model configuration", () => {
 
     const savedPath = join(root, "arbor.config.json");
     expect(existsSync(savedPath)).toBe(true);
-    expect(JSON.parse(readFileSync(savedPath, "utf8")).runtime).toBeUndefined();
+    const saved = JSON.parse(readFileSync(savedPath, "utf8"));
+    expect(saved.runtime).toBeUndefined();
+    expect(saved.provider.executionPolicyOverrides).toEqual({
+      connectTimeoutMs: 45_000,
+    });
     vi.unstubAllEnvs();
+  });
+
+  it("distinguishes upstream 5xx overload from 4xx rejection and 429 rate-limit errors", async () => {
+    const { service, configPath } = configuration();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: "server_is_overloaded" }), {
+            status: 503,
+          }),
+        ),
+      ),
+    );
+    await expect(service.save(input)).rejects.toMatchObject({
+      code: "provider-unavailable",
+      httpStatus: 503,
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(new Response("rate limited", { status: 429 })),
+      ),
+    );
+    await expect(service.save(input)).rejects.toMatchObject({
+      code: "provider-rate-limited",
+      httpStatus: 429,
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response("bad model", { status: 404 }))),
+    );
+    await expect(service.save(input)).rejects.toMatchObject({
+      code: "provider-rejected",
+      httpStatus: 400,
+    });
+    expect(existsSync(configPath)).toBe(false);
+  });
+
+  it("sends max_completion_tokens for OpenAI reasoning models during connection check", async () => {
+    const { service } = configuration();
+    let capturedBody: Record<string, unknown> | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: { body?: string }) => {
+        capturedBody = JSON.parse(init?.body ?? "{}") as Record<
+          string,
+          unknown
+        >;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
+            { status: 200 },
+          ),
+        );
+      }),
+    );
+    await service.save({ ...input, model: "gpt-5-mini" });
+    expect(capturedBody?.max_completion_tokens).toBe(16);
+    expect(capturedBody?.max_tokens).toBeUndefined();
   });
 });

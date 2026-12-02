@@ -130,11 +130,17 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
         _tag: "ProviderFailure",
         kind: "TransportFailed",
       });
-      expect(calls).toBe(1);
-      expect(readAttempt(harness.databaseFile)).toMatchObject({
+      expect(calls).toBe(3);
+      expect(readAttempt(harness.databaseFile, 0)).toMatchObject({
+        outcome: "RetryableFailure",
+        provider_error_kind: "TransportFailed",
+        retry_safety: "SafeReplay",
+        retry_decision: "Retry",
+      });
+      expect(readAttempt(harness.databaseFile, 2)).toMatchObject({
         outcome: "TerminalFailure",
         provider_error_kind: "TransportFailed",
-        retry_safety: "UnsafeReplay",
+        retry_safety: "SafeReplay",
         retry_decision: "Stop",
       });
       expect(
@@ -143,7 +149,6 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
         responseStarted: false,
         externalEffectPossible: true,
       });
-      expect(readAttempt(harness.databaseFile, 1)).toBeUndefined();
     } finally {
       globalThis.fetch = originalFetch;
       rmSync(harness.root, { recursive: true, force: true });

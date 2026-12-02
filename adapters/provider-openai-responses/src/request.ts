@@ -240,6 +240,54 @@ const parseToolSchema = (schemaJson: string): unknown => {
 /**
  * The sole OpenAI Responses API rendering boundary for a portable request.
  */
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const normalizeTopLevelToolSchema = (schema: unknown): unknown => {
+  if (!isPlainObject(schema)) return schema;
+  if (
+    !Array.isArray(schema.oneOf) &&
+    !Array.isArray(schema.anyOf) &&
+    !Array.isArray(schema.allOf)
+  ) {
+    return schema;
+  }
+  const { oneOf, anyOf, allOf, ...rest } = schema;
+  const properties: Record<string, unknown> = {
+    ...(isPlainObject(rest.properties) ? rest.properties : {}),
+  };
+  const required = new Set<string>(
+    Array.isArray(rest.required)
+      ? rest.required.filter((k): k is string => typeof k === "string")
+      : [],
+  );
+  const mergeBranches = (branches: unknown, unionRequired: boolean): void => {
+    if (!Array.isArray(branches)) return;
+    for (const branch of branches) {
+      if (!isPlainObject(branch)) continue;
+      if (isPlainObject(branch.properties)) {
+        for (const [k, v] of Object.entries(branch.properties)) {
+          if (!(k in properties)) properties[k] = v;
+        }
+      }
+      if (unionRequired && Array.isArray(branch.required)) {
+        for (const reqKey of branch.required) {
+          if (typeof reqKey === "string") required.add(reqKey);
+        }
+      }
+    }
+  };
+  mergeBranches(allOf, true);
+  mergeBranches(oneOf, false);
+  mergeBranches(anyOf, false);
+  return {
+    ...rest,
+    type: "object",
+    properties,
+    ...(required.size > 0 ? { required: [...required] } : {}),
+  };
+};
+
 export const openAIResponsesRequestBody = (
   modelRef: string,
   request: PortableModelRequest,
@@ -281,7 +329,9 @@ export const openAIResponsesRequestBody = (
             type: "function",
             name: tool.name,
             description: tool.description,
-            parameters: parseToolSchema(tool.schemaJson),
+            parameters: normalizeTopLevelToolSchema(
+              parseToolSchema(tool.schemaJson),
+            ),
           })),
         }
       : {}),

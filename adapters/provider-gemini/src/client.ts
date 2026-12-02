@@ -1,7 +1,10 @@
 import type { ReadableStream } from "node:stream/web";
 import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
-import type { ProviderReasoningConfig } from "@arbor/ports";
+import {
+  type ProviderReasoningConfig,
+  parseRetryAfterHeaderMs,
+} from "@arbor/ports";
 import { geminiEndpointOf, geminiRequestBody } from "./request.js";
 import { type GeminiSdkClient, GeminiSdkError } from "./sdk.js";
 import { geminiErrorFromWire, readGeminiSse } from "./sse.js";
@@ -16,6 +19,7 @@ export interface GeminiFetchInit {
 export interface GeminiFetchResponse {
   readonly ok: boolean;
   readonly status: number;
+  readonly headers?: { readonly get: (name: string) => string | null };
   readonly body: ReadableStream<Uint8Array> | null;
   readonly json?: () => Promise<unknown>;
   readonly text?: () => Promise<string>;
@@ -175,8 +179,15 @@ export const GeminiGenerateContentFetchClient = (
         if (response.status !== 429 && response.status < 500) {
           yield { type: "response_started" };
         }
+        const retryAfterMs =
+          response.status === 429 || response.status === 503
+            ? parseRetryAfterHeaderMs(response.headers?.get("retry-after"))
+            : undefined;
         const errorBody = await readErrorBody(response);
-        throw geminiErrorFromWire(response.status, errorBody);
+        const err = geminiErrorFromWire(response.status, errorBody);
+        throw retryAfterMs === undefined
+          ? err
+          : new GeminiSdkError(err.status, err.code, err.message, retryAfterMs);
       }
       yield { type: "response_started" };
       yield* readGeminiSse(response);

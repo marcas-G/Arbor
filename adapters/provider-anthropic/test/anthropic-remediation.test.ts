@@ -319,7 +319,16 @@ describe("Anthropic remediation regressions", () => {
           { type: "text", text: "Answer" },
         ],
       },
-      { role: "user", content: [{ type: "text", text: "Follow up" }] },
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: "Follow up",
+            cache_control: { type: "ephemeral" },
+          },
+        ],
+      },
     ]);
   });
 
