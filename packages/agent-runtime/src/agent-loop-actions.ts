@@ -106,6 +106,7 @@ export const executeAgentLoopActions = (
       readonly observation: BoundedObservation;
     }> = [];
     let durableProgress = false;
+    let priorExecutableActionFailed = false;
 
     // A committed step can advance only after exact ledger verification.
     if (currentLoopStep?.state === "StepEffectsCommitted") {
@@ -132,17 +133,25 @@ export const executeAgentLoopActions = (
         controlRegistry,
         invocation.toolName,
       );
-      if (classification._tag === "Invalid") {
+      if (
+        classification._tag === "Invalid" &&
+        classification.reason !== "UnknownTool"
+      ) {
         return {
           _tag: "Settle",
           settlement: safetyStop(classification.reason),
         };
       }
+      const unknownTool =
+        classification._tag === "Invalid" &&
+        classification.reason === "UnknownTool";
       const staleRegistration = classification._tag === "Stale";
-      const route =
+      const route: { readonly _tag: "Control" | "Executable" } =
         classification._tag === "Stale"
           ? ({ _tag: classification.route } as const)
-          : classification;
+          : classification._tag === "Invalid"
+            ? ({ _tag: "Control" } as const)
+            : classification;
 
       const stepActionResult = yield* ensureLoopStepAction(
         dependencies,
@@ -215,6 +224,29 @@ export const executeAgentLoopActions = (
         };
       }
 
+      if (unknownTool) {
+        const observation: BoundedObservation = {
+          text: JSON.stringify({
+            code: "unknown_tool",
+            toolName: invocation.toolName,
+            reason: `Tool "${invocation.toolName}" is not available in this turn.`,
+            availableTools: preparedTurn.toolRoutes.map((entry) => entry.name),
+            correction:
+              "Choose one of the available tools listed in availableTools and try again.",
+          }),
+          truncated: false,
+        };
+        const persisted = yield* persistActionObservation(
+          "Runtime",
+          observation,
+          { status: "Failed", disposition: "ModelCorrectable:UnknownTool" },
+        );
+        if (!persisted) {
+          observations.push({ source: "Runtime", observation });
+        }
+        continue;
+      }
+
       if (route._tag === "Executable") {
         const result: ExecutableActionResult = yield* executeExecutableAction(
           dependencies,
@@ -228,6 +260,9 @@ export const executeAgentLoopActions = (
         );
         if (result._tag !== "Continue") return result;
         durableProgress = result.durableProgress;
+        if (result.actionFailed) {
+          priorExecutableActionFailed = true;
+        }
         continue;
       }
 
@@ -270,6 +305,33 @@ export const executeAgentLoopActions = (
           _tag: "Settle",
           settlement,
         };
+      }
+
+      if (
+        priorExecutableActionFailed &&
+        decodedAction.value.action._tag === "ClaimCompletion"
+      ) {
+        const observation: BoundedObservation = {
+          text: JSON.stringify({
+            code: "prior_action_failed_in_turn",
+            toolName: invocation.toolName,
+            reason:
+              "Cannot claim_completion in the same turn after an earlier executable action failed. Inspect the earlier failure, fix it, and verify before claiming completion.",
+          }),
+          truncated: false,
+        };
+        const persisted = yield* persistActionObservation(
+          "Runtime",
+          observation,
+          {
+            status: "Failed",
+            disposition: "ModelCorrectable:PriorExecutableActionFailed",
+          },
+        );
+        if (!persisted) {
+          observations.push({ source: "Runtime", observation });
+        }
+        continue;
       }
 
       const current = yield* currentControlBasis();

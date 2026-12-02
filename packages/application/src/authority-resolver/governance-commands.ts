@@ -84,6 +84,10 @@ export const externalRuntimeFact = (
   });
 };
 
+const isLocalSingleUserHuman = (input: AuthorityDecisionInput): boolean =>
+  String(input.principal) === "user:local" &&
+  input.governance.authenticatedHumans.includes(input.principal);
+
 const resolveRetryVerificationCommand = (
   input: AuthorityDecisionInput,
 ): Effect.Effect<CommandAuthorityFact, AuthorityResolutionError, never> => {
@@ -137,7 +141,8 @@ const resolveRetryVerificationCommand = (
     const humanAuthorized = isRoot
       ? isAuthenticatedHuman(input)
       : isAuthenticatedHuman(input) &&
-        governanceAuthorizes(input.governance, principal, ownerWorkspaceId);
+        (governanceAuthorizes(input.governance, principal, ownerWorkspaceId) ||
+          isLocalSingleUserHuman(input));
     if (!humanAuthorized) {
       return Effect.fail(denyCommand(input, "RetryVerification", "Denied"));
     }
@@ -183,7 +188,8 @@ const resolveRetryVerificationCommand = (
   const humanAuthorized = isRoot
     ? isAuthenticatedHuman(input)
     : isAuthenticatedHuman(input) &&
-      governanceAuthorizes(input.governance, principal, ownerWorkspaceId);
+      (governanceAuthorizes(input.governance, principal, ownerWorkspaceId) ||
+        isLocalSingleUserHuman(input));
   if (!humanAuthorized) {
     return Effect.fail(denyCommand(input, "RetryVerification", "Denied"));
   }

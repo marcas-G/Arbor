@@ -227,6 +227,12 @@ export const exactEpisode = (
   return { episode: value as unknown as Episode };
 };
 
+const BLOCKING_CONTROLLED_INTERRUPTION_REASONS = new Set([
+  "RuntimeSafetyStop",
+  "UnknownTool",
+  "StaleToolRegistration",
+]);
+
 export const runtimeSafetyStop = (row: ExecutionRow): boolean => {
   if (row.settled_at === null || row.settlement_kind !== "Interrupted")
     return false;
@@ -244,7 +250,7 @@ export const runtimeSafetyStop = (row: ExecutionRow): boolean => {
     if (row.stop_requested_at === null) {
       throw new Error("SettlementMalformed");
     }
-    return false;
+    return true;
   }
   if (
     result?._tag !== "ControlledInterruption" ||
@@ -252,7 +258,32 @@ export const runtimeSafetyStop = (row: ExecutionRow): boolean => {
   ) {
     throw new Error("SettlementMalformed");
   }
-  return result.reason === "RuntimeSafetyStop";
+  return (
+    BLOCKING_CONTROLLED_INTERRUPTION_REASONS.has(result.reason) ||
+    result.reason.startsWith("SessionContextBlocked:")
+  );
+};
+
+export const blockingExecutionFailure = (row: ExecutionRow): boolean => {
+  if (row.settled_at === null || row.settlement_kind !== "Failed") return false;
+  let value: Record<string, unknown> | null;
+  try {
+    value = record(decodeJson(row.settlement_json ?? ""));
+  } catch {
+    throw new Error("SettlementMalformed");
+  }
+  const failure = record(value?.failure);
+  if (
+    value?._tag !== "Failed" ||
+    failure?._tag !== "ExecutionFailure" ||
+    typeof failure.reason !== "string"
+  ) {
+    throw new Error("SettlementMalformed");
+  }
+  return (
+    failure.reason === "max turns reached" ||
+    failure.reason.startsWith("ProviderExecutionTimedOut:")
+  );
 };
 
 export const outcomeUnknown = (row: ExecutionRow): boolean =>

@@ -276,7 +276,19 @@ describe("WorkReadmissionGateStore", () => {
       }),
     ));
 
-  it("keeps StopRequested settlement outside the gate even without Episode state", () =>
+  it("holds same-revision readmission when StopRequested settled the execution", () =>
+    runDb(
+      Effect.gen(function* () {
+        yield* seed({ _tag: "Interrupted", result: { _tag: "StopRequested" } });
+        const held = yield* query();
+        expect(Option.isSome(held) && held.value).toEqual({
+          sourceKind: "RuntimeSafetyStopSettlement",
+          executionId,
+        });
+      }),
+    ));
+
+  it("fails closed when StopRequested source has no Episode state", () =>
     runDb(
       Effect.gen(function* () {
         yield* seed({ _tag: "Interrupted", result: { _tag: "StopRequested" } });
@@ -288,9 +300,59 @@ describe("WorkReadmissionGateStore", () => {
             [executionId],
           ),
         );
-        expect(Option.isNone(yield* query())).toBe(true);
+        const exit = yield* Effect.exit(query());
+        expect(exit._tag).toBe("Failure");
+        if (exit._tag === "Failure") {
+          expect(JSON.stringify(exit.cause)).toContain(
+            '"reasonCode":"SourceEpisodeStateMissing"',
+          );
+        }
       }),
     ));
+
+  it.each([
+    "max turns reached",
+    "ProviderExecutionTimedOut:StreamIdleTimeout",
+    "ProviderExecutionTimedOut:FirstEventTimeout",
+  ])(
+    "holds same-revision readmission for blocking Failed settlement %s",
+    (reason) =>
+      runDb(
+        Effect.gen(function* () {
+          yield* seed({
+            _tag: "Failed",
+            failure: { _tag: "ExecutionFailure", reason },
+          });
+          const held = yield* query();
+          expect(Option.isSome(held) && held.value).toEqual({
+            sourceKind: "RuntimeSafetyStopSettlement",
+            executionId,
+          });
+        }),
+      ),
+  );
+
+  it.each([
+    "UnknownTool",
+    "StaleToolRegistration",
+    "SessionContextBlocked:SessionNotFound",
+  ])(
+    "holds same-revision readmission for controlled interruption %s",
+    (reason) =>
+      runDb(
+        Effect.gen(function* () {
+          yield* seed({
+            _tag: "Interrupted",
+            result: { _tag: "ControlledInterruption", reason },
+          });
+          const held = yield* query();
+          expect(Option.isSome(held) && held.value).toEqual({
+            sourceKind: "RuntimeSafetyStopSettlement",
+            executionId,
+          });
+        }),
+      ),
+  );
 
   it("fails closed when StopRequested settlement has no stop request fact", () =>
     runDb(

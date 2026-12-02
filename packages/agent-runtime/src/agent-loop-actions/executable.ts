@@ -25,7 +25,11 @@ import type {
 
 export type ExecutableActionResult =
   | Exclude<AgentLoopActionOutcome, { readonly _tag: "Completed" }>
-  | { readonly _tag: "Continue"; readonly durableProgress: boolean };
+  | {
+      readonly _tag: "Continue";
+      readonly durableProgress: boolean;
+      readonly actionFailed: boolean;
+    };
 
 /** Dispatch exactly one executable invocation, sharing the orchestrator's ledger. */
 export const executeExecutableAction = (
@@ -137,7 +141,7 @@ export const executeExecutableAction = (
         }
         // A persisted corrective failure is model-visible, but it is not
         // successful progress for the shared P12 D2/D4 signal.
-        return { _tag: "Continue", durableProgress };
+        return { _tag: "Continue", durableProgress, actionFailed: true };
       }
       const settlement = safetyStop("ExecutableToolInvocationRejected");
       yield* persistActionRejection(settlement, "HandlerRejected", "Denied", {
@@ -244,12 +248,17 @@ export const executeExecutableAction = (
         observation: executed.outcome.observation,
       });
     }
+    const actionStatus = executed.outcome.status ?? "Succeeded";
     durableProgress =
       durableProgress ||
       isDurableSuccessfulActionProgress({
         persistenceCommitted: persisted,
-        status: executed.outcome.status ?? "Succeeded",
+        status: actionStatus,
       });
-    return { _tag: "Continue", durableProgress };
+    return {
+      _tag: "Continue",
+      durableProgress,
+      actionFailed: actionStatus !== "Succeeded",
+    };
   });
 };

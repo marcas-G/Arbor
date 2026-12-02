@@ -41,7 +41,7 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
       const { deployment, schedulerTick, conversationTick } =
-        yield* runProductionDaemon(config);
+        yield* runProductionDaemon(config, { concurrentExecutions: true });
       if (config.modelSetup?.configured === false) {
         if (config.modelSetup.waitUntilConfigured !== undefined) {
           const waitUntilConfigured = config.modelSetup.waitUntilConfigured;

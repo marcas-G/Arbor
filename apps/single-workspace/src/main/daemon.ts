@@ -149,7 +149,14 @@ export const runOnce = (workspaceId: string, principalRef = "runtime:system") =>
  * once, before any new dispatch/admission). `tick` = one scheduler/loop
  * evaluation plus one offset-driven poll per consumer and a recovery sweep.
  */
-export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
+export interface RunProductionDaemonOptions {
+  readonly concurrentExecutions?: boolean;
+}
+
+export const runProductionDaemon = (
+  config: ProductionDaemonRunConfig = {},
+  options?: RunProductionDaemonOptions,
+) =>
   Effect.gen(function* () {
     const deployment = yield* ProductionDaemonService;
     reportStartupPhase(
@@ -157,7 +164,13 @@ export const runProductionDaemon = (config: ProductionDaemonRunConfig = {}) =>
       "production-daemon-service.acquired",
     );
     const principal = parse(Principal)(config.principalRef ?? "runtime:system");
-    const schedulerTick = makeSchedulerTick(config, principal);
+    const executionScope =
+      options?.concurrentExecutions === true ? yield* Effect.scope : undefined;
+    const schedulerTick = makeSchedulerTick(
+      config,
+      principal,
+      executionScope === undefined ? undefined : { executionScope },
+    );
 
     reportStartupPhase(config.startupDiagnosticProbe, "daemon.start.before");
     if (config.modelSetup?.configured !== false) yield* deployment.daemon.start;

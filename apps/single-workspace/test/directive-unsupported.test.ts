@@ -215,13 +215,12 @@ describe("OBSOLETE_CONTRACT_TEST — DirectiveUnsupported universal envelope", (
           unknown,
           never
         >;
-        expect(result.settlement).toMatchObject({
-          _tag: "Interrupted",
-          result: {
-            _tag: "ControlledInterruption",
-            reason: "UnknownTool",
-          },
-        });
+        // UnknownTool is returned as a recoverable ToolResult error instead of
+        // immediately interrupting the Execution, and never emits
+        // DirectiveUnsupported.
+        expect(
+          result.entries.some((entry) => entry.includes("unknown_tool")),
+        ).toBe(true);
         expect(
           result.entries.some((entry) =>
             entry.includes("DirectiveUnsupported"),
