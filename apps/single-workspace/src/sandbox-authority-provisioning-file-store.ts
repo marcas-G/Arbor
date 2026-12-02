@@ -362,19 +362,14 @@ export const makeSandboxAuthorityProvisioningFileStore = (
               !validateProtectedDirectory(forensic)
             )
               throw new Error("audit directory protection changed");
-            const appendFlags =
+            const descriptor = openSync(
+              auditFile,
               constants.O_WRONLY |
-              constants.O_APPEND |
-              (constants.O_NOFOLLOW ?? 0);
-            let descriptor: number;
-            try {
-              descriptor = openSync(auditFile, appendFlags);
-            } catch (error) {
-              if (!isErrnoCode(error, "ENOENT")) throw error;
-              if (!atomicCreateOnly(auditFile, ""))
-                throw new Error("audit file create failed");
-              descriptor = openSync(auditFile, appendFlags);
-            }
+                constants.O_APPEND |
+                constants.O_CREAT |
+                (constants.O_NOFOLLOW ?? 0),
+              0o600,
+            );
             try {
               const stat = fstatSync(descriptor, { bigint: true });
               if (
