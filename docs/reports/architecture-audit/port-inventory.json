@@ -1,0 +1,1732 @@
+{
+  "schema": "arbor/architecture-audit/port-inventory/v1",
+  "summary": {
+    "totalPortsInPackagesPorts": 116,
+    "retireCandidates": 2,
+    "testOnlyPorts": 2,
+    "narrowSingleConsumerPorts": 24,
+    "widePorts": 7
+  },
+  "ports": [
+    {
+      "port": "AgentLoopStepStore",
+      "file": "packages/ports/src/agent-loop-step.ts",
+      "methodCount": 13,
+      "prodConsumerCount": 6,
+      "prodImplementationCount": 1,
+      "prodFanIn": 10,
+      "testFanIn": 10,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/agent-loop-steps.ts"
+      ],
+      "recommendation": "Check Split (wide port interface)"
+    },
+    {
+      "port": "AssignWorkTargetBindingRepository",
+      "file": "packages/ports/src/assign-work-target-binding.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 0,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/assign-work-target-binding.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "RecoveryAttentionFactStore",
+      "file": "packages/ports/src/assign-work-target-binding.ts",
+      "methodCount": 19,
+      "prodConsumerCount": 7,
+      "prodImplementationCount": 2,
+      "prodFanIn": 15,
+      "testFanIn": 15,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/recovery-attention-fact-store.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Check Split (wide port interface)"
+    },
+    {
+      "port": "AttentionPollStore",
+      "file": "packages/ports/src/attention-poll.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/attention-poll.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "AttentionProjectionStore",
+      "file": "packages/ports/src/attention-projection.ts",
+      "methodCount": 21,
+      "prodConsumerCount": 4,
+      "prodImplementationCount": 1,
+      "prodFanIn": 15,
+      "testFanIn": 14,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/attention-projection.ts"
+      ],
+      "recommendation": "Check Split (wide port interface)"
+    },
+    {
+      "port": "CommandStore",
+      "file": "packages/ports/src/command.ts",
+      "methodCount": 6,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 17,
+      "testFanIn": 23,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/command-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ConsumerOffsetStore",
+      "file": "packages/ports/src/consumer.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 8,
+      "testFanIn": 15,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/consumer.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ConsumerDeadLetterStore",
+      "file": "packages/ports/src/consumer.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 11,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/consumer.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProjectionStore",
+      "file": "packages/ports/src/consumer.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 14,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/consumer.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ControlApprovalStore",
+      "file": "packages/ports/src/control-approval.ts",
+      "methodCount": 7,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 7,
+      "testFanIn": 9,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/control-approval.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ConversationCheckpointStore",
+      "file": "packages/ports/src/conversation-checkpoint.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/conversation-checkpoint-owner.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ConversationResponseJobStore",
+      "file": "packages/ports/src/conversation-response.ts",
+      "methodCount": 8,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 2,
+      "prodFanIn": 8,
+      "testFanIn": 10,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/conversation-response.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ConversationAttemptStore",
+      "file": "packages/ports/src/conversation-response.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 4,
+      "prodImplementationCount": 2,
+      "prodFanIn": 7,
+      "testFanIn": 6,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/conversation-response.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProviderDeploymentBreaker",
+      "file": "packages/ports/src/conversation-response.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/conversation-response.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "CurrentSandboxAuthoritySnapshotPort",
+      "file": "packages/ports/src/current-sandbox-authority-snapshot.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 4,
+      "prodImplementationCount": 1,
+      "prodFanIn": 7,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/current-sandbox-authority-snapshot-port.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "DecisionRequestStore",
+      "file": "packages/ports/src/decision-request.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 7,
+      "prodImplementationCount": 2,
+      "prodFanIn": 12,
+      "testFanIn": 6,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/decision-request.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "DependencyRepository",
+      "file": "packages/ports/src/dependency-store.ts",
+      "methodCount": 5,
+      "prodConsumerCount": 7,
+      "prodImplementationCount": 1,
+      "prodFanIn": 10,
+      "testFanIn": 25,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/dependency-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "DeliverableRepository",
+      "file": "packages/ports/src/dependency-store.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 4,
+      "prodImplementationCount": 1,
+      "prodFanIn": 8,
+      "testFanIn": 23,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/dependency-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "EnvironmentReProbePort",
+      "file": "packages/ports/src/environment-change.ts",
+      "methodCount": null,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 0,
+      "prodFanIn": 1,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "RecordEnvironmentChange",
+      "file": "packages/ports/src/environment-change.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 12,
+      "testFanIn": 8,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/environment-change.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "EnvironmentResolverPort",
+      "file": "packages/ports/src/environment-resolver.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 7,
+      "prodImplementationCount": 2,
+      "prodFanIn": 8,
+      "testFanIn": 10,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/environment-resolver-local/src/index.ts",
+        "apps/single-workspace/src/executable-tool-handler.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "EnvironmentRevisionStore",
+      "file": "packages/ports/src/environment.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 12,
+      "testFanIn": 24,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/ownership/environment-revision.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProjectEnvironmentPort",
+      "file": "packages/ports/src/environment.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 12,
+      "testFanIn": 25,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/environment-resolver-local/src/index.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "OwnershipWriteService",
+      "file": "packages/ports/src/environment.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 1,
+      "prodFanIn": 8,
+      "testFanIn": 7,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/ownership.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ExecutableApprovalStore",
+      "file": "packages/ports/src/executable-approval.ts",
+      "methodCount": 9,
+      "prodConsumerCount": 9,
+      "prodImplementationCount": 1,
+      "prodFanIn": 14,
+      "testFanIn": 10,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/executable-approval.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "CompletionHoldRead",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 2,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/execution.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ExecutionRepository",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 15,
+      "prodConsumerCount": 26,
+      "prodImplementationCount": 3,
+      "prodFanIn": 36,
+      "testFanIn": 57,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/execution.ts",
+        "apps/single-workspace/src/executable-tool-handler.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Check Split (wide port interface)"
+    },
+    {
+      "port": "LeaseService",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 4,
+      "prodImplementationCount": 1,
+      "prodFanIn": 6,
+      "testFanIn": 23,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/lease.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "AgentExecutionStateStore",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/agent-state.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkerDispatchPort",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 4,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/worker-local/src/index.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ExecutionDriverPort",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 8,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "packages/agent-runtime/src/agent-loop-driver.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "RuntimeSafetyGate",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 5,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "packages/execution-runtime/src/runtime-safety.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ExecutionScheduler",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 5,
+      "prodConsumerCount": 6,
+      "prodImplementationCount": 1,
+      "prodFanIn": 10,
+      "testFanIn": 18,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/execution-runtime/src/scheduler.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "RunnableWorkSource",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 3,
+      "prodFanIn": 7,
+      "testFanIn": 12,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/dependency-aware-runnable-work-source.ts",
+        "apps/single-workspace/src/runnable-source.ts",
+        "packages/execution-runtime/src/scheduler.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkWaitStore",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 10,
+      "prodImplementationCount": 1,
+      "prodFanIn": 15,
+      "testFanIn": 30,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/work-wait.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SchedulerTimerStore",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 5,
+      "testFanIn": 5,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/work-wait.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ReconciliationSource",
+      "file": "packages/ports/src/execution.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 2,
+      "prodFanIn": 5,
+      "testFanIn": 7,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "packages/execution-runtime/src/recovery.ts",
+        "packages/tool-runtime/src/reconciliation.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "FormationFulfillmentStore",
+      "file": "packages/ports/src/formation-fulfillment.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 8,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/formation-fulfillment.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "FormationProposalStore",
+      "file": "packages/ports/src/formation.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 6,
+      "prodImplementationCount": 1,
+      "prodFanIn": 9,
+      "testFanIn": 20,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/formation.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "MessageStore",
+      "file": "packages/ports/src/formation.ts",
+      "methodCount": 5,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 10,
+      "testFanIn": 21,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/communication.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "InboxProjectionStore",
+      "file": "packages/ports/src/formation.ts",
+      "methodCount": 9,
+      "prodConsumerCount": 11,
+      "prodImplementationCount": 1,
+      "prodFanIn": 17,
+      "testFanIn": 40,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/communication.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "PersistenceHealthProbe",
+      "file": "packages/ports/src/health.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 5,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["apps/single-workspace/src/health.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "HealthPort",
+      "file": "packages/ports/src/health.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 0,
+      "prodImplementationCount": 2,
+      "prodFanIn": 3,
+      "testFanIn": 4,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/health.ts",
+        "packages/projection-runtime/src/observability/health.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "HumanMessageStore",
+      "file": "packages/ports/src/human-messages.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 2,
+      "prodFanIn": 7,
+      "testFanIn": 7,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/human-messages.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "DomainEventJournal",
+      "file": "packages/ports/src/journal.ts",
+      "methodCount": 7,
+      "prodConsumerCount": 17,
+      "prodImplementationCount": 1,
+      "prodFanIn": 26,
+      "testFanIn": 49,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/journal.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "PermissionGrantRepository",
+      "file": "packages/ports/src/permission-grant-repository.ts",
+      "methodCount": 6,
+      "prodConsumerCount": 6,
+      "prodImplementationCount": 1,
+      "prodFanIn": 11,
+      "testFanIn": 21,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/permission-grant-repository.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProjectDirectory",
+      "file": "packages/ports/src/project-directory.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 4,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/project-directory.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ProjectResourceProfilePort",
+      "file": "packages/ports/src/project-resource-profile.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 1,
+      "prodFanIn": 6,
+      "testFanIn": 6,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/composition/command-tool-foundation.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProjectToolRegistry",
+      "file": "packages/ports/src/project-tool-registry.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 6,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/project-tool-registry.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProjectionQueryPort",
+      "file": "packages/ports/src/projection-query.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 6,
+      "testFanIn": 9,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["apps/single-workspace/src/projection-query.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ModelCapabilityPort",
+      "file": "packages/ports/src/provider/model-context.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 14,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/model-context/src/model-catalog.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SkillRegistry",
+      "file": "packages/ports/src/provider/model-context.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 9,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/composition/provider-and-repos.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "AgentContextSourcePort",
+      "file": "packages/ports/src/provider/model-context.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 0,
+      "prodImplementationCount": 0,
+      "prodFanIn": 0,
+      "testFanIn": 1,
+      "productionReachable": false,
+      "testOnly": true,
+      "prodImplementations": [],
+      "recommendation": "Test-Only / Reserved Port — Review Necessity"
+    },
+    {
+      "port": "KnowledgeQueryPort",
+      "file": "packages/ports/src/provider/model-context.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 0,
+      "prodImplementationCount": 0,
+      "prodFanIn": 0,
+      "testFanIn": 1,
+      "productionReachable": false,
+      "testOnly": true,
+      "prodImplementations": [],
+      "recommendation": "Test-Only / Reserved Port — Review Necessity"
+    },
+    {
+      "port": "ControlToolCatalogPort",
+      "file": "packages/ports/src/provider/model-context.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 2,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/agent-runtime/src/control.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ToolCatalogPort",
+      "file": "packages/ports/src/provider/model-context.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 1,
+      "prodFanIn": 7,
+      "testFanIn": 12,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/tool-runtime/src/catalog.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProviderPort",
+      "file": "packages/ports/src/provider/protocol.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 5,
+      "prodFanIn": 8,
+      "testFanIn": 24,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/provider-anthropic/src/index.ts",
+        "adapters/provider-gemini/src/index.ts",
+        "adapters/provider-openai-responses/src/index.ts",
+        "adapters/provider-openai/src/index.ts",
+        "apps/single-workspace/src/composition/provider-and-repos.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProviderRuntime",
+      "file": "packages/ports/src/provider/protocol.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 9,
+      "testFanIn": 22,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/provider-runtime/src/runtime.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "SecretStorePort",
+      "file": "packages/ports/src/provider/secrets.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 3,
+      "prodFanIn": 6,
+      "testFanIn": 7,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/secret-env/src/index.ts",
+        "adapters/secret-file/src/index.ts",
+        "apps/single-workspace/src/composition/provider-and-repos.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProviderTurnStore",
+      "file": "packages/ports/src/provider/turn-store.ts",
+      "methodCount": 17,
+      "prodConsumerCount": 8,
+      "prodImplementationCount": 1,
+      "prodFanIn": 12,
+      "testFanIn": 10,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/provider-turns.ts"
+      ],
+      "recommendation": "Check Split (wide port interface)"
+    },
+    {
+      "port": "WorkReadmissionGateStore",
+      "file": "packages/ports/src/readmission-gate.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 9,
+      "testFanIn": 14,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/work-readmission-gate.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "RecoveryEvidenceStore",
+      "file": "packages/ports/src/recovery-binding.ts",
+      "methodCount": 7,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 1,
+      "prodFanIn": 5,
+      "testFanIn": 7,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/recovery-binding-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ProjectRepository",
+      "file": "packages/ports/src/repositories.ts",
+      "methodCount": 7,
+      "prodConsumerCount": 13,
+      "prodImplementationCount": 1,
+      "prodFanIn": 22,
+      "testFanIn": 29,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/project-repository.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkspaceRepository",
+      "file": "packages/ports/src/repositories.ts",
+      "methodCount": 14,
+      "prodConsumerCount": 31,
+      "prodImplementationCount": 2,
+      "prodFanIn": 42,
+      "testFanIn": 76,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/workspace-repository.ts",
+        "apps/single-workspace/src/executable-tool-handler.ts"
+      ],
+      "recommendation": "Check Split (wide port interface)"
+    },
+    {
+      "port": "WorkRepository",
+      "file": "packages/ports/src/repositories.ts",
+      "methodCount": 7,
+      "prodConsumerCount": 22,
+      "prodImplementationCount": 1,
+      "prodFanIn": 31,
+      "testFanIn": 57,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/work-repository.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SessionRepository",
+      "file": "packages/ports/src/repositories.ts",
+      "methodCount": 12,
+      "prodConsumerCount": 9,
+      "prodImplementationCount": 1,
+      "prodFanIn": 14,
+      "testFanIn": 48,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/session-repository.ts"
+      ],
+      "recommendation": "Check Split (wide port interface)"
+    },
+    {
+      "port": "ResourceOwnershipRepository",
+      "file": "packages/ports/src/repositories.ts",
+      "methodCount": 7,
+      "prodConsumerCount": 9,
+      "prodImplementationCount": 2,
+      "prodFanIn": 17,
+      "testFanIn": 25,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/ownership/repository.ts",
+        "apps/single-workspace/src/executable-tool-handler.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "RetryVerificationOriginRepository",
+      "file": "packages/ports/src/retry-verification-origin.ts",
+      "methodCount": 5,
+      "prodConsumerCount": 6,
+      "prodImplementationCount": 1,
+      "prodFanIn": 11,
+      "testFanIn": 2,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/retry-verification-origin.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "Clock",
+      "file": "packages/ports/src/runtime.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 44,
+      "prodImplementationCount": 1,
+      "prodFanIn": 55,
+      "testFanIn": 69,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/runtime.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "RuntimeClock",
+      "file": "packages/ports/src/runtime.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/runtime.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "IdGenerator",
+      "file": "packages/ports/src/runtime.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 22,
+      "prodImplementationCount": 17,
+      "prodFanIn": 43,
+      "testFanIn": 26,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/executable-approval.ts",
+        "adapters/persistence-sqlite/src/executable-approval/lifecycle.ts",
+        "adapters/persistence-sqlite/src/ownership/activation.ts",
+        "adapters/persistence-sqlite/src/ownership/delegation.ts",
+        "adapters/persistence-sqlite/src/ownership/reclamation.ts",
+        "adapters/persistence-sqlite/src/recovery-attention-fact-store/assign-work.ts",
+        "adapters/persistence-sqlite/src/recovery-attention-fact-store/deliver-replay.ts",
+        "adapters/persistence-sqlite/src/recovery-attention-fact-store/legacy-adoption.ts",
+        "adapters/persistence-sqlite/src/runtime.ts",
+        "adapters/persistence-sqlite/src/tool-observation-replay-attention-facts.ts",
+        "apps/single-workspace/src/control-actions/delivery.ts",
+        "apps/single-workspace/src/resolve-work-blocker-action.ts",
+        "packages/application/src/commands/create-replacement-work.ts",
+        "packages/application/src/commands/rebind-project-directory.ts",
+        "packages/application/src/gateway.ts",
+        "packages/execution-runtime/src/recovery/escalation-recorder.ts",
+        "packages/execution-runtime/src/submitted-decision-binding-failure.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SandboxPolicyCandidateBoundaryReadPort",
+      "file": "packages/ports/src/sandbox-policy-candidate-boundary.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 1,
+      "prodFanIn": 6,
+      "testFanIn": 2,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/sandbox-policy-candidate-boundary-read-port.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SandboxPolicyDecisionStore",
+      "file": "packages/ports/src/sandbox-policy-decision.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 8,
+      "prodImplementationCount": 2,
+      "prodFanIn": 11,
+      "testFanIn": 11,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/sandbox-policy-decision-store.ts",
+        "apps/single-workspace/src/executable-tool-handler.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SandboxPolicyRequirementReadPort",
+      "file": "packages/ports/src/sandbox-policy-requirement.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 1,
+      "prodFanIn": 6,
+      "testFanIn": 6,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/sandbox-policy-requirement-read-port.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SandboxProcessPort",
+      "file": "packages/ports/src/sandbox-process.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 2,
+      "prodFanIn": 4,
+      "testFanIn": 5,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/sandbox-native-posix/src/index.ts",
+        "apps/single-workspace/src/composition.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "TrustedLocalProcessPort",
+      "file": "packages/ports/src/sandbox-process.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/sandbox-local/src/trusted-local-process.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "SandboxProviderUnavailableStore",
+      "file": "packages/ports/src/sandbox-provider-unavailable.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 6,
+      "prodImplementationCount": 1,
+      "prodFanIn": 10,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/sandbox-provider-unavailable.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SandboxProviderUnavailableAttentionQueue",
+      "file": "packages/ports/src/sandbox-provider-unavailable.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/sandbox-provider-unavailable/queue.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SandboxOutcomeReadPort",
+      "file": "packages/ports/src/sandbox-provider-unavailable.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/sandbox-outcome-read-port.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "WorkSealingStore",
+      "file": "packages/ports/src/sealing.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/sealing-repository.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "TransactionScope",
+      "file": "packages/ports/src/session.ts",
+      "methodCount": null,
+      "prodConsumerCount": 72,
+      "prodImplementationCount": 5,
+      "prodFanIn": 159,
+      "testFanIn": 77,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/transaction.ts",
+        "apps/single-workspace/src/dependency-aware-runnable-work-source.ts",
+        "apps/single-workspace/src/runnable-source.ts",
+        "apps/single-workspace/src/tool-authority-resolver.ts",
+        "packages/application/src/wait-graph.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "TransactionPort",
+      "file": "packages/ports/src/session.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 44,
+      "prodImplementationCount": 2,
+      "prodFanIn": 54,
+      "testFanIn": 268,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/transaction.ts",
+        "apps/single-workspace/src/executable-tool-handler.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ToolObservationEvidenceStore",
+      "file": "packages/ports/src/tool-observation-evidence.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 6,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/tool-observation-evidence.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ToolObservationReplayAttentionFactStore",
+      "file": "packages/ports/src/tool-observation-replay-attention.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 2,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/tool-observation-replay-attention-facts.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ToolReconciliationPort",
+      "file": "packages/ports/src/tool-reconciliation.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 2,
+      "testFanIn": 2,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/composition/command-tool-foundation.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ToolReconciliationProfileRegistry",
+      "file": "packages/ports/src/tool-reconciliation.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 2,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/composition/command-tool-foundation.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ToolReconciliationFactStore",
+      "file": "packages/ports/src/tool-reconciliation.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 4,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/tool-reconciliation-store.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ToolAuthorityResolver",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 2,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/tool-authority-resolver.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ToolRuntimePort",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 25,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/tool-runtime/src/runtime.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ToolDefinitionStore",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 14,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/tool-runtime/src/catalog.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "SandboxPort",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 20,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/sandbox-local/src/index.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ResourceAdmission",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 5,
+      "testFanIn": 21,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/tool-runtime/src/admission.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ToolInvocationStore",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 9,
+      "prodConsumerCount": 7,
+      "prodImplementationCount": 1,
+      "prodFanIn": 18,
+      "testFanIn": 46,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/tool-invocations.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "BlobStorePort",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 7,
+      "prodImplementationCount": 1,
+      "prodFanIn": 9,
+      "testFanIn": 11,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/blob-local/src/index.ts"],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "ArtifactMetadataRepository",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 3,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["adapters/persistence-sqlite/src/artifacts.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "ArtifactService",
+      "file": "packages/ports/src/tool.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 4,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": ["packages/tool-runtime/src/artifact.ts"],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "TrustedHostConfigurationSource",
+      "file": "packages/ports/src/trusted-host-config.ts",
+      "methodCount": 5,
+      "prodConsumerCount": 0,
+      "prodImplementationCount": 0,
+      "prodFanIn": 0,
+      "testFanIn": 0,
+      "productionReachable": false,
+      "testOnly": false,
+      "prodImplementations": [],
+      "recommendation": "Retire Candidate (0 prod, 0 test)"
+    },
+    {
+      "port": "SandboxAuthorityProvisioningStore",
+      "file": "packages/ports/src/trusted-host-config.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 0,
+      "prodFanIn": 5,
+      "testFanIn": 4,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "VerificationSignalReconciliationStore",
+      "file": "packages/ports/src/verification-signal-reconciliation.ts",
+      "methodCount": 10,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/verification-signal-reconciliation-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "VerificationRepository",
+      "file": "packages/ports/src/verification-store.ts",
+      "methodCount": 8,
+      "prodConsumerCount": 11,
+      "prodImplementationCount": 1,
+      "prodFanIn": 17,
+      "testFanIn": 36,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/verification-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "EvidenceRepository",
+      "file": "packages/ports/src/verification-store.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 11,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/verification-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "AcceptanceRepository",
+      "file": "packages/ports/src/verification-store.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 6,
+      "prodImplementationCount": 1,
+      "prodFanIn": 9,
+      "testFanIn": 15,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/verification-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WebSearchPort",
+      "file": "packages/ports/src/web-search.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 0,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/composition/command-tool-foundation.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "WorkBlockerStore",
+      "file": "packages/ports/src/work-blocker.ts",
+      "methodCount": 5,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 10,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/work-blocker.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkContractRevisionRepository",
+      "file": "packages/ports/src/work-contract-revision.ts",
+      "methodCount": 3,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 1,
+      "prodFanIn": 5,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/work-contract-revision-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "LocalPlanStore",
+      "file": "packages/ports/src/work-plan.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 2,
+      "prodFanIn": 6,
+      "testFanIn": 5,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/work-plan.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "RemoteWorkerTransportPort",
+      "file": "packages/ports/src/worker-transport.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 0,
+      "prodImplementationCount": 0,
+      "prodFanIn": 0,
+      "testFanIn": 0,
+      "productionReachable": false,
+      "testOnly": false,
+      "prodImplementations": [],
+      "recommendation": "Retire Candidate (0 prod, 0 test)"
+    },
+    {
+      "port": "WorkspaceKnowledgePort",
+      "file": "packages/ports/src/workspace-knowledge.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 2,
+      "prodFanIn": 5,
+      "testFanIn": 3,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/workspace-knowledge.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkspacePermissionStore",
+      "file": "packages/ports/src/workspace-permission.ts",
+      "methodCount": 7,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 7,
+      "testFanIn": 4,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/workspace-permission-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "OutcomeUnknownDispositionStore",
+      "file": "packages/ports/src/workspace-permission.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 1,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/outcome-unknown-disposition-store.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkspacePlacementPort",
+      "file": "packages/ports/src/workspace-placement.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 3,
+      "prodImplementationCount": 2,
+      "prodFanIn": 6,
+      "testFanIn": 4,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/workspace-placement.ts",
+        "packages/agent-runtime/src/model-decision-service.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkspaceResourceActivationStore",
+      "file": "packages/ports/src/workspace-resource-activation.ts",
+      "methodCount": 5,
+      "prodConsumerCount": 5,
+      "prodImplementationCount": 1,
+      "prodFanIn": 11,
+      "testFanIn": 7,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/workspace-resource-activation.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkspaceSandboxAuthorizationInitializationPort",
+      "file": "packages/ports/src/workspace-sandbox-authorization-initialization.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 1,
+      "prodImplementationCount": 1,
+      "prodFanIn": 2,
+      "testFanIn": 0,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/workspace-sandbox-authorization-initialization.ts"
+      ],
+      "recommendation": "Check Merge / Overlap (narrow single-consumer port)"
+    },
+    {
+      "port": "WorkspaceSandboxAuthorizationStore",
+      "file": "packages/ports/src/workspace-sandbox-authorization.ts",
+      "methodCount": 2,
+      "prodConsumerCount": 10,
+      "prodImplementationCount": 2,
+      "prodFanIn": 13,
+      "testFanIn": 6,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/workspace-sandbox-authorization-store.ts",
+        "apps/single-workspace/src/executable-tool-handler.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorkspaceSandboxPolicyBindingPort",
+      "file": "packages/ports/src/workspace-sandbox-policy-binding.ts",
+      "methodCount": 1,
+      "prodConsumerCount": 2,
+      "prodImplementationCount": 1,
+      "prodFanIn": 4,
+      "testFanIn": 2,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "apps/single-workspace/src/composition/runtime-layers.ts"
+      ],
+      "recommendation": "Keep"
+    },
+    {
+      "port": "WorktreeStore",
+      "file": "packages/ports/src/worktree-store.ts",
+      "methodCount": 4,
+      "prodConsumerCount": 4,
+      "prodImplementationCount": 2,
+      "prodFanIn": 6,
+      "testFanIn": 10,
+      "productionReachable": true,
+      "testOnly": false,
+      "prodImplementations": [
+        "adapters/persistence-sqlite/src/worktree-store.ts",
+        "apps/single-workspace/src/executable-tool-handler.ts"
+      ],
+      "recommendation": "Keep"
+    }
+  ]
+}

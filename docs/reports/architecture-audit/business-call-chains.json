@@ -1,0 +1,169 @@
+{
+  "schema": "arbor/architecture-audit/business-call-chains/v1",
+  "commit": "bec2b098",
+  "methodology": "Static call-path & package/service/transaction-boundary trace from HTTP Transport through Application Gateway, Authority Resolver, Runtime, Ports, and SQLite Adapters (paired with Effect R-channel context-width measurements).",
+  "chains": [
+    {
+      "name": "AssignWork (Command -> Work Creation -> Scheduler Readmission)",
+      "entrypoint": "apps/single-workspace/src/transport/http.ts (POST /commands)",
+      "hops": [
+        {
+          "layer": "Transport",
+          "package": "apps/single-workspace",
+          "file": "apps/single-workspace/src/transport/http.ts",
+          "role": "Parse HTTP request & authenticate Principal"
+        },
+        {
+          "layer": "Gateway",
+          "package": "packages/application",
+          "file": "packages/application/src/gateway.ts",
+          "role": "Idempotency check, transaction open, command dispatch"
+        },
+        {
+          "layer": "Registry",
+          "package": "apps/single-workspace",
+          "file": "apps/single-workspace/src/registry.ts",
+          "role": "4-layer stacked CommandHandlerRegistry dispatch (42 services in R)"
+        },
+        {
+          "layer": "Authority",
+          "package": "packages/application",
+          "file": "packages/application/src/authority-resolver/governance-commands.ts",
+          "role": "Resolve AssignWorkAuthority (Parent/Human ceiling & workspace ownership)"
+        },
+        {
+          "layer": "Handler",
+          "package": "packages/application",
+          "file": "packages/application/src/commands/assign-work.ts",
+          "role": "Validate target workspace, approval evidence, create Work + emit journal event"
+        },
+        {
+          "layer": "Persistence",
+          "package": "adapters/persistence-sqlite",
+          "file": "adapters/persistence-sqlite/src/work-repository.ts",
+          "role": "Persist Work row & DomainEventJournal inside TransactionScope"
+        },
+        {
+          "layer": "Scheduler",
+          "package": "packages/execution-runtime",
+          "file": "packages/execution-runtime/src/scheduler.ts",
+          "role": "Wake consumer -> DependencyAwareRunnableWorkSourceLive -> evaluateAndSelect"
+        }
+      ],
+      "metrics": {
+        "callDepth": 7,
+        "packageHops": 4,
+        "serviceHops": 9,
+        "transactions": 2,
+        "repeatedStateReads": "Workspace + Work rows read in AuthorityResolver, re-read in AssignWork handler, and re-queried in RunnableWorkSource admission.",
+        "repeatedAuthorization": "Moderate — AuthorityResolver checks Workspace ownership/ceiling; AssignWork handler separately re-validates approval evidence & target binding.",
+        "passThroughNodes": [
+          "apps/single-workspace/src/registry.ts (wraps P2 -> P1 -> base CommandHandlerRegistry)"
+        ],
+        "asyncBoundaries": 2
+      }
+    },
+    {
+      "name": "AcceptWorkOutcome (v2.0 Atomic Single-Transaction Closure)",
+      "entrypoint": "apps/single-workspace/src/transport/http.ts (POST /commands)",
+      "hops": [
+        {
+          "layer": "Transport",
+          "package": "apps/single-workspace",
+          "file": "apps/single-workspace/src/transport/http.ts",
+          "role": "HTTP envelope decode & Principal auth"
+        },
+        {
+          "layer": "Gateway",
+          "package": "packages/application",
+          "file": "packages/application/src/gateway.ts",
+          "role": "Idempotency & TransactionPort boundary"
+        },
+        {
+          "layer": "Authority",
+          "package": "packages/application",
+          "file": "packages/application/src/authority-resolver/governance-commands.ts",
+          "role": "Resolve AcceptanceAuthority (Human-only for Root, Parent for Child)"
+        },
+        {
+          "layer": "Handler",
+          "package": "packages/application",
+          "file": "packages/application/src/commands/accept-complete.ts",
+          "role": "Verify PASS Verification + changeset scope guard + atomically complete Work"
+        },
+        {
+          "layer": "Persistence",
+          "package": "adapters/persistence-sqlite",
+          "file": "adapters/persistence-sqlite/src/work-repository.ts",
+          "role": "Single-transaction Acceptance record + Work lifecycle -> Completed + Journal"
+        }
+      ],
+      "metrics": {
+        "callDepth": 5,
+        "packageHops": 3,
+        "serviceHops": 7,
+        "transactions": 1,
+        "repeatedStateReads": "Low — improved significantly in v2.0 convergence (#176) by retiring completionConsumerDaemon and collapsing Acceptance + Completion into 1 transaction.",
+        "repeatedAuthorization": "Low — single AuthorityResolver check + changeset boundary guard in handler.",
+        "passThroughNodes": [
+          "apps/single-workspace/src/registry.ts (registry wrapper)"
+        ],
+        "asyncBoundaries": 1
+      }
+    },
+    {
+      "name": "ExecuteAdmittedTool (Tool Admission -> Approval -> Sandbox -> Settlement)",
+      "entrypoint": "packages/agent-runtime/src/agent-loop-actions.ts",
+      "hops": [
+        {
+          "layer": "Agent Loop",
+          "package": "packages/agent-runtime",
+          "file": "packages/agent-runtime/src/agent-loop-actions.ts",
+          "role": "Dispatch model tool call with TurnProfile & step fencing"
+        },
+        {
+          "layer": "Tool Runtime",
+          "package": "packages/tool-runtime",
+          "file": "packages/tool-runtime/src/runtime.ts",
+          "role": "Admit tool intent, check WorkspacePermissionMode (Plan/Ask/Bypass), 22 services in R"
+        },
+        {
+          "layer": "Approval Gate",
+          "package": "apps/single-workspace",
+          "file": "apps/single-workspace/src/executable-tool-handler.ts",
+          "role": "Materialize SandboxProcessPolicy & check/create ExecutableApproval (21 services in R)"
+        },
+        {
+          "layer": "Sandbox Execution",
+          "package": "packages/tool-runtime",
+          "file": "packages/tool-runtime/src/runtime/execute-admitted-tool.ts",
+          "role": "Open scoped sandbox handle, run executor / bwrap process, guarantee close"
+        },
+        {
+          "layer": "Native Sandbox",
+          "package": "adapters/sandbox-native-posix",
+          "file": "adapters/sandbox-native-posix/src/index.ts",
+          "role": "Validate qualification tuple, launch bwrap + seccomp + V2 network broker"
+        },
+        {
+          "layer": "Persistence",
+          "package": "adapters/persistence-sqlite",
+          "file": "adapters/persistence-sqlite/src/tool-invocations.ts",
+          "role": "Persist invocation settlement & canonical tool observation evidence"
+        }
+      ],
+      "metrics": {
+        "callDepth": 6,
+        "packageHops": 5,
+        "serviceHops": 14,
+        "transactions": 3,
+        "repeatedStateReads": "High — Workspace authority/permission chain and sandbox qualification bundle are re-read at tool admission, policy materialization, and pre-launch checks (partly intentional fail-closed defense-in-depth, partly duplicated across executable-tool-handler.ts and sandbox-process-policy-materializer.ts).",
+        "repeatedAuthorization": "High — 3 layers verify workspace boundary/grants (ToolRuntime admission, ExecutableToolHandler policy materialization, NativePosixSandbox qualification gate).",
+        "passThroughNodes": [
+          "apps/single-workspace/src/executable-tool-handler.ts (bridges tool-runtime and sandbox-process-policy-materializer)"
+        ],
+        "asyncBoundaries": 3
+      }
+    }
+  ]
+}

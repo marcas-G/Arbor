@@ -1,0 +1,96 @@
+{
+  "schema": "arbor/architecture-audit/responsibility-overlaps/v1",
+  "commit": "bec2b098",
+  "judgmentSummary": "Arbor's core domain state machines (Work, Workspace, Execution, Verification) are compact (2-3 states each) with zero unreachable states. Architectural complexity is concentrated NOT in bloated state enums, but in (1) stacked Effect Layer registries & stub/test layers inside production src/, (2) wide God-Ports (15-21 methods) and wide Effect R-channels (20-49 services per composition file), (3) 24 narrow single-consumer read ports that fragment persistence queries, and (4) duplicated native provider boilerplate across 4 adapters.",
+  "eliminableAbstractions": [
+    {
+      "target": "4-layer stacked CommandHandlerRegistry (CommandHandlerRegistryLive -> P1CommandHandlerRegistryLive -> P2CommandHandlerRegistryLive -> makeSingleWorkspaceCommandHandlerRegistryLive)",
+      "evidence": "service-layer-graph.json::duplicateProviders[CommandHandlerRegistry]",
+      "reason": "Historical phase-layered registry wrappers (P1/P2/SingleWorkspace) add pass-through indirection and force apps/single-workspace/src/registry.ts to pull 42 Effect services into one R-channel.",
+      "action": "Consolidate into domain-grouped handler modules composed once at the app boundary, retiring P1/P2 phase registry wrappers."
+    },
+    {
+      "target": "ProvisionalRunnableWorkSourceLive (apps/single-workspace/src/runnable-source.ts) + RunnableWorkSourceStubLive (packages/execution-runtime/src/scheduler.ts)",
+      "evidence": "service-layer-graph.json::duplicateProviders[RunnableWorkSource]",
+      "reason": "Production uses DependencyAwareRunnableWorkSourceLive; the provisional and stub layers remain in production src/ only for legacy test fixtures.",
+      "action": "Move stub/provisional layers into packages/testkit so production src/ exposes only the single canonical RunnableWorkSource."
+    },
+    {
+      "target": "In-production test/inert layers: ClockTest, RuntimeClockTest, IdGeneratorTest (adapters/persistence-sqlite/src/runtime.ts), FenceStopCheckInertLive, ReconciliationSourceStubLive",
+      "evidence": "service-layer-graph.json::duplicateProviders",
+      "reason": "Test doubles and inert stubs pollute production Layer inventory and create duplicate providers for the same Effect Port.",
+      "action": "Relocate test/stub Layers into packages/testkit."
+    },
+    {
+      "target": "Unwired Ports: RemoteWorkerTransportPort (packages/ports/src/worker-transport.ts), TrustedHostConfigurationSource tag (packages/ports/src/trusted-host-config.ts), AgentContextSourcePort & KnowledgeQueryPort (packages/ports/src/provider/model-context.ts)",
+      "evidence": "port-inventory.json::retireCandidates + testOnlyPorts",
+      "reason": "0 production consumers and 0 production implementations. (Keep TrustedHostConfigurationSourceService interface, retire only the unused Context.Service tag if direct-parameter passing remains canonical.)",
+      "action": "Confirm roadmap necessity with owner; retire unused Context.Service tags or move speculative ports behind an explicit RFC."
+    }
+  ],
+  "stateMachineFindings": [
+    {
+      "machine": "Execution",
+      "issue": "3 SQL writer files (adapters/persistence-sqlite/src/execution.ts, migrations/v21-v30.ts, apps/single-workspace/src/restore-drill.ts)",
+      "judgment": "ExecutionRepository in persistence-sqlite is the sole runtime writer (migrations and restore-drill are historical DDL / DR harness). Single runtime owner holds."
+    },
+    {
+      "machine": "ExecutableApproval vs ControlApproval",
+      "issue": "Two parallel approval state machines (ExecutableApproval for tool/command execution; ControlApproval for governance/control actions) read across 21+ modules",
+      "judgment": "Keep distinct for now because ExecutableApproval carries cryptographic binding/sandbox policy digests while ControlApproval governs workspace/work mutations — but unify their shared read-projection predicates to reduce 21-module coupling."
+    },
+    {
+      "machine": "Work / Workspace / Verification",
+      "issue": "Compact state spaces (2-3 states, 0 unreachable states), but state predicates are duplicated across 19-30 production modules (1,083 _tag === and 153 .status === checks)",
+      "judgment": "Do not merge states; instead centralize recurring multi-field predicates (e.g. 'isWorkAdmissible', 'isVerificationPassForRevision') in packages/domain."
+    }
+  ],
+  "portConsolidationAndSplitCandidates": {
+    "splitWideGodPorts": [
+      {
+        "port": "AttentionProjectionStore",
+        "methods": 21,
+        "prodConsumers": 4,
+        "suggestion": "Split into AttentionProjectionWritePort (consumer/materializer) vs AttentionProjectionReadPort (HTTP/UI queries)."
+      },
+      {
+        "port": "RecoveryAttentionFactStore",
+        "methods": 19,
+        "prodConsumers": 7,
+        "suggestion": "Split legacy-adoption facts from active recovery-binding facts once legacy adoption retires."
+      },
+      {
+        "port": "ProviderTurnStore",
+        "methods": 17,
+        "prodConsumers": 8,
+        "suggestion": "Separate turn lifecycle writes from replay/compaction read queries."
+      }
+    ],
+    "reviewNarrowSingleConsumerPorts": [
+      {
+        "ports": ["CompletionHoldRead", "SandboxOutcomeReadPort"],
+        "methods": 1,
+        "suggestion": "Evaluate folding into ExecutionRepository / SandboxPolicyDecisionStore once read-side query boundaries settle."
+      }
+    ]
+  },
+  "callChainShorteningOpportunities": [
+    {
+      "chain": "ExecuteAdmittedTool",
+      "issue": "22 services in tool-runtime/src/runtime.ts + 21 services in apps/single-workspace/src/executable-tool-handler.ts; workspace authority/qualification re-read 3 times along the path.",
+      "suggestion": "Pass a verified immutable ExecutionAuthoritySnapshot (bound to exact workRevision + policyRevision) from ToolRuntime admission into ExecutableToolHandler, keeping only the final pre-launch digest re-check in NativePosixSandbox."
+    },
+    {
+      "chain": "Composition Root Context Width",
+      "issue": "production.ts (49 services), registry.ts (42 services), projection-query.ts (35 services), control-actions.ts (33 services).",
+      "suggestion": "Group cohesive repositories/services into 4-5 vertical subsystem Layers (PersistenceLayer, SandboxLayer, ProviderLayer, ProjectionLayer, CommandLayer) instead of flat 40+ service wiring."
+    }
+  ],
+  "duplicateImplementationsToEvaluate": [
+    {
+      "cluster": "4 Native Provider Adapters (provider-anthropic, provider-gemini, provider-openai, provider-openai-responses)",
+      "evidence": "jscpd: 1.41% overall duplication (144 clones); top repeated blocks (13-28 lines each) are identical retry/timeout/SSE/capability boilerplate across all 4 adapters.",
+      "suggestion": "Extract shared HTTP retry/SSE/error-classification helpers into a small shared module in packages/ports (or a dedicated packages/provider-http utility permitted by package DAG) — keeping protocol-specific codecs isolated per adapter."
+    }
+  ]
+}

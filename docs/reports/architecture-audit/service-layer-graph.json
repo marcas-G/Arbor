@@ -1,0 +1,2598 @@
+{
+  "schema": "arbor/architecture-audit/service-layer-graph/v1",
+  "summary": {
+    "totalEffectPorts": 144,
+    "totalEffectLayers": 156,
+    "unwiredEffectPorts": 6,
+    "duplicateProviderServices": 10,
+    "highContextWidthFiles": 36,
+    "passThroughLayerCandidates": 3
+  },
+  "topFanInServices": [
+    {
+      "service": "SqlClient",
+      "prodConsumerFiles": 78
+    },
+    {
+      "service": "TransactionScope",
+      "prodConsumerFiles": 73
+    },
+    {
+      "service": "Clock",
+      "prodConsumerFiles": 44
+    },
+    {
+      "service": "TransactionPort",
+      "prodConsumerFiles": 44
+    },
+    {
+      "service": "WorkspaceRepository",
+      "prodConsumerFiles": 31
+    },
+    {
+      "service": "ExecutionRepository",
+      "prodConsumerFiles": 26
+    },
+    {
+      "service": "IdGenerator",
+      "prodConsumerFiles": 22
+    },
+    {
+      "service": "WorkRepository",
+      "prodConsumerFiles": 22
+    },
+    {
+      "service": "DomainEventJournal",
+      "prodConsumerFiles": 17
+    },
+    {
+      "service": "ProjectRepository",
+      "prodConsumerFiles": 13
+    },
+    {
+      "service": "CommandGateway",
+      "prodConsumerFiles": 12
+    },
+    {
+      "service": "InboxProjectionStore",
+      "prodConsumerFiles": 11
+    },
+    {
+      "service": "VerificationRepository",
+      "prodConsumerFiles": 11
+    },
+    {
+      "service": "WorkWaitStore",
+      "prodConsumerFiles": 10
+    },
+    {
+      "service": "WorkspaceSandboxAuthorizationStore",
+      "prodConsumerFiles": 10
+    },
+    {
+      "service": "ResourceOwnershipRepository",
+      "prodConsumerFiles": 9
+    },
+    {
+      "service": "SessionRepository",
+      "prodConsumerFiles": 9
+    },
+    {
+      "service": "ExecutableApprovalStore",
+      "prodConsumerFiles": 9
+    },
+    {
+      "service": "SandboxPolicyDecisionStore",
+      "prodConsumerFiles": 8
+    },
+    {
+      "service": "ProviderTurnStore",
+      "prodConsumerFiles": 8
+    }
+  ],
+  "duplicateProviders": [
+    {
+      "service": "ProviderPort",
+      "providerLayerCount": 4,
+      "layers": [
+        "adapters/provider-anthropic/src/index.ts::AnthropicProviderLive",
+        "adapters/provider-gemini/src/index.ts::GeminiProviderLive",
+        "adapters/provider-openai-responses/src/index.ts::OpenAIResponsesProviderLive",
+        "adapters/provider-openai/src/index.ts::OpenAIProviderLive"
+      ]
+    },
+    {
+      "service": "CommandHandlerRegistry",
+      "providerLayerCount": 4,
+      "layers": [
+        "apps/single-workspace/src/registry.ts::makeSingleWorkspaceCommandHandlerRegistryLive",
+        "packages/application/src/command-handler-registry.ts::CommandHandlerRegistryLive",
+        "packages/application/src/commands/registry.ts::P1CommandHandlerRegistryLive",
+        "packages/execution-runtime/src/commands/registry.ts::P2CommandHandlerRegistryLive"
+      ]
+    },
+    {
+      "service": "RunnableWorkSource",
+      "providerLayerCount": 3,
+      "layers": [
+        "apps/single-workspace/src/dependency-aware-runnable-work-source.ts::DependencyAwareRunnableWorkSourceLive",
+        "apps/single-workspace/src/runnable-source.ts::ProvisionalRunnableWorkSourceLive",
+        "packages/execution-runtime/src/scheduler.ts::RunnableWorkSourceStubLive"
+      ]
+    },
+    {
+      "service": "Clock",
+      "providerLayerCount": 2,
+      "layers": [
+        "adapters/persistence-sqlite/src/runtime.ts::ClockLive",
+        "adapters/persistence-sqlite/src/runtime.ts::ClockTest"
+      ]
+    },
+    {
+      "service": "RuntimeClock",
+      "providerLayerCount": 2,
+      "layers": [
+        "adapters/persistence-sqlite/src/runtime.ts::RuntimeClockLive",
+        "adapters/persistence-sqlite/src/runtime.ts::RuntimeClockTest"
+      ]
+    },
+    {
+      "service": "IdGenerator",
+      "providerLayerCount": 2,
+      "layers": [
+        "adapters/persistence-sqlite/src/runtime.ts::IdGeneratorLive",
+        "adapters/persistence-sqlite/src/runtime.ts::IdGeneratorTest"
+      ]
+    },
+    {
+      "service": "SecretStorePort",
+      "providerLayerCount": 2,
+      "layers": [
+        "adapters/secret-env/src/index.ts::SecretEnvLive",
+        "adapters/secret-file/src/index.ts::SecretFileLive"
+      ]
+    },
+    {
+      "service": "HealthPort",
+      "providerLayerCount": 2,
+      "layers": [
+        "apps/single-workspace/src/health.ts::ProductionHealthPortLive",
+        "packages/projection-runtime/src/observability/health.ts::HealthPortLive"
+      ]
+    },
+    {
+      "service": "FenceStopCheck",
+      "providerLayerCount": 2,
+      "layers": [
+        "packages/application/src/fence-stop.ts::FenceStopCheckInertLive",
+        "packages/execution-runtime/src/fence-stop.ts::FenceStopCheckLive"
+      ]
+    },
+    {
+      "service": "ReconciliationSource",
+      "providerLayerCount": 2,
+      "layers": [
+        "packages/execution-runtime/src/recovery.ts::ReconciliationSourceStubLive",
+        "packages/tool-runtime/src/reconciliation.ts::ReconciliationSourceLive"
+      ]
+    }
+  ],
+  "highContextWidthFiles": [
+    {
+      "file": "apps/single-workspace/src/production.ts",
+      "distinctServicesConsumed": 49,
+      "services": [
+        "AttentionPollStore",
+        "AttentionProjectionStore",
+        "BlobStorePort",
+        "Clock",
+        "CommandGateway",
+        "CommandStoreService",
+        "ConsumerDeadLetterStore",
+        "ConsumerOffsetStore",
+        "ControlApprovalStore",
+        "ConversationAttemptStore",
+        "ConversationResponseJobStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EnvironmentResolverPort",
+        "EnvironmentRevisionStore",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "ExecutionScheduler",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "OwnershipWriteService",
+        "ProjectEnvironmentPort",
+        "ProjectRepository",
+        "ProjectionStore",
+        "ProviderDeploymentBreaker",
+        "RecordEnvironmentChange",
+        "RecoveryAttentionFactStore",
+        "RetryVerificationOriginRepository",
+        "SandboxProviderUnavailableAttentionQueue",
+        "SandboxProviderUnavailableStore",
+        "SqlClient",
+        "T1RecoveryState",
+        "ToolObservationReplayAttentionFactStore",
+        "TransactionPort",
+        "VerificationRepository",
+        "VerificationSignalReconciliationStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkflowSignalConsumer",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore",
+        "expireExecutableApprovals",
+        "reconcileVerificationSignals",
+        "recoverIncompleteFormations",
+        "recoverOrphanVerifications",
+        "recoverProjectResourceActivations"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/registry.ts",
+      "distinctServicesConsumed": 42,
+      "services": [
+        "AcceptanceRepository",
+        "AgentLoopStepStore",
+        "AssignWorkTargetBindingRepository",
+        "BlobStorePort",
+        "Clock",
+        "ControlApprovalStore",
+        "ConversationAttemptStore",
+        "ConversationResponseJobStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EnvironmentRevisionStore",
+        "EvidenceRepository",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "HumanMessageStore",
+        "InboxProjectionStore",
+        "MessageStore",
+        "OutcomeUnknownDispositionStore",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "ProjectResourceProfilePort",
+        "ProviderTurnStore",
+        "ResourceOwnershipRepository",
+        "RetryVerificationOriginRepository",
+        "SandboxPolicyDecisionStore",
+        "SessionRepository",
+        "SqlClient",
+        "ToolDefinitionStore",
+        "VerificationRepository",
+        "WorkBlockerStore",
+        "WorkContractRevisionRepository",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore",
+        "WorkspaceSandboxAuthorizationInitializationPort",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/projection-query.ts",
+      "distinctServicesConsumed": 35,
+      "services": [
+        "AcceptanceRepository",
+        "AgentLoopStepStore",
+        "AttentionProjectionStore",
+        "Clock",
+        "CommandStore",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EvidenceRepository",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "MessageStore",
+        "ProjectRepository",
+        "ProviderTurnStore",
+        "RecoveryAttentionFactStore",
+        "RetryVerificationOriginRepository",
+        "RunnableWorkSource",
+        "SandboxOutcomeReadPort",
+        "SandboxPolicyCandidateBoundaryReadPort",
+        "SandboxPolicyDecisionStore",
+        "SandboxPolicyRequirementReadPort",
+        "SandboxProviderUnavailableStore",
+        "SqlClient",
+        "ToolCatalogPort",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkBlockerStore",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/control-actions.ts",
+      "distinctServicesConsumed": 33,
+      "services": [
+        "AcceptanceRepository",
+        "AgentLoopStepStore",
+        "AssignWorkTargetBindingRepository",
+        "BlobStorePort",
+        "Clock",
+        "CommandGateway",
+        "CommandHandlerRegistry",
+        "CommandStore",
+        "ControlApprovalStore",
+        "DecisionRequestStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "LocalPlanStore",
+        "MessageStore",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "ProviderTurnStore",
+        "RecoveryAttentionFactStore",
+        "SessionRepository",
+        "ToolInvocationStore",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkBlockerStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspacePlacementPort",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "file": "packages/execution-runtime/src/execution-runtime.ts",
+      "distinctServicesConsumed": 25,
+      "services": [
+        "AgentExecutionStateStore",
+        "AgentLoopStepStore",
+        "AttentionProjectionStore",
+        "Clock",
+        "CommandGateway",
+        "ControlApprovalStore",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "DecisionRequestStore",
+        "ExecutableApprovalStore",
+        "ExecutionDriverPort",
+        "ExecutionRepository",
+        "LeaseService",
+        "ProviderTurnStore",
+        "ReconciliationSource",
+        "RecoveryAttentionFactStore",
+        "RecoveryEvidenceStore",
+        "RuntimeSafetyGate",
+        "SandboxPolicyDecisionStore",
+        "SandboxPolicyRequirementReadPort",
+        "SandboxProviderUnavailableStore",
+        "SessionRepository",
+        "TransactionPort",
+        "WorkerDispatchPort",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "file": "packages/tool-runtime/src/runtime.ts",
+      "distinctServicesConsumed": 22,
+      "services": [
+        "ArtifactService",
+        "Clock",
+        "EnvironmentRevisionStore",
+        "ExecutableApprovalStore",
+        "ProjectEnvironmentPort",
+        "RecoveryEvidenceStore",
+        "ResourceAdmission",
+        "SandboxPort",
+        "SandboxProcessPort",
+        "ToolAuthorityResolver",
+        "ToolDefinitionStore",
+        "ToolInvocationStore",
+        "ToolObservationEvidenceStore",
+        "ToolObservationReplayAttentionFactStore",
+        "ToolReconciliationFactStore",
+        "ToolReconciliationPort",
+        "ToolReconciliationProfileRegistry",
+        "TransactionPort",
+        "TrustedLocalProcessPort",
+        "WebSearchPort",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/executable-tool-handler.ts",
+      "distinctServicesConsumed": 21,
+      "services": [
+        "AuthorityResolverPort",
+        "BlobStorePort",
+        "Clock",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "EnvironmentResolverPort",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "PermissionGrantRepository",
+        "ResourceOwnershipRepository",
+        "SandboxPolicyCandidateBoundaryReadPort",
+        "SandboxPolicyDecisionStore",
+        "ToolCatalogPort",
+        "ToolInvocationStore",
+        "ToolRuntimePort",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore",
+        "WorkspaceSandboxPolicyBindingPort",
+        "WorktreeStore"
+      ]
+    },
+    {
+      "file": "packages/agent-runtime/src/model-decision-service.ts",
+      "distinctServicesConsumed": 20,
+      "services": [
+        "BlobStorePort",
+        "ControlBasisResolver",
+        "ConversationAttemptStore",
+        "ConversationCheckpointStore",
+        "ConversationResponseJobStore",
+        "DecisionRequestStore",
+        "ExecutionRepository",
+        "HumanMessageStore",
+        "LocalPlanStore",
+        "ModelCapabilityPort",
+        "ModelContext",
+        "ProviderRuntime",
+        "RecoveryAttentionFactStore",
+        "SessionRepository",
+        "TransactionPort",
+        "TurnProfileResolver",
+        "WorkRepository",
+        "WorkspaceKnowledgePort",
+        "WorkspacePlacementPort",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/composition/runtime-layers.ts",
+      "distinctServicesConsumed": 19,
+      "services": [
+        "AuthorityResolverPort",
+        "Clock",
+        "CommandGateway",
+        "ControlActionAuthorizer",
+        "ControlToolRegistry",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "DomainEventJournal",
+        "ExecutableToolHandler",
+        "ExecutionRepository",
+        "IdGenerator",
+        "LeaseService",
+        "SandboxAuthoritySnapshot",
+        "SandboxPolicyCandidateBoundaryReadPort",
+        "SandboxPolicyDecisionStore",
+        "SandboxProviderUnavailableStore",
+        "SingleWorkspaceControlActionHandlers",
+        "TransactionPort",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/transport/composition/external-submission.ts",
+      "distinctServicesConsumed": 18,
+      "services": [
+        "AttentionProjectionStore",
+        "AuthorityResolverPort",
+        "Clock",
+        "CommandGateway",
+        "CommandHandlerRegistry",
+        "ExecutionRepository",
+        "ExecutionScheduler",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "OwnershipWriteService",
+        "ProjectEnvironmentPort",
+        "ResourceOwnershipRepository",
+        "TransactionPort",
+        "WorkBlockerStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/composition/command-tool-foundation.ts",
+      "distinctServicesConsumed": 14,
+      "services": [
+        "Clock",
+        "DependencyRepository",
+        "EnvironmentResolverPort",
+        "ExecutionRepository",
+        "OwnershipWriteService",
+        "ResourceOwnershipRepository",
+        "SandboxAuthoritySnapshot",
+        "SandboxPolicyDecisionStore",
+        "SandboxPolicyRequirementReadPort",
+        "ToolInvocationStore",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository",
+        "WorktreeStore"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/workspace-permission-service.ts",
+      "distinctServicesConsumed": 13,
+      "services": [
+        "AuthorityResolverPort",
+        "Clock",
+        "CommandGateway",
+        "DomainEventJournal",
+        "ExecutionRepository",
+        "IdGenerator",
+        "OutcomeUnknownDispositionStore",
+        "ProjectRepository",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "file": "packages/execution-runtime/src/recovery.ts",
+      "distinctServicesConsumed": 13,
+      "services": [
+        "AgentLoopStepStore",
+        "Clock",
+        "CommandGateway",
+        "DecisionRequestStore",
+        "DomainEventJournal",
+        "ExecutionRepository",
+        "LeaseService",
+        "ProviderTurnStore",
+        "ReconciliationSource",
+        "RecoveryAttentionFactStore",
+        "SessionRepository",
+        "ToolInvocationStore",
+        "TransactionPort"
+      ]
+    },
+    {
+      "file": "packages/agent-runtime/src/agent-loop-driver.ts",
+      "distinctServicesConsumed": 12,
+      "services": [
+        "AgentLoopStepStore",
+        "Clock",
+        "ConversationCheckpointStore",
+        "DecisionRequestStore",
+        "InboxProjectionStore",
+        "InputPromotionService",
+        "ModelDecisionService",
+        "ProviderTurnStore",
+        "RecoveryEvidenceStore",
+        "SessionRepository",
+        "ToolInvocationStore",
+        "TransactionPort"
+      ]
+    },
+    {
+      "file": "adapters/persistence-sqlite/src/ownership/context.ts",
+      "distinctServicesConsumed": 11,
+      "services": [
+        "Clock",
+        "DomainEventJournal",
+        "EnvironmentResolverPort",
+        "EnvironmentRevisionStore",
+        "IdGenerator",
+        "ProjectEnvironmentPort",
+        "ResourceOwnershipRepository",
+        "SqlClient",
+        "TransactionPort",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/dependency-aware-runnable-work-source.ts",
+      "distinctServicesConsumed": 11,
+      "services": [
+        "AcceptanceRepository",
+        "CompletionHoldRead",
+        "DependencyRepository",
+        "ExecutionRepository",
+        "TransactionPort",
+        "TransactionScope",
+        "VerificationRepository",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/legacy-directive-handlers.ts",
+      "distinctServicesConsumed": 11,
+      "services": [
+        "AgentExecutionStateStore",
+        "Clock",
+        "CommandGateway",
+        "FormationProposalStore",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "MessageStore",
+        "SkillRegistry",
+        "ToolRuntimePort",
+        "TransactionPort",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/main/daemon.ts",
+      "distinctServicesConsumed": 11,
+      "services": [
+        "Clock",
+        "ExecutableApprovalStore",
+        "ProductionDaemonService",
+        "ProjectDirectory",
+        "ProjectResourceProfilePort",
+        "RuntimeIdentity",
+        "SqlClient",
+        "TransactionPort",
+        "TransportBoundary",
+        "conversationTick",
+        "schedulerTick"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/resource-boundary-shrink-ops.ts",
+      "distinctServicesConsumed": 10,
+      "services": [
+        "Clock",
+        "CommandGateway",
+        "ConversationResponseJobStore",
+        "ExecutionRepository",
+        "IdGenerator",
+        "ProjectRepository",
+        "ResourceOwnershipRepository",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/transport/composition/repository-inputs-loader.ts",
+      "distinctServicesConsumed": 10,
+      "services": [
+        "Clock",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "RetryVerificationOriginRepository",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "packages/application/src/workflow-signal-consumer.ts",
+      "distinctServicesConsumed": 10,
+      "services": [
+        "DependencyRepository",
+        "ExecutionRepository",
+        "ExecutionScheduler",
+        "InboxProjectionStore",
+        "MessageStore",
+        "TransactionPort",
+        "WorkBlockerStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/control-action-authorizer.ts",
+      "distinctServicesConsumed": 9,
+      "services": [
+        "Clock",
+        "CommandHandlerRegistry",
+        "CommandStore",
+        "ControlApprovalStore",
+        "InboxProjectionStore",
+        "PermissionGrantRepository",
+        "TransactionPort",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/maintenance-service.ts",
+      "distinctServicesConsumed": 9,
+      "services": [
+        "Clock",
+        "DomainEventJournal",
+        "IdGenerator",
+        "ProjectRepository",
+        "TransactionPort",
+        "WorkContractRevisionRepository",
+        "WorkRepository",
+        "WorkSealingStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "file": "apps/single-workspace/src/tool-authority-resolver.ts",
+      "distinctServicesConsumed": 9,
+      "services": [
+        "AuthorityResolverPort",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "TransactionPort",
+        "TransactionScope",
+        "VerificationRepository",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "file": "packages/execution-runtime/src/wake-consumer.ts",
+      "distinctServicesConsumed": 9,
+      "services": [
+        "Clock",
+        "CommandGateway",
+        "DecisionRequestStore",
+        "ExecutionScheduler",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ]
+    }
+  ],
+  "passThroughLayerCandidates": [
+    {
+      "layer": "ProviderTurnStoreLive",
+      "file": "adapters/persistence-sqlite/src/provider-turns.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProviderTurnStore",
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"],
+      "fileLines": 48
+    },
+    {
+      "layer": "HealthPortLive",
+      "file": "packages/projection-runtime/src/observability/health.ts",
+      "kind": "Layer.effect",
+      "providedService": "HealthPort",
+      "dependsOnCount": 1,
+      "dependsOn": ["PersistenceHealthProbe"],
+      "fileLines": 36
+    },
+    {
+      "layer": "ReconciliationSourceLive",
+      "file": "packages/tool-runtime/src/reconciliation.ts",
+      "kind": "Layer.effect",
+      "providedService": "ReconciliationSource",
+      "dependsOnCount": 1,
+      "dependsOn": ["ToolInvocationStore"],
+      "fileLines": 52
+    }
+  ],
+  "layers": [
+    {
+      "layer": "makeBlobStorePortLive",
+      "file": "adapters/blob-local/src/index.ts",
+      "kind": "Layer.sync",
+      "providedService": "BlobStorePort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "BlobStorePortLive",
+      "file": "adapters/blob-local/src/index.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "EnvironmentResolverLocalLive",
+      "file": "adapters/environment-resolver-local/src/index.ts",
+      "kind": "Layer.effect",
+      "providedService": "EnvironmentResolverPort",
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"]
+    },
+    {
+      "layer": "ProjectEnvironmentPortFromResolverLive",
+      "file": "adapters/environment-resolver-local/src/index.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProjectEnvironmentPort",
+      "dependsOnCount": 2,
+      "dependsOn": ["EnvironmentResolverPort", "SqlClient"]
+    },
+    {
+      "layer": "AgentLoopStepStoreLive",
+      "file": "adapters/persistence-sqlite/src/agent-loop-steps.ts",
+      "kind": "Layer.effect",
+      "providedService": "AgentLoopStepStore",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "AgentExecutionStateStoreLive",
+      "file": "adapters/persistence-sqlite/src/agent-state.ts",
+      "kind": "Layer.effect",
+      "providedService": "AgentExecutionStateStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ArtifactMetadataRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/artifacts.ts",
+      "kind": "Layer.effect",
+      "providedService": "ArtifactMetadataRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "AssignWorkTargetBindingRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/assign-work-target-binding.ts",
+      "kind": "Layer.effect",
+      "providedService": "AssignWorkTargetBindingRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "AttentionPollStoreLive",
+      "file": "adapters/persistence-sqlite/src/attention-poll.ts",
+      "kind": "Layer.effect",
+      "providedService": "AttentionPollStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "makeAttentionProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/attention-projection.ts",
+      "kind": "Layer.effect",
+      "providedService": "AttentionProjectionStore",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "AttentionProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/attention-projection.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "layer",
+      "file": "adapters/persistence-sqlite/src/client.ts",
+      "kind": "Layer.provideMerge",
+      "providedService": null,
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"]
+    },
+    {
+      "layer": "CommandStoreLive",
+      "file": "adapters/persistence-sqlite/src/command-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "CommandStore",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "MessageStoreLive",
+      "file": "adapters/persistence-sqlite/src/communication.ts",
+      "kind": "Layer.effect",
+      "providedService": "MessageStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "InboxProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/communication.ts",
+      "kind": "Layer.effect",
+      "providedService": "InboxProjectionStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ConsumerOffsetStoreLive",
+      "file": "adapters/persistence-sqlite/src/consumer.ts",
+      "kind": "Layer.effect",
+      "providedService": "ConsumerOffsetStore",
+      "dependsOnCount": 7,
+      "dependsOn": [
+        "Clock",
+        "ConsumerDeadLetterStore",
+        "DomainEventJournal",
+        "ProjectionStore",
+        "SqlClient",
+        "TransactionPort",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "ConsumerDeadLetterStoreLive",
+      "file": "adapters/persistence-sqlite/src/consumer.ts",
+      "kind": "Layer.effect",
+      "providedService": "ConsumerDeadLetterStore",
+      "dependsOnCount": 7,
+      "dependsOn": [
+        "Clock",
+        "ConsumerOffsetStore",
+        "DomainEventJournal",
+        "ProjectionStore",
+        "SqlClient",
+        "TransactionPort",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "ProjectionStoreLive",
+      "file": "adapters/persistence-sqlite/src/consumer.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProjectionStore",
+      "dependsOnCount": 7,
+      "dependsOn": [
+        "Clock",
+        "ConsumerDeadLetterStore",
+        "ConsumerOffsetStore",
+        "DomainEventJournal",
+        "SqlClient",
+        "TransactionPort",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "ControlApprovalStoreLive",
+      "file": "adapters/persistence-sqlite/src/control-approval.ts",
+      "kind": "Layer.effect",
+      "providedService": "ControlApprovalStore",
+      "dependsOnCount": 3,
+      "dependsOn": ["SqlClient", "TransactionScope", "hasUnifiedLedger"]
+    },
+    {
+      "layer": "ConversationCheckpointStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-checkpoint-owner.ts",
+      "kind": "Layer.effect",
+      "providedService": "ConversationCheckpointStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ConversationResponseJobStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "kind": "Layer.effect",
+      "providedService": "ConversationResponseJobStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ConversationAttemptStoreLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "kind": "Layer.effect",
+      "providedService": "ConversationAttemptStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ProviderDeploymentBreakerLive",
+      "file": "adapters/persistence-sqlite/src/conversation-response.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProviderDeploymentBreaker",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "DecisionRequestStoreLive",
+      "file": "adapters/persistence-sqlite/src/decision-request.ts",
+      "kind": "Layer.effect",
+      "providedService": "DecisionRequestStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "DependencyRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/dependency-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "DependencyRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "DeliverableRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/dependency-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "DeliverableRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "EnvironmentRevisionAdvancementLive",
+      "file": "adapters/persistence-sqlite/src/environment-advancement.ts",
+      "kind": "Layer.effect",
+      "providedService": "EnvironmentRevisionAdvancement",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "RecordEnvironmentChangeLive",
+      "file": "adapters/persistence-sqlite/src/environment-change.ts",
+      "kind": "Layer.effect",
+      "providedService": "RecordEnvironmentChange",
+      "dependsOnCount": 6,
+      "dependsOn": [
+        "DomainEventJournal",
+        "EnvironmentReProbePort",
+        "IdGenerator",
+        "SqlClient",
+        "TransactionScope",
+        "WorkWaitStore"
+      ]
+    },
+    {
+      "layer": "ExecutableApprovalStoreLive",
+      "file": "adapters/persistence-sqlite/src/executable-approval.ts",
+      "kind": "Layer.effect",
+      "providedService": "ExecutableApprovalStore",
+      "dependsOnCount": 5,
+      "dependsOn": [
+        "DomainEventJournal",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "SqlClient",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "ExecutionRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/execution.ts",
+      "kind": "Layer.effect",
+      "providedService": "ExecutionRepository",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "CompletionHoldReadLive",
+      "file": "adapters/persistence-sqlite/src/execution.ts",
+      "kind": "Layer.effect",
+      "providedService": "CompletionHoldRead",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "FormationFulfillmentStoreLive",
+      "file": "adapters/persistence-sqlite/src/formation-fulfillment.ts",
+      "kind": "Layer.effect",
+      "providedService": "FormationFulfillmentStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "FormationProposalStoreLive",
+      "file": "adapters/persistence-sqlite/src/formation.ts",
+      "kind": "Layer.effect",
+      "providedService": "FormationProposalStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "HumanMessageStoreLive",
+      "file": "adapters/persistence-sqlite/src/human-messages.ts",
+      "kind": "Layer.effect",
+      "providedService": "HumanMessageStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "DomainEventJournalLive",
+      "file": "adapters/persistence-sqlite/src/journal.ts",
+      "kind": "Layer.effect",
+      "providedService": "DomainEventJournal",
+      "dependsOnCount": 3,
+      "dependsOn": ["IdGenerator", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "LeaseServiceLive",
+      "file": "adapters/persistence-sqlite/src/lease.ts",
+      "kind": "Layer.effect",
+      "providedService": "LeaseService",
+      "dependsOnCount": 2,
+      "dependsOn": ["Clock", "ExecutionRepository"]
+    },
+    {
+      "layer": "OutcomeUnknownDispositionStoreLive",
+      "file": "adapters/persistence-sqlite/src/outcome-unknown-disposition-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "OutcomeUnknownDispositionStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "OwnershipWriteServiceWithQualificationProbe",
+      "file": "adapters/persistence-sqlite/src/ownership.ts",
+      "kind": "Layer.effect",
+      "providedService": "OwnershipWriteService",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "OwnershipWriteServiceLive",
+      "file": "adapters/persistence-sqlite/src/ownership.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "EnvironmentRevisionStoreLive",
+      "file": "adapters/persistence-sqlite/src/ownership/environment-revision.ts",
+      "kind": "Layer.effect",
+      "providedService": "EnvironmentRevisionStore",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ResourceOwnershipRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/ownership/repository.ts",
+      "kind": "Layer.effect",
+      "providedService": "ResourceOwnershipRepository",
+      "dependsOnCount": 4,
+      "dependsOn": [
+        "Clock",
+        "SqlClient",
+        "TransactionScope",
+        "supportsCarveouts"
+      ]
+    },
+    {
+      "layer": "PermissionGrantRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/permission-grant-repository.ts",
+      "kind": "Layer.effect",
+      "providedService": "PermissionGrantRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ProjectDirectoryLive",
+      "file": "adapters/persistence-sqlite/src/project-directory.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProjectDirectory",
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"]
+    },
+    {
+      "layer": "ProjectRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/project-repository.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProjectRepository",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ProjectToolRegistryLive",
+      "file": "adapters/persistence-sqlite/src/project-tool-registry.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProjectToolRegistry",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ProviderTurnStoreLive",
+      "file": "adapters/persistence-sqlite/src/provider-turns.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProviderTurnStore",
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"]
+    },
+    {
+      "layer": "makeRecoveryAttentionFactStoreLive",
+      "file": "adapters/persistence-sqlite/src/recovery-attention-fact-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "RecoveryAttentionFactStore",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "RecoveryAttentionFactStoreLive",
+      "file": "adapters/persistence-sqlite/src/recovery-attention-fact-store.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "makeP39RecoveryEvidenceStoreLive",
+      "file": "adapters/persistence-sqlite/src/recovery-binding-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "RecoveryEvidenceStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "RecoveryEvidenceStoreLive",
+      "file": "adapters/persistence-sqlite/src/recovery-binding-store.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "RetryVerificationOriginRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/retry-verification-origin.ts",
+      "kind": "Layer.effect",
+      "providedService": "RetryVerificationOriginRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ClockLive",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "kind": "Layer.succeed",
+      "providedService": "Clock",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "RuntimeClockLive",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "kind": "Layer.succeed",
+      "providedService": "RuntimeClock",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "RuntimeClockTest",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "kind": "Layer.succeed",
+      "providedService": "RuntimeClock",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "IdGeneratorLive",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "kind": "Layer.succeed",
+      "providedService": "IdGenerator",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "ClockTest",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "kind": "Layer.succeed",
+      "providedService": "Clock",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "IdGeneratorTest",
+      "file": "adapters/persistence-sqlite/src/runtime.ts",
+      "kind": "Layer.succeed",
+      "providedService": "IdGenerator",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "SandboxOutcomeReadPortLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-outcome-read-port.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"]
+    },
+    {
+      "layer": "SandboxPolicyDecisionStoreLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-policy-decision-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "SandboxPolicyDecisionStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "SandboxPolicyRequirementReadPortLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-policy-requirement-read-port.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"]
+    },
+    {
+      "layer": "SandboxProviderUnavailableStoreLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-provider-unavailable.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 4,
+      "dependsOn": [
+        "DomainEventJournal",
+        "IdGenerator",
+        "SqlClient",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "SandboxProviderUnavailableAttentionQueueLive",
+      "file": "adapters/persistence-sqlite/src/sandbox-provider-unavailable.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 4,
+      "dependsOn": [
+        "DomainEventJournal",
+        "IdGenerator",
+        "SqlClient",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "makeQueueLayer",
+      "file": "adapters/persistence-sqlite/src/sandbox-provider-unavailable/queue.ts",
+      "kind": "Layer.effect",
+      "providedService": "SandboxProviderUnavailableAttentionQueue",
+      "dependsOnCount": 3,
+      "dependsOn": ["IdGenerator", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "SealingRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/sealing-repository.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkSealingStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "SessionRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/session-repository.ts",
+      "kind": "Layer.effect",
+      "providedService": "SessionRepository",
+      "dependsOnCount": 6,
+      "dependsOn": [
+        "Clock",
+        "SqlClient",
+        "TransactionScope",
+        "hasCausalBindingColumn",
+        "hasExecutionEpisodeColumns",
+        "hasTimelineColumns"
+      ]
+    },
+    {
+      "layer": "ToolInvocationStoreLive",
+      "file": "adapters/persistence-sqlite/src/tool-invocations.ts",
+      "kind": "Layer.effect",
+      "providedService": "ToolInvocationStore",
+      "dependsOnCount": 3,
+      "dependsOn": ["SqlClient", "TransactionScope", "hasUnifiedLedger"]
+    },
+    {
+      "layer": "ToolObservationEvidenceStoreLive",
+      "file": "adapters/persistence-sqlite/src/tool-observation-evidence.ts",
+      "kind": "Layer.effect",
+      "providedService": "ToolObservationEvidenceStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "ToolObservationReplayAttentionFactStoreLive",
+      "file": "adapters/persistence-sqlite/src/tool-observation-replay-attention-facts.ts",
+      "kind": "Layer.effect",
+      "providedService": "ToolObservationReplayAttentionFactStore",
+      "dependsOnCount": 5,
+      "dependsOn": [
+        "Clock",
+        "DomainEventJournal",
+        "IdGenerator",
+        "SqlClient",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "ToolReconciliationFactStoreLive",
+      "file": "adapters/persistence-sqlite/src/tool-reconciliation-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "ToolReconciliationFactStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "makeTransactionPortLive",
+      "file": "adapters/persistence-sqlite/src/transaction.ts",
+      "kind": "Layer.effect",
+      "providedService": "TransactionPort",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "TransactionPortLive",
+      "file": "adapters/persistence-sqlite/src/transaction.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "VerificationSignalReconciliationStoreLive",
+      "file": "adapters/persistence-sqlite/src/verification-signal-reconciliation-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "VerificationSignalReconciliationStore",
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"]
+    },
+    {
+      "layer": "VerificationRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/verification-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "VerificationRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "EvidenceRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/verification-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "EvidenceRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "AcceptanceRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/verification-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "AcceptanceRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorkBlockerStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-blocker.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkBlockerStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorkContractRevisionRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/work-contract-revision-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkContractRevisionRepository",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "LocalPlanStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-plan.ts",
+      "kind": "Layer.effect",
+      "providedService": "LocalPlanStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorkPlanStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-plan.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorkReadmissionGateStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-readmission-gate.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkReadmissionGateStore",
+      "dependsOnCount": 3,
+      "dependsOn": [
+        "SandboxProviderUnavailableStore",
+        "SqlClient",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "WorkRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/work-repository.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkRepository",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorkWaitStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-wait.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkWaitStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "SchedulerTimerStoreLive",
+      "file": "adapters/persistence-sqlite/src/work-wait.ts",
+      "kind": "Layer.effect",
+      "providedService": "SchedulerTimerStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorkspacePermissionStoreLive",
+      "file": "adapters/persistence-sqlite/src/workspace-permission-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkspacePermissionStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorkspaceRepositoryLive",
+      "file": "adapters/persistence-sqlite/src/workspace-repository.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceRepository",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorkspaceResourceActivationStoreLive",
+      "file": "adapters/persistence-sqlite/src/workspace-resource-activation.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceResourceActivationStore",
+      "dependsOnCount": 3,
+      "dependsOn": ["SqlClient", "TransactionScope", "supportsDelegation"]
+    },
+    {
+      "layer": "WorkspaceSandboxAuthorizationInitializationPortLive",
+      "file": "adapters/persistence-sqlite/src/workspace-sandbox-authorization-initialization.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceSandboxAuthorizationInitializationPort",
+      "dependsOnCount": 1,
+      "dependsOn": ["WorkspaceSandboxAuthorizationStore"]
+    },
+    {
+      "layer": "WorkspaceSandboxAuthorizationStoreLive",
+      "file": "adapters/persistence-sqlite/src/workspace-sandbox-authorization-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceSandboxAuthorizationStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "WorktreeStoreLive",
+      "file": "adapters/persistence-sqlite/src/worktree-store.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorktreeStore",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "TransactionScope"]
+    },
+    {
+      "layer": "AnthropicProviderLive",
+      "file": "adapters/provider-anthropic/src/index.ts",
+      "kind": "Layer.succeed",
+      "providedService": "ProviderPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "GeminiProviderLive",
+      "file": "adapters/provider-gemini/src/index.ts",
+      "kind": "Layer.succeed",
+      "providedService": "ProviderPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "OpenAIResponsesProviderLive",
+      "file": "adapters/provider-openai-responses/src/index.ts",
+      "kind": "Layer.succeed",
+      "providedService": "ProviderPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "OpenAIProviderLive",
+      "file": "adapters/provider-openai/src/index.ts",
+      "kind": "Layer.succeed",
+      "providedService": "ProviderPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "SandboxPortLive",
+      "file": "adapters/sandbox-local/src/index.ts",
+      "kind": "Layer.effect",
+      "providedService": "SandboxPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "TrustedLocalProcessPortLive",
+      "file": "adapters/sandbox-local/src/trusted-local-process.ts",
+      "kind": "Layer.effect",
+      "providedService": "TrustedLocalProcessPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "NativePosixSandboxProcessPortLive",
+      "file": "adapters/sandbox-native-posix/src/index.ts",
+      "kind": "Layer.succeed",
+      "providedService": "SandboxProcessPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "SecretEnvLive",
+      "file": "adapters/secret-env/src/index.ts",
+      "kind": "Layer.succeed",
+      "providedService": "SecretStorePort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "SecretFileLive",
+      "file": "adapters/secret-file/src/index.ts",
+      "kind": "Layer.succeed",
+      "providedService": "SecretStorePort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "WorkerDispatchPortLive",
+      "file": "adapters/worker-local/src/index.ts",
+      "kind": "Layer.succeed",
+      "providedService": "WorkerDispatchPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "buildSecretStoreLayer",
+      "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
+      "kind": "Layer.provide",
+      "providedService": null,
+      "dependsOnCount": 3,
+      "dependsOn": ["BlobStorePort", "ProviderPort", "SecretStorePort"]
+    },
+    {
+      "layer": "buildEmptySkillRegistryLayer",
+      "file": "apps/single-workspace/src/composition/provider-and-repos.ts",
+      "kind": "Layer.succeed",
+      "providedService": "SkillRegistry",
+      "dependsOnCount": 3,
+      "dependsOn": ["BlobStorePort", "ProviderPort", "SecretStorePort"]
+    },
+    {
+      "layer": "ControlActionAuthorizerLive",
+      "file": "apps/single-workspace/src/control-action-authorizer.ts",
+      "kind": "Layer.effect",
+      "providedService": "ControlActionAuthorizer",
+      "dependsOnCount": 9,
+      "dependsOn": [
+        "Clock",
+        "CommandHandlerRegistry",
+        "CommandStore",
+        "ControlApprovalStore",
+        "InboxProjectionStore",
+        "PermissionGrantRepository",
+        "TransactionPort",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "SingleWorkspaceControlActionHandlersLive",
+      "file": "apps/single-workspace/src/control-actions.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 33,
+      "dependsOn": [
+        "AcceptanceRepository",
+        "AgentLoopStepStore",
+        "AssignWorkTargetBindingRepository",
+        "BlobStorePort",
+        "Clock",
+        "CommandGateway",
+        "CommandHandlerRegistry",
+        "CommandStore",
+        "ControlApprovalStore",
+        "DecisionRequestStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "LocalPlanStore",
+        "MessageStore",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "ProviderTurnStore",
+        "RecoveryAttentionFactStore",
+        "SessionRepository",
+        "ToolInvocationStore",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkBlockerStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspacePlacementPort",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "layer": "CurrentSandboxAuthoritySnapshotPortLive",
+      "file": "apps/single-workspace/src/current-sandbox-authority-snapshot-port.ts",
+      "kind": "Layer.effect",
+      "providedService": "CurrentSandboxAuthoritySnapshotPort",
+      "dependsOnCount": 1,
+      "dependsOn": ["Clock"]
+    },
+    {
+      "layer": "DependencyAwareRunnableWorkSourceLive",
+      "file": "apps/single-workspace/src/dependency-aware-runnable-work-source.ts",
+      "kind": "Layer.effect",
+      "providedService": "RunnableWorkSource",
+      "dependsOnCount": 11,
+      "dependsOn": [
+        "AcceptanceRepository",
+        "CompletionHoldRead",
+        "DependencyRepository",
+        "ExecutionRepository",
+        "TransactionPort",
+        "TransactionScope",
+        "VerificationRepository",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "ExecutableToolHandlerLive",
+      "file": "apps/single-workspace/src/executable-tool-handler.ts",
+      "kind": "Layer.effect",
+      "providedService": "ExecutableToolHandler",
+      "dependsOnCount": 21,
+      "dependsOn": [
+        "AuthorityResolverPort",
+        "BlobStorePort",
+        "Clock",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "EnvironmentResolverPort",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "PermissionGrantRepository",
+        "ResourceOwnershipRepository",
+        "SandboxPolicyCandidateBoundaryReadPort",
+        "SandboxPolicyDecisionStore",
+        "ToolCatalogPort",
+        "ToolInvocationStore",
+        "ToolRuntimePort",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore",
+        "WorkspaceSandboxPolicyBindingPort",
+        "WorktreeStore"
+      ]
+    },
+    {
+      "layer": "T1RecoveryStateLive",
+      "file": "apps/single-workspace/src/health.ts",
+      "kind": "Layer.effect",
+      "providedService": "T1RecoveryState",
+      "dependsOnCount": 2,
+      "dependsOn": ["PersistenceHealthProbe", "SqlClient"]
+    },
+    {
+      "layer": "PersistenceHealthProbeSqliteLive",
+      "file": "apps/single-workspace/src/health.ts",
+      "kind": "Layer.effect",
+      "providedService": "PersistenceHealthProbe",
+      "dependsOnCount": 2,
+      "dependsOn": ["SqlClient", "T1RecoveryState"]
+    },
+    {
+      "layer": "ProductionHealthPortLive",
+      "file": "apps/single-workspace/src/health.ts",
+      "kind": "Layer.effect",
+      "providedService": "HealthPort",
+      "dependsOnCount": 3,
+      "dependsOn": ["PersistenceHealthProbe", "SqlClient", "T1RecoveryState"]
+    },
+    {
+      "layer": "sqlLayerFor",
+      "file": "apps/single-workspace/src/inbox-rebuild/sql-digest.ts",
+      "kind": "Layer.succeed",
+      "providedService": "SqlClient",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "LegacyLegacyDirectiveHandlersLive",
+      "file": "apps/single-workspace/src/legacy-directive-handlers.ts",
+      "kind": "Layer.effect",
+      "providedService": "LegacyLegacyDirectiveHandlers",
+      "dependsOnCount": 11,
+      "dependsOn": [
+        "AgentExecutionStateStore",
+        "Clock",
+        "CommandGateway",
+        "FormationProposalStore",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "MessageStore",
+        "SkillRegistry",
+        "ToolRuntimePort",
+        "TransactionPort",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "ProductionDaemonServiceLive",
+      "file": "apps/single-workspace/src/production.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProductionDaemonService",
+      "dependsOnCount": 49,
+      "dependsOn": [
+        "AttentionPollStore",
+        "AttentionProjectionStore",
+        "BlobStorePort",
+        "Clock",
+        "CommandGateway",
+        "CommandStoreService",
+        "ConsumerDeadLetterStore",
+        "ConsumerOffsetStore",
+        "ControlApprovalStore",
+        "ConversationAttemptStore",
+        "ConversationResponseJobStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EnvironmentResolverPort",
+        "EnvironmentRevisionStore",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "ExecutionScheduler",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "IdGenerator",
+        "InboxProjectionStore",
+        "OwnershipWriteService",
+        "ProjectEnvironmentPort",
+        "ProjectRepository",
+        "ProjectionStore",
+        "ProviderDeploymentBreaker",
+        "RecordEnvironmentChange",
+        "RecoveryAttentionFactStore",
+        "RetryVerificationOriginRepository",
+        "SandboxProviderUnavailableAttentionQueue",
+        "SandboxProviderUnavailableStore",
+        "SqlClient",
+        "T1RecoveryState",
+        "ToolObservationReplayAttentionFactStore",
+        "TransactionPort",
+        "VerificationRepository",
+        "VerificationSignalReconciliationStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkflowSignalConsumer",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore",
+        "expireExecutableApprovals",
+        "reconcileVerificationSignals",
+        "recoverIncompleteFormations",
+        "recoverOrphanVerifications",
+        "recoverProjectResourceActivations"
+      ]
+    },
+    {
+      "layer": "SnapshotRetentionLive",
+      "file": "apps/single-workspace/src/production/snapshot-retention.ts",
+      "kind": "Layer.effect",
+      "providedService": "SnapshotRetention",
+      "dependsOnCount": 1,
+      "dependsOn": ["SqlClient"]
+    },
+    {
+      "layer": "TransportBoundaryLive",
+      "file": "apps/single-workspace/src/production/transport-boundary.ts",
+      "kind": "Layer.effect",
+      "providedService": "TransportBoundary",
+      "dependsOnCount": 5,
+      "dependsOn": [
+        "AuthorityResolverPort",
+        "ProjectionQueryPort",
+        "RetryVerificationOriginRepository",
+        "SandboxAuthoritySnapshot",
+        "TransactionPort"
+      ]
+    },
+    {
+      "layer": "ProjectionQueryPortLive",
+      "file": "apps/single-workspace/src/projection-query.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProjectionQueryPort",
+      "dependsOnCount": 35,
+      "dependsOn": [
+        "AcceptanceRepository",
+        "AgentLoopStepStore",
+        "AttentionProjectionStore",
+        "Clock",
+        "CommandStore",
+        "CurrentSandboxAuthoritySnapshotPort",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EvidenceRepository",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "MessageStore",
+        "ProjectRepository",
+        "ProviderTurnStore",
+        "RecoveryAttentionFactStore",
+        "RetryVerificationOriginRepository",
+        "RunnableWorkSource",
+        "SandboxOutcomeReadPort",
+        "SandboxPolicyCandidateBoundaryReadPort",
+        "SandboxPolicyDecisionStore",
+        "SandboxPolicyRequirementReadPort",
+        "SandboxProviderUnavailableStore",
+        "SqlClient",
+        "ToolCatalogPort",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkBlockerStore",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "layer": "makeSingleWorkspaceCommandHandlerRegistryLive",
+      "file": "apps/single-workspace/src/registry.ts",
+      "kind": "Layer.effect",
+      "providedService": "CommandHandlerRegistry",
+      "dependsOnCount": 42,
+      "dependsOn": [
+        "AcceptanceRepository",
+        "AgentLoopStepStore",
+        "AssignWorkTargetBindingRepository",
+        "BlobStorePort",
+        "Clock",
+        "ControlApprovalStore",
+        "ConversationAttemptStore",
+        "ConversationResponseJobStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EnvironmentRevisionStore",
+        "EvidenceRepository",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "HumanMessageStore",
+        "InboxProjectionStore",
+        "MessageStore",
+        "OutcomeUnknownDispositionStore",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "ProjectResourceProfilePort",
+        "ProviderTurnStore",
+        "ResourceOwnershipRepository",
+        "RetryVerificationOriginRepository",
+        "SandboxPolicyDecisionStore",
+        "SessionRepository",
+        "SqlClient",
+        "ToolDefinitionStore",
+        "VerificationRepository",
+        "WorkBlockerStore",
+        "WorkContractRevisionRepository",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore",
+        "WorkspaceSandboxAuthorizationInitializationPort",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "layer": "SingleWorkspaceCommandHandlerRegistryLive",
+      "file": "apps/single-workspace/src/registry.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 42,
+      "dependsOn": [
+        "AcceptanceRepository",
+        "AgentLoopStepStore",
+        "AssignWorkTargetBindingRepository",
+        "BlobStorePort",
+        "Clock",
+        "ControlApprovalStore",
+        "ConversationAttemptStore",
+        "ConversationResponseJobStore",
+        "DeliverableRepository",
+        "DependencyRepository",
+        "DomainEventJournal",
+        "EnvironmentRevisionStore",
+        "EvidenceRepository",
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "HumanMessageStore",
+        "InboxProjectionStore",
+        "MessageStore",
+        "OutcomeUnknownDispositionStore",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "ProjectResourceProfilePort",
+        "ProviderTurnStore",
+        "ResourceOwnershipRepository",
+        "RetryVerificationOriginRepository",
+        "SandboxPolicyDecisionStore",
+        "SessionRepository",
+        "SqlClient",
+        "ToolDefinitionStore",
+        "VerificationRepository",
+        "WorkBlockerStore",
+        "WorkContractRevisionRepository",
+        "WorkReadmissionGateStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore",
+        "WorkspaceSandboxAuthorizationInitializationPort",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "layer": "ProvisionalRunnableWorkSourceLive",
+      "file": "apps/single-workspace/src/runnable-source.ts",
+      "kind": "Layer.effect",
+      "providedService": "RunnableWorkSource",
+      "dependsOnCount": 4,
+      "dependsOn": [
+        "TransactionPort",
+        "TransactionScope",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "SandboxAuthoritySnapshotLive",
+      "file": "apps/single-workspace/src/sandbox-authority-bundle.ts",
+      "kind": "Layer.effect",
+      "providedService": "SandboxAuthoritySnapshot",
+      "dependsOnCount": 1,
+      "dependsOn": ["Clock"]
+    },
+    {
+      "layer": "SandboxAuthoritySnapshotV2Live",
+      "file": "apps/single-workspace/src/sandbox-authority-bundle.ts",
+      "kind": "Layer.effect",
+      "providedService": "SandboxAuthoritySnapshotV2",
+      "dependsOnCount": 1,
+      "dependsOn": ["Clock"]
+    },
+    {
+      "layer": "SandboxPolicyCandidateBoundaryReadPortLive",
+      "file": "apps/single-workspace/src/sandbox-policy-candidate-boundary-read-port.ts",
+      "kind": "Layer.effect",
+      "providedService": "SandboxPolicyCandidateBoundaryReadPort",
+      "dependsOnCount": 5,
+      "dependsOn": [
+        "EnvironmentResolverPort",
+        "ResourceOwnershipRepository",
+        "TransactionScope",
+        "WorkspaceRepository",
+        "WorktreeStore"
+      ]
+    },
+    {
+      "layer": "ToolAuthorityResolverLive",
+      "file": "apps/single-workspace/src/tool-authority-resolver.ts",
+      "kind": "Layer.effect",
+      "providedService": "ToolAuthorityResolver",
+      "dependsOnCount": 9,
+      "dependsOn": [
+        "AuthorityResolverPort",
+        "PermissionGrantRepository",
+        "ProjectRepository",
+        "TransactionPort",
+        "TransactionScope",
+        "VerificationRepository",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "layer": "WorkspaceKnowledgePortLive",
+      "file": "apps/single-workspace/src/workspace-knowledge.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkspaceKnowledgePort",
+      "dependsOnCount": 4,
+      "dependsOn": [
+        "AcceptanceRepository",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository"
+      ]
+    },
+    {
+      "layer": "WorkspacePermissionServiceLive",
+      "file": "apps/single-workspace/src/workspace-permission-service.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkspacePermissionService",
+      "dependsOnCount": 13,
+      "dependsOn": [
+        "AuthorityResolverPort",
+        "Clock",
+        "CommandGateway",
+        "DomainEventJournal",
+        "ExecutionRepository",
+        "IdGenerator",
+        "OutcomeUnknownDispositionStore",
+        "ProjectRepository",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository",
+        "WorkspaceSandboxAuthorizationStore"
+      ]
+    },
+    {
+      "layer": "WorkspacePlacementPortLive",
+      "file": "apps/single-workspace/src/workspace-placement.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkspacePlacementPort",
+      "dependsOnCount": 7,
+      "dependsOn": [
+        "AcceptanceRepository",
+        "FormationFulfillmentStore",
+        "FormationProposalStore",
+        "TransactionPort",
+        "VerificationRepository",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "AgentLoopDriverLive",
+      "file": "packages/agent-runtime/src/agent-loop-driver.ts",
+      "kind": "Layer.effect",
+      "providedService": "ExecutionDriverPort",
+      "dependsOnCount": 12,
+      "dependsOn": [
+        "AgentLoopStepStore",
+        "Clock",
+        "ConversationCheckpointStore",
+        "DecisionRequestStore",
+        "InboxProjectionStore",
+        "InputPromotionService",
+        "ModelDecisionService",
+        "ProviderTurnStore",
+        "RecoveryEvidenceStore",
+        "SessionRepository",
+        "ToolInvocationStore",
+        "TransactionPort"
+      ]
+    },
+    {
+      "layer": "ControlBasisResolverLive",
+      "file": "packages/agent-runtime/src/control-basis-resolver.ts",
+      "kind": "Layer.effect",
+      "providedService": "ControlBasisResolver",
+      "dependsOnCount": 5,
+      "dependsOn": [
+        "EnvironmentRevisionStore",
+        "ProjectRepository",
+        "TransactionPort",
+        "WorkRepository",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "ControlToolRegistryLive",
+      "file": "packages/agent-runtime/src/control.ts",
+      "kind": "Layer.merge",
+      "providedService": null,
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "ModelDecisionServiceLive",
+      "file": "packages/agent-runtime/src/model-decision-service.ts",
+      "kind": "Layer.effect",
+      "providedService": "ModelDecisionService",
+      "dependsOnCount": 20,
+      "dependsOn": [
+        "BlobStorePort",
+        "ControlBasisResolver",
+        "ConversationAttemptStore",
+        "ConversationCheckpointStore",
+        "ConversationResponseJobStore",
+        "DecisionRequestStore",
+        "ExecutionRepository",
+        "HumanMessageStore",
+        "LocalPlanStore",
+        "ModelCapabilityPort",
+        "ModelContext",
+        "ProviderRuntime",
+        "RecoveryAttentionFactStore",
+        "SessionRepository",
+        "TransactionPort",
+        "TurnProfileResolver",
+        "WorkRepository",
+        "WorkspaceKnowledgePort",
+        "WorkspacePlacementPort",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "AuthorityResolverPortLive",
+      "file": "packages/application/src/authority-resolver.ts",
+      "kind": "Layer.succeed",
+      "providedService": "AuthorityResolverPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "CommandHandlerRegistryLive",
+      "file": "packages/application/src/command-handler-registry.ts",
+      "kind": "Layer.succeed",
+      "providedService": "CommandHandlerRegistry",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "P1CommandHandlerRegistryLive",
+      "file": "packages/application/src/commands/registry.ts",
+      "kind": "Layer.effect",
+      "providedService": "CommandHandlerRegistry",
+      "dependsOnCount": 8,
+      "dependsOn": [
+        "Clock",
+        "ProjectRepository",
+        "ProjectResourceProfilePort",
+        "SessionRepository",
+        "WorkContractRevisionRepository",
+        "WorkRepository",
+        "WorkspaceRepository",
+        "WorkspaceResourceActivationStore"
+      ]
+    },
+    {
+      "layer": "FenceStopCheckInertLive",
+      "file": "packages/application/src/fence-stop.ts",
+      "kind": "Layer.succeed",
+      "providedService": "FenceStopCheck",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "makeCommandGatewayLive",
+      "file": "packages/application/src/gateway.ts",
+      "kind": "Layer.effect",
+      "providedService": "CommandGateway",
+      "dependsOnCount": 8,
+      "dependsOn": [
+        "Clock",
+        "CommandHandlerRegistry",
+        "CommandStore",
+        "DomainEventJournal",
+        "FenceStopCheck",
+        "IdGenerator",
+        "ProjectRepository",
+        "TransactionPort"
+      ]
+    },
+    {
+      "layer": "CommandGatewayLive",
+      "file": "packages/application/src/gateway.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 8,
+      "dependsOn": [
+        "Clock",
+        "CommandHandlerRegistry",
+        "CommandStore",
+        "DomainEventJournal",
+        "FenceStopCheck",
+        "IdGenerator",
+        "ProjectRepository",
+        "TransactionPort"
+      ]
+    },
+    {
+      "layer": "InputPromotionServiceLive",
+      "file": "packages/application/src/input-promotion.ts",
+      "kind": "named-live",
+      "providedService": null,
+      "dependsOnCount": 4,
+      "dependsOn": [
+        "ExecutionRepository",
+        "InboxProjectionStore",
+        "SessionRepository",
+        "TransactionPort"
+      ]
+    },
+    {
+      "layer": "RemoteWorkerMediationPortLive",
+      "file": "packages/application/src/remote-worker-mediation.ts",
+      "kind": "Layer.effect",
+      "providedService": "RemoteWorkerMediationPort",
+      "dependsOnCount": 3,
+      "dependsOn": ["Clock", "CommandGateway", "CommandHandlerRegistry"]
+    },
+    {
+      "layer": "WorkflowSignalConsumerLive",
+      "file": "packages/application/src/workflow-signal-consumer.ts",
+      "kind": "Layer.effect",
+      "providedService": "WorkflowSignalConsumer",
+      "dependsOnCount": 10,
+      "dependsOn": [
+        "DependencyRepository",
+        "ExecutionRepository",
+        "ExecutionScheduler",
+        "InboxProjectionStore",
+        "MessageStore",
+        "TransactionPort",
+        "WorkBlockerStore",
+        "WorkRepository",
+        "WorkWaitStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "P2CommandHandlerRegistryLive",
+      "file": "packages/execution-runtime/src/commands/registry.ts",
+      "kind": "Layer.effect",
+      "providedService": "CommandHandlerRegistry",
+      "dependsOnCount": 7,
+      "dependsOn": [
+        "ExecutableApprovalStore",
+        "ExecutionRepository",
+        "ProjectRepository",
+        "SessionRepository",
+        "WorkReadmissionGateStore",
+        "WorkWaitStore",
+        "WorkspaceRepository"
+      ]
+    },
+    {
+      "layer": "FenceStopCheckLive",
+      "file": "packages/execution-runtime/src/fence-stop.ts",
+      "kind": "Layer.effect",
+      "providedService": "FenceStopCheck",
+      "dependsOnCount": 2,
+      "dependsOn": ["Clock", "ExecutionRepository"]
+    },
+    {
+      "layer": "ReconciliationSourceStubLive",
+      "file": "packages/execution-runtime/src/recovery.ts",
+      "kind": "Layer.succeed",
+      "providedService": "ReconciliationSource",
+      "dependsOnCount": 12,
+      "dependsOn": [
+        "AgentLoopStepStore",
+        "Clock",
+        "CommandGateway",
+        "DecisionRequestStore",
+        "DomainEventJournal",
+        "ExecutionRepository",
+        "LeaseService",
+        "ProviderTurnStore",
+        "RecoveryAttentionFactStore",
+        "SessionRepository",
+        "ToolInvocationStore",
+        "TransactionPort"
+      ]
+    },
+    {
+      "layer": "RuntimeSafetyGateLive",
+      "file": "packages/execution-runtime/src/runtime-safety.ts",
+      "kind": "Layer.effect",
+      "providedService": "RuntimeSafetyGate",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "ExecutionSchedulerLive",
+      "file": "packages/execution-runtime/src/scheduler.ts",
+      "kind": "Layer.effect",
+      "providedService": "ExecutionScheduler",
+      "dependsOnCount": 5,
+      "dependsOn": [
+        "ExecutionRepository",
+        "RunnableWorkSource",
+        "SchedulerTimerStore",
+        "TransactionPort",
+        "WorkWaitStore"
+      ]
+    },
+    {
+      "layer": "RunnableWorkSourceStubLive",
+      "file": "packages/execution-runtime/src/scheduler.ts",
+      "kind": "Layer.succeed",
+      "providedService": "RunnableWorkSource",
+      "dependsOnCount": 4,
+      "dependsOn": [
+        "ExecutionRepository",
+        "SchedulerTimerStore",
+        "TransactionPort",
+        "WorkWaitStore"
+      ]
+    },
+    {
+      "layer": "ModelCapabilityPortLive",
+      "file": "packages/model-context/src/model-catalog.ts",
+      "kind": "Layer.succeed",
+      "providedService": "ModelCapabilityPort",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "ModelContextLive",
+      "file": "packages/model-context/src/prepare-turn.ts",
+      "kind": "Layer.effect",
+      "providedService": "ModelContext",
+      "dependsOnCount": 2,
+      "dependsOn": ["ModelCapabilityPort", "SkillRegistry"]
+    },
+    {
+      "layer": "TurnProfileResolverLive",
+      "file": "packages/model-context/src/turn-profile.ts",
+      "kind": "Layer.effect",
+      "providedService": "TurnProfileResolver",
+      "dependsOnCount": 4,
+      "dependsOn": [
+        "ControlToolCatalogPort",
+        "ToolCatalogPort",
+        "TransactionPort",
+        "VerificationRepository"
+      ]
+    },
+    {
+      "layer": "HealthPortLive",
+      "file": "packages/projection-runtime/src/observability/health.ts",
+      "kind": "Layer.effect",
+      "providedService": "HealthPort",
+      "dependsOnCount": 1,
+      "dependsOn": ["PersistenceHealthProbe"]
+    },
+    {
+      "layer": "UsageServiceLive",
+      "file": "packages/projection-runtime/src/observability/usage.ts",
+      "kind": "Layer.succeed",
+      "providedService": "UsageService",
+      "dependsOnCount": 0,
+      "dependsOn": []
+    },
+    {
+      "layer": "ProviderRuntimeLive",
+      "file": "packages/provider-runtime/src/runtime.ts",
+      "kind": "Layer.effect",
+      "providedService": "ProviderRuntime",
+      "dependsOnCount": 8,
+      "dependsOn": [
+        "Clock",
+        "ExecutionRepository",
+        "IdGenerator",
+        "ProviderPort",
+        "ProviderTurnStore",
+        "RuntimeClock",
+        "SecretStorePort",
+        "TransactionPort"
+      ]
+    },
+    {
+      "layer": "ResourceAdmissionLive",
+      "file": "packages/tool-runtime/src/admission.ts",
+      "kind": "Layer.effect",
+      "providedService": "ResourceAdmission",
+      "dependsOnCount": 1,
+      "dependsOn": ["ResourceOwnershipRepository"]
+    },
+    {
+      "layer": "ArtifactServiceLive",
+      "file": "packages/tool-runtime/src/artifact.ts",
+      "kind": "Layer.effect",
+      "providedService": "ArtifactService",
+      "dependsOnCount": 3,
+      "dependsOn": [
+        "ArtifactMetadataRepository",
+        "BlobStorePort",
+        "TransactionScope"
+      ]
+    },
+    {
+      "layer": "ToolDefinitionStoreLive",
+      "file": "packages/tool-runtime/src/catalog.ts",
+      "kind": "Layer.succeed",
+      "providedService": "ToolDefinitionStore",
+      "dependsOnCount": 1,
+      "dependsOn": ["ProjectToolRegistry"]
+    },
+    {
+      "layer": "ToolCatalogPortLive",
+      "file": "packages/tool-runtime/src/catalog.ts",
+      "kind": "Layer.effect",
+      "providedService": "ToolCatalogPort",
+      "dependsOnCount": 1,
+      "dependsOn": ["ProjectToolRegistry"]
+    },
+    {
+      "layer": "ReconciliationSourceLive",
+      "file": "packages/tool-runtime/src/reconciliation.ts",
+      "kind": "Layer.effect",
+      "providedService": "ReconciliationSource",
+      "dependsOnCount": 1,
+      "dependsOn": ["ToolInvocationStore"]
+    },
+    {
+      "layer": "ToolRuntimeLive",
+      "file": "packages/tool-runtime/src/runtime.ts",
+      "kind": "Layer.effect",
+      "providedService": "ToolRuntimePort",
+      "dependsOnCount": 22,
+      "dependsOn": [
+        "ArtifactService",
+        "Clock",
+        "EnvironmentRevisionStore",
+        "ExecutableApprovalStore",
+        "ProjectEnvironmentPort",
+        "RecoveryEvidenceStore",
+        "ResourceAdmission",
+        "SandboxPort",
+        "SandboxProcessPort",
+        "ToolAuthorityResolver",
+        "ToolDefinitionStore",
+        "ToolInvocationStore",
+        "ToolObservationEvidenceStore",
+        "ToolObservationReplayAttentionFactStore",
+        "ToolReconciliationFactStore",
+        "ToolReconciliationPort",
+        "ToolReconciliationProfileRegistry",
+        "TransactionPort",
+        "TrustedLocalProcessPort",
+        "WebSearchPort",
+        "WorkspacePermissionStore",
+        "WorkspaceRepository"
+      ]
+    }
+  ]
+}

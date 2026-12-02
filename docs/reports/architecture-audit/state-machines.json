@@ -1,0 +1,254 @@
+{
+  "schema": "arbor/architecture-audit/state-machines/v1",
+  "astGrepGlobalCounts": {
+    "stateEq": 133,
+    "lifecycleEq": 30,
+    "statusEq": 145,
+    "tagEq": 919
+  },
+  "stateMachines": [
+    {
+      "name": "Work",
+      "domainFile": "packages/domain/src/work.ts",
+      "stateTypeName": "WorkLifecycle",
+      "stateCount": 3,
+      "states": ["Open", "Completed", "Cancelled"],
+      "domainTransitionFnCount": 2,
+      "domainTransitionFns": ["completeWork", "cancelWork"],
+      "sqlTable": "works",
+      "sqlWriteFileCount": 2,
+      "sqlWriteFiles": [
+        "adapters/persistence-sqlite/src/work-repository.ts",
+        "apps/single-workspace/src/restore-drill.ts"
+      ],
+      "sqlWriterPackages": [
+        "adapters/persistence-sqlite",
+        "apps/single-workspace"
+      ],
+      "singlePersistenceOwner": false,
+      "prodReadModuleCount": 30,
+      "predicateComparisonCounts": {
+        "Open": 33,
+        "Cancelled": 6,
+        "Completed": 11
+      },
+      "unreachableStates": []
+    },
+    {
+      "name": "Workspace",
+      "domainFile": "packages/domain/src/workspace.ts",
+      "stateTypeName": "WorkspaceLifecycle",
+      "stateCount": 2,
+      "states": ["Active", "Retired"],
+      "domainTransitionFnCount": 1,
+      "domainTransitionFns": ["retireWorkspace"],
+      "sqlTable": "workspaces",
+      "sqlWriteFileCount": 2,
+      "sqlWriteFiles": [
+        "adapters/persistence-sqlite/src/workspace-repository.ts",
+        "apps/single-workspace/src/restore-drill.ts"
+      ],
+      "sqlWriterPackages": [
+        "adapters/persistence-sqlite",
+        "apps/single-workspace"
+      ],
+      "singlePersistenceOwner": false,
+      "prodReadModuleCount": 19,
+      "predicateComparisonCounts": {
+        "Active": 27,
+        "Retired": 3
+      },
+      "unreachableStates": []
+    },
+    {
+      "name": "Execution",
+      "domainFile": "packages/domain/src/execution.ts",
+      "stateTypeName": "ExecutionState",
+      "stateCount": 2,
+      "states": ["Active", "Settled"],
+      "domainTransitionFnCount": 2,
+      "domainTransitionFns": ["settleExecution", "settlementMatchesEpisode"],
+      "sqlTable": "executions",
+      "sqlWriteFileCount": 3,
+      "sqlWriteFiles": [
+        "adapters/persistence-sqlite/src/execution.ts",
+        "adapters/persistence-sqlite/src/migrations/v21-v30.ts",
+        "apps/single-workspace/src/restore-drill.ts"
+      ],
+      "sqlWriterPackages": [
+        "adapters/persistence-sqlite",
+        "apps/single-workspace"
+      ],
+      "singlePersistenceOwner": false,
+      "prodReadModuleCount": 23,
+      "predicateComparisonCounts": {
+        "Active": 27,
+        "Settled": 6
+      },
+      "unreachableStates": []
+    },
+    {
+      "name": "AgentLoopStep",
+      "domainFile": "packages/ports/src/agent-loop-step.ts",
+      "stateTypeName": "AgentLoopStepState",
+      "stateCount": 8,
+      "states": [
+        "Prepared",
+        "ProviderResultAvailable",
+        "OutputRejected",
+        "OutputAccepted",
+        "ActionsInProgress",
+        "StepEffectsCommitted",
+        "NextStepReady",
+        "SettlementProposed"
+      ],
+      "domainTransitionFnCount": 0,
+      "domainTransitionFns": [],
+      "sqlTable": "agent_loop_steps",
+      "sqlWriteFileCount": 1,
+      "sqlWriteFiles": ["adapters/persistence-sqlite/src/agent-loop-steps.ts"],
+      "sqlWriterPackages": ["adapters/persistence-sqlite"],
+      "singlePersistenceOwner": true,
+      "prodReadModuleCount": 19,
+      "predicateComparisonCounts": {
+        "ActionsInProgress": 9,
+        "SettlementProposed": 2,
+        "OutputRejected": 6,
+        "NextStepReady": 12,
+        "Prepared": 10,
+        "ProviderResultAvailable": 6,
+        "OutputAccepted": 3,
+        "StepEffectsCommitted": 8
+      },
+      "unreachableStates": []
+    },
+    {
+      "name": "Verification",
+      "domainFile": "packages/domain/src/verification.ts",
+      "stateTypeName": "VerificationState",
+      "stateCount": 2,
+      "states": ["Open", "Concluded"],
+      "domainTransitionFnCount": 2,
+      "domainTransitionFns": ["startVerification", "concludeVerification"],
+      "sqlTable": "verifications",
+      "sqlWriteFileCount": 2,
+      "sqlWriteFiles": [
+        "adapters/persistence-sqlite/src/verification-evidence-snapshot-migration.ts",
+        "adapters/persistence-sqlite/src/verification-store.ts"
+      ],
+      "sqlWriterPackages": ["adapters/persistence-sqlite"],
+      "singlePersistenceOwner": true,
+      "prodReadModuleCount": 24,
+      "predicateComparisonCounts": {
+        "Open": 33,
+        "Concluded": 16
+      },
+      "unreachableStates": []
+    },
+    {
+      "name": "ExecutableApproval",
+      "domainFile": "packages/domain/src/executable-approval.ts",
+      "stateTypeName": "ExecutableApprovalState",
+      "stateCount": 0,
+      "states": [],
+      "domainTransitionFnCount": 0,
+      "domainTransitionFns": [],
+      "sqlTable": "executable_approvals",
+      "sqlWriteFileCount": 0,
+      "sqlWriteFiles": [],
+      "sqlWriterPackages": [],
+      "singlePersistenceOwner": true,
+      "prodReadModuleCount": 0,
+      "predicateComparisonCounts": {},
+      "unreachableStates": []
+    },
+    {
+      "name": "ControlApproval",
+      "domainFile": "packages/ports/src/control-approval.ts",
+      "stateTypeName": "ControlApprovalState",
+      "stateCount": 5,
+      "states": ["Pending", "Approved", "Rejected", "Consumed", "Expired"],
+      "domainTransitionFnCount": 0,
+      "domainTransitionFns": [],
+      "sqlTable": "control_approvals",
+      "sqlWriteFileCount": 0,
+      "sqlWriteFiles": [],
+      "sqlWriterPackages": [],
+      "singlePersistenceOwner": true,
+      "prodReadModuleCount": 21,
+      "predicateComparisonCounts": {
+        "Pending": 15,
+        "Expired": 3,
+        "Consumed": 8,
+        "Approved": 5,
+        "Rejected": 7
+      },
+      "unreachableStates": []
+    },
+    {
+      "name": "WorkBlocker",
+      "domainFile": "packages/domain/src/work-blocker.ts",
+      "stateTypeName": "WorkBlockerState",
+      "stateCount": 0,
+      "states": [],
+      "domainTransitionFnCount": 0,
+      "domainTransitionFns": [],
+      "sqlTable": "work_blockers",
+      "sqlWriteFileCount": 1,
+      "sqlWriteFiles": ["adapters/persistence-sqlite/src/work-blocker.ts"],
+      "sqlWriterPackages": ["adapters/persistence-sqlite"],
+      "singlePersistenceOwner": true,
+      "prodReadModuleCount": 0,
+      "predicateComparisonCounts": {},
+      "unreachableStates": []
+    },
+    {
+      "name": "Dependency",
+      "domainFile": "packages/domain/src/dependency.ts",
+      "stateTypeName": "DependencyState",
+      "stateCount": 0,
+      "states": [],
+      "domainTransitionFnCount": 0,
+      "domainTransitionFns": [],
+      "sqlTable": "dependencies",
+      "sqlWriteFileCount": 1,
+      "sqlWriteFiles": ["adapters/persistence-sqlite/src/dependency-store.ts"],
+      "sqlWriterPackages": ["adapters/persistence-sqlite"],
+      "singlePersistenceOwner": true,
+      "prodReadModuleCount": 0,
+      "predicateComparisonCounts": {},
+      "unreachableStates": []
+    },
+    {
+      "name": "ConversationResponseJob",
+      "domainFile": "packages/ports/src/conversation-response.ts",
+      "stateTypeName": "ConversationResponseJobState",
+      "stateCount": 6,
+      "states": [
+        "Queued",
+        "Running",
+        "RetryScheduled",
+        "NeedsAttention",
+        "Answered",
+        "Cancelled"
+      ],
+      "domainTransitionFnCount": 0,
+      "domainTransitionFns": [],
+      "sqlTable": "conversation_response_jobs",
+      "sqlWriteFileCount": 2,
+      "sqlWriteFiles": [
+        "adapters/persistence-sqlite/src/conversation-response.ts",
+        "adapters/persistence-sqlite/src/migrations/v21-v30.ts"
+      ],
+      "sqlWriterPackages": ["adapters/persistence-sqlite"],
+      "singlePersistenceOwner": true,
+      "prodReadModuleCount": 10,
+      "predicateComparisonCounts": {
+        "Cancelled": 6,
+        "Running": 10,
+        "Answered": 3
+      },
+      "unreachableStates": []
+    }
+  ]
+}
