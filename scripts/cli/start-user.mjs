@@ -305,7 +305,7 @@ const launchDaemon = async ({ background }) => {
   if (process.platform === "linux" && !pathExists(databaseFile)) {
     const { findArborConfigFile } = await import(
       pathToFileURL(
-        resolve(root, "apps/single-workspace/dist/provider-config.js"),
+        resolve(root, "apps/single-workspace/dist/settings/provider-config.js"),
       ).href
     );
     const legacyModelConfigured = Boolean(
@@ -317,7 +317,7 @@ const launchDaemon = async ({ background }) => {
           pathToFileURL(
             resolve(
               root,
-              "apps/single-workspace/dist/sandbox-authority-default.js",
+              "apps/single-workspace/dist/sandbox/sandbox-authority-default.js",
             ),
           ).href
         );
@@ -325,7 +325,7 @@ const launchDaemon = async ({ background }) => {
         pathToFileURL(
           resolve(
             root,
-            "apps/single-workspace/dist/sandbox-linux-capability.js",
+            "apps/single-workspace/dist/sandbox/sandbox-linux-capability.js",
           ),
         ).href
       );
@@ -386,7 +386,10 @@ const launchDaemon = async ({ background }) => {
   try {
     const { migrateUserDatabase, UserDbMigrationError } = await import(
       pathToFileURL(
-        resolve(root, "apps/single-workspace/dist/user-db-migrator.js"),
+        resolve(
+          root,
+          "apps/single-workspace/dist/maintenance/user-db-migrator.js",
+        ),
       ).href
     );
     try {

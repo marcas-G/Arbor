@@ -85,7 +85,7 @@ export const runUpgradeCli = async ({
 
   const migratorPath = resolve(
     root,
-    "apps/single-workspace/dist/user-db-migrator.js",
+    "apps/single-workspace/dist/maintenance/user-db-migrator.js",
   );
   const sqliteDistPath = resolvePersistenceSqliteDistPath(root);
   if (!pathExists(migratorPath) || sqliteDistPath === null) {
@@ -336,7 +336,10 @@ export const runBackupCli = async ({
   try {
     const operator = await import(
       pathToFileURL(
-        resolve(root, "apps/single-workspace/dist/user-data-backup.js"),
+        resolve(
+          root,
+          "apps/single-workspace/dist/maintenance/user-data-backup.js",
+        ),
       ).href
     );
     if (normalizedCommand === "backup") {

@@ -68,7 +68,7 @@ export const runSandboxCli = async ({
         pathToFileURL(
           resolve(
             root,
-            "apps/single-workspace/dist/sandbox-linux-capability.js",
+            "apps/single-workspace/dist/sandbox/sandbox-linux-capability.js",
           ),
         ).href
       );
@@ -77,7 +77,7 @@ export const runSandboxCli = async ({
           pathToFileURL(
             resolve(
               root,
-              "apps/single-workspace/dist/sandbox-authority-default.js",
+              "apps/single-workspace/dist/sandbox/sandbox-authority-default.js",
             ),
           ).href
         );
