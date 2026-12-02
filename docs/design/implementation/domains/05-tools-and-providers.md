@@ -16,7 +16,8 @@
    - **Idempotent Local Write (`["fs:write"]`, `Idempotent`)**: `write@1`, `edit@1`, `multi_edit@1` (atomic multi-hunk single-file replacement with all-or-nothing rollback), `patch@2`, `delete@1` (protects workspace root and `.git`), `move@1` (validates both source and destination).
    - **MCP Ecosystem & Plugin Bundles (`ProjectToolRegistry`)**: Streamable HTTP/SSE and `SandboxProcessRunner`-confined `stdio` MCP servers (with OAuth 2.1 PKCE) expose tools classified into `ReadOnly`/`NonIdempotent` under `Plan`/`Ask`/`Bypass` gating, alongside atomic `arbor-plugin.json` bundles (Skills + Agents + Hooks + MCP).
    - **Deterministic Lifecycle Hooks**: Declarative `.arbor/hooks.json` hooks on `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PreCompact`, `PreClaimCompletion`, and `OnStop` execute with exit-code contract `0` (allow) / `2` (block with stderr fed to model).
-   - **Code Intelligence**: AST/symbol Repo Map indexing and LSP JSON-RPC `Content-Length` client protocol provide diagnostics, symbols, and references without bypassing sandbox process boundaries.
+   - **Code Intelligence & Browser Automation**: AST/symbol Repo Map indexing, LSP JSON-RPC `Content-Length` client protocol, and SSRF-guarded Chrome DevTools Protocol (CDP) browser automation operate without bypassing sandbox process boundaries.
+   - **Role-Based Model Routing & Local Discovery**: Host configuration supports per-role model binding (`Planning`, `Execution`, `Subagent`, `Compaction`, `IndependentVerifier`), `apiKeyHelper` metadata, and local Ollama (`/api/tags`) model auto-discovery.
    - **Sandboxed Process (`["shell:exec"]`, `NonIdempotent`)**: `shell@3`.
      - Result schema:
        ```json

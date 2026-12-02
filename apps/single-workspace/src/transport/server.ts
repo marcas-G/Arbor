@@ -28,6 +28,10 @@ import {
 } from "./server/local-routes.js";
 import { attachWebSocketUpgradeHandler } from "./server/websocket-upgrade.js";
 import {
+  handleBatch4PlatformRoute,
+  isBatch4PlatformRoute,
+} from "./v1-batch4-platform-handlers.js";
+import {
   handleMcpHooksTerminalRoute,
   isMcpHooksTerminalRoute,
 } from "./v1-mcp-hooks-terminal-handlers.js";
@@ -110,6 +114,17 @@ export const startWebTransport = async (
 
       if (isMcpHooksTerminalRoute(path)) {
         await handleMcpHooksTerminalRoute(
+          request,
+          response,
+          path,
+          method,
+          config,
+        );
+        return;
+      }
+
+      if (isBatch4PlatformRoute(path)) {
+        await handleBatch4PlatformRoute(
           request,
           response,
           path,

@@ -3,6 +3,7 @@ export type {
   QueryResult,
   ViewId,
 } from "@arbor/domain";
+export * from "./batch4-platform-ops.js";
 export * from "./conversation-stream.js";
 export * from "./i18n-codes.js";
 export * from "./mcp-hooks-terminal.js";

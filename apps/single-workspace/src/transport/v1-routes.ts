@@ -23,6 +23,10 @@ import {
 } from "./errors.js";
 import type { HttpShell } from "./http.js";
 import {
+  handleBatch4PlatformRoute,
+  isBatch4PlatformRoute,
+} from "./v1-batch4-platform-handlers.js";
+import {
   handleWave4SettingsRequest,
   isPreSetupWave4SettingsPath,
   isWave4V1Route,
@@ -456,6 +460,17 @@ export const handleV1Request = async (
 
   if (isMcpHooksTerminalRoute(path)) {
     const handled = await handleMcpHooksTerminalRoute(
+      request,
+      response,
+      path,
+      method,
+      config,
+    );
+    if (handled) return;
+  }
+
+  if (isBatch4PlatformRoute(path)) {
+    const handled = await handleBatch4PlatformRoute(
       request,
       response,
       path,

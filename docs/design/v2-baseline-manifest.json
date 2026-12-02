@@ -1,8 +1,8 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
   "version": "2.0",
-  "decisionRecord": "docs/decisions/2026-12-03-batch3-mcp-hooks-lsp-pty-contracts.md",
-  "decisionSha256": "9ca63a88baddc44245058c0362d7ea44ecbe47c0a4421415117fe3aa5a7dd579",
+  "decisionRecord": "docs/decisions/2026-12-03-batch4-tui-memory-routing-ops-contracts.md",
+  "decisionSha256": "f89b51dc343b6d01b8c19b82547471e9685e1e01b50213cb87de50b83520fedf",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -42,11 +42,11 @@
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
-      "sha256": "5b9f4a9c19e0dea8e8d0a559c408bb6629b18cf0649ce51cb130c1df072b7d77"
+      "sha256": "78eba6eb206d44c8b98edf8adc9d051100535584ffa7158d0aa677dd5a0879d4"
     },
     {
       "path": "docs/design/implementation/domains/05-tools-and-providers.md",
-      "sha256": "2013b5aedb9583710e33a166775fcdaeb382d2ed89a05b680ba23b9661e355f5"
+      "sha256": "b6b67bedb8732b4bc14eb3b42186eb53b7a100bbe9b1e9ef00bc19445a30461f"
     },
     {
       "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
@@ -54,7 +54,7 @@
     },
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
-      "sha256": "aa2752ef373d1575202cf6666bc668b6f0919de0d1c80489f74e58ee30e46460"
+      "sha256": "e2c10997edc51dc5a146faba90b756686a3ffe23449cbe6acd3db9997d39474f"
     }
   ]
 }
