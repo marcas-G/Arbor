@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { makeSingleWorkspaceControlActionHandlers } from "../../../apps/single-workspace/src/control-actions.js";
 import { buildSingleWorkspaceLayer } from "../../../apps/single-workspace/src/index.js";
 import {
+  makeProjectResourceProfilePort,
+  projectResourceProfilesFromEnvironment,
+} from "../../../apps/single-workspace/src/project-resource-profiles.js";
+import {
   CommandGateway,
   newUuid7,
 } from "../../../packages/application/src/index.js";
@@ -125,6 +129,12 @@ describe("durable ConcludeVerification criterion snapshot", () => {
     const app = buildSingleWorkspaceLayer({
       databaseFile: database.databaseFilename,
       blobRoot: join(directory, "blobs"),
+      projectResourceProfiles: makeProjectResourceProfilePort(
+        projectResourceProfilesFromEnvironment({
+          ARBOR_PROJECT_ROOT: directory,
+          ARBOR_PROJECT_PROFILE_VERSION: "1",
+        }),
+      ),
     });
     const clock = {
       now: () => Effect.succeed("2026-10-07T00:00:00.000Z"),

@@ -154,7 +154,10 @@ describe("-acceptance", () => {
         });
         expect(accept.resolution._tag).toBe("Committed");
         expect(yield* countEvents("WorkOutcomeAccepted")).toBe(1);
+        expect(yield* countEvents("WorkCompleted")).toBe(1);
 
+        // v2.0 BE-P0-16: AcceptWorkOutcome atomically completes Work in one
+        // transaction; Consumer B replay skips idempotently on terminal Work.
         const consumerB = yield* makeConsumerBDeps;
         const completed = yield* runCompletionConsumer(
           [
@@ -169,12 +172,12 @@ describe("-acceptance", () => {
           p7Project,
           p7TestPrincipal,
         );
-        expect(completed).toEqual(["CompleteWork"]);
+        expect(completed).toEqual(["skip:TerminalLifecycleMutation"]);
         expect(
           yield* receiptResolution(
             completionCommandId(WORK_A, WREV(0), ids.verificationId),
           ),
-        ).toBe("Committed");
+        ).toBeNull();
 
         const workRow = yield* workRowOf(WORK_A);
         expect(workRow.lifecycle).toBe("Completed");

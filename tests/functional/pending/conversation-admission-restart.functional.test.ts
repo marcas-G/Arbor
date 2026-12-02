@@ -6,6 +6,10 @@ import {
   type SingleWorkspaceServices,
 } from "../../../apps/single-workspace/src/composition.js";
 import { ProductionDaemonService } from "../../../apps/single-workspace/src/production.js";
+import {
+  makeProjectResourceProfilePort,
+  projectResourceProfilesFromEnvironment,
+} from "../../../apps/single-workspace/src/project-resource-profiles.js";
 import { externalContext } from "../../../apps/single-workspace/src/transport/auth.js";
 import { makeExternalSubmissionFromServices } from "../../../apps/single-workspace/src/transport/composition.js";
 import {
@@ -52,6 +56,12 @@ test("an orphaned conversation admission is surfaced for resend after restart", 
           program,
           buildSingleWorkspaceLayer({
             databaseFile,
+            projectResourceProfiles: makeProjectResourceProfilePort(
+              projectResourceProfilesFromEnvironment({
+                ARBOR_PROJECT_ROOT: directory,
+                ARBOR_PROJECT_PROFILE_VERSION: "1",
+              }),
+            ),
             governance: { authenticatedHumans: [human], directParentOf: [] },
           }),
         ),
@@ -135,7 +145,11 @@ test("an orphaned conversation admission is surfaced for resend after restart", 
               interfaces: [],
             },
             responsibilityRevision: 0,
-            resourceSelection: { _tag: "ConversationOnly" },
+            resourceSelection: {
+              _tag: "Profile",
+              resourceProfileRef: "project-root",
+              version: "1",
+            },
             agentBinding: {
               _tag: "ResponsibilityBoundAgentBinding",
               workspaceId,

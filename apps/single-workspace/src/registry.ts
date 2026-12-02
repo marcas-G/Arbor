@@ -514,6 +514,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         criticalSteerHandler,
         makeAcceptWorkOutcomeHandler({
           works,
+          workspaces,
           verifications: verifications as Pick<
             VerificationRepositoryService,
             "findById"

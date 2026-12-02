@@ -4,7 +4,7 @@ import {
   P35_MIGRATIONS,
   runMigrations,
 } from "../../adapters/persistence-sqlite/src/index.js";
-import { makeSpawnSpecialistHandler } from "../../apps/single-workspace/src/legacy-directive-handlers.js";
+import { makeSpawnReadOnlySubagentHandler } from "../../apps/single-workspace/src/legacy-directive-handlers.js";
 import { CommandGateway } from "../../packages/application/src/index.js";
 import { admitSpecialistSettlement } from "../../packages/application/src/specialist-settlement.js";
 import {
@@ -49,7 +49,7 @@ describe("-acceptance", () => {
       });
       expect(admitted.resolution._tag).toBe("Committed");
 
-      const spawnHandler = makeSpawnSpecialistHandler({
+      const spawnHandler = makeSpawnReadOnlySubagentHandler({
         gateway: yield* CommandGateway,
         workspaces: yield* WorkspaceRepository,
         proposals: yield* FormationProposalStore,
@@ -58,11 +58,13 @@ describe("-acceptance", () => {
       });
       const spawnOutcome = yield* spawnHandler.handle({
         directive: {
-          _tag: "SpawnSpecialist",
+          _tag: "SpawnReadOnlySubagent",
           spec: {
             mission: "scan the integration slice",
             constraints: [],
             skillIds: [],
+            mountAccess: "ReadOnly",
+            allowedCapabilities: ["fs:read"],
           },
         },
         execution: executionOf(EXE_MAIN_C, ROOT),
@@ -126,11 +128,13 @@ describe("-acceptance", () => {
 
       const quiescenceOutcome = yield* spawnHandler.handle({
         directive: {
-          _tag: "SpawnSpecialist",
+          _tag: "SpawnReadOnlySubagent",
           spec: {
             mission: "too late to spawn",
             constraints: [],
             skillIds: [],
+            mountAccess: "ReadOnly",
+            allowedCapabilities: ["fs:read"],
           },
         },
         execution: executionOf(EXE_MAIN_C, ROOT, "2026-09-21T00:00:00.000Z"),
@@ -161,7 +165,7 @@ describe("-acceptance", () => {
     expect(result.spawnOutcome._tag).toBe("Observation");
     if (result.spawnOutcome._tag === "Observation") {
       expect(result.spawnOutcome.observation.text).toContain(
-        "specialist admitted",
+        "ReadOnlySubagent admitted",
       );
     }
     expect(result.boundedExecutions).toBe(1);
