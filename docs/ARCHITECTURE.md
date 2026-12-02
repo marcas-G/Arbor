@@ -57,14 +57,14 @@ execution-bound 身份校验，保留其 workspace-scoped Attention，未向 Wor
 
 ## 本机启动与页面更新
 
-`scripts/start-user.mjs` 是用户后台启动入口。普通 `arbor` / `open` 调用自动
+`scripts/cli/start-user.mjs` 是用户后台启动入口。普通 `arbor` / `open` 调用自动
 使用操作系统用户数据目录保存数据库；目标数据库不存在时，先启动独立的
 离线 `schema-upgrade` 子进程执行 `fresh`，成功后才启动普通 daemon。项目
 目录在 Web 界面内选择，不默认继承启动命令的当前目录。`ARBOR_DB`、
 `--data-dir`、`ARBOR_PROJECT_ROOT` 和 `--project-root` 只用于高级部署、
 兼容预设或测试。已有数据库不经过自动迁移。
 初始化报告和 manifest 留在数据库旁；当前源码 daemon 要求精确 schema 59。
-前台 `scripts/start-local.mjs` / `pnpm start` 仍要求预先初始化数据库。
+前台 `scripts/dev/start-local.mjs` / `pnpm start` 仍要求预先初始化数据库。
 
 启动器用源码/构建摘要判断是否需要重建，通过 `/runtime` 核对 Arbor 产品、数据库指纹、构建和进程身份；这些是诊断信息，不是业务权限或 readiness。Linux 停止操作还核对 `/proc` 的启动 tick 和入口路径，拒绝复用 PID。首次模型配置独立 host 写入口已按负责人接受的固定方案落地，只处理真实连接检查、私有凭据及受控重载；精确 P13 例外见 `docs/decisions/2026-11-14-first-run-model-setup.md`，不授权任意配置写入。
 
@@ -262,7 +262,7 @@ checkpoint owner adapter 在启动/周期恢复时消费这些事实。对历史
 
 ### 本机手动备份与恢复
 
-`scripts/start-user.mjs` 的备份维护命令加载 executable 内的
+`scripts/cli/start-user.mjs` 的备份维护命令加载 executable 内的
 `user-data-backup.ts`，复用 Node `node:sqlite` 的 `backup()`、现有 P39 跨进程
 维护锁和 Application 的 `reconcileRestoredLeases`。维护操作不经模型控制动作，
 不自动升级数据库；一个维护许可覆盖 SQLite、数据库旁内容目录和项目目录登记。
@@ -275,7 +275,7 @@ checkpoint owner adapter 在启动/周期恢复时消费这些事实。对历史
 调用，启动器也提前给出诊断。
 
 这不是全机器快照：项目文件、Git/worktree、模型凭据和独立沙箱授权/审计仍在边界外；
-符号环境快照记录保留原值并报告数量。范围与操作步骤见 `docs/BACKUP_RESTORE.md`。
+符号环境快照记录保留原值并报告数量。范围与操作步骤见 `docs/guides/BACKUP_RESTORE.md`。
 
 ## 被多个地方依赖的接口
 

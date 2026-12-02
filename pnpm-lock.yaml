@@ -356,18 +356,6 @@ importers:
         specifier: 4.0.0-rc.115
         version: 4.0.0-rc.115
 
-  adapters/sandbox-windows:
-    dependencies:
-      '@arbor/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
-      '@arbor/ports':
-        specifier: workspace:*
-        version: link:../../packages/ports
-      effect:
-        specifier: 4.0.0-rc.115
-        version: 4.0.0-rc.115
-
   adapters/secret-env:
     dependencies:
       '@arbor/domain':

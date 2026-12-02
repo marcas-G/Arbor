@@ -132,7 +132,7 @@ API、现有跨进程维护锁及租约重整函数。独立只读审查指出�
 恢复后的公开对话条目和目录选择一致。该真实模型场景没有产生 Blob，实际内容字节
 另有 SQLite 集成验证；首次配置请求的 TransportFailed 失败记录保留，未称零重试成功。
 
-操作范围见 `docs/BACKUP_RESTORE.md`，精确包身份、证据及限制见
+操作范围见 `docs/guides/BACKUP_RESTORE.md`，精确包身份、证据及限制见
 `docs/verification/2026-11-15-user-data-backup.md`。源码/Git/worktree、模型凭据和外置
 沙箱授权/审计需单独保存；自动备份、完整历史搬迁、用户内容修复及整体验收仍未闭合。
 网络设计待接受、production 联网命令未接通和完整编程任务阻断均保持原状态。
@@ -179,7 +179,7 @@ BaseLoop asset 已从 v2 更新为 v3，明确要求可由用户处理的权限/
 2. 第二个预览包缺迁移 pin 审计输入：初始化在 schema 38 后查找源码工作树中的四份文件，独立目录报 ENOENT。打包器现在包含四份精确审计源文件，保留原 pin 校验，不要求用户拥有完整仓库。
 3. 修正后的新预览包在新的隔离数据目录成功初始化、启动、显示配置页和重启。先前失败的数据目录保留作诊断，未删除或升级用户数据库。
 
-打包器：`scripts/build-linux-preview.mjs`。本地预览不上传、不生成正式 tag，不冒充 release candidate。负责人已选择 MIT，仓库及新打包器已补项目许可证；旧包保留原身份不覆盖。
+打包器：`scripts/release/build-linux-preview.mjs`。本地预览不上传、不生成正式 tag，不冒充 release candidate。负责人已选择 MIT，仓库及新打包器已补项目许可证；旧包保留原身份不覆盖。
 
 ## 首次对话预览身份
 
@@ -247,7 +247,7 @@ SSE conformance 44 项、最后 14 文件 145 项通过；Web 39 文件 / 294 �
 代码新增直接进程启动；已改为显式可信签发依赖，测试夹具提供真实 OpenSSL
 签发，production 尚未装配。未修改架构门禁或资格判定。
 
-负责人最新指示是先梳理网络使用需求。已形成 `docs/NETWORK_REQUIREMENTS.md`，
+负责人最新指示是先梳理网络使用需求。已形成 `docs/guides/NETWORK_REQUIREMENTS.md`，
 把模型调用、依赖、仓库、项目内部测试、预览、主机/内网、代理、发布和安装更新
 分开讨论。固定治理补充仍待确认；没有据此修改冻结设计或开放生产命令。
 

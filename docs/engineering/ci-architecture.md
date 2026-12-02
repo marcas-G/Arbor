@@ -95,7 +95,7 @@ PID-reaping timing.
   blocking ordinary PRs), builds workspace and web packages independently from
   source, validates and emits the RC qualification report
   (`scripts/release/report-rc.mjs` + `report-rc.test.mjs`), builds and
-  SHA-256-verifies the standalone Linux archive (`scripts/build-linux-preview.mjs`),
+  SHA-256-verifies the standalone Linux archive (`scripts/release/build-linux-preview.mjs`),
   and runs `pnpm test:package` (`tests/functional/package/clean-checkout.functional.test.ts`),
   which both runs the clean-checkout black-box suite and extracts the packaged
   `.tar.gz` into an isolated directory with dev tools stripped from `PATH` to

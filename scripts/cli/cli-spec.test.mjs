@@ -11,14 +11,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { resolveUserRuntimeContext } from "../user-runtime.mjs";
 import { EXIT_CODES, parseCliArgs } from "./cli-parser.mjs";
 import { runConfigCli } from "./config-cli.mjs";
 import { runLogsCli } from "./daemon-cli.mjs";
 import { formatCliHelp, shouldUseColor } from "./i18n-cli.mjs";
+import { resolveUserRuntimeContext } from "./user-runtime.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const startUserPath = join(root, "scripts/start-user.mjs");
+const startUserPath = join(root, "scripts/cli/start-user.mjs");
 const tempDirs = [];
 
 const makeTempDir = (prefix) => {

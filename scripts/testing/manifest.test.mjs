@@ -37,7 +37,7 @@ test("checked-in profile inventory matches the configured functional suites", ()
   assert.equal(result.pendingDispositionFiles, 4);
   assert.ok(result.scriptTestFiles >= 18);
   for (const expectedGlob of [
-    "scripts/*.test.mjs",
+    "scripts/cli/*.test.mjs",
     "scripts/ci/*.test.mjs",
     "scripts/governance/*.test.mjs",
     "scripts/release/*.test.mjs",
@@ -317,7 +317,7 @@ test("pending disposition validator enforces Superseded, BlockedByKnownProblem, 
 
 test("script test validator discovers scripts/**/*.test.mjs dynamically and enforces CI static directory globs", () => {
   const discovered = discoverScriptTestFiles();
-  assert.ok(discovered.includes("scripts/user-runtime.test.mjs"));
+  assert.ok(discovered.includes("scripts/cli/user-runtime.test.mjs"));
   assert.ok(
     discovered.includes("scripts/governance/semantic-naming-lib.test.mjs"),
   );

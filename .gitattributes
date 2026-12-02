@@ -5,8 +5,6 @@
 *.cjs text eol=lf
 *.ts text eol=lf
 *.tsx text eol=lf
-adapters/sandbox-windows/src/native/*.cs text eol=lf
-adapters/sandbox-windows/test/native/*.cs text eol=lf
 
 *.png binary
 *.jpg binary

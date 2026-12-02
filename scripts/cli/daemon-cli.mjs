@@ -13,14 +13,14 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { EXIT_CODES } from "./cli-parser.mjs";
+import { formatCliMessage } from "./i18n-cli.mjs";
 import {
   currentBuild,
   databaseFingerprint,
   matchesManagedProcess,
   readRuntime,
-} from "../user-runtime.mjs";
-import { EXIT_CODES } from "./cli-parser.mjs";
-import { formatCliMessage } from "./i18n-cli.mjs";
+} from "./user-runtime.mjs";
 
 const fileExists = (p) => {
   try {

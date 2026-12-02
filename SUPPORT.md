@@ -8,10 +8,10 @@ Before opening an issue, check the maintained documentation:
 
 - **Overview & Quick Start**: [README.md](README.md) ([简体中文](README.zh-CN.md))
 - **Documentation Hub**: [docs/README.md](docs/README.md)
-- **Current Runtime State & Limits**: [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md) and [docs/RELEASE_PROGRESS.md](docs/RELEASE_PROGRESS.md)
-- **Linux First-Release Delivery Contract (中文)**: [FIRST-RELEASE.md](FIRST-RELEASE.md)
+- **Current Runtime State & Limits**: [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md) and [docs/reports/RELEASE_PROGRESS.md](docs/reports/RELEASE_PROGRESS.md)
+- **Linux First-Release Delivery Contract (中文)**: [docs/FIRST-RELEASE.md](docs/FIRST-RELEASE.md)
 - **Architecture & Package Boundaries**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- **Backup, Verification & Restore**: [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md)
+- **Backup, Verification & Restore**: [docs/guides/BACKUP_RESTORE.md](docs/guides/BACKUP_RESTORE.md)
 - **Normative Design Contracts (v2.0)**: [docs/design/00-problem-goals.md](docs/design/00-problem-goals.md)
 
 ## 2. Bugs, Feature Proposals & Technical Debt

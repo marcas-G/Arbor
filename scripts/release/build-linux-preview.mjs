@@ -24,10 +24,10 @@ import {
   recordBuild,
   recordDeploymentBuild,
   sourceFingerprint,
-} from "./user-runtime.mjs";
+} from "../cli/user-runtime.mjs";
 
 // Local review artifact only. Public publishing is a separate step.
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 if (process.platform !== "linux" || !["x64", "arm64"].includes(process.arch))
   throw new Error(
     "Build on the Linux architecture being packaged; cross-compilation is not qualified.",
@@ -125,7 +125,7 @@ while [ -L "$SOURCE" ]; do
   esac
 done
 ARBOR_INSTALL_ROOT=$(CDPATH= cd -- "$(dirname -- "$SOURCE")/.." && pwd) || exit 1
-exec "$ARBOR_INSTALL_ROOT/runtime/bin/node" "$ARBOR_INSTALL_ROOT/scripts/start-user.mjs" "$@"
+exec "$ARBOR_INSTALL_ROOT/runtime/bin/node" "$ARBOR_INSTALL_ROOT/scripts/cli/start-user.mjs" "$@"
 `,
     { mode: 0o755 },
   );

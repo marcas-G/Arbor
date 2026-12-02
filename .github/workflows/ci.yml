@@ -205,7 +205,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs
 
       - name: Testing and runtime script unit tests
-        run: node --test scripts/*.test.mjs scripts/testing/*.test.mjs
+        run: node --test scripts/testing/*.test.mjs
 
       - name: CLI script unit tests
         run: node --test scripts/cli/*.test.mjs

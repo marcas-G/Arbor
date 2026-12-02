@@ -15,9 +15,9 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveUserRuntimeContext } from "./user-runtime.mjs";
+import { resolveUserRuntimeContext } from "../cli/user-runtime.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const rawPort = process.env.ARBOR_HTTP_PORT ?? "8787";
 const parsedPort = Number.parseInt(rawPort, 10);

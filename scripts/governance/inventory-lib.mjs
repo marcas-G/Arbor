@@ -22,7 +22,7 @@ export function classify(path) {
   if (
     /^(AGENTS|GOVERNANCE|CONTRIBUTING)\.md$/.test(path) ||
     path.startsWith("docs/engineering/") ||
-    path === "docs/ENGINEERING_HEALTH.md"
+    path === "docs/reports/ENGINEERING_HEALTH.md"
   )
     return "engineering-governance";
   if (path.startsWith("docs/") || /^(README|FIRST-RELEASE)\.md$/.test(path))

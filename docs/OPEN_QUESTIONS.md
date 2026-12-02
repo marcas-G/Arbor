@@ -107,5 +107,5 @@ Parent 可在自身当前权限上限内明确分配给直接 Child，超出上�
 
 ### Design Gap R1-02：自动备份清单文件名（`backup-manifest.json` vs `backup.json`）
 
-- **证据**：`docs/design/03-detailed-implementation-design.md` §7.2:256 规定自动备份写入 `backup-manifest.json`，而运维文档 `docs/BACKUP_RESTORE.md:19` 与生产代码 `apps/single-workspace/src/backup-manager.ts:165` 统一使用 `backup.json`。
-- **待裁决项**：明确裁决统一单一清单文件名（建议 `03` §7.2 对齐 `backup.json`，或协同迁移 `backup-manager.ts` 与 `docs/BACKUP_RESTORE.md`）。
+- **证据**：`docs/design/03-detailed-implementation-design.md` §7.2:256 规定自动备份写入 `backup-manifest.json`，而运维文档 `docs/guides/BACKUP_RESTORE.md:19` 与生产代码 `apps/single-workspace/src/backup-manager.ts:165` 统一使用 `backup.json`。
+- **待裁决项**：明确裁决统一单一清单文件名（建议 `03` §7.2 对齐 `backup.json`，或协同迁移 `backup-manager.ts` 与 `docs/guides/BACKUP_RESTORE.md`）。

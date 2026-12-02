@@ -12,8 +12,8 @@ import {
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { EXIT_CODES, parseCliArgs } from "./cli/cli-parser.mjs";
-import { runConfigCli } from "./cli/config-cli.mjs";
+import { EXIT_CODES, parseCliArgs } from "./cli-parser.mjs";
+import { runConfigCli } from "./config-cli.mjs";
 import {
   readDaemonPidRecord,
   removeDaemonPidFiles,
@@ -22,15 +22,15 @@ import {
   runLogsCli,
   runStatusCli,
   stopDaemonProcess,
-} from "./cli/daemon-cli.mjs";
+} from "./daemon-cli.mjs";
 import {
   formatCliHelp,
   formatCliMessage,
   resolveCliLocale,
-} from "./cli/i18n-cli.mjs";
-import { runModelsCli } from "./cli/models-cli.mjs";
-import { runSandboxCli } from "./cli/sandbox-cli.mjs";
-import { runBackupCli, runUpgradeCli } from "./cli/upgrade-cli.mjs";
+} from "./i18n-cli.mjs";
+import { runModelsCli } from "./models-cli.mjs";
+import { runSandboxCli } from "./sandbox-cli.mjs";
+import { runBackupCli, runUpgradeCli } from "./upgrade-cli.mjs";
 import {
   currentBuild,
   databaseFingerprint,
@@ -41,7 +41,7 @@ import {
   sourceFingerprint,
 } from "./user-runtime.mjs";
 
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 const pathExists = (p) => {
   try {
