@@ -70,7 +70,7 @@ try {
       "deploy",
       "--prod",
       "--frozen-lockfile",
-      "--offline",
+      "--prefer-offline",
       "--ignore-scripts",
       deployed,
     ],
