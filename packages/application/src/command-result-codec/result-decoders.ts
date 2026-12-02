@@ -577,6 +577,17 @@ export const resultDecoders: ResultDecoderRegistry = {
         state: literal("OrphanedAndRetried"),
       }),
   },
+  RetryWorkExecution: {
+    "1": (value) =>
+      objectWith(value, {
+        workId: id("WorkId"),
+        workspaceId: id("WorkspaceId"),
+        workRevision,
+        clearedSourceKind: (candidate) =>
+          candidate === null || stringValue(candidate),
+        state: literal("ReadmissionHoldCleared"),
+      }),
+  },
   GrantPermission: {
     "2": (value) =>
       objectWith(value, {

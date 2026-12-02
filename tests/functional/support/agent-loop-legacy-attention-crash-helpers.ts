@@ -223,6 +223,7 @@ export const holdFirstWorkRead = (
       );
       if (
         !held &&
+        tools.has("claim_completion") &&
         tools.has("read") &&
         JSON.stringify(call.messages).includes(marker)
       ) {

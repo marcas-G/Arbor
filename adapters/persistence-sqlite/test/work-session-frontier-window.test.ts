@@ -12,8 +12,8 @@ import {
   workspaceId,
 } from "./work-session-frontier-isolation-support.js";
 
-describe("Work Session frontier window", () => {
-  it("takes the raw latest-64 window before schema and Conversation filtering", async () => {
+describe("Work Session frontier window (BE-P1-11 / CONV-05)", () => {
+  it("preserves full uncompacted history beyond 64 rows while excluding legacy and Conversation rows", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
       yield* runMigrations(P21_MIGRATIONS);
@@ -103,15 +103,20 @@ describe("Work Session frontier window", () => {
     });
 
     const entries = await Effect.runPromise(Effect.provide(program, app));
-    expect(entries.map((entry) => entry.sequence)).toEqual(
-      Array.from({ length: 62 }, (_, index) => index + 4),
-    );
-    expect(entries[0]?.payload).toMatchObject({ text: "work-4" });
-    expect(entries.some((entry) => entry.sequence <= 3)).toBe(false);
+    // Sequences 0, 1, 2 and 4..65 are all eligible schema_version=2 Work rows
+    // (65 rows total > legacy 64 cap). Legacy row 3 and Conversation row 66 are excluded.
+    expect(entries.map((entry) => entry.sequence)).toEqual([
+      0,
+      1,
+      2,
+      ...Array.from({ length: 62 }, (_, index) => index + 4),
+    ]);
+    expect(entries[0]?.payload).toMatchObject({ text: "old-0" });
+    expect(entries.some((entry) => entry.sequence === 3)).toBe(false);
     expect(entries.some((entry) => entry.sequence === 66)).toBe(false);
   });
 
-  it("drops a result whose call was cut off by the raw latest-64 window", async () => {
+  it("preserves paired ToolCall and ToolResult across more than 64 uncompacted entries", async () => {
     const app = makeApp();
     const program = Effect.gen(function* () {
       yield* runMigrations(P21_MIGRATIONS);
@@ -189,8 +194,9 @@ describe("Work Session frontier window", () => {
 
     const entries = await Effect.runPromise(Effect.provide(program, app));
     expect(entries.map((entry) => entry.sequence)).toEqual(
-      Array.from({ length: 63 }, (_, index) => index + 3),
+      Array.from({ length: 66 }, (_, index) => index),
     );
-    expect(entries.some((entry) => entry.sequence === 2)).toBe(false);
+    expect(entries.some((entry) => entry.sequence === 0)).toBe(true);
+    expect(entries.some((entry) => entry.sequence === 2)).toBe(true);
   });
 });

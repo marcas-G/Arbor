@@ -77,6 +77,9 @@ export const STRUCTURED_PROBLEM_CODES = [
   "backup/migration-aborted",
   "preview/port-unavailable",
   "environment/sandbox-unavailable",
+  "work/readmission-held",
+  "changeset/merge-conflict",
+  "changeset/out-of-scope",
 ] as const;
 
 export const StructuredProblemCodeSchema = Schema.Literals(
@@ -120,6 +123,12 @@ export const PROBLEM_MESSAGE_CATALOG: ProblemMessageCatalog = {
       "无法为工作区 {workspaceId} 映射预览端口 {port}。",
     "environment/sandbox-unavailable":
       "当前 Linux 沙箱环境未满足隔离要求：{reason}。",
+    "work/readmission-held":
+      "Work {workId} 因环境或模型故障处于暂停重入态，请修复环境后执行原地重试。",
+    "changeset/merge-conflict":
+      "子工作区变更集与父工作区当前文件存在合并冲突，未修改父工作区文件。",
+    "changeset/out-of-scope":
+      "子工作区变更包含超出职责范围的路径，需要显式确认后方可合入。",
   },
   en: {
     "auth/unauthenticated": "Missing or invalid local access credentials.",
@@ -154,6 +163,12 @@ export const PROBLEM_MESSAGE_CATALOG: ProblemMessageCatalog = {
       "Unable to map preview port {port} for workspace {workspaceId}.",
     "environment/sandbox-unavailable":
       "Linux sandbox environment requirements are not met: {reason}.",
+    "work/readmission-held":
+      "Work {workId} is held from automatic readmission after an environment or provider fault; repair the environment and retry in place.",
+    "changeset/merge-conflict":
+      "Child workspace changeset conflicts with current parent workspace files; parent tree was left untouched.",
+    "changeset/out-of-scope":
+      "Child workspace changeset modifies paths outside its declared responsibility scope and requires explicit confirmation to integrate.",
   },
 };
 

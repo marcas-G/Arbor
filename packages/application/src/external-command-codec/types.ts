@@ -38,6 +38,7 @@ import type { ResolveControlApprovalPayload } from "../commands/resolve-control-
 import type { ResolveExecutableApprovalPayload } from "../commands/resolve-executable-approval.js";
 import type { ResolveOutcomeUnknownActionPayload } from "../commands/resolve-outcome-unknown.js";
 import type { RetryVerificationPayload } from "../commands/retry-verification.js";
+import type { RetryWorkExecutionPayload } from "../commands/retry-work-execution.js";
 import type { RevokePermissionPayload } from "../commands/revoke-permission.js";
 import type { RevokeWorkspacePermissionRulePayload } from "../commands/revoke-workspace-permission-rule.js";
 import type { SatisfyDependencyPayload } from "../commands/satisfy-dependency.js";
@@ -77,6 +78,7 @@ export type RegisteredCommandType =
   | "RecordVerificationEvidence"
   | "ConcludeVerification"
   | "RetryVerification"
+  | "RetryWorkExecution"
   | "GrantPermission"
   | "DecideSandboxPolicy"
   | "AuthorizeWorkspaceSandbox"
@@ -177,6 +179,7 @@ export interface ExternalCommandPayloadMap {
   readonly RecordVerificationEvidence: RecordVerificationEvidencePayload;
   readonly ConcludeVerification: ConcludeVerificationPayload;
   readonly RetryVerification: RetryVerificationPayload;
+  readonly RetryWorkExecution: RetryWorkExecutionPayload;
   readonly GrantPermission: GrantPermissionPayload;
   readonly DecideSandboxPolicy: DecideSandboxPolicyPayload;
   readonly AuthorizeWorkspaceSandbox: AuthorizeWorkspaceSandboxPayload;

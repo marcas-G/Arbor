@@ -526,12 +526,19 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
     workspaceId: id("WorkspaceId"),
     steer: object({
       severity: enumRule("Normal", "Critical"),
+      urgency: optional(enumRule("Normal", "Critical")),
       guidance: optional(string),
       scope: optional(enumRule("Direction", "Constraint")),
       operation: optional(steerOperation),
     }),
     expectedWorkRevision: workRevision,
-    provenance: object({ source: literal("HumanInput") }),
+    provenance: union("source", {
+      HumanInput: object({ source: literal("HumanInput") }),
+      ParentWorkspace: object({
+        source: literal("ParentWorkspace"),
+        parentWorkspaceId: id("WorkspaceId"),
+      }),
+    }),
   }),
   AcceptWorkOutcome: object({
     acceptanceId: id("AcceptanceId"),
@@ -590,9 +597,15 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
     workId: id("WorkId"),
     verificationId: id("VerificationId"),
     expectedWorkRevision: workRevision,
-    summaryContent: boundedString(1, 4096),
+    summaryContent: boundedString(1, 8192),
     successorVerificationId: id("VerificationId"),
     verifierExecutionId: id("ExecutionId"),
+  }),
+  RetryWorkExecution: object({
+    workId: id("WorkId"),
+    workspaceId: id("WorkspaceId"),
+    expectedWorkRevision: workRevision,
+    reason: optional(nullable(string)),
   }),
   GrantPermission: object({
     permissionGrantId: id("PermissionGrantId"),

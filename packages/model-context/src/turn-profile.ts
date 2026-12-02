@@ -38,6 +38,7 @@ export interface TurnProfileResolverService {
   readonly resolve: (input: {
     readonly execution: Execution;
     readonly conversation: boolean;
+    readonly networkEnabled?: boolean;
   }) => Effect.Effect<
     ResolvedTurnProfile,
     | import("@arbor/ports").ToolCatalogError
@@ -90,6 +91,15 @@ const verifierExecutableTools = new Set([
   "shell",
 ]);
 
+/** BE-P1-10 / Domain 04 §1.1: RootConversation exposes admitted read-only
+ * inspection tools directly, plus network tools when Workspace network is
+ * Enabled, without exposing write/mutation tools or shell. */
+const rootConversationReadOnlyTools = new Set(["read", "list", "glob", "grep"]);
+const rootConversationNetworkTools = new Set(["fetch", "websearch"]);
+
+/** BE-P1-10: WorkspaceInput (InboxEpisode) exposes read-only read@2 and list@2. */
+const workspaceInputReadOnlyTools = new Set(["read", "list"]);
+
 const decisionControls = new Set(["core.control.select-current-work"]);
 
 const workControls = new Set([
@@ -140,7 +150,7 @@ export const makeTurnProfileResolver = (dependencies: {
     VerificationRepositoryError | TransactionOperationalFailure
   >;
 }): TurnProfileResolverService => ({
-  resolve: ({ execution, conversation }) =>
+  resolve: ({ execution, conversation, networkEnabled = false }) =>
     Effect.gen(function* () {
       const verifier =
         execution.binding._tag === "ExecutionBoundAgentBinding" &&
@@ -156,6 +166,25 @@ export const makeTurnProfileResolver = (dependencies: {
           executableTools.push(
             yield* dependencies.toolCatalog.resolveForModel(ref),
           );
+        }
+      } else if (purpose === "RootConversation") {
+        for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
+          const allowed =
+            rootConversationReadOnlyTools.has(ref.name) ||
+            (networkEnabled && rootConversationNetworkTools.has(ref.name));
+          if (!allowed) continue;
+          const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
+          if (resolved.sideEffectSemantics === "ReadOnly") {
+            executableTools.push(resolved);
+          }
+        }
+      } else if (purpose === "WorkspaceInput") {
+        for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
+          if (!workspaceInputReadOnlyTools.has(ref.name)) continue;
+          const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
+          if (resolved.sideEffectSemantics === "ReadOnly") {
+            executableTools.push(resolved);
+          }
         }
       } else if (purpose === "Verifier") {
         for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {

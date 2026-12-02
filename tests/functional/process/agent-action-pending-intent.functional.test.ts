@@ -76,7 +76,8 @@ describe("AgentLoop and P4 tool intent process crash", () => {
                 .map((tool) => tool.function?.name)
                 .filter((name): name is string => name !== undefined),
             );
-            const targetWorkTurn = available.has("read");
+            const targetWorkTurn =
+              available.has("read") && available.has("claim_completion");
             // The Work objective is a canonical instruction in the provider
             // request. Identify this synthetic provider turn by its exact
             // executable Work surface rather than requiring the objective to

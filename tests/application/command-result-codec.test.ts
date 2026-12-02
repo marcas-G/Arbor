@@ -305,6 +305,13 @@ const resultByCommand = {
     actionId: "tin_1",
     disposition: "ReExecute",
   },
+  RetryWorkExecution: {
+    workId: id("wrk_"),
+    workspaceId: id("ws_"),
+    workRevision: 1,
+    clearedSourceKind: "SandboxProviderUnavailableFact",
+    state: "ReadmissionHoldCleared",
+  },
 } as const;
 
 const storedReceipt = (

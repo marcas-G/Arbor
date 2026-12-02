@@ -504,7 +504,7 @@ export const holdPendingIntentSeedWorkTurn =
         .map((tool) => tool.function?.name)
         .filter((name): name is string => name !== undefined),
     );
-    if (!available.has("read") || getProbeArmed()) return undefined;
+    if (!available.has("claim_completion") || getProbeArmed()) return undefined;
     await new Promise<void>((resolveHold) => {
       const deadline = Date.now() + 30_000;
       const poll = () => {

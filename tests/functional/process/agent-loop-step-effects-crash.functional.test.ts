@@ -66,7 +66,7 @@ describe("Observation to StepEffectsCommitted process crash", () => {
           if (
             context.includes(marker) &&
             available.has("assign_work") &&
-            !available.has("read")
+            !available.has("claim_completion")
           ) {
             return context.includes("WorkAssigned(")
               ? { _tag: "Text", text: `Work admitted for ${marker}` }

@@ -19,7 +19,9 @@ import {
 } from "../packages/domain/dist/index.js";
 import {
   ExecutionSchedulerLive,
+  orderRunnableWorkDeterministically,
   RunnableWorkSourceStubLive,
+  selectDeterministicNextWork,
 } from "../packages/execution-runtime/src/index.js";
 import {
   ExecutionScheduler,
@@ -117,5 +119,36 @@ describe("ExecutionScheduler", () => {
     expect(decision._tag).not.toBe("Noop");
     void SqlClient;
     void RunnableWorkSourceStubLive;
+  });
+
+  it("orders runnable Work deterministically by (priority DESC, createdAt ASC, workId ASC) (BE-P1-05)", async () => {
+    const workC = parse(WorkId)("wrk_018f2b3c-4d5e-7abc-8def-0123456789a3");
+    const workD = parse(WorkId)("wrk_018f2b3c-4d5e-7abc-8def-0123456789a4");
+
+    // Reversed input order still resolves deterministically by workId ASC when ties occur.
+    const reversed = await evaluate({
+      classify: () =>
+        Effect.succeed({ current: Option.none(), runnable: [workB, workA] }),
+    });
+    expect(reversed).toEqual({
+      _tag: "RequestWorkSelection",
+      candidateWorkIds: [workA, workB],
+    });
+
+    // Full (priority DESC, createdAt ASC, workId ASC) tie-breaking.
+    const ordered = orderRunnableWorkDeterministically([
+      { workId: workD, priority: 1, createdAt: "2026-01-01T00:00:02.000Z" },
+      { workId: workB, priority: 5, createdAt: "2026-01-01T00:00:01.000Z" },
+      { workId: workA, priority: 5, createdAt: "2026-01-01T00:00:01.000Z" },
+      { workId: workC, priority: 5, createdAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+    expect(ordered).toEqual([workC, workA, workB, workD]);
+    expect(
+      selectDeterministicNextWork([
+        { workId: workD, priority: 1, createdAt: "2026-01-01T00:00:02.000Z" },
+        { workId: workB, priority: 5, createdAt: "2026-01-01T00:00:01.000Z" },
+        { workId: workC, priority: 5, createdAt: "2026-01-01T00:00:00.000Z" },
+      ]),
+    ).toEqual(Option.some(workC));
   });
 });

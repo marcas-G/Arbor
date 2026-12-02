@@ -163,7 +163,7 @@ const resolver = makeTurnProfileResolver({
 
 describe("TurnProfileResolver", () => {
   it.effect(
-    "gives Root Conversation zero executable tools and only placement, authorization and work-initiation controls",
+    "gives Root Conversation admitted read-only executable tools and placement, authorization and work-initiation controls (BE-P1-10)",
     () =>
       Effect.gen(function* () {
         const profile = yield* resolver.resolve({
@@ -180,9 +180,11 @@ describe("TurnProfileResolver", () => {
         expect(profile).toMatchObject({
           purpose: "RootConversation",
           outputContractRef: "tool-invocation-v1",
-          executableTools: [],
           fingerprint: expect.stringMatching(/^tpf_/),
         });
+        expect(profile.executableTools.map((tool) => tool.name)).toEqual([
+          "read",
+        ]);
         expect(profile.controlTools.map((tool) => tool.name)).toEqual([
           "assign_work",
           "list_workspaces",
@@ -459,6 +461,138 @@ describe("TurnProfileResolver", () => {
             forbidden,
           );
         }
+      }),
+  );
+
+  it.effect(
+    "grants RootConversation read-only tools (+ network tools when enabled) and WorkspaceInput read/list only (BE-P1-10)",
+    () =>
+      Effect.gen(function* () {
+        const allTools = [
+          {
+            name: "read",
+            version: "2",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "list",
+            version: "2",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "glob",
+            version: "1",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "grep",
+            version: "1",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "fetch",
+            version: "1",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "websearch",
+            version: "1",
+            sideEffectSemantics: "ReadOnly" as const,
+          },
+          {
+            name: "shell",
+            version: "3",
+            sideEffectSemantics: "Reconcilable" as const,
+          },
+          {
+            name: "write",
+            version: "1",
+            sideEffectSemantics: "Idempotent" as const,
+          },
+        ];
+        const fullResolver = makeTurnProfileResolver({
+          toolCatalog: {
+            visibleRefs: () =>
+              Effect.succeed(
+                allTools.map((t) => ({
+                  name: t.name,
+                  version: t.version,
+                  hash: `${t.name}-hash`,
+                })),
+              ),
+            resolveForModel: (ref) => {
+              const found = allTools.find((t) => t.name === ref.name);
+              return Effect.succeed({
+                name: ref.name,
+                description: ref.name,
+                schemaJson: "{}",
+                version: ref.version,
+                hash: ref.hash,
+                capabilityMetadata: [],
+                sideEffectSemantics:
+                  found?.sideEffectSemantics ?? "Reconcilable",
+              });
+            },
+          },
+        });
+        const convOffline = yield* fullResolver.resolve({
+          conversation: true,
+          networkEnabled: false,
+          execution: {
+            ...base,
+            binding: {
+              _tag: "WorkspaceExecution",
+              workspaceId,
+              focus: { _tag: "Coordination" },
+            },
+          },
+        });
+        expect(convOffline.executableTools.map((t) => t.name)).toEqual([
+          "read",
+          "list",
+          "glob",
+          "grep",
+        ]);
+        const convOnline = yield* fullResolver.resolve({
+          conversation: true,
+          networkEnabled: true,
+          execution: {
+            ...base,
+            binding: {
+              _tag: "WorkspaceExecution",
+              workspaceId,
+              focus: { _tag: "Coordination" },
+            },
+          },
+        });
+        expect(convOnline.executableTools.map((t) => t.name)).toEqual([
+          "read",
+          "list",
+          "glob",
+          "grep",
+          "fetch",
+          "websearch",
+        ]);
+        const inbox = yield* fullResolver.resolve({
+          conversation: false,
+          networkEnabled: true,
+          execution: {
+            ...base,
+            binding: {
+              _tag: "WorkspaceExecution",
+              workspaceId,
+              episode: {
+                _tag: "InboxEpisode",
+                entryKey: "msg:test",
+                inputKind: "Message",
+              },
+            },
+          },
+        });
+        expect(inbox.executableTools.map((t) => t.name)).toEqual([
+          "read",
+          "list",
+        ]);
       }),
   );
 });

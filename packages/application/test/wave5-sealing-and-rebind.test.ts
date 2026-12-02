@@ -1,7 +1,9 @@
 import {
   Actor,
+  CommandId,
   type DomainError,
   EventId,
+  type GrantedWorkspaceSandboxAuthorization,
   makeProjectPolicy,
   makeWorkspacePolicy,
   Principal,
@@ -11,6 +13,7 @@ import {
   ResourceBoundaryRevision,
   ResponsibilityRevision,
   Revision,
+  resolveWorkspaceSandboxAuthorization,
   responsibilityBound,
   SessionId,
   type Work,
@@ -19,6 +22,7 @@ import {
   type WorkSealing,
   type Workspace,
   WorkspaceId,
+  type WorkspaceSandboxAuthorization,
 } from "@arbor/domain";
 import type {
   AppendWorkContractRevision,
@@ -466,5 +470,121 @@ describe("Wave 5 application sealing, replacement work, and directory rebind", (
     expect(
       h.eventsList.some((e) => e.eventType === "ResourceBoundaryChanged"),
     ).toBe(true);
+  });
+
+  it("keeps directory preparation outside SQLite tx, re-signs WorkspaceSandboxAuthorization, and inserts activation intent (BE-P1-01)", async () => {
+    const h = makeInMemoryHarness();
+    const order: string[] = [];
+    const authHistory: WorkspaceSandboxAuthorization[] = [
+      {
+        version: 1,
+        projectId,
+        workspaceId,
+        authorizationRevision: 1,
+        commandId: parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789a1"),
+        actorPrincipal: parse(Principal)("user:operator"),
+        recordedAt: "2026-01-01T00:00:00.000Z",
+        state: "Granted",
+        origin: { kind: "Human", principal: parse(Principal)("user:operator") },
+        resourceBoundaryRevision: 0,
+        workspacePolicyRevision: 0,
+        profile: "WorkspaceWrite",
+        providerId: "NativePosixBubblewrapV1",
+        networkPolicy: { version: 1, mode: "Enabled", destinations: [] },
+        expiresAt: null,
+      },
+    ];
+    const activations: Array<{
+      readonly projectId: ProjectId;
+      readonly workspaceId: WorkspaceId;
+      readonly resourceBoundaryRevision: ResourceBoundaryRevision;
+    }> = [];
+
+    const tx: TransactionPortService = {
+      transact: (effect) =>
+        Effect.suspend(() => {
+          order.push("tx.begin");
+          return h.deps.tx.transact(effect);
+        }),
+    };
+
+    const rebound = await Effect.runPromise(
+      executeRebindProjectDirectory(
+        {
+          ...h.deps,
+          tx,
+          prepareProjectDirectory: () => {
+            order.push("fs.prepareProjectDirectory");
+            return Effect.succeed({
+              path: "/srv/arbor/canonical-repo-v2",
+              resourceSource: {
+                _tag: "Profile" as const,
+                resourceProfileRef: "dir:5678",
+                version: "v1",
+              },
+            });
+          },
+          sandboxAuthorizations: {
+            findCurrent: () => {
+              const latest = authHistory.at(-1);
+              return Effect.succeed(
+                latest === undefined ? Option.none() : Option.some(latest),
+              );
+            },
+            appendCommitted: (auth) =>
+              Effect.sync(() => {
+                authHistory.push(auth);
+              }),
+          },
+          activationIntents: {
+            insertPending: (intent) =>
+              Effect.sync(() => {
+                activations.push({
+                  projectId: intent.projectId,
+                  workspaceId: intent.workspaceId,
+                  resourceBoundaryRevision: intent.resourceBoundaryRevision,
+                });
+              }),
+          },
+        },
+        {
+          projectId,
+          directoryPath: "/srv/arbor/canonical-repo-v2",
+          expectedRevision: parse(Revision)(1),
+          confirmRebind: true,
+          authorized: true,
+          actor,
+          principal: parse(Principal)("user:operator"),
+          commandId: parse(CommandId)(
+            "cmd_018f2b3c-4d5e-7abc-8def-0123456789a2",
+          ),
+          issuedAt: "2026-01-02T00:00:00.000Z",
+        },
+      ),
+    );
+    expect(rebound.ok).toBe(true);
+    expect(order).toEqual(["fs.prepareProjectDirectory", "tx.begin"]);
+    expect(activations).toEqual([
+      {
+        projectId,
+        workspaceId,
+        resourceBoundaryRevision: parse(ResourceBoundaryRevision)(1),
+      },
+    ]);
+    expect(authHistory).toHaveLength(2);
+    const reSigned = authHistory[1] as GrantedWorkspaceSandboxAuthorization;
+    expect(reSigned.authorizationRevision).toBe(2);
+    expect(reSigned.resourceBoundaryRevision).toBe(1);
+    const ws = h.workspacesMap.get(workspaceId);
+    expect(ws).toBeDefined();
+    if (ws === undefined) return;
+    const resolved = resolveWorkspaceSandboxAuthorization({
+      projectId,
+      workspaceId,
+      now: "2026-01-02T00:00:01.000Z",
+      heads: [reSigned],
+      workspaces: [ws],
+    });
+    expect(resolved._tag).toBe("Authorized");
   });
 });
