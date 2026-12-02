@@ -1,20 +1,32 @@
 <div align="center">
 
-# Arbor
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/arbor-hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/arbor-hero-light.svg" />
+  <img src="docs/assets/arbor-hero-light.svg" alt="Arbor" width="420" />
+</picture>
 
 **面向长期演进的编程 Agent 工作台——把注意力聚焦在任务划分与长期管理，而非反复照看临时会话。**
 
 将代码库划分为可长期演进的隔离工作区：Agent 各守边界并行开发、独立验证、跨中断延续上下文，只在关键决策、越界审批与最终 Diff 验收时唤起你的注意力。
 
 <p>
-  <a href="https://github.com/marcas-G/Arbor/actions/workflows/ci.yml"><img src="https://github.com/marcas-G/Arbor/actions/workflows/ci.yml/badge.svg" alt="Arbor CI" /></a>
-  <a href="https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml"><img src="https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.0.0-0969da" alt="v1.0.0" /></a>
+  <a href="https://github.com/marcas-G/Arbor/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcas-G/Arbor/ci.yml?branch=master&amp;style=flat-square&amp;label=CI" alt="Arbor CI" /></a>
+  <a href="https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcas-G/Arbor/codeql.yml?branch=master&amp;style=flat-square&amp;label=CodeQL" alt="CodeQL" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f6a4b?style=flat-square" alt="License: MIT" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.0.0-2b5b78?style=flat-square" alt="v1.0.0" /></a>
 </p>
 
 <p>
   <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+
+<p>
+  <a href="#为什么选择-arbor">为什么选择 Arbor</a> ·
+  <a href="#工作方式">工作方式</a> ·
+  <a href="#权限模式">权限模式</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#文档">文档</a>
 </p>
 
 </div>
@@ -36,16 +48,15 @@
 
 ## 工作方式
 
-```text
-你（设定目标、划分任务边界、审批越界操作、验收最终 Diff）
- │
- ▼
-根工作区（长期统筹仓库目标与子任务分工）
- ├── 子工作区 A（git worktree / 快照 · Linux 沙箱隔离）
- ├── 子工作区 B（git worktree / 快照 · Linux 沙箱隔离）
- └─► 独立验证（临时隔离副本 · 仅只读检查与测试命令）
-      └─► 上级与人工验收 ──► 合并变更
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/arbor-flow-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/arbor-flow-light.svg" />
+    <img src="docs/assets/arbor-flow-light.svg" alt="Arbor 工作流：由你设定目标与边界，根工作区将任务分发给沙箱隔离的子工作区和只读子 Agent，改动经由独立只读副本验证，并在 Diff 评审与显式验收后合并。" width="840" />
+  </picture>
+  <br />
+  <em>将任务划分到隔离工作区并行推进，在独立只读副本中运行验证，仅在显式 Diff 验收后合并变更。</em>
+</p>
 
 - **清晰划分** — 为长期模块或并行特性分配独立的隔离工作区与权限上限，互不干扰。
 - **独立验证** — 每次提交验收的改动都在全新临时副本中仅用只读工具与测试命令独立校验。
@@ -53,14 +64,23 @@
 
 ---
 
+## 权限模式
+
+每个工作区均运行在 Linux 原生沙箱（`bwrap` + seccomp）内，并绑定明确且持久化的权限模式：
+
+| 模式 | Agent 可执行的操作 | 适用场景 |
+|---|---|---|
+| **`Plan`** | 仅读取文件、分析历史与制定方案，禁止写入文件或执行变更命令 | 重构调研、陌生模块审计、风险评估 |
+| **`Ask`** *（默认）* | 在工作区沙箱内自主推进常规开发；遇到高风险或越界操作时暂停并请求你的审批 | 日常特性开发与受控并行协作 |
+| **`Bypass`** | 在工作区操作系统沙箱上限内全自动执行，不逐条弹窗确认 | 边界清晰、依赖最终 Diff 验收的独立子工作区 |
+
+权限授权在跨任务与进程重启后持续生效，子工作区权限绝不可超出父工作区当前上限。
+
+---
+
 ## 快速开始
 
-### 环境要求
-
-- **Linux**（`x64` 或 `arm64`），需安装 **`bwrap`**（Bubblewrap）以启用原生系统沙箱
-- **Node.js `24.21.0`**（[`.nvmrc`](.nvmrc)）与 **`pnpm 12.4.2`**（[`package.json`](package.json)）
-
-### 安装、构建与启动
+**环境要求：** **Linux**（`x64` 或 `arm64`）并安装 **`bwrap`**（Bubblewrap）、**Node.js `24.21.0`**（[`.nvmrc`](.nvmrc)）与 **`pnpm 12.4.2`**（[`package.json`](package.json)）。
 
 ```bash
 git clone https://github.com/marcas-G/Arbor.git && cd Arbor
@@ -69,37 +89,40 @@ pnpm build && pnpm --filter @arbor/web build
 node scripts/start-user.mjs open
 ```
 
-首次启动会自动打开浏览器向导，配置真实模型服务商（**OpenAI**、**Anthropic**、**Google Gemini**，或 DeepSeek、Qwen、OpenRouter 等 **OpenAI 兼容接口**），通过连通性检测并将凭据私有保存至本地后进入工作台。
+> [!TIP]
+> 首次启动会自动打开本地浏览器配置向导，连接真实模型服务商（**OpenAI**、**Anthropic**、**Google Gemini**，或 DeepSeek、Qwen、OpenRouter 等 **OpenAI 兼容接口**），通过连通性检测并将凭据私有保存至本地后进入工作台。
 
-### 管理本地服务
+<details>
+<summary>更多本地服务与贡献者命令</summary>
 
 ```bash
+# 后台服务生命周期与环境诊断
 node scripts/start-user.mjs start   # 后台启动服务
 node scripts/start-user.mjs status  # 查看运行状态
 node scripts/start-user.mjs stop    # 停止后台服务
+node scripts/start-user.mjs doctor  # 检查 Linux 沙箱与本地环境就绪状态
+
+# 前台运行与开发模式
+pnpm start                          # 前台启动服务
+pnpm dev                            # 热重载开发模式
+pnpm check:release                  # 贡献者完整发布验证门禁
 ```
 
-可运行 `node scripts/start-user.mjs doctor` 检查本地环境就绪状态，或使用 `pnpm start`（前台启动）与 `pnpm dev`（热重载开发模式）。
+</details>
 
 ---
 
 ## 核心能力
 
 - **持久化工作区与并行隔离** — 将代码库拆分为长期演进的根工作区和并行子工作区（`git worktree` 或快照副本），Agent 各守边界协同开发且跨任务保留上下文。
-
-- **Linux 系统级强制沙箱** — 使用 `bwrap` + seccomp 隔离 Agent 命令执行，结合持久化工作区权限上限（`Plan` / `Ask` / `Bypass`）与默认 fail-closed 策略，而非仅依赖提示词约束。
-
-- **注意力优先的治理机制** — 常规编码任务自主完成，只在真正需要人类判断的节点生成待办队列：越界操作审批、未知阻塞决策与最终 Diff 验收。
-
+- **Linux 系统级强制沙箱** — 使用 `bwrap` + seccomp 隔离 Agent 命令执行，结合持久化工作区权限上限（`Plan` / `Ask` / `Bypass`）与默认 fail-closed 策略。
+- **注意力优先的治理机制** — 常规编码任务自主完成，只在越界操作审批、未知阻塞决策与最终 Diff 验收时生成聚焦待办队列。
 - **独立验证与显式验收** — 在临时隔离副本中仅使用只读工具与测试命令验证改动；测试通过绝不绕过上级或人工验收流程。
-
-- **多模型接入与本地可恢复运行时** — 原生支持 OpenAI、Anthropic、Google Gemini 与 OpenAI 兼容端点，配合本地 SQLite 持久化、崩溃原地恢复及内置[备份与恢复](docs/BACKUP_RESTORE.md)能力。
+- **多模型接入与本地可恢复运行时** — 原生支持 OpenAI、Anthropic、Google Gemini 与 OpenAI 兼容端点，配合本地 SQLite 持久化、崩溃原地恢复及[备份与恢复](docs/BACKUP_RESTORE.md)。
 
 ---
 
-## 开发与文档
-
-贡献者可使用 `pnpm dev` 进行本地联调，并在提交 Pull Request 前运行完整发布门禁 `pnpm check:release`。
+## 文档
 
 | 类别 | 文档 | 内容说明 |
 |---|---|---|
@@ -107,14 +130,19 @@ node scripts/start-user.mjs stop    # 停止后台服务
 | 问题与目标 | [`docs/design/00-problem-goals.md`](docs/design/00-problem-goals.md) | 核心产品目标与规范设计链入口 |
 | 系统架构 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 运行时边界、包依赖结构与实现导览 |
 | 当前状态 | [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) | 当前可执行能力基线与诚实的发布边界 |
-| CI 架构 | [`docs/engineering/ci-architecture.md`](docs/engineering/ci-architecture.md) | 基于变更影响面的 PR / Main / Nightly / Release 流水线 |
-| 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 研发流程、必跑门禁与代码评审标准 |
-| 仓库治理 | [`GOVERNANCE.md`](GOVERNANCE.md) | 维护者权限、人工设计治理与分支保护机制 |
-| 安全策略 | [`SECURITY.md`](SECURITY.md) | 安全边界说明、支持版本与私有漏洞披露方式 |
-| 变更日志 | [`CHANGELOG.md`](CHANGELOG.md) | 版本发布历史与未发布变更 |
-| 支持渠道 | [`SUPPORT.md`](SUPPORT.md) | 使用答疑、Issue 提交规范与支持路由 |
-| 行为准则 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | 社区行为规范与协作准则 |
-| 许可证 | [`LICENSE`](LICENSE) | MIT 开源许可证 |
+| 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 本地开发配置、研发流程、必跑门禁与评审标准 |
+
+<details>
+<summary>治理、安全与社区规范</summary>
+
+- [`GOVERNANCE.md`](GOVERNANCE.md) — 维护者权限、人工设计治理与分支保护机制
+- [`SECURITY.md`](SECURITY.md) — 安全威胁模型、支持版本与私有漏洞披露方式
+- [`SUPPORT.md`](SUPPORT.md) — 使用答疑、结构化 Issue 表单与支持路由
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — 社区行为规范与协作准则
+- [`CHANGELOG.md`](CHANGELOG.md) — 版本发布历史与未发布变更
+- [`docs/engineering/ci-architecture.md`](docs/engineering/ci-architecture.md) — PR / Main / Nightly / Release CI 流水线说明
+
+</details>
 
 ---
 

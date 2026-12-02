@@ -1,6 +1,6 @@
 # Arbor — Agent Guide
 
-Repository-level governance and change workflow (pending owner adoption): see
+Repository-level governance and change workflow: see
 [GOVERNANCE.md](GOVERNANCE.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 Engineering practices and the initial audit are in `docs/engineering/`.
 These additions do not supersede the frozen design or the hard rules below.
@@ -35,7 +35,7 @@ must not override the maintained current-state documents.
 `docs/design/**` is manually governed source of truth. Coding and planning work
 must not silently edit it or invent new product semantics. If implementation
 finds a semantic gap, stop that implementation slice and record a Design Gap
-with failure evidence for manual governance. Codex may apply only the exact
+with failure evidence for manual governance. An AI coding agent may apply only the exact
 landing package of a proposal the user/manual governor has already accepted;
 the proposal hash, decision record and consistency review must remain auditable.
 

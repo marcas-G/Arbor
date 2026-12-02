@@ -67,3 +67,4 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 - [SUPPORT.md](../SUPPORT.md) — Support and issue routing
 - [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — Contributor Covenant v2.1
 - [CHANGELOG.md](../CHANGELOG.md) — Release notes
+- [FIRST-RELEASE.md](../FIRST-RELEASE.md) — Linux first-release user delivery contract (中文)

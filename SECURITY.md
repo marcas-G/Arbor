@@ -1,5 +1,8 @@
 # Security Policy
 
+> [!CAUTION]
+> Arbor executes local shell and build commands on your behalf. Always run with native Linux `bwrap` + seccomp sandboxing enabled and the default `Ask` permission mode. Reserve `Bypass` for tightly scoped, disposable workspaces and never expose host credentials outside the workspace boundary.
+
 ## Supported Versions
 
 Arbor targets Linux single-user environments starting from the `1.0.0` public baseline (SQLite runtime schema `59`). Security fixes are developed on `master` and released in `1.0.x` updates; historical pre-1.0 preview snapshots (`0.0.0-preview-*`) are not supported.
@@ -25,6 +28,18 @@ The `marcas-G/Arbor` repository enforces continuous automated security gates:
 - **Local daemon transport and egress controls**: Loopback binding, request authentication when configured, WebSocket authorization, and network proxy egress validation.
 - **Credential handling**: Local provider configuration storage (`0600` / `0700` permissions) and absence of credential leakage into logs, projections, or evidence artifacts.
 
+## AI-Agent Threat Model & Out of Scope
+
+Arbor is a local, single-user coding agent workbench. Security boundaries assume a non-compromised host user account and enforce OS sandboxing and explicit permission ceilings against unintended or untrusted agent actions. The following items are **out of scope** as standalone vulnerabilities unless paired with a sandbox escape or authorization bypass:
+
+| Out-of-Scope Area | Rationale |
+|---|---|
+| **User-approved `Bypass` actions** | Actions explicitly permitted within a workspace's `Bypass` mode and OS sandbox ceiling are expected behavior. |
+| **Explicit `Disabled` sandbox override** | Disabling native OS isolation removes OS process/filesystem containment by explicit operator choice. |
+| **Third-party LLM provider data handling** | Prompt/response retention, model safety, and provider-side outages belong to the configured model provider. |
+| **Same-UID local host processes** | Arbor is single-user local software; another process already running as the same OS user is outside its isolation boundary. |
+| **Unverified or bulk AI-generated reports** | Automated scanner dumps or LLM-generated reports without a concrete, reproducible proof of concept will be closed without triage. |
+
 ## Reporting a Vulnerability
 
 Do **not** open a public GitHub issue or pull request for an undisclosed security vulnerability.
@@ -34,5 +49,10 @@ Please report vulnerabilities privately through [GitHub Private Vulnerability Re
 1. Exact commit SHA (and OS/kernel/runtime details when sandbox- or platform-related).
 2. Minimal, reproducible steps or proof-of-concept test case.
 3. Affected package(s) or boundary (`domain`, `tool-runtime`, `sandbox-*`, `single-workspace/src/transport`, `web`, or CI workflows) and observed impact.
+
+### Response SLA
+
+- **Initial acknowledgement**: Within **48 hours** of submission via the private advisory thread.
+- **Remediation target**: **30 days** for confirmed vulnerabilities (faster for critical sandbox escapes or credential exposure), shipped with regression tests before public disclosure.
 
 Reports are triaged by the repository owner (`@marcas-G`). Confirmed issues are tracked privately, fixed with regression tests before public disclosure, and documented on remediation.
