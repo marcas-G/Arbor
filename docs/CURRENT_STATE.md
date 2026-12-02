@@ -1,14 +1,19 @@
 # 当前状态
 
-更新日期：2026-11-29
+更新日期：2026-12-01
 
-源码基线：`master@279776ea`（`279776eafb0ad7df360e6f1c3ae91102e1cdb45c`）。
+源码基线：`origin/master@3fb3213f`（含 `v1.0.0` Wave 1–6 实现提交与设计链 `v2.0` 整体收敛）。
 
-说明：本文件描述当前可执行实现，不把历史 `planning/results/**` 或已归档 `planning/gaps/**` 的阶段标签当成当前事实。活动缺陷、发布阻断项与结构收敛任务已于 2026-11-29 统一迁移至 **GitHub Issues** 与 **GitHub Milestones**（[#71](https://github.com/marcas-G/Arbor/issues/71)、[#72](https://github.com/marcas-G/Arbor/issues/72)、[#84](https://github.com/marcas-G/Arbor/issues/84)）；`docs/KNOWN_PROBLEMS.md` 现仅保留历史 `KP-000`–`KP-021` 到 Issue 编号的映射索引。下文带日期的段落均为对应日期与提交上的历史验证记录。
+说明：本文件描述当前可执行实现，不把历史 `planning/results/**` 或已归档 `planning/gaps/**` 的阶段标签当成当前事实。活动缺陷、发布阻断项与结构收敛任务已迁移至 **GitHub Issues** 与 **GitHub Milestones**；`docs/KNOWN_PROBLEMS.md` 仅保留历史 `KP-000`–`KP-021` 到 Issue 编号的映射索引。下文带日期的段落均为对应日期与提交上的历史验证记录。
+
+## 2026-12-01 设计链 v2.0 收敛与 `v1.0.0` 主线实现边界（`origin/master@3fb3213f`）
+
+- **主线源码当前状态**：`adapters/persistence-sqlite/src/migrations.ts` 当前运行时基线为 **Schema 59**（含 `V58` 工作区三档权限模式与记住规则表、`V59` `arbor_release_lineage` 公开版本谱系与 `SealedReadOnly` 封存表）；12 个内置工具（含 `edit`/`delete`/`move`/`fetch`/`websearch`）、四大原生 Provider 适配器（`openai`、`openai-responses`、`anthropic`、`gemini`）、`/api/v1/*` 路由、本机预览网关、双主题/中英双语 Web 工作台与 Linux 发行打包脚本已在 `origin/master` 落地。
+- **设计链 `v2.0` 重构定案与待对齐代码差距**：项目负责人已拍板将 `00`–`03` 原地归并重构为 `v2.0` 单一真相并建立 `docs/design/implementation/domains/01..07` 领域子契约（决策档案见 `docs/decisions/2026-12-01-design-v2-convergence.md`）。按照“设计接受不等于代码已落地”原则，当前主线源码尚需按 `03-detailed-implementation-design.md` §9（`CONV-01`–`CONV-06`）跟进收敛：`RootConversation` 开放只读工具与剥离 `Verifier` 写工具、`fetch`/`websearch` 绑定 `net:read` 与 `ToolCatalogPortLive` 关闭自定义项目工具暴露、子工作区切换为独立 `git worktree`/快照副本并退役共享目录挖空、补齐不升 `WorkRevision` 的 `RetryWorkExecution` 与单事务 `AcceptWorkOutcome`、移除首次压缩前 64 行硬截断与队列挑任务 `DecisionEpisode`、以及剥离 Windows 沙箱与 V0/V1 旧网络残留。
 
 ## 2026-11-29 治理、CI 与结构基线（`master@279776ea`）
 
-- **持久化与升级边界**：当前源码 Runtime 精确要求 schema `57`（`adapters/persistence-sqlite/src/migrations.ts`）；离线副本升级器（`apps/single-workspace/src/schema-upgrade.ts`）仅面向可丢弃资格夹具支持 schema `36–38` 与 `44–57`，保留用户数据库的自动升级仍不受支持（跟踪于 [#78](https://github.com/marcas-G/Arbor/issues/78)）。
+- **持久化与升级边界**：当前主线源码 Runtime 基线已推进至 schema `59`（`v1.0.0` 公开基线，见上方 2026-12-01 节与 `adapters/persistence-sqlite/src/migrations.ts`；本 2026-11-29 基线快照时为 schema `57`）；历史预发布内部 schema `1–58` 不属于公开用户自动升级承诺，离线副本升级器（`apps/single-workspace/src/schema-upgrade.ts`）历史面向可丢弃资格夹具支持 schema `36–38` 与 `44–57`，`v1.0.0` 之后的公开升级前自动创建一致的 SQLite + `.blobs` 备份并在失败时非破坏中止（演进跟踪于 [#78](https://github.com/marcas-G/Arbor/issues/78)）。
 - **CI 与质量门禁（`.github/workflows/ci.yml` + `codeql.yml`）**：`Arbor CI` 已收敛为影响面规划（`plan`）、静态门禁（`static`：actionlint、Biome lint、TypeScript `tsc -b` + `tsconfig.test.json`、`pnpm architecture`、`pnpm test:manifest`、RC 合同校验、设计链完整性、生产导入审计、语义命名与源码行数棘轮）、单次构建产物共享（`build`）、4 分片核心单测与 V8 覆盖率合并（`unit` + `merge-coverage`）、Web 构建单测（`web`）、10 分片真实进程功能测试（`functional`）与 Playwright 浏览器套件（`functional-ui`）、健康与安全审计门禁（`health`：`scripts/ci/health-metrics.mjs --enforce` + `pnpm audit --prod`）以及统一汇聚门禁 `Arbor Merge Gate`；同时运行 `Arbor CodeQL` 静态安全扫描（剩余安全告警跟踪于 [#98](https://github.com/marcas-G/Arbor/issues/98)）。
 - **测试清单与待定用例治理**：默认与发布测试套件由 `tests/manifest.json` 精确声明；`tests/functional/pending/` 下的历史待定用例由 `tests/pending-disposition.json` 与 `scripts/testing/check-manifest.mjs` 强制登记唯一处置分类（物理清理与晋升跟踪于 [#83](https://github.com/marcas-G/Arbor/issues/83)）。
 - **任务与历史文档归档**：`planning/gaps/**` 全部 44 份历史设计缺口文档及 `planning/release/full-delivery-gap-and-acceptance-matrix.md` 已核对闭合、标记为冻结归档证据并由 `scripts/governance/check-planning-archive.mjs` 防止重新漂移为 `OPEN`；后续缺陷、提案、里程碑与超长文件拆分均在 GitHub Issues 中维护。
@@ -200,10 +205,10 @@ Project/Workspace 初始化自动建立当前 Workspace 边界内的
 - 项目列表、项目切换、重命名和归档；
 - 首页与项目中心共用已有项目列表，显示持久绑定路径，支持名称/路径搜索、路径复制、更新时间展示、打开工作台、继续根对话、进入所选项目管理及查看归档历史；归档仍需在设置页确认；
 - 根 Workspace、责任树和资源来源持久化；
-- schema 57 全新数据库创建和严格启动版本检查（离线集中验证和独立安装已通过，
+- schema 59（`v1.0.0` 公开基线）全新数据库创建和严格启动版本检查（历史 schema 57 离线集中验证和独立安装已通过，
   完整真实模型任务尚受 KP-017 阻断）。
 
-普通生产入口已装配 host 目录准入，运行中选择不同路径不需要改 `ARBOR_PROJECT_ROOT` 或重启。目录指向服务所在机器，不是浏览器上传的文件夹。准入记录存于 `<数据库绝对文件名>.project-directories`，启动加载，运行时仅追加；当前源码业务数据库 schema 为 57，原目录接入不需要 DDL 变更。旧的程序化 composition 未显式装配目录服务时继续提供预设选择界面。OpenCode 调研和落地范围见 `docs/research/2026-11-11-project-directory-selection.md`。
+普通生产入口已装配 host 目录准入，运行中选择不同路径不需要改 `ARBOR_PROJECT_ROOT` 或重启。目录指向服务所在机器，不是浏览器上传的文件夹。准入记录存于 `<数据库绝对文件名>.project-directories`，启动加载，运行时仅追加；当前源码业务数据库 schema 为 59（`v1.0.0` 公开基线），原目录接入不需要 DDL 变更。旧的程序化 composition 未显式装配目录服务时继续提供预设选择界面。OpenCode 调研和落地范围见 `docs/research/2026-11-11-project-directory-selection.md`。
 
 ### Parent/Child：通信区域与资源执行边界分开
 
@@ -370,9 +375,9 @@ CONNECT 504 失败；独立 npm 安装和 C 编译候选已通过，
 
 ### 保留用户数据库升级
 
-当前源码 Runtime 精确要求 schema 57。离线工具已接入从 schema 36–38 和 44–57 创建或续跑独立副本，默认集中验证已通过，未展开 exhaustive 矩阵；文档和代码只把它用于可丢弃资格夹具。没有已支持的在线升级，也没有保留用户数据的发布承诺。
+当前源码 Runtime 精确要求 schema `59`（`v1.0.0` 公开基线，含 `arbor_release_lineage`）。历史预发布开发 schema `1–58` 不属于公开用户自动升级承诺（离线工具历史曾接入从 schema `36–38` 和 `44–57` 创建或续跑可丢弃资格夹具副本）；自 `v1.0.0` 起的公开升级会在迁移前创建一致的 SQLite + `.blobs` 备份并在失败时非破坏中止。
 
-结论：源码全新数据库路径已接入 schema 57，安装包资格待补；保留用户数据库升级未交付。schema 是内部数据库格式，不是要求用户理解或手工操作的产品概念；公开首发前必须由安装器和升级器自动处理受支持旧版本，并提供备份与失败恢复。
+结论：源码全新数据库路径已接入 schema `59`（`v1.0.0` 公开基线），安装包完整升级资格待持续复验。schema 是内部数据库格式，不是要求用户理解或手工操作的产品概念；公开版本之后的受支持旧版本由安装器和升级器自动处理，并提供备份与失败恢复。
 
 ### 对话响应 admission 的中间崩溃恢复
 

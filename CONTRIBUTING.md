@@ -1,6 +1,6 @@
 # Contributing to Arbor
 
-Start with [AGENTS.md](AGENTS.md) and the [governance map](GOVERNANCE.md). Read the owning design clauses, current state, known problems and affected module before changing behavior. Do not load all historical planning documents by default.
+Start with [AGENTS.md](AGENTS.md), the [governance map](GOVERNANCE.md), and the [documentation hub](docs/README.md). Participation in this repository is governed by our [Code of Conduct](CODE_OF_CONDUCT.md); for usage questions, structured issue forms, or private vulnerability reporting, see [SUPPORT.md](SUPPORT.md) and [SECURITY.md](SECURITY.md). Read the owning design clauses, current state, known problems, and affected module before changing behavior. Do not load all historical planning documents by default.
 
 ## Standard change lifecycle
 
@@ -37,7 +37,7 @@ The current package scripts are the executable reference:
 
 Review semantic correctness, responsibility and dependency direction, error/interrupt paths, transaction and recovery behavior, authority/secret boundaries, tests and truthful documentation. Avoid approving changes simply because line counts or aggregate health scores improve. Refuse scope creep, duplicated authority and evidence inflation. Report existing defects even when they block a release; do not punish disclosure as though it introduced the defect.
 
-Pull-request (`pull_request`), merge-queue (`merge_group`), default manual (`workflow_dispatch` with `runner_pool: hosted`), and CodeQL (`analyze`) workflows run on GitHub-hosted Ubuntu 24.04 (`ubuntu-24.04`) runners; post-merge `push` runs on `master` (and explicit `workflow_dispatch` runs with `runner_pool: local`) execute on the dedicated self-hosted Linux runner pool selected by the `arbor-ci` label. Public fork code must never execute on a persistent self-hosted host: require maintainer approval before any fork workflow runs, and never place credentials or user data on a runner host. Environment-specific qualification outside CI requires an authorized isolated environment and separate evidence. See [engineering practices](docs/engineering/README.md).
+Pull-request (`pull_request`), merge-queue (`merge_group`), default manual (`workflow_dispatch` with `runner_pool: hosted`), and CodeQL (`analyze`) workflows run on GitHub-hosted Ubuntu 24.04 (`ubuntu-24.04`) runners; post-merge `push` runs on `master` (and explicit `workflow_dispatch` runs with `runner_pool: local`) execute on the dedicated self-hosted Linux runner pool selected by the `arbor-ci` label. Public fork code must never execute on a persistent self-hosted host: require maintainer approval before any fork workflow runs, and never place credentials or user data on a runner host. Environment-specific qualification outside CI requires an authorized isolated environment and separate evidence. See [engineering practices](docs/engineering/README.md), [CI architecture](docs/engineering/ci-architecture.md), and [issue triage & label lifecycle](docs/engineering/issue-triage.md).
 
 ## References
 

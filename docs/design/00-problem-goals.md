@@ -1,429 +1,179 @@
 # Arbor Problem Definition & Goals
 
-**Version:** 1.4
-**Status:** FROZEN — minimal architecture convergence and Workspace default execution capability clarification
-**Date:** 2026-11-20
-**Position in document chain:** Problem & Goals → Scenarios → System Design → Detailed Implementation Design  
-**Owns:** problem statement, P1–P8, root tensions, mission, G1–G8, goal-level success criteria  
-**Does not own:** scenario flow, domain model, Runtime/component design, persistence/API/package/implementation contracts
-
-**Governance clarification (v1.2 → v1.3; `ACCEPT_MINIMAL_ARCHITECTURE_CONVERGENCE`):**
-
-- long-lived identity and responsibility belong to Workspace, not to a durable
-  Agent entity or permanently running process;
-- Agent is the cognitive execution role enacted during an Execution; wording
-  such as “long-lived Agent” refers to Workspace-backed continuity, never a
-  separate Agent lifecycle/identity;
-- Local Plan is internal cognition, not user project management or scheduling
-  truth;
-- temporary subagent execution is an optional runtime accelerator, not a
-  prerequisite for Arbor correctness or a substitute for durable Workspace;
-- success requires a reachable goal-to-Work-to-Verification-to-Acceptance path
-  before optional organization, dependency or parallelism features may be
-  counted as complete.
-
-Accepted proposal SHA-256:
-`44B549EA81E21B3D4BE5D545EA446B544D50CCA0061C83E6FC40CDC2ADCCA932`.
+**Version:** 2.0
+**Status:** FROZEN — Unified v2.0 Baseline (Responsibility × Permission × Isolated Environment)
+**Date:** 2026-12-01
+**Position in document chain:** Problem & Goals → Scenarios → System Design → Detailed Implementation Design
+**Owns:** 问题定义（`P1–P8`）、根本矛盾、系统使命、系统目标（`G1–G8`）、目标级成功判据、非目标边界
+**Does not own:** 端到端交互细节、领域状态机、Runtime 模块划分、持久化表结构与 HTTP/IPC 协议
 
 ---
 
-## 0. 文档定位
+## 0. 文档定位与所有权规则
 
-本文是 Arbor 设计文档体系的起点，只回答两个问题：
+本文是 Arbor 设计文档体系的唯一顶层起点，只回答两个根本问题：
 
-1. **为什么 Arbor 需要存在：现有 Agent / Subagent 工作模式在什么条件下失效？**
-2. **Arbor 要达到什么目标：用户最终应该怎样控制一个长期、多 Agent、可验证、可恢复的工作系统？**
+1. **为什么 Arbor 需要存在：现有单会话 Coding Agent 与临时 Subagent 模式在什么条件下失效？**
+2. **Arbor 要达到什么目标：用户最终应该如何治理一个长期、多工作区隔离协作、可独立验证且故障后可原位恢复的本地编程系统？**
 
-本文不定义具体场景流程、领域对象、数据库、Runtime、Prompt、Effect API 或实现技术。后续文档必须能够向上追溯到本文的问题与目标；如果某项设计不能解释它解决了这里的哪一个问题或支撑了哪一个目标，则默认不应成为顶层设计。
+后续文档必须向上追溯至本文的 `P1–P8` 与 `G1–G8`；若某项实现设计无法解释其支撑了哪项顶层目标，或为了历史边缘假设引入远超收益的仪式复杂度，则不应进入规范契约。
 
-### 0.1 文档所有权与下游约束
-
-本文是文档链中 **WHY / WHAT** 的唯一权威来源。后续文档可以引用 `P1–P8`、`G1–G8` 和本文的成功判据，但不得为了局部实现方便在下游重新定义问题或目标。
-
-变更归属遵循：
+变更归属遵循严格分层：
 
 ```text
-问题边界 / 目标状态变化
-→ 修改本文
-
-“现实工作如何发生”的端到端行为变化
-→ 修改 Scenarios
-
-领域语义 / Runtime / 系统不变量变化
-→ 修改 System Design
-
-API / ADT / Effect / SQL / Package / 实现闭合变化
-→ 修改 Detailed Implementation Design
+问题边界 / 目标状态变化       → 修改 00-problem-goals.md
+端到端用户可感知行为变化      → 修改 01-scenarios.md
+领域语义 / 隔离权限 / 不变量  → 修改 02-system-design.md
+接口 / 端口 / 表结构 / 包边界 → 修改 03-detailed-implementation-design.md 及领域子契约
 ```
 
-下游若发现现有目标无法同时满足，应回到本文提出目标层变更，而不是在实现文档中静默改写 G1–G8。
+---
+
+## 1. 问题定义
+
+### 1.1 背景
+
+现代大模型 Agent 已具备代码检索、编辑、命令执行以及调用临时 Subagent 的能力。对于边界清晰、一次会话即可结束的短平快修改，传统单线程对话模式已经足够高效。
+
+然而，当本地软件工程任务演变为跨阶段迭代、多模块并行改造、反复返修且对质量与安全要求较高时，传统“线性聊天窗口 + 临时 Subagent + 共享工作目录裸跑”的模式迅速失效。核心瓶颈不再只是模型单次推理能力，而是：
+
+- **责任归属混乱**：多个代理在同一个本地文件夹里交叉改代码、装依赖、跑脚本，出了问题分不清是谁改坏的，打回或撤权时更无法干净回滚；
+- **权限与隔离脱节**：低权限子任务只要通过命令行修改了共享脚本或配置，高权限主任务一运行就会被动触发越权执行；
+- **认知连续性脆弱**：长任务要么把全量噪音塞爆上下文，要么因机械截断丢掉早期关键调研结论；
+- **执行与验收混同**：Agent 自己写代码、自己跑测试（甚至偷偷改测试）、自己宣布“已完成”，缺乏防篡改的独立验证与明确的人类/上级验收闭环；
+- **故障恢复沉重**：断网、模型限流、进程崩溃或命令中途断电后，要么静默重跑危险副作用命令，要么强迫用户重发指令作废既有进度。
+
+### 1.2 核心问题陈述
+
+> **在 Linux 本机单用户软件工程场景下，如何把复杂持续工作组织为“责任边界、权限上限与物理隔离环境三合一”的工作区（Workspace）体系，让根工作区支持流畅的代码调研与任务推进，让并行子工作区在独立隔离环境中安全自治并按明确变更集交付验收，同时让用户停留在高层目标设定、关键风险把关与自然纠偏的位置，而不沦为多 Agent 的人工调度员与擦屁股操作员？**
+
+### 1.3 目标工作的典型特征
+
+1. **跨阶段持续演进**：同一工程模块在完成当前阶段需求后，后续仍会持续迭代、返修与扩展。
+2. **调研与执行交织**：动手改代码前通常需要先阅读代码库、理清架构与方案，而非盲目立项。
+3. **按需并行分解**：简单任务单工作区直达最快；复杂跨模块改造则需要并行推进且互不污染工作树。
+4. **副作用与高风险并存**：本地编辑、安装依赖、运行测试与向远端推送/发包具有截然不同的风险等级。
+5. **结果不能轻信自述**：代码能编译不代表满足需求，验证环境必须独立于生产者且禁止验证者篡改待检代码。
+6. **中断是常态**：网络波动、API 额度耗尽、命令超时、守护进程重启以及开发者在外部 IDE 同步改代码均属日常场景。
 
 ---
 
-# 1. 问题定义
+### 1.4 现有 Agent 模式的八大缺陷（P1–P8）
 
-## 1.1 背景
+#### P1. 委派过薄且无物理隔离：临时 Subagent 不是独立责任单元
+传统 Subagent 只是一段临时 Prompt 调用：生命周期随单次返回结束，且往往与主 Agent 直接读写同一个本地文件夹。一旦并行写代码，不仅文件互相覆盖，连“哪部分改动归谁负责、撤权时如何清理”都无法界定。
 
-当前大模型 Agent 已经可以调用工具、修改环境，并进一步调用 Subagent。对于短期、边界清楚、一次性完成的任务，这种模式已经非常有效。
+#### P2. 责任与局部认知缺乏连续性
+在某模块积累的架构约束、已确认决策与历史验证结论随单次会话结束而散失；后续再次进入该区域时，Agent 被迫从零重读代码，既浪费成本又易推翻既有约束。
 
-但当工作变成长生命周期、多抽象层级、可并行、反复返修且结果风险较高时，单次会话与临时 Subagent 的组织方式开始失效。问题不再只是“模型能不能完成某个动作”，而是：
+#### P3. 任务分解层级缺乏清晰边界与权限继承语义
+“任务内计划步骤”“临时并行查资料的只读小助手”与“真正需要独立改代码验测试的子工作区”混为一谈；子单元既缺乏受父级上限约束的清晰权限边界，也缺乏变更集交付与合并契约。
 
-- 谁长期负责什么；
-- 每个 Agent 应该知道多少；
-- 工作如何在层级之间继续分解；
-- 不同责任块如何协作和等待；
-- 结果如何独立验证；
-- 用户如何只管理高层而不成为多 Agent 的人工调度器；
-- 进程、模型、工具或机器故障后，系统如何继续而不是重新开始。
+#### P4. 上下文管理失衡：要么无限堆积噪音，要么机械截断失忆
+把无关历史与冗长工具输出无脑拼入上下文会稀释关键约束；反之，在远未达到模型 Token 预算前做固定行数硬截断，又会导致 Agent 跑几轮工具就忘掉开头的调研成果。
 
-因此，Arbor 要解决的不是“增加一个更强的 Subagent API”，而是一个**长期复杂工作的组织与执行问题**。
+#### P5. 用户被迫沦为微观保姆（Babysitting）
+用户不得不手动拆子任务、反复审批常规内部调度、手填繁琐的结构化大表单才能改一句需求，甚至在网络恢复或验证器中断后还得手动发假指令去“踢醒”系统。
 
-## 1.2 核心问题陈述
+#### P6. 线性聊天流无法呈现全局态势与精确阻塞点
+当存在并行子工作区、依赖等待、敏感外发审批或外部副作用结果未知时，单一聊天列表无法清晰回答“当前卡在哪里、为什么停住、点哪个动作即可恢复”。
 
-> **怎样把长期复杂工作组织成一组具有稳定责任、局部上下文、独立执行能力、可协作关系、可验证结果和可恢复运行语义的 Agent 单元，同时让用户主要承担高层目标、组织变动与纠错，而不必亲自管理每一级 Prompt、Subagent、测试、重试和日常协调？**
+#### P7. 生产、独立验证与最终验收混为一谈
+“自己写、自己测、自己判过”无法拦截漏测需求、破坏边界或修改测试凑绿灯的行为；同时，验证通过（`PASS`）只代表客观检查合格，不能替代上级工作区或人类对成果是否满足目标的最终验收（`Acceptance`）。
 
-Arbor 的第一验证场景可以是软件工程，但该问题并不限定于 coding。凡是具备长期责任、局部知识、阶段性工作、跨单元依赖、结果验证和治理需求的复杂知识工作，都属于同一问题范式。
-
-## 1.3 目标工作的典型特征
-
-Arbor 主要面向同时具备以下若干特征的工作：
-
-1. **时间长**：持续数天、数周甚至数月，而不是一次模型调用或一个下午结束。
-2. **会反复进入**：一个责任区域今天完成阶段性工作，未来仍会返修、演化和接收新工作。
-3. **天然可分解**：存在多个相对独立但存在接口、信息或产物关系的责任块。
-4. **存在并行价值**：完全串行交给一个 Agent 会显著降低推进效率。
-5. **依赖复杂**：不同责任块存在数据、产物、事实、决策和时序依赖。
-6. **上下文巨大**：整个项目的信息远大于任何单个 Agent 每次真正需要的局部信息。
-7. **结果风险高**：不能把执行者自己的“完成”声明当成结果已经成立。
-8. **目标会演化**：执行过程中会发现新事实、暴露旧假设、修改局部 Work 并产生新的责任或依赖。
-9. **运行会被打断**：Worker、Provider、Tool、进程和机器故障属于正常长期运行条件，而不是例外假设。
-10. **需要治理**：部分变化可以局部自治，部分变化必须由 Parent 或用户进行正式决策。
+#### P8. 权威状态、外部现实、模型认知与不可信内容混淆
+网页抓取结果、代码仓库中的外部文本、模型猜测与系统权威权限事实若混在同一信任层级，极易引发间接提示词注入（Indirect Prompt Injection）；同时，进程崩溃后若分不清外部写命令是否已发生就盲目重放，会造成不可逆的重复副作用。
 
 ---
 
-## 1.4 现有工作模式的主要缺陷
+### 1.5 三个根本矛盾
 
-### P1. 委派过薄：Subagent 是临时劳动力，不是稳定责任单元
+1. **会话生命周期短 vs 模块责任与权限生命周期长**：长期存在的是承载责任、边界与隔离环境的 `Workspace`，而不是某一次临时聊天或某一个常驻进程。
+2. **模型擅长语义推理 vs 权限、隔离与一致性必须由确定性 Runtime 强制执行**：Prompt 只能引导行为，绝不能充当文件系统边界、网络开关或副作用重放的安全防线。
+3. **用户需要高层治理 vs 日常推进需要低摩擦自治**：常规读码调研、沙箱内本地编码测试、内部任务协调应当顺畅直通；只有越界、高危外发、结果未知与最终成果交付才打扰用户。
 
-常见调用近似：
+---
+
+### 1.6 Arbor 的使命
+
+> **构建一个面向 Linux 本机单用户的可验证、可恢复多工作区编程 Agent 系统：以绑定真实项目目录的 `Workspace` 统一承载长期责任、双轴权限上限与 OS 物理沙箱隔离；让日常调研与本地编码低摩擦自治，让跨模块并行开发在独立隔离环境中完成后经独立验证与变更集验收安全合入，并确保任何中断后都能基于真实状态原位恢复。**
+
+---
+
+### 1.7 期望的用户工作模式
 
 ```text
-Main Agent
-→ “你去做 X”
-→ Subagent 执行
-→ 返回结果
-→ 回收
+用户 ↔ 主工作区对话（直接只读调研代码 / 讨论方案 / 自然语言下达或微调目标）
+            ↓（涉及文件修改或命令执行时进入 Work）
+    主工作区直接完成，或按需派生隔离的子工作区（git worktree / 快照副本）并行推进
+            ↓
+    独立验证（防篡改临时副本检查）→ 子成果按变更集验收合入 → 人类审阅 Diff 最终验收
 ```
 
-一次任务说明通常不足以承载长期责任边界、上下文入口、资源范围、协作关系、质量要求和后续返修责任。Subagent 因而更像一次性任务执行器，而不是“长期负责这一块”的组织单元。
-
-### P2. 责任与认知没有连续性
-
-第一次由某个 Agent 建立的局部认知，在任务结束后常随会话一起消失。未来再次修改同一区域时，新 Agent 需要重新读取材料、重建背景、重新识别隐含约束。
-
-```text
-局部认知已经形成
-→ Agent / Session 生命周期结束
-→ 新 Agent 再次读取与理解
-→ 重复消耗 + 新的误解风险
-```
-
-问题不只是 Token 成本，而是长期责任没有稳定承载体。
-
-### P3. 多层分解缺少稳定组织语义
-
-Agent 可以继续调用临时 runtime subagent，但“为什么拆、拆到哪里、谁长期负责什么、什么时候只需要一次临时并行执行”往往仍靠即时 Prompt 判断。随着层级加深，容易出现：
-
-- 同一责任被多个 Agent 重复承担；
-- 临时任务被错误升级为长期组织；
-- 长期责任被错误当成一次性 Subtask；
-- 责任关系与依赖关系混在一起；
-- 父级无法判断哪些下级事实值得长期关注；
-- 上下文沿调用链不断复制扩散。
-
-### P4. 上下文被当作“越多越好”，而不是受控认知资源
-
-传统 Agent 常把历史会话、工具输出、文件内容、项目规则与当前任务不断累加到 Prompt 中。长任务因此逐渐出现：
-
-- 无关历史挤占关键控制信息；
-- 旧事实与新事实同时存在；
-- 不同 Agent 复制大量重复上下文；
-- Tool 输出和 Artifact 原文无限膨胀；
-- Compaction 后权威约束与认知摘要混在一起。
-
-即使模型拥有很大的 Context Window，噪声、过时信息、成本、延迟和注意力分散仍然存在。
-
-### P5. 用户被迫承担微观组织与 babysitting
-
-为了让复杂 Agent 系统继续推进，用户常需要亲自：
-
-- 定义和启动大量 Subagent；
-- 重复提供上下文；
-- 手工规定每层边界；
-- 逐个 Agent 追问“做到哪了”；
-- 反复发送“继续”“再测一下”“修复后再检查”；
-- 手工判断何时创建下一级 Agent；
-- 日常协调权限、依赖、冲突和重试。
-
-这意味着系统仍然依赖用户作为人工 Scheduler 和组织管理器，而不是让用户处于真正的高层控制位置。
-
-### P6. 全局可观察性与局部干预能力不足
-
-长期多 Agent 工作需要回答：
-
-- 当前有哪些长期责任单元；
-- 每个单元的 Current Work 是什么；
-- 哪些 Work 被依赖阻塞；
-- 哪些结果 Verification 失败；
-- 哪些地方存在 Attention；
-- 哪些子区域正在并行推进；
-- 哪里需要用户真正介入。
-
-线性聊天线程天然不适合表达这种长期、树形、可下钻的责任结构。
-
-### P7. 执行、验证与接受没有充分分离
-
-现有 Agent 常见模式是“自己做、自己测、自己宣布完成”。已有测试脚本能发现一部分错误，却不能替代独立判断。例如仍可能遗漏：
-
-- 未覆盖的 requirement；
-- 架构边界破坏；
-- 替代解释；
-- 边界案例；
-- 数据泄漏或实验设计错误；
-- 产物虽然局部正确，但不能支撑 Parent 的上层目标。
-
-因此，Producer 的自检不能等价于独立 Verification，Verification PASS 也不能自动等价于 Parent 已经接受该结果。
-
-### P8. 长期运行中的“真相、现实、认知与信任”容易混在一起
-
-聊天历史、模型记忆、工具结果、文件、数据库状态、外部服务以及其他 Agent 的消息可能同时描述“当前发生了什么”。如果没有明确区分：
-
-- 什么是权威事实；
-- 什么只是 Agent 的当前认知；
-- 什么只是某一 Turn 对事实的有限投影；
-- 外部副作用是否真的发生；
-- 某段内容来自哪里、是否可信、是否只是数据；
-- 某段外部内容是否有资格影响指令、权限或长期 Memory；
-
-那么除崩溃、重试和恢复错误外，还会出现 indirect prompt injection、恶意 Tool/Artifact 内容进入认知、未验证信息被长期记忆化、Child/外部内容越权影响控制语义等问题。
-
-长期 Workspace 工作系统必须能够同时维护**组织真相、现实一致性、认知连续性与信息信任边界**。外部或派生内容默认是数据，不因被检索、重复出现或由另一个 Agent 转发就自动获得指令权威或长期记忆资格。
+- **用户主要负责**：绑定真实项目目录与真实模型；在主对话中沟通需求与方案；按需切换工作区 `Plan / Ask / Bypass` 权限档位；审批高危外发动作或裁决结果未知命令；审阅代码 Diff 与验证报告后点击最终验收。
+- **用户绝不被迫负责**：为了读个文件先建重型任务；每次内部派活点弹窗；改一句需求手填 5 大框表单；修好网络或换好 API Key 后靠伪造新需求升版本号来解锁任务；手工清理废弃子工作区留在主目录里的脏文件。
 
 ---
 
-## 1.5 根本矛盾
+### 1.8 明确的非目标（Non-goals）
 
-以上问题可以归结为三个结构性矛盾。
-
-### A. Task / Conversation 生命周期太短，Responsibility 生命周期太长
-
-现实中的责任会跨越很多次任务和执行，但现有 Agent 的主要承载体往往是一次 Task、一个 Thread 或一个 Session。
-
-### B. 模型善于语义判断，但不适合单独承担权威状态与硬约束
-
-Prompt 可以指导 Agent，却不能可靠替代权限、资源边界、事务、一致性和恢复协议。
-
-### C. 用户需要的是治理复杂系统，而不是亲自编排每一步执行
-
-用户真正需要控制的是高层目标、重要责任划分、重大变更和异常纠错，而不是每次 Tool Call、每一级 Subagent 和每个测试循环。
+1. **不做项目管理看板软件**：内部 `LocalPlan` 仅是 Agent 认知辅助，不做 Jira / Kanban / Sprint 工具。
+2. **不提供“无目录仅对话（`ConversationOnly`）”或“无沙箱裸跑（`TrustedLocal` / `FullAccess`）”产品模式**：Arbor 必须工作在真实项目目录与合格 Linux OS 沙箱之上。
+3. **不把 `Workspace` 等同于常驻进程或独立持久化的“Agent 人格实体”**：`Agent` 仅是 `Execution` 期间扮演的认知执行角色，无任务时零后台模型调用。
+4. **不在同一物理工作树上做父子并发写“抠目录”**：并行可写子工作区必须拥有独立隔离文件系统根（`git worktree` 或受控副本），绝不靠纯软件路径黑名单在共享目录上裸奔。
+5. **不假装单机 SQLite 应用是跨机房分布式集群**：`v1.0.0` 聚焦本机单用户单写库架构，不引入远程 Worker RPC、多租户隔离或重型内容防泄漏（DLP）承诺。
+6. **不默认用隐藏 Token/金额预算强杀任务，也不允许后台静默自更新或默认遥测**：用量透明展示；安全停止（Safety Envelope）仅阻断死循环与重复故障而不擅自取消任务。
 
 ---
 
-## 1.6 Arbor 的使命
+## 2. 系统目标（G1–G8）
 
-> **构建一个以长期 Responsibility / Workspace 为组织核心的多 Agent 工作系统：让稳定责任承载长期认知，让阶段性 Work 驱动执行，让独立 Verification 建立结果可信度，让 Runtime 维护权威状态、权限与现实一致性，并让用户始终能够在高层观察、下钻和纠错。**
+### G1. 高层治理、低摩擦自治
+用户掌控高层目标、工作区权限模式与最终验收；根对话可直接只读探索代码库，常规内部任务派发、沙箱内文件读写与本地构建测试默认顺畅推进，仅高危外发与越界操作请求人类确认。
 
-这个使命不要求 Agent Runtime 永久在线，也不要求系统把所有工作拆成更多执行分支。系统应在“长期组织价值”高于“分解与协调成本”时才形成新的责任单元；没有 Runnable Work 时，Workspace 可以完全停止模型调用。
+### G2. 责任、权限与隔离环境三合一的长期连续性
+每个 `Workspace` 同时是**长期责任载体、双轴权限边界与 OS 沙箱隔离单元**。阶段性 `Work` 完成后，工作区的已验证决策、产出历史与授权配置跨任务、跨重启持续保留（通过确定性 `WorkspaceKnowledgeView` 投影，不维护黑盒自由改写的 `Memory` 库）。
 
----
+### G3. 受控生长的层级组织与干净的变更集交付
+简单目标留在根工作区完成；短期并行查阅代码使用无写权限的只读临时子代理（`spawn_agent`）；仅当模块具备独立修改与验证价值时才创建拥有独立隔离目录（`git worktree` 或受控副本）的 `Child Workspace`，支持多层递归且权限严格不超父级上限，完成后以明确文件变更集（Diff）经父级验收合入。
 
-## 1.7 期望的用户工作模式
+### G4. 全局可观测、阻塞透明、恢复动作直达
+用户可从工作台全局树与详情面一眼看清各工作区所处权威阶段、代码变更 Diff、待审命令真实内容（不盲目脱敏正常路径与命令）及精确阻塞原因，并在原地一键完成批准、环境重检、原位重试或结果未知裁决。
 
-正常情况下，用户主要与一个 Main Agent / Root Workspace 交互。
+### G5. 防篡改的独立验证与原子化成果验收
+生产者自检不等于完成。正式交付须在隔离临时副本中通过验证（验证器仅持只读工具与受控测试 `shell`，严禁篡改待检源码；支持按任务轻重分级验证与孤儿验证自动重试）。验证 `PASS` 后由上级（子工作区）或人类（根工作区）审阅验收，验收通过即原子完成 `Work`，不留悬空中间态。
 
-```text
-User ↔ Main Agent
-        ↓
-长期责任组织自主展开
-        ↓
-局部 Agent 独立执行 / 协作 / 验证
-        ↓
-用户主要看全局与异常
-```
+### G6. 按预算保真的局部上下文与严格信息信任边界
+上下文按模型实际 Token 预算完整保留近期交互与工具观察直至触发摘要压缩（严禁在预算充裕时机械按少量固定行数截断导致短期失忆）。同时严格区分系统权威指令与外部不可信数据（如 `fetch`/`websearch` 网页内容、文件输出、下级报告），外部文本永不自动升级权限或控制语义。
 
-用户主要负责：
+### G7. 基于真实状态的原位恢复与外部副作用安全底线
+守护进程崩溃、网络闪断、API 限流或额度耗尽修复后，支持在**不篡改 `WorkRevision`、不作废既有验证成果**的前提下原位恢复执行。任何可能含外部写副作用的命令（`shell`）一旦中断进入结果未知（`OutcomeUnknown`），即使在 `Bypass` 档位下也绝对禁止引擎后台静默重放，必须交由人工裁决。
 
-- 给出和修改高层目标、边界与约束；
-- 参与第一层重要责任划分及重大组织变更；
-- 作出跨责任边界或高影响的方向决策；
-- 对高风险动作进行必要审批；
-- 通过全局视图监督系统；
-- 必要时下钻到任意 Workspace 进行 Query、Steer、Stop 或 Governance Change。
-
-用户不应被迫负责：
-
-- 手工设计每一级 Subagent；
-- 每次重新解释某块长期责任的背景；
-- 日常权限协调；
-- 逐个 Agent 维持“在线”；
-- 普通测试和 Verification 的逐次触发；
-- 常规依赖等待、局部恢复和可安全处理的异常；
-- 为每个 Agent 编写一套临时 Prompt 才能让系统正常工作。
+### G8. 开箱可用的有界默认能力与透明运维边界
+合格 Linux 环境安装后，新建工作区自动获得当前边界内的基础编码能力（`WorkspaceWrite × Enabled` + 默认 `Ask` 模式），无需每次任务或重启重复授权；环境缺失时清晰引导安装修复，绝不静默回退裸跑或假模型。公开版本（自 `v1.0.0` 起）升级前自动一致性备份 SQLite 与 Blob，失败无损中止并可恢复。
 
 ---
 
-## 1.8 Non-goals
+## 3. 问题—目标追踪矩阵
 
-Arbor 的目标不是把所有工作流程都显式化。当前明确不追求：
-
-- 把系统做成 Jira / Kanban / Sprint 管理器；
-- 为每个小 Task 创建 Workspace；
-- 让所有 Agent 自由互聊，并把聊天记录当作系统权威状态；
-- 用大量显式生命周期状态维持 Agent“常驻”；
-- 让 Workspace 等价于目录、Git branch、worktree、Session 或进程；
-- 为 Main Agent、Subagent、Verifier、Query Agent 分别实现互不兼容的 Agent Runtime；
-- 默认使用 Token / Cost Budget 强行终止工作；Usage / Cost 首先是可观察指标；
-- 把 deterministic rule engine 当作完整 Verification；
-- 依赖纯 Prompt 保证责任边界、权限或现实副作用一致性；
-- 追求“Agent 数量越多越好”或“所有工作都并行”。
-
----
-
-# 2. 系统目标
-
-## G1. 高层控制、低层自治
-
-用户控制项目的高层目标、第一层重要责任划分和重大治理变化；更深层的工作分解、局部执行、普通协作、自检、Verification 与常规异常处理应主要由系统自主完成。
-
-**目标状态：** 用户不再充当多 Agent 系统的人工 Scheduler，而是作为 Governor / Supervisor 参与真正需要人类判断的层级。
-
-## G2. 长期责任与认知连续性
-
-同一块长期责任应拥有稳定 Identity。阶段性 Work 完成后，责任单元不随任务结束而销毁；未来再次进入时应继承经过整理的局部知识、决策、上下文入口与历史证据，而不是从零重新理解整个项目。
-
-**目标状态：** 长期存在的是 Responsibility，而不是一个永久占用计算资源的进程。
-
-## G3. 动态、递归但受治理的多 Agent 组织
-
-系统不预先硬编码完整 Agent 树。组织结构应根据真实工作逐步形成：简单问题保持在当前 Workspace，短期专业调查可以使用临时 Execution-bound Agent，只有稳定、独立、长期有价值的 Responsibility 才形成 Child Workspace。
-
-**目标状态：** 系统不是“切碎 Task”，而是识别值得长期独立承担的责任簇。
-
-## G4. 全局可观察、局部可下钻、异常可聚合
-
-用户应能够从 Project Overview / Responsibility Tree 看到整个项目的责任结构、Current Work、Dependency、Verification、Usage 和 Attention，并能够从全局逐层进入任何 Workspace 查询、干预或治理。
-
-**目标状态：** 正常工作不需要用户逐节点巡检；只有值得关注的状态向上聚合。
-
-## G5. 自动质量闭环与独立验证
-
-Producer 自我检查只作为第一层质量控制。正式结果应经过独立 Agentic Verification，能够主动寻找反例、缺失证据和替代解释，并输出 PASS / FAIL / UNKNOWN。即使 PASS，Parent 仍负责判断该结果是否足以支撑上层 Work。
-
-**目标状态：** “Agent 说完成了”不再等价于“结果已经成立”。
-
-## G6. 局部上下文、高效认知、可控 Prompt / Context 与信息信任
-
-系统应围绕责任和当前 Work 选择模型真正需要的局部信息，而不是复制整个项目历史。长期 Session、Checkpoint、Recent Frontier、Memory、Artifact progressive disclosure、Skill 和结构化 Model Context 应共同减少重复理解、无关信息和上下文污染。
-
-Context 还必须保留来源与信任语义：外部检索、Tool Observation、Imported Artifact、Child Report、模型派生结论等不能仅因为进入 Context 就获得控制权；“数据”“候选指令”“正式指令”“未验证事实”“已建立事实”必须可以区分。长期 Memory 的形成也必须保留 Provenance，并经过显式的持久化资格判断。
-
-**目标状态：** Context 足够且相关，而不是最大化；Prompt 是行为控制的一部分，但不承担硬权限与权威状态；不可信内容可以被理解，但不能通过文本本身提升自己的 Authority、Capability 或 Persistence。
-
-## G7. 可恢复、现实一致且具有明确耐久边界的长期运行
-
-Worker、Provider、Tool、Runtime 或计算节点故障不能使项目退回“从聊天记录重新开始”。恢复必须以 Durable State 和外部现实一致性为中心；外部副作用结果未知时，必须先 Reconcile，再决定是否重放。
-
-Arbor 必须显式声明其 Durability Envelope：进程崩溃、Worker 丢失、Runtime 重启和计算节点重启属于正常可恢复条件；Canonical Storage 本身的介质丢失、区域级故障等是否可恢复，取决于部署时声明并验证的备份/恢复能力与 RPO/RTO，不能由“使用了 SQLite/PostgreSQL”这种实现选择隐式保证。
-
-**目标状态：** 先恢复 Reality，再恢复 Cognition；Workspace 连续性不等于长期运行的进程；系统对自己能承受的 failure domain 有明确且可测试的声明。
-
-## G8. 默认可用、允许配置、成本透明但不默认绑架执行
-
-系统应提供足够好的默认策略，使用户无需在开始前手工配置大量 Agent、Prompt、模型、权限与测试流程；同时允许在需要时配置模型、Provider、权限、Verification Profile、执行资源、Prompt/Skill 和 Cost Guardrail。
-
-Token、Cost、Tool Calls、Wall Time 等首先作为 Usage 指标对用户透明，不默认成为隐藏的用户 Budget 限制。只有用户显式配置时，才形成基于业务预算的 warn / ask / stop 等约束。
-
-这不等于允许无限重试、递归 Tool 调用或无进展循环。Runtime 必须始终具有独立于用户 Budget 的 Safety Envelope，用于限制重复失败、递归深度、无进展执行、并发与异常消耗；触发 Safety Envelope 只停止/中断当前 Execution 并产生 Attention，不自动改变 Work 的治理生命周期。
-
----
-
-# 3. 问题—目标追踪
-
-| 问题 | 主要目标 |
+| 现实缺陷 | 对应系统目标 |
 |---|---|
-| P1 委派过薄 | G2, G3 |
-| P2 责任与认知不连续 | G2, G6 |
-| P3 多层分解缺少组织语义 | G1, G3 |
-| P4 Context 不受控 | G6 |
-| P5 用户承担微观组织 | G1, G4, G8 |
-| P6 全局可观察性不足 | G4 |
-| P7 执行/验证/接受混在一起 | G5 |
-| P8 真相、现实、认知与信任混淆 | G7，并横切 G2/G5/G6 |
-
-任何后续场景、领域对象或 Runtime 都应能够沿这张关系表向上解释其存在理由。
+| `P1` 临时委派过薄且共用目录写冲突 | `G2`, `G3` |
+| `P2` 跨任务局部认知断层 | `G2`, `G6` |
+| `P3` 分解层级与权限继承边界不清 | `G1`, `G2`, `G3` |
+| `P4` 上下文膨胀噪音或机械截断失忆 | `G6` |
+| `P5` 用户被迫充当微观调度与表单保姆 | `G1`, `G4`, `G8` |
+| `P6` 线性聊天无法表达全局进度与精确阻塞 | `G4` |
+| `P7` 自写自测自判过、验收语义含糊 | `G5` |
+| `P8` 提示词注入风险与中断静默重放副作用 | `G6`, `G7` |
 
 ---
 
-# 4. 目标层面的成功判据
+## 4. 目标层成功判据
 
-本文不规定实现测试，但定义几个系统级判断标准，用于后续场景和设计是否偏离目标：
-
-1. **用户可以停留在高层。** 正常推进不要求用户持续发送“继续”、手工选择每一级 Agent 或逐个触发测试。
-2. **Responsibility 在 Work 之间保持连续。** 阶段性任务结束不意味着对应责任和局部知识被销毁。
-3. **多 Agent 组织是必要时生长，而不是默认膨胀。** 简单 Work 不因系统具备 Subagent 能力而被强制拆分。
-4. **无 Runnable Work 时没有持续模型调用。** Workspace Identity 与计算进程解耦。
-5. **正式完成建立在证据上。** Producer self-check、独立 Verification 和 Parent Acceptance 具有不同语义。
-6. **故障不会把项目退回“重新读聊天记录”。** Canonical State、Durable Runtime State 与 Cognitive Continuity 可以恢复。
-7. **用户能解释系统为什么这样做。** 责任、Work、Decision、Verification、Dependency 和重要外部副作用具有可追踪来源。
-8. **Prompt 不是安全边界。** 即使模型行为偏离，高影响 mutation 和 Tool side effect 仍受 Runtime / Permission / Resource Boundary 约束。
-9. **成本和使用量透明。** 系统提供 Usage 指标，但除非用户明确配置，不因隐含 Budget 自动改变治理语义。
-10. **不可信信息不会自我升级。** 外部内容、Tool Observation、Child Report 与模型派生文本不会仅凭文本内容获得更高指令 Authority、写权限或长期 Memory 资格。
-11. **耐久边界是显式合同。** 系统明确声明并测试 process/worker/host/storage 等 failure domain，以及超出范围时所依赖的备份、RPO 与 RTO。
-12. **安全停止独立于用户 Budget。** 即使用户没有配置成本上限，Runtime 仍能阻止无限重试、递归调用和长期无进展循环，而不擅自 Cancel Work。
-
----
-
-# 5. 与后续文档的关系
-
-本文件只定义 **WHY** 与 **目标状态**。
-
-后续文档按以下链路逐步回答 HOW：
-
-```text
-Arbor Problem Definition & Goals
-        ↓
-Arbor Scenarios S1–S4
-  用端到端场景证明目标如何发生
-        ↓
-Arbor System Design Specification
-  定义系统级责任、领域语义与 Runtime 边界
-        ↓
-Arbor Detailed Implementation Design
-  定义可实现的对象、接口、持久化、Effect/Failure/Model Context 等细节
-        ↓
-Pre-implementation Closure
-  继续消除当前可以通过推理确定的实现不确定性
-        ↓
-Implementation
-```
-
-因此，后续任何设计若需要改变本文的核心问题或 G1–G8，应视为**目标层变更**，而不是普通实现细节调整。
-
-## Governance addendum — Workspace default execution capability (v1.4)
-
-Accepted by the project owner on 2026-11-20 under the fixed proposal
-`docs/proposals/2026-11-20-workspace-default-execution-capability.md`, SHA-256
-`8503d5c2663d3098171c57646b78a8408d5f1a28dc7f3cf3a37f2181fddaed66`.
-
-The G8 default is clarified for the Linux single-user coding-agent release:
-after the qualified isolated execution environment is installed, a newly
-initialized Workspace receives the baseline capabilities needed for ordinary
-coding work inside its own admitted ResourceBoundary—project read/write,
-local build/test/command execution and controlled public network access.
-The user must not configure or re-authorize these baseline capabilities for
-each Work or restart. This is a bounded default, not FullAccess, TrustedLocal,
-host access, cross-Workspace access or permission to perform high-risk external
-side effects. Boundary expansion, ownership changes and sensitive actions
-remain explicitly governed. If the qualified environment is unavailable, the
-system must explain the repair/install state and must not silently fall back to
-an unisolated or fake execution path.
+1. **先调研再行动自然顺畅**：用户在根对话提问代码结构或技术方案时，Main Agent 可直接调用只读工具查阅项目并回答，无需为只读问答强建重型 `Work`。
+2. **零串扰并行编码**：父子或兄弟工作区并行编码时各自位于独立隔离目录与独立 `bwrap` 沙箱，子工作区跑构建测试不破坏父目录，废弃或撤权子工作区对主目录零污染。
+3. **权限继承不可越界**：子工作区有效权限永不高于父工作区当前上限；用户显式撤权后父工作区无法自行恢复；`Plan` 档严格只读，`Ask` 档拦截外发写命令透明送审，`Bypass` 档免弹窗但绝不穿透 OS 沙箱、独立验证与人工验收。
+4. **验证客观且不夹带私货**：独立验证器物理无法修改待检源码；轻量与标准任务各得其所，验证进程中断可自动安全重跑。
+5. **故障恢复不毁既有成果**：修复网络、更换模型 API Key 或补充不影响验收标准的普通提示，均不会作废已通过的验证或迫使用户重填整份任务合同。
+6. **未知副作用零静默重放**：`shell` 中断落入 `OutcomeUnknown` 时 100% 停机待人工确认；无可执行任务时后台零模型调用、零静默联网轮询。

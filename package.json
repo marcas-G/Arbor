@@ -1,9 +1,30 @@
 {
   "name": "arbor",
   "version": "1.0.0",
+  "description": "Linux-first, single-user coding agent organized around long-lived Workspaces, Work items, sandboxed execution, and independent verification.",
   "license": "MIT",
   "private": true,
   "type": "module",
+  "homepage": "https://github.com/marcas-G/Arbor#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/marcas-G/Arbor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/marcas-G/Arbor/issues"
+  },
+  "keywords": [
+    "coding-agent",
+    "ai-agent",
+    "linux",
+    "sandbox",
+    "bubblewrap",
+    "effect-ts",
+    "typescript",
+    "sqlite",
+    "workspace",
+    "developer-tools"
+  ],
   "packageManager": "pnpm@12.4.2",
   "bin": {
     "arbor": "scripts/start-user.mjs"
@@ -53,11 +74,11 @@
     "test:naming": "node --test scripts/governance/semantic-naming-lib.test.mjs"
   },
   "devDependencies": {
-    "@babel/parser": "7.28.5",
+    "@babel/parser": "7.29.15",
     "@biomejs/biome": "2.5.14",
     "@effect/vitest": "4.0.0-rc.115",
     "@playwright/test": "1.63.0",
-    "@types/node": "^24.13.5",
+    "@types/node": "^24.19.4",
     "@vitest/coverage-v8": "5.0.1",
     "effect": "4.0.0-rc.115",
     "jscpd": "5.4.3",

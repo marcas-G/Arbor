@@ -104,7 +104,7 @@ jobs:
 
       - name: Upload CI plan
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-plan-${{ github.run_id }}
           path: ci-plan.json
@@ -244,7 +244,7 @@ jobs:
           find "$cache_dir" -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
 
       - name: Upload build outputs
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-dist-${{ github.run_id }}
           path: arbor-dist.tar.gz
@@ -343,7 +343,7 @@ jobs:
 
       - name: Upload coverage shard (hosted)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-coverage-shard-${{ matrix.shard }}-${{ github.run_id }}
           if-no-files-found: warn
@@ -353,7 +353,7 @@ jobs:
 
       - name: Upload unit timing shard (hosted)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-timings-unit-${{ matrix.shard }}-${{ github.run_id }}
           if-no-files-found: warn
@@ -448,7 +448,7 @@ jobs:
 
       - name: Upload functional timing shard (hosted)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-timings-functional-${{ matrix.shard }}-${{ github.run_id }}
           if-no-files-found: warn
@@ -588,7 +588,7 @@ jobs:
 
       - name: Upload package qualification evidence
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-package-${{ github.run_id }}
           if-no-files-found: warn
@@ -647,7 +647,7 @@ jobs:
 
       - name: Upload merged coverage
         if: ${{ always() && needs.unit.result == 'success' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-coverage-${{ github.run_id }}
           if-no-files-found: warn
@@ -672,7 +672,7 @@ jobs:
 
       - name: Upload health snapshot
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-health-${{ github.run_id }}
           if-no-files-found: warn
@@ -719,7 +719,7 @@ jobs:
 
       - name: Upload CI telemetry report
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arbor-nightly-telemetry-${{ github.run_id }}
           if-no-files-found: warn

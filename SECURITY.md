@@ -2,17 +2,26 @@
 
 ## Supported Versions
 
-Arbor is currently in pre-1.0 development (`0.0.0`, targeting Linux single-user environments). Security fixes are developed against `master` and are not backported to historical preview builds.
+Arbor targets Linux single-user environments starting from the `1.0.0` public baseline (SQLite runtime schema `59`). Security fixes are developed on `master` and released in `1.0.x` updates; historical pre-1.0 preview snapshots (`0.0.0-preview-*`) are not supported.
 
 | Version | Supported |
 |---|---|
+| `1.0.x` | Yes |
 | `master` (current integration head) | Yes |
 | Historical `0.0.0-preview-*` snapshots | No |
 
+## Automated Security Controls
+
+The `marcas-G/Arbor` repository enforces continuous automated security gates:
+
+- **GitHub Advanced Security (GHAS) CodeQL Ruleset**: CodeQL static analysis (`.github/workflows/codeql.yml`, required checks `analyze` and `CodeQL`) runs on pull requests and `master` under the active branch protection and repository Ruleset (`#28325221`).
+- **Secret Scanning & Push Protection**: GitHub Secret Scanning with Push Protection is enabled on the repository to block accidental credential commits before they enter git history.
+- **Dependency & Supply-Chain Hygiene**: Dependabot (`.github/dependabot.yml`), locked `pnpm-lock.yaml` installs, and production dependency audits (`pnpm audit --prod` in the CI `health` job) track known advisories.
+
 ## Security Boundaries in Scope
 
-- **Workspace authorization and ceiling enforcement**: Workspace grants, revocation persistence, and parent-to-child authority ceilings.
-- **Process and filesystem isolation**: Native Linux sandbox isolation (`linux-bwrap` + seccomp BPF filters), symlink/descriptor traversal checks, and fail-closed `NativeOsSupportedOnly` qualification boundaries.
+- **Workspace authorization and ceiling enforcement**: Dual-axis Workspace ceilings (`Sandbox Ceiling × Plan/Ask/Bypass`), persistent grants, revocation persistence, and parent-to-child authority ceilings.
+- **Process and filesystem isolation**: Native Linux sandbox isolation (`linux-bwrap` + seccomp BPF filters), symlink/descriptor traversal checks, isolated execution roots (`ProjectRootDirect`, `IsolatedGitWorktree`, `IsolatedSnapshotCopy`), and fail-closed `NativeOsSupportedOnly` qualification boundaries.
 - **Local daemon transport and egress controls**: Loopback binding, request authentication when configured, WebSocket authorization, and network proxy egress validation.
 - **Credential handling**: Local provider configuration storage (`0600` / `0700` permissions) and absence of credential leakage into logs, projections, or evidence artifacts.
 
