@@ -1,4 +1,12 @@
-import { lstatSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { EXIT_CODES } from "./cli-parser.mjs";
 
@@ -75,15 +83,22 @@ const inspectSecret = (secret, configDir, env = process.env) => {
     const full = resolve(rootDir, ref);
     try {
       const dirStat = lstatSync(dirname(full));
-      const fileStat = lstatSync(full);
+      const openFlags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+      const fd = openSync(full, openFlags);
+      let fileStat;
+      let val;
+      try {
+        fileStat = fstatSync(fd);
+        val = fileStat.isFile() ? readFileSync(fd, "utf8").trim() : "";
+      } finally {
+        closeSync(fd);
+      }
       const permsOk =
         !dirStat.isSymbolicLink() &&
         dirStat.isDirectory() &&
-        !fileStat.isSymbolicLink() &&
         fileStat.isFile() &&
         (dirStat.mode & 0o077) === 0 &&
         (fileStat.mode & 0o077) === 0;
-      const val = readFileSync(full, "utf8").trim();
       const hint =
         val.length >= 12
           ? `${val.slice(0, 3)}…${val.slice(-4)}`

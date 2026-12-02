@@ -87,6 +87,9 @@ const {
   helpTopic,
   deprecations,
 } = parsed;
+const hasExplicitLocale =
+  flags.lang !== undefined || Boolean(process.env.ARBOR_LANG);
+const startupLocale = hasExplicitLocale ? locale : "zh-CN";
 
 if (flags.help) {
   process.stdout.write(formatCliHelp(helpTopic, locale));
@@ -345,7 +348,7 @@ const launchDaemon = async ({ background }) => {
   if (!existedBefore && !flags.quiet) {
     const out = flags.json ? process.stderr : process.stdout;
     out.write(
-      locale === "zh-CN"
+      startupLocale === "zh-CN"
         ? "正在初始化 Arbor 本地数据库…\n"
         : "Initializing Arbor local database...\n",
     );
@@ -458,7 +461,9 @@ const launchDaemon = async ({ background }) => {
         );
       } else if (!flags.quiet) {
         process.stdout.write(
-          locale === "zh-CN" ? "Arbor 已启动\n" : `Arbor started at ${url}\n`,
+          startupLocale === "zh-CN"
+            ? "Arbor 已启动\n"
+            : `Arbor started at ${url}\n`,
         );
       }
       started = true;

@@ -2,6 +2,7 @@ import {
   accessSync,
   closeSync,
   constants as fsConstants,
+  fstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -206,11 +207,11 @@ export const runLogsCli = async ({
   let offset = Buffer.byteLength(content, "utf8");
   const readAppended = () => {
     try {
-      const st = statSync(logFile);
-      if (st.size < offset) offset = 0;
-      if (st.size === offset) return;
       const fd = openSync(logFile, "r");
       try {
+        const st = fstatSync(fd);
+        if (st.size < offset) offset = 0;
+        if (st.size === offset) return;
         const length = st.size - offset;
         const buf = Buffer.allocUnsafe(length);
         const bytesRead = readSync(fd, buf, 0, length, offset);

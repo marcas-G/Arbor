@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { TrustedHostConfigurationSourceService } from "@arbor/ports";
@@ -18,7 +18,7 @@ const nonEmpty = (value: string | undefined): string | undefined =>
 
 const pathExists = (targetPath: string): boolean => {
   try {
-    statSync(targetPath);
+    lstatSync(targetPath);
     return true;
   } catch {
     return false;
@@ -41,16 +41,18 @@ export const defaultSandboxAuthorityPaths =
     const explicitDb = process.env.ARBOR_DB;
     const xdgDataHome = nonEmpty(process.env.XDG_DATA_HOME);
     const baseDataHome = xdgDataHome ?? join(homedir(), ".local", "share");
-    const primaryDefaultRoot = resolve(
-      baseDataHome,
-      "arbor",
-      "sandbox-authority",
+    const primaryParent = resolve(baseDataHome, "arbor");
+    const legacyParent = resolve(baseDataHome, "Arbor");
+    const primaryDefaultRoot = resolve(primaryParent, "sandbox-authority");
+    const legacyDefaultRoot = resolve(legacyParent, "sandbox-authority");
+    const legacyInstallLock = resolve(
+      legacyParent,
+      ".sandbox-authority-install.lock",
     );
-    const legacyDefaultRoot = resolve(
-      baseDataHome,
-      "Arbor",
-      "sandbox-authority",
-    );
+    const useLegacy =
+      !pathExists(primaryDefaultRoot) &&
+      !pathExists(primaryParent) &&
+      (pathExists(legacyDefaultRoot) || pathExists(legacyInstallLock));
     const protectedRoot =
       explicitAuthority !== undefined
         ? resolve(explicitAuthority)
@@ -58,7 +60,7 @@ export const defaultSandboxAuthorityPaths =
           ? resolve(explicitDataDir, "sandbox-authority")
           : isFileDatabasePath(explicitDb)
             ? resolve(dirname(resolve(explicitDb)), "sandbox-authority")
-            : !pathExists(primaryDefaultRoot) && pathExists(legacyDefaultRoot)
+            : useLegacy
               ? legacyDefaultRoot
               : primaryDefaultRoot;
     return {
