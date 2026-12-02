@@ -126,7 +126,10 @@ pnpm check:release                  # 贡献者完整发布验证门禁
 
 | 类别 | 文档 | 内容说明 |
 |---|---|---|
-| 文档总览 | [`docs/README.md`](docs/README.md) | 产品、设计、工程实践与决策记录完整索引 |
+| 日常工作流 | [`docs/guides/WORKFLOW.md`](docs/guides/WORKFLOW.md) | Workspace 分区、`Plan`/`Ask`/`Bypass` 权限模式、独立验证与 Diff 验收端到端示例 |
+| 模型配置 | [`docs/guides/PROVIDERS.md`](docs/guides/PROVIDERS.md) | 四大原生协议族支持矩阵、`arbor.config.json` 配置、密钥管理与连通性测试 |
+| 环境排错 | [`docs/guides/TROUBLESHOOTING.md`](docs/guides/TROUBLESHOOTING.md) | Linux 下 `bwrap`/seccomp、`systemd --user`、网络代理、端口冲突与恢复排查 |
+| 文档总览 | [`docs/README.md`](docs/README.md) | 用户指南、规范设计链、工程实践与决策记录完整索引 |
 | 问题与目标 | [`docs/design/00-problem-goals.md`](docs/design/00-problem-goals.md) | 核心产品目标与规范设计链入口 |
 | 系统架构 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 运行时边界、包依赖结构与实现导览 |
 | 当前状态 | [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) | 当前可执行能力基线与诚实的发布边界 |

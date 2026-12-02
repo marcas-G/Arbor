@@ -126,7 +126,10 @@ pnpm check:release                  # Full contributor release verification gate
 
 | Area | Document | Summary |
 |---|---|---|
-| Documentation Hub | [`docs/README.md`](docs/README.md) | Complete index of product, design, engineering, and decision docs |
+| Daily Workflow | [`docs/guides/WORKFLOW.md`](docs/guides/WORKFLOW.md) | End-to-end walkthrough of workspace partitioning, `Plan`/`Ask`/`Bypass` modes, verification, and diff acceptance |
+| Model Providers | [`docs/guides/PROVIDERS.md`](docs/guides/PROVIDERS.md) | Native provider matrix, `arbor.config.json` setup, secret handling, and connectivity checks |
+| Troubleshooting | [`docs/guides/TROUBLESHOOTING.md`](docs/guides/TROUBLESHOOTING.md) | Common Linux fixes for `bwrap`/seccomp, `systemd --user`, proxies, ports, and recovery |
+| Documentation Hub | [`docs/README.md`](docs/README.md) | Complete index of user guides, design specs, engineering docs, and decision records |
 | Problem & Goals | [`docs/design/00-problem-goals.md`](docs/design/00-problem-goals.md) | Core product goals and entry point to the canonical design chain |
 | Architecture | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Runtime boundaries, package graph, and implementation map |
 | Current State | [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) | Executable baseline, capabilities, and honest release boundaries |
