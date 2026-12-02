@@ -218,3 +218,29 @@ export const formatCliMessage = (key, locale = "en", params = {}) => {
     Object.hasOwn(params, name) ? String(params[name]) : match,
   );
 };
+
+const CLI_VALUE_FLAGS = new Set([
+  "--lang",
+  "--port",
+  "--data-dir",
+  "--project-root",
+  "--from",
+  "--to",
+  "--db",
+  "--config",
+]);
+
+export const resolveCliCommand = (argv, commands) => {
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (typeof token !== "string") continue;
+    if (token === "--") break;
+    if (CLI_VALUE_FLAGS.has(token)) {
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("-")) continue;
+    return commands.has(token) ? token : "open";
+  }
+  return "open";
+};

@@ -15,7 +15,11 @@ import {
 import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { formatCliMessage, resolveCliLocale } from "./cli/i18n-cli.mjs";
+import {
+  formatCliMessage,
+  resolveCliCommand,
+  resolveCliLocale,
+} from "./cli/i18n-cli.mjs";
 import { runBackupCli, runUpgradeCli } from "./cli/upgrade-cli.mjs";
 import {
   currentBuild,
@@ -60,9 +64,7 @@ const commands = new Set([
   "verify-backup",
   "restore",
 ]);
-const command = commands.has(argumentsList[0] ?? "")
-  ? argumentsList[0]
-  : "open";
+const command = resolveCliCommand(argumentsList, commands);
 
 const valueAfter = (flag) => {
   const index = argumentsList.indexOf(flag);
