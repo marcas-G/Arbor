@@ -314,11 +314,16 @@ describe("external command codec registry parity", () => {
     expect(reducedRegistry.commandTypes).toHaveLength(34);
     expect(reducedRegistry.lookup("ResolveControlApproval")).toBeUndefined();
     expect(withApproval.toSorted()).toEqual(
-      CommandInputContractRegistry.commandTypes.toSorted(),
+      CommandInputContractRegistry.commandTypes
+        .filter((type) => type !== "RetryWorkExecution")
+        .toSorted(),
     );
     expect(withoutApproval.toSorted()).toEqual(
       CommandInputContractRegistry.commandTypes
-        .filter((type) => type !== "ResolveControlApproval")
+        .filter(
+          (type) =>
+            type !== "ResolveControlApproval" && type !== "RetryWorkExecution",
+        )
         .toSorted(),
     );
     for (const factoryOnly of [

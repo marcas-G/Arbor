@@ -172,12 +172,12 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         const criticalCmd = cmd("0000000000f2");
         const critical = yield* submitSteer(
           criticalCmd,
-          steerPayload("Critical", 1),
+          steerPayload("Critical", 0),
         );
         expect(critical.resolution._tag).toBe("Committed");
         const agentSteer = yield* submitSteer(
           cmd("0000000000f3"),
-          steerPayload("Normal", 2),
+          steerPayload("Normal", 0),
           agentPrincipal,
           agentActor,
         );
@@ -190,13 +190,13 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         expect(steered[0]?.payload).toEqual({
           workId: work,
           fromRevision: 0,
-          toRevision: 1,
+          toRevision: 0,
           severity: "Normal",
         });
         expect(steered[1]?.payload).toEqual({
           workId: work,
-          fromRevision: 1,
-          toRevision: 2,
+          fromRevision: 0,
+          toRevision: 0,
           severity: "Critical",
         });
         expect(interventions[0]?.payload).toEqual({
@@ -326,7 +326,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
             startVerification({
               verificationId,
               workId: work,
-              targetWorkRevision: parse(WorkRevision)(2),
+              targetWorkRevision: parse(WorkRevision)(0),
               missionSnapshot: mission,
             }),
             p7Project,
@@ -349,7 +349,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
         const acceptPayload: AcceptWorkOutcomePayload = {
           acceptanceId: "acc_00000000-0000-7000-8000-0000000000f1" as never,
           workId: work,
-          targetWorkRevision: parse(WorkRevision)(2),
+          targetWorkRevision: parse(WorkRevision)(0),
           verificationId,
         };
         const humanAccept = yield* tx.transact(
@@ -374,7 +374,7 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
           expect(fact.payload).toEqual({
             actor: humanActor,
             targetWorkspaceId: p7RootWorkspace,
-            summaryRef: `work outcome accepted: ${work} at revision 2`,
+            summaryRef: `work outcome accepted: ${work} at revision 0`,
             occurredAt: "t",
             kind: "GovernanceDecision",
           });

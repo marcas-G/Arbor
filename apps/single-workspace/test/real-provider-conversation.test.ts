@@ -749,9 +749,8 @@ describe("production conversation model context", () => {
           { role: "user", content: humanQuestion },
         ]);
         // Root Human Conversation is a response episode, not a Work execution.
-        // MAC controls and bounded Workspace allocation are available here;
-        // Actual executable tools and completion remain unavailable until the
-        // Scheduler admits the resulting WorkEpisode.
+        // BE-P1-10 / Domain 04 §1.1: RootConversation exposes bounded MAC
+        // controls plus admitted read-only inspection tools (no write/shell).
         const toolNames = (
           (observedRequest?.tools ?? []) as Array<{
             function?: { name?: string };
@@ -763,8 +762,12 @@ describe("production conversation model context", () => {
           "accept_result",
           "allocate_workspace_sandbox",
           "assign_work",
+          "glob",
+          "grep",
+          "list",
           "list_workspaces",
           "propose_workspace",
+          "read",
           "read_workspace",
         ]);
         expect(result.message).toEqual({

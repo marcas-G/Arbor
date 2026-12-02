@@ -82,7 +82,7 @@ describe("legacy-action disposition Attention process recovery", () => {
               },
             };
           }
-          if (hasMarker && tools.has("read")) {
+          if (hasMarker && tools.has("claim_completion") && tools.has("read")) {
             if (targetProviderCalls > 1)
               return { _tag: "HttpError", status: 429 };
             return {
@@ -101,6 +101,7 @@ describe("legacy-action disposition Attention process recovery", () => {
           const toolNames = call.tools.map((tool) => tool.function?.name);
           if (
             JSON.stringify(call.messages).includes(marker) &&
+            toolNames.includes("claim_completion") &&
             toolNames.includes("read")
           ) {
             targetProviderCalls += 1;
@@ -376,7 +377,7 @@ describe("legacy-action disposition Attention process recovery", () => {
               arguments: { ...workSeed, reason: "AH14 resolution root seed" },
             };
           }
-          if (hasMarker && tools.has("read")) {
+          if (hasMarker && tools.has("claim_completion") && tools.has("read")) {
             if (targetProviderCalls > 1)
               return { _tag: "HttpError", status: 429 };
             return {
@@ -394,6 +395,9 @@ describe("legacy-action disposition Attention process recovery", () => {
         onResponseSent: (call) => {
           if (
             JSON.stringify(call.messages).includes(marker) &&
+            call.tools.some(
+              (tool) => tool.function?.name === "claim_completion",
+            ) &&
             call.tools.some((tool) => tool.function?.name === "read")
           )
             targetProviderCalls += 1;

@@ -46,7 +46,7 @@ describe("registered command receipt decoders", () => {
     );
 
     expect(external.filter((descriptor) => descriptor.required)).toHaveLength(
-      36,
+      37,
     );
     expect(external.filter((descriptor) => !descriptor.required)).toEqual([
       expect.objectContaining({
@@ -240,6 +240,13 @@ describe("registered command receipt decoders", () => {
             primarySessionId: sessionId,
           },
           AssignWork: { workId, workspaceId, lifecycle: "Open", revision: 0 },
+          RetryWorkExecution: {
+            workId,
+            workspaceId,
+            workRevision: 0,
+            clearedSourceKind: "SandboxProviderUnavailableFact",
+            state: "ReadmissionHoldCleared",
+          },
           UpdateResourceBoundary: {
             workspaceId,
             revision: 0,
