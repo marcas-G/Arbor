@@ -7,19 +7,19 @@ import {
   removeP39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
-  runSchemaUpgrade,
-  type SchemaUpgradeArguments,
-  type SchemaUpgradePreviewTemplate,
-  type SchemaUpgradeTestHooks,
-} from "../src/schema-upgrade.js";
-import {
   existingPathIdentity,
   logicalSqliteDigest,
   readSchemaUpgradeManifest,
   readUserVersion,
   sqliteSchemaSignature,
   verifyP39ReportEvidence,
-} from "../src/schema-upgrade-manifest.js";
+} from "../src/maintenance/schema-upgrade-manifest.js";
+import {
+  runSchemaUpgrade,
+  type SchemaUpgradeArguments,
+  type SchemaUpgradePreviewTemplate,
+  type SchemaUpgradeTestHooks,
+} from "../src/schema-upgrade.js";
 import {
   copyArgs,
   copyReportSidecar,

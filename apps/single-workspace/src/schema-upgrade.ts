@@ -4,23 +4,23 @@ import {
   formatSchemaUpgradeCliFailure,
   parseSchemaUpgradeArguments,
   schemaUpgradeUsage,
-} from "./schema-upgrade/arguments.js";
+} from "./maintenance/schema-upgrade/arguments.js";
 import {
   pinnedDescriptorHash,
   validateDescriptorPin,
-} from "./schema-upgrade/descriptors.js";
+} from "./maintenance/schema-upgrade/descriptors.js";
 import {
   protectedApplicationDatabases,
   rejectSqliteArtifactAliases,
-} from "./schema-upgrade/paths-and-source.js";
-import { runSchemaUpgrade } from "./schema-upgrade/runner.js";
+} from "./maintenance/schema-upgrade/paths-and-source.js";
+import { runSchemaUpgrade } from "./maintenance/schema-upgrade/runner.js";
 import type {
   SchemaUpgradeArguments,
   SchemaUpgradeDescriptorPinKat,
   SchemaUpgradePreviewTemplate,
   SchemaUpgradeTestHooks,
-} from "./schema-upgrade/types.js";
-import { readUserVersion } from "./schema-upgrade-manifest.js";
+} from "./maintenance/schema-upgrade/types.js";
+import { readUserVersion } from "./maintenance/schema-upgrade-manifest.js";
 
 export {
   formatSchemaUpgradeCliFailure,

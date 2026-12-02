@@ -7,7 +7,7 @@ import {
 import type { EnvironmentResolverService } from "@arbor/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { sandboxPolicyCurrentHostV1 } from "../src/current-sandbox-authority-snapshot-port.js";
+import { sandboxPolicyCurrentHostV1 } from "../src/sandbox/current-sandbox-authority-snapshot-port.js";
 import {
   authority,
   authorityBundleSnapshot,

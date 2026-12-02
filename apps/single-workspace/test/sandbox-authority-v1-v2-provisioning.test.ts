@@ -35,9 +35,9 @@ import {
 import {
   loadSandboxAuthorityBundleSnapshotV1Forensic,
   loadSandboxAuthorityBundleSnapshotV2,
-} from "../src/sandbox-authority-bundle.js";
-import { makeSandboxAuthorityProvisioningFileStore } from "../src/sandbox-authority-provisioning-file-store.js";
-import { provisionSandboxAuthorityV1ToV2 } from "../src/sandbox-authority-v1-v2-provisioning.js";
+} from "../src/sandbox/sandbox-authority-bundle.js";
+import { makeSandboxAuthorityProvisioningFileStore } from "../src/sandbox/sandbox-authority-provisioning-file-store.js";
+import { provisionSandboxAuthorityV1ToV2 } from "../src/sandbox/sandbox-authority-v1-v2-provisioning.js";
 import { runSandboxAuthorityProvisioningCommand } from "../src/transport/sandbox-authority-provisioning-cli.js";
 
 const sourceIdentity = "host:offline-provisioning-test";

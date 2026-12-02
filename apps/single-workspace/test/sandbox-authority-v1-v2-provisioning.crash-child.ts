@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { SandboxAuthorityProvisioningStore } from "@arbor/ports";
 import { Effect, Layer } from "effect";
-import { loadSandboxAuthorityBundleSnapshotV2 } from "../dist/sandbox-authority-bundle.js";
-import { makeSandboxAuthorityProvisioningFileStore } from "../dist/sandbox-authority-provisioning-file-store.js";
-import { provisionSandboxAuthorityV1ToV2 } from "../dist/sandbox-authority-v1-v2-provisioning.js";
+import { loadSandboxAuthorityBundleSnapshotV2 } from "../dist/sandbox/sandbox-authority-bundle.js";
+import { makeSandboxAuthorityProvisioningFileStore } from "../dist/sandbox/sandbox-authority-provisioning-file-store.js";
+import { provisionSandboxAuthorityV1ToV2 } from "../dist/sandbox/sandbox-authority-v1-v2-provisioning.js";
 
 const [root, requestedStage, nonce] = process.argv.slice(2);
 if (root === undefined || requestedStage === undefined || nonce === undefined)

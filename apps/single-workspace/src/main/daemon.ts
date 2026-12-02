@@ -11,13 +11,13 @@ import {
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { CURRENT_MIGRATIONS, runMigrations } from "../composition.js";
-import { makeExternalServiceSettings } from "../external-service-settings.js";
 import { evaluateAndSelect } from "../loop.js";
 import { ProductionDaemonService, TransportBoundary } from "../production.js";
-import { probeV1DeploymentConnection } from "../provider-adapters-v1.js";
-import { defaultArborConfigPath } from "../provider-config.js";
-import { resolveDaemonRuntimePaths } from "../runtime-context.js";
-import { RuntimeIdentity } from "../runtime-info.js";
+import { RuntimeIdentity } from "../runtime/runtime-info.js";
+import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
+import { probeV1DeploymentConnection } from "../settings/provider-adapters-v1.js";
+import { defaultArborConfigPath } from "../settings/provider-config.js";
+import { resolveDaemonRuntimePaths } from "../settings/runtime-context.js";
 import { startWebTransport } from "../transport/server.js";
 import { makeV1Wave4Handlers } from "../transport/v1-external-service-handlers.js";
 import type { WorkDiffProvider } from "../transport/v1-permission-diff-handlers.js";

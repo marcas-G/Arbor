@@ -25,7 +25,7 @@ export const runModelsCli = async ({
 }) => {
   const settingsModulePath = resolve(
     root,
-    "apps/single-workspace/dist/external-service-settings.js",
+    "apps/single-workspace/dist/settings/external-service-settings.js",
   );
   if (!fileExists(settingsModulePath)) {
     if (typeof prepareBuild === "function" && prepareBuild() === null) {

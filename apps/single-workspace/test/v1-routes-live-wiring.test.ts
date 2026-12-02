@@ -6,7 +6,7 @@ import { WorkDiffResSchema } from "@arbor/api-contracts";
 import { Effect, Exit, Schema } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { makeExternalServiceSettings } from "../src/external-service-settings.js";
+import { makeExternalServiceSettings } from "../src/settings/external-service-settings.js";
 import { makeTransportCore } from "../src/transport/core.js";
 import { makeHttpShell } from "../src/transport/http.js";
 import {

@@ -7,7 +7,7 @@ import {
 import type {
   HostProjectResourceProfileConfig,
   makeProjectResourceProfilePort,
-} from "../../apps/single-workspace/src/project-resource-profiles.js";
+} from "../../apps/single-workspace/src/settings/project-resource-profiles.js";
 import { externalContext } from "../../apps/single-workspace/src/transport/auth.js";
 import { makeExternalSubmissionFromServices } from "../../apps/single-workspace/src/transport/composition.js";
 import type { CreateProjectPayload } from "../../packages/application/src/index.js";

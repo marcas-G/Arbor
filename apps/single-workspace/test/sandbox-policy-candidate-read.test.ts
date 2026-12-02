@@ -23,7 +23,7 @@ import type {
   SandboxPolicyRequirementV1,
 } from "@arbor/ports";
 import { describe, expect, it } from "vitest";
-import { buildSandboxPolicyCandidateReadV2 } from "../src/sandbox-policy-candidate-read.js";
+import { buildSandboxPolicyCandidateReadV2 } from "../src/sandbox/sandbox-policy-candidate-read.js";
 
 const projectId = "prj_v6_candidate" as never;
 const workspaceId = "ws_v16_fixture" as never;

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
-import { allocateWorkspaceSandboxHandler } from "../../apps/single-workspace/src/control-actions.js";
+import { allocateWorkspaceSandboxHandler } from "../../apps/single-workspace/src/runtime/control-actions.js";
 import {
   CommandGateway,
   CommandHandlerRegistry,

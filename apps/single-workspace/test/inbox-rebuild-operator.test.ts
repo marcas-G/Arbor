@@ -20,11 +20,11 @@ import {
   canonicalP6InboxJson,
   inboxManifestEnvelope,
   validateP6InboxManifestText,
-} from "../src/inbox-rebuild-operator.js";
+} from "../src/maintenance/inbox-rebuild-operator.js";
 import {
   descriptorHashesThrough,
   logicalSqliteDigest,
-} from "../src/schema-upgrade-manifest.js";
+} from "../src/maintenance/schema-upgrade-manifest.js";
 import {
   assertUnboundLegacyReadSurface,
   maintenanceWriterLockPath,
@@ -62,7 +62,7 @@ describe("Inbox operator rebuild CLI contract", () => {
   );
   const productionCli = resolve(
     repositoryRoot,
-    "apps/single-workspace/dist/inbox-rebuild-operator.js",
+    "apps/single-workspace/dist/maintenance/inbox-rebuild-operator.js",
   );
   const processCli = resolve(
     repositoryRoot,

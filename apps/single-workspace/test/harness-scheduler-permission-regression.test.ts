@@ -37,8 +37,8 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { resolveCompositionGovernance } from "../src/composition/config.js";
-import { ControlActionAuthorizerLive } from "../src/control-action-authorizer.js";
 import { makeSchedulerTick } from "../src/main/scheduler.js";
+import { ControlActionAuthorizerLive } from "../src/runtime/control-action-authorizer.js";
 import { LOCAL_PRINCIPAL } from "../src/transport/auth.js";
 
 const projectId = parse(ProjectId)("prj_01950000-0000-7000-8000-000000000099");

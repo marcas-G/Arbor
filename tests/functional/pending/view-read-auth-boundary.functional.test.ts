@@ -8,7 +8,7 @@ import {
   buildSingleWorkspaceLayer,
   TransportBoundary,
 } from "../../../apps/single-workspace/src/index.js";
-import { makeProjectResourceProfilePort } from "../../../apps/single-workspace/src/project-resource-profiles.js";
+import { makeProjectResourceProfilePort } from "../../../apps/single-workspace/src/settings/project-resource-profiles.js";
 import {
   makeLocalAuthenticator,
   makeStaticAuthenticator,

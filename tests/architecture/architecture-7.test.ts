@@ -52,8 +52,8 @@ const P7_ADAPTER_MODULES: ReadonlyArray<string> = [
 ];
 
 const P7_APPS_MODULES: ReadonlyArray<string> = [
-  "apps/single-workspace/src/dependency-aware-runnable-work-source.ts",
-  "apps/single-workspace/src/legacy-governance-directive-handler.ts",
+  "apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.ts",
+  "apps/single-workspace/src/runtime/legacy-governance-directive-handler.ts",
 ];
 
 const WAIT_GRAPH_SEAM_EXPORTS: ReadonlyArray<string> = [

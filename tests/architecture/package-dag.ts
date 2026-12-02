@@ -145,17 +145,17 @@ export const LEGACY_EFFECT_CATCH_CEILINGS: Readonly<
 > = {
   "adapters/persistence-sqlite/src/transaction.ts": { catch: 1 },
   "adapters/sandbox-local/src/trusted-local-process.ts": { catch: 1 },
-  "apps/single-workspace/src/control-actions/command-receipts.ts": {
+  "apps/single-workspace/src/runtime/control-actions/command-receipts.ts": {
     catch: 1,
   },
-  "apps/single-workspace/src/control-actions/delivery.ts": { catch: 1 },
-  "apps/single-workspace/src/executable-tool-handler.ts": { catch: 2 },
+  "apps/single-workspace/src/runtime/control-actions/delivery.ts": { catch: 1 },
+  "apps/single-workspace/src/runtime/executable-tool-handler.ts": { catch: 2 },
   "apps/single-workspace/src/main.ts": { catch: 1 },
-  "apps/single-workspace/src/projection-query.ts": { catch: 2 },
-  "apps/single-workspace/src/sandbox-process-policy-materializer.ts": {
+  "apps/single-workspace/src/runtime/projection-query.ts": { catch: 2 },
+  "apps/single-workspace/src/sandbox/sandbox-process-policy-materializer.ts": {
     catch: 1,
   },
-  "apps/single-workspace/src/verification-command-environment.ts": {
+  "apps/single-workspace/src/sandbox/verification-command-environment.ts": {
     catch: 1,
   },
   "packages/application/src/commands/conclude-verification.ts": { catch: 1 },

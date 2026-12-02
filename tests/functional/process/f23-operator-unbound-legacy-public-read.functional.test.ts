@@ -137,6 +137,7 @@ describe("F23/P6 operator UnboundLegacy public read qualification", () => {
           "apps",
           "single-workspace",
           "dist",
+          "maintenance",
           "inbox-rebuild-operator.js",
         );
         await execFileAsync(

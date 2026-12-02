@@ -33,7 +33,7 @@ import {
   assignWorkHandler,
   makeSingleWorkspaceControlActionHandlers,
   selectCurrentWorkHandler,
-} from "../../src/control-actions.js";
+} from "../../src/runtime/control-actions.js";
 
 export const executionId = parse(ExecutionId)(
   "exe_018f2b3c-4d5e-7abc-8def-0123456789a1",

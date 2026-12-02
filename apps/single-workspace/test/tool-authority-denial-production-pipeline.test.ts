@@ -38,8 +38,8 @@ import {
 import { it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { describe, expect } from "vitest";
-import { makeExecutableToolHandler } from "../src/executable-tool-handler.js";
-import { ToolAuthorityResolverLive } from "../src/tool-authority-resolver.js";
+import { makeExecutableToolHandler } from "../src/runtime/executable-tool-handler.js";
+import { ToolAuthorityResolverLive } from "../src/sandbox/tool-authority-resolver.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(

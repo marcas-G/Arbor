@@ -8,7 +8,7 @@ const source = (path: string) => readFileSync(join(repoRoot, path), "utf8");
 describe("V1 sandbox authority forensic reader", () => {
   it("narrows authority input to a read-only port", () => {
     const implementation = source(
-      "apps/single-workspace/src/sandbox-authority-bundle.ts",
+      "apps/single-workspace/src/sandbox/sandbox-authority-bundle.ts",
     );
     expect(implementation).toMatch(
       /export type SandboxAuthorityForensicReadPort\s*=\s*Pick<\s*TrustedHostConfigurationSourceService,\s*"readVerifiedSandboxAuthorityBundle"\s*\|\s*"readSandboxAuthorityHighWater"\s*>/u,
@@ -33,7 +33,7 @@ describe("V1 sandbox authority forensic reader", () => {
     expect(ports).toContain("commitSandboxAuthorityHighWater");
     expect(ports).toContain("appendSandboxAuthorityAudit");
     const application = source(
-      "apps/single-workspace/src/sandbox-authority-bundle.ts",
+      "apps/single-workspace/src/sandbox/sandbox-authority-bundle.ts",
     );
     const forensicType = application.slice(
       application.indexOf("export type SandboxAuthorityForensicReadPort"),

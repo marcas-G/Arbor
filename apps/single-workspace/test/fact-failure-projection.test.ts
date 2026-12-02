@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 import { executeAgentLoopActions } from "../../../packages/agent-runtime/src/agent-loop-actions.js";
-import { makeExecutableToolHandler } from "../src/executable-tool-handler.js";
+import { makeExecutableToolHandler } from "../src/runtime/executable-tool-handler.js";
 
 describe("fact-store failure at the executable boundary", () => {
   it.effect(

@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Problem } from "@arbor/api-contracts";
 import { Principal, parse, type WorkspaceId } from "@arbor/domain";
 import { Effect } from "effect";
-import type { ModelSetup } from "../model-setup.js";
-import type { RuntimeInfo } from "../runtime-info.js";
+import type { RuntimeInfo } from "../runtime/runtime-info.js";
+import type { ModelSetup } from "../settings/model-setup.js";
 import { LOCAL_PRINCIPAL } from "./auth.js";
 import {
   failureResponse,

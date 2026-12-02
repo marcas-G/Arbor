@@ -30,7 +30,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   makeWorkspaceSandboxPolicyBindingService,
   type WorkspaceSandboxPolicyBindingDependencies,
-} from "../src/workspace-sandbox-policy-binding.js";
+} from "../src/sandbox/workspace-sandbox-policy-binding.js";
 
 const id = "018f2b3c-4d5e-7abc-8def-0123456789a1";
 const projectId = parse(ProjectId)(`prj_${id}`);

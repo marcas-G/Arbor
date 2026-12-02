@@ -40,7 +40,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   makeVerificationCommandEnvironmentPreparation,
   type VerificationCommandEnvironmentDependencies,
-} from "../src/verification-command-environment.js";
+} from "../src/sandbox/verification-command-environment.js";
 
 const roots: string[] = [];
 const scopes: Scope.Closeable[] = [];

@@ -3,18 +3,18 @@ import type { Problem } from "@arbor/api-contracts";
 import { Principal, parse } from "@arbor/domain";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import type { MaintenanceService } from "../maintenance/maintenance-service.js";
+import type { RuntimeInfo } from "../runtime/runtime-info.js";
 import {
   type ExternalServiceSettings,
   makeExternalServiceSettings,
-} from "../external-service-settings.js";
-import type { MaintenanceService } from "../maintenance-service.js";
-import type { ModelSetup } from "../model-setup.js";
-import type { HostProjectDirectories } from "../project-directories.js";
+} from "../settings/external-service-settings.js";
+import type { ModelSetup } from "../settings/model-setup.js";
+import type { HostProjectDirectories } from "../settings/project-directories.js";
 import {
   findArborConfigFile,
   processExecutionModeOfConfig,
-} from "../provider-config.js";
-import type { RuntimeInfo } from "../runtime-info.js";
+} from "../settings/provider-config.js";
 import { type AuthenticatorService, LOCAL_PRINCIPAL } from "./auth.js";
 import {
   failureResponse,

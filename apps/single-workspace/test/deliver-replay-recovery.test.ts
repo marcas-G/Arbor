@@ -21,7 +21,7 @@ import {
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option } from "effect";
 import { describe, expect } from "vitest";
-import { deliverMessageGatewayHandler } from "../src/control-actions.js";
+import { deliverMessageGatewayHandler } from "../src/runtime/control-actions.js";
 
 const providerTurnId = providerTurnInferenceId(
   parse(ExecutionId)("exe_018f2b3c-4d5e-7abc-8def-0123456789a1"),

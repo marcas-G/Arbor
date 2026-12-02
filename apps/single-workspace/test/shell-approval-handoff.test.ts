@@ -20,7 +20,7 @@ import {
 import { shellPolicy } from "@arbor/tool-runtime";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeExecutableToolHandler } from "../src/executable-tool-handler.js";
+import { makeExecutableToolHandler } from "../src/runtime/executable-tool-handler.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const workspaceId = parse(WorkspaceId)(

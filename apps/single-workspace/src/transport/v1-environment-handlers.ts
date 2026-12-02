@@ -1,14 +1,14 @@
 import type { TrustedHostConfigurationSourceService } from "@arbor/ports";
+import { defaultSandboxAuthoritySource } from "../sandbox/sandbox-authority-default.js";
+import { probeInstalledLinuxSandbox } from "../sandbox/sandbox-linux-capability.js";
+import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "../sandbox/sandbox-linux-qualification.js";
 import {
   type ArborConfigFileResult,
   findArborConfigFile,
   isExplicitlyDisabledOverride,
   type ProcessExecutionMode,
   resolveProcessExecutionMode,
-} from "../provider-config.js";
-import { defaultSandboxAuthoritySource } from "../sandbox-authority-default.js";
-import { probeInstalledLinuxSandbox } from "../sandbox-linux-capability.js";
-import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "../sandbox-linux-qualification.js";
+} from "../settings/provider-config.js";
 
 export type SandboxEnvironmentStatus = "Available" | "Unavailable" | "Disabled";
 

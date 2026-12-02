@@ -39,11 +39,11 @@ import {
 } from "vitest";
 import { ensureLegacyProjectResourceSourceFixture } from "../../../tests/support/legacy-project-resource-source.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
+import { ProductionDaemonService } from "../src/index.js";
 import {
   deliverHandler,
   produceDeliverableHandler,
-} from "../src/control-actions.js";
-import { ProductionDaemonService } from "../src/index.js";
+} from "../src/runtime/control-actions.js";
 import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-012345678a31");

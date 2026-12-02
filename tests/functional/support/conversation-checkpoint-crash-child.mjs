@@ -6,7 +6,7 @@ import {
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../../../apps/single-workspace/dist/project-resource-profiles.js";
+} from "../../../apps/single-workspace/dist/settings/project-resource-profiles.js";
 import { createFunctionalDaemonListenReporter } from "./functional-daemon-lifecycle.mjs";
 
 const onWebTransportListening = createFunctionalDaemonListenReporter();

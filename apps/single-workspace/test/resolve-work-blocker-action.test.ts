@@ -16,7 +16,7 @@ import { TransactionScope } from "@arbor/ports";
 import { it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { describe, expect } from "vitest";
-import { resolveWorkBlockerHandler } from "../src/resolve-work-blocker-action.js";
+import { resolveWorkBlockerHandler } from "../src/runtime/resolve-work-blocker-action.js";
 
 const executionId = parse(ExecutionId)(
   "exe_018f2b3c-4d5e-7abc-8def-0123456789a1",

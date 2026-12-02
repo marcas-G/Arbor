@@ -43,8 +43,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ExecutableToolHandler,
   ExecutableToolHandlerLive,
-} from "../src/executable-tool-handler.js";
-import { resolveVerificationRuntimeDirectory } from "../src/verification-runtime-directory.js";
+} from "../src/runtime/executable-tool-handler.js";
+import { resolveVerificationRuntimeDirectory } from "../src/sandbox/verification-runtime-directory.js";
 
 const tempDirs: string[] = [];
 

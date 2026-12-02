@@ -35,10 +35,10 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSingleWorkspaceLayer } from "../src/composition.js";
+import { migrateUserDatabase } from "../src/maintenance/user-db-migrator.js";
 import { TransportBoundary } from "../src/production.js";
-import { makeHostProjectDirectories } from "../src/project-directories.js";
+import { makeHostProjectDirectories } from "../src/settings/project-directories.js";
 import { startWebTransport } from "../src/transport/server.js";
-import { migrateUserDatabase } from "../src/user-db-migrator.js";
 
 const tempDirs: string[] = [];
 

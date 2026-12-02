@@ -9,7 +9,7 @@ import {
   parseArgs,
   usage,
   verifyOfflineWriterExclusion,
-} from "../src/resource-boundary-shrink-ops.js";
+} from "../src/runtime/resource-boundary-shrink-ops.js";
 
 const TARGET_WORKSPACE_ID = "ws_01a12e7b-6329-79bc-960f-d2364b70e683";
 
@@ -33,7 +33,7 @@ describe("resource-boundary-shrink-ops", () => {
 
   it("exposes Node CLI usage without PowerShell references", () => {
     expect(usage).toContain(
-      "node apps/single-workspace/dist/resource-boundary-shrink-ops.js",
+      "node apps/single-workspace/dist/runtime/resource-boundary-shrink-ops.js",
     );
     expect(usage).not.toMatch(/powershell|\.ps1/iu);
   });

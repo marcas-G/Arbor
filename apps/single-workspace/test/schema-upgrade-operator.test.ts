@@ -24,18 +24,18 @@ import {
   removeP39PrivateTestDirectory,
 } from "../../../tests/support/windows-deployment-qualification.js";
 import {
-  runSchemaUpgrade,
-  type SchemaUpgradeArguments,
-  type SchemaUpgradePreviewTemplate,
-  schemaUpgradeDescriptorPinKats,
-} from "../src/schema-upgrade.js";
-import {
   descriptorHashesThrough,
   logicalSqliteDigest,
   readSchemaUpgradeManifest,
   readUserVersion,
   sqliteSchemaSignature,
-} from "../src/schema-upgrade-manifest.js";
+} from "../src/maintenance/schema-upgrade-manifest.js";
+import {
+  runSchemaUpgrade,
+  type SchemaUpgradeArguments,
+  type SchemaUpgradePreviewTemplate,
+  schemaUpgradeDescriptorPinKats,
+} from "../src/schema-upgrade.js";
 import {
   runBlockedCopyIsolationQualification,
   runCompetingCliResumeRaceQualification,

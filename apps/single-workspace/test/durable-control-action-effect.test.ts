@@ -7,7 +7,7 @@ import {
 import { TransactionScope } from "@arbor/ports";
 import { Effect, Exit, Option } from "effect";
 import { describe, expect, it } from "vitest";
-import { commitDurableControlActionEffect } from "../src/durable-control-action-effect.js";
+import { commitDurableControlActionEffect } from "../src/runtime/durable-control-action-effect.js";
 
 const effectExecutionId = parse(ExecutionId)(
   "exe_018f2b3c-4d5e-7abc-8def-0123456789a1",

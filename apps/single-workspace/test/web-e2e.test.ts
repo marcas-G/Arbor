@@ -14,7 +14,7 @@ import {
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../src/project-resource-profiles.js";
+} from "../src/settings/project-resource-profiles.js";
 import { makeStaticAuthenticator } from "../src/transport/auth.js";
 import {
   startWebTransport,

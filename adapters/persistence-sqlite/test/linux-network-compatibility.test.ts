@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   logicalSqliteDigest,
   sqliteSchemaSignature,
-} from "../../../apps/single-workspace/src/schema-upgrade-manifest.js";
+} from "../../../apps/single-workspace/src/maintenance/schema-upgrade-manifest.js";
 import { createSchema42TestDatabase } from "../../../tests/support/schema44-database.js";
 import {
   CURRENT_MIGRATIONS,

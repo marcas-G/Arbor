@@ -726,7 +726,7 @@ describe("SandboxProcessPort architecture boundary", () => {
       .sort();
     expect(moveCallers).toEqual([
       "adapters/persistence-sqlite/src/windows-security.ts",
-      "apps/single-workspace/src/sandbox-authority-provisioning-file-store.ts",
+      "apps/single-workspace/src/sandbox/sandbox-authority-provisioning-file-store.ts",
     ]);
     const source = readFileSync(join(repoRoot, p39SpawnModule), "utf8");
     const normalizedSource = source.replace(/\r\n?/gu, "\n");

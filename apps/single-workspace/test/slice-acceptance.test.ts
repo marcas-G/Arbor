@@ -29,7 +29,7 @@ import { admitExecution, evaluateAndSelect } from "../src/index.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../src/project-resource-profiles.js";
+} from "../src/settings/project-resource-profiles.js";
 import {
   actor,
   commandId,

@@ -7,7 +7,7 @@ import {
   type AnyProducerEvidenceFacts,
   hasAnyProducerEvidence,
   isSettledAnyProducerWaitEligible,
-} from "../src/any-producer-evidence.js";
+} from "../src/runtime/any-producer-evidence.js";
 
 const projectId = parse(ProjectId)("prj_018f0000-0000-7000-8000-000000000001");
 const rootId = parse(WorkspaceId)("ws_018f0000-0000-7000-8000-000000000002");

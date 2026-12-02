@@ -50,7 +50,7 @@
   "scripts": {
     "build": "tsc -b",
     "schema:upgrade": "node dist/schema-upgrade.js",
-    "inbox:rebuild": "node dist/inbox-rebuild-operator.js",
+    "inbox:rebuild": "node dist/maintenance/inbox-rebuild-operator.js",
     "sandbox:authority-upgrade": "node dist/transport/sandbox-authority-provisioning-cli.js"
   },
   "devDependencies": {

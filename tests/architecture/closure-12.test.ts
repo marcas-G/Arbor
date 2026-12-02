@@ -53,79 +53,79 @@ const P12_BLOCKERS: ReadonlyArray<BlockerEvidence> = [
   {
     id: "B1",
     blocker: "region-encoding correctness fix",
-    file: "tests/region-encoding.test.ts",
+    file: "tests/unit/domain/region-encoding.test.ts",
     marker: "resolver emits frozen object encoding",
   },
   {
     id: "B2",
     blocker: "ToolCatalogPort inherited contract correction",
-    file: "tests/toolcatalog.test.ts",
+    file: "tests/unit/tools/toolcatalog.test.ts",
     marker: "projects the full model-facing ToolDefinition for a visible ref",
   },
   {
     id: "B3",
     blocker: "full §8.16A Runtime Safety closure",
-    file: "tests/scenario-12/runtime-safety-e2e.test.ts",
+    file: "tests/scenarios/scenario-12/runtime-safety-e2e.test.ts",
     marker:
       "a violation interrupts with RuntimeSafetyStop and Work remains Open",
   },
   {
     id: "B4",
     blocker: "Authority Resolver production plane",
-    file: "tests/authority-resolver.test.ts",
+    file: "tests/unit/sandbox/authority-resolver.test.ts",
     marker:
       "resolver produces exact-bound facts; no CommandGateway/mutation/approval/tool path",
   },
   {
     id: "B5",
     blocker: "SecretStorePort / SecretRef + real adapter",
-    file: "tests/secret-store.test.ts",
+    file: "tests/unit/providers/secret-store.test.ts",
     marker: "driver no longer hardcodes a raw secretRef",
   },
   {
     id: "B6",
     blocker: "observability / health / usage plane",
-    file: "tests/observability.test.ts",
+    file: "tests/unit/runtime/observability.test.ts",
     marker: "unknown cost never 0",
   },
   {
     id: "B7",
     blocker: "StorageScaleAssessment + DurabilityEnvelope",
-    file: "tests/storage.test.ts",
+    file: "tests/unit/persistence/storage.test.ts",
     marker:
       "checked-in artifact validates, covers every declared dimension, and reproduces its verdict",
   },
   {
     id: "B8",
     blocker: "Remote Worker transport / identity boundary",
-    file: "tests/remote-worker.test.ts",
+    file: "tests/unit/runtime/remote-worker.test.ts",
     marker:
       "mediated mutation = fence-check + mutate + resolve + event in exactly one transaction",
   },
   {
     id: "B9",
     blocker: "Plugin SDK / compatibility / trust model",
-    file: "tests/plugin-sdk.test.ts",
+    file: "tests/unit/providers/plugin-sdk.test.ts",
     marker: "PluginSdkApiVersion MAJOR mismatch",
   },
 ];
 
 /** P12 `14` §3.1 — each exit criterion (EC-2..EC-13) maps to a test file. */
 const EC_TEST_FILES: ReadonlyArray<[string, string]> = [
-  ["EC-2", "tests/plugin-sdk.test.ts"],
-  ["EC-3", "tests/authority-resolver.test.ts"],
-  ["EC-4", "tests/secret-store.test.ts"],
-  ["EC-5", "tests/observability.test.ts"],
-  ["EC-6", "tests/storage.test.ts"],
-  ["EC-7", "tests/remote-worker.test.ts"],
-  ["EC-8", "tests/toolcatalog.test.ts"],
-  ["EC-9", "tests/scenario-12/runtime-safety-e2e.test.ts"],
-  ["EC-10", "tests/region-encoding.test.ts"],
-  ["EC-11", "tests/scenario-12/transport-commands.test.ts"],
-  ["EC-11", "tests/scenario-12/transport-shells.test.ts"],
-  ["EC-11", "tests/scenario-12/transport-daemons.test.ts"],
-  ["EC-12", "tests/providers-tools.test.ts"],
-  ["EC-13", "tests/security-performance.test.ts"],
+  ["EC-2", "tests/unit/providers/plugin-sdk.test.ts"],
+  ["EC-3", "tests/unit/sandbox/authority-resolver.test.ts"],
+  ["EC-4", "tests/unit/providers/secret-store.test.ts"],
+  ["EC-5", "tests/unit/runtime/observability.test.ts"],
+  ["EC-6", "tests/unit/persistence/storage.test.ts"],
+  ["EC-7", "tests/unit/runtime/remote-worker.test.ts"],
+  ["EC-8", "tests/unit/tools/toolcatalog.test.ts"],
+  ["EC-9", "tests/scenarios/scenario-12/runtime-safety-e2e.test.ts"],
+  ["EC-10", "tests/unit/domain/region-encoding.test.ts"],
+  ["EC-11", "tests/scenarios/scenario-12/transport-commands.test.ts"],
+  ["EC-11", "tests/scenarios/scenario-12/transport-shells.test.ts"],
+  ["EC-11", "tests/scenarios/scenario-12/transport-daemons.test.ts"],
+  ["EC-12", "tests/unit/providers/providers-tools.test.ts"],
+  ["EC-13", "tests/unit/sandbox/security-performance.test.ts"],
 ];
 
 const readManifests = (dirName: string): ReadonlyArray<PackageManifest> => {
@@ -178,7 +178,7 @@ describe("-closure", () => {
   it("production executable tools resolve authority instead of hardcoding capabilities", () => {
     const composition = sourceOf("apps/single-workspace/src/composition.ts");
     const handler = sourceOf(
-      "apps/single-workspace/src/executable-tool-handler.ts",
+      "apps/single-workspace/src/runtime/executable-tool-handler.ts",
     );
     expect(composition).toContain("ToolAuthorityResolverLive");
     expect(handler).not.toContain("allowedCapabilities:");
@@ -251,12 +251,12 @@ describe("-closure", () => {
     expect(sandboxEnv.includes("SANDBOX_ENV_ALLOWLIST")).toBe(true);
 
     // Mechanical end-to-end evidence lives in the mapped suites.
-    expect(sourceOf("tests/secret-store.test.ts")).toContain(
+    expect(sourceOf("tests/unit/providers/secret-store.test.ts")).toContain(
       "never appears in any SQLite table row",
     );
-    expect(sourceOf("tests/scenario-12/secret-store.test.ts")).toContain(
-      "never reaches any durable/observable surface",
-    );
+    expect(
+      sourceOf("tests/scenarios/scenario-12/secret-store.test.ts"),
+    ).toContain("never reaches any durable/observable surface");
   });
 
   it("CI-3 — no operational (metrics/log/health/usage) value is treated as authoritative", () => {
@@ -304,8 +304,8 @@ describe("-closure", () => {
 
     // tests: D1–D6 each drive Interrupted(RuntimeSafetyStop)
     const tests =
-      sourceOf("tests/scenario-12/runtime-safety-gate.test.ts") +
-      sourceOf("tests/scenario-12/runtime-safety-e2e.test.ts");
+      sourceOf("tests/scenarios/scenario-12/runtime-safety-gate.test.ts") +
+      sourceOf("tests/scenarios/scenario-12/runtime-safety-e2e.test.ts");
     for (const dim of ["D1", "D2", "D3", "D4", "D5", "D6"]) {
       expect(tests.includes(dim), dim).toBe(true);
     }
@@ -344,7 +344,9 @@ describe("-closure", () => {
     expect(catalog.includes("ProjectToolRegistry")).toBe(true);
     expect(catalog.includes("listRegisteredToolDefinitions")).toBe(true);
 
-    expect(sourceOf("tests/toolcatalog.test.ts")).toContain("model-facing");
+    expect(sourceOf("tests/unit/tools/toolcatalog.test.ts")).toContain(
+      "model-facing",
+    );
   });
 
   it("CI-7 — region encoding at every producer matches the frozen object encoding; narrow invalidation is tested end-to-end", () => {
@@ -357,7 +359,7 @@ describe("-closure", () => {
     );
     expect(resolver.includes("normalizedRegion")).toBe(true);
 
-    expect(sourceOf("tests/region-encoding.test.ts")).toContain(
+    expect(sourceOf("tests/unit/domain/region-encoding.test.ts")).toContain(
       "frozen object encoding",
     );
   });
@@ -400,9 +402,9 @@ describe("-closure", () => {
     expect(P12_MIGRATION_BASELINE).toBe(13);
     // The persisted P11(10) -> P12(13) upgrade evidence exists and asserts
     // the same binding in its own right.
-    expect(exists("tests/closure.test.ts")).toBe(true);
-    expect(sourceOf("tests/closure.test.ts")).toContain(
-      "P12_MIGRATION_BASELINE).toBe(P12_BASELINE)",
+    expect(exists("tests/unit/application/closure.test.ts")).toBe(true);
+    expect(sourceOf("tests/unit/application/closure.test.ts")).toContain(
+      "P12_MIGRATION_BASELINE).toBe(CLOSURE_BASELINE)",
     );
   });
 });

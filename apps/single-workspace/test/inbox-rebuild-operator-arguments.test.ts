@@ -8,9 +8,9 @@ import {
   inboxRebuildUsage,
   parseInboxRebuildArguments,
   validateP6InboxManifestText,
-} from "../src/inbox-rebuild-operator.js";
+} from "../src/maintenance/inbox-rebuild-operator.js";
+import { descriptorHashesThrough } from "../src/maintenance/schema-upgrade-manifest.js";
 import { rejectSqliteArtifactAliases } from "../src/schema-upgrade.js";
-import { descriptorHashesThrough } from "../src/schema-upgrade-manifest.js";
 import {
   cleanupProcessTreeUntilDeadline,
   runTaskkillHelperWithTimeout,

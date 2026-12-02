@@ -15,7 +15,7 @@ import {
   processExecutionModeOfConfig,
   providerDeploymentOfConfig,
   resolveProcessExecutionMode,
-} from "../src/provider-config.js";
+} from "../src/settings/provider-config.js";
 
 /**
  * Standard arbor.config.json loading (P16 `01` §5 source of truth).

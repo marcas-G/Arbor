@@ -48,7 +48,7 @@ import {
   WorktreeStore,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
-import { makeSandboxPolicyDecisionPreparation } from "../dist/sandbox-policy-decision-preparation.js";
+import { makeSandboxPolicyDecisionPreparation } from "../dist/sandbox/sandbox-policy-decision-preparation.js";
 
 const [
   databaseFile,

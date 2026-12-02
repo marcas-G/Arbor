@@ -12,13 +12,13 @@ import {
 } from "./main/config.js";
 import { runDaemonOnce, runProductionDaemon } from "./main/daemon.js";
 import { withRuntimeWriterPermit } from "./main/writer-permit.js";
-import { hasConfiguredModel, makeModelSetup } from "./model-setup.js";
-import { makeHostProjectDirectories } from "./project-directories.js";
-import { projectResourceProfilesFromEnvironment } from "./project-resource-profiles.js";
-import { findArborConfigFile } from "./provider-config.js";
-import { resolveDaemonRuntimePaths } from "./runtime-context.js";
-import { defaultSandboxAuthoritySource } from "./sandbox-authority-default.js";
-import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox-linux-qualification.js";
+import { defaultSandboxAuthoritySource } from "./sandbox/sandbox-authority-default.js";
+import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox/sandbox-linux-qualification.js";
+import { hasConfiguredModel, makeModelSetup } from "./settings/model-setup.js";
+import { makeHostProjectDirectories } from "./settings/project-directories.js";
+import { projectResourceProfilesFromEnvironment } from "./settings/project-resource-profiles.js";
+import { findArborConfigFile } from "./settings/provider-config.js";
+import { resolveDaemonRuntimePaths } from "./settings/runtime-context.js";
 
 export {
   main,

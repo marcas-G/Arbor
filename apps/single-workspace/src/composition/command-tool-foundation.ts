@@ -38,19 +38,19 @@ import {
   ToolRuntimeLive,
 } from "@arbor/tool-runtime";
 import { Effect, Layer } from "effect";
+import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../registry.js";
 import {
   makeProductionWebSearchPort,
   productionToolExecutors,
-} from "../production-tool-executors.js";
-import { makeProjectResourceProfilePort } from "../project-resource-profiles.js";
-import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../registry.js";
+} from "../runtime/production-tool-executors.js";
+import { WorkspaceKnowledgePortLive } from "../runtime/workspace-knowledge.js";
+import { WorkspacePlacementPortLive } from "../runtime/workspace-placement.js";
 import {
   SandboxAuthoritySnapshot,
   sandboxIssuerSnapshotOf,
-} from "../sandbox-authority-bundle.js";
-import { makeSandboxPolicyDecisionPreparation } from "../sandbox-policy-decision-preparation.js";
-import { WorkspaceKnowledgePortLive } from "../workspace-knowledge.js";
-import { WorkspacePlacementPortLive } from "../workspace-placement.js";
+} from "../sandbox/sandbox-authority-bundle.js";
+import { makeSandboxPolicyDecisionPreparation } from "../sandbox/sandbox-policy-decision-preparation.js";
+import { makeProjectResourceProfilePort } from "../settings/project-resource-profiles.js";
 import type {
   RuntimeLayerInjectionOptions,
   SingleWorkspaceConfig,

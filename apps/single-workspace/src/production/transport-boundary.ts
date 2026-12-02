@@ -27,7 +27,7 @@ import { Context, Effect, Layer, Option } from "effect";
 import {
   SandboxAuthoritySnapshot,
   sandboxIssuerSnapshotOf,
-} from "../sandbox-authority-bundle.js";
+} from "../sandbox/sandbox-authority-bundle.js";
 import type { AuthenticatorService } from "../transport/auth.js";
 import {
   type CliShell,

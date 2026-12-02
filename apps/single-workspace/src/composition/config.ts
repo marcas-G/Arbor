@@ -99,11 +99,6 @@ import type {
 import type { Layer } from "effect";
 import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClient";
 import type {
-  AssignWorkBindingAttentionQualificationProbe,
-  DeliverReplayQualificationProbe,
-} from "../control-actions.js";
-import type { ExecutableToolHandlerQualificationProbe } from "../executable-tool-handler.js";
-import type {
   ConversationResponseQualificationProbe,
   ExecutableApprovalExpiryQualificationProbe,
   ProductionDaemonService,
@@ -111,15 +106,20 @@ import type {
   SnapshotRetention,
   TransportBoundary,
 } from "../production.js";
-import { PROVIDER_REGISTRY_TABLE } from "../provider-registry.table.js";
-import type { RuntimeIdentity } from "../runtime-info.js";
-import type { SandboxPolicyDecisionPreparationQualificationProbe } from "../sandbox-policy-decision-preparation.js";
+import type {
+  AssignWorkBindingAttentionQualificationProbe,
+  DeliverReplayQualificationProbe,
+} from "../runtime/control-actions.js";
+import type { ExecutableToolHandlerQualificationProbe } from "../runtime/executable-tool-handler.js";
+import type { RuntimeIdentity } from "../runtime/runtime-info.js";
+import type { WorkspacePermissionService } from "../runtime/workspace-permission-service.js";
+import type { SandboxPolicyDecisionPreparationQualificationProbe } from "../sandbox/sandbox-policy-decision-preparation.js";
+import { PROVIDER_REGISTRY_TABLE } from "../settings/provider-registry.table.js";
 import {
   type AuthenticatorService,
   LOCAL_PRINCIPAL,
 } from "../transport/auth.js";
 import type { CreateProjectPostCommitBeforeActivationQualificationProbe } from "../transport/composition.js";
-import type { WorkspacePermissionService } from "../workspace-permission-service.js";
 
 /** Secret adapter selection is Composition-Root config. */
 export type SecretStoreConfig =
@@ -226,7 +226,7 @@ export interface SingleWorkspaceConfig {
   readonly authenticator?: AuthenticatorService;
   /** Host-owned project bootstrap reference registry. */
   readonly projectResourceProfiles?: ProjectResourceProfilePortService;
-  readonly projectDirectories?: import("../project-directories.js").HostProjectDirectories;
+  readonly projectDirectories?: import("../settings/project-directories.js").HostProjectDirectories;
   /** The system principal the production daemon submits recovery /
    * consumer commands as (default `runtime:system`). */
   readonly principalRef?: string;

@@ -29,7 +29,7 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import { executeAgentLoopActions } from "../../../packages/agent-runtime/src/agent-loop-actions.js";
-import { ControlActionAuthorizerLive } from "../src/control-action-authorizer.js";
+import { ControlActionAuthorizerLive } from "../src/runtime/control-action-authorizer.js";
 import {
   conclusionAction,
   context,

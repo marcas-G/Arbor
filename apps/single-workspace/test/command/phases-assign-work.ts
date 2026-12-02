@@ -7,7 +7,7 @@ import { CommandId, parse, WorkId, WorkspaceId } from "@arbor/domain";
 import type { ClockService, WorkspaceRepositoryService } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
-import { assignWorkHandler } from "../../src/control-actions.js";
+import { assignWorkHandler } from "../../src/runtime/control-actions.js";
 import {
   action,
   childWorkspaceId,

@@ -15,7 +15,7 @@ import {
 import { it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { describe, expect } from "vitest";
-import { ToolAuthorityResolverLive } from "../src/tool-authority-resolver.js";
+import { ToolAuthorityResolverLive } from "../src/sandbox/tool-authority-resolver.js";
 
 const governance: ParentUserGovernanceFacts = {
   authenticatedHumans: [],

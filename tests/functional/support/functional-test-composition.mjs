@@ -1,5 +1,5 @@
 import { productionSingleWorkspaceConfig } from "../../../apps/single-workspace/dist/main.js";
-import { buildRuntimeLayerWithTestDoubles } from "../../../apps/single-workspace/dist/runtime-layer-factory.js";
+import { buildRuntimeLayerWithTestDoubles } from "../../../apps/single-workspace/dist/runtime/runtime-layer-factory.js";
 import { TrustedLocalProcessPortLive } from "../../../packages/testkit/dist/index.js";
 
 /** Functional-test-only daemon composition. Production `main()` and its config

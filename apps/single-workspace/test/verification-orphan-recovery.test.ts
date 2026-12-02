@@ -26,7 +26,7 @@ import {
   cleanupOrphanVerificationDirectories,
   MAX_ORPHAN_VERIFICATION_RETRIES,
   shouldAutoRetryOrphanedVerification,
-} from "../src/verification-runtime-directory.js";
+} from "../src/sandbox/verification-runtime-directory.js";
 
 const tempDirs: string[] = [];
 

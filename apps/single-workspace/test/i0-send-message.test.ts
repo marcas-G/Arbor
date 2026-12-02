@@ -26,7 +26,7 @@ import type {
 import { it } from "@effect/vitest";
 import { Effect, Option, Stream } from "effect";
 import { describe, expect } from "vitest";
-import { makeSingleWorkspaceControlActionHandlers } from "../src/control-actions.js";
+import { makeSingleWorkspaceControlActionHandlers } from "../src/runtime/control-actions.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const senderWorkspaceId = parse(WorkspaceId)(

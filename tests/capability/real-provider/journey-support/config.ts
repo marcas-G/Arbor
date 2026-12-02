@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findArborConfigFile } from "../../../../apps/single-workspace/src/provider-config.js";
+import { findArborConfigFile } from "../../../../apps/single-workspace/src/settings/provider-config.js";
 import type {
   ProductionFixture,
   ProductionFixtureSetupProbeEvent,

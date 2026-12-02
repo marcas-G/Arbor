@@ -101,6 +101,14 @@
       "lanes": ["core"]
     },
     {
+      "pattern": "tests/unit/**/*.test.ts",
+      "lanes": ["core"]
+    },
+    {
+      "pattern": "tests/scenarios/**/*.test.ts",
+      "lanes": ["core"]
+    },
+    {
       "pattern": "tests/*.spec.ts",
       "lanes": ["ui"]
     },

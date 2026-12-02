@@ -16,9 +16,9 @@ import {
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
-import { loadSandboxAuthorityBundleSnapshotCurrent } from "../src/sandbox-authority-bundle.js";
-import { provisionSandboxAuthorityV2ToV3 } from "../src/sandbox-authority-v2-v3-provisioning.js";
-import { rotateSandboxAuthorityV3Trust } from "../src/sandbox-authority-v3-rotation.js";
+import { loadSandboxAuthorityBundleSnapshotCurrent } from "../src/sandbox/sandbox-authority-bundle.js";
+import { provisionSandboxAuthorityV2ToV3 } from "../src/sandbox/sandbox-authority-v2-v3-provisioning.js";
+import { rotateSandboxAuthorityV3Trust } from "../src/sandbox/sandbox-authority-v3-rotation.js";
 
 const hash = (value: string) =>
   createHash("sha256").update(value, "utf8").digest("hex");

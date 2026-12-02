@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { ExecutionId, parse, providerTurnInferenceId } from "@arbor/domain";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeExecutableToolHandler } from "../src/executable-tool-handler.js";
+import { makeExecutableToolHandler } from "../src/runtime/executable-tool-handler.js";
 
 const invocation = {
   providerTurnId: providerTurnInferenceId(

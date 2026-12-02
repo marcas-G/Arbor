@@ -70,7 +70,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
-import { makeSandboxPolicyDecisionPreparation } from "../src/sandbox-policy-decision-preparation.js";
+import { makeSandboxPolicyDecisionPreparation } from "../src/sandbox/sandbox-policy-decision-preparation.js";
 
 export const projectId = parse(ProjectId)(
   "prj_018f2b3c-4d5e-7abc-8def-0123456789a1",

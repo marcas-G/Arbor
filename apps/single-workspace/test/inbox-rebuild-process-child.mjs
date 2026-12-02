@@ -14,7 +14,7 @@ import {
   InboxRebuildRefusal,
   parseInboxRebuildArguments,
   runInboxRebuild,
-} from "../dist/inbox-rebuild-operator.js";
+} from "../dist/maintenance/inbox-rebuild-operator.js";
 
 const sha256 = (text) =>
   createHash("sha256").update(text, "utf8").digest("hex");

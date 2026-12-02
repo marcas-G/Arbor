@@ -18,7 +18,7 @@ import {
   it,
 } from "vitest";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
-import { assignWorkHandler } from "../src/control-actions.js";
+import { assignWorkHandler } from "../src/runtime/control-actions.js";
 import {
   claimCompletionTurn,
   context,

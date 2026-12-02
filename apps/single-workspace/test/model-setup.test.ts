@@ -8,7 +8,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ModelSetupError, makeModelSetup } from "../src/model-setup.js";
+import {
+  ModelSetupError,
+  makeModelSetup,
+} from "../src/settings/model-setup.js";
 
 const directories: string[] = [];
 const configuration = () => {

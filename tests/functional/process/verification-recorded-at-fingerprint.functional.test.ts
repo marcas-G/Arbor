@@ -2,12 +2,12 @@ import { join } from "node:path";
 import { Cause, Effect, Exit, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterEach, describe, expect, it } from "vitest";
-import { makeSingleWorkspaceControlActionHandlers } from "../../../apps/single-workspace/src/control-actions.js";
 import { buildSingleWorkspaceLayer } from "../../../apps/single-workspace/src/index.js";
+import { makeSingleWorkspaceControlActionHandlers } from "../../../apps/single-workspace/src/runtime/control-actions.js";
 import {
   makeProjectResourceProfilePort,
   projectResourceProfilesFromEnvironment,
-} from "../../../apps/single-workspace/src/project-resource-profiles.js";
+} from "../../../apps/single-workspace/src/settings/project-resource-profiles.js";
 import {
   CommandGateway,
   CommandHandlerRegistry,

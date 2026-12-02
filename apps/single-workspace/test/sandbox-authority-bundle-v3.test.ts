@@ -13,7 +13,7 @@ import {
 import { SANDBOX_ENV_ALLOWLIST } from "@arbor/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { loadSandboxAuthorityBundleSnapshotCurrent } from "../src/sandbox-authority-bundle.js";
+import { loadSandboxAuthorityBundleSnapshotCurrent } from "../src/sandbox/sandbox-authority-bundle.js";
 
 const hash = (value: string | Uint8Array) =>
   createHash("sha256").update(value).digest("hex");

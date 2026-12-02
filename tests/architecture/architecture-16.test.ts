@@ -109,7 +109,7 @@ describe("E2 — single-site ProviderPort construction (INV-P16-2/3)", () => {
 
   const ALLOWED_PREFIXES = [
     "adapters/provider-", // adapter families own construction
-    "apps/single-workspace/src/provider-registry.table.ts", // registry table (WL)
+    "apps/single-workspace/src/settings/provider-registry.table.ts", // registry table (WL)
     "apps/single-workspace/src/composition.ts", // composition assembly point
     "packages/testkit/", // test doubles
     "packages/ports/src/", // the port definition itself (ProviderPort.of typing)
@@ -152,7 +152,10 @@ describe("E2 — single-site ProviderPort construction (INV-P16-2/3)", () => {
 
   it("registry table (WL) is declaration-only: imports + one array export (risk R1)", () => {
     const source = readFileSync(
-      join(repoRoot, "apps/single-workspace/src/provider-registry.table.ts"),
+      join(
+        repoRoot,
+        "apps/single-workspace/src/settings/provider-registry.table.ts",
+      ),
       "utf8",
     );
     // No control flow, no function declarations, no Layer construction.

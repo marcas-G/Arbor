@@ -8,10 +8,13 @@ import {
   makeProviderHotReloadController,
   resolveProviderSelection,
 } from "../src/composition/provider-and-repos.js";
-import { makeExternalServiceSettings } from "../src/external-service-settings.js";
-import { hasConfiguredModel, makeModelSetup } from "../src/model-setup.js";
-import { findArborConfigFile } from "../src/provider-config.js";
-import { PROVIDER_REGISTRY_TABLE } from "../src/provider-registry.table.js";
+import { makeExternalServiceSettings } from "../src/settings/external-service-settings.js";
+import {
+  hasConfiguredModel,
+  makeModelSetup,
+} from "../src/settings/model-setup.js";
+import { findArborConfigFile } from "../src/settings/provider-config.js";
+import { PROVIDER_REGISTRY_TABLE } from "../src/settings/provider-registry.table.js";
 
 const tempDirs: string[] = [];
 const makeTempDir = (prefix: string) => {

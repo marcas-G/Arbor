@@ -12,18 +12,18 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readSecret } from "../src/external-service-secret-store.js";
+import { productionSingleWorkspaceConfig } from "../src/main.js";
+import { readSecret } from "../src/settings/external-service-secret-store.js";
 import {
   ExternalServiceSettingsError,
   makeExternalServiceSettings,
   writeSecretAtomically,
-} from "../src/external-service-settings.js";
-import { productionSingleWorkspaceConfig } from "../src/main.js";
+} from "../src/settings/external-service-settings.js";
 import {
   hasConfiguredModel,
   ModelSetupError,
   makeModelSetup,
-} from "../src/model-setup.js";
+} from "../src/settings/model-setup.js";
 import {
   computeV1DeploymentFingerprints,
   evaluateQualificationBadge,
@@ -31,11 +31,11 @@ import {
   probeV1DeploymentConnection,
   type QualifiedModelsManifest,
   resolveV1DeploymentBinding,
-} from "../src/provider-adapters-v1.js";
+} from "../src/settings/provider-adapters-v1.js";
 import {
   findArborConfigFile,
   providerDeploymentOfConfig,
-} from "../src/provider-config.js";
+} from "../src/settings/provider-config.js";
 
 const tempDirs: string[] = [];
 const makeTempDir = (prefix: string) => {
