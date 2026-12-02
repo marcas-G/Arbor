@@ -1,16 +1,124 @@
-import type {
-  BoundedObservation,
-  CanonicalToolObservation,
-  ExecutableApprovalRecord,
-  LeaseFencingRejected,
-  NoEffectDenialCode,
-  ToolRuntimeError,
+import {
+  type BoundedObservation,
+  type CanonicalToolObservation,
+  type ExecutableApprovalRecord,
+  type LeaseFencingRejected,
+  type NoEffectDenialCode,
+  TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS,
+  type ToolRuntimeError,
 } from "@arbor/ports";
 
-export const bounded = (text: string, limit = 2000): BoundedObservation => ({
-  text: text.length > limit ? text.slice(0, limit) : text,
-  truncated: text.length > limit,
-});
+export const DEFAULT_TOOL_OBSERVATION_LIMIT =
+  TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS;
+
+const fullObservationTextStore = new WeakMap<BoundedObservation, string>();
+
+/** Associate the full unabridged raw output with a bounded inline observation
+ * so settlement persists the complete text to ArtifactService. */
+export const attachFullObservationText = (
+  observation: BoundedObservation,
+  fullText: string,
+): BoundedObservation => {
+  fullObservationTextStore.set(observation, fullText);
+  return observation;
+};
+
+export const getFullObservationText = (
+  observation: BoundedObservation,
+): string => fullObservationTextStore.get(observation) ?? observation.text;
+
+export const bounded = (
+  text: string,
+  limit = DEFAULT_TOOL_OBSERVATION_LIMIT,
+): BoundedObservation => {
+  const observation: BoundedObservation = {
+    text: text.length > limit ? text.slice(0, limit) : text,
+    truncated: text.length > limit,
+  };
+  if (text.length > limit) {
+    attachFullObservationText(observation, text);
+  }
+  return observation;
+};
+
+export const truncateHeadTail = (
+  text: string,
+  maxChars: number,
+  options: { readonly headRatio?: number } = {},
+): { readonly text: string; readonly truncated: boolean } => {
+  const limit = Math.max(0, Math.floor(maxChars));
+  if (text.length <= limit) {
+    return { text, truncated: false };
+  }
+  if (limit === 0) {
+    return { text: "", truncated: true };
+  }
+  const headRatio = Math.min(Math.max(options.headRatio ?? 0.5, 0), 1);
+  const sampleMarker = `\n...[truncated ${text.length} chars]...\n`;
+  if (limit <= sampleMarker.length) {
+    return { text: text.slice(0, limit), truncated: true };
+  }
+  const available = limit - sampleMarker.length;
+  const headChars = Math.floor(available * headRatio);
+  const tailChars = available - headChars;
+  const omitted = text.length - headChars - tailChars;
+  const marker = `\n...[truncated ${omitted} chars]...\n`;
+  const head = headChars > 0 ? text.slice(0, headChars) : "";
+  const tail = tailChars > 0 ? text.slice(text.length - tailChars) : "";
+  return {
+    text: `${head}${marker}${tail}`,
+    truncated: true,
+  };
+};
+
+/** Serialize a structured tool payload into a guaranteed-valid JSON string
+ * within the inline observation budget, while attaching the full unabridged
+ * raw output for ArtifactService persistence. */
+export const boundedJsonObservation = (
+  buildPayload: (textBudget: number) => {
+    readonly value: unknown;
+    readonly truncated: boolean;
+  },
+  options: {
+    readonly fullRawText: string;
+    readonly maxChars?: number;
+  },
+): BoundedObservation => {
+  const maxChars = options.maxChars ?? DEFAULT_TOOL_OBSERVATION_LIMIT;
+  let budget = maxChars;
+  let serialized = "";
+  let truncated = false;
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    const built = buildPayload(budget);
+    serialized = JSON.stringify(built.value);
+    truncated = built.truncated;
+    if (serialized.length <= maxChars) {
+      return attachFullObservationText(
+        { text: serialized, truncated },
+        options.fullRawText,
+      );
+    }
+    if (budget <= 0) break;
+    const ratio = maxChars / serialized.length;
+    const nextBudget = Math.min(
+      budget - 1,
+      Math.max(0, Math.floor(budget * ratio * 0.85)),
+    );
+    budget = nextBudget;
+  }
+  const fallback = buildPayload(0);
+  const fallbackText = JSON.stringify(fallback.value);
+  return attachFullObservationText(
+    {
+      text:
+        fallbackText.length <= maxChars
+          ? fallbackText
+          : JSON.stringify({ truncated: true }),
+      truncated: true,
+    },
+    options.fullRawText,
+  );
+};
 
 export const denialReason = (reasonCode: NoEffectDenialCode): string => {
   switch (reasonCode) {

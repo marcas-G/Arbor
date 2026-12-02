@@ -140,10 +140,10 @@ describe("canonical tool observation evidence codec", () => {
     });
     expect(atLimit._tag).toBe("Encoded");
     if (atLimit._tag !== "Encoded") return;
-    expect(atLimit.evidence.bytes.byteLength).toBeLessThan(16_384);
+    expect(atLimit.evidence.bytes.byteLength).toBeLessThan(131_072);
     const overLimit = decodeToolObservationEvidence({
       formatVersion: P4_TOOL_OBSERVATION_FORMAT_V1,
-      bytes: new Uint8Array(16_385),
+      bytes: new Uint8Array(131_073),
       sha256: "0".repeat(64),
       settlement,
       resultRef: null,
@@ -151,15 +151,15 @@ describe("canonical tool observation evidence codec", () => {
     expect(overLimit).toEqual({ _tag: "Failure", failureCode: "Malformed" });
   });
 
-  it("rejects text over 2,000 UTF-16 code units on both write and historical replay", () => {
+  it("rejects text over 24,576 UTF-16 code units on both write and historical replay", () => {
     const settlement = { _tag: "ExpectedFailure" } as const;
-    const plainOverLimit = "x".repeat(2_001);
-    const surrogatePairAtLimit = "😀".repeat(1_000);
-    const surrogatePairsPlusUnitOverLimit = `${"😀".repeat(1_000)}x`;
+    const plainOverLimit = "x".repeat(24_577);
+    const surrogatePairAtLimit = "😀".repeat(12_288);
+    const surrogatePairsPlusUnitOverLimit = `${"😀".repeat(12_288)}x`;
 
-    expect(surrogatePairAtLimit.length).toBe(2_000);
-    expect(surrogatePairsPlusUnitOverLimit.length).toBe(2_001);
-    expect(Array.from(surrogatePairsPlusUnitOverLimit)).toHaveLength(1_001);
+    expect(surrogatePairAtLimit.length).toBe(24_576);
+    expect(surrogatePairsPlusUnitOverLimit.length).toBe(24_577);
+    expect(Array.from(surrogatePairsPlusUnitOverLimit)).toHaveLength(12_289);
     expect(
       encodeToolObservationEvidence({
         settlement,

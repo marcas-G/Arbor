@@ -188,7 +188,7 @@ describe("persistent observation admission gates", () => {
             resultRef: null,
             observation: {
               _tag: "Success",
-              observation: { text: "x".repeat(2_001), truncated: false },
+              observation: { text: "x".repeat(24_577), truncated: false },
               resultRef: null,
             },
             materializeResultRef: () => {

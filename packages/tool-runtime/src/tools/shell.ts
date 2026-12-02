@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { SandboxHandle } from "@arbor/ports";
 import { Effect } from "effect";
+import { boundedJsonObservation, truncateHeadTail } from "../runtime/errors.js";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import {
   classifyShellCommand,
@@ -176,7 +177,7 @@ export const createShellExecutor = (): ToolExecutor => ({
         };
       }
       const exitCode = result.exitCode;
-      const payload = JSON.stringify({
+      const fullPayload = JSON.stringify({
         exitCode,
         stdout: result.stdout,
         stderr: result.stderr,
@@ -184,6 +185,52 @@ export const createShellExecutor = (): ToolExecutor => ({
         stderrRef: "",
         truncated: result.truncated,
       });
+      const observation = boundedJsonObservation(
+        (budget) => {
+          let stdoutBudget: number;
+          let stderrBudget: number;
+          if (result.stdout.length === 0) {
+            stdoutBudget = 0;
+            stderrBudget = budget;
+          } else if (result.stderr.length === 0) {
+            stdoutBudget = budget;
+            stderrBudget = 0;
+          } else {
+            const total = result.stdout.length + result.stderr.length;
+            const minShare = Math.min(Math.floor(budget * 0.25), 2048);
+            const proportionalStdout = Math.floor(
+              (budget * result.stdout.length) / total,
+            );
+            stdoutBudget = Math.min(
+              budget - minShare,
+              Math.max(minShare, proportionalStdout),
+            );
+            stderrBudget = Math.max(0, budget - stdoutBudget);
+          }
+          const boundedStdout = truncateHeadTail(result.stdout, stdoutBudget, {
+            headRatio: 0.25,
+          });
+          const boundedStderr = truncateHeadTail(result.stderr, stderrBudget, {
+            headRatio: 0.25,
+          });
+          const truncated =
+            result.truncated ||
+            boundedStdout.truncated ||
+            boundedStderr.truncated;
+          return {
+            value: {
+              exitCode,
+              stdout: boundedStdout.text,
+              stderr: boundedStderr.text,
+              stdoutRef: "",
+              stderrRef: "",
+              truncated,
+            },
+            truncated,
+          };
+        },
+        { fullRawText: fullPayload },
+      );
       return {
         settlement: result.timedOut
           ? {
@@ -193,7 +240,7 @@ export const createShellExecutor = (): ToolExecutor => ({
           : exitCode === 0
             ? { _tag: "Success" }
             : { _tag: "ExpectedFailure" },
-        observation: bounded(payload),
+        observation,
         resultRef: null,
       };
     });

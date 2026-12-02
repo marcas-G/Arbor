@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { makeBlobStorePortLive } from "@arbor/blob-local";
+import type { ProjectId } from "@arbor/domain";
 import {
   EnvironmentResolverLocalLive,
   ProjectEnvironmentPortFromResolverLive,
@@ -97,6 +98,7 @@ import {
 import { Effect, Layer, Stream } from "effect";
 import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClient";
 import { CurrentSandboxAuthoritySnapshotPortLive } from "../current-sandbox-authority-snapshot-port.js";
+import { makeExternalServiceSettings } from "../external-service-settings.js";
 import {
   adapterIdForV1ProtocolFamily,
   isLoopbackHost,
@@ -387,7 +389,55 @@ export const buildNativePosixSandboxPort = (
       if (protocol !== "V2") {
         throw new Error("sandbox/network-v1-retired");
       }
-      return openNetworkProxyBrokerV2(networkPolicy);
+      const settings = makeExternalServiceSettings({});
+      const configured = settings
+        .getExternalServiceDisclosure()
+        .gitCredentials.find((entry) => entry.secretConfigured);
+      const gitCredentials =
+        configured === undefined
+          ? undefined
+          : {
+              projectId: configured.projectId as ProjectId,
+              resolveCredential: async ({
+                projectId,
+                host,
+              }: {
+                readonly projectId: ProjectId;
+                readonly host: string;
+              }) => {
+                const direct = settings.resolveGitCredential(
+                  String(projectId),
+                  host,
+                );
+                if (direct !== undefined) {
+                  return {
+                    username: direct.username ?? "x-access-token",
+                    password: direct.token,
+                  };
+                }
+                const fallback = settings
+                  .getExternalServiceDisclosure()
+                  .gitCredentials.find(
+                    (entry) =>
+                      entry.secretConfigured &&
+                      entry.host.toLowerCase() === host.toLowerCase(),
+                  );
+                const resolved =
+                  fallback === undefined
+                    ? undefined
+                    : settings.resolveGitCredential(fallback.projectId, host);
+                return resolved === undefined
+                  ? null
+                  : {
+                      username: resolved.username ?? "x-access-token",
+                      password: resolved.token,
+                    };
+              },
+            };
+      return openNetworkProxyBrokerV2(
+        networkPolicy,
+        gitCredentials === undefined ? {} : { gitCredentials },
+      );
     },
     linuxProbe: () =>
       probeInstalledLinuxSandbox(config.trustedHostConfigurationSource),

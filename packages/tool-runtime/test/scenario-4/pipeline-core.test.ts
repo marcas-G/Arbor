@@ -67,9 +67,7 @@ describe("tool runtime pipeline", () => {
     for (const command of [
       "python -c 'print(1)'",
       "ls -la; rm file.txt",
-      "s'u'do rm -rf /",
-      "r'm' -rf /",
-      "& 'sudo' rm -rf /",
+      "bash -c 'echo hi'",
     ]) {
       const trace: PipelineTrace = newTrace();
       const shell = createShellExecutor();

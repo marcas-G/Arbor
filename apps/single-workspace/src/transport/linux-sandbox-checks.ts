@@ -86,11 +86,19 @@ const connectStatus = (socketPath: string, hostname: string): Promise<number> =>
   new Promise((resolve, reject) => {
     const socket = connect({ path: socketPath });
     let headers = "";
-    socket.setTimeout(15_000, () =>
-      socket.destroy(new Error("CONNECT timeout")),
-    );
-    socket.on("error", reject);
-    socket.on("connect", () =>
+    let settled = false;
+    const done = (error?: Error, status?: number) => {
+      if (settled) return;
+      settled = true;
+      socket.removeAllListeners();
+      socket.setTimeout(0);
+      socket.destroy();
+      if (error !== undefined) reject(error);
+      else resolve(status as number);
+    };
+    socket.setTimeout(15_000, () => done(new Error("CONNECT timeout")));
+    socket.once("error", (error) => done(error));
+    socket.once("connect", () =>
       socket.write(
         `CONNECT ${hostname}:443 HTTP/1.1\r\nHost: ${hostname}:443\r\n\r\n`,
       ),
@@ -99,13 +107,16 @@ const connectStatus = (socketPath: string, hostname: string): Promise<number> =>
       headers += chunk.toString("latin1");
       if (!headers.includes("\r\n\r\n")) return;
       const status = /^HTTP\/1\.1 (\d{3}) /u.exec(headers)?.[1];
-      socket.destroy();
-      if (status === undefined) reject(new Error("Malformed CONNECT response"));
-      else resolve(Number(status));
+      done(
+        status === undefined
+          ? new Error("Malformed CONNECT response")
+          : undefined,
+        status === undefined ? undefined : Number(status),
+      );
     });
-    socket.on("close", () => {
+    socket.once("close", () => {
       if (!headers.includes("\r\n\r\n"))
-        reject(new Error("CONNECT closed before headers"));
+        done(new Error("CONNECT closed before headers"));
     });
   });
 
@@ -769,6 +780,6 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const PUBLIC_HTTPS_CONTROL = `
 const http=require('node:http'),https=require('node:https'),tls=require('node:tls'),a=require('node:assert/strict');
 const request=http.request({hostname:'127.0.0.1',port:3128,method:'CONNECT',path:'example.com:443',headers:{host:'example.com:443'}});
-request.on('error',e=>{throw e;});request.setTimeout(15000,()=>request.destroy(new Error('public CONNECT timeout')));
-request.on('connect',(response,socket,head)=>{a.equal(response.statusCode,200);if(head.length)socket.unshift(head);const agent=new https.Agent({keepAlive:false});agent.createConnection=()=>tls.connect({socket,servername:'example.com'});const get=https.get('https://example.com/',{agent},r=>{a.equal(r.statusCode,200);r.resume();r.on('end',()=>{console.log('public-https-ok');agent.destroy();});});get.on('error',e=>{throw e;});get.setTimeout(15000,()=>get.destroy(new Error('public HTTPS timeout')));});request.end();
+request.once('error',e=>{throw e;});request.setTimeout(15000,()=>request.destroy(new Error('public CONNECT timeout')));
+request.once('connect',(response,socket,head)=>{a.equal(response.statusCode,200);if(head.length)socket.unshift(head);const agent=new https.Agent({keepAlive:false});agent.createConnection=()=>tls.connect({socket,servername:'example.com'});const get=https.get('https://example.com/',{agent},r=>{a.equal(r.statusCode,200);r.resume();r.once('end',()=>{console.log('public-https-ok');agent.destroy();socket.removeAllListeners();});});get.once('error',e=>{throw e;});get.setTimeout(15000,()=>get.destroy(new Error('public HTTPS timeout')));});request.end();
 `;

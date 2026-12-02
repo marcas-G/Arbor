@@ -24,24 +24,104 @@ export interface ShellRiskClassification {
   readonly normalizedPattern: string | null;
 }
 
-const safeArgument =
-  "(?:-[A-Za-z0-9-]+|(?!(?:\\.{2})(?:/|$))[A-Za-z0-9_.-]+(?:/(?!\\.{2}(?:/|$))[A-Za-z0-9_.-]+)*)";
-const simpleReadOnly = (name: string) =>
-  new RegExp(`^${name}(?:[ \\t]+${safeArgument})*$`, "i");
+const UNSAFE_ENV_NAMES = new Set([
+  "BASH_ENV",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "EDITOR",
+  "ENV",
+  "GIT_EXEC_PATH",
+  "GIT_EXTERNAL_DIFF",
+  "GIT_SSH",
+  "GIT_SSH_COMMAND",
+  "IFS",
+  "LD_AUDIT",
+  "LD_LIBRARY_PATH",
+  "LD_PRELOAD",
+  "NODE_OPTIONS",
+  "PAGER",
+  "PATH",
+  "PERL5OPT",
+  "PROMPT_COMMAND",
+  "PS4",
+  "PYTHONPATH",
+  "RUBYOPT",
+  "SHELLOPTS",
+  "VISUAL",
+]);
 
-const SAFE_READ_ONLY_COMMANDS: ReadonlyArray<RegExp> = [
-  simpleReadOnly("pwd"),
-  simpleReadOnly("ls"),
-  simpleReadOnly("cat"),
-  simpleReadOnly("head"),
-  simpleReadOnly("tail"),
-  simpleReadOnly("wc"),
-  simpleReadOnly("stat"),
-  simpleReadOnly("Get-ChildItem"),
-  simpleReadOnly("Get-Content"),
-  simpleReadOnly("Get-Item"),
-  simpleReadOnly("Select-String"),
-  simpleReadOnly("Test-Path"),
+const UNSAFE_FIND_FLAGS = new Set([
+  "-delete",
+  "-exec",
+  "-execdir",
+  "-fls",
+  "-fprint",
+  "-fprint0",
+  "-fprintf",
+  "-ok",
+  "-okdir",
+]);
+
+const HARD_DENIED_EXECUTABLES = new Set([
+  "sudo",
+  "doas",
+  "su",
+  "runas",
+  "pkexec",
+  "shutdown",
+  "reboot",
+  "halt",
+  "poweroff",
+  "mkfs",
+]);
+
+const SIMPLE_READ_ONLY_EXECUTABLES = new Set([
+  "pwd",
+  "ls",
+  "cat",
+  "head",
+  "tail",
+  "wc",
+  "stat",
+  "rg",
+  "jq",
+  "find",
+  "get-childitem",
+  "get-content",
+  "get-item",
+  "select-string",
+  "test-path",
+]);
+
+const SAFE_TEST_RUNNERS = new Set([
+  "vitest",
+  "jest",
+  "pytest",
+  "tsc",
+  "biome",
+  "eslint",
+  "prettier",
+]);
+
+const SAFE_PKG_MANAGERS = new Set(["pnpm", "npm", "yarn"]);
+const SAFE_PKG_SCRIPTS = new Set([
+  "test",
+  "build",
+  "typecheck",
+  "lint",
+  "check",
+]);
+const SAFE_GIT_SUBCOMMANDS = new Set([
+  "status",
+  "diff",
+  "log",
+  "show",
+  "rev-parse",
+  "ls-files",
+  "grep",
+]);
+
+const SAFE_READ_ONLY_EXACT_PATTERNS: ReadonlyArray<RegExp> = [
   /^echo(?: [A-Za-z0-9 .,!?:_-]+)?$/i,
   /^Write-Output(?: '[^'\r\n]*')?$/i,
   /^git status(?: --short)?$/i,
@@ -51,65 +131,175 @@ const SAFE_READ_ONLY_COMMANDS: ReadonlyArray<RegExp> = [
   /^Get-ChildItem \| ForEach-Object \{ \$_\.LastWriteTime\.ToString\('yyyy-MM-dd HH:mm:ss\.fff'\) \}$/,
 ];
 
-const SAFE_LOCAL_ARGUMENT =
-  "(?:@[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|-[A-Za-z0-9-]+(?:=[A-Za-z0-9_.:/@-]+)?|(?!(?:\\.{2})(?:/|$))[A-Za-z0-9_.:/@-]+)";
-const localCmd = (pattern: string) =>
-  new RegExp(`^${pattern}(?:[ \\t]+${SAFE_LOCAL_ARGUMENT})*$`);
-
-const SAFE_LOCAL_BUILD_OR_TEST_COMMANDS: ReadonlyArray<RegExp> = [
-  localCmd("git[ \\t]+(?:status|diff|log|show|rev-parse|ls-files|grep)"),
-  localCmd(
-    "(?:pnpm|npm|yarn)(?:[ \\t]+--filter[ \\t]+(?:@[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+)?[ \\t]+(?:test|build|typecheck|lint|check)",
-  ),
-  localCmd("(?:vitest|jest|pytest|tsc|biome|eslint|prettier)"),
-  localCmd("cargo[ \\t]+(?:test|check|build|clippy)"),
-  localCmd("go[ \\t]+(?:test|build|vet)"),
-  localCmd("node[ \\t]+--test"),
-];
-
 const executableName = (value: string): string => {
   const basename = value.replaceAll("\\", "/").split("/").at(-1) ?? value;
   return basename.replace(/\.(?:exe|com|cmd|bat)$/i, "").toLowerCase();
 };
 
-const isHardDenied = (command: string): boolean => {
-  const trimmed = command.trimStart();
-  const headMatch = /^(?:'([^']+)'|"([^"]+)"|([^\s;&|<>$'"(){}]+))/.exec(
-    trimmed,
-  );
-  if (headMatch === null) return false;
-  const head = headMatch[1] ?? headMatch[2] ?? headMatch[3];
+const isEnvAssignmentToken = (token: string): string | null => {
+  const eq = token.indexOf("=");
+  if (eq <= 0) return null;
+  const name = token.slice(0, eq);
+  return /^[A-Za-z_][A-Za-z0-9_]*$/u.test(name) ? name : null;
+};
+
+/** Split a shell string into individual command segments across newlines, `;`,
+ * `&&`, `||`, `|`, and nested `$(...)` / backtick subshells. Linear-time scan. */
+const splitCommandSegments = (command: string): ReadonlyArray<string> => {
+  const segments: string[] = [];
+  const queue: string[] = [command];
+  let processed = 0;
+  while (queue.length > 0 && processed < 64) {
+    processed += 1;
+    const text = queue.shift() as string;
+    let current = "";
+    let quote: "'" | '"' | null = null;
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i] as string;
+      if (quote === "'") {
+        current += ch;
+        if (ch === "'") quote = null;
+        continue;
+      }
+      if (ch === "\\" && i + 1 < text.length) {
+        current += ch + (text[i + 1] as string);
+        i += 1;
+        continue;
+      }
+      if (ch === "$" && text[i + 1] === "(") {
+        let depth = 1;
+        let j = i + 2;
+        let inner = "";
+        while (j < text.length && depth > 0) {
+          const next = text[j] as string;
+          if (next === "(") depth += 1;
+          else if (next === ")") depth -= 1;
+          if (depth > 0) inner += next;
+          j += 1;
+        }
+        if (inner.trim().length > 0) queue.push(inner);
+        current += " ";
+        i = j - 1;
+        continue;
+      }
+      if (ch === "`") {
+        let j = i + 1;
+        let inner = "";
+        while (j < text.length && text[j] !== "`") {
+          inner += text[j] as string;
+          j += 1;
+        }
+        if (inner.trim().length > 0) queue.push(inner);
+        current += " ";
+        i = j;
+        continue;
+      }
+      if (quote === '"') {
+        current += ch;
+        if (ch === '"') quote = null;
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        quote = ch;
+        current += ch;
+        continue;
+      }
+      if (ch === "\r" || ch === "\n" || ch === ";") {
+        if (current.trim().length > 0) segments.push(current.trim());
+        current = "";
+        continue;
+      }
+      if (
+        (ch === "&" && text[i + 1] === "&") ||
+        (ch === "|" && text[i + 1] === "|")
+      ) {
+        if (current.trim().length > 0) segments.push(current.trim());
+        current = "";
+        i += 1;
+        continue;
+      }
+      if (ch === "|" || ch === "&") {
+        if (current.trim().length > 0) segments.push(current.trim());
+        current = "";
+        continue;
+      }
+      current += ch;
+    }
+    if (current.trim().length > 0) segments.push(current.trim());
+  }
+  return segments;
+};
+
+const tokenizeSegment = (segment: string): ReadonlyArray<string> | null => {
+  const tokens: string[] = [];
+  let current = "";
+  let inToken = false;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i] as string;
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+      } else if (ch === "\\" && i + 1 < segment.length) {
+        current += segment[i + 1] as string;
+        i += 1;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      inToken = true;
+      continue;
+    }
+    if (ch === " " || ch === "\t") {
+      if (inToken) {
+        tokens.push(current);
+        current = "";
+        inToken = false;
+      }
+      continue;
+    }
+    current += ch;
+    inToken = true;
+  }
+  if (quote !== null) return null;
+  if (inToken) tokens.push(current);
+  return tokens;
+};
+
+const isHardDeniedSegment = (segment: string): boolean => {
+  const tokens = tokenizeSegment(segment);
+  const rawTokens =
+    tokens ??
+    (segment.match(/'[^']*'|"[^"]*"|[^\s]+/gu) ?? []).map((argument) =>
+      argument.replace(/^(['"])(.*)\1$/u, "$2"),
+    );
+  let index = 0;
+  while (
+    index < rawTokens.length &&
+    isEnvAssignmentToken(rawTokens[index] as string) !== null
+  ) {
+    index += 1;
+  }
+  const head = rawTokens[index];
   if (head === undefined) return false;
   const name = executableName(head);
-  if (
-    [
-      "sudo",
-      "doas",
-      "su",
-      "runas",
-      "pkexec",
-      "shutdown",
-      "reboot",
-      "halt",
-      "poweroff",
-    ].includes(name) ||
-    name === "mkfs" ||
-    name.startsWith("mkfs.")
-  ) {
+  if (HARD_DENIED_EXECUTABLES.has(name) || name.startsWith("mkfs.")) {
     return true;
   }
   if (name !== "rm") return false;
-  const argumentsText = trimmed.slice(headMatch[0].length).trim();
-  if (
-    argumentsText.length === 0 ||
-    /[\r\n;&|<>$(){}]/.test(argumentsText) ||
-    argumentsText.includes(String.fromCharCode(96))
-  ) {
-    return false;
-  }
-  const args = (argumentsText.match(/'[^']*'|"[^"]*"|[^\s]+/g) ?? []).map(
-    (argument) => argument.replace(/^(['"])(.*)\1$/, "$2"),
-  );
+  const args = rawTokens.slice(index + 1);
+  if (args.length === 0) return false;
   const optionEnd = args.indexOf("--");
   const options = optionEnd < 0 ? args : args.slice(0, optionEnd);
   const targets =
@@ -134,9 +324,159 @@ const isHardDenied = (command: string): boolean => {
     recursive &&
     force &&
     targets.some(
-      (target) => target.startsWith("/") || /^[A-Za-z]:[\\/]/.test(target),
+      (target) => target.startsWith("/") || /^[A-Za-z]:[\\/]/u.test(target),
     )
   );
+};
+
+const isHardDenied = (command: string): boolean =>
+  splitCommandSegments(command).some(isHardDeniedSegment);
+
+const hasPathTraversal = (value: string): boolean =>
+  value.split("/").includes("..") || value.split("\\").includes("..");
+
+/** Tokenize a single simple command (no pipes/redirections/substitutions) and
+ * strip leading safe env assignments. Returns null if unsafe shell syntax is
+ * present. */
+const parseSafeSimpleCommand = (
+  command: string,
+): {
+  readonly executable: string;
+  readonly args: ReadonlyArray<string>;
+} | null => {
+  if (/[\r\n;&|><`]/u.test(command)) return null;
+  const tokens: string[] = [];
+  let current = "";
+  let inToken = false;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i] as string;
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else current += ch;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      else if (ch === "$" || ch === "`" || ch === "\\") return null;
+      else current += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      inToken = true;
+      continue;
+    }
+    if (ch === "$" || ch === "(" || ch === ")" || ch === "{" || ch === "}") {
+      return null;
+    }
+    if (ch === " " || ch === "\t") {
+      if (inToken) {
+        tokens.push(current);
+        current = "";
+        inToken = false;
+      }
+      continue;
+    }
+    current += ch;
+    inToken = true;
+  }
+  if (quote !== null) return null;
+  if (inToken) tokens.push(current);
+  let index = 0;
+  while (index < tokens.length) {
+    const envName = isEnvAssignmentToken(tokens[index] as string);
+    if (envName === null) break;
+    if (UNSAFE_ENV_NAMES.has(envName.toUpperCase())) return null;
+    index += 1;
+  }
+  const head = tokens[index];
+  if (head === undefined || head.includes("/") || head.includes("\\")) {
+    return null;
+  }
+  const args = tokens.slice(index + 1);
+  if (args.some(hasPathTraversal)) return null;
+  return { executable: head.toLowerCase(), args };
+};
+
+const isSafeReadOnlyCommand = (command: string): boolean => {
+  if (SAFE_READ_ONLY_EXACT_PATTERNS.some((pattern) => pattern.test(command))) {
+    return true;
+  }
+  const parsed = parseSafeSimpleCommand(command);
+  if (parsed === null) return false;
+  const { executable, args } = parsed;
+  if (!SIMPLE_READ_ONLY_EXECUTABLES.has(executable)) return false;
+  if (executable === "find") {
+    return !args.some((arg) => UNSAFE_FIND_FLAGS.has(arg.toLowerCase()));
+  }
+  if (executable === "rg") {
+    return !args.some((arg) => arg === "--pre" || arg.startsWith("--pre="));
+  }
+  return true;
+};
+
+const isSafeLocalBuildOrTestCommand = (command: string): boolean => {
+  const parsed = parseSafeSimpleCommand(command);
+  if (parsed === null) return false;
+  const { executable, args } = parsed;
+  if (executable === "git") {
+    const subcommand = args[0];
+    if (subcommand === undefined || !SAFE_GIT_SUBCOMMANDS.has(subcommand)) {
+      return false;
+    }
+    if (
+      args.some(
+        (arg) =>
+          arg === "--output" ||
+          arg.startsWith("--output=") ||
+          arg === "--ext-diff" ||
+          arg === "-c" ||
+          arg.startsWith("-c"),
+      )
+    ) {
+      return false;
+    }
+    return true;
+  }
+  if (SAFE_PKG_MANAGERS.has(executable)) {
+    let idx = 0;
+    if (args[idx] === "--filter" && args[idx + 1] !== undefined) {
+      idx += 2;
+    }
+    if (args[idx] === "run") {
+      idx += 1;
+    }
+    if (args[idx] === "exec") {
+      const target = args[idx + 1]?.toLowerCase();
+      return target !== undefined && SAFE_TEST_RUNNERS.has(target);
+    }
+    const script = args[idx];
+    return (
+      script !== undefined &&
+      (SAFE_PKG_SCRIPTS.has(script) || SAFE_TEST_RUNNERS.has(script))
+    );
+  }
+  if (executable === "npx") {
+    const target = args[0]?.toLowerCase();
+    return target !== undefined && SAFE_TEST_RUNNERS.has(target);
+  }
+  if (SAFE_TEST_RUNNERS.has(executable)) {
+    return true;
+  }
+  if (executable === "cargo") {
+    return (
+      args[0] !== undefined &&
+      ["test", "check", "build", "clippy"].includes(args[0])
+    );
+  }
+  if (executable === "go") {
+    return args[0] !== undefined && ["test", "build", "vet"].includes(args[0]);
+  }
+  if (executable === "node") {
+    return args[0] === "--test";
+  }
+  return false;
 };
 
 const extractOutboundTargets = (command: string): ReadonlyArray<string> => {
@@ -213,7 +553,7 @@ export const classifyShellCommand = (
     };
   }
 
-  if (!/[\r\n]/u.test(normalized) && isHardDenied(normalized)) {
+  if (isHardDenied(normalized)) {
     return {
       decision: "Deny",
       riskTags: ["PrivilegeOrDestructive"],
@@ -242,7 +582,7 @@ export const classifyShellCommand = (
     };
   }
 
-  if (SAFE_READ_ONLY_COMMANDS.some((pattern) => pattern.test(normalized))) {
+  if (isSafeReadOnlyCommand(normalized)) {
     return {
       decision: "Allow",
       riskTags: ["ReadOnly"],
@@ -251,11 +591,7 @@ export const classifyShellCommand = (
     };
   }
 
-  if (
-    SAFE_LOCAL_BUILD_OR_TEST_COMMANDS.some((pattern) =>
-      pattern.test(normalized),
-    )
-  ) {
+  if (isSafeLocalBuildOrTestCommand(normalized)) {
     return {
       decision: "Allow",
       riskTags: ["LocalBuildOrTest"],

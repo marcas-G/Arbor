@@ -15,6 +15,7 @@ import { Effect, Option } from "effect";
 import { matchesAuthenticatedP39Evidence } from "../recovery-binding.js";
 import {
   denied,
+  getFullObservationText,
   isLeaseFencingRejected,
   operationalFailure,
 } from "./errors.js";
@@ -145,9 +146,11 @@ export const settleToolOutcome = (
         }),
       );
     }
+    const fullArtifactText = getFullObservationText(outcome.observation);
     if (
       Option.isNone(observationEvidence) &&
-      outcome.settlement._tag === "Success" &&
+      (outcome.settlement._tag === "Success" ||
+        outcome.settlement._tag === "ExpectedFailure") &&
       resultRef === null &&
       Option.isSome(artifactService)
     ) {
@@ -155,7 +158,7 @@ export const settleToolOutcome = (
         (yield* tx
           .transact(
             artifactService.value.store(
-              new TextEncoder().encode(outcome.observation.text),
+              new TextEncoder().encode(fullArtifactText),
               `tool-result:${intent.toolName}`,
               {
                 invocationId: intent.invocationId,
@@ -173,6 +176,39 @@ export const settleToolOutcome = (
             ),
           )).artifactId,
       );
+    }
+    if (
+      Option.isSome(observationEvidence) &&
+      outcome.settlement._tag === "ExpectedFailure" &&
+      outcome.sandboxProviderUnavailable === undefined &&
+      resultRef === null &&
+      Option.isSome(artifactService) &&
+      (outcome.observation.truncated ||
+        fullArtifactText !== outcome.observation.text)
+    ) {
+      // Persist the full unabridged raw output of truncated ExpectedFailure
+      // runs (e.g. non-zero test exit codes) to ArtifactService while keeping
+      // P40 tool_invocations.result_ref = null for Schema 59 trigger compatibility.
+      yield* tx
+        .transact(
+          artifactService.value.store(
+            new TextEncoder().encode(fullArtifactText),
+            `tool-result:${intent.toolName}`,
+            {
+              invocationId: intent.invocationId,
+              executionId: context.executionId,
+            },
+            now,
+          ),
+        )
+        .pipe(
+          Effect.mapError(
+            operationalFailure(
+              "SettlementJournal",
+              String(intent.invocationId),
+            ),
+          ),
+        );
     }
 
     const settledAt = yield* clock.now();
@@ -309,7 +345,7 @@ export const settleToolOutcome = (
               materializeResultRef: () =>
                 artifactService.value
                   .store(
-                    new TextEncoder().encode(outcome.observation.text),
+                    new TextEncoder().encode(fullArtifactText),
                     `tool-result:${intent.toolName}`,
                     {
                       invocationId: intent.invocationId,

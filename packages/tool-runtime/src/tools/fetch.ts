@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { boundedJsonObservation, truncateHeadTail } from "../runtime/errors.js";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import { downloadPublicHttp, type NetworkDownload } from "./network-safety.js";
 
@@ -68,18 +69,37 @@ export const makeFetchExecutor = (
           args.format === "raw" || !downloaded.contentType.includes("html")
             ? raw
             : stripHtml(raw);
-        const truncated = content.length > maxChars;
+        const sliced = content.slice(0, maxChars);
+        const slicedTruncated = content.length > maxChars;
+        const fullRawText = JSON.stringify({
+          url: downloaded.finalUrl,
+          content: sliced,
+          contentType: downloaded.contentType,
+          untrustedExternalContent: true,
+          provenance: "ExternalUntrustedWebContent",
+          truncated: slicedTruncated,
+        });
         return {
           settlement: { _tag: "Success" as const },
-          observation: bounded(
-            JSON.stringify({
-              url: downloaded.finalUrl,
-              content: content.slice(0, maxChars),
-              contentType: downloaded.contentType,
-              untrustedExternalContent: true,
-              provenance: "ExternalUntrustedWebContent",
-              truncated,
-            }),
+          observation: boundedJsonObservation(
+            (budget) => {
+              const boundedContent = truncateHeadTail(sliced, budget, {
+                headRatio: 0.5,
+              });
+              const truncated = slicedTruncated || boundedContent.truncated;
+              return {
+                value: {
+                  url: downloaded.finalUrl,
+                  content: boundedContent.text,
+                  contentType: downloaded.contentType,
+                  untrustedExternalContent: true,
+                  provenance: "ExternalUntrustedWebContent",
+                  truncated,
+                },
+                truncated,
+              };
+            },
+            { fullRawText },
           ),
           resultRef: null,
         };

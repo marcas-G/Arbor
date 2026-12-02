@@ -65,13 +65,9 @@ describe("shell tool + policy", () => {
     "python -c 'print(1)'",
     "ls -la; rm file.txt",
     "ls\nrm file.txt",
-    "ls\r\nshutdown now",
     "2>/dev/null dd if=input.bin of=output.bin",
     "FOO=bar dd if=input.bin of=output.bin",
     "bash -c 'sudo rm -rf /'",
-    "s'u'do rm -rf /",
-    "r'm' -rf /",
-    "& 'sudo' rm -rf /",
     "setsid 'bash' /tmp/payload.sh",
     "Get-ChildItem . | ForEach-Object { Invoke-Expression 'sudo rm -rf /' }",
     "Get-Content ../outside.txt",
@@ -92,6 +88,10 @@ describe("shell tool + policy", () => {
     "shutdown now",
     "reboot",
     "rm -rf /tmp",
+    "ls\r\nshutdown now",
+    "s'u'do rm -rf /",
+    "r'm' -rf /",
+    "& 'sudo' rm -rf /",
   ])("denies a direct hard-danger simple command %s", (command) => {
     expect(shellPolicy(command), command).toBe("Deny");
   });
