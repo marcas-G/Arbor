@@ -71,6 +71,7 @@
     "check:naming": "node scripts/governance/check-semantic-naming.mjs",
     "check:naming:full": "node scripts/governance/check-semantic-naming.mjs --full",
     "check:reachability": "node scripts/governance/analyze-reachability.mjs --summary",
+    "audit:architecture": "node scripts/governance/generate-architecture-audit.mjs",
     "check:revdep": "rev-dep circular --ignore-type-imports",
     "check:knip": "knip",
     "check:knip:prod": "knip --production",

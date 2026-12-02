@@ -1,168 +1,897 @@
 {
-  "schema": "arbor/architecture-audit/business-call-chains/v1",
-  "commit": "bec2b098",
-  "methodology": "Static call-path & package/service/transaction-boundary trace from HTTP Transport through Application Gateway, Authority Resolver, Runtime, Ports, and SQLite Adapters (paired with Effect R-channel context-width measurements).",
+  "auditMetadata": {
+    "commit": "1ebb5e1f4a3851c7e3def0e9b97398e73b311042",
+    "shortCommit": "1ebb5e1f",
+    "branch": "feat/knip-reachability-analysis",
+    "generatedAt": "2026-12-02T11:06:00.194Z",
+    "reproduceCommand": "pnpm audit:architecture",
+    "scope": {
+      "includedProductionGlobs": [
+        "packages/*/src/**/*.{ts,tsx,mjs}",
+        "adapters/*/src/**/*.{ts,tsx,mjs}",
+        "apps/*/src/**/*.{ts,tsx,mjs}"
+      ],
+      "includedTestAndToolingGlobs": [
+        "tests/**/*.{ts,tsx,mjs}",
+        "packages/*/test/**/*.ts",
+        "adapters/*/test/**/*.ts",
+        "apps/*/test/**/*.{ts,tsx}",
+        "scripts/**/*.{mjs,js,ts}"
+      ],
+      "excludedGlobs": [
+        "**/dist/**",
+        "**/coverage/**",
+        "apps/web/public/**",
+        "tests/fixtures/**"
+      ],
+      "excludedTestOnlyPackages": [
+        "packages/testkit",
+        "adapters/provider-fake",
+        "adapters/provider-testecho"
+      ],
+      "declaredProductionEntrypoints": [
+        "apps/single-workspace/src/main.ts",
+        "apps/single-workspace/src/index.ts",
+        "apps/single-workspace/src/schema-upgrade.ts",
+        "apps/single-workspace/src/retry-verification-origin-backfill.ts",
+        "apps/single-workspace/src/maintenance/restore-drill.ts",
+        "apps/single-workspace/src/maintenance/storage-assessment-harness.ts",
+        "apps/single-workspace/src/maintenance/inbox-rebuild-operator.ts",
+        "apps/single-workspace/src/maintenance/user-db-migrator.ts",
+        "apps/single-workspace/src/maintenance/user-data-backup.ts",
+        "apps/single-workspace/src/runtime/resource-boundary-shrink-ops.ts",
+        "apps/single-workspace/src/sandbox/sandbox-linux-capability.ts",
+        "apps/single-workspace/src/sandbox/sandbox-authority-default.ts",
+        "apps/single-workspace/src/settings/external-service-settings.ts",
+        "apps/single-workspace/src/settings/provider-config.ts",
+        "apps/single-workspace/src/transport/linux-environment-install.ts",
+        "apps/single-workspace/src/transport/linux-sandbox-checks.ts",
+        "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
+        "apps/single-workspace/src/transport/network-proxy-helper.ts",
+        "apps/single-workspace/src/transport/network-proxy-helper.mjs",
+        "apps/single-workspace/src/transport/git-credential-helper.mjs",
+        "apps/web/src/main.tsx",
+        "scripts/cli/start-user.mjs"
+      ]
+    },
+    "toolVersions": {
+      "node": "v24.21.0",
+      "typescript": "7.0.2",
+      "babelParser": "7.29.15",
+      "biome": "2.5.14",
+      "jscpd": "5.4.3",
+      "knip": "^6.49.0",
+      "revDep": "rev-dep version 3.4.0",
+      "astGrep": "ast-grep 0.51.3"
+    },
+    "coverage": {
+      "totalTrackedFiles": 2495,
+      "totalCodeFiles": 2203,
+      "parsedCodeFiles": 2203,
+      "totalProdSrcFiles": 963,
+      "prodFileReachableSrcFiles": 940,
+      "declaredProdEntrypoints": 22,
+      "missingProdEntrypoints": 0
+    },
+    "diagnostics": {
+      "parseErrorCount": 0,
+      "parseErrors": [],
+      "unresolvedRelativeImportCount": 1,
+      "unresolvedRelativeImports": [
+        {
+          "from": "apps/single-workspace/test/writer-lock-holder.mjs",
+          "specifier": "../../../node_modules/effect/dist/Effect.js"
+        }
+      ],
+      "dynamicNonLiteralImportCount": 16
+    }
+  },
+  "schema": "arbor/architecture-audit/business-call-chains/v2",
+  "summary": {
+    "totalChainsAnalyzed": 14,
+    "staticInferredChains": 14,
+    "runtimeTracedChains": 0
+  },
+  "methodology": {
+    "staticVsRuntime": "All 14 chains are statically verified against existing files (fail-closed) and measured from AST/source call sites. Runtime SQL/transaction counts are explicitly marked Unknown rather than fabricated."
+  },
   "chains": [
     {
-      "name": "AssignWork (Command -> Work Creation -> Scheduler Readmission)",
-      "entrypoint": "apps/single-workspace/src/transport/http.ts (POST /commands)",
+      "id": "create-project",
+      "name": "CreateProject (项目创建)",
+      "evidenceType": "static-inferred",
       "hops": [
         {
-          "layer": "Transport",
-          "package": "apps/single-workspace",
           "file": "apps/single-workspace/src/transport/http.ts",
-          "role": "Parse HTTP request & authenticate Principal"
-        },
-        {
-          "layer": "Gateway",
-          "package": "packages/application",
-          "file": "packages/application/src/gateway.ts",
-          "role": "Idempotency check, transaction open, command dispatch"
-        },
-        {
-          "layer": "Registry",
           "package": "apps/single-workspace",
-          "file": "apps/single-workspace/src/registry.ts",
-          "role": "4-layer stacked CommandHandlerRegistry dispatch (42 services in R)"
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Authority",
+          "file": "packages/application/src/gateway.ts",
           "package": "packages/application",
-          "file": "packages/application/src/authority-resolver/governance-commands.ts",
-          "role": "Resolve AssignWorkAuthority (Parent/Human ceiling & workspace ownership)"
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Handler",
+          "file": "packages/application/src/commands/create-project.ts",
           "package": "packages/application",
-          "file": "packages/application/src/commands/assign-work.ts",
-          "role": "Validate target workspace, approval evidence, create Work + emit journal event"
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Persistence",
+          "file": "adapters/persistence-sqlite/src/project-repository.ts",
           "package": "adapters/persistence-sqlite",
-          "file": "adapters/persistence-sqlite/src/work-repository.ts",
-          "role": "Persist Work row & DomainEventJournal inside TransactionScope"
-        },
-        {
-          "layer": "Scheduler",
-          "package": "packages/execution-runtime",
-          "file": "packages/execution-runtime/src/scheduler.ts",
-          "role": "Wake consumer -> DependencyAwareRunnableWorkSourceLive -> evaluateAndSelect"
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 2
         }
       ],
-      "metrics": {
-        "callDepth": 7,
-        "packageHops": 4,
-        "serviceHops": 9,
-        "transactions": 2,
-        "repeatedStateReads": "Workspace + Work rows read in AuthorityResolver, re-read in AssignWork handler, and re-queried in RunnableWorkSource admission.",
-        "repeatedAuthorization": "Moderate — AuthorityResolver checks Workspace ownership/ceiling; AssignWork handler separately re-validates approval evidence & target binding.",
-        "passThroughNodes": [
-          "apps/single-workspace/src/registry.ts (wraps P2 -> P1 -> base CommandHandlerRegistry)"
-        ],
-        "asyncBoundaries": 2
+      "staticMetrics": {
+        "callDepth": 4,
+        "packageHops": 3,
+        "distinctDirectServices": 10,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 2,
+        "staticAsyncEffectBoundaries": 15,
+        "filesPerformingStateReads": 1
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
       }
     },
     {
-      "name": "AcceptWorkOutcome (v2.0 Atomic Single-Transaction Closure)",
-      "entrypoint": "apps/single-workspace/src/transport/http.ts (POST /commands)",
+      "id": "create-child-workspace",
+      "name": "CreateChildWorkspace (子工作区创建)",
+      "evidenceType": "static-inferred",
       "hops": [
         {
-          "layer": "Transport",
-          "package": "apps/single-workspace",
           "file": "apps/single-workspace/src/transport/http.ts",
-          "role": "HTTP envelope decode & Principal auth"
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Gateway",
-          "package": "packages/application",
           "file": "packages/application/src/gateway.ts",
-          "role": "Idempotency & TransactionPort boundary"
+          "package": "packages/application",
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Authority",
-          "package": "packages/application",
           "file": "packages/application/src/authority-resolver/governance-commands.ts",
-          "role": "Resolve AcceptanceAuthority (Human-only for Root, Parent for Child)"
-        },
-        {
-          "layer": "Handler",
           "package": "packages/application",
-          "file": "packages/application/src/commands/accept-complete.ts",
-          "role": "Verify PASS Verification + changeset scope guard + atomically complete Work"
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Persistence",
+          "file": "packages/application/src/commands/create-child-workspace.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/workspace-repository.ts",
           "package": "adapters/persistence-sqlite",
-          "file": "adapters/persistence-sqlite/src/work-repository.ts",
-          "role": "Single-transaction Acceptance record + Work lifecycle -> Completed + Journal"
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 1
         }
       ],
-      "metrics": {
+      "staticMetrics": {
         "callDepth": 5,
         "packageHops": 3,
-        "serviceHops": 7,
-        "transactions": 1,
-        "repeatedStateReads": "Low — improved significantly in v2.0 convergence (#176) by retiring completionConsumerDaemon and collapsing Acceptance + Completion into 1 transaction.",
-        "repeatedAuthorization": "Low — single AuthorityResolver check + changeset boundary guard in handler.",
-        "passThroughNodes": [
-          "apps/single-workspace/src/registry.ts (registry wrapper)"
-        ],
-        "asyncBoundaries": 1
+        "distinctDirectServices": 10,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 1,
+        "staticAsyncEffectBoundaries": 15,
+        "filesPerformingStateReads": 2
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
       }
     },
     {
-      "name": "ExecuteAdmittedTool (Tool Admission -> Approval -> Sandbox -> Settlement)",
-      "entrypoint": "packages/agent-runtime/src/agent-loop-actions.ts",
+      "id": "assign-work",
+      "name": "AssignWork (任务分配)",
+      "evidenceType": "static-inferred",
       "hops": [
         {
-          "layer": "Agent Loop",
-          "package": "packages/agent-runtime",
-          "file": "packages/agent-runtime/src/agent-loop-actions.ts",
-          "role": "Dispatch model tool call with TurnProfile & step fencing"
-        },
-        {
-          "layer": "Tool Runtime",
-          "package": "packages/tool-runtime",
-          "file": "packages/tool-runtime/src/runtime.ts",
-          "role": "Admit tool intent, check WorkspacePermissionMode (Plan/Ask/Bypass), 22 services in R"
-        },
-        {
-          "layer": "Approval Gate",
+          "file": "apps/single-workspace/src/transport/http.ts",
           "package": "apps/single-workspace",
-          "file": "apps/single-workspace/src/executable-tool-handler.ts",
-          "role": "Materialize SandboxProcessPolicy & check/create ExecutableApproval (21 services in R)"
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Sandbox Execution",
-          "package": "packages/tool-runtime",
-          "file": "packages/tool-runtime/src/runtime/execute-admitted-tool.ts",
-          "role": "Open scoped sandbox handle, run executor / bwrap process, guarantee close"
+          "file": "packages/application/src/gateway.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Native Sandbox",
-          "package": "adapters/sandbox-native-posix",
-          "file": "adapters/sandbox-native-posix/src/index.ts",
-          "role": "Validate qualification tuple, launch bwrap + seccomp + V2 network broker"
+          "file": "apps/single-workspace/src/registry.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 42,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
         },
         {
-          "layer": "Persistence",
+          "file": "packages/application/src/authority-resolver/governance-commands.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/assign-work.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/work-repository.ts",
           "package": "adapters/persistence-sqlite",
-          "file": "adapters/persistence-sqlite/src/tool-invocations.ts",
-          "role": "Persist invocation settlement & canonical tool observation evidence"
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 1
         }
       ],
-      "metrics": {
+      "staticMetrics": {
+        "callDepth": 6,
+        "packageHops": 3,
+        "distinctDirectServices": 48,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 1,
+        "staticAsyncEffectBoundaries": 13,
+        "filesPerformingStateReads": 3
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "scheduler-admission",
+      "name": "SchedulerAdmission (执行准入)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "apps/single-workspace/src/main/scheduler.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 5,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/execution-runtime/src/scheduler.ts",
+          "package": "packages/execution-runtime",
+          "directYieldServiceCount": 5,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "apps/single-workspace/src/runtime/dependency-aware-runnable-work-source.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 11,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/work-readmission-gate.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/execution.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 6
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 5,
+        "packageHops": 3,
+        "distinctDirectServices": 16,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 6,
+        "staticAsyncEffectBoundaries": 28,
+        "filesPerformingStateReads": 2
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "agent-loop",
+      "name": "AgentLoop (Agent Loop 主循环)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "apps/single-workspace/src/runtime/agent-loop-composition.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/agent-runtime/src/agent-loop-driver.ts",
+          "package": "packages/agent-runtime",
+          "directYieldServiceCount": 12,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/agent-runtime/src/model-decision-service.ts",
+          "package": "packages/agent-runtime",
+          "directYieldServiceCount": 20,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/provider-runtime/src/runtime.ts",
+          "package": "packages/provider-runtime",
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/agent-loop-steps.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 5,
+        "packageHops": 4,
+        "distinctDirectServices": 34,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 0,
+        "staticAsyncEffectBoundaries": 31,
+        "filesPerformingStateReads": 1
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "tool-invocation",
+      "name": "ExecuteAdmittedTool (工具调用与审批)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "packages/agent-runtime/src/agent-loop-actions.ts",
+          "package": "packages/agent-runtime",
+          "directYieldServiceCount": 2,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/tool-runtime/src/runtime.ts",
+          "package": "packages/tool-runtime",
+          "directYieldServiceCount": 22,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "apps/single-workspace/src/runtime/executable-tool-handler.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 21,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/tool-runtime/src/runtime/execute-admitted-tool.ts",
+          "package": "packages/tool-runtime",
+          "directYieldServiceCount": 1,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/sandbox-native-posix/src/index.ts",
+          "package": "adapters/sandbox-native-posix",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/tool-invocations.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 3
+        }
+      ],
+      "staticMetrics": {
         "callDepth": 6,
         "packageHops": 5,
-        "serviceHops": 14,
-        "transactions": 3,
-        "repeatedStateReads": "High — Workspace authority/permission chain and sandbox qualification bundle are re-read at tool admission, policy materialization, and pre-launch checks (partly intentional fail-closed defense-in-depth, partly duplicated across executable-tool-handler.ts and sandbox-process-policy-materializer.ts).",
-        "repeatedAuthorization": "High — 3 layers verify workspace boundary/grants (ToolRuntime admission, ExecutableToolHandler policy materialization, NativePosixSandbox qualification gate).",
-        "passThroughNodes": [
-          "apps/single-workspace/src/executable-tool-handler.ts (bridges tool-runtime and sandbox-process-policy-materializer)"
-        ],
-        "asyncBoundaries": 3
+        "distinctDirectServices": 43,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 3,
+        "staticAsyncEffectBoundaries": 18,
+        "filesPerformingStateReads": 1
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "messaging",
+      "name": "SendMessage / SubmitHumanMessage (消息传递)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "apps/single-workspace/src/transport/http.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/gateway.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/submit-human-message.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/send-message.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/human-messages.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 2,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/communication.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 2,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 7
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 6,
+        "packageHops": 3,
+        "distinctDirectServices": 10,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 7,
+        "staticAsyncEffectBoundaries": 28,
+        "filesPerformingStateReads": 2
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "human-intervention",
+      "name": "HumanIntervention (人类干预: SteerWork / ResolveWorkBlocker / GrantPermission)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "apps/single-workspace/src/transport/http.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/gateway.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/steer-work.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "apps/single-workspace/src/runtime/resolve-work-blocker-action.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/grant-permission.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/work-blocker.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 2,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 1
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 6,
+        "packageHops": 3,
+        "distinctDirectServices": 10,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 1,
+        "staticAsyncEffectBoundaries": 16,
+        "filesPerformingStateReads": 4
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "independent-verification",
+      "name": "IndependentVerification (独立验证: Start / Conclude)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "packages/application/src/commands/start-verification.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "apps/single-workspace/src/sandbox/verification-command-environment.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/conclude-verification.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/verification-store.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 2,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 5
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 4,
+        "packageHops": 3,
+        "distinctDirectServices": 2,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 5,
+        "staticAsyncEffectBoundaries": 32,
+        "filesPerformingStateReads": 3
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "accept-work-outcome",
+      "name": "AcceptWorkOutcome (原子验收闭合)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "apps/single-workspace/src/transport/http.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/gateway.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/authority-resolver/governance-commands.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/accept-complete.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/work-repository.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 1
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 5,
+        "packageHops": 3,
+        "distinctDirectServices": 10,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 1,
+        "staticAsyncEffectBoundaries": 13,
+        "filesPerformingStateReads": 2
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "stop-execution",
+      "name": "StopExecution / CancelWork (停止)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "apps/single-workspace/src/transport/http.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/gateway.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/execution-runtime/src/commands/stop-execution.ts",
+          "package": "packages/execution-runtime",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/accept-complete.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/execution.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 6
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 5,
+        "packageHops": 4,
+        "distinctDirectServices": 10,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 6,
+        "staticAsyncEffectBoundaries": 25,
+        "filesPerformingStateReads": 3
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "startup-recovery",
+      "name": "StartupRecovery (崩溃恢复与租约回收)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "apps/single-workspace/src/main/daemon.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 11,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/execution-runtime/src/recovery.ts",
+          "package": "packages/execution-runtime",
+          "directYieldServiceCount": 13,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/agent-runtime/src/decision/startup-recovery.ts",
+          "package": "packages/agent-runtime",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/lease.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 2,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 4,
+        "packageHops": 4,
+        "distinctDirectServices": 22,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 0,
+        "staticAsyncEffectBoundaries": 15,
+        "filesPerformingStateReads": 2
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "retry-work-and-verification",
+      "name": "RetryWorkExecution / RetryVerification (重试)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "apps/single-workspace/src/transport/http.ts",
+          "package": "apps/single-workspace",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/gateway.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 8,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/retry-work-execution.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/application/src/commands/retry-verification.ts",
+          "package": "packages/application",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/work-readmission-gate.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 3,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 5,
+        "packageHops": 3,
+        "distinctDirectServices": 11,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 0,
+        "staticAsyncEffectBoundaries": 10,
+        "filesPerformingStateReads": 3
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
+      }
+    },
+    {
+      "id": "context-compaction",
+      "name": "CompactionCoordinator (上下文压缩)",
+      "evidenceType": "static-inferred",
+      "hops": [
+        {
+          "file": "packages/agent-runtime/src/compaction-coordinator.ts",
+          "package": "packages/agent-runtime",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/model-context/src/compaction.ts",
+          "package": "packages/model-context",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "packages/agent-runtime/src/checkpoint/conversation/compaction.ts",
+          "package": "packages/agent-runtime",
+          "directYieldServiceCount": 0,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 0
+        },
+        {
+          "file": "adapters/persistence-sqlite/src/conversation-checkpoint-owner.ts",
+          "package": "adapters/persistence-sqlite",
+          "directYieldServiceCount": 2,
+          "staticTransactionSites": 0,
+          "staticSqlTemplateSites": 1
+        }
+      ],
+      "staticMetrics": {
+        "callDepth": 4,
+        "packageHops": 3,
+        "distinctDirectServices": 2,
+        "staticTransactionCallSites": 0,
+        "staticSqlTemplateCallSites": 1,
+        "staticAsyncEffectBoundaries": 13,
+        "filesPerformingStateReads": 0
+      },
+      "runtimeMetrics": {
+        "status": "Unknown (not runtime-traced in static audit run)",
+        "measuredSqlQueries": "Unknown",
+        "measuredTransactions": "Unknown",
+        "measuredWallTimeMs": "Unknown"
       }
     }
   ]

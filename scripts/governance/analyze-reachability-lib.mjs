@@ -7,22 +7,78 @@ const PROD_SRC_RE =
   /^(?:packages|adapters|apps)\/[^/]+\/src\/.+\.(?:ts|tsx|mjs)$/u;
 const TEST_FILE_RE = /^(?:tests\/|(?:packages|adapters|apps)\/[^/]+\/test\/)/u;
 
+export const DEFAULT_EXCLUDED_PACKAGES = [
+  "packages/testkit",
+  "adapters/provider-fake",
+  "adapters/provider-testecho",
+];
+
+/**
+ * Canonical production entrypoints (verified fail-closed against trackedFiles).
+ * Any missing entrypoint causes an explicit error instead of silent omission.
+ */
+export const DEFAULT_PRODUCTION_ENTRYPOINTS = [
+  "apps/single-workspace/src/main.ts",
+  "apps/single-workspace/src/index.ts",
+  "apps/single-workspace/src/schema-upgrade.ts",
+  "apps/single-workspace/src/retry-verification-origin-backfill.ts",
+  "apps/single-workspace/src/maintenance/restore-drill.ts",
+  "apps/single-workspace/src/maintenance/storage-assessment-harness.ts",
+  "apps/single-workspace/src/maintenance/inbox-rebuild-operator.ts",
+  "apps/single-workspace/src/maintenance/user-db-migrator.ts",
+  "apps/single-workspace/src/maintenance/user-data-backup.ts",
+  "apps/single-workspace/src/runtime/resource-boundary-shrink-ops.ts",
+  "apps/single-workspace/src/sandbox/sandbox-linux-capability.ts",
+  "apps/single-workspace/src/sandbox/sandbox-authority-default.ts",
+  "apps/single-workspace/src/settings/external-service-settings.ts",
+  "apps/single-workspace/src/settings/provider-config.ts",
+  "apps/single-workspace/src/transport/linux-environment-install.ts",
+  "apps/single-workspace/src/transport/linux-sandbox-checks.ts",
+  "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
+  "apps/single-workspace/src/transport/network-proxy-helper.ts",
+  "apps/single-workspace/src/transport/network-proxy-helper.mjs",
+  "apps/single-workspace/src/transport/git-credential-helper.mjs",
+  "apps/web/src/main.tsx",
+  "scripts/cli/start-user.mjs",
+];
+
 /**
  * Parse a TypeScript/JavaScript/TSX file using @babel/parser.
- * Pure JS — runs identically on pre-AVX2 CPUs and GitHub-hosted runners.
+ * Records all syntax/parse errors explicitly instead of silently ignoring them.
  */
 export function parseModuleAst(source, filePath) {
   const isTsx = filePath.endsWith(".tsx") || filePath.endsWith(".jsx");
-  return babelParse(source, {
-    sourceType: "module",
-    errorRecovery: true,
-    plugins: [
-      "typescript",
-      ...(isTsx ? ["jsx"] : []),
-      "decorators-legacy",
-      "importAttributes",
-    ],
-  });
+  try {
+    const ast = babelParse(source, {
+      sourceType: "module",
+      errorRecovery: true,
+      plugins: [
+        "typescript",
+        ...(isTsx ? ["jsx"] : []),
+        "decorators-legacy",
+        "importAttributes",
+      ],
+    });
+    const parseErrors = (ast.errors || []).map((err) => ({
+      filePath,
+      message: err.message || String(err),
+      line: err.loc?.line ?? null,
+      column: err.loc?.column ?? null,
+    }));
+    return { ast, parseErrors };
+  } catch (err) {
+    return {
+      ast: { type: "File", program: { type: "Program", body: [] } },
+      parseErrors: [
+        {
+          filePath,
+          message: err?.message || String(err),
+          line: err?.loc?.line ?? null,
+          column: err?.loc?.column ?? null,
+        },
+      ],
+    };
+  }
 }
 
 /**
@@ -36,6 +92,8 @@ export function resolveRelativeImport(fromFile, specifier, trackedSet) {
   );
   const candidates = [
     base,
+    base.replace(/\/dist\//u, "/src/").replace(/\.js$/u, ".ts"),
+    base.replace(/\/dist\//u, "/src/").replace(/\.js$/u, ".tsx"),
     base.replace(/\.js$/u, ".ts"),
     base.replace(/\.js$/u, ".tsx"),
     base.replace(/\.jsx$/u, ".tsx"),
@@ -55,7 +113,7 @@ export function resolveRelativeImport(fromFile, specifier, trackedSet) {
 }
 
 /**
- * Extract package name from a bare import specifier (e.g. "@arbor/domain/foo" -> "@arbor/domain").
+ * Extract package name from a bare import specifier.
  */
 export function barePackageName(specifier) {
   if (
@@ -73,7 +131,7 @@ export function barePackageName(specifier) {
   return specifier.split("/")[0];
 }
 
-function walkAst(node, visit) {
+export function walkAst(node, visit) {
   if (!node || typeof node !== "object") return;
   visit(node);
   for (const key of Object.keys(node)) {
@@ -99,7 +157,7 @@ function walkAst(node, visit) {
   }
 }
 
-function getMemberCalleeName(callee) {
+export function getMemberCalleeName(callee) {
   if (!callee) return null;
   if (callee.type === "MemberExpression" && !callee.computed) {
     const obj =
@@ -113,9 +171,6 @@ function getMemberCalleeName(callee) {
 
 function isContextServiceSuperClass(superClass) {
   if (!superClass) return false;
-  // Matches: class Foo extends Context.Service<Foo, Shape>()("id")
-  // AST: CallExpression(callee: CallExpression(callee: MemberExpression(Context.Service)))
-  // or CallExpression(callee: MemberExpression(Context.Tag / ServiceMap.Service))
   let cur = superClass;
   while (
     cur &&
@@ -131,10 +186,9 @@ function isContextServiceSuperClass(superClass) {
   );
 }
 
-function extractLayerProvidedService(initNode) {
+function extractLayerInfo(initNode) {
   if (!initNode) return null;
   let cur = initNode;
-  // Unwrap `.pipe(...)` chains: Layer.effect(Port, ...).pipe(...)
   while (
     cur?.type === "CallExpression" &&
     cur.callee?.type === "MemberExpression" &&
@@ -142,14 +196,13 @@ function extractLayerProvidedService(initNode) {
   ) {
     cur = cur.callee.object;
   }
-  // Unwrap arrow functions returning Layer.effect(Port, ...)
   if (cur?.type === "ArrowFunctionExpression" && cur.body) {
     if (cur.body.type !== "BlockStatement") {
-      return extractLayerProvidedService(cur.body);
+      return extractLayerInfo(cur.body);
     }
     for (const stmt of cur.body.body) {
       if (stmt.type === "ReturnStatement" && stmt.argument) {
-        const found = extractLayerProvidedService(stmt.argument);
+        const found = extractLayerInfo(stmt.argument);
         if (found) return found;
       }
     }
@@ -165,7 +218,11 @@ function extractLayerProvidedService(initNode) {
   ) {
     const firstArg = cur.arguments?.[0];
     if (firstArg?.type === "Identifier") {
-      return { kind: calleeName, serviceName: firstArg.name };
+      return {
+        kind: calleeName,
+        serviceName: firstArg.name,
+        dynamic: false,
+      };
     }
   }
   if (
@@ -174,115 +231,211 @@ function extractLayerProvidedService(initNode) {
     calleeName === "Layer.provide" ||
     calleeName === "Layer.provideMerge" ||
     calleeName === "Layer.unwrap" ||
-    calleeName === "Layer.fresh"
+    calleeName === "Layer.fresh" ||
+    calleeName === "Layer.suspend"
   ) {
-    return { kind: calleeName, serviceName: null };
+    return {
+      kind: calleeName,
+      serviceName: null,
+      dynamic: calleeName === "Layer.unwrap" || calleeName === "Layer.suspend",
+    };
   }
   return null;
 }
 
 /**
- * Analyze a single module's AST for imports, exports, Effect Ports/Services,
- * Effect Layers, and Effect service consumption/provision sites.
+ * Analyze a single module's AST with explicit tracking of:
+ * - value vs type-only imports (including aliases: local -> imported)
+ * - barrel re-exports (named & star)
+ * - dynamic imports (static string vs non-literal dynamic expression)
+ * - Effect Ports, Layers, function-level yield* consumers, and providers
+ * - parse errors
  */
 export function analyzeModule(source, filePath) {
-  const ast = parseModuleAst(source, filePath);
-  const relativeImports = [];
+  const { ast, parseErrors } = parseModuleAst(source, filePath);
+
+  const imports = []; // { source, isTypeOnly, isDynamic, specifiers: [{ imported, local, isTypeOnly }] }
+  const reExports = []; // { source, isStar, isTypeOnly, specifiers: [{ local, exported }] }
+  const localAliasToImported = new Map(); // localIdent -> { imported, source, isTypeOnly }
+  const exports = []; // { name, localName, kind, line, isDeprecated, isLegacy }
+  const effectPorts = []; // { name, filePath, line }
+  const effectLayers = []; // { name, filePath, line, kind, providedService, dynamic, directYieldServices, composedLayers }
+  const functionEffectDeps = []; // { name, filePath, line, directYieldServices, hasDynamicProvide }
+  const serviceConsumers = new Set();
+  const serviceProviders = new Set();
+  const dynamicNonLiteralImports = [];
   const bareImports = new Set();
-  const importedNames = new Set();
-  const exports = []; // { name, kind, isReExport, isDeprecated, isLegacy }
-  const effectPorts = []; // { name, filePath }
-  const effectLayers = []; // { name, filePath, kind, providedService }
-  const serviceConsumers = new Set(); // Port identifier names consumed via yield* / serviceOption / get
-  const serviceProviders = new Set(); // Port identifier names provided via Layer.effect/succeed/scoped/sync or provideService
+  const valueBareImports = new Set();
 
-  const hasDeprecatedComment = (node) => {
-    const comments = node.leadingComments || [];
-    return comments.some((c) => /@deprecated/iu.test(c.value));
-  };
+  const hasDeprecatedComment = (node) =>
+    (node.leadingComments || []).some((c) => /@deprecated/iu.test(c.value));
 
+  // First pass: collect top-level imports & exports
   for (const stmt of ast.program.body) {
     if (stmt.type === "ImportDeclaration") {
       const spec = stmt.source.value;
-      if (spec.startsWith(".")) {
-        relativeImports.push(spec);
-      } else {
-        const pkg = barePackageName(spec);
-        if (pkg) bareImports.add(pkg);
+      const declTypeOnly = stmt.importKind === "type";
+      const pkg = barePackageName(spec);
+      if (pkg) {
+        bareImports.add(pkg);
+        if (!declTypeOnly) valueBareImports.add(pkg);
       }
+      const specifiers = [];
       for (const s of stmt.specifiers || []) {
         if (s.type === "ImportSpecifier") {
-          const importedName =
+          const imported =
             s.imported.type === "Identifier"
               ? s.imported.name
               : s.imported.value;
-          importedNames.add(importedName);
-        } else if (
-          s.type === "ImportDefaultSpecifier" ||
-          s.type === "ImportNamespaceSpecifier"
-        ) {
-          importedNames.add(s.local.name);
+          const local = s.local.name;
+          const isTypeOnly = declTypeOnly || s.importKind === "type";
+          specifiers.push({ imported, local, isTypeOnly });
+          localAliasToImported.set(local, {
+            imported,
+            source: spec,
+            isTypeOnly,
+          });
+        } else if (s.type === "ImportDefaultSpecifier") {
+          specifiers.push({
+            imported: "default",
+            local: s.local.name,
+            isTypeOnly: declTypeOnly,
+          });
+          localAliasToImported.set(s.local.name, {
+            imported: "default",
+            source: spec,
+            isTypeOnly: declTypeOnly,
+          });
+        } else if (s.type === "ImportNamespaceSpecifier") {
+          specifiers.push({
+            imported: "*",
+            local: s.local.name,
+            isTypeOnly: declTypeOnly,
+          });
+          localAliasToImported.set(s.local.name, {
+            imported: "*",
+            source: spec,
+            isTypeOnly: declTypeOnly,
+          });
         }
       }
+      imports.push({
+        source: spec,
+        isTypeOnly: declTypeOnly,
+        isDynamic: false,
+        specifiers,
+      });
     } else if (stmt.type === "ExportAllDeclaration") {
       const spec = stmt.source.value;
-      if (spec.startsWith(".")) relativeImports.push(spec);
-      else {
-        const pkg = barePackageName(spec);
-        if (pkg) bareImports.add(pkg);
-      }
+      const pkg = barePackageName(spec);
+      if (pkg) bareImports.add(pkg);
+      reExports.push({
+        source: spec,
+        isStar: true,
+        isTypeOnly: stmt.exportKind === "type",
+        specifiers: [],
+      });
     } else if (stmt.type === "ExportNamedDeclaration") {
+      const deprecated = hasDeprecatedComment(stmt);
       if (stmt.source) {
         const spec = stmt.source.value;
-        if (spec.startsWith(".")) relativeImports.push(spec);
-        else {
-          const pkg = barePackageName(spec);
-          if (pkg) bareImports.add(pkg);
-        }
+        const pkg = barePackageName(spec);
+        if (pkg) bareImports.add(pkg);
+        const specs = (stmt.specifiers || [])
+          .filter((s) => s.type === "ExportSpecifier")
+          .map((s) => ({
+            local: s.local.name,
+            exported:
+              s.exported.type === "Identifier"
+                ? s.exported.name
+                : s.exported.value,
+          }));
+        reExports.push({
+          source: spec,
+          isStar: false,
+          isTypeOnly: stmt.exportKind === "type",
+          specifiers: specs,
+        });
       }
-      const deprecated = hasDeprecatedComment(stmt);
       if (stmt.declaration) {
         const decl = stmt.declaration;
+        const line = decl.loc?.start.line ?? stmt.loc?.start.line ?? null;
         if (decl.type === "ClassDeclaration" && decl.id) {
           const name = decl.id.name;
           exports.push({
             name,
+            localName: name,
             kind: "class",
-            isReExport: false,
+            line,
             isDeprecated: deprecated,
             isLegacy: /legacy/iu.test(name),
           });
           if (isContextServiceSuperClass(decl.superClass)) {
-            effectPorts.push({ name, filePath });
+            effectPorts.push({ name, filePath, line });
           }
         } else if (decl.type === "FunctionDeclaration" && decl.id) {
           const name = decl.id.name;
           exports.push({
             name,
+            localName: name,
             kind: "function",
-            isReExport: false,
+            line,
             isDeprecated: deprecated,
             isLegacy: /legacy/iu.test(name),
           });
+          const fnDeps = collectFunctionEffectDeps(
+            decl,
+            name,
+            filePath,
+            line,
+            localAliasToImported,
+          );
+          if (fnDeps.directYieldServices.length > 0) {
+            functionEffectDeps.push(fnDeps);
+          }
         } else if (decl.type === "VariableDeclaration") {
           for (const d of decl.declarations) {
             if (d.id?.type === "Identifier") {
               const name = d.id.name;
+              const dLine = d.loc?.start.line ?? line;
               exports.push({
                 name,
+                localName: name,
                 kind: "const",
-                isReExport: false,
+                line: dLine,
                 isDeprecated: deprecated,
                 isLegacy: /legacy/iu.test(name),
               });
-              const layerInfo = extractLayerProvidedService(d.init);
+              const layerInfo = extractLayerInfo(d.init);
+              const fnDeps = collectFunctionEffectDeps(
+                d.init,
+                name,
+                filePath,
+                dLine,
+                localAliasToImported,
+              );
               if (layerInfo || name.endsWith("Live")) {
+                const resolvedProvided = layerInfo?.serviceName
+                  ? (localAliasToImported.get(layerInfo.serviceName)
+                      ?.imported ?? layerInfo.serviceName)
+                  : null;
                 effectLayers.push({
                   name,
                   filePath,
+                  line: dLine,
                   kind: layerInfo?.kind ?? "named-live",
-                  providedService: layerInfo?.serviceName ?? null,
+                  providedService: resolvedProvided,
+                  dynamic: layerInfo?.dynamic ?? false,
+                  directYieldServices: fnDeps.directYieldServices.filter(
+                    (s) => s !== resolvedProvided,
+                  ),
+                  composedLayers: collectReferencedLayerIdentifiers(
+                    d.init,
+                    localAliasToImported,
+                  ),
                 });
+              } else if (fnDeps.directYieldServices.length > 0) {
+                functionEffectDeps.push(fnDeps);
               }
             }
           }
@@ -295,56 +448,73 @@ export function analyzeModule(source, filePath) {
           const name = decl.id.name;
           exports.push({
             name,
+            localName: name,
             kind: "type",
-            isReExport: false,
+            line,
             isDeprecated: deprecated,
             isLegacy: /legacy/iu.test(name),
           });
         }
       }
-      for (const s of stmt.specifiers || []) {
-        if (s.type === "ExportSpecifier") {
-          const exportedName =
-            s.exported.type === "Identifier"
-              ? s.exported.name
-              : s.exported.value;
-          exports.push({
-            name: exportedName,
-            kind: stmt.exportKind === "type" ? "type" : "value",
-            isReExport: Boolean(stmt.source),
-            isDeprecated: deprecated,
-            isLegacy: /legacy/iu.test(exportedName),
-          });
-          if (s.local?.type === "Identifier") {
-            importedNames.add(s.local.name);
+      if (!stmt.source && stmt.specifiers?.length) {
+        for (const s of stmt.specifiers) {
+          if (s.type === "ExportSpecifier") {
+            const exportedName =
+              s.exported.type === "Identifier"
+                ? s.exported.name
+                : s.exported.value;
+            exports.push({
+              name: exportedName,
+              localName: s.local.name,
+              kind: stmt.exportKind === "type" ? "type" : "value",
+              line: s.loc?.start.line ?? null,
+              isDeprecated: deprecated,
+              isLegacy: /legacy/iu.test(exportedName),
+            });
           }
         }
       }
     }
   }
 
-  // Full AST walk for dynamic imports and Effect DI consumers/providers
+  // Second pass: full AST walk for dynamic imports & module-wide Effect DI sites
+  const resolveCanonicalName = (localName) => {
+    const alias = localAliasToImported.get(localName);
+    return alias && alias.imported !== "*" && alias.imported !== "default"
+      ? alias.imported
+      : localName;
+  };
+
   walkAst(ast.program, (node) => {
-    // Dynamic import("...")
     if (node.type === "CallExpression" && node.callee?.type === "Import") {
       const arg = node.arguments?.[0];
       if (arg?.type === "StringLiteral") {
-        if (arg.value.startsWith(".")) relativeImports.push(arg.value);
-        else {
-          const pkg = barePackageName(arg.value);
-          if (pkg) bareImports.add(pkg);
+        const spec = arg.value;
+        const pkg = barePackageName(spec);
+        if (pkg) {
+          bareImports.add(pkg);
+          valueBareImports.add(pkg);
         }
+        imports.push({
+          source: spec,
+          isTypeOnly: false,
+          isDynamic: true,
+          specifiers: [{ imported: "*", local: "*", isTypeOnly: false }],
+        });
+      } else {
+        dynamicNonLiteralImports.push({
+          filePath,
+          line: node.loc?.start.line ?? null,
+        });
       }
     }
-    // yield* Port
     if (
       node.type === "YieldExpression" &&
       node.delegate &&
       node.argument?.type === "Identifier"
     ) {
-      serviceConsumers.add(node.argument.name);
+      serviceConsumers.add(resolveCanonicalName(node.argument.name));
     }
-    // Effect.serviceOption(Port), Context.get(Port), Effect.provideService(Port, ...)
     if (node.type === "CallExpression") {
       const calleeName = getMemberCalleeName(node.callee);
       const arg0 = node.arguments?.[0];
@@ -355,8 +525,12 @@ export function analyzeModule(source, filePath) {
         calleeName === "Context.get" ||
         calleeName === "Context.getOption"
       ) {
-        if (arg0?.type === "Identifier") serviceConsumers.add(arg0.name);
-        if (arg1?.type === "Identifier") serviceConsumers.add(arg1.name);
+        if (arg0?.type === "Identifier") {
+          serviceConsumers.add(resolveCanonicalName(arg0.name));
+        }
+        if (arg1?.type === "Identifier") {
+          serviceConsumers.add(resolveCanonicalName(arg1.name));
+        }
       }
       if (
         calleeName === "Layer.effect" ||
@@ -366,12 +540,14 @@ export function analyzeModule(source, filePath) {
         calleeName === "Effect.provideService" ||
         calleeName === "Effect.provideServiceEffect"
       ) {
-        if (arg0?.type === "Identifier") serviceProviders.add(arg0.name);
+        if (arg0?.type === "Identifier") {
+          serviceProviders.add(resolveCanonicalName(arg0.name));
+        }
         if (
           arg1?.type === "Identifier" &&
           calleeName.startsWith("Effect.provideService")
         ) {
-          serviceProviders.add(arg1.name);
+          serviceProviders.add(resolveCanonicalName(arg1.name));
         }
       }
     }
@@ -379,21 +555,175 @@ export function analyzeModule(source, filePath) {
 
   return {
     filePath,
-    relativeImports,
+    parseErrors,
+    imports,
+    reExports,
+    localAliasToImported,
     bareImports,
-    importedNames,
+    valueBareImports,
     exports,
     effectPorts,
     effectLayers,
+    functionEffectDeps,
     serviceConsumers,
     serviceProviders,
+    dynamicNonLiteralImports,
   };
 }
 
+function collectFunctionEffectDeps(
+  rootNode,
+  name,
+  filePath,
+  line,
+  localAliasToImported,
+) {
+  const services = new Set();
+  let hasDynamicProvide = false;
+  const resolveName = (ident) => {
+    const alias = localAliasToImported.get(ident);
+    return alias && alias.imported !== "*" && alias.imported !== "default"
+      ? alias.imported
+      : ident;
+  };
+  walkAst(rootNode, (node) => {
+    if (
+      node.type === "YieldExpression" &&
+      node.delegate &&
+      node.argument?.type === "Identifier"
+    ) {
+      services.add(resolveName(node.argument.name));
+    }
+    if (node.type === "CallExpression") {
+      const calleeName = getMemberCalleeName(node.callee);
+      const arg0 = node.arguments?.[0];
+      if (
+        (calleeName === "Effect.serviceOption" ||
+          calleeName === "Effect.serviceOptional" ||
+          calleeName === "Context.get" ||
+          calleeName === "Context.getOption") &&
+        arg0?.type === "Identifier"
+      ) {
+        services.add(resolveName(arg0.name));
+      }
+      if (calleeName === "Layer.unwrap" || calleeName === "Layer.suspend") {
+        hasDynamicProvide = true;
+      }
+    }
+  });
+  return {
+    name,
+    filePath,
+    line,
+    directYieldServices: [...services].sort(),
+    hasDynamicProvide,
+  };
+}
+
+function collectReferencedLayerIdentifiers(rootNode, localAliasToImported) {
+  const refs = new Set();
+  walkAst(rootNode, (node) => {
+    if (node.type === "CallExpression") {
+      const calleeName = getMemberCalleeName(node.callee);
+      if (
+        calleeName === "Layer.provide" ||
+        calleeName === "Layer.provideMerge" ||
+        calleeName === "Layer.mergeAll" ||
+        calleeName === "Layer.merge" ||
+        calleeName === "Effect.provide"
+      ) {
+        for (const arg of node.arguments || []) {
+          if (arg.type === "Identifier") {
+            const alias = localAliasToImported.get(arg.name);
+            refs.add(
+              alias && alias.imported !== "*" && alias.imported !== "default"
+                ? alias.imported
+                : arg.name,
+            );
+          } else if (
+            arg.type === "CallExpression" &&
+            arg.callee?.type === "Identifier"
+          ) {
+            const alias = localAliasToImported.get(arg.callee.name);
+            refs.add(
+              alias && alias.imported !== "*" && alias.imported !== "default"
+                ? alias.imported
+                : arg.callee.name,
+            );
+          }
+        }
+      }
+    }
+  });
+  return [...refs].sort();
+}
+
 /**
- * Compute full repository production vs test reachability and Effect DI wiring.
+ * Resolve a symbol exported from a file through barrel re-exports (`export { x } from`, `export * from`).
+ * Returns canonical defining `{ filePath, symbol }` or null if unresolved.
  */
-export function analyzeRepository({ rootDir, trackedFiles }) {
+export function resolveExportOrigin(
+  filePath,
+  symbolName,
+  modules,
+  resolveSpec,
+  visited = new Set(),
+) {
+  const key = `${filePath}::${symbolName}`;
+  if (visited.has(key)) return null;
+  visited.add(key);
+  const mod = modules.get(filePath);
+  if (!mod) return null;
+
+  // Directly declared export in this file
+  if (mod.exports.some((e) => e.name === symbolName)) {
+    return { filePath, symbol: symbolName };
+  }
+  // Named re-export (handles aliases: export { local as exported } from "...")
+  for (const re of mod.reExports) {
+    if (!re.isStar) {
+      const hit = re.specifiers.find((s) => s.exported === symbolName);
+      if (hit) {
+        const target = resolveSpec(filePath, re.source);
+        if (!target) return null;
+        return resolveExportOrigin(
+          target,
+          hit.local,
+          modules,
+          resolveSpec,
+          visited,
+        );
+      }
+    }
+  }
+  // Star re-export (`export * from "..."`)
+  for (const re of mod.reExports) {
+    if (re.isStar) {
+      const target = resolveSpec(filePath, re.source);
+      if (!target) continue;
+      const found = resolveExportOrigin(
+        target,
+        symbolName,
+        modules,
+        resolveSpec,
+        visited,
+      );
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Compute fail-closed 3-level reachability (file, symbol, Effect assembly)
+ * with explicit parse-error and unresolved-import reporting.
+ */
+export function analyzeRepository({
+  rootDir,
+  trackedFiles,
+  productionEntrypoints = DEFAULT_PRODUCTION_ENTRYPOINTS,
+  failOnMissingEntrypoints = true,
+}) {
   const trackedSet = new Set(trackedFiles);
   const codeFiles = trackedFiles.filter(
     (f) => CODE_EXT_RE.test(f) && !f.endsWith(".d.ts"),
@@ -401,6 +731,16 @@ export function analyzeRepository({ rootDir, trackedFiles }) {
   const prodSrcFiles = trackedFiles.filter(
     (f) => PROD_SRC_RE.test(f) && !f.endsWith(".d.ts"),
   );
+
+  // Fail-closed validation of explicit production entrypoints
+  const missingEntrypoints = productionEntrypoints.filter(
+    (e) => !trackedSet.has(e),
+  );
+  if (failOnMissingEntrypoints && missingEntrypoints.length > 0) {
+    throw new Error(
+      `Missing declared production entrypoints (fail-closed): ${missingEntrypoints.join(", ")}`,
+    );
+  }
 
   // Map workspace package name -> dir and entry file
   const workspaces = new Map();
@@ -422,118 +762,183 @@ export function analyzeRepository({ rootDir, trackedFiles }) {
     }
   }
 
-  // Parse all code files
+  const resolveSpec = (fromFile, specifier) => {
+    if (specifier.startsWith(".")) {
+      return resolveRelativeImport(fromFile, specifier, trackedSet);
+    }
+    const pkg = barePackageName(specifier);
+    if (pkg && pkgNameToEntry.has(pkg)) {
+      return pkgNameToEntry.get(pkg);
+    }
+    return null;
+  };
+
+  // Parse all code files and record diagnostics
   const modules = new Map();
-  const adj = new Map();
+  const fileAdj = new Map();
+  const parseErrors = [];
+  const unresolvedRelativeImports = [];
+  const dynamicNonLiteralImports = [];
+
   for (const f of codeFiles) {
     let source;
     try {
       source = readFileSync(join(rootDir, f), "utf8");
-    } catch {
+    } catch (err) {
+      parseErrors.push({
+        filePath: f,
+        message: `Read error: ${String(err)}`,
+        line: null,
+        column: null,
+      });
       continue;
     }
     const mod = analyzeModule(source, f);
     modules.set(f, mod);
+    parseErrors.push(...mod.parseErrors);
+    dynamicNonLiteralImports.push(...mod.dynamicNonLiteralImports);
+
     const edges = new Set();
-    for (const rel of mod.relativeImports) {
-      const target = resolveRelativeImport(f, rel, trackedSet);
-      if (target) edges.add(target);
+    for (const imp of mod.imports) {
+      const target = resolveSpec(f, imp.source);
+      if (target) {
+        edges.add(target);
+      } else if (imp.source.startsWith(".")) {
+        unresolvedRelativeImports.push({ from: f, specifier: imp.source });
+      }
     }
-    for (const pkgName of mod.bareImports) {
-      const entry = pkgNameToEntry.get(pkgName);
-      if (entry) edges.add(entry);
+    for (const re of mod.reExports) {
+      const target = resolveSpec(f, re.source);
+      if (target) {
+        edges.add(target);
+      } else if (re.source.startsWith(".")) {
+        unresolvedRelativeImports.push({ from: f, specifier: re.source });
+      }
     }
-    adj.set(f, edges);
+    // Also discover CLI dynamic `apps/single-workspace/dist/*.js` string loads
+    if (f.startsWith("scripts/cli/")) {
+      for (const m of source.matchAll(
+        /apps\/single-workspace\/dist\/([A-Za-z0-9_/-]+)\.js/gu,
+      )) {
+        const candidate = `apps/single-workspace/src/${m[1]}.ts`;
+        if (trackedSet.has(candidate)) edges.add(candidate);
+      }
+    }
+    fileAdj.set(f, edges);
   }
 
-  // Production entrypoints (applications, bins, CLI ops, helpers — NOT package barrels alone)
-  const prodEntrypoints = new Set(
-    [
-      "apps/single-workspace/src/main.ts",
-      "apps/single-workspace/src/index.ts",
-      "apps/single-workspace/src/schema-upgrade.ts",
-      "apps/single-workspace/src/restore-drill.ts",
-      "apps/single-workspace/src/storage-assessment-harness.ts",
-      "apps/single-workspace/src/inbox-rebuild-operator.ts",
-      "apps/single-workspace/src/resource-boundary-shrink-ops.ts",
-      "apps/single-workspace/src/user-db-migrator.ts",
-      "apps/single-workspace/src/transport/linux-environment-install.ts",
-      "apps/single-workspace/src/transport/linux-sandbox-checks.ts",
-      "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
-      "apps/single-workspace/src/transport/network-proxy-helper.ts",
-      "apps/single-workspace/src/transport/network-proxy-helper.mjs",
-      "apps/single-workspace/src/transport/git-credential-helper.mjs",
-      "apps/web/src/main.tsx",
-      "scripts/cli/start-user.mjs",
-    ].filter((f) => trackedSet.has(f)),
+  const validProdEntries = productionEntrypoints.filter((e) =>
+    trackedSet.has(e),
+  );
+  const testEntrypoints = codeFiles.filter(
+    (f) => TEST_FILE_RE.test(f) || f.startsWith("scripts/"),
   );
 
-  // Test & tooling entrypoints
-  const testEntrypoints = new Set(
-    codeFiles.filter((f) => TEST_FILE_RE.test(f) || f.startsWith("scripts/")),
-  );
-
-  // BFS from production entrypoints
-  const bfs = (seeds) => {
+  // Level 1: File-level BFS reachability
+  const bfsFiles = (seeds) => {
     const visited = new Set();
     const queue = [...seeds];
     while (queue.length > 0) {
       const cur = queue.pop();
       if (visited.has(cur)) continue;
       visited.add(cur);
-      for (const nxt of adj.get(cur) ?? []) {
+      for (const nxt of fileAdj.get(cur) ?? []) {
         if (!visited.has(nxt)) queue.push(nxt);
       }
     }
     return visited;
   };
 
-  const prodReachable = bfs(prodEntrypoints);
-  const allReachable = bfs([...prodEntrypoints, ...testEntrypoints]);
+  const prodFileReachable = bfsFiles(validProdEntries);
+  const allFileReachable = bfsFiles([...validProdEntries, ...testEntrypoints]);
 
-  // 1. Unused files & test-only production files
-  const unusedProdFiles = prodSrcFiles
-    .filter((f) => !allReachable.has(f) && !f.startsWith("packages/testkit/"))
-    .sort();
-  const testOnlyProdFiles = prodSrcFiles
-    .filter(
-      (f) =>
-        !prodReachable.has(f) &&
-        allReachable.has(f) &&
-        !f.startsWith("packages/testkit/") &&
-        !f.startsWith("adapters/provider-fake/") &&
-        !f.startsWith("adapters/provider-testecho/"),
-    )
-    .sort();
+  // Level 2: Symbol-level reachability (resolving aliases & barrel re-exports)
+  const prodValueSymbols = new Set(); // "originFile::symbol"
+  const prodTypeSymbols = new Set();
+  const testValueSymbols = new Set();
+  const testTypeSymbols = new Set();
 
-  // 2. Effect DI Port & Layer wiring analysis
+  for (const [filePath, mod] of modules) {
+    const inProd = prodFileReachable.has(filePath);
+    const inTest = !inProd && allFileReachable.has(filePath);
+    if (!inProd && !inTest) continue;
+
+    for (const imp of mod.imports) {
+      const target = resolveSpec(filePath, imp.source);
+      if (!target) continue;
+      for (const s of imp.specifiers) {
+        if (s.imported === "*" || s.imported === "default") {
+          const key = `${target}::${s.imported}`;
+          if (inProd) {
+            (s.isTypeOnly ? prodTypeSymbols : prodValueSymbols).add(key);
+          } else {
+            (s.isTypeOnly ? testTypeSymbols : testValueSymbols).add(key);
+          }
+          continue;
+        }
+        const origin = resolveExportOrigin(
+          target,
+          s.imported,
+          modules,
+          resolveSpec,
+        );
+        const key = origin
+          ? `${origin.filePath}::${origin.symbol}`
+          : `${target}::${s.imported}`;
+        if (inProd) {
+          (s.isTypeOnly ? prodTypeSymbols : prodValueSymbols).add(key);
+        } else {
+          (s.isTypeOnly ? testTypeSymbols : testValueSymbols).add(key);
+        }
+      }
+    }
+  }
+
+  // Level 3: Effect DI Assembly reachability
   const allPorts = [];
   const allLayers = [];
   const prodConsumers = new Set();
   const prodProviders = new Set();
   const testConsumers = new Set();
   const testProviders = new Set();
-  const prodImportedNames = new Set();
-  const testImportedNames = new Set();
+  const prodComposedLayerRefs = new Set();
 
   for (const [filePath, mod] of modules) {
-    const inProd = prodReachable.has(filePath);
-    const inTest = !inProd && allReachable.has(filePath);
+    const inProd = prodFileReachable.has(filePath);
+    const inTest = !inProd && allFileReachable.has(filePath);
     for (const p of mod.effectPorts) allPorts.push(p);
-    for (const l of mod.effectLayers) allLayers.push(l);
+    for (const l of mod.effectLayers) {
+      allLayers.push({ ...l, fileInProd: inProd });
+      if (inProd) {
+        for (const r of l.composedLayers) prodComposedLayerRefs.add(r);
+      }
+    }
     if (inProd) {
       for (const c of mod.serviceConsumers) prodConsumers.add(c);
       for (const p of mod.serviceProviders) prodProviders.add(p);
-      for (const n of mod.importedNames) prodImportedNames.add(n);
     } else if (inTest) {
       for (const c of mod.serviceConsumers) testConsumers.add(c);
       for (const p of mod.serviceProviders) testProviders.add(p);
-      for (const n of mod.importedNames) testImportedNames.add(n);
     }
   }
 
+  const isExcludedPkg = (f) =>
+    DEFAULT_EXCLUDED_PACKAGES.some((prefix) => f.startsWith(`${prefix}/`));
+
+  const unusedProdFiles = prodSrcFiles
+    .filter((f) => !allFileReachable.has(f) && !isExcludedPkg(f))
+    .sort();
+  const testOnlyProdFiles = prodSrcFiles
+    .filter(
+      (f) =>
+        !prodFileReachable.has(f) &&
+        allFileReachable.has(f) &&
+        !isExcludedPkg(f),
+    )
+    .sort();
+
   const unwiredPorts = allPorts
-    .filter((p) => !p.filePath.startsWith("packages/testkit/"))
+    .filter((p) => !isExcludedPkg(p.filePath))
     .map((p) => ({
       ...p,
       consumedInProd: prodConsumers.has(p.name),
@@ -543,27 +948,26 @@ export function analyzeRepository({ rootDir, trackedFiles }) {
     }))
     .filter((p) => !p.consumedInProd && !p.providedInProd);
 
-  const unwiredLayers = allLayers
-    .filter(
-      (l) =>
-        !l.filePath.startsWith("packages/testkit/") &&
-        !l.filePath.startsWith("adapters/provider-fake/") &&
-        !l.filePath.startsWith("adapters/provider-testecho/"),
-    )
-    .map((l) => ({
-      ...l,
-      wiredInProd:
-        prodImportedNames.has(l.name) ||
-        (prodReachable.has(l.filePath) &&
-          prodProviders.has(l.providedService ?? "")),
-      usedInTest: testImportedNames.has(l.name),
-      fileInProd: prodReachable.has(l.filePath),
-    }))
-    .filter(
-      (l) => !prodImportedNames.has(l.name) && !l.filePath.endsWith("/main.ts"),
-    );
+  const assembledProdLayers = allLayers
+    .filter((l) => PROD_SRC_RE.test(l.filePath) && !isExcludedPkg(l.filePath))
+    .map((l) => {
+      const symKey = `${l.filePath}::${l.name}`;
+      const importedAsValueInProd = prodValueSymbols.has(symKey);
+      const referencedInComposition = prodComposedLayerRefs.has(l.name);
+      const isEntrypointLayer = validProdEntries.includes(l.filePath);
+      return {
+        ...l,
+        assembledInProd:
+          l.fileInProd &&
+          (importedAsValueInProd ||
+            referencedInComposition ||
+            isEntrypointLayer),
+        importedAsValueInProd,
+        importedAsValueInTest: testValueSymbols.has(symKey),
+      };
+    });
 
-  // 3. Unused workspace dependencies
+  // Unused workspace dependencies
   const unusedDependencies = [];
   for (const [dir, { file, pkg }] of workspaces) {
     const wsCodeFiles = codeFiles.filter((f) =>
@@ -578,7 +982,6 @@ export function analyzeRepository({ rootDir, trackedFiles }) {
         for (const b of mod.bareImports) usedPkgs.add(b);
       }
     }
-    // Also scan package.json scripts and config files in that workspace
     const scriptsText = JSON.stringify(pkg.scripts ?? {});
     for (const dep of Object.keys(pkg.dependencies ?? {})) {
       if (!usedPkgs.has(dep) && !scriptsText.includes(dep)) {
@@ -592,47 +995,59 @@ export function analyzeRepository({ rootDir, trackedFiles }) {
     }
   }
 
-  // 4. Legacy / deprecated inventory in production src
-  const legacyExports = [];
-  for (const f of prodSrcFiles) {
-    const mod = modules.get(f);
-    if (!mod) continue;
-    for (const exp of mod.exports) {
-      if (exp.isDeprecated || exp.isLegacy) {
-        legacyExports.push({
-          filePath: f,
-          name: exp.name,
-          kind: exp.kind,
-          isDeprecated: exp.isDeprecated,
-          inProdReachable: prodReachable.has(f),
-          referencedInProd: prodImportedNames.has(exp.name),
-          referencedInTest: testImportedNames.has(exp.name),
-        });
-      }
-    }
-  }
-
   return {
-    schema: "arbor/reachability-analysis/v1",
+    schema: "arbor/reachability-analysis/v2",
+    coverage: {
+      totalTrackedFiles: trackedFiles.length,
+      totalCodeFiles: codeFiles.length,
+      parsedCodeFiles: modules.size,
+      totalProdSrcFiles: prodSrcFiles.length,
+      prodFileReachableSrcFiles: prodSrcFiles.filter((f) =>
+        prodFileReachable.has(f),
+      ).length,
+      declaredProdEntrypoints: validProdEntries.length,
+      missingProdEntrypoints: missingEntrypoints.length,
+    },
+    diagnostics: {
+      parseErrorCount: parseErrors.length,
+      parseErrors,
+      unresolvedRelativeImportCount: unresolvedRelativeImports.length,
+      unresolvedRelativeImports,
+      dynamicNonLiteralImportCount: dynamicNonLiteralImports.length,
+      dynamicNonLiteralImports,
+    },
     summary: {
       totalCodeFiles: codeFiles.length,
       totalProdSrcFiles: prodSrcFiles.length,
-      prodReachableSrcFiles: prodSrcFiles.filter((f) => prodReachable.has(f))
-        .length,
+      prodReachableSrcFiles: prodSrcFiles.filter((f) =>
+        prodFileReachable.has(f),
+      ).length,
       unusedProdFiles: unusedProdFiles.length,
       testOnlyProdFiles: testOnlyProdFiles.length,
       unusedDependencies: unusedDependencies.length,
       totalEffectPorts: allPorts.length,
       unwiredEffectPorts: unwiredPorts.length,
-      totalEffectLayers: allLayers.length,
-      unwiredEffectLayers: unwiredLayers.length,
-      legacyExports: legacyExports.length,
+      totalEffectLayers: assembledProdLayers.length,
+      assembledProdLayers: assembledProdLayers.filter((l) => l.assembledInProd)
+        .length,
+      unwiredEffectLayers: assembledProdLayers.filter((l) => !l.assembledInProd)
+        .length,
     },
     unusedProdFiles,
     testOnlyProdFiles,
     unusedDependencies,
     unwiredPorts,
-    unwiredLayers,
-    legacyExports,
+    layers: assembledProdLayers,
+    // Internal structures exposed for downstream architecture-audit extractors
+    _internal: {
+      modules,
+      prodFileReachable,
+      allFileReachable,
+      prodValueSymbols,
+      prodTypeSymbols,
+      testValueSymbols,
+      testTypeSymbols,
+      resolveSpec,
+    },
   };
 }
