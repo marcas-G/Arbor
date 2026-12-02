@@ -53,8 +53,8 @@ runs:
         mkdir -p "$ci_tmp"
         chmod 700 "$ci_tmp"
         if [ "$IS_HOSTED" = "true" ]; then
-          pnpm_cache="/github/home/.local/share/pnpm/cache"
-          task_cache="/github/home/.cache/arbor-task-cache"
+          pnpm_cache="$HOME/.local/share/pnpm/cache"
+          task_cache="$HOME/.cache/arbor-task-cache"
         else
           pnpm_cache="/pnpm-store/.pnpm-cache"
           task_cache="/pnpm-store/.arbor-task-cache"
@@ -73,7 +73,7 @@ runs:
       with:
         path: |
           ${{ inputs.pnpm-store-dir }}
-          /github/home/.local/share/pnpm/cache
+          ${{ env.pnpm_config_cache_dir }}
         key: pnpm-store-v2-linux-${{ hashFiles('pnpm-lock.yaml') }}
         restore-keys: |
           pnpm-store-v2-linux-
@@ -83,7 +83,7 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: |
-          /github/home/.cache/arbor-task-cache
+          ${{ env.ARBOR_TASK_CACHE_DIR }}
           .cache/tsconfig.test.tsbuildinfo
         key: arbor-task-cache-v1-linux-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json') }}-${{ github.job }}-${{ github.sha }}
         restore-keys: |
