@@ -32,6 +32,7 @@ import type {
   SandboxProviderUnavailableOutcome,
 } from "./sandbox-process.js";
 import type { TransactionScope } from "./session.js";
+import type { SandboxProviderUnavailableObservationV1 } from "./tool-observation-evidence.js";
 
 export type SideEffectSemantics =
   | "ReadOnly"
@@ -241,7 +242,7 @@ export type CanonicalToolObservation =
   | {
       readonly _tag: "ExpectedFailure";
       readonly observation: BoundedObservation;
-      readonly sandboxProviderUnavailable?: import("./tool-observation-evidence.js").SandboxProviderUnavailableObservationV1;
+      readonly sandboxProviderUnavailable?: SandboxProviderUnavailableObservationV1;
     }
   | {
       readonly _tag: "Denied";

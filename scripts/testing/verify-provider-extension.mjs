@@ -144,7 +144,7 @@ const {
   resolveModelBinding,
   // biome-ignore lint/correctness/noUnusedVariables: destructured for interface symmetry
   makeProviderRegistry,
-} = await import("../build/packages/ports/src/provider-extension.js").catch(
+} = await import("../../packages/ports/dist/provider-extension.js").catch(
   () => ({}),
 );
 

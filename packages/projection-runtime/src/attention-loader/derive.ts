@@ -6,8 +6,8 @@ import {
   isVerificationSignalReconciliationSource,
   toReconciliationAttentionRow,
 } from "../attention.js";
-import { loadAttentionFacts } from "../attention-loader.js";
 import type { ProjectionReadResultError } from "../errors.js";
+import { loadAttentionFacts } from "./load-facts.js";
 import { activeWorkBoundExecutions } from "./source-bindings.js";
 import type {
   AttentionReadDeps,

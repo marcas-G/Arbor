@@ -71,6 +71,7 @@
     "check:naming": "node scripts/governance/check-semantic-naming.mjs",
     "check:naming:full": "node scripts/governance/check-semantic-naming.mjs --full",
     "check:reachability": "node scripts/governance/analyze-reachability.mjs --summary",
+    "check:revdep": "rev-dep circular --ignore-type-imports",
     "check:knip": "knip",
     "check:knip:prod": "knip --production",
     "test:source-lines": "node --test scripts/governance/source-lines-lib.test.mjs",
@@ -87,6 +88,7 @@
     "effect": "4.0.0-rc.115",
     "jscpd": "5.4.3",
     "knip": "^6.49.0",
+    "rev-dep": "3.4.0",
     "typescript": "7.0.2",
     "vitest": "5.0.3"
   }
