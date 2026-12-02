@@ -2,6 +2,26 @@
 
 Start with [AGENTS.md](AGENTS.md), the [governance map](GOVERNANCE.md), and the [documentation hub](docs/README.md). Participation in this repository is governed by our [Code of Conduct](CODE_OF_CONDUCT.md); for usage questions, structured issue forms, or private vulnerability reporting, see [SUPPORT.md](SUPPORT.md) and [SECURITY.md](SECURITY.md). Read the owning design clauses, current state, known problems, and affected module before changing behavior. Do not load all historical planning documents by default.
 
+## Quick Local Dev Setup
+
+- **Platform**: Linux (`x64` or `arm64`) with **`bwrap`** (Bubblewrap) installed for native OS sandbox tests.
+- **Toolchain**: Node.js `24.21.0` ([`.nvmrc`](.nvmrc)) and `pnpm 12.4.2` ([`package.json`](package.json)).
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev                            # Live-reload backend + @arbor/web workbench
+pnpm exec vitest run <path/to/test> # Fast single-file test iteration
+```
+
+## What PRs Are Welcome vs. Design-Review-First
+
+- **Welcome directly via PR**:
+  - Confirmed bug fixes and regressions (browse open [`type/bug`](https://github.com/marcas-G/Arbor/issues?q=is%3Aissue+is%3Aopen+label%3Atype%2Fbug) issues).
+  - Documentation accuracy, examples, and clarity improvements (browse open [`type/documentation`](https://github.com/marcas-G/Arbor/issues?q=is%3Aissue+is%3Aopen+label%3Atype%2Fdocumentation) issues).
+  - Scoped test coverage, CI/tooling hygiene, and contract-preserving refactors.
+- **Design-review-first (open an issue / Design Gap before coding)**:
+  - Any change to product semantics, domain invariants, permission/sandbox boundaries, schema migrations, or frozen design contracts under `docs/design/**` (see [GOVERNANCE.md](GOVERNANCE.md)).
+
 ## Standard change lifecycle
 
 1. Identify the problem, user-observable outcome or engineering invariant, and the affected files/modules. Link a tracking issue or existing design gap where one exists.
@@ -13,25 +33,35 @@ Start with [AGENTS.md](AGENTS.md), the [governance map](GOVERNANCE.md), and the 
 7. Submit a reviewable diff. Explain why, design clauses, risk, alternatives where material, tests, rollback and changes to current knowledge. Review code and evidence against the existing contract.
 8. Obtain owner review where required and merge only through the configured integration process. Update current-state/known-problem records only to the extent proved; retain the historical evidence.
 
+## AI-Assisted Contributions
+
+AI coding tools are welcome when used responsibly under strict human accountability:
+
+- **Human accountability**: You are responsible for understanding, verifying, and standing behind every line in your PR.
+- **Real verification**: Run the relevant test and check commands locally and report only evidence you actually executed; never fabricate test results or claim coverage from mocks.
+- **High-signal PRs**: Do not submit unreviewed AI-generated PR descriptions, drive-by rewrites, or speculative changes that bypass design governance. Disclose substantial AI assistance briefly in the PR summary when helpful for reviewers.
+
 ## Checks
 
 The current package scripts are the executable reference:
 
-    pnpm lint
-    pnpm typecheck
-    pnpm architecture
-    pnpm test:manifest
-    pnpm test
-    pnpm --filter @arbor/web typecheck
-    pnpm --filter @arbor/web build
-    pnpm --filter @arbor/web test
-    node scripts/governance/check-design-chain.mjs
-    node --test scripts/governance/check-design-chain.test.mjs
-    node scripts/governance/audit-imports.mjs
-    pnpm test:naming
-    pnpm check:naming:full
+```bash
+pnpm lint
+pnpm typecheck
+pnpm architecture
+pnpm test:manifest
+pnpm test
+pnpm --filter @arbor/web typecheck
+pnpm --filter @arbor/web build
+pnpm --filter @arbor/web test
+node scripts/governance/check-design-chain.mjs
+node --test scripts/governance/check-design-chain.test.mjs
+node scripts/governance/audit-imports.mjs
+pnpm test:naming
+pnpm check:naming:full
+```
 
-`check-design-chain.mjs`, `audit-imports.mjs`, `pnpm test:naming`, and the baseline transition ratchets (`check-semantic-naming.mjs --baseline` and `check-source-lines.mjs --baseline`) run in the `static` CI lane; `pnpm check:naming:full` remains a standalone full-inventory audit while legacy symbols migrate. Follow AGENTS.md and docs/ENGINEERING_HEALTH.md for complete gates; use pnpm check:release, packaging and real-provider qualification when claiming release readiness. `pnpm check:source-lines` is a separate mandatory gate for release promotion: it is not part of `pnpm check` while its baseline is open (GOVERNANCE.md requires a validated baseline before a gate becomes mandatory), but a release candidate must pass it on the exact promotion SHA. Test on a clean, authorized environment; never test migrations or destructive operations against preserved user data.
+`check-design-chain.mjs`, `audit-imports.mjs`, `pnpm test:naming`, and the baseline transition ratchets (`check-semantic-naming.mjs --baseline` and `check-source-lines.mjs --baseline`) run in the `static` CI lane; `pnpm check:naming:full` remains a standalone full-inventory audit while legacy symbols migrate. Follow [AGENTS.md](AGENTS.md) and [docs/ENGINEERING_HEALTH.md](docs/ENGINEERING_HEALTH.md) for complete gates; use `pnpm check:release`, packaging, and real-provider qualification when claiming release readiness. `pnpm check:source-lines` is a separate mandatory gate for release promotion: it is not part of `pnpm check` while its baseline is open ([GOVERNANCE.md](GOVERNANCE.md) requires a validated baseline before a gate becomes mandatory), but a release candidate must pass it on the exact promotion SHA. Test on a clean, authorized environment; never test migrations or destructive operations against preserved user data.
 
 ## Review
 
