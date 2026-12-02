@@ -85,6 +85,7 @@ describe("-web-boundaries", () => {
       "/host-config/websearch",
       "/host-config/external-services",
       "/host-config/notifications",
+      "/host-config/finops",
       "/host-preview",
       "/host-maintenance/backups",
       "/host-maintenance/version-check",

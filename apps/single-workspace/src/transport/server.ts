@@ -34,6 +34,10 @@ import {
   sendJson,
 } from "./v1-routes.js";
 import {
+  handleWorkspaceFilesFinOpsRoute,
+  isWorkspaceFilesFinOpsRoute,
+} from "./v1-workspace-files-handlers.js";
+import {
   handleWorkspaceInteractionRoute,
   isWorkspaceInteractionRoute,
 } from "./v1-workspace-interactions-handlers.js";
@@ -86,6 +90,17 @@ export const startWebTransport = async (
 
       if (path === "/api/v1" || path.startsWith("/api/v1/")) {
         await handleV1Request(request, response, path, method, config);
+        return;
+      }
+
+      if (isWorkspaceFilesFinOpsRoute(path)) {
+        await handleWorkspaceFilesFinOpsRoute(
+          request,
+          response,
+          path,
+          method,
+          config,
+        );
         return;
       }
 

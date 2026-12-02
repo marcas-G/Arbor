@@ -5,6 +5,7 @@
  * context mention chips, and non-blocking queued follow-up messages.
  */
 import type {
+  UploadedAttachmentDto,
   WorkspaceContextMention,
   WorkspaceCustomizationsResponse,
   WorkspaceMentionCandidate,
@@ -35,6 +36,10 @@ import { makeSubmitHumanMessageSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { uuidv7 } from "../uuid7.js";
+import {
+  ComposerMediaToolbar,
+  type ReasoningEffortLevel,
+} from "./ComposerMediaToolbar.js";
 import { FormFeedback } from "./FormFeedback.js";
 import {
   buildComposerCommandCatalog,
@@ -93,6 +98,10 @@ export function SubmitHumanMessageForm({
   const [queuedMessages, setQueuedMessages] = useState<
     ReadonlyArray<{ readonly id: string; readonly text: string }>
   >([]);
+  const [attachments, setAttachments] = useState<
+    ReadonlyArray<UploadedAttachmentDto>
+  >([]);
+  const [effort, setEffort] = useState<ReasoningEffortLevel>("medium");
   const [activeIndex, setActiveIndex] = useState(0);
 
   const slashQuery = useMemo(() => {
@@ -180,6 +189,7 @@ export function SubmitHumanMessageForm({
       idsRef.current = null;
       reset({ bodyRef: "" });
       setSelectedMentions([]);
+      setAttachments([]);
       clearCommitted();
       void queryClient.invalidateQueries({ queryKey: ["view"] });
       onSubmitted?.(receipt);
@@ -192,6 +202,15 @@ export function SubmitHumanMessageForm({
   const submitFinalText = useCallback(
     async (rawText: string): Promise<void> => {
       let finalBody = rawText;
+      if (attachments.length > 0) {
+        const attachmentHeader = attachments
+          .map(
+            (att) =>
+              `[Attachment ${att.filename} (${att.mediaType}, ${att.ref})]`,
+          )
+          .join("\n");
+        finalBody = `${attachmentHeader}\n\n${finalBody}`.slice(0, 8192);
+      }
       if (selectedMentions.length > 0) {
         try {
           const blocks = await resolveWorkspaceMentionsApi(
@@ -222,7 +241,14 @@ export function SubmitHumanMessageForm({
         bodyRef: finalBody,
       });
     },
-    [projectId, selectedMentions, submit, targetWorkspaceId, token],
+    [
+      attachments,
+      projectId,
+      selectedMentions,
+      submit,
+      targetWorkspaceId,
+      token,
+    ],
   );
 
   // Auto-drain next queued follow-up message once current response settles
@@ -478,6 +504,24 @@ export function SubmitHumanMessageForm({
           </button>
         </div>
       ) : null}
+
+      <ComposerMediaToolbar
+        token={token}
+        attachments={attachments}
+        onAttach={(item) => setAttachments((prev) => [...prev, item])}
+        onRemoveAttachment={(ref) =>
+          setAttachments((prev) => prev.filter((item) => item.ref !== ref))
+        }
+        effort={effort}
+        onEffortChange={setEffort}
+        onVoiceTranscript={(transcript) =>
+          setValue("bodyRef", bodyRef ? `${bodyRef} ${transcript}` : transcript)
+        }
+        contextPercent={Math.min(
+          100,
+          Math.round((bodyRef.length / 8192) * 100),
+        )}
+      />
 
       <Field
         control="textarea"

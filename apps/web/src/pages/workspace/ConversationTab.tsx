@@ -27,6 +27,7 @@ import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
 import { TimeText } from "../../views/shared.js";
+import { WorkspaceFileBrowser } from "../../views/WorkspaceFileBrowser.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 
 interface ConversationVirtuosoContext {
@@ -532,6 +533,29 @@ export function ConversationTab({
     browserNotificationsEnabled: false,
   });
 
+  const [showFileBrowser, setShowFileBrowser] = useState(false);
+
+  const exportTranscript = (format: "md" | "json"): void => {
+    const content =
+      format === "json"
+        ? JSON.stringify(conversation.messages, null, 2)
+        : conversation.messages
+            .map(
+              (m) =>
+                `### ${m.role === "human" ? "You" : "Arbor"} (${m.occurredAt})\n\n${m.body}\n`,
+            )
+            .join("\n---\n\n");
+    const blob = new Blob([content], {
+      type: format === "json" ? "application/json" : "text/markdown",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `arbor-conversation-${workspaceId}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div
       className={cn(
@@ -541,6 +565,40 @@ export function ConversationTab({
           : "rounded-md border border-solid border-border bg-card overflow-hidden",
       )}
     >
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-0 border-b border-solid border-border/60 bg-surface-subtle/40 px-ui-3 py-1 font-mono text-caption">
+        <button
+          type="button"
+          onClick={() => setShowFileBrowser((prev) => !prev)}
+          className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+        >
+          {showFileBrowser
+            ? "隐藏文件浏览 / Hide Files"
+            : "📁 文件浏览 / Files"}
+        </button>
+        {conversation.messages.length > 0 ? (
+          <>
+            <button
+              type="button"
+              onClick={() => exportTranscript("md")}
+              className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+            >
+              导出 MD
+            </button>
+            <button
+              type="button"
+              onClick={() => exportTranscript("json")}
+              className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+            >
+              导出 JSON
+            </button>
+          </>
+        ) : null}
+      </div>
+      {showFileBrowser ? (
+        <div className="border-0 border-b border-solid border-border p-ui-3">
+          <WorkspaceFileBrowser workspaceId={workspaceId} token={token} />
+        </div>
+      ) : null}
       {isRoot ? (
         <p className="sr-only">{t("views.conversationTab.mainLabel")}</p>
       ) : null}

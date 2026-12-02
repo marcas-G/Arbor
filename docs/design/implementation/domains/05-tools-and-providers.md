@@ -44,6 +44,7 @@
    - `@arbor/provider-openai-responses` (OpenAI Responses native API);
    - `@arbor/provider-anthropic` (Anthropic Messages native API);
    - `@arbor/provider-gemini` (Google Gemini `generateContent` native API).
+   - All four native adapters lower materialized `AttachmentRef` images (`image/png`, `image/jpeg`, `image/webp`, `image/gif`) and PDF documents (`application/pdf`) into protocol-native multimodal blocks while failing closed on unmaterialized references; `read@2` decodes `.ipynb` notebooks structurally and returns bounded metadata for binary media.
    - `@arbor/provider-fake`, `@arbor/provider-testecho`, `"model-fake"`, and `TrustedLocalProcessPortLive` are strictly excluded from production dependencies and release artifacts.
 2. **Hot-Switch Lifecycle & Qualification Badges**:
    - First-run `ModelSetupGate` blocks work admission (`503 model/configuration-required`) until a real deployment passes live connectivity verification.

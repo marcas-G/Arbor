@@ -47,6 +47,10 @@ import {
   type WorkspacePreviewLifecycle,
 } from "./v1-runtime-preview-handlers.js";
 import {
+  handleWorkspaceFilesFinOpsRoute,
+  isWorkspaceFilesFinOpsRoute,
+} from "./v1-workspace-files-handlers.js";
+import {
   handleWorkspaceInteractionRoute,
   isWorkspaceInteractionRoute,
 } from "./v1-workspace-interactions-handlers.js";
@@ -431,6 +435,17 @@ export const handleV1Request = async (
       method,
       handlers,
       { isConfigured: () => config.modelSetup?.configured !== false },
+    );
+    if (handled) return;
+  }
+
+  if (isWorkspaceFilesFinOpsRoute(path)) {
+    const handled = await handleWorkspaceFilesFinOpsRoute(
+      request,
+      response,
+      path,
+      method,
+      config,
     );
     if (handled) return;
   }

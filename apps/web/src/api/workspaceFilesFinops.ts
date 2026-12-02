@@ -1,0 +1,125 @@
+import type {
+  FinOpsBudgetSettingsDto,
+  UploadedAttachmentDto,
+  UpsertFinOpsBudgetInput,
+  WorkspaceFileReadResponse,
+  WorkspaceFileTreeResponse,
+} from "@arbor/api-contracts";
+
+const headersOf = (
+  token?: string | null,
+  json = false,
+): Record<string, string> => ({
+  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  ...(json ? { "content-type": "application/json" } : {}),
+});
+
+const unwrap = async <T>(response: Response): Promise<T | null> => {
+  if (!response.ok) return null;
+  try {
+    const parsed = (await response.json()) as {
+      readonly ok?: boolean;
+      readonly body?: T;
+    };
+    return parsed.ok === true && parsed.body !== undefined ? parsed.body : null;
+  } catch {
+    return null;
+  }
+};
+
+export const uploadWorkspaceAttachment = async (
+  input: {
+    readonly filename: string;
+    readonly mediaType: string;
+    readonly base64Data: string;
+  },
+  token?: string | null,
+): Promise<UploadedAttachmentDto | null> => {
+  const response = await fetch("/host-workspace/attachments/upload", {
+    method: "POST",
+    headers: headersOf(token, true),
+    body: JSON.stringify(input),
+  });
+  return unwrap<UploadedAttachmentDto>(response);
+};
+
+export const fetchWorkspaceFileTree = async (
+  workspaceId: string,
+  path = "",
+  token?: string | null,
+  signal?: AbortSignal,
+): Promise<WorkspaceFileTreeResponse | null> => {
+  const qs = new URLSearchParams({ workspaceId, path });
+  const response = await fetch(`/host-workspace/files/tree?${qs.toString()}`, {
+    headers: headersOf(token),
+    ...(signal !== undefined ? { signal } : {}),
+  });
+  return unwrap<WorkspaceFileTreeResponse>(response);
+};
+
+export const readWorkspaceFileApi = async (
+  workspaceId: string,
+  path: string,
+  token?: string | null,
+  signal?: AbortSignal,
+): Promise<WorkspaceFileReadResponse | null> => {
+  const qs = new URLSearchParams({ workspaceId, path });
+  const response = await fetch(`/host-workspace/files/read?${qs.toString()}`, {
+    headers: headersOf(token),
+    ...(signal !== undefined ? { signal } : {}),
+  });
+  return unwrap<WorkspaceFileReadResponse>(response);
+};
+
+export const writeWorkspaceFileApi = async (
+  workspaceId: string,
+  path: string,
+  content: string,
+  token?: string | null,
+): Promise<boolean> => {
+  const response = await fetch("/host-workspace/files/write", {
+    method: "POST",
+    headers: headersOf(token, true),
+    body: JSON.stringify({ workspaceId, path, content }),
+  });
+  return response.ok;
+};
+
+export const buildWorkspaceFileDownloadUrl = (
+  workspaceId: string,
+  path: string,
+): string => {
+  const qs = new URLSearchParams({ workspaceId, path });
+  return `/host-workspace/files/download?${qs.toString()}`;
+};
+
+export const buildWorkspaceArchiveUrl = (
+  workspaceId: string,
+  path = "",
+): string => {
+  const qs = new URLSearchParams({ workspaceId, path });
+  return `/host-workspace/files/archive?${qs.toString()}`;
+};
+
+export const fetchFinOpsBudgetSettings = async (
+  token?: string | null,
+  signal?: AbortSignal,
+): Promise<FinOpsBudgetSettingsDto | null> => {
+  const response = await fetch("/host-config/finops", {
+    headers: headersOf(token),
+    ...(signal !== undefined ? { signal } : {}),
+  });
+  return unwrap<FinOpsBudgetSettingsDto>(response);
+};
+
+export const saveFinOpsBudgetSettings = async (
+  input: UpsertFinOpsBudgetInput,
+  token?: string | null,
+): Promise<FinOpsBudgetSettingsDto | null> => {
+  const response = await fetch("/host-config/finops", {
+    method: "POST",
+    headers: headersOf(token, true),
+    body: JSON.stringify(input),
+  });
+  return unwrap<FinOpsBudgetSettingsDto>(response);
+};

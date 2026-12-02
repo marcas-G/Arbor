@@ -80,6 +80,10 @@ export interface PortableAttachmentRef {
   readonly mediaType: string;
   readonly filename?: string;
   readonly trust: "CanonicalInstruction" | "InstructionCandidate" | "DataOnly";
+  /** Optional materialized base64 payload for native Vision/PDF lowering. */
+  readonly base64Data?: string;
+  /** Optional bounded text excerpt fallback for text-only endpoints. */
+  readonly textExcerpt?: string;
 }
 
 /**

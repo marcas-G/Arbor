@@ -8,6 +8,7 @@ import {
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "../lib/utils.js";
+import { RichArtifactPreview } from "./RichArtifactPreview.js";
 
 const LazyMarkdownCodeBlock = lazy(() => import("./MarkdownCodeBlock.js"));
 
@@ -229,7 +230,15 @@ const MARKDOWN_COMPONENTS: Components = {
       const langMatch = /language-([^\s]+)/.exec(
         firstChild.props.className ?? "",
       );
-      const language = langMatch?.[1] ?? "";
+      const language = (langMatch?.[1] ?? "").toLowerCase();
+      if (
+        language === "mermaid" ||
+        language === "html" ||
+        language === "svg" ||
+        language === "math"
+      ) {
+        return <RichArtifactPreview language={language} code={rawCode} />;
+      }
       return (
         <Suspense fallback={<CodeBlockFallback code={rawCode} />}>
           <LazyMarkdownCodeBlock code={rawCode} language={language} />
