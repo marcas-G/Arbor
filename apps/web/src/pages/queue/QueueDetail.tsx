@@ -1,3 +1,4 @@
+import type { AttentionRow } from "@arbor/api-contracts";
 import { navigate } from "../../api/router.js";
 import { AcceptWorkOutcomeForm } from "../../commands/forms/AcceptWorkOutcomeForm.js";
 import { RecordDecisionForm } from "../../commands/forms/RecordDecisionForm.js";
@@ -6,6 +7,7 @@ import {
   ResolveControlApprovalForm,
 } from "../../commands/forms/ResolveControlApprovalForm.js";
 import { ResolveExecutableApprovalForm } from "../../commands/forms/ResolveExecutableApprovalForm.js";
+import { RetryVerificationForm } from "../../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
@@ -13,16 +15,23 @@ import { Empty } from "../../components/Empty.js";
 import { MonoText } from "../../components/MonoText.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import {
+  ATTENTION_SOURCE_MAP,
+  PROVIDER_FAILURE_CODE_MAP,
   resolveEnumLabel,
   SIDE_EFFECT_SEMANTICS_MAP,
 } from "../../i18n/enumMaps.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import type { TranslateFn } from "../../i18n/types.js";
+import {
+  deriveAttentionSelfHealingScenario,
+  SelfHealingBlockCard,
+} from "../../problems/SelfHealingBlockCard.js";
 import type {
   ControlApprovalTarget,
   ExecutableApprovalTarget,
   GovernanceTarget,
 } from "../../queue/governance-target.js";
+import { statusTone } from "../../tokens.js";
 import { EnumBadge, TimeText } from "../../views/shared.js";
 import styles from "./queue.styles.js";
 
@@ -70,11 +79,21 @@ export type ExecutableApprovalItem = {
   readonly target: ExecutableApprovalTarget;
 };
 
+export type AttentionActionItem = {
+  readonly type: "attention-action";
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly workId?: string | undefined;
+  readonly row: AttentionRow;
+};
+
 export type QueueItem =
   | DecisionItem
   | AcceptanceItem
   | ControlApprovalItem
-  | ExecutableApprovalItem;
+  | ExecutableApprovalItem
+  | AttentionActionItem;
 
 export type ApprovedExecutableApprovalReceipt = {
   readonly approvalId: string;
@@ -123,7 +142,23 @@ export function QueueDetail({
     return <Empty>{t("views.queuePage.selectPrompt")}</Empty>;
   }
   const openTarget = (): void => {
-    if (item.type === "executable-approval") {
+    if (item.type === "attention-action") {
+      if (item.workId !== undefined) {
+        navigate({
+          name: "work",
+          projectId,
+          workspaceId: item.workspaceId,
+          workId: item.workId,
+        });
+      } else {
+        navigate({
+          name: "workspace",
+          projectId,
+          workspaceId: item.workspaceId,
+          tab: "overview",
+        });
+      }
+    } else if (item.type === "executable-approval") {
       navigate({
         name: "workspace",
         projectId,
@@ -154,18 +189,45 @@ export function QueueDetail({
           t,
         )
       : null;
+  const attentionSourceResolved =
+    item.type === "attention-action"
+      ? resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t)
+      : null;
+  const attentionProviderFailure =
+    item.type === "attention-action" &&
+    item.row.terminalProviderFailure !== undefined
+      ? resolveEnumLabel(
+          PROVIDER_FAILURE_CODE_MAP,
+          item.row.terminalProviderFailure.failureCode,
+          t,
+        )
+      : null;
+  const attentionSelfHealScenario =
+    item.type === "attention-action"
+      ? deriveAttentionSelfHealingScenario(item.row)
+      : null;
 
   return (
     <div className={styles.detailContent}>
       <div className={styles.detailTopline}>
-        <Badge tone={item.type === "acceptance" ? "leaf" : "attention"}>
+        <Badge
+          tone={
+            item.type === "acceptance"
+              ? "leaf"
+              : item.type === "attention-action"
+                ? "danger"
+                : "attention"
+          }
+        >
           {item.type === "decision"
             ? t("views.queuePage.detailBadgeDecision")
             : item.type === "control-approval"
               ? t("views.queuePage.detailBadgeControlApproval")
               : item.type === "executable-approval"
                 ? t("views.queuePage.detailBadgeExecutableApproval")
-                : t("views.queuePage.detailBadgeAcceptance")}
+                : item.type === "attention-action"
+                  ? t("views.queuePage.detailBadgeAttentionAction")
+                  : t("views.queuePage.detailBadgeAcceptance")}
         </Badge>
         <span className={styles.detailWorkspace}>{item.workspaceName}</span>
       </div>
@@ -291,6 +353,103 @@ export function QueueDetail({
             />
           )}
         </>
+      ) : item.type === "attention-action" ? (
+        <>
+          <h2>{attentionSourceResolved?.label ?? item.row.source}</h2>
+          <dl className={styles.targetList}>
+            <div>
+              <dt>{t("views.attentionPage.fields.source")}</dt>
+              <dd>
+                {attentionSourceResolved === null ? null : (
+                  <EnumBadge
+                    label={attentionSourceResolved.label}
+                    raw={attentionSourceResolved.raw}
+                    known={attentionSourceResolved.known}
+                    tone={
+                      attentionSourceResolved.known
+                        ? statusTone(attentionSourceResolved.raw)
+                        : "muted"
+                    }
+                  />
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{t("views.attentionPage.fields.summaryRef")}</dt>
+              <dd>{item.row.summaryRef}</dd>
+            </div>
+            <div>
+              <dt>{t("views.attentionPage.fields.occurredAt")}</dt>
+              <dd>
+                <TimeText at={item.row.occurredAt} />
+              </dd>
+            </div>
+            {item.row.terminalProviderFailure === undefined ||
+            attentionProviderFailure === null ? null : (
+              <div>
+                <dt>{t("views.attentionPage.fields.providerFailure")}</dt>
+                <dd>
+                  <EnumBadge
+                    label={attentionProviderFailure.label}
+                    raw={attentionProviderFailure.raw}
+                    known={attentionProviderFailure.known}
+                    tone={
+                      attentionProviderFailure.known
+                        ? statusTone(attentionProviderFailure.raw)
+                        : "muted"
+                    }
+                  />
+                </dd>
+              </div>
+            )}
+            {item.workId === undefined ? null : (
+              <div>
+                <dt>{t("views.queuePage.workLabel")}</dt>
+                <dd>
+                  <TechnicalIdChip
+                    id={item.workId}
+                    label={t("views.technicalId.work")}
+                  />
+                </dd>
+              </div>
+            )}
+            {item.row.verificationId === undefined ? null : (
+              <div>
+                <dt>{t("views.queuePage.verificationLabel")}</dt>
+                <dd>
+                  <TechnicalIdChip
+                    id={item.row.verificationId}
+                    label={t("views.technicalId.verification")}
+                  />
+                </dd>
+              </div>
+            )}
+          </dl>
+          {attentionSelfHealScenario === null ? null : (
+            <SelfHealingBlockCard
+              scenario={attentionSelfHealScenario}
+              projectId={projectId}
+              workspaceId={item.workspaceId}
+              showFailureBadge={false}
+            />
+          )}
+          {item.row.source === "VerifierOrphan" &&
+          item.row.availableActions?.includes("RetryVerification") === true &&
+          item.row.workId !== undefined &&
+          item.row.verificationId !== undefined &&
+          item.row.targetWorkRevision !== undefined ? (
+            <RetryVerificationForm
+              actor={actor}
+              projectId={projectId}
+              workId={item.row.workId}
+              verificationId={item.row.verificationId}
+              expectedWorkRevision={item.row.targetWorkRevision}
+              token={token}
+              onSubmitted={onSubmitted}
+              onAbandonRefetch={onAbandonRefetch}
+            />
+          ) : null}
+        </>
       ) : (
         <>
           <h2>{item.objective}</h2>
@@ -338,13 +497,32 @@ export function QueueDetail({
           )}
         </>
       )}
-      <Button variant="quiet" onClick={openTarget}>
-        {item.type === "acceptance"
-          ? t("views.queuePage.openWorkVerification")
-          : item.type === "executable-approval"
-            ? t("views.queuePage.openWorkspacePolicy")
-            : t("views.queuePage.openWorkspaceInbox")}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant={item.type === "attention-action" ? "primary" : "quiet"}
+          onClick={openTarget}
+        >
+          {item.type === "acceptance"
+            ? t("views.queuePage.openWorkVerification")
+            : item.type === "attention-action"
+              ? item.workId !== undefined
+                ? t("views.queuePage.openWorkDetail")
+                : t("views.attentionPage.openTargetWorkspace")
+              : item.type === "executable-approval"
+                ? t("views.queuePage.openWorkspacePolicy")
+                : t("views.queuePage.openWorkspaceInbox")}
+        </Button>
+        {item.type === "attention-action" ? (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              navigate({ name: "attention", projectId });
+            }}
+          >
+            {t("views.queuePage.openAttentionPage")}
+          </Button>
+        ) : null}
+      </div>
       {lastReceipt === null ? null : (
         <p
           className={

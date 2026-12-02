@@ -19,6 +19,7 @@ import { Empty } from "../../components/Empty.js";
 import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useCompactLayout } from "../../components/useCompactLayout.js";
+import { ATTENTION_SOURCE_MAP, resolveEnumLabel } from "../../i18n/enumMaps.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
@@ -89,6 +90,9 @@ export function QueuePage({
   const queryClient = useQueryClient();
   const compact = useCompactLayout();
   const tree = useViewQuery("responsibility-tree", {
+    projectId: projectId as never,
+  });
+  const attention = useViewQuery("attention", {
     projectId: projectId as never,
   });
   const workspaces = tree.data?.nodes ?? [];
@@ -252,6 +256,32 @@ export function QueuePage({
     }
   });
 
+  const workspaceById = useMemo(
+    () => new Map(workspaces.map((node) => [node.workspaceId, node] as const)),
+    [workspaces],
+  );
+  const attentionRows = Array.isArray(attention.data?.rows)
+    ? attention.data.rows
+    : [];
+  for (const row of attentionRows) {
+    if (row.severity !== "ActionRequired") {
+      continue;
+    }
+    const workspaceNode = workspaceById.get(row.targetWorkspaceId);
+    const workId =
+      row.workId ??
+      row.terminalProviderFailure?.workId ??
+      workspaceNode?.currentWork?.workId;
+    items.push({
+      type: "attention-action",
+      id: `attention-action:${row.source}:${row.dedupKey}`,
+      workspaceId: row.targetWorkspaceId,
+      workspaceName: workspaceNode?.name ?? t("views.workspace.titleFallback"),
+      workId,
+      row,
+    });
+  }
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [acceptanceOpenFor, setAcceptanceOpenFor] = useState<string | null>(
     null,
@@ -277,7 +307,8 @@ export function QueuePage({
   const hasVerificationPending = verificationQueries.some(
     (query) => query.isPending,
   );
-  const anyPending = hasInboxPending || hasVerificationPending;
+  const anyPending =
+    hasInboxPending || hasVerificationPending || attention.isPending;
 
   const invalidateQueueItemViews = (targetItem: QueueItem | null): void => {
     if (targetItem !== null) {
@@ -303,11 +334,24 @@ export function QueuePage({
             },
           ],
         });
+      } else if (targetItem.type === "attention-action") {
+        void queryClient.invalidateQueries({
+          queryKey: ["view", "attention", { projectId }],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["view", "verification"],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["view", "work-detail"],
+        });
       }
     } else {
       void queryClient.invalidateQueries({ queryKey: ["view", "inbox-view"] });
       void queryClient.invalidateQueries({
         queryKey: ["view", "verification"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["view", "attention", { projectId }],
       });
     }
     void queryClient.invalidateQueries({
@@ -480,7 +524,13 @@ export function QueuePage({
                   >
                     <span className={styles.itemMeta}>
                       <Badge
-                        tone={item.type === "acceptance" ? "leaf" : "attention"}
+                        tone={
+                          item.type === "acceptance"
+                            ? "leaf"
+                            : item.type === "attention-action"
+                              ? "danger"
+                              : "attention"
+                        }
                       >
                         {item.type === "decision"
                           ? t("views.queuePage.badgeDecision")
@@ -488,7 +538,9 @@ export function QueuePage({
                             ? t("views.queuePage.badgeControlApproval")
                             : item.type === "executable-approval"
                               ? t("views.queuePage.badgeExecutableApproval")
-                              : t("views.queuePage.badgeAcceptance")}
+                              : item.type === "attention-action"
+                                ? t("views.queuePage.badgeAttentionAction")
+                                : t("views.queuePage.badgeAcceptance")}
                       </Badge>
                       <span>{item.workspaceName}</span>
                     </span>
@@ -499,7 +551,9 @@ export function QueuePage({
                           ? decisionSummary(item.summary, t)
                           : item.type === "control-approval"
                             ? approvalTitle(item.summary, t)
-                            : item.summary}
+                            : item.type === "attention-action"
+                              ? `${resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t).label} · ${item.row.summaryRef}`
+                              : item.summary}
                     </span>
                     {item.type === "decision" ? (
                       <span className={styles.itemTarget}>
@@ -515,6 +569,10 @@ export function QueuePage({
                           toolName: item.target.toolName,
                           revision: item.target.revision,
                         })}
+                      </span>
+                    ) : item.type === "attention-action" ? (
+                      <span className={styles.itemTarget}>
+                        {t("views.queuePage.targetAttentionAction")}
                       </span>
                     ) : (
                       <span className={styles.itemTarget}>

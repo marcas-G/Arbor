@@ -288,6 +288,13 @@ export interface ViewsMessages {
       readonly explanation: string;
       readonly next: string;
     };
+    readonly verifyOrphaned: {
+      readonly label: string;
+      readonly explanation: string;
+      readonly next: string;
+      readonly supersededNote: string;
+      readonly summaryLabel: string;
+    };
     readonly executing: {
       readonly label: string;
       readonly explanation: string;
@@ -447,6 +454,8 @@ export interface ViewsMessages {
     readonly steerDirection: string;
     readonly filePermission: string;
     readonly commandPermission: string;
+    readonly retryVerification: string;
+    readonly retryVerificationDefaultSummary: string;
   };
   readonly attentionPage: {
     readonly eyebrow: string;
@@ -512,11 +521,13 @@ export interface ViewsMessages {
     readonly badgeControlApproval: string;
     readonly badgeExecutableApproval: string;
     readonly badgeAcceptance: string;
+    readonly badgeAttentionAction: string;
     readonly decisionSummaryFormat: string;
     readonly targetDecision: string;
     readonly targetControlApproval: string;
     readonly targetExecutable: string;
     readonly targetAcceptance: string;
+    readonly targetAttentionAction: string;
     readonly detailAriaLabel: string;
     readonly detailSheetTitle: string;
     readonly selectPrompt: string;
@@ -524,6 +535,7 @@ export interface ViewsMessages {
     readonly detailBadgeControlApproval: string;
     readonly detailBadgeExecutableApproval: string;
     readonly detailBadgeAcceptance: string;
+    readonly detailBadgeAttentionAction: string;
     readonly toolVersionLabel: string;
     readonly executionLabel: string;
     readonly targetResourcesLabel: string;
@@ -538,6 +550,8 @@ export interface ViewsMessages {
     readonly verificationLabel: string;
     readonly acceptButton: string;
     readonly openWorkVerification: string;
+    readonly openWorkDetail: string;
+    readonly openAttentionPage: string;
     readonly openWorkspacePolicy: string;
     readonly openWorkspaceInbox: string;
     readonly receiptCommitted: string;

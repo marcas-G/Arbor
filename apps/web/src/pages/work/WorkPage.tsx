@@ -93,6 +93,8 @@ export function WorkPage({
   readonly route: Extract<Route, { name: "work" }>;
 }) {
   const { t } = useI18n();
+  const session = useSession();
+  const queryClient = useQueryClient();
   const { projectId, workspaceId, workId } = route;
   const workDetail = useViewQuery("work-detail", {
     projectId: projectId as never,
@@ -112,6 +114,31 @@ export function WorkPage({
     "verification",
     hasExactWorkDetail ? { workId: workId as never } : null,
   );
+  const attention = useViewQuery(
+    "attention",
+    hasExactWorkDetail ? { projectId: projectId as never } : null,
+  );
+  const attentionRows = Array.isArray(attention.data?.rows)
+    ? attention.data.rows
+    : [];
+  const verifierOrphanRow = attentionRows.find(
+    (row) =>
+      row.source === "VerifierOrphan" &&
+      row.workId === workId &&
+      row.verificationId !== undefined &&
+      row.targetWorkRevision !== undefined,
+  );
+  const invalidateVerificationViews = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ["view", "attention"] });
+    void queryClient.invalidateQueries({ queryKey: ["view", "verification"] });
+    void queryClient.invalidateQueries({ queryKey: ["view", "work-detail"] });
+    void queryClient.invalidateQueries({
+      queryKey: ["view", "workspace-detail"],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ["view", "responsibility-tree"],
+    });
+  };
   const governance = bindWorkGovernance(workId, current, verification.data);
   const mayGovern =
     workDetail.data?.lifecycle === "Open" && current?.workId === workId;
@@ -195,6 +222,18 @@ export function WorkPage({
             work={workDetail.data}
             current={current}
             verification={verification.data}
+            verifierOrphan={verifierOrphanRow}
+            retryVerification={{
+              projectId,
+              actor: session.actor ?? "",
+              token: session.token ?? undefined,
+              onSubmitted: (receipt) => {
+                if (receipt.resolution === "Committed") {
+                  invalidateVerificationViews();
+                }
+              },
+              onAbandonRefetch: invalidateVerificationViews,
+            }}
           />
           <WorkDiffReviewPanel
             work={workDetail.data}

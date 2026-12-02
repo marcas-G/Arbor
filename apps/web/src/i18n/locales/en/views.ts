@@ -104,6 +104,15 @@ export const viewsEn: ViewsMessages = {
       explanation: "Independent verification found unmet criteria.",
       next: "Review verification details, steer the work, and wait for the next run.",
     },
+    verifyOrphaned: {
+      label: "Stage: Verification Interrupted",
+      explanation:
+        "Independent verification settled without a verdict and will not auto-retry. Trigger a retry manually.",
+      next: 'Click "Retry Verification" below to run independent verification again, or steer the work.',
+      supersededNote:
+        "Verification for older revision r{verificationRevision} was interrupted; current work is at r{workRevision}.",
+      summaryLabel: "Verification interruption details",
+    },
     executing: {
       label: "Stage: Executing",
       explanation:
@@ -270,6 +279,9 @@ export const viewsEn: ViewsMessages = {
     steerDirection: "Steer Work",
     filePermission: "File Permission",
     commandPermission: "Command Permission",
+    retryVerification: "Retry Verification",
+    retryVerificationDefaultSummary:
+      "Retry independent verification from work detail",
   },
   attentionPage: {
     eyebrow: "Read-only monitoring",
