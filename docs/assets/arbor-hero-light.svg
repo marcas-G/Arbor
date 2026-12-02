@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 140" width="820" height="140" role="img" aria-label="Arbor">
+  <title>Arbor</title>
+  <defs>
+    <linearGradient id="accent-light" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0f6a4b" stop-opacity="0" />
+      <stop offset="28%" stop-color="#0f6a4b" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#0f6a4b" stop-opacity="0.9" />
+      <stop offset="72%" stop-color="#0f6a4b" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#0f6a4b" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="trunk-light" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#3d5a50" />
+      <stop offset="100%" stop-color="#0f6a4b" />
+    </linearGradient>
+  </defs>
+
+  <!-- Geometric branching workspace emblem -->
+  <g transform="translate(264, 24)">
+    <!-- Soft outer frame -->
+    <rect x="2" y="2" width="72" height="72" rx="16" fill="#eaf4f0" stroke="#0f6a4b" stroke-opacity="0.3" stroke-width="1.5" />
+    <!-- Main trunk and symmetric child branches -->
+    <path d="M38 60 V36" stroke="url(#trunk-light)" stroke-width="3.2" stroke-linecap="round" />
+    <path d="M38 40 C38 30 23 31 21 21" fill="none" stroke="#0f6a4b" stroke-width="2.6" stroke-linecap="round" />
+    <path d="M38 40 C38 30 53 31 55 21" fill="none" stroke="#0f6a4b" stroke-width="2.6" stroke-linecap="round" />
+    <path d="M38 36 V18" fill="none" stroke="#3d5a50" stroke-width="2.4" stroke-linecap="round" />
+    <!-- Root and child workspace nodes -->
+    <circle cx="38" cy="59" r="4.5" fill="#3d5a50" stroke="#0f6a4b" stroke-width="1.8" />
+    <circle cx="38" cy="39" r="3.6" fill="#0f6a4b" />
+    <circle cx="21" cy="19" r="4.6" fill="#ffffff" stroke="#0f6a4b" stroke-width="2.2" />
+    <circle cx="55" cy="19" r="4.6" fill="#ffffff" stroke="#0f6a4b" stroke-width="2.2" />
+    <circle cx="38" cy="16" r="4.8" fill="#0f6a4b" />
+  </g>
+
+  <!-- Crisp wordmark -->
+  <text
+    x="360"
+    y="83"
+    fill="#111418"
+    font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+    font-size="64"
+    font-weight="700"
+    letter-spacing="-2"
+  >Arbor</text>
+
+  <!-- Subtle architectural accent rule -->
+  <rect x="240" y="116" width="340" height="2" rx="1" fill="url(#accent-light)" />
+</svg>

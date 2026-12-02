@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 280" width="880" height="280" role="img" aria-label="Arbor workspace partitioning, isolated verification, and review workflow">
+  <title>Arbor Workflow: Workspace Partitioning, Independent Verification, and Acceptance</title>
+  <defs>
+    <marker id="arrow-leaf-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#3dd69c" />
+    </marker>
+    <marker id="arrow-sky-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#6cb6ff" />
+    </marker>
+    <marker id="arrow-amber-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#ebb04d" />
+    </marker>
+  </defs>
+
+  <!-- Connectors -->
+  <g fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M250 40 H114 Q106 40 106 48 V126" stroke="#ebb04d" marker-end="url(#arrow-amber-d)" />
+    <path d="M788 130 V48 Q788 40 780 40 H634" stroke="#ebb04d" marker-end="url(#arrow-amber-d)" />
+    <path d="M196 174 H210 Q215 174 215 166 V140 Q215 132 222 132 H230" stroke="#3dd69c" marker-end="url(#arrow-leaf-d)" />
+    <path d="M196 174 H210 Q215 174 215 182 V214 Q215 222 222 222 H230" stroke="#6cb6ff" stroke-dasharray="4 3" marker-end="url(#arrow-sky-d)" />
+    <path d="M458 132 H470 Q476 132 476 140 V158 Q476 166 482 166 H490" stroke="#3dd69c" marker-end="url(#arrow-leaf-d)" />
+    <path d="M458 222 H470 Q476 222 476 214 V192 Q476 184 482 184 H490" stroke="#6cb6ff" stroke-dasharray="4 3" marker-end="url(#arrow-sky-d)" />
+    <path d="M678 174 H708" stroke="#3dd69c" marker-end="url(#arrow-leaf-d)" />
+  </g>
+
+  <g font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">
+    <!-- Edge Labels -->
+    <text x="176" y="31" font-size="11" fill="#adb5bd">Goals &amp; Boundaries</text>
+    <text x="712" y="31" font-size="11" fill="#adb5bd">Approvals &amp; Final Diff</text>
+
+    <!-- Node 0: You -->
+    <rect x="250" y="14" width="380" height="52" rx="10" fill="#1a2026" stroke="#ebb04d" stroke-opacity="0.7" stroke-width="1.5" />
+    <text x="440" y="35" fill="#eceef1" font-size="14" font-weight="700">You</text>
+    <text x="440" y="53" fill="#adb5bd" font-size="11.5">Goals · Boundaries · Approvals · Final Diff</text>
+
+    <!-- Node 1: Root Workspace -->
+    <rect x="16" y="130" width="180" height="88" rx="10" fill="#14181c" stroke="#3dd69c" stroke-opacity="0.65" stroke-width="1.5" />
+    <rect x="16" y="130" width="180" height="4" rx="2" fill="#3dd69c" fill-opacity="0.85" />
+    <text x="106" y="159" fill="#eceef1" font-size="13.5" font-weight="700">Root Workspace</text>
+    <text x="106" y="179" fill="#3dd69c" font-size="11.5" font-weight="600">Project Root</text>
+    <text x="106" y="199" fill="#919aa3" font-size="10.5">Coordinates child work</text>
+
+    <!-- Node 2A: Child Workspaces -->
+    <rect x="234" y="96" width="224" height="72" rx="10" fill="#12241d" stroke="#3dd69c" stroke-opacity="0.6" stroke-width="1.5" />
+    <text x="346" y="119" fill="#eceef1" font-size="13.5" font-weight="700">Child Workspaces</text>
+    <text x="346" y="138" fill="#adb5bd" font-size="11">Isolated Worktrees / Snapshots</text>
+    <text x="346" y="155" fill="#7eb8a2" font-size="10.5">Linux Sandbox (bwrap + seccomp)</text>
+
+    <!-- Node 2B: Read-Only Subagents -->
+    <rect x="234" y="188" width="224" height="68" rx="10" fill="#14181c" stroke="#6cb6ff" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="5 3" />
+    <text x="346" y="211" fill="#eceef1" font-size="13.5" font-weight="700">Read-Only Subagents</text>
+    <text x="346" y="230" fill="#adb5bd" font-size="11">Scoped Parallel Exploration</text>
+    <text x="346" y="246" fill="#6cb6ff" font-size="10.5">No Write Access</text>
+
+    <!-- Node 3: Independent Verification -->
+    <rect x="494" y="130" width="184" height="88" rx="10" fill="#14181c" stroke="#7eb8a2" stroke-opacity="0.7" stroke-width="1.5" />
+    <text x="586" y="159" fill="#eceef1" font-size="13" font-weight="700">Independent Verification</text>
+    <text x="586" y="179" fill="#7eb8a2" font-size="11.5" font-weight="600">Read-Only Copy</text>
+    <text x="586" y="199" fill="#919aa3" font-size="10.5">Inspect &amp; run tests only</text>
+
+    <!-- Node 4: Diff Review & Acceptance -->
+    <rect x="712" y="130" width="152" height="88" rx="10" fill="#1a2026" stroke="#ebb04d" stroke-opacity="0.65" stroke-width="1.5" />
+    <text x="788" y="157" fill="#eceef1" font-size="13" font-weight="700">Diff Review &amp;</text>
+    <text x="788" y="175" fill="#eceef1" font-size="13" font-weight="700">Acceptance</text>
+    <text x="788" y="199" fill="#ebb04d" font-size="10.5" font-weight="600">Parent + Human → Merge</text>
+  </g>
+</svg>

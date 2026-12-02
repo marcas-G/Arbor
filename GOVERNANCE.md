@@ -1,6 +1,6 @@
 # Arbor repository governance
 
-Status: proposed for owner adoption through review and merge. This document governs repository work, not product semantics. No existing frozen design or accepted decision is superseded by it.
+Status: Active (enforced alongside live GitHub Branch Protection and Repository Ruleset `#28325221`). This document governs repository work, not product semantics. No existing frozen design or accepted decision is superseded by it.
 
 ## Authority and ownership
 
