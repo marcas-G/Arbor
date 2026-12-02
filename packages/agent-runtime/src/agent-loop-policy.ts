@@ -15,7 +15,11 @@ import type {
   ProviderExecutionTimeout,
   ProviderFailure,
 } from "@arbor/ports";
-import { CANONICAL_TRUST } from "./prompt-assets.js";
+import {
+  CANONICAL_TRUST,
+  GENERIC_INSTRUCTION_ASSETS,
+  instructionAssetFragment,
+} from "./prompt-assets.js";
 import type { RepairPolicy } from "./repair.js";
 
 /** Bounded execution budget. Twenty-four leaves room for inspect → test → bind
@@ -171,21 +175,8 @@ export const workObjectiveFragment = (
   provenance: CANONICAL_TRUST,
 });
 
-export const runtimeSafetyFragment: InstructionFragment = {
-  identity: "runtime-safety",
-  revision: 1,
-  hash: "h0",
-  semanticKind: "RuntimeSafety",
-  source: "Canonical",
-  scope: "runtime-safety",
-  authorityRole: "A0",
-  strength: "Hard",
-  compositionMode: "Constrain",
-  activationCondition: "always",
-  lifetime: "Pinned",
-  cacheClass: "Stable",
-  budgetClass: "b",
-  modelCompatibility: [],
-  contentRef: "runtime safety",
-  provenance: CANONICAL_TRUST,
-};
+export const runtimeSafetyFragment: InstructionFragment =
+  instructionAssetFragment(
+    "runtime-safety",
+    GENERIC_INSTRUCTION_ASSETS.runtimeSafety,
+  );

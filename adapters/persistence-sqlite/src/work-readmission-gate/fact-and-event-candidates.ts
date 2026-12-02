@@ -29,6 +29,7 @@ import {
   listOutcomeUnknownDispositionsByExecution,
 } from "./outcome-unknown.js";
 import {
+  blockingExecutionFailure,
   decodeJson,
   type EventRow,
   type ExecutionRow,
@@ -182,6 +183,23 @@ const collectSettlementCandidates = (
       if (execution.settlement_kind === "Interrupted") {
         try {
           if (runtimeSafetyStop(execution)) {
+            candidates.push({
+              executionId: execution.execution_id as ExecutionId,
+              kind: "RuntimeSafetyStopSettlement",
+            });
+          }
+        } catch {
+          return yield* Effect.fail(
+            makeIntegrity(
+              "SettlementMalformed",
+              execution.execution_id as ExecutionId,
+              "RuntimeSafetyStopSettlement",
+            ),
+          );
+        }
+      } else if (execution.settlement_kind === "Failed") {
+        try {
+          if (blockingExecutionFailure(execution)) {
             candidates.push({
               executionId: execution.execution_id as ExecutionId,
               kind: "RuntimeSafetyStopSettlement",

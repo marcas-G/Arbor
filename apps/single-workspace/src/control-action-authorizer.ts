@@ -9,11 +9,17 @@ import {
   decodeRegisteredCommandReceipt,
   newUuid7,
 } from "@arbor/application";
-import type {
-  CommandId,
-  PermissionGrant,
-  ProjectId,
-  WorkspacePolicy,
+import {
+  type CommandId,
+  DEFAULT_WORKSPACE_PERMISSION_MODE,
+  type PermissionGrant,
+  type ProjectId,
+  resolveEffectiveWorkspacePermissionMode,
+  type Workspace,
+  type WorkspaceId,
+  type WorkspacePermissionLineageEntry,
+  type WorkspacePermissionMode,
+  type WorkspacePolicy,
 } from "@arbor/domain";
 import {
   type AssignWorkControlAuthorizationEvidence,
@@ -24,6 +30,7 @@ import {
   PermissionGrantRepository,
   sha256Hex,
   TransactionPort,
+  WorkspacePermissionStore,
   WorkspaceRepository,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
@@ -91,6 +98,18 @@ const summaryOf = (action: AgentAction, targetRef: string): string => {
   }
 };
 
+const mutatingControlActionsBlockedInPlan = new Set<AgentAction["_tag"]>([
+  "AssignWork",
+  "AllocateWorkspaceSandbox",
+  "AcceptResult",
+  "ClaimCompletion",
+  "DeclareDependency",
+  "ProduceDeliverable",
+  "Deliver",
+  "ProposeChildWorkspace",
+  "ResolveWorkBlocker",
+]);
+
 const intrinsic = new Set<AgentAction["_tag"]>([
   "AllocateWorkspaceSandbox",
   "SelectCurrentWork",
@@ -137,6 +156,40 @@ const ttlOf = (policy: WorkspacePolicy): number => {
 
 const addSeconds = (instant: string, seconds: number): string =>
   new Date(Date.parse(instant) + seconds * 1000).toISOString();
+
+const makeApprovedAssignWorkResult = (
+  rec: {
+    readonly approvalId: string;
+    readonly revision: number;
+    readonly projectId: ProjectId;
+    readonly workspaceId: WorkspaceId;
+    readonly executionId: import("@arbor/domain").ExecutionId;
+    readonly expiresAt: string;
+  },
+  actionDigest: string,
+  targetRef: string,
+  controlBasisDigest: string,
+) => ({
+  _tag: "Authorized" as const,
+  authorityRef: `approval:${rec.approvalId}`,
+  approvalId: rec.approvalId,
+  approvalRevision: rec.revision,
+  actionDigest,
+  controlBasisDigest,
+  assignWorkEvidence: {
+    _tag: "ActionApproval" as const,
+    approvalId: rec.approvalId,
+    approvalRevision: rec.revision,
+    projectId: rec.projectId,
+    workspaceId: rec.workspaceId,
+    executionId: rec.executionId,
+    stableActionId: "core.control.assign-work" as const,
+    actionDigest,
+    targetRef,
+    controlBasisDigest,
+    expiresAt: rec.expiresAt,
+  } satisfies AssignWorkControlAuthorizationEvidence,
+});
 
 const assignWorkPermissionGrantEvidence = (input: {
   readonly grant: PermissionGrant;
@@ -199,6 +252,51 @@ export const ControlActionAuthorizerLive: Layer.Layer<
     const grants = yield* PermissionGrantRepository;
     const tx = yield* TransactionPort;
     const workspaces = yield* WorkspaceRepository;
+    const workspacePermissions = yield* Effect.serviceOption(
+      WorkspacePermissionStore,
+    );
+
+    const resolveWorkspacePermissionMode = (
+      projectId: ProjectId,
+      workspaceId: WorkspaceId,
+    ) =>
+      Effect.gen(function* () {
+        if (Option.isNone(workspacePermissions)) {
+          return DEFAULT_WORKSPACE_PERMISSION_MODE as WorkspacePermissionMode;
+        }
+        return yield* tx.transact(
+          Effect.gen(function* () {
+            const modes =
+              yield* workspacePermissions.value.listModesByProject(projectId);
+            const modeMap = new Map(modes.map((m) => [m.workspaceId, m.mode]));
+            const lineage: Array<WorkspacePermissionLineageEntry> = [];
+            const visited = new Set<WorkspaceId>();
+            let cursor: WorkspaceId | null = workspaceId;
+            while (cursor !== null && !visited.has(cursor)) {
+              visited.add(cursor);
+              const ws: Option.Option<Workspace> =
+                yield* workspaces.findById(cursor);
+              if (Option.isNone(ws)) break;
+              lineage.push({
+                workspaceId: ws.value.workspaceId,
+                parentWorkspaceId: ws.value.parentWorkspaceId,
+                mode:
+                  modeMap.get(ws.value.workspaceId) ??
+                  DEFAULT_WORKSPACE_PERMISSION_MODE,
+              });
+              cursor = ws.value.parentWorkspaceId;
+            }
+            if (lineage.length === 0) {
+              return DEFAULT_WORKSPACE_PERMISSION_MODE as WorkspacePermissionMode;
+            }
+            return resolveEffectiveWorkspacePermissionMode({
+              projectId,
+              workspaceId,
+              lineage,
+            }).effectiveMode;
+          }),
+        );
+      });
 
     const authorize: ControlActionAuthorizerService["authorize"] = (input) =>
       Effect.gen(function* () {
@@ -413,6 +511,19 @@ export const ControlActionAuthorizerLive: Layer.Layer<
         if (Option.isNone(workspace)) {
           return { _tag: "Denied" as const, reason: "workspace missing" };
         }
+        const effectivePermissionMode = yield* resolveWorkspacePermissionMode(
+          input.execution.projectId,
+          input.execution.workspaceId,
+        );
+        if (
+          effectivePermissionMode === "Plan" &&
+          mutatingControlActionsBlockedInPlan.has(input.action._tag)
+        ) {
+          return {
+            _tag: "Denied" as const,
+            reason: `workspace is in Plan (read-only) permission mode; mutating control action ${stableActionId} is not permitted`,
+          };
+        }
         if (intrinsic.has(input.action._tag)) {
           return {
             _tag: "Authorized" as const,
@@ -501,6 +612,18 @@ export const ControlActionAuthorizerLive: Layer.Layer<
                   "AssignWork approval lacks exact durable binding evidence",
               };
             }
+            if (
+              input.action._tag === "AssignWork" &&
+              approval.state === "Approved" &&
+              approval.bindingProven === true
+            ) {
+              return makeApprovedAssignWorkResult(
+                approval,
+                actionDigest,
+                targetRef,
+                controlBasisDigest,
+              );
+            }
             return {
               _tag: "Authorized" as const,
               authorityRef: `approval:${approval.approvalId}`,
@@ -508,29 +631,6 @@ export const ControlActionAuthorizerLive: Layer.Layer<
               approvalRevision: approval.revision,
               actionDigest,
               controlBasisDigest,
-              // Bind every approved AssignWork — current-Workspace and
-              // direct-child alike — to its Gateway Command receipt: the
-              // command consumes the ActionApproval with its CommandId and
-              // the runtime only verifies that consumption (DID §9.9).
-              ...(input.action._tag === "AssignWork" &&
-              approval.state === "Approved" &&
-              approval.bindingProven === true
-                ? {
-                    assignWorkEvidence: {
-                      _tag: "ActionApproval" as const,
-                      approvalId: approval.approvalId,
-                      approvalRevision: approval.revision,
-                      projectId: approval.projectId,
-                      workspaceId: approval.workspaceId,
-                      executionId: approval.executionId,
-                      stableActionId: "core.control.assign-work" as const,
-                      actionDigest,
-                      targetRef,
-                      controlBasisDigest,
-                      expiresAt: approval.expiresAt,
-                    } satisfies AssignWorkControlAuthorizationEvidence,
-                  }
-                : {}),
             };
           }
           if (approval.state === "Rejected") {
@@ -545,6 +645,29 @@ export const ControlActionAuthorizerLive: Layer.Layer<
               reason: "control approval expired",
             };
           }
+          if (
+            effectivePermissionMode === "Bypass" &&
+            input.action._tag === "AssignWork"
+          ) {
+            const approved = yield* tx.transact(
+              approvals.decide({
+                approvalId,
+                expectedRevision: approval.revision,
+                decision: "Approve",
+                decidedAt: now,
+                decidedBy: "workspace-permission-mode:bypass",
+                reason: "auto-approved by workspace Bypass permission mode",
+              }),
+            );
+            if (Option.isSome(approved)) {
+              return makeApprovedAssignWorkResult(
+                approved.value,
+                actionDigest,
+                targetRef,
+                controlBasisDigest,
+              );
+            }
+          }
           return {
             _tag: "ApprovalRequired" as const,
             approvalId,
@@ -555,27 +678,54 @@ export const ControlActionAuthorizerLive: Layer.Layer<
           now,
           ttlOf(workspace.value.workspacePolicy),
         );
-        yield* tx.transact(
-          Effect.gen(function* () {
-            yield* approvals.putPending({
-              approvalId,
-              projectId: input.execution.projectId,
-              workspaceId: input.execution.workspaceId,
-              executionId: input.execution.executionId,
-              stableActionId,
+        const pendingRecord = {
+          approvalId,
+          projectId: input.execution.projectId,
+          workspaceId: input.execution.workspaceId,
+          executionId: input.execution.executionId,
+          stableActionId,
+          actionDigest,
+          argumentsJson: input.invocation.argumentsJson,
+          targetRef,
+          controlBasisDigest,
+          state: "Pending" as const,
+          revision: 0,
+          requestedAt: now,
+          expiresAt,
+          decidedAt: null,
+          decidedBy: null,
+          decisionReason: null,
+          consumedAt: null,
+        };
+        if (
+          effectivePermissionMode === "Bypass" &&
+          input.action._tag === "AssignWork"
+        ) {
+          const approved = yield* tx.transact(
+            Effect.gen(function* () {
+              yield* approvals.putPending(pendingRecord);
+              return yield* approvals.decide({
+                approvalId,
+                expectedRevision: 0,
+                decision: "Approve",
+                decidedAt: now,
+                decidedBy: "workspace-permission-mode:bypass",
+                reason: "auto-approved by workspace Bypass permission mode",
+              });
+            }),
+          );
+          if (Option.isSome(approved)) {
+            return makeApprovedAssignWorkResult(
+              approved.value,
               actionDigest,
-              argumentsJson: input.invocation.argumentsJson,
               targetRef,
               controlBasisDigest,
-              state: "Pending",
-              revision: 0,
-              requestedAt: now,
-              expiresAt,
-              decidedAt: null,
-              decidedBy: null,
-              decisionReason: null,
-              consumedAt: null,
-            });
+            );
+          }
+        }
+        yield* tx.transact(
+          Effect.gen(function* () {
+            yield* approvals.putPending(pendingRecord);
             yield* inbox.admitUpsert({
               recipientWorkspaceId: input.execution.workspaceId,
               entryKey: `cap:${approvalId}:0`,

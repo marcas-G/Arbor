@@ -110,6 +110,7 @@ const workControls = new Set([
   "core.control.read-workspace",
   "core.control.send-message",
   "core.control.wait",
+  "core.control.resolve-work-blocker",
   "core.control.update-plan",
   "core.control.claim-completion",
   "core.control.propose-workspace",

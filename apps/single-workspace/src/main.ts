@@ -33,6 +33,16 @@ export {
 } from "./main/daemon.js";
 export type { SingleWorkspaceServices };
 
+const hasTestQualificationProbe = (
+  config: ProductionDaemonRunConfig,
+): boolean =>
+  config.qualificationProbe !== undefined ||
+  config.assignWorkAuthorizedBeforeCommandProbe !== undefined ||
+  config.executionSettlementQualificationProbe !== undefined ||
+  config.executionLeaseQualificationProbe !== undefined ||
+  config.schedulerQualificationProbe !== undefined ||
+  config.submittedDecisionRecoveryQualificationProbe !== undefined;
+
 /** The long-running production daemon: start, then tick forever until
  * interrupted (the stop signal). */
 export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
@@ -41,7 +51,9 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
       const { deployment, schedulerTick, conversationTick } =
-        yield* runProductionDaemon(config);
+        yield* runProductionDaemon(config, {
+          concurrentExecutions: !hasTestQualificationProbe(config),
+        });
       if (config.modelSetup?.configured === false) {
         if (config.modelSetup.waitUntilConfigured !== undefined) {
           const waitUntilConfigured = config.modelSetup.waitUntilConfigured;
