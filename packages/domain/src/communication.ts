@@ -66,6 +66,7 @@ export interface InboxArrival {
     | MessageKind
     | "WorkBlocked"
     | "HumanInput"
+    | "ReadOnlySubagentSettled"
     | "SpecialistSettled"
     | "HumanConversation";
   readonly correlationId?: string | undefined;
@@ -86,6 +87,7 @@ export const promoteInboxArrival = (arrival: InboxArrival): PromotionEffect => {
     case "Report":
     case "WorkBlocked":
     case "HumanInput":
+    case "ReadOnlySubagentSettled":
     case "SpecialistSettled":
     case "HumanConversation": // P14 `01` §5: chat turn promotion is empty — the conversation trigger is the P14 consumer, not inbox promotion
     case "Deliver": // P7 `02` §5: Deliver's promotion is empty — delivery is not satisfaction

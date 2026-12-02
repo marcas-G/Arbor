@@ -42,7 +42,13 @@ import type {
 import { resourceRegionComparator } from "@arbor/ports";
 import { Context, Effect, Option } from "effect";
 
-/** P11 `10` §1 — ownership claim/release wiring (scope-fenced).
+/**
+ * @deprecated Legacy P11 S3 `OwnershipRegion` carve-out wiring (retained for
+ * read-only compatibility & historical reclamation). New Child Workspaces in
+ * v2.0 use `WorkspaceIsolationRoot` (`IsolatedGitWorktree | IsolatedSnapshotCopy`)
+ * + `ResponsibilityScope` + `RetireChildWorkspace`.
+ *
+ * P11 `10` §1 — ownership claim/release wiring (scope-fenced).
  *
  * Minimal call sites only; the frozen P1 contracts stay untouched:
  * `CreateChildWorkspace` (payload/result/events) is NOT modified, the

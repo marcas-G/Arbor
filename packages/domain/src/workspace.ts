@@ -7,9 +7,13 @@ import {
   ResponsibilityRevision,
   Revision,
 } from "./ordinals.js";
-import type {
-  ResourceBoundary,
-  ResponsibilityDefinition,
+import {
+  DEFAULT_RESPONSIBILITY_SCOPE,
+  MAX_WORKSPACE_DEPTH,
+  type ResourceBoundary,
+  type ResponsibilityDefinition,
+  type ResponsibilityScope,
+  type WorkspaceIsolationRoot,
 } from "./resources.js";
 import type { DomainResult } from "./result.js";
 import { err, ok } from "./result.js";
@@ -43,6 +47,9 @@ export interface Workspace {
   readonly workspacePolicyRevision: Revision;
   readonly revision: Revision;
   readonly lifecycle: WorkspaceLifecycle;
+  readonly isolationRoot?: WorkspaceIsolationRoot | undefined;
+  readonly responsibilityScope?: ResponsibilityScope | undefined;
+  readonly depth?: number | undefined;
 }
 
 export interface CreateWorkspaceInput {
@@ -59,7 +66,30 @@ export interface CreateWorkspaceInput {
   readonly workspacePolicy: WorkspacePolicy;
   readonly workspacePolicyRevision: Revision;
   readonly revision: Revision;
+  readonly isolationRoot?: WorkspaceIsolationRoot | undefined;
+  readonly responsibilityScope?: ResponsibilityScope | undefined;
+  readonly depth?: number | undefined;
 }
+
+export const validateWorkspaceIsolationRoot = (
+  isRoot: boolean,
+  root: WorkspaceIsolationRoot,
+): DomainResult<WorkspaceIsolationRoot> => {
+  if (isRoot && root._tag !== "ProjectRootDirect") {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: "Root Workspace must use ProjectRootDirect isolation root",
+    });
+  }
+  if (!isRoot && root._tag === "ProjectRootDirect") {
+    return err({
+      _tag: "AuthorityDenied",
+      reason:
+        "Child Workspace cannot mount ProjectRootDirect; must use IsolatedGitWorktree or IsolatedSnapshotCopy",
+    });
+  }
+  return ok(root);
+};
 
 export const createWorkspace = (input: CreateWorkspaceInput): Workspace => ({
   ...input,
@@ -97,6 +127,8 @@ export interface CreateChildWorkspaceInput {
   readonly workspacePolicyRevision: Revision;
   readonly revision: Revision;
   readonly authorized: boolean;
+  readonly isolationRoot?: WorkspaceIsolationRoot | undefined;
+  readonly responsibilityScope?: ResponsibilityScope | undefined;
 }
 
 export const createChildWorkspace = (
@@ -108,6 +140,22 @@ export const createChildWorkspace = (
   }
   if (!input.authorized) {
     return err(authorityError("CreateChildWorkspace"));
+  }
+  const nextDepth = (parent.depth ?? 0) + 1;
+  if (nextDepth > MAX_WORKSPACE_DEPTH) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: `Child Workspace exceeds maximum workspace recursion depth (${MAX_WORKSPACE_DEPTH})`,
+    });
+  }
+  if (input.isolationRoot !== undefined) {
+    const validated = validateWorkspaceIsolationRoot(
+      false,
+      input.isolationRoot,
+    );
+    if (!validated.ok) {
+      return validated;
+    }
   }
   return ok({
     workspaceId: input.workspaceId,
@@ -125,6 +173,12 @@ export const createChildWorkspace = (
     workspacePolicyRevision: input.workspacePolicyRevision,
     revision: input.revision,
     lifecycle: "Active",
+    depth: nextDepth,
+    ...(input.isolationRoot === undefined
+      ? {}
+      : { isolationRoot: input.isolationRoot }),
+    responsibilityScope:
+      input.responsibilityScope ?? DEFAULT_RESPONSIBILITY_SCOPE,
   });
 };
 

@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Converged v2.0 domain & application contracts: `WorkspaceIsolationRoot` (`ProjectRootDirect | IsolatedGitWorktree | IsolatedSnapshotCopy`) + `ResponsibilityScope` + `ProduceChangesetDeliverable` + `RetireChildWorkspace`; atomic single-transaction `AcceptWorkOutcome` (retiring `completionConsumerDaemon`); strictly read-only `ReadOnlySubagent` (`spawn_agent`, retiring `spawn_specialist` / `Specialist` for new writes); and `CreateProject` retiring `ConversationOnly` with idempotent directory-linked reuse.
+- Reconciled maintained documentation (`docs/CURRENT_STATE.md`, `docs/ARCHITECTURE.md`, `docs/KNOWN_PROBLEMS.md`, `docs/OPEN_QUESTIONS.md`, `docs/engineering/provider-boundaries.md`, `docs/engineering/naming-vocabulary.md`, `README.md`, `CHANGELOG.md`, `SECURITY.md`) with the `v2.0` design chain & schema `59` baseline, and recorded Design Gaps `R1-01` (`dlv_` vs `del_`) and `R1-02` (`backup-manifest.json` vs `backup.json`) in `docs/OPEN_QUESTIONS.md` for manual governance.
 - Synchronized [`GOVERNANCE.md`](GOVERNANCE.md), [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and [`docs/RELEASE_PROGRESS.md`](docs/RELEASE_PROGRESS.md) with the `v1.0.0` / schema `59` runtime baseline and live GitHub branch protection / Ruleset configuration.
 
 ## [1.0.0] - 2026-12-01

@@ -231,13 +231,15 @@ describe("-acceptance-commands", () => {
         );
         expect(outcome.ok).toBe(true);
         if (outcome.ok) {
-          // P10 `06` §2: the human-originated acceptance pairs the fact
-          // with HumanInterventionApplied(GovernanceDecision).
-          expect(outcome.value.events).toHaveLength(2);
+          // v2.0 BE-P0-16: AcceptWorkOutcome atomically completes Work in a
+          // single transaction and emits WorkOutcomeAccepted + WorkCompleted +
+          // HumanInterventionApplied(GovernanceDecision).
+          expect(outcome.value.events).toHaveLength(3);
           // biome-ignore lint/style/noNonNullAssertion: guarded by the preceding assertion
           const event = outcome.value.events[0]!;
           expect(event.eventType).toBe("WorkOutcomeAccepted");
-          expect(outcome.value.events[1]?.eventType).toBe(
+          expect(outcome.value.events[1]?.eventType).toBe("WorkCompleted");
+          expect(outcome.value.events[2]?.eventType).toBe(
             "HumanInterventionApplied",
           );
           expect(event.eventVersion).toBe(1);
@@ -373,7 +375,8 @@ describe("-acceptance-commands", () => {
           ),
         );
         expect(first.ok).toBe(true);
-        // same acceptanceId replay (below the gateway receipt dedup)
+        // v2.0 BE-P0-16: AcceptWorkOutcome atomically completes the Work, so
+        // any replay rejects with TerminalLifecycleMutation (no Accepted-but-Open state).
         const sameId = yield* tx.transact(
           handler.accept.execute(
             acceptEnvelope(CMD("0123456789d2"), {
@@ -385,7 +388,7 @@ describe("-acceptance-commands", () => {
             context,
           ),
         );
-        expectRejected(sameId, "AcceptanceAlreadyExists");
+        expectRejected(sameId, "TerminalLifecycleMutation");
         // same (workId, revision), different acceptanceId
         const otherId = yield* tx.transact(
           handler.accept.execute(
@@ -398,7 +401,7 @@ describe("-acceptance-commands", () => {
             context,
           ),
         );
-        expectRejected(otherId, "AcceptanceAlreadyExists");
+        expectRejected(otherId, "TerminalLifecycleMutation");
         const acceptances = yield* AcceptanceRepository;
         const found = yield* tx.transact(
           acceptances.findByWorkRevision(WORK_1, 0),
@@ -419,19 +422,21 @@ describe("-acceptance-commands", () => {
         yield* seedVerification(VER(1), "Pass");
         yield* setCurrentWorkBySql(WORK_1);
         const tx = yield* TransactionPort;
+        const acceptances = yield* AcceptanceRepository;
         const handler = yield* makeHandlers;
-        const accepted = yield* tx.transact(
-          handler.accept.execute(
-            acceptEnvelope(CMD("0123456789e1"), {
+        yield* tx.transact(
+          acceptances.insert(
+            {
               acceptanceId: ACC(1),
               workId: WORK_1,
               targetWorkRevision: WREV(0),
               verificationId: VER(1),
-            }),
-            context,
+              actor: p7TestActor,
+              acceptedAt: "t",
+            },
+            p7Project,
           ),
         );
-        expect(accepted.ok).toBe(true);
         expect(yield* storedCurrentWorkId).toBe(WORK_1);
         const outcome = yield* tx.transact(
           handler.complete.execute(
@@ -473,16 +478,19 @@ describe("-acceptance-commands", () => {
         yield* seedVerification(VER(1), "Pass");
         yield* setCurrentWorkBySql(otherWork);
         const tx = yield* TransactionPort;
+        const acceptances = yield* AcceptanceRepository;
         const handler = yield* makeHandlers;
         yield* tx.transact(
-          handler.accept.execute(
-            acceptEnvelope(CMD("0123456789e3"), {
+          acceptances.insert(
+            {
               acceptanceId: ACC(1),
               workId: WORK_1,
               targetWorkRevision: WREV(0),
               verificationId: VER(1),
-            }),
-            context,
+              actor: p7TestActor,
+              acceptedAt: "t",
+            },
+            p7Project,
           ),
         );
         const outcome = yield* tx.transact(
@@ -571,19 +579,21 @@ describe("-acceptance-commands", () => {
         yield* seed;
         yield* seedVerification(VER(1), "Pass");
         const tx = yield* TransactionPort;
+        const acceptances = yield* AcceptanceRepository;
         const handler = yield* makeHandlers;
-        const accepted = yield* tx.transact(
-          handler.accept.execute(
-            acceptEnvelope(CMD("0123456789f3"), {
+        yield* tx.transact(
+          acceptances.insert(
+            {
               acceptanceId: ACC(1),
               workId: WORK_1,
               targetWorkRevision: WREV(0),
               verificationId: VER(1),
-            }),
-            context,
+              actor: p7TestActor,
+              acceptedAt: "t",
+            },
+            p7Project,
           ),
         );
-        expect(accepted.ok).toBe(true);
         yield* refineWorkBySql;
         const movedForward = yield* tx.transact(
           handler.complete.execute(
@@ -620,16 +630,19 @@ describe("-acceptance-commands", () => {
         yield* seed;
         yield* seedVerification(VER(1), "Pass");
         const tx = yield* TransactionPort;
+        const acceptances = yield* AcceptanceRepository;
         const handler = yield* makeHandlers;
         yield* tx.transact(
-          handler.accept.execute(
-            acceptEnvelope(CMD("0123456789a1"), {
+          acceptances.insert(
+            {
               acceptanceId: ACC(1),
               workId: WORK_1,
               targetWorkRevision: WREV(0),
               verificationId: VER(1),
-            }),
-            context,
+              actor: p7TestActor,
+              acceptedAt: "t",
+            },
+            p7Project,
           ),
         );
         const first = yield* tx.transact(

@@ -39,6 +39,7 @@ import {
   ExecutionRepository,
   InboxProjectionStore,
   ProjectRepository,
+  ProjectResourceProfilePort,
   SessionRepository,
   type TransactionOperationalFailure,
   TransactionPort,
@@ -46,6 +47,8 @@ import {
   TransactionScope,
   WorkRepository,
   WorkspaceRepository,
+  WorkspaceResourceActivationStore,
+  type WorkspaceResourceActivationStoreService,
 } from "../../packages/ports/src/index.js";
 import {
   gatewayEventTypes,
@@ -78,6 +81,25 @@ export const makeP1App = (
     Layer.provide(WorkspaceRepositoryLive, infra),
     Layer.provide(SessionRepositoryLive, infra),
     Layer.provide(WorkRepositoryLive, infra),
+    Layer.succeed(ProjectResourceProfilePort, {
+      list: () => Effect.succeed([]),
+      resolve: (ref, version) =>
+        Effect.succeed(
+          Option.some({
+            resourceProfileRef: ref,
+            version,
+            displayName: "test",
+            available: true as const,
+            canonicalAddress: {
+              _tag: "FileTree" as const,
+              path: "/tmp/arbor-test-project",
+            },
+          }),
+        ),
+    }),
+    Layer.succeed(WorkspaceResourceActivationStore, {
+      insertPending: () => Effect.void,
+    } as unknown as WorkspaceResourceActivationStoreService),
   );
   const combinedRegistry = Layer.effect(
     CommandHandlerRegistry,
@@ -90,7 +112,14 @@ export const makeP1App = (
       const responseJobs = yield* ConversationResponseJobStore;
       const inbox = yield* InboxProjectionStore;
       const handlers: ReadonlyArray<CommandHandler<unknown, unknown>> = [
-        ...makeP1CommandHandlers({ projects, workspaces, sessions, works }),
+        ...makeP1CommandHandlers({
+          projects,
+          workspaces,
+          sessions,
+          works,
+          projectResourceProfiles: yield* ProjectResourceProfilePort,
+          activations: yield* WorkspaceResourceActivationStore,
+        }),
         ...makeP15CommandHandlers({
           projects,
           executions,

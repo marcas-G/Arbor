@@ -183,13 +183,13 @@ Project/Workspace 初始化自动建立当前 Workspace 边界内的
 - 2026-11-09，当前工作树曾完整执行 `pnpm check` 并以 exit 0 结束：Biome 检查 1453 个文件，TypeScript 检查通过，架构测试 38 个文件 / 197 项通过，核心测试 479 个文件全部通过，Web production build 成功，Web 测试 34 个文件 / 278 项通过。之后首次模型配置和 Native 候选实现继续增加门禁；完整 `pnpm check` 需在本轮变更稳定后重新取得同基线结果。
 - 2026-11-14，已处理对话响应 admission 的中间崩溃边界：生产 admission 在同一事务中写入 Execution、Attempt 和 Running Job；对旧的 Active Execution + Queued Job + 缺失 Attempt 半状态，启动/周期恢复会结束旧 Execution、写入 `AdmissionInterrupted` Attempt 并将 Job 置为 `NeedsAttention`。用户可以点击“再次尝试”，系统通过 `ResumeConversationResponse` 创建新的 Attempt/Execution，不复用旧身份。schema 55 可丢弃夹具、P17 命令/runtime、Web 对话页定向验证通过。
 - Web 已按路由拆分页面；本次 production build 的入口 JavaScript chunk 为 487.09 kB，CSS 为 47.39 kB，无默认 chunk-size warning。共享 preload 和异步页面仍另外加载，这不是首屏总传输量或加载耗时测量；KP-008 的原始单 chunk 警告已修复。
-- Web UI 的全部现有页面、表单、读模型视图和错误/连接提示已迁移到 Tailwind utilities；项目内 shadcn 风格原语覆盖 Button、Input、Textarea、Card、Badge、Dialog、DropdownMenu、Tabs。Sheet、移动端“更多”和分工标签页分别使用 Radix Dialog、DropdownMenu、Tabs。运行时不再导入旧 CSS Modules 和五份全局组件样式，仍保留 Arbor reset、tokens 和 reduced-motion 规则。组件生成配置位于 `apps/web/components.json`；具体范围见 `docs/decisions/2026-11-14-frontend-ui-stack.md`。
+- Web UI 的全部现有页面、表单、读模型视图和错误/连接提示已迁移到 Tailwind utilities；项目内 shadcn 风格原语覆盖 Button、Input、Textarea、Card、Badge、Dialog、DropdownMenu、Tabs。Sheet、移动端“更多”和工作区标签页分别使用 Radix Dialog、DropdownMenu、Tabs。运行时不再导入旧 CSS Modules 和五份全局组件样式，仍保留 Arbor reset、tokens 和 reduced-motion 规则。组件生成配置位于 `apps/web/components.json`；具体范围见 `docs/decisions/2026-11-14-frontend-ui-stack.md`。
 - 2026-11-14 前端迁移最终验证：完整浏览器 11/11、Web 37 个文件 / 289 项、架构 197 项、相关 P17 6 项、根/Web typecheck、lint 和 production build 通过。浏览器覆盖 1440/768/390 宽度、分栏、弹窗焦点、菜单/标签键盘、自由选目录、聊天/审批/验收/重启与路由隔离；未重跑完整核心/崩溃/真实 Provider 发布矩阵。记录见 `docs/decisions/2026-11-14-frontend-ui-migration-result.md`。
-- 2026-11-09 的设计合并恢复记录当时所依据的是 Problem & Goals v1.3、Scenarios v1.10、System Design v1.25、DID v1.65；它是该历史检查点的基线，不是当前设计版本。当前冻结链已推进到 Problem & Goals v1.4、Scenarios v1.12、System Design v1.27、DID v1.68，并保留 P36–P41 已接受增量。恢复过程见 `planning/results/design-merge-regression-recovery-20261109.result.md`。
+- 2026-11-09 的设计合并恢复记录当时所依据的是历史检查点版本（Problem & Goals v1.3 / Scenarios v1.10 / System Design v1.25 / DID v1.65），不是当前设计版本。当前冻结设计链已收敛至 `docs/design/00..03` **v2.0** 与 `docs/design/implementation/domains/01..07`。恢复过程见 `planning/results/design-merge-regression-recovery-20261109.result.md`。
 - 2026-10-29 的发布候选曾完成 S1、S2、S3、S4-A 真实 Provider 旅程，以及完整功能和浏览器覆盖。
-- 当前 `e7065a7c` 是后续治理分支和功能分支的整合提交，并继续引入 schema 55 等变化；当前整合头尚没有一份新的、同源码基线的完整 `pnpm test:functional` 和真实 Provider 发布资格记录。
+- 当前整合头尚需在同一源码与发行物基线上重新完成完整 `pnpm check:release` 与真实 Provider 发布资格记录。
 
-2026-11-14 文件闭环的独立安装包真实模型证据见 `docs/verification/2026-11-14-linux-install-real-model.md`；工作详情现提供当前分工限时文件授权，授权与新指导仍是两次明确操作。MIT 已由负责人确认并加入仓库及新打包器。
+2026-11-14 文件闭环的独立安装包真实模型证据见 `docs/verification/2026-11-14-linux-install-real-model.md`；工作详情现提供当前工作区限时文件授权，授权与新指导仍是两次明确操作。MIT 已由负责人确认并加入仓库及新打包器。
 
 因此，当前已有本轮真实模型主流程通过记录，以及较早工作树的完整实现门禁记录；最新工作树仍需整体验证，当前整合头也仍需重新完成发布级功能资格。
 
@@ -201,7 +201,7 @@ Project/Workspace 初始化自动建立当前 Workspace 边界内的
 
 - 输入或浏览服务所在机器的目录，打开已有文件夹或在已有父目录下新建最后一级文件夹并创建 Project；
 - 项目名称可修改，默认取目录名称；再次选择已绑定的真实目录会打开原 Project；
-- 代码仍保留“暂不绑定文件夹”的 ConversationOnly Project 和旧启动预设 Profile 兼容路径；这不是首发产品流程，首发必须以真实项目目录和真实 Provider 为工作前提；
+- `CreateProject` 已按 v2.0 退役 `ConversationOnly` 新写路径（仅保留只读历史记录解码），必须绑定宿主机真实目录；再次选择已绑定的活跃目录会幂等返回原 `Project`；
 - 项目列表、项目切换、重命名和归档；
 - 首页与项目中心共用已有项目列表，显示持久绑定路径，支持名称/路径搜索、路径复制、更新时间展示、打开工作台、继续根对话、进入所选项目管理及查看归档历史；归档仍需在设置页确认；
 - 根 Workspace、责任树和资源来源持久化；
@@ -210,20 +210,11 @@ Project/Workspace 初始化自动建立当前 Workspace 边界内的
 
 普通生产入口已装配 host 目录准入，运行中选择不同路径不需要改 `ARBOR_PROJECT_ROOT` 或重启。目录指向服务所在机器，不是浏览器上传的文件夹。准入记录存于 `<数据库绝对文件名>.project-directories`，启动加载，运行时仅追加；当前源码业务数据库 schema 为 59（`v1.0.0` 公开基线），原目录接入不需要 DDL 变更。旧的程序化 composition 未显式装配目录服务时继续提供预设选择界面。OpenCode 调研和落地范围见 `docs/research/2026-11-11-project-directory-selection.md`。
 
-### Parent/Child：通信区域与资源执行边界分开
+### Parent/Child：隔离执行根与变更集交付（v2.0）
 
-当前 P6/P7 的产品语义是独立 Child Workspace：Child 拥有自己的责任、Primary
-Session、Work、Context、Inbox、Verification 和 Acceptance；Parent 通过 Assign、
-Message、Deliverable、Dependency 和治理路径与 Child 协作。Child 结果不会直接
-写入 Parent Session。这个通信/责任模型与目标一致。
+当前 v2.0 语义下，每个 Child Workspace 拥有独立的责任、`Primary Session`、`Work`、`Context`、`Inbox`、`Verification` 与 `Acceptance`，并使用物理隔离执行根 `WorkspaceIsolationRoot`（Git 仓库使用 `IsolatedGitWorktree`，非 Git 目录使用 `IsolatedSnapshotCopy`，物化于 `${ARBOR_DATA_DIR}/workspaces/<wsId>/tree`）配合 `ResponsibilityScope` 范围校验与 `ProduceChangesetDeliverable` / `RetireChildWorkspace`。历史 S3 `OwnershipRegion`（`allow minus exclusions`）已退役新写，仅保留只读历史兼容与审计路径。`AcceptWorkOutcome` 已收敛为单事务原子完成 `Work`（Root 仅限人类，Child 带 `withinResponsibilityScope` 守卫与变更集合并），并退役异步 `completionConsumerDaemon`。临时子代理已收敛为严格只读的 `ReadOnlySubagent`（`spawn_agent`，退役 `spawn_specialist` / `Specialist` 新写）。
 
-当前 S3 资源所有权实现另有一层 Parent `allow` 加 `exclusions` 的 carve-out
-模型：它只描述物理写入资源如何准入，不应被理解为 Child 是 Parent Session 或
-责任区域中抠出来的一块。设计已经进一步明确：允许明确的只读共享和受控写入，
-结果通过可追溯交付/接收回到 Parent，不能静默覆盖对方文件。当前尚缺同一源码/发行物
-上的并行工作区、联网构建测试、服务生命周期及停止/重启完整验收，不能把 carve-out
-定向测试结果扩大为完整 Child coding 旅程已经交付。核对记录见
-`docs/proposals/2026-11-15-independent-child-resource-areas.md`。
+完整发行物上的跨层并行工作区、联网构建测试、服务生命周期及停止/重启仍需在最终发布候选上完成端到端验收。
 
 主要实现：
 
@@ -393,15 +384,7 @@ CONNECT 504 失败；独立 npm 安装和 C 编译候选已通过，
 
 ### 可安装发行物
 
-当前工作树仍是源码开发形态：`package.json` 仍为私有的 `0.0.0` 包，`npm pack` 会带入大量源码和测试且不包含可独立运行的发布 `dist`，`pnpm test:package` 还依赖本机离线 store。当前没有正式发行物。已增加本地 Linux x64 预览打包器，包含 Node、production 依赖和 Web；独立安装目录的初始化、首次配置本地重载、文件型真实 coding 旅程和普通重启已实测，外部真实模型首次配置和对话也已通过；命令执行、构建、测试和升级仍未完成，不能公开宣称可发布。
-
-2026-11-16 用最新源码重新构建并解压验证了 preview archive：`bin/arbor --version`
-和 `doctor` 均可运行，doctor 能发现模型配置并明确报告 Linux 隔离进程资格未安装，
-因此不会误导用户以为依赖安装、构建和测试已经可用。该包仍为
-`releaseQualified: false`；SHA-256 为
-`b14e597467f074cd1b84602601e80e1572f11c0a0126f1b58ffd43a7043e2910`，文件位于
-`.test-results/repaired-preview-20261116/arbor-0.0.0-preview-d47111f5041f-7166d262-linux-x64.tar.gz`。
-详见 `docs/RELEASE_PROGRESS.md`。
+根 `package.json` 版本现已推进至 `1.0.0`（SQLite schema `59` 公开基线），仓库具备 Linux 自包含发行打包脚本（`scripts/release/build-linux-release.mjs`）与发布流水线（`.github/workflows/release.yml`、`release-qualification.yml`）。历史 2026-11-16 `0.0.0-preview-*` 预览包仅作早期验证记录，不代表当前 `v1.0.0` 正式发行资格；最终 `releaseQualified: true` 仍需以当前整合头的 clean-checkout 打包烟测、全量门禁和真实 Provider 资格证据为准。详见 `docs/RELEASE_PROGRESS.md`。
 
 结论：安装包、用户数据目录、首次启动、模型配置和升级路径是发布 P0，不能把源码能启动等同于项目可发布。
 
@@ -550,44 +533,11 @@ Scheduler finds runnable Episode
 
 ### Coding agent 工具面
 
-当前内置工具事实是 `read@2`、`list@2`、`patch@2`、`write@1`、`glob@1`、
-`grep@1`、`shell@3`。`write` 提供递归创建父目录和完整写入；`glob` 和 `grep`
-提供文件定位与文本搜索，注册于现有 Tool Runtime 接缝。当前源码已经通过真实
-schema 55、SQLite、ownership admission、实际挂载目录和 evidence ledger 的运行链路
-验证：工作区越界被拒绝、无 ownership 不创建文件、已完成写入回放不覆盖用户修改，
-已获准但未完成的非幂等写入在模拟边界中断并重建相同服务后收敛为 OutcomeUnknown
-且不再次执行。此项不是 daemon kill/restart 或双进程资格，见
-`docs/verification/2026-11-15-filesystem-runtime.md`。它仍未
-在普通安装包、真实模型和真实项目的完整用户旅程中验收；不能把这批集成测试扩大为发布资格。
-当前仍没有独立 `edit`、`delete`、`move`、`websearch`、
-`fetch` 或浏览器工具。shell 在普通 production 无 Linux Supported tuple 时
-继续隐藏。新增三个文件工具只在 Linux 的模型目录中显示；底层定义保留用于精确
-历史解析。`write`、`glob`、`grep` 的资源准入现在使用请求中的精确目标路径；父目录 carve-out
-之外的合法写入可以继续进行，子区仍被拒绝。写入新建父目录时仍需按实际副作用范围
-验证，不能把整根挂载当作授权。外部工具对照
-和剩余缺口见 `docs/research/2026-11-14-coding-agent-tool-surface.md`；网络工具
-另见 `docs/research/2026-11-14-network-tool-surface.md`。
+当前内置工具面已覆盖 v2.0 首发 **12 个生产内置工具**：本地核心 10 工具（`read@2`、`list@2`、`glob@1`、`grep@1`、`write@1`、`edit@1`、`patch@2`、`delete@1`、`move@1`、`shell@3`）及内置联网工具（公开只读 `fetch@1` 与可选自配 Key 的 `websearch@1`）。`TurnProfile("Verifier")` 仅允许只读文件工具 + 临时副本内 `shell@3`（严禁源写工具）；`TurnProfile("ReadOnlySubagent")` 严格只读（禁止任何写工具与 `shell@3`）。自动化浏览器与 MCP 扩展延后至 `v1.1+`。
 
 ### 网络入口与工具
 
-真实模型请求发生在 Arbor 受信服务中，和隔离执行环境的网络是两条不同链路。
-当前没有内置 `websearch`、`fetch`、浏览器或 MCP 执行器；也没有通过生产路径
-证明供应商托管工具的执行地点、数据外发和费用边界。`network-egress.ts`、
-`network-broker.ts`、`pref64-discovery.ts`、`network-tls-authority.ts` 和
-`network-socket-broker.ts` 保留了 GET 下载实验。新 `network-proxy-broker.ts` 和
-`network-proxy-helper.ts` 通过标准 CONNECT 接入 Native 候选，factory 已在 composition
-登记，但未通过 production Supported gate。它们不等于浏览器预览、websearch、fetch
-或 MCP 执行器。
-当前不能证明的具体事项包括：普通安装包中的公网依赖下载、完整代理兼容、私有仓库认证、同沙箱
-项目服务互连、受控预览端口、浏览器页面子资源、远程扩展清单变更和带副作用请求
-的停止/重启恢复。详细矩阵见
-`docs/research/2026-11-14-network-tool-surface.md`；当前阻断记录见 KP-003、
-KP-013 和 KP-014。
-
-2026-11-15 后续候选已补一般方法和流式 HTTP，并用真实公网 Git POST、npm 下载
-验证了基础客户端兼容。仍未验收私有仓库认证、发布/部署副作用或停止后的远程
-结果未知恢复；用户浏览器页面请求也不会自动经过它。原 GET-only 反例报告
-`docs/research/2026-11-15-network-contract-audit.md` 是此前候选的调查快照，
+真实模型请求发生在 Arbor 受信宿主进程中，和隔离执行环境的出站网络是两条独立链路。沙箱出站代理已收敛至 Linux Workspace Network V2（`network-proxy-broker-v2.ts`，标准端到端 TLS CONNECT 与公开包源 HTTP `:80`，支持宿主上游代理与受控 HTTPS Git 凭据，阻断内网/回环/元数据地址与宿主 `~/.ssh`），并由 `workspace-preview-gateway.ts` 提供本机 `127.0.0.1` 隔离 Origin 开发预览映射。旧版 V0/V1 TLS MITM 实验组件（`pref64-discovery.ts`、`network-tls-authority.ts`、`network-socket-broker.ts`）已退役。`fetch@1` 与 `websearch@1` 受工作区网络开关与 `net:read` 能力约束。
 最新结果及其明确限制见 `docs/verification/2026-11-15-standard-network-proxy.md`。
 
 ### 2026-11-15 停止与网络超时修复

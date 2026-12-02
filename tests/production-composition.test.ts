@@ -122,7 +122,11 @@ const createProjectPayload = (): CreateProjectPayload => ({
       interfaces: [],
     },
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: {
+      _tag: "Profile",
+      resourceProfileRef: "project-root",
+      version: "v1",
+    },
     agentBinding: responsibilityBound(WORKSPACE),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),

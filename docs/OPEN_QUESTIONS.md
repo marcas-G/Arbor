@@ -93,3 +93,19 @@ Parent 可在自身当前权限上限内明确分配给直接 Child，超出上�
 ## 已解决：Q-019 独立验证运行命令的项目环境（2026-11-16）
 
 采用受控用户数据目录下的沙箱临时副本方案（包含获准未提交改动，不修改原工作区成果，网络不超出当前工作区授权，结束即清理临时副本并保留验证证据）。见 `docs/decisions/2026-11-16-independent-verification-command-environment.md`。
+
+---
+
+## 待人工治理裁决的 Design Gaps（v2.0 设计链一致性核对）
+
+> 依据 `AGENTS.md` 设计治理规则，`docs/design/**` 属人工治理真相源，编码与收敛分支不得静默修改冻结设计链。以下在 v2.0 设计链核对中发现的规范冲突记录为正式 Design Gap，待人工治理者裁决并下发落地包：
+
+### Design Gap R1-01：`DeliverableId` 前缀（`dlv_` vs `del_`）与活跃内部 ID 集合
+
+- **证据**：`docs/design/03-detailed-implementation-design.md` §2.1:69 写明 `DeliverableId（dlv_）`、`ApprovalId（apr_）`、`RuleId（rul_）`，而生产代码 `packages/domain/src/ids.ts:26` 与已持久化记录使用 `del_`（且部分测试混用 `eap_` 与 `apr_`）；同时 `03` §2.1 未列出活跃内部 ID（`MessageId`、`ProviderTurnId`、`ToolInvocationId`、`EventId`、`EvidenceId`、`ArtifactId`、`DecisionId`）。
+- **待裁决项**：明确裁决 `dlv_` vs `del_`（建议冻结设计对齐 `del_` 以避免破坏既有持久化 ID 兼容性，或显式安排 ID 迁移方案），并在 `03` §2.1 补齐活跃内部 ID 与 `ApprovalId`/`RuleId` 定义。
+
+### Design Gap R1-02：自动备份清单文件名（`backup-manifest.json` vs `backup.json`）
+
+- **证据**：`docs/design/03-detailed-implementation-design.md` §7.2:256 规定自动备份写入 `backup-manifest.json`，而运维文档 `docs/BACKUP_RESTORE.md:19` 与生产代码 `apps/single-workspace/src/backup-manager.ts:165` 统一使用 `backup.json`。
+- **待裁决项**：明确裁决统一单一清单文件名（建议 `03` §7.2 对齐 `backup.json`，或协同迁移 `backup-manager.ts` 与 `docs/BACKUP_RESTORE.md`）。

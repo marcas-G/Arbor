@@ -78,7 +78,11 @@ const projectPayload = (): CreateProjectPayload => ({
     name: "root",
     responsibilityDefinition: definition,
     responsibilityRevision: parse(ResponsibilityRevision)(0),
-    resourceSelection: { _tag: "ConversationOnly" },
+    resourceSelection: {
+      _tag: "Profile",
+      resourceProfileRef: "test-profile",
+      version: "v1",
+    },
     agentBinding: responsibilityBound(rootWorkspace),
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
@@ -206,6 +210,7 @@ describe("CreateChildWorkspace", () => {
         projectId: projectA,
         parentWorkspaceId: rootWorkspace,
         primarySessionId: childSession,
+        responsibilityScope: { allowedWriteGlobs: ["**"] },
       });
     }
     expect(child[0]?.parent_workspace_id).toBe(rootWorkspace);

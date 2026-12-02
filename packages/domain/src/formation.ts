@@ -5,6 +5,7 @@ import type {
   ResourceAddress,
   ResourceBoundary,
   ResponsibilityDefinition,
+  ResponsibilityScope,
 } from "./resources.js";
 import type { DomainResult } from "./result.js";
 import { err, ok } from "./result.js";
@@ -16,9 +17,9 @@ export interface ChildWorkspaceProposal {
   readonly name: string;
   readonly responsibilityDraft: ResponsibilityDefinition;
   readonly resourceBoundaryDraft: ResourceBoundary;
-  /** A human-governed subset of the Child boundary that may receive a
-   * canonical ownership claim from the Parent. This is intent only; it does
-   * not itself create or widen ownership. */
+  /** v2.0 deliverable write scope for the Child Workspace. */
+  readonly responsibilityScope?: ResponsibilityScope | undefined;
+  /** @deprecated Legacy S3 ownership carve-out intent; retired for new writes in v2.0. */
   readonly resourceOwnershipDelegation?:
     | ResourceOwnershipDelegation
     | undefined;
@@ -41,8 +42,100 @@ export interface ResourceOwnershipDelegation {
   readonly addresses: ReadonlyArray<ResourceAddress>;
 }
 
-/** P6 `01` §3. Specialist spawn payload; becomes
- * `AdmitExecution(ExecutionBound).mission` plus session control context. */
+/** v2.0 strictly read-only tool & capability bounds for ReadOnlySubagent (spawn_agent). */
+export const READ_ONLY_SUBAGENT_ALLOWED_TOOLS = [
+  "read@2",
+  "list@2",
+  "glob@1",
+  "grep@1",
+  "fetch@1",
+  "websearch@1",
+] as const;
+
+export const READ_ONLY_SUBAGENT_ALLOWED_CAPABILITIES = [
+  "fs:read",
+  "net:read",
+] as const;
+
+export type ReadOnlySubagentCapability =
+  (typeof READ_ONLY_SUBAGENT_ALLOWED_CAPABILITIES)[number];
+
+export const READ_ONLY_SUBAGENT_MOUNT_ACCESS = "ReadOnly" as const;
+
+/** v2.0 temporary read-only subagent spawn payload (`spawn_agent`). */
+export interface ReadOnlySubagentSpec {
+  readonly mission: string;
+  readonly constraints: ReadonlyArray<string>;
+  readonly skillIds: ReadonlyArray<string>;
+  readonly mountAccess: typeof READ_ONLY_SUBAGENT_MOUNT_ACCESS;
+  readonly allowedCapabilities: ReadonlyArray<ReadOnlySubagentCapability>;
+}
+
+export const validateReadOnlySubagentSpec = (
+  raw: unknown,
+): DomainResult<ReadOnlySubagentSpec> => {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: "ReadOnlySubagent spec must be an object",
+    });
+  }
+  const record = raw as Readonly<Record<string, unknown>>;
+  if (
+    typeof record.mission !== "string" ||
+    record.mission.trim().length === 0
+  ) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: "ReadOnlySubagent requires a non-empty mission",
+    });
+  }
+  if (
+    record.mountAccess !== undefined &&
+    record.mountAccess !== READ_ONLY_SUBAGENT_MOUNT_ACCESS
+  ) {
+    return err({
+      _tag: "AuthorityDenied",
+      reason: "ReadOnlySubagent requires ReadOnly mountAccess (--ro-bind)",
+    });
+  }
+  const requestedCapabilities = record.allowedCapabilities;
+  let allowedCapabilities: ReadonlyArray<ReadOnlySubagentCapability> =
+    READ_ONLY_SUBAGENT_ALLOWED_CAPABILITIES;
+  if (requestedCapabilities !== undefined) {
+    if (!Array.isArray(requestedCapabilities)) {
+      return err({
+        _tag: "AuthorityDenied",
+        reason: "ReadOnlySubagent allowedCapabilities must be an array",
+      });
+    }
+    for (const cap of requestedCapabilities) {
+      if (cap !== "fs:read" && cap !== "net:read") {
+        return err({
+          _tag: "AuthorityDenied",
+          reason: `ReadOnlySubagent forbids capability ${String(cap)} (write/shell tools are prohibited)`,
+        });
+      }
+    }
+    allowedCapabilities =
+      requestedCapabilities as ReadonlyArray<ReadOnlySubagentCapability>;
+  }
+  const constraints = Array.isArray(record.constraints)
+    ? record.constraints.filter((c): c is string => typeof c === "string")
+    : [];
+  const skillIds = Array.isArray(record.skillIds)
+    ? record.skillIds.filter((s): s is string => typeof s === "string")
+    : [];
+  return ok({
+    mission: record.mission,
+    constraints,
+    skillIds,
+    mountAccess: READ_ONLY_SUBAGENT_MOUNT_ACCESS,
+    allowedCapabilities,
+  });
+};
+
+/** @deprecated Retired in v2.0; use `ReadOnlySubagentSpec` (`spawn_agent`). */
 export interface SpecialistSpec {
   readonly mission: string;
   readonly constraints: ReadonlyArray<string>;
@@ -164,8 +257,22 @@ export const settlementFingerprint = (
   return stable(settlement);
 };
 
-/** P6 `01` §3 (D3). Observation emitted when a specialist Execution settles;
+/** v2.0 observation emitted when a ReadOnlySubagent Execution settles;
  * enters ONLY the parent Workspace Inbox projection. */
+export interface ReadOnlySubagentSettled {
+  readonly _tag: "ReadOnlySubagentSettled";
+  readonly subagentExecutionId: ExecutionId;
+  readonly settlementFingerprint: string;
+  readonly summary: string;
+}
+
+/** Replay-safe dedup key for ReadOnlySubagent settlement. */
+export const readOnlySubagentSettlementEntryKey = (
+  subagentExecutionId: ExecutionId,
+  fingerprint: string,
+): string => `sub:${subagentExecutionId}:${fingerprint}`;
+
+/** @deprecated Retired for new writes in v2.0; use `ReadOnlySubagentSettled`. */
 export interface SpecialistSettled {
   readonly _tag: "SpecialistSettled";
   readonly specialistExecutionId: ExecutionId;
@@ -173,7 +280,7 @@ export interface SpecialistSettled {
   readonly summary: string;
 }
 
-/** Replay-safe dedup key (D3). */
+/** @deprecated Retired for new writes in v2.0; use `readOnlySubagentSettlementEntryKey`. */
 export const specialistSettlementEntryKey = (
   specialistExecutionId: ExecutionId,
   fingerprint: string,

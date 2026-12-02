@@ -31,13 +31,11 @@ p*/ah* 文件名 475。
 
 ## 1. Phase 区（P0–P17）
 
-定义出处：`docs/design/03-detailed-implementation-design.md` §11 phase 清单
-（P0–P14），P15/P16/P17 各自的 contract index。"受影响面"为携带该 phase 编号的
-生产符号 + 测试文件的估计数。
+定义出处：现行规范词汇见 `docs/design/implementation/00-naming-conventions.md`（v2.0）；历史分阶段背景归档于 `docs/design/implementation/{MAC,P1..P17}/`（原 `03-detailed-implementation-design.md` 旧版 §11 已在 v2.0 收敛中归档）。"受影响面"为携带该 phase 编号的生产符号 + 测试文件的估计数。
 
 | 编号 | 语义名 | 定义出处 | 现有符号→新名（举要） | 受影响面（文件数估计） | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| P0 | FunctionalDomainKernel | docs/design/03-detailed-implementation-design.md:7030 | 无 P0 前缀符号 | 0 | 纯域层，编号只出现在文档引用 |
+| P0 | FunctionalDomainKernel | `docs/design/implementation/P1/00-contract-index.md`（历史归档） | 无 P0 前缀符号 | 0 | 纯域层，编号只出现在文档引用 |
 | P1 | PersistenceCommandCore | 同上 :7046 | `P1CommandDependencies`→`PersistenceCommandDependencies`（application/src/commands/registry.ts:44）；`P1_MIGRATIONS`→见迁移区 1 | ~13 | |
 | P2 | ExecutionSessionKernel | 同上 :7059 | `P2CommandDependencies`→`ExecutionCommandDependencies`（execution-runtime/src/commands/registry.ts:22）；`P2_MIGRATIONS`/`P2_DDL`→见迁移区 2；测试名 `P2-015 recovery skeleton`→`recovery skeleton` | ~7+测试 | lease/fence/恢复语义已在符号名里 |
 | P3 | ProviderModelContextLoop | 同上 :7088 | `P3_MIGRATIONS`/`P3_DDL`→见迁移区 3 | ~2 | provider 系符号大多已语义化 |
@@ -125,8 +123,7 @@ phase 对应的纯迁移号按 DDL/测试反推（owner 裁决②）。`P<n>_MIG
 | 56 | LinuxWorkspaceNetworkV2Boundary | migrations.ts:45 | `P56_LINUX_WORKSPACE_NETWORK_V2_MIGRATION`→去前缀 | ~6 | 纯迁移号：`SELECT 1;` 只推进 user_version 的兼容边界（DID 1.66 §8.3） |
 | 57 | WorkspaceSandboxAuthorization | src/p57-workspace-sandbox-authorization-migration.ts:7 | `P57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION`→去前缀；文件 p57-*.ts→workspace-sandbox-authorization-migration.ts | ~10 | 纯迁移号：workspace_sandbox_authorizations 授权修订表（offline-only staged） |
 
-schema 版本号本身（`CURRENT_SCHEMA_VERSION = 57`、user_version 对齐、
-upgrade manifest 36–38/44–57 源）是真实版本语义，合法保留（policy 的
+schema 版本号本身（当前 `CURRENT_SCHEMA_VERSION = 59`，公开 `v1.0.0` 基线；历史 1–58 为预发布开发期迁移）是真实版本语义，合法保留（policy 的
 version exception）。
 
 ## 3. AH 区（crash-window / qualification boundary 编号）

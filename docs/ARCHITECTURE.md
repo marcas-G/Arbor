@@ -78,7 +78,7 @@ Web UI 使用 Tailwind utilities；主题别名复用 `tokens.ts` / `tokens.css`
 记录生成配置，`@/` 别名在 TypeScript 与 Vite 同时解析。页面较长的布局
 utility recipe 位于相邻 `*.styles.ts`，由 Tailwind 构建时扫描，无运行时样式库。
 
-Radix Dialog、DropdownMenu、Tabs 分别负责 Sheet、移动端“更多”和分工
+Radix Dialog、DropdownMenu、Tabs 分别负责 Sheet、移动端“更多”和工作区
 标签页的焦点、键盘与可访问性语义。Tabs 的选中值仍由 URL 决定，方向键只
 移动焦点，Enter 选择；菜单只调用既有路由和刷新/断开操作。旧 CSS Modules
 和组件全局样式已移除，全局仅保留 reset、tokens、utility layer 和辅助功能
@@ -96,12 +96,7 @@ Arbor 首发是 Linux 本机单用户 coding agent。安装器负责提供可运
 
 Linux 进程执行是首发 coding agent 的正式能力。它必须从 Composition Root 装配经过资格验证的文件、网络、环境、资源、停止和进程树边界；没有资格的运行组合继续 fail-closed，不能回退到测试用 TrustedLocal。
 
-该边界必须同时支持严格隔离与受控联网。网络代码归 P12 transport：
-`network-egress.ts` 校验 origin、地址及 Pref64，`pref64-discovery.ts` 解析正向
-已知答案，`network-broker.ts` 编排旧的有界 GET。新增 `network-proxy-broker.ts`
-使用 Node HTTP CONNECT/HTTP/TLS/stream，`network-proxy-helper.ts` 提供仅在沙箱内
-运行的 TCP/Unix socket 字节转发。证书由 `@peculiar/x509` 与 WebCrypto 生成；
-authority 私钥只在宿主内存，不挂载给项目、不安装到宿主信任库。
+该边界必须同时支持严格隔离与受控联网。出站网络已收敛至 Linux Workspace Network V2（`apps/single-workspace/src/transport/network-proxy-broker-v2.ts`）：每工作区/执行通过受控 Unix socket 桥接宿主代理，支持端到端 TLS 验证下的 IPv4/IPv6 公网 `:443` CONNECT、公开包源 `:80` HTTP、宿主上游代理及按项目配置的受控 HTTPS Git 凭据注入，阻断全部私网/回环/链路本地/元数据地址与宿主 `~/.ssh`。旧版 V0/V1 TLS MITM 实验组件（`pref64-discovery.ts`、`network-tls-authority.ts`、`network-socket-broker.ts`）已退役。本机开发预览由 `workspace-preview-gateway.ts` 提供 `127.0.0.1` 独立隔离 Origin 转发并剥离控制面凭据头。
 
 依赖方向为 composition → transport → domain 与 adapter binding 类型；adapter
 不导入 app，而是接收每次执行的 socket/public certificate/helper 路径并负责关闭。
@@ -231,35 +226,24 @@ Parent/Child 是两条相互配合但不能合并的链：
 ```text
 Formation → 独立 Workspace + WorkspacePrimary Session
           → 独立 Work / Agent Loop / Context
-          → Inbox / Message / Deliverable / Dependency
-          → Verification → Parent Acceptance
+          → Inbox / Message / ChangesetDeliverable / Dependency
+          → Independent Verification → 原子 AcceptWorkOutcome（同事务完成 Work）
 
-Resource admission → ResourceBoundary + ownership claim
-                  → Parent effective allow/exclusions
-                  → Child delegated claim
-                  → 文件/进程工具的 effect admission
+Isolation → Root Workspace: ProjectRootDirect
+          → Child Workspace: IsolatedGitWorktree | IsolatedSnapshotCopy (${ARBOR_DATA_DIR}/workspaces/<wsId>/tree)
+          → ResponsibilityScope 范围校验 + 原子 Child → Parent changeset 合并
+          → ReadOnlySubagent (`spawn_agent`): 严格只读挂载，禁止写工具与 shell
 ```
 
 通信链的主要实现位于 `packages/application` 的 formation、message、delivery 和
 dependency commands，`packages/agent-runtime` 负责控制动作解码，
 `adapters/persistence-sqlite` 持久化 Workspace、Session、Message、Inbox 和
-ownership facts，`apps/single-workspace` 负责 formation consumer、scheduler 和
+审计事件，`apps/single-workspace` 负责 formation consumer、scheduler 和
 workflow wake。`CreateChildWorkspace` 会在命令事务中创建 Child 的 Workspace 和
 `WorkspacePrimary` Session；Parent 的消息和交付进入 Child/Parent 的 Inbox，不能
 直接追加另一方的 Session。
 
-资源链由 `packages/domain/src/resources.ts`、
-`packages/application/src/ownership-wiring.ts`、P4 admission、SQLite ownership
-adapter 和具体 sandbox 共同完成。Parent 的 `exclusions` 只表示它在物理资源上
-失去的有效写入范围，不能表示 Child 共享了 Parent 的 Session、Context 或责任。
-只读共享、formal write ownership、通信可见性和治理 authority 分别判断；通信到达
-不等于理解，Deliver 不等于 Verification 或 Acceptance，Dependency 只由结构化
-matcher 满足。
-
-这两条链当前有真实形成、交付、依赖和资源拒绝测试，但同一发行物上的并行工作区、
-联网构建/测试、服务生命周期以及停止/重启完整资格仍受 Linux Native process
-execution 未接通阻断。不能把局部 ownership carve-out 通过记录当作完整 Child
-coding agent 交付。
+隔离与交付链由 `packages/domain/src/{workspace,resources}.ts`、`packages/application/src/commands/{create-child-workspace,produce-deliverable,accept-complete}.ts` 及沙箱适配器共同完成。历史 S3 `OwnershipRegion`（`allow minus exclusions`）已退役新写，仅在 `packages/application/src/ownership-wiring.ts` 与 SQLite 适配器中保留只读历史兼容与旧记录回收路径。`AcceptWorkOutcome` 在单一 SQLite 事务内原子完成 `Acceptance` 写入、Child 变更集范围守卫/合并与 `Work` 完成（退役异步 `completionConsumerDaemon`）。
 
 ### 崩溃恢复
 
@@ -370,13 +354,8 @@ Authenticator 可替换，但跨 Project 列表和资源目录仍是 local-princ
 ### 7. 网络入口没有统一成一个全局开关
 
 模型 Provider、隔离项目命令、用户浏览器预览、Agent 浏览器、MCP 扩展和供应商
-托管工具位于不同执行位置，访问目标、凭据和副作用也不同。当前网络候选集中在
-`apps/single-workspace/src/transport/`：`network-egress.ts` 做目标授权，
-`pref64-discovery.ts` 做地址发现答案解析，`network-broker.ts` 编排有界 HTTPS
-GET，`network-tls-authority.ts` 和 `network-socket-broker.ts` 支持实验通道。
-标准 CONNECT 候选另由 `network-proxy-broker.ts` / `network-proxy-helper.ts` 接到
-Native adapter factory，但仍被生产资格门禁挡住；没有为 `websearch`、`fetch`、
-浏览器或 MCP 提供工具执行器。
+托管工具位于不同执行位置，访问目标、凭据和副作用也不同。当前出站网络集中在
+`apps/single-workspace/src/transport/network-proxy-broker-v2.ts`（标准端到端 TLS CONNECT 与公开包源 HTTP `:80`，取代已退役的 V0/V1 `pref64-discovery.ts` / `network-tls-authority.ts` / `network-socket-broker.ts`），本机预览由 `workspace-preview-gateway.ts` 提供独立 Origin 映射。内置联网工具 `fetch@1` 与 `websearch@1` 已纳入 12 个生产内置工具目录，受 `net:read` 能力与工作区网络策略控制；Agent 浏览器与 MCP 扩展延后至 `v1.1+`。
 
 因此，浏览器的 Arbor UI 连接、项目预览入站映射、Agent 浏览器外部访问、MCP
 远程服务和 Provider 托管工具不能互相借用权限。详细数据流、凭据和停止/重启
@@ -444,8 +423,7 @@ Workspace 不能取得新的工具权限。历史 schema 1 receipt 保留原结�
 授予能力，损坏/撤销 head 不回退历史。Child 撤权必须由用户重新授权解除，Parent
 不能覆盖。每次成功变更保留完整事实、精确回执及 v1 变更事件。
 
-当前生产 registry、外部人类命令和浏览器授权表单已接入这条链；runtime 为
-schema57。内部 Parent 来源仍只能经受信 ExecutionOrigin 提交，不能从外部伪造。
+当前生产 registry、外部人类命令和浏览器授权表单已接入这条链（历史里程碑记录时为 schema 57，当前源码基线为 schema 59 / `v1.0.0`）。内部 Parent 来源仍只能经受信 ExecutionOrigin 提交，不能从外部伪造。
 模型工具目录已注册 `allocate_workspace_sandbox`，经 typed AgentAction、共享
 授权器和生产 handler 路由至 Gateway；只接受直接 Child 引用，运行时绑定身份、
 版本和 Parent 来源。旧成功回执在重新解析 Child 引用前恢复，但不会写入新授权；
@@ -470,7 +448,7 @@ SQLite adapter 按表结构兼容 schema49–56；读取现代记录须匹配 sc
 重放校验钩子，避免注册时丢失行为。
 
 生产 registry、自动绑定和恢复入口、P4 当前来源复查、浏览器表单、离线副本升级、
-签名、manifest 和维护终态已接入，CURRENT_SCHEMA_VERSION 为 57。Binder 在共同的
+签名、manifest 和维护终态已接入（该 2026-11-16 里程碑落地于 schema 57；当前源码 `CURRENT_SCHEMA_VERSION` 为 `59`，含 `arbor_release_lineage` `v1.0.0` 公开基线）。Binder 在共同的
 `runExecution` 恢复门之前及 shell 处理器中运行；当前修订已有不可用事实时不能
 直接复用，须创建新的有限快照。文件工具在授权已存在时受其撤销和 ReadOnly 上限
 约束；旧 fs:write 权限不会抵消已保存的只读或撤销决定。

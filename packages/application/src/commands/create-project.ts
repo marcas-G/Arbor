@@ -22,9 +22,11 @@ import {
 } from "@arbor/domain";
 import type {
   PendingDomainEvent,
+  ProjectRepositoryError,
   ProjectRepositoryService,
   ProjectResourceProfilePortService,
   SessionRepositoryService,
+  TransactionScope,
   WorkspaceRepositoryService,
   WorkspaceResourceActivationStoreService,
   WorkspaceSandboxAuthorizationInitializationPortService,
@@ -33,13 +35,12 @@ import { Effect, Option } from "effect";
 import { commandErr } from "../command-result.js";
 import type { CommandHandler } from "../gateway.js";
 
-export type CreateProjectResourceSelection =
-  | {
-      readonly _tag: "Profile";
-      readonly resourceProfileRef: string;
-      readonly version: string;
-    }
-  | { readonly _tag: "ConversationOnly" };
+/** v2.0 BE-P1-02: ConversationOnly is retired for all new projects. */
+export type CreateProjectResourceSelection = {
+  readonly _tag: "Profile";
+  readonly resourceProfileRef: string;
+  readonly version: string;
+};
 
 export interface CreateProjectPayload {
   readonly name: string;
@@ -69,11 +70,26 @@ export interface CreateProjectResult {
   readonly projectId: ProjectId;
   readonly rootWorkspaceId: WorkspaceId;
   readonly primarySessionId: SessionId;
+  readonly existingProject?: boolean;
   readonly workspaceAuthorization?: import("@arbor/domain").WorkspaceSandboxAuthorization;
 }
 
+export interface ActiveDirectoryProjectMatch {
+  readonly projectId: ProjectId;
+  readonly rootWorkspaceId: WorkspaceId;
+  readonly primarySessionId: SessionId;
+}
+
 export interface CreateProjectDependencies {
-  readonly projects: ProjectRepositoryService;
+  readonly projects: ProjectRepositoryService & {
+    readonly findActiveByDirectoryPath?: (
+      path: string,
+    ) => Effect.Effect<
+      Option.Option<ActiveDirectoryProjectMatch>,
+      ProjectRepositoryError,
+      TransactionScope
+    >;
+  };
   readonly workspaces: WorkspaceRepositoryService;
   readonly sessions: SessionRepositoryService;
   readonly projectResourceProfiles?: ProjectResourceProfilePortService;
@@ -95,33 +111,69 @@ export const makeCreateProjectHandler = (
       if (!projectName.ok) {
         return err(projectName.error);
       }
-      let trustedAddresses: ReadonlyArray<ResourceAddress> = [];
-      if (payload.rootWorkspace.resourceSelection._tag === "Profile") {
-        const profiles = dependencies.projectResourceProfiles;
-        const selected =
-          profiles === undefined
-            ? Option.none()
-            : yield* profiles.resolve(
-                payload.rootWorkspace.resourceSelection.resourceProfileRef,
-                payload.rootWorkspace.resourceSelection.version,
-              );
-        if (Option.isNone(selected)) {
+      const selection = payload.rootWorkspace.resourceSelection as {
+        readonly _tag?: string;
+        readonly resourceProfileRef?: string;
+        readonly version?: string;
+      };
+      if (
+        selection._tag !== "Profile" ||
+        typeof selection.resourceProfileRef !== "string" ||
+        typeof selection.version !== "string"
+      ) {
+        return commandErr({
+          _tag: "ProjectResourceUnavailable",
+          commandId: envelope.commandId,
+        });
+      }
+      const profiles = dependencies.projectResourceProfiles;
+      const selected =
+        profiles === undefined
+          ? Option.none()
+          : yield* profiles.resolve(
+              selection.resourceProfileRef,
+              selection.version,
+            );
+      if (Option.isNone(selected)) {
+        return commandErr({
+          _tag: "ProjectResourceUnavailable",
+          commandId: envelope.commandId,
+        });
+      }
+      const canonicalPath = selected.value.canonicalAddress.path;
+      const trustedAddresses: ReadonlyArray<ResourceAddress> = [
+        selected.value.canonicalAddress,
+      ];
+      if (selection.resourceProfileRef.startsWith("directory-")) {
+        if (
+          String(envelope.actor) !== "user:local" ||
+          dependencies.projects.isDirectoryLinked === undefined
+        ) {
           return commandErr({
             _tag: "ProjectResourceUnavailable",
             commandId: envelope.commandId,
           });
         }
-        trustedAddresses = [selected.value.canonicalAddress];
-        if (
-          payload.rootWorkspace.resourceSelection.resourceProfileRef.startsWith(
-            "directory-",
-          ) &&
-          (String(envelope.actor) !== "user:local" ||
-            dependencies.projects.isDirectoryLinked === undefined ||
-            (yield* dependencies.projects.isDirectoryLinked(
-              selected.value.canonicalAddress.path,
-            )))
-        ) {
+        const alreadyLinked =
+          yield* dependencies.projects.isDirectoryLinked(canonicalPath);
+        if (alreadyLinked) {
+          if (dependencies.projects.findActiveByDirectoryPath !== undefined) {
+            const existingProject =
+              yield* dependencies.projects.findActiveByDirectoryPath(
+                canonicalPath,
+              );
+            if (Option.isSome(existingProject)) {
+              return ok({
+                result: {
+                  projectId: existingProject.value.projectId,
+                  rootWorkspaceId: existingProject.value.rootWorkspaceId,
+                  primarySessionId: existingProject.value.primarySessionId,
+                  existingProject: true,
+                },
+                events: [],
+              });
+            }
+          }
           return commandErr({
             _tag: "ProjectResourceUnavailable",
             commandId: envelope.commandId,
@@ -134,15 +186,11 @@ export const makeCreateProjectHandler = (
         addresses: trustedAddresses,
       };
       const resourceBoundaryRevision = parse(ResourceBoundaryRevision)(0);
-      const resourceSource =
-        payload.rootWorkspace.resourceSelection._tag === "Profile"
-          ? {
-              _tag: "Profile" as const,
-              resourceProfileRef:
-                payload.rootWorkspace.resourceSelection.resourceProfileRef,
-              version: payload.rootWorkspace.resourceSelection.version,
-            }
-          : { _tag: "ConversationOnly" as const };
+      const resourceSource = {
+        _tag: "Profile" as const,
+        resourceProfileRef: selection.resourceProfileRef,
+        version: selection.version,
+      };
 
       yield* dependencies.projects.create(
         createProject({
@@ -157,6 +205,10 @@ export const makeCreateProjectHandler = (
           resourceSource,
         }),
       );
+      const isolationRoot = {
+        _tag: "ProjectRootDirect" as const,
+        hostRealPath: canonicalPath,
+      };
       yield* dependencies.workspaces.create(
         createWorkspace({
           workspaceId: payload.rootWorkspaceId,
@@ -174,6 +226,8 @@ export const makeCreateProjectHandler = (
           workspacePolicyRevision:
             payload.rootWorkspace.workspacePolicyRevision,
           revision: payload.rootWorkspace.revision,
+          isolationRoot,
+          depth: 0,
         }),
       );
       yield* dependencies.sessions.create(

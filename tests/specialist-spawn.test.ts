@@ -5,7 +5,10 @@ import {
   P6_MIGRATIONS,
   runMigrations,
 } from "../adapters/persistence-sqlite/src/index.js";
-import { makeSpawnSpecialistHandler } from "../apps/single-workspace/src/legacy-directive-handlers.js";
+import {
+  makeSpawnReadOnlySubagentHandler,
+  makeSpawnSpecialistHandler,
+} from "../apps/single-workspace/src/legacy-directive-handlers.js";
 import {
   CommandGateway,
   semanticRequestFingerprint,
@@ -136,8 +139,18 @@ const makeHandler = Effect.gen(function* () {
   });
 });
 
-describe("SpawnSpecialist (DID v1.7 G5)", () => {
-  it("admits an ExecutionBound specialist with an atomic ExecutionScoped session", async () => {
+const makeSubagentHandler = Effect.gen(function* () {
+  return makeSpawnReadOnlySubagentHandler({
+    gateway: yield* CommandGateway,
+    workspaces: yield* WorkspaceRepository,
+    proposals: yield* FormationProposalStore,
+    tx: yield* TransactionPort,
+    clock: yield* Clock,
+  });
+});
+
+describe("ReadOnlySubagent spawn_agent & retired SpawnSpecialist (v2.0 BE-P0-17)", () => {
+  it("rejects retired SpawnSpecialist for new writes without admitting an execution", async () => {
     const program = Effect.gen(function* () {
       yield* runMigrations(P6_MIGRATIONS);
       yield* p6SeedProject;
@@ -155,6 +168,42 @@ describe("SpawnSpecialist (DID v1.7 G5)", () => {
         "executions",
         "WHERE binding_kind = 'execution_bound'",
       );
+      return { outcome, executions };
+    });
+    const result = await runP6(program, makeP6App());
+    expect(result.outcome._tag).toBe("Observation");
+    if (result.outcome._tag === "Observation") {
+      expect(result.outcome.observation.text).toContain(
+        "spawn_specialist is retired in v2.0",
+      );
+    }
+    expect(result.executions).toBe(0);
+  });
+
+  it("admits a strictly ReadOnlySubagent (spawn_agent) with ReadOnly mount and no write/shell tools", async () => {
+    const program = Effect.gen(function* () {
+      yield* runMigrations(P6_MIGRATIONS);
+      yield* p6SeedProject;
+      const mainExecutionId = yield* admitMainExecution;
+      const handler = yield* makeSubagentHandler;
+      const outcome = yield* handler.handle({
+        directive: {
+          _tag: "SpawnReadOnlySubagent",
+          spec: {
+            mission: "scan the tree",
+            constraints: [],
+            skillIds: [],
+            mountAccess: "ReadOnly",
+            allowedCapabilities: ["fs:read"],
+          },
+        },
+        execution: executionOf(null)(mainExecutionId),
+        context: yield* executionContext,
+      });
+      const executions = yield* countRows(
+        "executions",
+        "WHERE binding_kind = 'execution_bound'",
+      );
       const scoped = yield* countRows(
         "sessions",
         "WHERE binding_kind = 'ExecutionScoped'",
@@ -164,21 +213,59 @@ describe("SpawnSpecialist (DID v1.7 G5)", () => {
     const result = await runP6(program, makeP6App());
     expect(result.outcome._tag).toBe("Observation");
     if (result.outcome._tag === "Observation") {
-      expect(result.outcome.observation.text).toContain("specialist admitted");
+      expect(result.outcome.observation.text).toContain(
+        "ReadOnlySubagent admitted",
+      );
+      expect(result.outcome.observation.text).toContain("mountAccess=ReadOnly");
     }
     expect(result.executions).toBe(1);
-    expect(result.scoped).toBe(1); // atomically created with the execution
+    expect(result.scoped).toBe(1);
   });
 
-  it("refuses new spawn admission once stop has been requested (quiescence)", async () => {
+  it("rejects ReadOnlySubagent requesting fs:write or shell:exec capabilities", async () => {
     const program = Effect.gen(function* () {
       yield* runMigrations(P6_MIGRATIONS);
       yield* p6SeedProject;
       const mainExecutionId = yield* admitMainExecution;
-      const handler = yield* makeHandler;
+      const handler = yield* makeSubagentHandler;
       const outcome = yield* handler.handle({
         directive: {
-          _tag: "SpawnSpecialist",
+          _tag: "SpawnReadOnlySubagent",
+          spec: {
+            mission: "try to write",
+            constraints: [],
+            skillIds: [],
+            allowedCapabilities: ["fs:read", "fs:write"],
+          },
+        },
+        execution: executionOf(null)(mainExecutionId),
+        context: yield* executionContext,
+      });
+      const executions = yield* countRows(
+        "executions",
+        "WHERE binding_kind = 'execution_bound'",
+      );
+      return { outcome, executions };
+    });
+    const result = await runP6(program, makeP6App());
+    expect(result.outcome._tag).toBe("Observation");
+    if (result.outcome._tag === "Observation") {
+      expect(result.outcome.observation.text).toContain(
+        "forbids capability fs:write",
+      );
+    }
+    expect(result.executions).toBe(0);
+  });
+
+  it("refuses new spawn_agent admission once stop has been requested (quiescence)", async () => {
+    const program = Effect.gen(function* () {
+      yield* runMigrations(P6_MIGRATIONS);
+      yield* p6SeedProject;
+      const mainExecutionId = yield* admitMainExecution;
+      const handler = yield* makeSubagentHandler;
+      const outcome = yield* handler.handle({
+        directive: {
+          _tag: "SpawnReadOnlySubagent",
           spec: { mission: "too late", constraints: [], skillIds: [] },
         },
         execution: executionOf("2026-09-21T00:00:00.000Z")(mainExecutionId),
@@ -198,14 +285,14 @@ describe("SpawnSpecialist (DID v1.7 G5)", () => {
     expect(result.executions).toBe(0);
   });
 
-  it("malformed spec is a non-fatal observation", async () => {
+  it("malformed spawn_agent spec is a non-fatal observation", async () => {
     const program = Effect.gen(function* () {
       yield* runMigrations(P6_MIGRATIONS);
       yield* p6SeedProject;
       const mainExecutionId = yield* admitMainExecution;
-      const handler = yield* makeHandler;
+      const handler = yield* makeSubagentHandler;
       return yield* handler.handle({
-        directive: { _tag: "SpawnSpecialist", spec: { mission: "" } },
+        directive: { _tag: "SpawnReadOnlySubagent", spec: { mission: "" } },
         execution: executionOf(null)(mainExecutionId),
         context: yield* executionContext,
       });
@@ -213,7 +300,7 @@ describe("SpawnSpecialist (DID v1.7 G5)", () => {
     const outcome = await runP6(program, makeP6App());
     expect(outcome._tag).toBe("Observation");
     if (outcome._tag === "Observation") {
-      expect(outcome.observation.text).toContain("malformed");
+      expect(outcome.observation.text).toContain("non-empty mission");
     }
   });
 });

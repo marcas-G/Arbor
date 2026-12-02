@@ -2,7 +2,10 @@ import {
   type ContextEpochNumber,
   createSession,
   createWorkspace,
+  DEFAULT_RESPONSIBILITY_SCOPE,
   type GrantedWorkspaceSandboxAuthorization,
+  incrementOrdinal,
+  MAX_WORKSPACE_DEPTH,
   Principal,
   type ProjectId,
   parse,
@@ -11,12 +14,18 @@ import {
   type ResponsibilityBoundAgentBinding,
   type ResponsibilityDefinition,
   type ResponsibilityRevision,
-  type Revision,
+  type ResponsibilityScope,
+  Revision,
+  retireWorkspace,
   type SessionId,
+  validateWorkspaceIsolationRoot,
   type WorkspaceId,
+  type WorkspaceIsolationRoot,
   type WorkspacePolicy,
+  workspaceIsolationTreePath,
 } from "@arbor/domain";
 import type {
+  ExecutionRepositoryService,
   PendingDomainEvent,
   SessionRepositoryService,
   WorkspaceRepositoryService,
@@ -46,7 +55,27 @@ export interface CreateChildWorkspacePayload {
   readonly workspacePolicy: WorkspacePolicy;
   readonly workspacePolicyRevision: Revision;
   readonly revision: Revision;
+  readonly isolationRoot?: WorkspaceIsolationRoot;
+  readonly responsibilityScope?: ResponsibilityScope;
+  /** @deprecated Legacy S3 ownership carve-out; superseded by isolationRoot + responsibilityScope in v2.0. */
   readonly ownershipDelegationApproval?: FormationDelegationApproval;
+}
+
+export interface WorkspaceIsolationMaterializer {
+  readonly materialize: (input: {
+    readonly dataDir: string;
+    readonly workspaceId: WorkspaceId;
+    readonly parentRootPath: string;
+    readonly expectedTreePath: string;
+  }) => Effect.Effect<WorkspaceIsolationRoot, never>;
+}
+
+export interface WorkspaceIsolationCleaner {
+  readonly cleanup: (input: {
+    readonly dataDir: string;
+    readonly workspaceId: WorkspaceId;
+    readonly isolationRoot?: WorkspaceIsolationRoot;
+  }) => Effect.Effect<void, never>;
 }
 
 export interface CreateChildWorkspaceResult {
@@ -54,6 +83,8 @@ export interface CreateChildWorkspaceResult {
   readonly projectId: ProjectId;
   readonly parentWorkspaceId: WorkspaceId;
   readonly primarySessionId: SessionId;
+  readonly isolationRoot?: WorkspaceIsolationRoot;
+  readonly responsibilityScope?: ResponsibilityScope;
   readonly workspaceAuthorization?: import("@arbor/domain").WorkspaceSandboxAuthorization;
 }
 
@@ -70,6 +101,8 @@ export interface CreateChildWorkspaceDependencies {
     "findCurrent"
   >;
   readonly clock?: { readonly now: () => Effect.Effect<string> };
+  readonly dataDir?: string;
+  readonly isolationMaterializer?: WorkspaceIsolationMaterializer;
 }
 
 export const makeCreateChildWorkspaceHandler = (
@@ -120,6 +153,72 @@ export const makeCreateChildWorkspaceHandler = (
           lifecycle: parentWorkspace.lifecycle,
         });
       }
+      const nextDepth = (parentWorkspace.depth ?? 0) + 1;
+      if (nextDepth > MAX_WORKSPACE_DEPTH) {
+        return commandErr({
+          _tag: "AuthorityDenied",
+          reason: `child workspace exceeds maximum recursion depth (${MAX_WORKSPACE_DEPTH})`,
+        });
+      }
+      let resolvedIsolationRoot = payload.isolationRoot;
+      if (
+        resolvedIsolationRoot === undefined &&
+        dependencies.isolationMaterializer !== undefined &&
+        dependencies.dataDir !== undefined
+      ) {
+        const parentFileAddress =
+          parentWorkspace.resourceBoundary.addresses.find(
+            (addr) => addr._tag === "FileTree" || addr._tag === "GitWorktree",
+          );
+        const parentRootPath =
+          parentWorkspace.isolationRoot?._tag === "ProjectRootDirect"
+            ? parentWorkspace.isolationRoot.hostRealPath
+            : parentWorkspace.isolationRoot?._tag === "IsolatedGitWorktree"
+              ? parentWorkspace.isolationRoot.worktreePath
+              : parentWorkspace.isolationRoot?._tag === "IsolatedSnapshotCopy"
+                ? parentWorkspace.isolationRoot.copyPath
+                : (parentFileAddress?.path ?? "");
+        const expectedTreePath = workspaceIsolationTreePath(
+          dependencies.dataDir,
+          payload.workspaceId,
+        );
+        resolvedIsolationRoot =
+          yield* dependencies.isolationMaterializer.materialize({
+            dataDir: dependencies.dataDir,
+            workspaceId: payload.workspaceId,
+            parentRootPath,
+            expectedTreePath,
+          });
+      }
+      if (resolvedIsolationRoot !== undefined) {
+        const validated = validateWorkspaceIsolationRoot(
+          false,
+          resolvedIsolationRoot,
+        );
+        if (!validated.ok) {
+          return commandErr(validated.error);
+        }
+        if (dependencies.dataDir !== undefined) {
+          const expectedTreePath = workspaceIsolationTreePath(
+            dependencies.dataDir,
+            payload.workspaceId,
+          );
+          const actualTreePath =
+            resolvedIsolationRoot._tag === "IsolatedGitWorktree"
+              ? resolvedIsolationRoot.worktreePath
+              : resolvedIsolationRoot._tag === "IsolatedSnapshotCopy"
+                ? resolvedIsolationRoot.copyPath
+                : "";
+          if (actualTreePath !== expectedTreePath) {
+            return commandErr({
+              _tag: "AuthorityDenied",
+              reason: `child workspace isolation tree must be materialized at ${expectedTreePath}`,
+            });
+          }
+        }
+      }
+      const resolvedScope =
+        payload.responsibilityScope ?? DEFAULT_RESPONSIBILITY_SCOPE;
       const delegation = payload.ownershipDelegationApproval;
       if (delegation !== undefined) {
         const identity = (address: unknown): string | null => {
@@ -223,6 +322,11 @@ export const makeCreateChildWorkspaceHandler = (
           workspacePolicy: payload.workspacePolicy,
           workspacePolicyRevision: payload.workspacePolicyRevision,
           revision: payload.revision,
+          depth: nextDepth,
+          responsibilityScope: resolvedScope,
+          ...(resolvedIsolationRoot === undefined
+            ? {}
+            : { isolationRoot: resolvedIsolationRoot }),
         }),
       );
       yield* dependencies.sessions.create(
@@ -294,6 +398,10 @@ export const makeCreateChildWorkspaceHandler = (
             projectId: envelope.projectId,
             parentWorkspaceId: payload.parentWorkspaceId,
             name: payload.name,
+            responsibilityScope: resolvedScope,
+            ...(resolvedIsolationRoot === undefined
+              ? {}
+              : { isolationRoot: resolvedIsolationRoot }),
           },
         },
         ...(initialization?._tag === "Initialized"
@@ -323,9 +431,155 @@ export const makeCreateChildWorkspaceHandler = (
           projectId: envelope.projectId,
           parentWorkspaceId: payload.parentWorkspaceId,
           primarySessionId: payload.primarySession.sessionId,
+          responsibilityScope: resolvedScope,
+          ...(resolvedIsolationRoot === undefined
+            ? {}
+            : { isolationRoot: resolvedIsolationRoot }),
           ...(initialization?._tag === "Initialized"
             ? { workspaceAuthorization: initialization.authorization }
             : {}),
+        },
+        events,
+      });
+    }),
+});
+
+// --- RetireChildWorkspace (v2.0 domains/01 §3.3) ----------------------------
+
+export interface RetireChildWorkspacePayload {
+  readonly workspaceId: WorkspaceId;
+  readonly expectedRevision: Revision;
+}
+
+export interface RetireChildWorkspaceResult {
+  readonly workspaceId: WorkspaceId;
+  readonly parentWorkspaceId: WorkspaceId;
+  readonly lifecycle: "Retired";
+  readonly revision: Revision;
+  readonly isolationCleaned: boolean;
+}
+
+export interface RetireChildWorkspaceDependencies {
+  readonly workspaces: Pick<
+    WorkspaceRepositoryService,
+    "findById" | "retireIfRevision" | "hasOpenWork" | "countActiveChildren"
+  >;
+  readonly executions?: Pick<
+    ExecutionRepositoryService,
+    "findActiveMainByWorkspace"
+  >;
+  readonly dataDir?: string;
+  readonly isolationCleaner?: WorkspaceIsolationCleaner;
+}
+
+export const makeRetireChildWorkspaceHandler = (
+  dependencies: RetireChildWorkspaceDependencies,
+): CommandHandler<RetireChildWorkspacePayload, RetireChildWorkspaceResult> => ({
+  commandType: "RetireChildWorkspace",
+  schemaVersion: "1",
+  authority: {
+    tag: "RetireWorktreeAuthority",
+    targetMatches: (authority, payload) =>
+      authority._tag === "RetireWorktreeAuthority" &&
+      authority.worktreeId === payload.workspaceId,
+  },
+  stopAdmission: { _tag: "NormalExecutionMutation" },
+  execute: (envelope) =>
+    Effect.gen(function* () {
+      const payload = envelope.payload;
+      const existing = yield* dependencies.workspaces.findById(
+        payload.workspaceId,
+      );
+      if (Option.isNone(existing)) {
+        return commandErr({
+          _tag: "WorkspaceNotFound",
+          workspaceId: payload.workspaceId,
+        });
+      }
+      const workspace = existing.value;
+      if (workspace.projectId !== envelope.projectId) {
+        return commandErr({
+          _tag: "AuthorityDenied",
+          reason: "workspace belongs to another project",
+        });
+      }
+      const activeMain =
+        dependencies.executions === undefined
+          ? Option.none()
+          : yield* dependencies.executions.findActiveMainByWorkspace(
+              workspace.workspaceId,
+            );
+      const hasOpenWork = yield* dependencies.workspaces.hasOpenWork(
+        workspace.workspaceId,
+      );
+      const activeChildren = yield* dependencies.workspaces.countActiveChildren(
+        workspace.workspaceId,
+      );
+      const retired = retireWorkspace(workspace, {
+        authorized: true,
+        expectedRevision: payload.expectedRevision,
+        isRoot: workspace.parentWorkspaceId === null,
+        hasActiveMainExecution: Option.isSome(activeMain),
+        hasOpenWork,
+        hasActiveChildWorkspace: activeChildren > 0,
+        hasActiveResourceOwnershipClaim: false,
+        incomingDependencies: [],
+      });
+      if (!retired.ok) {
+        return commandErr(retired.error);
+      }
+      const nextRevision = incrementOrdinal(Revision)(workspace.revision);
+      yield* dependencies.workspaces.retireIfRevision(
+        workspace.workspaceId,
+        workspace.revision,
+        nextRevision,
+      );
+      let isolationCleaned = false;
+      if (
+        dependencies.isolationCleaner !== undefined &&
+        dependencies.dataDir !== undefined
+      ) {
+        yield* dependencies.isolationCleaner.cleanup({
+          dataDir: dependencies.dataDir,
+          workspaceId: workspace.workspaceId,
+          ...(workspace.isolationRoot === undefined
+            ? {}
+            : { isolationRoot: workspace.isolationRoot }),
+        });
+        isolationCleaned = true;
+      }
+      const parentWorkspaceId = workspace.parentWorkspaceId;
+      if (parentWorkspaceId === null) {
+        return commandErr({
+          _tag: "RetirePreconditionFailed",
+          workspaceId: workspace.workspaceId,
+          reason: "root workspace",
+        });
+      }
+      const events: PendingDomainEvent[] = [
+        {
+          projectId: envelope.projectId,
+          eventType: "WorkspaceRetired",
+          eventVersion: 1,
+          occurredAt: envelope.issuedAt,
+          aggregateRef: workspace.workspaceId,
+          actor: envelope.actor,
+          causedByCommandId: envelope.commandId,
+          payload: {
+            workspaceId: workspace.workspaceId,
+            parentWorkspaceId,
+            revision: nextRevision,
+            isolationCleaned,
+          },
+        },
+      ];
+      return commandOk({
+        result: {
+          workspaceId: workspace.workspaceId,
+          parentWorkspaceId,
+          lifecycle: "Retired",
+          revision: nextRevision,
+          isolationCleaned,
         },
         events,
       });
