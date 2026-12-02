@@ -18,7 +18,7 @@ P4 → Native POSIX → 受控公网通道已在安装包真实任务执行过�
 execution-bound 身份校验，保留其 workspace-scoped Attention，未向 Work 或 native
 策略解码器塞入伪造绑定。HumanIntervention 消费还会清除同一 Work 的旧修订自验证
 等待，不改变旧 Verification 的归属或结论。证据及尚未完成范围见
-`docs/verification/2026-11-16-installed-workspace-command.md`。
+Git 历史（tag `v0.1.0`）中的早期归档记录。
 
 2026-11-16 独立验证补充：负责人已接受临时副本，DID 1.67/P8/P4/P12 已落地。
 `adapters/sandbox-local/src/verification-input-copy.ts` 负责实际输入捕获、源内容重验和副本释放；
@@ -116,7 +116,7 @@ StopExecution 到挂起 Provider 的取消链路已有真实 daemon 证据。Nat
 兼容原生工具，不能默认把 TLS 解密或绝对内容过滤作为基础依赖。旧强网络合同
 尚需显式修订，当前实现没有因此获得新资格。决策与外部对照分别见
 `docs/decisions/2026-11-15-workspace-isolation-priority.md`、
-`docs/research/2026-11-15-agent-isolation-comparison.md`。
+Git 历史（tag `v0.1.0`）中的早期归档记录。
 
 ## 模块依赖
 
@@ -359,7 +359,7 @@ Authenticator 可替换，但跨 Project 列表和资源目录仍是 local-princ
 
 因此，浏览器的 Arbor UI 连接、项目预览入站映射、Agent 浏览器外部访问、MCP
 远程服务和 Provider 托管工具不能互相借用权限。详细数据流、凭据和停止/重启
-语义见 `docs/research/2026-11-14-network-tool-surface.md`。
+语义见 Git 历史（tag `v0.1.0`）中的早期归档记录。
 
 2026-11-15 增量：旧 GET-only 候选的限制不能套用于新 CONNECT 候选。新候选已用
 真实 Git POST/npm 下载及 T2 chunked POST/响应验证基础流转，尚未验证完整认证、
@@ -367,7 +367,7 @@ Authenticator 可替换，但跨 Project 列表和资源目录仍是 local-princ
 入口还需要独立于控制面的 origin/凭据边界，用户浏览器请求不能被假定经过沙箱。
 目标授权不是内容外发过滤或业务副作用判断；DoH/隧道禁止措辞仍有可执行保证的
 闭合工作。当前事实、外部来源、URL 层反例和建议验收顺序见
-`docs/research/2026-11-15-network-contract-audit.md`；这些建议未落为新冻结语义。
+Git 历史（tag `v0.1.0`）中的早期归档记录；这些建议未落为新冻结语义。
 
 ## 下一步架构工作顺序
 
@@ -395,7 +395,7 @@ authority 移到同盘的带时间戳目录，再发布新 authority，失败时
 
 安装包内上述流程已在独立 ext4 用户目录通过；schema 顺延、普通模式/配置接入、
 真实模型命令旅程及双 Workspace 仍未闭合。证据与失败记录见
-`docs/verification/2026-11-16-linux-environment-install.md`。
+Git 历史（tag `v0.1.0`）中的早期归档记录。
 
 
 ## 2026-11-16 工作区权限生命周期增量
@@ -411,7 +411,7 @@ Workspace 不能取得新的工具权限。历史 schema 1 receipt 保留原结�
 持久能力不等于精确执行策略。旧 Native 策略的人类 issuer/subject 特殊链还未
 替换；Parent 明确分配及当前上游 ceiling 的完整检查、每次 Execution 的新策略
 物化与恢复仍是待实现的纵向链。设计决定和分阶段资格见
-`docs/proposals/2026-11-16-workspace-permission-continuity.md`。
+Git 历史（tag `v0.1.0`）中的早期归档记录。
 
 
 ## 2026-11-16 工作区沙箱授权与撤权底座
@@ -429,7 +429,7 @@ Workspace 不能取得新的工具权限。历史 schema 1 receipt 保留原结�
 版本和 Parent 来源。旧成功回执在重新解析 Child 引用前恢复，但不会写入新授权；
 新的分配始终检查当前人工撤权。RootConversation、Work、Inbox 可见，Decision、
 Verifier 和历史 Specialist 不可见。真实模型双工作区资格仍开放。
-当前资格及范围见 `docs/verification/2026-11-16-workspace-production-integration.md`。
+当前资格及范围见 Git 历史（tag `v0.1.0`）中的早期归档记录。
 
 
 
@@ -460,4 +460,4 @@ SQLite adapter 按表结构兼容 schema49–56；读取现代记录须匹配 sc
 
 完整安装包真实模型命令/构建/测试及双工作区旅程仍待验收。分层检查中的主机
 preparation/编排 fixtures 不等于 OS 资格。当前证据和失败见
-`docs/verification/2026-11-16-workspace-production-integration.md`。
+Git 历史（tag `v0.1.0`）中的早期归档记录。

@@ -6,7 +6,7 @@
 
 2026-11-15 补验：使用最终字体修复后的 source-free Linux x64 预览包重新完成了
 真实模型文件型 coding 旅程。包身份、SHA、结果和边界见
-`docs/verification/2026-11-15-final-package-coding-journey.md`。因此下文早期旅程
+Git 历史（tag `v0.1.0`）中的早期归档记录。因此下文早期旅程
 记录仍作为历史证据保留，当前包的文件型旅程以这份补验为准；命令、构建和测试仍
 不可用。
 

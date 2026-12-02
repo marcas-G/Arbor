@@ -2,22 +2,31 @@
 
 This index organizes Arbor's documentation by authority and purpose. When a status or engineering note disagrees with the frozen design chain, the frozen design chain owns product semantics and any conflict must be recorded as a Design Gap under [GOVERNANCE.md](../GOVERNANCE.md).
 
-## 1. Current State & Product Overview
+## 1. User Guides (`docs/guides/`)
+
+| Document | Purpose |
+|---|---|
+| [guides/WORKFLOW.md](guides/WORKFLOW.md) | Daily workflow: workspace partitioning, `Plan`/`Ask`/`Bypass` modes, independent verification, and diff acceptance |
+| [guides/PROVIDERS.md](guides/PROVIDERS.md) | Model provider support matrix, `arbor.config.json` configuration, and credential security |
+| [guides/TROUBLESHOOTING.md](guides/TROUBLESHOOTING.md) | Linux environment troubleshooting (`bwrap`/seccomp, `systemd --user`, proxies, ports, DB recovery) |
+| [guides/BACKUP_RESTORE.md](guides/BACKUP_RESTORE.md) | User-data backup, verification, and restore procedures |
+| [guides/NETWORK_REQUIREMENTS.md](guides/NETWORK_REQUIREMENTS.md) | Controlled network egress and sandboxed proxy requirements |
+
+## 2. Current State & Product Overview
 
 | Document | Purpose |
 |---|---|
 | [PROJECT_INTENT.md](PROJECT_INTENT.md) | Product-facing purpose and target boundaries (non-normative) |
-| [CURRENT_STATE.md](CURRENT_STATE.md) | Current executable implementation state, schema `59` baseline, and qualification limits |
+| [CURRENT_STATE.md](CURRENT_STATE.md) | Current executable implementation snapshot, schema `59` baseline, and qualification limits |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Current implementation map, package DAG, and runtime wiring |
-| [reports/RELEASE_PROGRESS.md](reports/RELEASE_PROGRESS.md) | Linux delivery goals, verification checkpoints, and release qualification limits |
+| [reports/RELEASE_PROGRESS.md](reports/RELEASE_PROGRESS.md) | Linux delivery readiness matrix and remaining release blockers |
 | [KNOWN_PROBLEMS.md](KNOWN_PROBLEMS.md) | Historical `KP-000`–`KP-021` index mapped to active GitHub Issues |
-| [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | Outstanding product and engineering questions (not implicit authorization) |
+| [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | Resolved product decisions archive and open Design Gaps (`R1-01`, `R1-02`) |
 | [reports/ENGINEERING_HEALTH.md](reports/ENGINEERING_HEALTH.md) | Health metrics, coverage, complexity, and quality-gate baselines |
-| [guides/BACKUP_RESTORE.md](guides/BACKUP_RESTORE.md) | User-data backup, verification, and restore procedures |
-| [guides/NETWORK_REQUIREMENTS.md](guides/NETWORK_REQUIREMENTS.md) | Controlled network egress and sandboxed proxy requirements |
+| [reports/architecture-audit/README.md](reports/architecture-audit/README.md) | Reproducible architecture complexity audit reports |
 | [reports/USER_JOURNEY_ACCEPTANCE.md](reports/USER_JOURNEY_ACCEPTANCE.md) | End-to-end user journey acceptance criteria |
 
-## 2. Frozen Normative Design Chain (`v2.0`)
+## 3. Frozen Normative Design Chain (`v2.0`)
 
 `docs/design/**` is manually governed source of truth and verified by `scripts/governance/check-design-chain.mjs` against [`docs/design/v2-baseline-manifest.json`](design/v2-baseline-manifest.json).
 
@@ -37,7 +46,7 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 
 > **Historical archives:** Prior pre-`v2.0` phase archives (`P1`–`P17`, `MAC`), proposals, verification reports, and planning records are preserved in git history (tag `v0.1.0`) and superseded by the `v2.0` design chain above.
 
-## 3. Engineering Practices (`docs/engineering/`)
+## 4. Engineering Practices (`docs/engineering/`)
 
 - [engineering/README.md](engineering/README.md) — Module boundaries, 800-line source limit, testing, and CI overview
 - [engineering/ci-architecture.md](engineering/ci-architecture.md) — PR, Main, Nightly, and Release CI architecture, sharding, and caching
@@ -50,14 +59,14 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 - [engineering/test-effectiveness.md](engineering/test-effectiveness.md) — Proof levels, escape analysis, and test governance
 - [engineering/source-governance-backlog.md](engineering/source-governance-backlog.md) & [engineering/agent-runtime-module-audit.md](engineering/agent-runtime-module-audit.md) — Oversized file and runtime module audits
 
-## 4. Accepted Decisions (`docs/decisions/`)
+## 5. Accepted Decisions (`docs/decisions/`)
 
 - [`docs/decisions/`](decisions/) — Active current-cycle governance decision records:
   - [`2026-12-01-design-v2-convergence.md`](decisions/2026-12-01-design-v2-convergence.md) — `v2.0` design-chain convergence decision (SHA-256 pinned by `docs/design/v2-baseline-manifest.json`)
   - [`2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md) — Backend `v1` product decisions
   - [`2026-11-29-v1-frontend-product-decisions.md`](decisions/2026-11-29-v1-frontend-product-decisions.md) — Frontend `v1` product decisions
 
-## 5. Repository-Root Policies & Guides
+## 6. Repository-Root Policies & Guides
 
 - [README.md](../README.md) / [README.zh-CN.md](../README.zh-CN.md) — Project storefront and Quick Start
 - [AGENTS.md](../AGENTS.md) — Agent entry point, package DAG table, and hard engineering rules
