@@ -74,11 +74,11 @@
     "test:naming": "node --test scripts/governance/semantic-naming-lib.test.mjs"
   },
   "devDependencies": {
-    "@babel/parser": "7.28.5",
+    "@babel/parser": "7.29.15",
     "@biomejs/biome": "2.5.14",
     "@effect/vitest": "4.0.0-rc.115",
     "@playwright/test": "1.63.0",
-    "@types/node": "^24.13.5",
+    "@types/node": "^24.19.4",
     "@vitest/coverage-v8": "5.0.1",
     "effect": "4.0.0-rc.115",
     "jscpd": "5.4.3",

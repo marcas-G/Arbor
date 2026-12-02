@@ -44,7 +44,7 @@
     "effect": "4.0.0-rc.115",
     "proper-lockfile": "4.1.2",
     "reflect-metadata": "0.2.2",
-    "ws": "8.21.3"
+    "ws": "8.23.1"
   },
   "scripts": {
     "build": "tsc -b",
@@ -56,6 +56,6 @@
     "@arbor/testkit": "workspace:*",
     "@types/dns-packet": "5.6.5",
     "@types/proper-lockfile": "4.1.4",
-    "@types/ws": "8.18.1"
+    "@types/ws": "8.18.2"
   }
 }
