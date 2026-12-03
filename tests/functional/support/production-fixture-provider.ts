@@ -138,10 +138,117 @@ export const extractSafeTypedError = (
   return result;
 };
 
-export interface CapturedProviderCall {
-  readonly messages: ReadonlyArray<{ role?: string; content?: string }>;
-  readonly tools: ReadonlyArray<{ function?: { name?: string } }>;
+export interface CapturedProviderMessage {
+  readonly role?: string;
+  readonly content?: string;
+  readonly tool_call_id?: string;
+  readonly tool_calls?: ReadonlyArray<{
+    readonly id?: string;
+    readonly type?: string;
+    readonly function?: {
+      readonly name?: string;
+      readonly arguments?: string;
+    };
+  }>;
 }
+
+export interface CapturedProviderCall {
+  readonly messages: ReadonlyArray<CapturedProviderMessage>;
+  readonly tools: ReadonlyArray<{
+    readonly name?: string;
+    readonly function?: { readonly name?: string };
+  }>;
+}
+
+const extractContentText = (content: unknown): string => {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (typeof part === "object" && part !== null) {
+        const rec = part as Record<string, unknown>;
+        if (typeof rec.text === "string") return rec.text;
+      }
+      return JSON.stringify(part);
+    })
+    .join("\n");
+};
+
+export const normalizeResponsesProviderCall = (
+  body: Record<string, unknown>,
+): CapturedProviderCall => {
+  const messages: CapturedProviderMessage[] = [];
+  if (typeof body.instructions === "string" && body.instructions.length > 0) {
+    messages.push({ role: "system", content: body.instructions });
+  }
+  const input = Array.isArray(body.input) ? body.input : undefined;
+  if (input !== undefined) {
+    for (const rawItem of input) {
+      if (typeof rawItem !== "object" || rawItem === null) continue;
+      const item = rawItem as Record<string, unknown>;
+      if (item.type === "function_call") {
+        const callId =
+          typeof item.call_id === "string" ? item.call_id : undefined;
+        const name = typeof item.name === "string" ? item.name : undefined;
+        const args =
+          typeof item.arguments === "string" ? item.arguments : undefined;
+        messages.push({
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              ...(callId !== undefined ? { id: callId } : {}),
+              type: "function",
+              function: {
+                ...(name !== undefined ? { name } : {}),
+                ...(args !== undefined ? { arguments: args } : {}),
+              },
+            },
+          ],
+        });
+      } else if (item.type === "function_call_output") {
+        const callId =
+          typeof item.call_id === "string" ? item.call_id : undefined;
+        const output =
+          typeof item.output === "string"
+            ? item.output
+            : JSON.stringify(item.output ?? "");
+        messages.push({
+          role: "tool",
+          ...(callId !== undefined ? { tool_call_id: callId } : {}),
+          content: output,
+        });
+      } else if (typeof item.role === "string") {
+        messages.push({
+          role: item.role === "developer" ? "system" : item.role,
+          content: extractContentText(item.content),
+        });
+      }
+    }
+  } else if (Array.isArray(body.messages)) {
+    for (const rawMsg of body.messages) {
+      if (typeof rawMsg === "object" && rawMsg !== null) {
+        messages.push(rawMsg as CapturedProviderMessage);
+      }
+    }
+  }
+  const rawTools = Array.isArray(body.tools) ? body.tools : [];
+  const tools = rawTools.map((rawTool) => {
+    const tool = (
+      typeof rawTool === "object" && rawTool !== null ? rawTool : {}
+    ) as {
+      readonly name?: string;
+      readonly function?: { readonly name?: string };
+    };
+    const name = tool.name ?? tool.function?.name;
+    return {
+      ...tool,
+      ...(name !== undefined ? { name, function: { name } } : {}),
+    };
+  });
+  return { messages, tools };
+};
 
 export type ScriptedProviderResponse =
   | string
@@ -250,45 +357,48 @@ export const waitForDaemonReadiness = async (
   );
 };
 
-const sendTextResponse = (
+const sseFrame = (event: string, data: unknown): string =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
+export const sendTextResponse = (
   response: import("node:http").ServerResponse,
   text: string,
 ) => {
+  const responseId = `resp_${randomUUID().replaceAll("-", "")}`;
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
     connection: "keep-alive",
   });
   response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [
-        {
-          index: 0,
-          delta: { role: "assistant", content: text },
-          finish_reason: null,
-        },
-      ],
-      usage: null,
-    })}\n\n`,
+    sseFrame("response.created", {
+      type: "response.created",
+      response: { id: responseId },
+    }),
   );
   response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-      usage: {
-        prompt_tokens: 10,
-        completion_tokens: 5,
-        total_tokens: 15,
-      },
-    })}\n\n`,
+    sseFrame("response.output_text.delta", {
+      type: "response.output_text.delta",
+      output_index: 0,
+      delta: text,
+    }),
   );
-  response.end("data: [DONE]\n\n");
+  response.end(
+    sseFrame("response.completed", {
+      type: "response.completed",
+      response: {
+        id: responseId,
+        status: "completed",
+        usage: {
+          input_tokens: 10,
+          output_tokens: 5,
+        },
+      },
+    }),
+  );
 };
 
-const sendContextLimitResponse = (
+export const sendContextLimitResponse = (
   response: import("node:http").ServerResponse,
 ) => {
   response.writeHead(200, {
@@ -297,65 +407,87 @@ const sendContextLimitResponse = (
     connection: "keep-alive",
   });
   response.end(
-    `data: ${JSON.stringify({
+    sseFrame("error", {
+      type: "error",
       error: {
         message: "context length exceeded",
         type: "invalid_request_error",
         code: "context_length_exceeded",
       },
-    })}\n\n`,
+    }),
   );
 };
 
-const sendToolCallsResponse = (
+export const sendToolCallsResponse = (
   response: import("node:http").ServerResponse,
   calls: ReadonlyArray<{ readonly name: string; readonly arguments: unknown }>,
 ) => {
   if (calls.length === 0)
     throw new Error("tool response needs at least one call");
+  const responseId = `resp_${randomUUID().replaceAll("-", "")}`;
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
     connection: "keep-alive",
   });
   response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [
-        {
-          index: 0,
-          delta: {
-            role: "assistant",
-            tool_calls: calls.map((call, index) => ({
-              index,
-              id: `call_${randomUUID().replaceAll("-", "")}`,
-              type: "function",
-              function: {
-                name: call.name,
-                arguments: JSON.stringify(call.arguments),
-              },
-            })),
-          },
-          finish_reason: null,
+    sseFrame("response.created", {
+      type: "response.created",
+      response: { id: responseId },
+    }),
+  );
+  for (const [index, call] of calls.entries()) {
+    const callId = `call_${randomUUID().replaceAll("-", "")}`;
+    const itemId = `fc_${randomUUID().replaceAll("-", "")}`;
+    const argsJson = JSON.stringify(call.arguments);
+    response.write(
+      sseFrame("response.output_item.added", {
+        type: "response.output_item.added",
+        output_index: index,
+        item: {
+          type: "function_call",
+          id: itemId,
+          call_id: callId,
+          name: call.name,
+          arguments: "",
         },
-      ],
-      usage: null,
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-      usage: {
-        prompt_tokens: 10,
-        completion_tokens: 5,
-        total_tokens: 15,
+      }),
+    );
+    response.write(
+      sseFrame("response.function_call_arguments.delta", {
+        type: "response.function_call_arguments.delta",
+        output_index: index,
+        item_id: itemId,
+        delta: argsJson,
+      }),
+    );
+    response.write(
+      sseFrame("response.output_item.done", {
+        type: "response.output_item.done",
+        output_index: index,
+        item: {
+          type: "function_call",
+          id: itemId,
+          call_id: callId,
+          name: call.name,
+          arguments: argsJson,
+        },
+      }),
+    );
+  }
+  response.end(
+    sseFrame("response.completed", {
+      type: "response.completed",
+      response: {
+        id: responseId,
+        status: "completed",
+        usage: {
+          input_tokens: 10,
+          output_tokens: 5,
+        },
       },
-    })}\n\n`,
+    }),
   );
-  response.end("data: [DONE]\n\n");
 };
 
 const sendToolResponse = (
@@ -399,14 +531,10 @@ export const startProvider = (
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
       request.on("end", () => {
         void (async () => {
-          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-            messages?: CapturedProviderCall["messages"];
-            tools?: CapturedProviderCall["tools"];
-          };
-          const call = {
-            messages: body.messages ?? [],
-            tools: body.tools ?? [],
-          } satisfies CapturedProviderCall;
+          const body = JSON.parse(
+            Buffer.concat(chunks).toString("utf8"),
+          ) as Record<string, unknown>;
+          const call = normalizeResponsesProviderCall(body);
           calls.push(call);
           const responseIndex = calls.length - 1;
           const scripted = reply(call, responseIndex);

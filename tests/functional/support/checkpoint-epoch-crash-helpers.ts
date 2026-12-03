@@ -1,7 +1,12 @@
-import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import {
+  normalizeResponsesProviderCall,
+  sendContextLimitResponse,
+  sendTextResponse,
+  sendToolCallsResponse,
+} from "./production-fixture-provider.js";
 
 export interface Ah17Probe {
   readonly tag: "AH17_PROBE";
@@ -97,151 +102,29 @@ export const ah17Child = resolve(
   "tests/functional/support/compaction-crash-child.mjs",
 );
 
-const sendText = (
-  response: import("node:http").ServerResponse,
-  text: string,
-) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah17-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [
-        {
-          index: 0,
-          delta: { role: "assistant", content: text },
-          finish_reason: null,
-        },
-      ],
-      usage: null,
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah17-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    })}\n\n`,
-  );
-  response.end("data: [DONE]\n\n");
-};
+const sendText = sendTextResponse;
 
-const sendManualWait = (response: import("node:http").ServerResponse) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah17-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [
-        {
-          index: 0,
-          delta: {
-            role: "assistant",
-            tool_calls: [
-              {
-                index: 0,
-                id: `call_${randomUUID().replaceAll("-", "")}`,
-                type: "function",
-                function: {
-                  name: "wait",
-                  arguments: JSON.stringify({
-                    reason: "await a manual continuation after compaction",
-                    waitSpec: {
-                      mode: "Any",
-                      conditions: [{ _tag: "Manual" }],
-                    },
-                  }),
-                },
-              },
-            ],
-          },
-          finish_reason: null,
+const sendManualWait = (response: import("node:http").ServerResponse) =>
+  sendToolCallsResponse(response, [
+    {
+      name: "wait",
+      arguments: {
+        reason: "await a manual continuation after compaction",
+        waitSpec: {
+          mode: "Any",
+          conditions: [{ _tag: "Manual" }],
         },
-      ],
-      usage: null,
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah17-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    })}\n\n`,
-  );
-  response.end("data: [DONE]\n\n");
-};
+      },
+    },
+  ]);
 
 const sendFunctionCall = (
   response: import("node:http").ServerResponse,
   name: string,
   args: Readonly<Record<string, unknown>>,
-) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah17-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [
-        {
-          index: 0,
-          delta: {
-            role: "assistant",
-            tool_calls: [
-              {
-                index: 0,
-                id: `call_${randomUUID().replaceAll("-", "")}`,
-                type: "function",
-                function: { name, arguments: JSON.stringify(args) },
-              },
-            ],
-          },
-          finish_reason: null,
-        },
-      ],
-      usage: null,
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah17-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-      usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
-    })}\n\n`,
-  );
-  response.end("data: [DONE]\n\n");
-};
+) => sendToolCallsResponse(response, [{ name, arguments: args }]);
 
-const sendContextOverflow = (response: import("node:http").ServerResponse) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.end(
-    `data: ${JSON.stringify({
-      error: {
-        message: "context length exceeded",
-        type: "invalid_request_error",
-        code: "context_length_exceeded",
-      },
-    })}\n\n`,
-  );
-};
+const sendContextOverflow = sendContextLimitResponse;
 
 export const startCompactionProvider = async (
   marker: string,
@@ -273,15 +156,16 @@ export const startCompactionProvider = async (
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-        messages?: ProviderRequest["messages"];
-        tools?: ProviderRequest["tools"];
-      };
-      const messages = body.messages ?? [];
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
+        string,
+        unknown
+      >;
+      const normalized = normalizeResponsesProviderCall(body);
+      const messages = normalized.messages;
       const messageText = messages
         .map((message) => message.content ?? "")
         .join("\n");
-      const tools = body.tools ?? [];
+      const tools = normalized.tools;
       const available = new Set(
         tools
           .map((tool) => tool.function?.name)
@@ -290,7 +174,7 @@ export const startCompactionProvider = async (
       if (messageText.includes("Produce a compact continuation summary")) {
         requests.push({
           messages,
-          tools: body.tools ?? [],
+          tools,
           kind: "summary",
         });
         sendText(response, `Compacted continuation for ${marker}.`);
@@ -332,7 +216,7 @@ export const startCompactionProvider = async (
         contextOverflowSent = true;
         requests.push({
           messages,
-          tools: body.tools ?? [],
+          tools,
           kind: "context-overflow",
         });
         sendContextOverflow(response);

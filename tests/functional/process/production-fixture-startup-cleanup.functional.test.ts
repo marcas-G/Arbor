@@ -62,7 +62,7 @@ describe("production fixture provider isolation", () => {
           JSON.stringify({
             provider: {
               deploymentId: "dep-unwanted-home-provider",
-              modelRef: "model-openai",
+              modelRef: "model-openai-responses",
               endpoint: "http://127.0.0.1:1/v1",
               wireModelName: "unwanted-home-model",
             },

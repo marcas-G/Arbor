@@ -1,179 +1,62 @@
 // Shared AH18 local overflow Provider server — moved verbatim from
 // ah18-overflow-linked-compaction-resume.functional.test.ts (B5 split).
 import { createServer } from "node:http";
+import {
+  normalizeResponsesProviderCall,
+  sendContextLimitResponse,
+  sendTextResponse,
+  sendToolCallsResponse,
+} from "../../../support/production-fixture-provider.js";
 import type { ProviderRequest, SeedProviderRequest } from "./snapshot.js";
 
-export const sendText = (
-  response: import("node:http").ServerResponse,
-  text: string,
-) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah18-${crypto.randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [
-        {
-          index: 0,
-          delta: { role: "assistant", content: text },
-          finish_reason: null,
-        },
-      ],
-      usage: null,
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah18-${crypto.randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    })}\n\n`,
-  );
-  response.end("data: [DONE]\n\n");
-};
+export const sendText = sendTextResponse;
 
-export const sendContextLimit = (
-  response: import("node:http").ServerResponse,
-) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.end(
-    `data: ${JSON.stringify({
-      error: {
-        message: "context length exceeded",
-        type: "invalid_request_error",
-        code: "context_length_exceeded",
+export const sendContextLimit = sendContextLimitResponse;
+
+export const sendManualWait = (response: import("node:http").ServerResponse) =>
+  sendToolCallsResponse(response, [
+    {
+      name: "wait",
+      arguments: {
+        reason: "finish the recovered overflow replacement once",
+        waitSpec: {
+          mode: "Any",
+          conditions: [{ _tag: "Manual" }],
+        },
       },
-    })}\n\n`,
-  );
-};
-
-export const sendManualWait = (
-  response: import("node:http").ServerResponse,
-) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah18-${crypto.randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [
-        {
-          index: 0,
-          delta: {
-            role: "assistant",
-            tool_calls: [
-              {
-                index: 0,
-                id: `call_${crypto.randomUUID().replaceAll("-", "")}`,
-                type: "function",
-                function: {
-                  name: "wait",
-                  arguments: JSON.stringify({
-                    reason: "finish the recovered overflow replacement once",
-                    waitSpec: {
-                      mode: "Any",
-                      conditions: [{ _tag: "Manual" }],
-                    },
-                  }),
-                },
-              },
-            ],
-          },
-          finish_reason: null,
-        },
-      ],
-      usage: null,
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah18-${crypto.randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    })}\n\n`,
-  );
-  response.end("data: [DONE]\n\n");
-};
+    },
+  ]);
 
 export const sendRootAssignWork = (
   response: import("node:http").ServerResponse,
   marker: string,
   objective: string,
-) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah18-${crypto.randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [
-        {
-          index: 0,
-          delta: {
-            role: "assistant",
-            tool_calls: [
-              {
-                index: 0,
-                id: `call_${crypto.randomUUID().replaceAll("-", "")}`,
-                type: "function",
-                function: {
-                  name: "assign_work",
-                  arguments: JSON.stringify({
-                    objective,
-                    why: `create the publicly approved AH18 Work for ${marker}`,
-                    constraints: [],
-                    completionExpectation:
-                      "the overflow recovery completes the same logical step",
-                    verificationMission: {
-                      goal: `Verify the AH18 overflow journey for ${marker}`,
-                      criteria: [
-                        {
-                          criterionId: "ah18-public-work",
-                          requirement:
-                            "the approved Work reaches the requested AH18 journey",
-                          required: true,
-                        },
-                      ],
-                      riskRequirements: [],
-                    },
-                    reason: "AH18 public functional seed",
-                  }),
-                },
-              },
-            ],
-          },
-          finish_reason: null,
+) =>
+  sendToolCallsResponse(response, [
+    {
+      name: "assign_work",
+      arguments: {
+        objective,
+        why: `create the publicly approved AH18 Work for ${marker}`,
+        constraints: [],
+        completionExpectation:
+          "the overflow recovery completes the same logical step",
+        verificationMission: {
+          goal: `Verify the AH18 overflow journey for ${marker}`,
+          criteria: [
+            {
+              criterionId: "ah18-public-work",
+              requirement:
+                "the approved Work reaches the requested AH18 journey",
+              required: true,
+            },
+          ],
+          riskRequirements: [],
         },
-      ],
-      usage: null,
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-ah18-${crypto.randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    })}\n\n`,
-  );
-  response.end("data: [DONE]\n\n");
-};
+        reason: "AH18 public functional seed",
+      },
+    },
+  ]);
 
 export const ah18WorkObjective = (marker: string) =>
   `Recover one AH18 overflow chain for ${marker}.`;
@@ -211,15 +94,16 @@ export const startOverflowProvider = async (
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-        messages?: ProviderRequest["messages"];
-        tools?: ProviderRequest["tools"];
-      };
-      const messages = body.messages ?? [];
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
+        string,
+        unknown
+      >;
+      const normalized = normalizeResponsesProviderCall(body);
+      const messages = normalized.messages;
       const messageText = messages
         .map((message) => message.content ?? "")
         .join("\n");
-      const tools = body.tools ?? [];
+      const tools = normalized.tools;
       const toolNames = new Set(
         tools
           .map((tool) => tool.function?.name)

@@ -11,6 +11,10 @@ import {
 import { createServer, type Server } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  normalizeResponsesProviderCall,
+  sendTextResponse,
+} from "../support/production-fixture-provider.js";
 
 const repositoryRoot = resolve(import.meta.dirname, "..", "..", "..");
 
@@ -86,55 +90,25 @@ const startSmokeProvider = () =>
       const chunks: Buffer[] = [];
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
       request.on("end", () => {
-        let parsed: {
-          messages?: ReadonlyArray<{ role?: string; content?: string }>;
-        } = {};
+        let parsed: Record<string, unknown> = {};
         try {
-          parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-            messages?: ReadonlyArray<{ role?: string; content?: string }>;
-          };
+          parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
+            string,
+            unknown
+          >;
         } catch {
           response.writeHead(400, { "content-type": "application/json" });
           response.end(JSON.stringify({ error: "invalid-json" }));
           return;
         }
-        const messages = parsed.messages ?? [];
+        const normalized = normalizeResponsesProviderCall(parsed);
+        const messages = normalized.messages;
         calls.push({ messages });
         const serialized = JSON.stringify(messages);
         const marker =
           serialized.match(/INSTALLED-SMOKE-[A-Z0-9-]+/u)?.[0] ??
           "INSTALLED-SMOKE-ACK";
-        response.writeHead(200, {
-          "content-type": "text/event-stream",
-          "cache-control": "no-cache",
-          connection: "keep-alive",
-        });
-        response.write(
-          `data: ${JSON.stringify({
-            id: `chatcmpl-${randomUUID()}`,
-            object: "chat.completion.chunk",
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  role: "assistant",
-                  content: `Verified installed smoke ${marker}.`,
-                },
-                finish_reason: null,
-              },
-            ],
-            usage: null,
-          })}\n\n`,
-        );
-        response.write(
-          `data: ${JSON.stringify({
-            id: `chatcmpl-${randomUUID()}`,
-            object: "chat.completion.chunk",
-            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-            usage: { prompt_tokens: 8, completion_tokens: 6, total_tokens: 14 },
-          })}\n\n`,
-        );
-        response.end("data: [DONE]\n\n");
+        sendTextResponse(response, `Verified installed smoke ${marker}.`);
       });
     });
     server.once("error", rejectStart);
@@ -399,7 +373,7 @@ describe("release-functional clean committed checkout", () => {
         JSON.stringify({
           provider: {
             deploymentId: "dep-installed-smoke",
-            modelRef: "model-openai",
+            modelRef: "model-openai-responses",
             endpoint: `http://127.0.0.1:${String(provider.port)}/v1`,
             wireModelName: "installed-smoke-model",
             secret: {
