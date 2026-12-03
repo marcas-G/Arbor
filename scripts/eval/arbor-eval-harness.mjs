@@ -1,5 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect, Option } from "effect";
@@ -555,6 +562,9 @@ export const runArborChildDelegationTask = async (input) => {
   let childCreationError = null;
   let childSettlement = null;
   let parentSettlement = null;
+  let childWorktreePath = null;
+  let childDiffApplied = false;
+  let childDiffError = null;
 
   try {
     const program = Effect.gen(function* () {
@@ -570,6 +580,12 @@ export const runArborChildDelegationTask = async (input) => {
       });
 
       const childWorkspaceId = parse(WorkspaceId)(newId("ws"));
+      childWorktreePath = join(
+        runtime.tempRoot,
+        "workspaces",
+        String(childWorkspaceId),
+        "tree",
+      );
       const childSessionId = newId("ses");
       const resolvedRepo = realpathSync(input.repoDir);
       const childAddresses =
@@ -628,6 +644,30 @@ export const runArborChildDelegationTask = async (input) => {
       } catch (err) {
         childCreationError = err instanceof Error ? err.message : String(err);
         return;
+      }
+
+      if (existsSync(childWorktreePath)) {
+        const ownership = yield* ResourceOwnershipRepository;
+        const tx = yield* TransactionPort;
+        const resolvedChildTree = realpathSync(childWorktreePath);
+        yield* tx.transact(
+          ownership.insertClaim({
+            claimId: newId("roc"),
+            workspaceId: childWorkspaceId,
+            region: {
+              resourceSpaceId: "filesystem",
+              normalizedRegion: { kind: "FileTree", path: resolvedChildTree },
+            },
+            sourceAddressSnapshot: {
+              _tag: "FileTree",
+              path: resolvedChildTree,
+            },
+            resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
+            resolvedAtEnvironmentRevision: "local",
+            createdAt: new Date().toISOString(),
+            releasedAt: null,
+          }),
+        );
       }
 
       yield* executeCommand({
@@ -753,6 +793,52 @@ export const runArborChildDelegationTask = async (input) => {
     error = err instanceof Error ? err.message : JSON.stringify(err);
   }
 
+  if (childWorktreePath !== null && existsSync(childWorktreePath)) {
+    try {
+      const childDiff = execFileSync("git", ["-C", childWorktreePath, "diff"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      if (childDiff.trim().length > 0) {
+        try {
+          execFileSync("git", ["-C", input.repoDir, "apply", "--3way"], {
+            input: childDiff,
+            encoding: "utf8",
+            stdio: ["pipe", "pipe", "pipe"],
+          });
+          childDiffApplied = true;
+        } catch {
+          execFileSync("git", ["-C", input.repoDir, "apply"], {
+            input: childDiff,
+            encoding: "utf8",
+            stdio: ["pipe", "pipe", "pipe"],
+          });
+          childDiffApplied = true;
+        }
+      }
+    } catch (diffErr) {
+      childDiffError =
+        diffErr instanceof Error ? diffErr.message : String(diffErr);
+    } finally {
+      try {
+        execFileSync(
+          "git",
+          [
+            "-C",
+            input.repoDir,
+            "worktree",
+            "remove",
+            "--force",
+            childWorktreePath,
+          ],
+          { stdio: "pipe" },
+        );
+      } catch {
+        // Best-effort git worktree metadata cleanup before removing tempRoot
+      }
+    }
+  }
+
   const telemetry = collectSqliteTelemetry(runtime.databaseFile);
   cleanupTempRoot(runtime.tempRoot);
 
@@ -763,6 +849,8 @@ export const runArborChildDelegationTask = async (input) => {
     childCreationError,
     childSettlement,
     parentSettlement,
+    childDiffApplied,
+    childDiffError,
     error,
     telemetry,
   };

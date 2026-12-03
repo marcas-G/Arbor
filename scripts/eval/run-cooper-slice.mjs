@@ -147,7 +147,7 @@ export const runCooperSliceSuite = async (options = {}) => {
         specB,
       ].join("\n"),
       providerConfig,
-      timeoutMs: options.timeoutMs ?? 210_000,
+      timeoutMs: options.timeoutMs ?? 360_000,
     });
     const singleGrade = gradeDualFeatures(singleDir, testsA, testsB);
     rmSync(singleDir, { recursive: true, force: true });
@@ -161,7 +161,6 @@ export const runCooperSliceSuite = async (options = {}) => {
       taskId: `${pair.id}-multi`,
       repoDir: multiDir,
       childName: `worker-${pair.featureB}`,
-      childIncludes: ["src"],
       childObjective: [
         `Implement Feature B in this Python repository (${pair.repoKey}).`,
         "Run `PYTHONPATH=.:src .venv/bin/pytest -q`, then call `claim_completion`.",
@@ -175,7 +174,7 @@ export const runCooperSliceSuite = async (options = {}) => {
         specA,
       ].join("\n"),
       providerConfig,
-      timeoutMs: options.timeoutMs ?? 210_000,
+      timeoutMs: options.timeoutMs ?? 360_000,
     });
     const multiGrade = gradeDualFeatures(multiDir, testsA, testsB);
     rmSync(multiDir, { recursive: true, force: true });

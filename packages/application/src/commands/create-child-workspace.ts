@@ -307,6 +307,29 @@ export const makeCreateChildWorkspaceHandler = (
         }
       }
 
+      const isolationTreePath =
+        resolvedIsolationRoot?._tag === "IsolatedGitWorktree"
+          ? resolvedIsolationRoot.worktreePath
+          : resolvedIsolationRoot?._tag === "IsolatedSnapshotCopy"
+            ? resolvedIsolationRoot.copyPath
+            : undefined;
+      const nonFsAddresses = payload.resourceBoundary.addresses.filter(
+        (addr) => addr._tag !== "FileTree" && addr._tag !== "GitWorktree",
+      );
+      const effectiveResourceBoundary: ResourceBoundary =
+        payload.isolationRoot === undefined &&
+        delegation === undefined &&
+        isolationTreePath !== undefined
+          ? {
+              basisResponsibilityRevision:
+                payload.resourceBoundary.basisResponsibilityRevision,
+              addresses: [
+                { _tag: "FileTree", path: isolationTreePath },
+                ...nonFsAddresses,
+              ],
+            }
+          : payload.resourceBoundary;
+
       yield* dependencies.workspaces.create(
         createWorkspace({
           workspaceId: payload.workspaceId,
@@ -315,7 +338,7 @@ export const makeCreateChildWorkspaceHandler = (
           name: payload.name,
           responsibilityDefinition: payload.responsibilityDefinition,
           responsibilityRevision: payload.responsibilityRevision,
-          resourceBoundary: payload.resourceBoundary,
+          resourceBoundary: effectiveResourceBoundary,
           resourceBoundaryRevision: payload.resourceBoundaryRevision,
           agentBinding: payload.agentBinding,
           primarySessionId: payload.primarySession.sessionId,

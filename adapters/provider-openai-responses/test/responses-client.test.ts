@@ -673,4 +673,79 @@ describe("OpenAI Responses adapter", () => {
       "UnknownProviderFailure",
     );
   });
+
+  it("handles DeepSeek/Responses SSE edge cases without spurious ProtocolViolation (authoritative item.arguments, zero-arg completed call, content-only reasoning, whitespace SSE separator)", async () => {
+    const rawSse = [
+      'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_ds_1","status":"in_progress","content":[]}} ',
+      " ",
+      'event: response.output_item.done\ndata: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_ds_1","status":"completed","content":[{"type":"reasoning_text","text":"thinking"}]}} ',
+      "",
+      'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","arguments":"{\\"path\\":\\"a.ts\\"}"}}',
+      "",
+      'event: response.function_call_arguments.delta\ndata: {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_1","delta":"{\\"path\\":\\"a.ts\\"}"}',
+      "",
+      'event: response.output_item.done\ndata: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","status":"completed","arguments":"{\\"path\\":\\"a.ts\\"}"}}',
+      "",
+      'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","id":"fc_2","call_id":"call_2","name":"list","arguments":""}}',
+      "",
+      'event: response.output_item.done\ndata: {"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","id":"fc_2","call_id":"call_2","name":"list","status":"completed","arguments":""}}',
+      "",
+      'event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed"}}',
+      "",
+      "",
+    ].join("\n");
+
+    const events = await Effect.runPromise(
+      Effect.gen(function* () {
+        const provider = yield* ProviderPort;
+        return yield* Stream.runCollect(
+          provider.runTurn({
+            request: baseRequest,
+            context: {
+              providerTurnId: TURN_ID,
+              attemptNo: 0,
+              cancellationSignal: new AbortController().signal,
+              turnDeadlineAt: new Date(Date.now() + 30_000).toISOString(),
+            },
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          makeOpenAIResponsesProviderLayer({
+            baseUrl: "https://api.deepseek.com/v1",
+            allowUnauthenticated: true,
+            fetch: async () => ({
+              ok: true,
+              status: 200,
+              body: new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(new TextEncoder().encode(rawSse));
+                  controller.close();
+                },
+              }),
+            }),
+          }),
+        ),
+      ),
+    );
+    const canonical = Array.from(events)
+      .filter((event) => event._tag === "Canonical")
+      .map((event) => event.event);
+    expect(canonical).toContainEqual({
+      _tag: "ToolCallProposed",
+      callRef: "call_1",
+      toolName: "read",
+      argumentsJson: '{"path":"a.ts"}',
+    });
+    expect(canonical).toContainEqual({
+      _tag: "ToolCallProposed",
+      callRef: "call_2",
+      toolName: "list",
+      argumentsJson: "{}",
+    });
+    expect(canonical).toContainEqual({
+      _tag: "TurnCompleted",
+      finishReason: "ToolCall",
+    });
+  });
 });
