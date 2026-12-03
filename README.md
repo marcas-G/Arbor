@@ -14,7 +14,7 @@ Organize your codebase into persistent, sandboxed workspaces where agents take c
   <a href="https://github.com/marcas-G/Arbor/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcas-G/Arbor/ci.yml?branch=master&amp;style=flat-square&amp;label=CI" alt="Arbor CI" /></a>
   <a href="https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcas-G/Arbor/codeql.yml?branch=master&amp;style=flat-square&amp;label=CodeQL" alt="CodeQL" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f6a4b?style=flat-square" alt="License: MIT" /></a>
-  <a href="https://github.com/marcas-G/Arbor/releases"><img src="https://img.shields.io/github/v/release/marcas-G/Arbor?style=flat-square&amp;label=Release&amp;color=2b5b78" alt="GitHub Release" /></a>
+  <a href="https://github.com/marcas-G/Arbor/releases/latest"><img src="https://img.shields.io/github/v/release/marcas-G/Arbor?style=flat-square&amp;label=Release&amp;color=2b5b78" alt="GitHub Release" /></a>
 </p>
 
 <p>
@@ -27,6 +27,18 @@ Organize your codebase into persistent, sandboxed workspaces where agents take c
   <a href="#permission-modes">Permission Modes</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#documentation">Docs</a>
+</p>
+
+<br />
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/arbor-workbench-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/arbor-workbench-light.png" />
+    <img src="docs/assets/arbor-workbench-light.png" alt="Arbor Workbench showing a root workspace coordinating isolated child workspaces, Plan/Ask/Bypass permission modes, and independent verification summaries" width="880" />
+  </picture>
+  <br />
+  <em>Arbor Workbench — partition work across persistent child workspaces, control per-workspace permissions, and review independently verified outcomes.</em>
 </p>
 
 </div>
@@ -80,7 +92,23 @@ Permission grants persist across tasks and restarts, and a child workspace can n
 
 ## Quick Start
 
-**Prerequisites:** **Linux** (`x64` or `arm64`) with **`bwrap`** (Bubblewrap), **Node.js `24.21.0`** ([`.nvmrc`](.nvmrc)), and **`pnpm 12.4.2`** ([`package.json`](package.json)).
+### Install the Linux Release *(Recommended)*
+
+**Prerequisites:** **Linux** (`x64` or `arm64`) with **`bwrap`** (Bubblewrap). Prebuilt [GitHub Releases](https://github.com/marcas-G/Arbor/releases/latest) (`v1.0.0`) bundle their own Node.js runtime and verify SHA-256 checksums automatically.
+
+```bash
+curl -fsSL https://github.com/marcas-G/Arbor/releases/latest/download/install.sh | bash
+arbor open
+```
+
+Prefer manual verification? Download `arbor-1.0.0-linux-x64.tar.gz` or `arbor-1.0.0-linux-arm64.tar.gz` together with `SHA256SUMS` from the [latest release](https://github.com/marcas-G/Arbor/releases/latest), then pass `--archive` to `install.sh`.
+
+> [!TIP]
+> On first launch, Arbor opens a local browser setup wizard to connect a real model provider (**OpenAI**, **Anthropic**, **Google Gemini**, or any **OpenAI-compatible** endpoint such as DeepSeek, Qwen, or OpenRouter), verifies connectivity, and saves credentials privately before opening the workbench.
+
+### Run from Source
+
+Requires **Node.js `24.21.0`** ([`.nvmrc`](.nvmrc)) and **`pnpm 12.4.2`** ([`package.json`](package.json)) in addition to Linux with `bwrap`:
 
 ```bash
 git clone https://github.com/marcas-G/Arbor.git && cd Arbor
@@ -89,23 +117,21 @@ pnpm build && pnpm --filter @arbor/web build
 node scripts/cli/start-user.mjs open
 ```
 
-> [!TIP]
-> On first launch, Arbor opens a local browser setup wizard to connect a real model provider (**OpenAI**, **Anthropic**, **Google Gemini**, or any **OpenAI-compatible** endpoint such as DeepSeek, Qwen, or OpenRouter), verifies connectivity, and saves credentials privately before opening the workbench.
-
 <details>
 <summary>More CLI &amp; contributor commands</summary>
 
 ```bash
-# Background daemon lifecycle & diagnostics
-node scripts/cli/start-user.mjs start   # Start background daemon
-node scripts/cli/start-user.mjs status  # Check daemon status
-node scripts/cli/start-user.mjs stop    # Stop background daemon
-node scripts/cli/start-user.mjs doctor  # Check Linux sandbox & runtime readiness
+# Installed CLI lifecycle & diagnostics
+arbor start                         # Start background daemon
+arbor status                        # Check daemon status
+arbor stop                          # Stop background daemon
+arbor doctor                        # Check Linux sandbox & runtime readiness
 
-# Foreground & development modes
-pnpm start                          # Foreground daemon
-pnpm dev                            # Live-reload development workbench
-pnpm check:release                  # Full contributor release verification gate
+# From-source & contributor commands
+node scripts/cli/start-user.mjs doctor  # Check sandbox & runtime readiness from source
+pnpm start                              # Foreground daemon
+pnpm dev                                # Live-reload development workbench
+pnpm check:release                      # Full contributor release verification gate
 ```
 
 </details>
