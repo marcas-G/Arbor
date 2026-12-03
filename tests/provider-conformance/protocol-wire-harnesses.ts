@@ -83,122 +83,28 @@ const BASE_ERROR_CASES: ReadonlyArray<ProtocolErrorCase> = [
   { label: "http-500", status: 500, expectedKind: "ProviderUnavailable" },
 ];
 
-const openaiChatHarness: NetworkProtocolHarness = {
-  protocolFamily: "openai-chat-completions-sse",
-  sdkErrorClassName: "OpenAISdkError",
-  makeBinding: (fetch, options) => ({
-    endpoint: "http://conformance.test/v1",
-    wireModelName: "conformance-model",
-    transportOverride: {
-      fetch,
-      ...(options?.authenticated === true
-        ? {}
-        : { allowUnauthenticated: true }),
+const OPENAI_ERROR_CASES: ReadonlyArray<ProtocolErrorCase> = [
+  ...BASE_ERROR_CASES,
+  {
+    label: "insufficient_quota",
+    status: 429,
+    expectedKind: "QuotaExceeded",
+    errorBody: {
+      error: { code: "insufficient_quota", type: "rate_limit_error" },
     },
-  }),
-  textStreamBody: (text) =>
-    sseData(
-      [
-        ...splitText(text).map((c) => ({
-          choices: [{ delta: { content: c } }],
-        })),
-        { choices: [{ delta: {}, finish_reason: "stop" }] },
-      ],
-      true,
-    ),
-  parallelToolCallsBody: () =>
-    sseData(
-      [
-        {
-          choices: [
-            {
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: "call-a",
-                    function: { name: "read", arguments: '{"path":' },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        {
-          choices: [
-            {
-              delta: {
-                tool_calls: [
-                  {
-                    index: 1,
-                    id: "call-b",
-                    function: { name: "list", arguments: '{"q":"' },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        {
-          choices: [
-            {
-              delta: {
-                tool_calls: [{ index: 0, function: { arguments: '"x"}' } }],
-              },
-            },
-          ],
-        },
-        {
-          choices: [
-            {
-              delta: {
-                tool_calls: [{ index: 1, function: { arguments: 'z"}' } }],
-              },
-            },
-          ],
-        },
-        { choices: [{ finish_reason: "tool_calls" }] },
-        { usage: { prompt_tokens: 5, completion_tokens: 7 } },
-      ],
-      true,
-    ),
-  usageStreamBody: (inputTokens, outputTokens) =>
-    sseData(
-      [
-        { choices: [{ delta: { content: "hi" } }] },
-        { choices: [{ finish_reason: "stop" }] },
-        {
-          usage: {
-            prompt_tokens: inputTokens,
-            completion_tokens: outputTokens,
-          },
-        },
-      ],
-      true,
-    ),
-  errorCases: [
-    ...BASE_ERROR_CASES,
-    {
-      label: "insufficient_quota",
-      status: 429,
-      expectedKind: "QuotaExceeded",
-      errorBody: {
-        error: { code: "insufficient_quota", type: "rate_limit_error" },
+  },
+  {
+    label: "context_length_exceeded",
+    status: 400,
+    expectedKind: "ContextLimitExceeded",
+    errorBody: {
+      error: {
+        code: "context_length_exceeded",
+        type: "invalid_request_error",
       },
     },
-    {
-      label: "context_length_exceeded",
-      status: 400,
-      expectedKind: "ContextLimitExceeded",
-      errorBody: {
-        error: {
-          code: "context_length_exceeded",
-          type: "invalid_request_error",
-        },
-      },
-    },
-  ],
-};
+  },
+];
 
 const openaiResponsesHarness: NetworkProtocolHarness = {
   protocolFamily: "openai-responses",
@@ -369,7 +275,7 @@ const openaiResponsesHarness: NetworkProtocolHarness = {
         },
       },
     ]),
-  errorCases: openaiChatHarness.errorCases,
+  errorCases: OPENAI_ERROR_CASES,
 };
 
 const anthropicHarness: NetworkProtocolHarness = {
@@ -690,7 +596,6 @@ const geminiHarness: NetworkProtocolHarness = {
 export const PROTOCOL_HARNESS: Readonly<
   Record<string, NetworkProtocolHarness>
 > = {
-  "openai-chat-completions-sse": openaiChatHarness,
   "openai-responses": openaiResponsesHarness,
   "anthropic-messages": anthropicHarness,
   "gemini-generate-content": geminiHarness,

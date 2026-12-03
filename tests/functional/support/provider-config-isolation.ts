@@ -11,7 +11,7 @@ export const writeFunctionalProviderConfig = (
     JSON.stringify({
       provider: {
         deploymentId: "dep-functional",
-        modelRef: "model-openai",
+        modelRef: "model-openai-responses",
         endpoint: environment.ARBOR_MODEL_BASE_URL,
         wireModelName: environment.ARBOR_MODEL_NAME,
         secret: {

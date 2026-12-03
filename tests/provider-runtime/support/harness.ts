@@ -18,10 +18,10 @@ import {
   V16_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
-  OpenAIProviderLive,
-  type OpenAISdkChunk,
-  type OpenAISdkClient,
-} from "../../../adapters/provider-openai/src/index.js";
+  OpenAIResponsesProviderLive,
+  type OpenAIResponsesSdkChunk,
+  type OpenAIResponsesSdkClient,
+} from "../../../adapters/provider-openai-responses/src/index.js";
 import {
   ContextEpochNumber,
   ExecutionId,
@@ -205,7 +205,7 @@ export const seed = Effect.gen(function* () {
 });
 
 export const makeHarness = (
-  client: OpenAISdkClient,
+  client: OpenAIResponsesSdkClient,
   policy: ProviderRuntimeExecutionPolicy = SEMANTIC_TEST_POLICY,
   options: {
     readonly controlledClock?: boolean;
@@ -265,7 +265,7 @@ export const makeHarness = (
   const providerRuntime = Layer.provide(
     ProviderRuntimeLive({ systemDefault: policy }),
     Layer.mergeAll(
-      OpenAIProviderLive(client),
+      OpenAIResponsesProviderLive(client),
       turnStore,
       transaction,
       FixedSecretStoreLive(),
@@ -351,10 +351,10 @@ export const client = (options: {
   }) => void;
   readonly stream: (input: {
     readonly context: ProviderExecutionContext;
-  }) => AsyncIterable<OpenAISdkChunk>;
-}): OpenAISdkClient => ({
+  }) => AsyncIterable<OpenAIResponsesSdkChunk>;
+}): OpenAIResponsesSdkClient => ({
   externalEffectPossible: options.externalEffectPossible ?? false,
-  streamChat: (input) => {
+  streamResponse: (input) => {
     options.onCall?.({ context: input.context });
     return options.stream({ context: input.context });
   },

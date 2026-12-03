@@ -13,11 +13,13 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
   it("parses arbitrary SSE byte chunking through the real Adapter and Runtime path", async () => {
     const originalFetch = globalThis.fetch;
     const sse = [
-      'data: {"choices":[{"delta":{"content":"chunked hello"}}]}',
-      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","function":{"name":"read","arguments":"{\\"path\\":\\"."}}]}}]}',
-      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"}"}}]}}]}',
-      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}',
-      "data: [DONE]",
+      'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1"}}',
+      'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","output_index":0,"delta":"chunked hello"}',
+      'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call-1","name":"read","arguments":""}}',
+      'event: response.function_call_arguments.delta\ndata: {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_1","delta":"{\\"path\\":\\"."}',
+      'event: response.function_call_arguments.delta\ndata: {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_1","delta":"\\"}"}',
+      'event: response.output_item.done\ndata: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call-1","name":"read","arguments":"{\\"path\\":\\".\\"}"}}',
+      'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":3,"output_tokens":2}}}',
       "",
       "",
     ].join("\n\n");

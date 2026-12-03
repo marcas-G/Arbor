@@ -158,10 +158,13 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
   it("rejects an SSE EOF without a provider finish reason instead of inventing Stop", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async () =>
-      new Response('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n', {
-        status: 200,
-        headers: { "content-type": "text/event-stream" },
-      });
+      new Response(
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","output_index":0,"delta":"partial"}\n\n',
+        {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        },
+      );
 
     const runtime: HttpProviderRuntime = {
       endpoint: "http://127.0.0.1:18080/v1",
@@ -202,8 +205,8 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
     globalThis.fetch = async () =>
       new Response(
         [
-          'data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"future_reason"}]}',
-          "data: [DONE]",
+          'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","output_index":0,"delta":"partial"}',
+          'event: response.incomplete\ndata: {"type":"response.incomplete","response":{"id":"resp_1","status":"incomplete","incomplete_details":{"reason":"future_reason"}}}',
           "",
           "",
         ].join("\n\n"),

@@ -76,7 +76,7 @@ describe("reasoning round-trip output journal", () => {
         sessionId,
         contextEpoch: parse(ContextEpochNumber)(0),
         modelRef: "model-deepseek-v4-flash",
-        protocolFamily: "openai-chat-completions-sse",
+        protocolFamily: "anthropic-messages",
         outputContractRef: "agent-directive-v1",
         resolvedModelBindingFingerprint: bindingFingerprint,
       },
@@ -159,7 +159,7 @@ describe("reasoning round-trip output journal", () => {
     ).toEqual({
       attachmentType: "provider-reasoning-v1",
       modelRef: "model-deepseek-v4-flash",
-      protocolFamily: "openai-chat-completions-sse",
+      protocolFamily: "anthropic-messages",
       bindingFingerprint,
       opaquePayload: "synthetic opaque reasoning",
       receivedAt: "2026-10-24T04:00:00.000Z",

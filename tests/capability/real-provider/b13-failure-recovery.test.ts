@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe } from "vitest";
 import type {
-  OpenAISdkChunk,
-  OpenAISdkClient,
-} from "../../../adapters/provider-openai/src/index.js";
+  OpenAIResponsesSdkChunk,
+  OpenAIResponsesSdkClient,
+} from "../../../adapters/provider-openai-responses/src/index.js";
 import { secretRef } from "../../../packages/ports/dist/provider.js";
 import { defineCapabilityTest, metadataFor } from "../harness.js";
 import { runAndCapture } from "../support/capture.js";
@@ -33,22 +33,24 @@ afterEach(() => {
  * the real provider. Injected faults are recorded so the oracle can assert
  * the failure stayed visible. */
 const makeFlakyRealProvider = (
-  inner: OpenAISdkClient,
+  inner: OpenAIResponsesSdkClient,
   failuresRemaining: { count: number },
   injectedFaults: Array<string>,
-): OpenAISdkClient => ({
+): OpenAIResponsesSdkClient => ({
   externalEffectPossible: false,
-  streamChat: async function* (input): AsyncIterable<OpenAISdkChunk> {
+  streamResponse: async function* (
+    input,
+  ): AsyncIterable<OpenAIResponsesSdkChunk> {
     if (failuresRemaining.count > 0) {
       failuresRemaining.count -= 1;
       const error = Object.assign(
         new Error("simulated transient provider outage (HTTP 503)"),
-        { name: "OpenAISdkError", status: 503, code: "server_error" },
+        { name: "OpenAIResponsesSdkError", status: 503, code: "server_error" },
       );
       injectedFaults.push(error.message);
       throw error;
     }
-    yield* inner.streamChat(input);
+    yield* inner.streamResponse(input);
   },
 });
 

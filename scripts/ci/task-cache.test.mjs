@@ -180,11 +180,6 @@ function createFull28Workspace() {
       ["@arbor/domain", "@arbor/ports"],
     ],
     [
-      "adapters/provider-openai",
-      "@arbor/provider-openai",
-      ["@arbor/domain", "@arbor/ports"],
-    ],
-    [
       "adapters/provider-openai-responses",
       "@arbor/provider-openai-responses",
       ["@arbor/domain", "@arbor/ports"],
@@ -304,13 +299,13 @@ describe("task-cache", () => {
     );
   });
 
-  it("2. editing a single leaf package invalidates only that package while other 26 TS packages remain hits", () => {
+  it("2. editing a single leaf package invalidates only that package while other 25 TS packages remain hits", () => {
     const { repoRoot, tsSpecs } = createFull28Workspace();
     const cacheDir = makeTempDir("arbor-tc-leaf-");
 
     const saved = saveTaskCache({ repoRoot, cacheDir, scope: "ts" });
-    assert.equal(saved.total, 27);
-    assert.equal(saved.savedCount, 27);
+    assert.equal(saved.total, 26);
+    assert.equal(saved.savedCount, 26);
 
     // Wipe all dist/ dirs and edit only leaf package `@arbor/single-workspace`.
     for (const [relDir] of tsSpecs) {
@@ -322,8 +317,8 @@ describe("task-cache", () => {
     );
 
     const restored = restoreTaskCache({ repoRoot, cacheDir, scope: "ts" });
-    assert.equal(restored.total, 27);
-    assert.equal(restored.hits, 26);
+    assert.equal(restored.total, 26);
+    assert.equal(restored.hits, 25);
     assert.equal(restored.misses, 1);
     assert.deepEqual(restored.missPackages, ["@arbor/single-workspace"]);
   });
@@ -553,11 +548,11 @@ describe("task-cache", () => {
     assert.equal(run(["web-hit"]), "true");
   });
 
-  it("8. discovers all 27 packages in the real Arbor workspace in topological order", () => {
+  it("8. discovers all 26 packages in the real Arbor workspace in topological order", () => {
     const packages = discoverWorkspacePackages(realRepoRoot);
     const tsPackages = packages.filter((p) => p.scope === "ts");
     const webPackages = packages.filter((p) => p.scope === "web");
-    assert.equal(tsPackages.length, 26);
+    assert.equal(tsPackages.length, 25);
     assert.equal(webPackages.length, 1);
     assert.equal(webPackages[0].name, "@arbor/web");
     assert.ok(webPackages[0].transitiveDeps.includes("@arbor/api-contracts"));

@@ -145,7 +145,7 @@ const parseDeployment = (
   }
   const protocol: ModelProtocolFamily = isModelProtocolFamily(item.protocol)
     ? item.protocol
-    : "openai-compatible";
+    : "openai-responses";
   const qualification: ModelQualificationTier =
     item.qualification === "Verified" || item.qualification === "Experimental"
       ? item.qualification

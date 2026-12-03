@@ -1,13 +1,13 @@
 {
   "deploymentId": "dep-openai-compat-echo",
-  "adapterId": "provider-openai",
+  "adapterId": "provider-openai-responses",
   "modelRef": "model-openai-compat-echo",
-  "bindingFingerprint": "p16fp_c89969f679b6c4ea31352a7e1a7c773b77681bf19ad67dabad2d6d39cb64cfb9",
+  "bindingFingerprint": "p16fp_b1000c23a62c32a6ae5f1501d9f334b1660b1522a6de557e852c387097489bde",
   "identity": {
-    "adapterId": "provider-openai",
+    "adapterId": "provider-openai-responses",
     "providerSite": "http://compat-echo.test/v1",
     "wireModelName": "echo-1",
-    "protocolFamily": "openai-chat-completions-sse",
+    "protocolFamily": "openai-responses",
     "failureTaxonomy": "phase1-v2"
   },
   "qualificationRunnerVersion": "qrun-1.0.0",

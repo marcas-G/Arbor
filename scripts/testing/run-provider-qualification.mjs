@@ -17,7 +17,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const KNOWN_ADAPTERS = [
-  "provider-openai",
   "provider-openai-responses",
   "provider-anthropic",
   "provider-gemini",

@@ -73,7 +73,7 @@ function createCleanBundleFixture(bundle) {
       version: "1.0.0",
       dependencies: {
         "@arbor/domain": "workspace:*",
-        "@arbor/provider-openai": "workspace:*",
+        "@arbor/provider-openai-responses": "workspace:*",
         effect: "4.0.0-rc.115",
       },
     }),

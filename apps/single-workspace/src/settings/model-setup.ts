@@ -56,14 +56,6 @@ export class ModelSetupError extends Error {
 
 export const DEFAULT_MODEL_SETUP_CONNECT_TIMEOUT_MS = 45_000;
 
-const isOpenAIReasoningModelName = (model: string): boolean => {
-  const normalized = model.trim().toLowerCase();
-  const base = normalized.includes("/")
-    ? (normalized.split("/").pop() ?? normalized)
-    : normalized;
-  return /^(?:o1|o3|o4|gpt-5)(?:$|-|\.)/u.test(base);
-};
-
 const isLocal = (hostname: string) =>
   hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 
@@ -113,7 +105,7 @@ const checkConnection = async (
   input: ReturnType<typeof decode>,
 ): Promise<void> => {
   try {
-    const response = await fetch(`${input.endpoint}/chat/completions`, {
+    const response = await fetch(`${input.endpoint}/responses`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -123,10 +115,8 @@ const checkConnection = async (
       },
       body: JSON.stringify({
         model: input.model,
-        messages: [{ role: "user", content: "Reply with OK." }],
-        ...(isOpenAIReasoningModelName(input.model)
-          ? { max_completion_tokens: 16 }
-          : { max_tokens: 16 }),
+        input: "Reply with OK.",
+        max_output_tokens: 16,
         stream: false,
       }),
       signal: AbortSignal.timeout(DEFAULT_MODEL_SETUP_CONNECT_TIMEOUT_MS),
@@ -146,15 +136,14 @@ const checkConnection = async (
       throw new ModelSetupError("provider-rejected", 400);
     }
     const body = (await response.json()) as {
-      choices?: { message?: { content?: unknown } }[];
+      id?: unknown;
+      output?: unknown;
+      output_text?: unknown;
     };
     if (
-      !Array.isArray(body.choices) ||
-      !body.choices.some(
-        (choice) =>
-          typeof choice.message?.content === "string" &&
-          choice.message.content.length > 0,
-      )
+      typeof body.id !== "string" &&
+      !Array.isArray(body.output) &&
+      typeof body.output_text !== "string"
     )
       throw new ModelSetupError("invalid-provider-response");
   } catch (error) {

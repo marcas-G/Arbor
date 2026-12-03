@@ -4,7 +4,6 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { providerAnthropicAdapter } from "../../adapters/provider-anthropic/src/index.js";
 import { providerGeminiAdapter } from "../../adapters/provider-gemini/src/index.js";
-import { providerOpenaiAdapter } from "../../adapters/provider-openai/src/index.js";
 import { providerOpenaiResponsesAdapter } from "../../adapters/provider-openai-responses/src/index.js";
 import { ProviderTurnId, parse } from "../../packages/domain/dist/index.js";
 import type {
@@ -35,7 +34,6 @@ import {
   GEMINI_THINKING_MAX_TOKENS_SSE,
   makeConformanceContext,
   makeResponsesReplayRequest,
-  OPENAI_REASONING_SSE,
   RESPONSES_INCOMPLETE_SSE,
   RESPONSES_REASONING_TOOL_SSE,
   runA9PersistenceTurn,
@@ -52,7 +50,6 @@ interface ConformanceTarget {
 }
 
 const TARGETS: ReadonlyArray<ConformanceTarget> = [
-  { name: "provider-openai", adapter: providerOpenaiAdapter },
   {
     name: "provider-openai-responses",
     adapter: providerOpenaiResponsesAdapter,
@@ -64,8 +61,8 @@ const TARGETS: ReadonlyArray<ConformanceTarget> = [
 ];
 
 const COMPAT_ECHO_TARGET: ConformanceTarget = {
-  name: "provider-openai@dep-openai-compat-echo",
-  adapter: providerOpenaiAdapter,
+  name: "provider-openai-responses@dep-openai-compat-echo",
+  adapter: providerOpenaiResponsesAdapter,
 };
 
 describe.each([...TARGETS, COMPAT_ECHO_TARGET])(
@@ -238,9 +235,7 @@ describe.each([...TARGETS, COMPAT_ECHO_TARGET])(
 
     it("A6 cancellation-propagation: an aborted signal stops production before completion", async () => {
       if (harness === undefined) {
-        expect(adapter.profile.protocolFamily).not.toBe(
-          "openai-chat-completions-sse",
-        );
+        expect(adapter.profile.protocolFamily).not.toBe("openai-responses");
         return;
       }
       const controller = new AbortController();
@@ -373,31 +368,7 @@ describe("E3 conformance — A9 observation-persistence", () => {
   );
 });
 
-describe("E3 protocol-specific wire conformance across 4 native adapters", () => {
-  it("provider-openai: targets /chat/completions with Bearer auth and extracts delta.reasoning", async () => {
-    const captured: FetchRequestCapture[] = [];
-    const events = canonicalOf(
-      await collect(
-        providerOpenaiAdapter,
-        {
-          endpoint: "https://openai.test/v1",
-          wireModelName: "gpt-4o",
-          transportOverride: {
-            fetch: fetchOf(OPENAI_REASONING_SSE, {
-              onRequest: (req) => captured.push(req),
-            }),
-          },
-        },
-        makeConformanceContext({
-          secretMaterial: SecretMaterial.of("sk-openai-conf"),
-        }),
-      ),
-    );
-    expect(captured[0]?.url).toBe("https://openai.test/v1/chat/completions");
-    expect(captured[0]?.headers.authorization).toBe("Bearer sk-openai-conf");
-    expect(events).toContainEqual({ _tag: "ReasoningDelta", text: "think-1" });
-  });
-
+describe("E3 protocol-specific wire conformance across 3 native adapters", () => {
   it("provider-openai-responses: targets /responses, round-trips reasoning items, and handles incomplete", async () => {
     const captured: FetchRequestCapture[] = [];
     const ctx = makeConformanceContext({
@@ -559,7 +530,7 @@ describe("E4a/E5 — dep-openai-compat-echo qualification", () => {
       ),
     ) as ModelDeployment;
     const registry = makeProviderRegistry([
-      providerOpenaiAdapter,
+      providerOpenaiResponsesAdapter,
       providerFakeAdapter,
     ]);
     const catalog = (
@@ -568,7 +539,7 @@ describe("E4a/E5 — dep-openai-compat-echo qualification", () => {
     const resolved = resolveModelBinding(registry, catalog, deployment);
     if ("_tag" in resolved)
       throw new Error(`resolution failed: ${JSON.stringify(resolved)}`);
-    expect(resolved.adapter.adapterId).toBe("provider-openai");
+    expect(resolved.adapter.adapterId).toBe("provider-openai-responses");
     expect(resolved.capability.contextWindow).toBe(64000);
     expect(resolved.executionPolicy.connectTimeoutMs).toBe(10_000);
     const fingerprint = resolvedModelBindingFingerprint(resolved);
@@ -602,7 +573,7 @@ describe("E5 — dep-env qualification", () => {
       await import("../../packages/model-context/src/model-catalog.data.js")
     ).DEFAULT_MODEL_CATALOG;
     const registry = makeProviderRegistry([
-      providerOpenaiAdapter,
+      providerOpenaiResponsesAdapter,
       providerFakeAdapter,
     ]);
     const resolved = resolveModelBinding(registry, catalog, deployment);
@@ -639,7 +610,7 @@ describe("G-B2 — provider-testecho is a distinct protocol family, not a second
       providerFakeAdapter.layerFor,
     );
     const registry = makeProviderRegistry([
-      providerOpenaiAdapter,
+      providerOpenaiResponsesAdapter,
       providerFakeAdapter,
       providerTestechoAdapter,
     ]);
@@ -650,7 +621,7 @@ describe("G-B2 — provider-testecho is a distinct protocol family, not a second
 
   it("a testecho deployment resolves end-to-end through the unchanged resolver (data-only binding)", async () => {
     const registry = makeProviderRegistry([
-      providerOpenaiAdapter,
+      providerOpenaiResponsesAdapter,
       providerFakeAdapter,
       providerTestechoAdapter,
     ]);
@@ -667,7 +638,7 @@ describe("G-B2 — provider-testecho is a distinct protocol family, not a second
 
   it("G-B1: the fingerprint equals a reference SHA-256 over the canonical binding JSON", async () => {
     const registry = makeProviderRegistry([
-      providerOpenaiAdapter,
+      providerOpenaiResponsesAdapter,
       providerFakeAdapter,
       providerTestechoAdapter,
     ]);

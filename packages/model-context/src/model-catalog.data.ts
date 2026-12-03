@@ -7,21 +7,8 @@ import type { ModelCatalog } from "@arbor/ports";
  * core or adapter code (E4a).
  */
 export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
-  defaultModelRef: "model-openai",
+  defaultModelRef: "model-openai-responses",
   entries: [
-    {
-      modelRef: "model-openai",
-      adapterId: "provider-openai",
-      capability: {
-        modelRef: "model-openai",
-        family: "openai",
-        contextWindow: 128000,
-        outputCeiling: 4096,
-        toolProtocol: "json",
-        capabilities: ["text", "tools"],
-      },
-      priceSheetVersion: "openai-2026-01",
-    },
     {
       modelRef: "model-openai-responses",
       adapterId: "provider-openai-responses",
@@ -44,6 +31,30 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
         },
         capabilities: ["text", "tools", "reasoning"],
       },
+    },
+    {
+      modelRef: "model-openai",
+      adapterId: "provider-openai-responses",
+      capability: {
+        modelRef: "model-openai",
+        family: "openai-responses",
+        contextWindow: 200000,
+        outputCeiling: 16384,
+        toolProtocol: "json",
+        portableRequestCompatibility: {
+          operationKinds: ["Inference", "CompactionSummary"],
+          inputItemKinds: [
+            "Message",
+            "ToolCall",
+            "ToolResult",
+            "ControlResult",
+            "ContextUpdate",
+            "ReasoningAttachment",
+          ],
+        },
+        capabilities: ["text", "tools", "reasoning"],
+      },
+      priceSheetVersion: "openai-2026-01",
     },
     {
       modelRef: "model-anthropic",
@@ -92,10 +103,9 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
       },
     },
     {
-      // Local DeepSeek Flash deployment profile (2026-09-30). A distinct
-      // modelRef preserves the qualified model-openai binding fingerprint.
+      // DeepSeek deployment profile using Anthropic Messages protocol.
       modelRef: "model-deepseek-v4-flash",
-      adapterId: "provider-openai",
+      adapterId: "provider-anthropic",
       capability: {
         modelRef: "model-deepseek-v4-flash",
         family: "deepseek",
@@ -107,13 +117,13 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
       knownDeployments: ["dep-agicto-deepseek-flash"],
     },
     {
-      // Named compatible-provider profiles keep deployment identity explicit.
+      // Named vendor profiles keep deployment identity explicit.
       // Capability qualification remains deployment-specific.
       modelRef: "model-deepseek-compatible",
-      adapterId: "provider-openai",
+      adapterId: "provider-anthropic",
       capability: {
         modelRef: "model-deepseek-compatible",
-        family: "deepseek-compatible",
+        family: "deepseek-anthropic",
         contextWindow: 128000,
         outputCeiling: 8192,
         toolProtocol: "json",
@@ -122,10 +132,10 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
     },
     {
       modelRef: "model-qwen-compatible",
-      adapterId: "provider-openai",
+      adapterId: "provider-anthropic",
       capability: {
         modelRef: "model-qwen-compatible",
-        family: "qwen-compatible",
+        family: "qwen-anthropic",
         contextWindow: 128000,
         outputCeiling: 8192,
         toolProtocol: "json",
@@ -134,10 +144,10 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
     },
     {
       modelRef: "model-openrouter-compatible",
-      adapterId: "provider-openai",
+      adapterId: "provider-anthropic",
       capability: {
         modelRef: "model-openrouter-compatible",
-        family: "openrouter-compatible",
+        family: "openrouter-anthropic",
         contextWindow: 128000,
         outputCeiling: 8192,
         toolProtocol: "json",
@@ -146,14 +156,14 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
     },
     {
       // P16 E4a proof-of-construction: a compatible provider under the
-      // EXISTING openai-chat-completions-sse family is pure catalog data +
+      // EXISTING openai-responses family is pure catalog data +
       // a deployment fixture + qualification evidence — zero core/adapter
       // code (verify-provider-extension.mjs --mode compatible proves it).
       modelRef: "model-openai-compat-echo",
-      adapterId: "provider-openai",
+      adapterId: "provider-openai-responses",
       capability: {
         modelRef: "model-openai-compat-echo",
-        family: "openai-compat",
+        family: "openai-responses-compat",
         contextWindow: 64000,
         outputCeiling: 2048,
         toolProtocol: "json",

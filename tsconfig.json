@@ -41,9 +41,6 @@
       "path": "./adapters/provider-fake"
     },
     {
-      "path": "./adapters/provider-openai"
-    },
-    {
       "path": "./adapters/provider-openai-responses"
     },
     {

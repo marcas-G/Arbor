@@ -69,9 +69,8 @@ describe("@arbor/api-contracts effect/Schema runtime contracts", () => {
     expect(decodeOk(ProviderProtocolFamilySchema, "openai-responses")).toBe(
       "openai-responses",
     );
-    expect(
-      decodeOk(ProviderProtocolFamilySchema, "openai-chat-completions"),
-    ).toBe("openai-chat-completions");
+    decodeFail(ProviderProtocolFamilySchema, "openai-chat-completions");
+    decodeFail(ProviderProtocolFamilySchema, "openai-compatible");
     expect(decodeOk(ProviderProtocolFamilySchema, "anthropic-messages")).toBe(
       "anthropic-messages",
     );

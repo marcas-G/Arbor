@@ -1,25 +1,30 @@
 export type ModelProtocolFamily =
   | "openai-responses"
-  | "openai-compatible"
   | "anthropic-messages"
   | "google-gemini";
 
-export type OpenAICompatiblePresetId =
+export type ProviderPresetId =
   | "openai"
+  | "xai"
+  | "volcengine"
+  | "azure-foundry"
+  | "vllm"
+  | "anthropic"
   | "deepseek"
   | "qwen"
+  | "zhipu"
+  | "kimi"
+  | "minimax"
   | "openrouter"
-  | "local-loopback"
   | "custom";
 
 export type ModelQualificationTier = "Verified" | "Experimental";
 
-export const MODEL_PROTOCOL_FAMILIES: ReadonlyArray<ModelProtocolFamily> = [
+export const MODEL_PROTOCOL_FAMILIES = [
   "openai-responses",
-  "openai-compatible",
   "anthropic-messages",
   "google-gemini",
-];
+] as const;
 
 export const PROTOCOL_DEFAULTS: Readonly<
   Record<
@@ -28,10 +33,6 @@ export const PROTOCOL_DEFAULTS: Readonly<
   >
 > = {
   "openai-responses": {
-    endpoint: "https://api.openai.com/v1",
-    placeholderModel: "gpt-4.1",
-  },
-  "openai-compatible": {
     endpoint: "https://api.openai.com/v1",
     placeholderModel: "gpt-4.1",
   },
@@ -45,44 +46,91 @@ export const PROTOCOL_DEFAULTS: Readonly<
   },
 };
 
-export interface CompatiblePresetSpec {
-  readonly id: OpenAICompatiblePresetId;
+export interface ProviderPresetSpec {
+  readonly id: ProviderPresetId;
   readonly endpoint: string;
   readonly defaultModel: string;
 }
 
-export const OPENAI_COMPATIBLE_PRESETS: ReadonlyArray<CompatiblePresetSpec> = [
-  {
-    id: "openai",
-    endpoint: "https://api.openai.com/v1",
-    defaultModel: "gpt-4.1",
-  },
-  {
-    id: "deepseek",
-    endpoint: "https://api.deepseek.com/v1",
-    defaultModel: "deepseek-chat",
-  },
-  {
-    id: "qwen",
-    endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    defaultModel: "qwen-max",
-  },
-  {
-    id: "openrouter",
-    endpoint: "https://openrouter.ai/api/v1",
-    defaultModel: "openai/gpt-4.1-mini",
-  },
-  {
-    id: "local-loopback",
-    endpoint: "http://127.0.0.1:11434/v1",
-    defaultModel: "",
-  },
-  {
-    id: "custom",
-    endpoint: "",
-    defaultModel: "",
-  },
-];
+export const PROTOCOL_PRESETS: Readonly<
+  Record<ModelProtocolFamily, ReadonlyArray<ProviderPresetSpec>>
+> = {
+  "openai-responses": [
+    {
+      id: "openai",
+      endpoint: "https://api.openai.com/v1",
+      defaultModel: "gpt-4.1",
+    },
+    {
+      id: "xai",
+      endpoint: "https://api.x.ai/v1",
+      defaultModel: "grok-3",
+    },
+    {
+      id: "volcengine",
+      endpoint: "https://ark.cn-beijing.volces.com/api/v3",
+      defaultModel: "",
+    },
+    {
+      id: "azure-foundry",
+      endpoint: "https://<resource>.openai.azure.com/openai/v1",
+      defaultModel: "gpt-4.1",
+    },
+    {
+      id: "vllm",
+      endpoint: "http://127.0.0.1:8000/v1",
+      defaultModel: "",
+    },
+    {
+      id: "custom",
+      endpoint: "",
+      defaultModel: "",
+    },
+  ],
+  "anthropic-messages": [
+    {
+      id: "anthropic",
+      endpoint: "https://api.anthropic.com/v1",
+      defaultModel: "claude-sonnet-4-20250514",
+    },
+    {
+      id: "deepseek",
+      endpoint: "https://api.deepseek.com/anthropic",
+      defaultModel: "deepseek-chat",
+    },
+    {
+      id: "qwen",
+      endpoint: "https://dashscope.aliyuncs.com/apps/anthropic",
+      defaultModel: "qwen-max",
+    },
+    {
+      id: "zhipu",
+      endpoint: "https://open.bigmodel.cn/api/anthropic",
+      defaultModel: "glm-4.5",
+    },
+    {
+      id: "kimi",
+      endpoint: "https://api.moonshot.cn/anthropic",
+      defaultModel: "kimi-k2-0905-preview",
+    },
+    {
+      id: "minimax",
+      endpoint: "https://api.minimaxi.com/anthropic",
+      defaultModel: "MiniMax-M2",
+    },
+    {
+      id: "openrouter",
+      endpoint: "https://openrouter.ai/api",
+      defaultModel: "anthropic/claude-sonnet-4",
+    },
+    {
+      id: "custom",
+      endpoint: "",
+      defaultModel: "",
+    },
+  ],
+  "google-gemini": [],
+};
 
 interface OfficialQualificationRule {
   readonly protocol: ModelProtocolFamily;
@@ -97,21 +145,6 @@ const OFFICIAL_L3_RULES: ReadonlyArray<OfficialQualificationRule> = [
     models: ["gpt-5", "gpt-5-mini", "gpt-4.1", "gpt-4.1-mini", "o4-mini", "o3"],
   },
   {
-    protocol: "openai-compatible",
-    endpoints: ["https://api.openai.com/v1", "https://api.openai.com"],
-    models: ["gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini"],
-  },
-  {
-    protocol: "openai-compatible",
-    endpoints: ["https://api.deepseek.com/v1", "https://api.deepseek.com"],
-    models: ["deepseek-chat", "deepseek-reasoner"],
-  },
-  {
-    protocol: "openai-compatible",
-    endpoints: ["https://dashscope.aliyuncs.com/compatible-mode/v1"],
-    models: ["qwen-max", "qwen-plus", "qwen3-coder-plus"],
-  },
-  {
     protocol: "anthropic-messages",
     endpoints: ["https://api.anthropic.com/v1", "https://api.anthropic.com"],
     models: [
@@ -120,6 +153,22 @@ const OFFICIAL_L3_RULES: ReadonlyArray<OfficialQualificationRule> = [
       "claude-3-7-sonnet-latest",
       "claude-3-5-sonnet-latest",
     ],
+  },
+  {
+    protocol: "anthropic-messages",
+    endpoints: [
+      "https://api.deepseek.com/anthropic",
+      "https://api.deepseek.com/anthropic/v1",
+    ],
+    models: ["deepseek-chat", "deepseek-reasoner"],
+  },
+  {
+    protocol: "anthropic-messages",
+    endpoints: [
+      "https://dashscope.aliyuncs.com/apps/anthropic",
+      "https://dashscope.aliyuncs.com/apps/anthropic/v1",
+    ],
+    models: ["qwen-max", "qwen-plus", "qwen3-coder-plus"],
   },
   {
     protocol: "google-gemini",
@@ -185,11 +234,17 @@ export const suggestedVerifiedModels = (
   return protocolRule?.models ?? [];
 };
 
-export const inferCompatiblePreset = (
+export const defaultPresetForProtocol = (
+  protocol: ModelProtocolFamily,
+): ProviderPresetId => PROTOCOL_PRESETS[protocol][0]?.id ?? "custom";
+
+export const inferProtocolPreset = (
+  protocol: ModelProtocolFamily,
   endpoint: string,
-): OpenAICompatiblePresetId => {
+): ProviderPresetId => {
+  const presets = PROTOCOL_PRESETS[protocol];
   const normalized = normalizeEndpointForMatch(endpoint);
-  for (const preset of OPENAI_COMPATIBLE_PRESETS) {
+  for (const preset of presets) {
     if (
       preset.id !== "custom" &&
       normalizeEndpointForMatch(preset.endpoint) === normalized

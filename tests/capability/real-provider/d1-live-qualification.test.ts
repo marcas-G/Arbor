@@ -2,8 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { OpenAISdkChunk } from "../../../adapters/provider-openai/src/index.js";
-import { OpenAICompatibleFetchClient } from "../../../adapters/provider-openai/src/index.js";
+import type { OpenAIResponsesSdkChunk } from "../../../adapters/provider-openai-responses/src/index.js";
+import { OpenAIResponsesFetchClient } from "../../../adapters/provider-openai-responses/src/index.js";
 import type {
   PortableModelRequest,
   ProviderExecutionContext,
@@ -34,11 +34,11 @@ const EVIDENCE_DIR = join(
 mkdirSync(EVIDENCE_DIR, { recursive: true });
 
 const ENDPOINT =
-  process.env.ARBOR_MODEL_BASE_URL ?? "https://api.deepseek.com/v1";
-const WIRE_MODEL = process.env.ARBOR_MODEL_NAME ?? "deepseek-chat";
+  process.env.ARBOR_MODEL_BASE_URL ?? "https://api.openai.com/v1";
+const WIRE_MODEL = process.env.ARBOR_MODEL_NAME ?? "gpt-4.1";
 const API_KEY = process.env.ARBOR_MODEL_API_KEY;
 
-const client = OpenAICompatibleFetchClient({
+const client = OpenAIResponsesFetchClient({
   baseUrl: ENDPOINT,
   model: WIRE_MODEL,
 });
@@ -100,15 +100,15 @@ const runOnce = async (
   request: PortableModelRequest,
   signal?: AbortSignal,
 ): Promise<{
-  chunks: OpenAISdkChunk[];
+  chunks: OpenAIResponsesSdkChunk[];
   rawUsage: unknown;
   wireError?: string;
 }> => {
-  const chunks: OpenAISdkChunk[] = [];
+  const chunks: OpenAIResponsesSdkChunk[] = [];
   let rawUsage: unknown;
   const wire: unknown[] = [];
   try {
-    for await (const chunk of client.streamChat({
+    for await (const chunk of client.streamResponse({
       modelRef: request.modelRef,
       request,
       context: {
@@ -150,18 +150,18 @@ const runOnce = async (
   return { chunks, rawUsage };
 };
 
-const textOf = (chunks: ReadonlyArray<OpenAISdkChunk>) =>
+const textOf = (chunks: ReadonlyArray<OpenAIResponsesSdkChunk>) =>
   chunks
     .filter(
-      (chunk): chunk is Extract<OpenAISdkChunk, { type: "text" }> =>
+      (chunk): chunk is Extract<OpenAIResponsesSdkChunk, { type: "text" }> =>
         chunk.type === "text",
     )
     .map((chunk) => chunk.text)
     .join("");
 
-const toolCallsOf = (chunks: ReadonlyArray<OpenAISdkChunk>) =>
+const toolCallsOf = (chunks: ReadonlyArray<OpenAIResponsesSdkChunk>) =>
   chunks.filter(
-    (chunk): chunk is Extract<OpenAISdkChunk, { type: "tool_call" }> =>
+    (chunk): chunk is Extract<OpenAIResponsesSdkChunk, { type: "tool_call" }> =>
       chunk.type === "tool_call",
   );
 
@@ -393,11 +393,11 @@ describe("Gate D1 — dep-env live qualification (three-run)", () => {
   }, async () => {
     for (let run = 1; run <= RUNS; run += 1) {
       const controller = new AbortController();
-      const received: OpenAISdkChunk[] = [];
+      const received: OpenAIResponsesSdkChunk[] = [];
       let errored = false;
       try {
-        for await (const chunk of client.streamChat({
-          modelRef: "model-openai",
+        for await (const chunk of client.streamResponse({
+          modelRef: "model-openai-responses",
           request: COUNT_TO_FIFTY_REQUEST,
           context: { ...context(), cancellationSignal: controller.signal },
         })) {

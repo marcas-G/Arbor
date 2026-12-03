@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
+import {
+  normalizeResponsesProviderCall,
+  sendTextResponse,
+  sendToolCallsResponse,
+} from "../../functional/support/production-fixture-provider.js";
 
 export const uuidV7 = () => {
   const chars = randomUUID().replaceAll("-", "").split("");
@@ -29,32 +34,28 @@ export const sse = (
   delta: Record<string, unknown>,
   finishReason: "stop" | "tool_calls",
 ) => {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta, finish_reason: null }],
-      usage: null,
-    })}\n\n`,
+  if (finishReason === "tool_calls" && Array.isArray(delta.tool_calls)) {
+    const calls = (
+      delta.tool_calls as ReadonlyArray<{
+        readonly function?: {
+          readonly name?: string;
+          readonly arguments?: string;
+        };
+      }>
+    ).map((tc) => ({
+      name: tc.function?.name ?? "",
+      arguments:
+        typeof tc.function?.arguments === "string"
+          ? (JSON.parse(tc.function.arguments) as unknown)
+          : {},
+    }));
+    sendToolCallsResponse(response, calls);
+    return;
+  }
+  sendTextResponse(
+    response,
+    typeof delta.content === "string" ? delta.content : "",
   );
-  response.write(
-    `data: ${JSON.stringify({
-      id: `chatcmpl-${randomUUID()}`,
-      object: "chat.completion.chunk",
-      choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
-      usage: {
-        prompt_tokens: 10,
-        completion_tokens: 5,
-        total_tokens: 15,
-      },
-    })}\n\n`,
-  );
-  response.end("data: [DONE]\n\n");
 };
 
 export const toolDelta = (name: string, args: unknown) => ({
@@ -87,14 +88,10 @@ export const startProvider = (getDirectory: () => string) =>
         const chunks: Buffer[] = [];
         request.on("data", (chunk: Buffer) => chunks.push(chunk));
         request.on("end", () => {
-          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-            messages?: ProviderCall["messages"];
-            tools?: ProviderCall["tools"];
-          };
-          const call: ProviderCall = {
-            messages: body.messages ?? [],
-            tools: body.tools ?? [],
-          };
+          const body = JSON.parse(
+            Buffer.concat(chunks).toString("utf8"),
+          ) as Record<string, unknown>;
+          const call: ProviderCall = normalizeResponsesProviderCall(body);
           calls.push(call);
           const toolNames = new Set(
             call.tools

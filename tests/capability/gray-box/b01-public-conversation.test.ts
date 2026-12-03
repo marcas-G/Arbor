@@ -43,10 +43,10 @@ const modelCatalog: ModelCatalog = {
   entries: [
     {
       modelRef,
-      adapterId: "provider-openai",
+      adapterId: "provider-openai-responses",
       capability: {
         modelRef,
-        family: "openai-compatible",
+        family: "openai-responses",
         contextWindow: 8_192,
         outputCeiling: 512,
         toolProtocol: "json",
@@ -100,7 +100,7 @@ describe("B01 L2 — public Human Input to durable transcript", () => {
           projectResourceProfiles,
           modelCatalog,
           modelRef,
-          provider: { adapterId: "provider-openai", client },
+          provider: { adapterId: "provider-openai-responses", client },
           authenticator: makeStaticAuthenticator({ [TOKEN]: HUMAN }),
           governance: { authenticatedHumans: [HUMAN], directParentOf: [] },
         });

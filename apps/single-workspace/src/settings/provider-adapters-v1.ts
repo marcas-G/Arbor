@@ -31,11 +31,6 @@ import {
   readGeminiSse,
 } from "@arbor/provider-gemini";
 import {
-  openAICompatibleEndpointOf,
-  openAICompatibleRequestBody,
-  providerOpenaiAdapter,
-} from "@arbor/provider-openai";
-import {
   openAIResponsesEndpointOf,
   openAIResponsesRequestBody,
   providerOpenaiResponsesAdapter,
@@ -43,19 +38,42 @@ import {
 } from "@arbor/provider-openai-responses";
 
 export const V1_PROTOCOL_FAMILIES = [
-  "openai-chat-completions",
   "openai-responses",
   "anthropic-messages",
   "gemini-generate-content",
 ] as const;
 export type V1ProviderProtocolFamily = (typeof V1_PROTOCOL_FAMILIES)[number];
+export const LEGACY_REMOVED_PROTOCOL_FAMILIES = [
+  "openai-chat-completions",
+  "openai-chat-completions-sse",
+  "openai-compatible",
+] as const;
+export const validateV1ProtocolFamily = (
+  raw: string,
+):
+  | { readonly ok: true; readonly protocolFamily: V1ProviderProtocolFamily }
+  | { readonly ok: false; readonly reason: string } => {
+  if ((V1_PROTOCOL_FAMILIES as ReadonlyArray<string>).includes(raw)) {
+    return { ok: true, protocolFamily: raw as V1ProviderProtocolFamily };
+  }
+  if (
+    (LEGACY_REMOVED_PROTOCOL_FAMILIES as ReadonlyArray<string>).includes(raw)
+  ) {
+    return {
+      ok: false,
+      reason: `Legacy protocolFamily "${raw}" is no longer supported. Reconfigure with "openai-responses", "anthropic-messages", or "gemini-generate-content".`,
+    };
+  }
+  return {
+    ok: false,
+    reason: `Unsupported protocolFamily "${raw}". Use "openai-responses", "anthropic-messages", or "gemini-generate-content".`,
+  };
+};
 export type V1AdapterId =
-  | "provider-openai"
   | "provider-openai-responses"
   | "provider-anthropic"
   | "provider-gemini";
 export type V1InternalProtocolFamily =
-  | "openai-chat-completions-sse"
   | "openai-responses"
   | "anthropic-messages"
   | "gemini-generate-content";
@@ -196,7 +214,6 @@ export type ResolveV1BindingResult =
   | { readonly ok: false; readonly error: ResolveModelBindingError };
 
 export const V1_NATIVE_PROVIDER_ADAPTERS: ReadonlyArray<ProtocolAdapter> = [
-  providerOpenaiAdapter,
   providerOpenaiResponsesAdapter,
   providerAnthropicAdapter,
   providerGeminiAdapter,
@@ -213,10 +230,6 @@ const MAP: Record<
     readonly internal: V1InternalProtocolFamily;
   }
 > = {
-  "openai-chat-completions": {
-    adapterId: "provider-openai",
-    internal: "openai-chat-completions-sse",
-  },
   "openai-responses": {
     adapterId: "provider-openai-responses",
     internal: "openai-responses",
@@ -275,17 +288,8 @@ const prof = (
   ...(price ? { priceSheetVersion: price } : {}),
 });
 export const V1_NATIVE_MODEL_CATALOG: ModelCatalog = {
-  defaultModelRef: "model-openai",
+  defaultModelRef: "model-openai-responses",
   entries: [
-    prof(
-      "model-openai",
-      "provider-openai",
-      "openai",
-      128000,
-      4096,
-      false,
-      "openai-2026-01",
-    ),
     prof(
       "model-openai-responses",
       "provider-openai-responses",
@@ -310,11 +314,13 @@ export const v1ProtocolFamilyFromModelRef = (
   catalog = V1_NATIVE_MODEL_CATALOG,
 ): V1ProviderProtocolFamily | undefined => {
   const e = catalog.entries.find((i) => i.modelRef === modelRef);
-  return e
-    ? v1ProtocolFamilyFromAdapterId(e.adapterId)
-    : /^model-(?:deepseek|qwen|openrouter|openai-compat)/u.test(modelRef)
-      ? "openai-chat-completions"
-      : undefined;
+  if (e) return v1ProtocolFamilyFromAdapterId(e.adapterId);
+  if (
+    /^model-(?:deepseek|qwen|openrouter|zhipu|kimi|minimax)/u.test(modelRef)
+  ) {
+    return "anthropic-messages";
+  }
+  return /^model-openai/u.test(modelRef) ? "openai-responses" : undefined;
 };
 
 const opt = <K extends string, V>(k: K, v: V | undefined): { [P in K]?: V } =>
@@ -490,11 +496,6 @@ const WIRE: Record<
     ) => Record<string, unknown>;
   }
 > = {
-  "openai-chat-completions": {
-    url: (b) => openAICompatibleEndpointOf(b),
-    auth: (k) => ({ authorization: `Bearer ${k}` }),
-    body: openAICompatibleRequestBody,
-  },
   "openai-responses": {
     url: (b) => openAIResponsesEndpointOf(b),
     auth: (k) => ({ authorization: `Bearer ${k}` }),
@@ -528,8 +529,6 @@ const verifyProbe = async (
           return false;
         const o = rec as Record<string, unknown>;
         if ("error" in o && o.error != null) return false;
-        if (family === "openai-chat-completions")
-          return Array.isArray(o.choices);
         if (family === "openai-responses")
           return (
             typeof o.id === "string" ||
@@ -552,10 +551,6 @@ const verifyProbe = async (
       }),
       { status: 200 },
     );
-  }
-  if (family === "openai-chat-completions") {
-    const t = await response.text();
-    return t.includes("data:") && t.includes('"choices"');
   }
   const body = response.body as
     | import("node:stream/web").ReadableStream<Uint8Array>

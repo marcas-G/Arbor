@@ -15,7 +15,6 @@ import {
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { providerAnthropicAdapter } from "../../adapters/provider-anthropic/src/index.js";
 import { providerGeminiAdapter } from "../../adapters/provider-gemini/src/index.js";
-import { providerOpenaiAdapter } from "../../adapters/provider-openai/src/index.js";
 import { providerOpenaiResponsesAdapter } from "../../adapters/provider-openai-responses/src/index.js";
 import { ContextEpochNumber, parse } from "../../packages/domain/src/index.js";
 import {
@@ -146,15 +145,8 @@ describe("BE-P0-08 & BE-P0-10: pre-response 429/5xx retry and SecretStoreError r
     });
   });
 
-  it("retries remote HTTP 429 across all 4 native adapters without emitting response_started", async () => {
+  it("retries remote HTTP 429 across all 3 native adapters without emitting response_started", async () => {
     const cases = [
-      {
-        name: "provider-openai",
-        adapter: providerOpenaiAdapter,
-        endpoint: "https://api.openai.com/v1",
-        okBody:
-          'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-      },
       {
         name: "provider-openai-responses",
         adapter: providerOpenaiResponsesAdapter,
@@ -245,9 +237,9 @@ describe("BE-P0-08 & BE-P0-10: pre-response 429/5xx retry and SecretStoreError r
       resolve: (ref) =>
         Effect.fail({ _tag: "SecretNotFound" as const, secretRef: ref }),
     });
-    const providerLayer = providerOpenaiAdapter.layerFor({
+    const providerLayer = providerOpenaiResponsesAdapter.layerFor({
       endpoint: "https://api.openai.com/v1",
-      wireModelName: "gpt-4o",
+      wireModelName: "gpt-4.1",
       transportOverride: {
         fetch: async () => {
           throw new Error("should not be called when secret fails");

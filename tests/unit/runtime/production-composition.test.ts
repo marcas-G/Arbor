@@ -459,7 +459,9 @@ describe("production composition (B-6 / B-7 / B-8)", () => {
         expect(registryTable).not.toContain(forbidden);
       }
 
-      expect(DEFAULT_MODEL_CATALOG.defaultModelRef).toBe("model-openai");
+      expect(DEFAULT_MODEL_CATALOG.defaultModelRef).toBe(
+        "model-openai-responses",
+      );
       expect(
         DEFAULT_MODEL_CATALOG.entries.some(
           (entry) =>
@@ -477,7 +479,7 @@ describe("production composition (B-6 / B-7 / B-8)", () => {
                 Stream.runCollect(
                   provider.runTurn({
                     request: {
-                      modelRef: "model-openai",
+                      modelRef: "model-openai-responses",
                       instructions: [],
                       messages: [],
                       toolDefinitions: [],

@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { Effect, Layer, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  type OpenAISdkChunk,
-  type OpenAISdkClient,
-  OpenAISdkError,
-} from "../../../adapters/provider-openai/src/index.js";
+  type OpenAIResponsesSdkChunk,
+  type OpenAIResponsesSdkClient,
+  OpenAIResponsesSdkError,
+} from "../../../adapters/provider-openai-responses/src/index.js";
 import { selectProviderLayer } from "../../../apps/single-workspace/src/composition.js";
 import {
   Actor,
@@ -56,7 +56,7 @@ import {
 // ---------------------------------------------------------------------------
 
 const providerRequest: PortableModelRequest = {
-  modelRef: "model-openai",
+  modelRef: "model-openai-responses",
   instructions: [],
   messages: [],
   toolDefinitions: [],
@@ -73,11 +73,11 @@ const providerContext: ProviderExecutionContext = {
   turnDeadlineAt: new Date(Date.now() + 5_000).toISOString(),
 };
 const sdkClient = (
-  chunks: ReadonlyArray<OpenAISdkChunk>,
-  error?: OpenAISdkError,
-): OpenAISdkClient => ({
+  chunks: ReadonlyArray<OpenAIResponsesSdkChunk>,
+  error?: OpenAIResponsesSdkError,
+): OpenAIResponsesSdkClient => ({
   externalEffectPossible: false,
-  streamChat: () =>
+  streamResponse: () =>
     (async function* () {
       for (const chunk of chunks) {
         yield chunk;
@@ -129,7 +129,7 @@ const runProvider = <A, E>(
 describe("-acceptance story 12 — real provider adapter + non-minimal tool", () => {
   it("story 12: the real adapter emits canonical events, the catalog resolves the model, and `list` runs the unchanged P4 pipeline", async () => {
     const selected = selectProviderLayer({
-      adapterId: "provider-openai",
+      adapterId: "provider-openai-responses",
       client: sdkClient([
         { type: "text", text: "hello" },
         { type: "completed", finishReason: "stop" },
@@ -156,8 +156,11 @@ describe("-acceptance story 12 — real provider adapter + non-minimal tool", ()
     ).toBe(true);
 
     const failing = selectProviderLayer({
-      adapterId: "provider-openai",
-      client: sdkClient([], new OpenAISdkError(429, "rate_limit_exceeded")),
+      adapterId: "provider-openai-responses",
+      client: sdkClient(
+        [],
+        new OpenAIResponsesSdkError(429, "rate_limit_exceeded"),
+      ),
     });
     const failure = (await runProvider(
       failing,
@@ -178,9 +181,9 @@ describe("-acceptance story 12 — real provider adapter + non-minimal tool", ()
     expect(providerFailureDisposition(failure.kind)).toBe("retryable");
 
     expect(
-      resolveModelCatalogEntry(DEFAULT_MODEL_CATALOG, "model-openai")
+      resolveModelCatalogEntry(DEFAULT_MODEL_CATALOG, "model-openai-responses")
         ?.adapterId,
-    ).toBe("provider-openai");
+    ).toBe("provider-openai-responses");
     const capabilityError = await Effect.runPromise(
       Effect.flip(resolveModelCapability(DEFAULT_MODEL_CATALOG, "ghost")),
     );

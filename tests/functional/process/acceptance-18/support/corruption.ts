@@ -15,7 +15,7 @@ export const insertOrphanCompactionManifest = (
   const request = JSON.stringify({
     requestVersion: 2,
     operationKind: "CompactionSummary",
-    modelRef: "model-openai",
+    modelRef: "model-openai-responses",
     instructions: [],
     inputItems: [],
     toolDefinitions: [],
@@ -28,12 +28,13 @@ export const insertOrphanCompactionManifest = (
     executionId: input.executionId,
     sessionId: input.sessionId,
     contextEpoch: 0,
-    modelRef: "model-openai",
+    modelRef: "model-openai-responses",
     outputContractRef: "compaction-result-v1",
     compiledRequestHash: createHash("sha256").update(request).digest("hex"),
     operationKind: "CompactionSummary",
     logicalStepNo: 0,
-    resolvedModelBindingFingerprint: "legacy:provider-openai:model-openai",
+    resolvedModelBindingFingerprint:
+      "legacy:provider-openai-responses:model-openai-responses",
   });
   const compiledRequestHash = createHash("sha256")
     .update(request)
@@ -47,7 +48,7 @@ export const insertOrphanCompactionManifest = (
          (manifest_id, provider_turn_id, execution_id, session_id,
           context_epoch, model_ref, compiled_request_hash, manifest_json,
           created_at, portable_request_json)
-       VALUES (?, ?, ?, ?, 0, 'model-openai', ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, 0, 'model-openai-responses', ?, ?, ?, ?)`,
     ).run(
       input.manifestId,
       input.providerTurnId,

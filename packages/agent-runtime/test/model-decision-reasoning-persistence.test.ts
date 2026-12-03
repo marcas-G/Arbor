@@ -71,7 +71,7 @@ const workspaceId = parse(WorkspaceId)(
 const sessionId = parse(SessionId)("ses_00000000-0000-7000-8000-000000000401");
 const providerTurnId = providerTurnInferenceId(executionId, 0);
 const bindingFingerprint = `p16fp_${"b".repeat(64)}`;
-const protocolFamily = "openai-chat-completions-sse";
+const protocolFamily = "openai-responses";
 const controlBasis = {
   projectPolicyRevision: 1,
   workspacePolicyRevision: 1,

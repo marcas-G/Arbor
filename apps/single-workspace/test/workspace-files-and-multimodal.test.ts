@@ -5,7 +5,6 @@ import { gunzipSync } from "node:zlib";
 import type { PortableModelRequest } from "@arbor/ports";
 import { anthropicRequestBody } from "@arbor/provider-anthropic";
 import { geminiRequestBody } from "@arbor/provider-gemini";
-import { openAICompatibleRequestBody } from "@arbor/provider-openai";
 import { openAIResponsesRequestBody } from "@arbor/provider-openai-responses";
 import { readExecutor } from "@arbor/tool-runtime";
 import { Effect } from "effect";
@@ -46,7 +45,7 @@ const makeMultimodalRequest = (
   cacheHints: [],
 });
 
-describe("Batch 2 (#212/#213): workspace files, archive, FinOps store & 4-provider multimodal", () => {
+describe("Batch 2 (#212/#213): workspace files, archive, FinOps store & 3-provider multimodal", () => {
   const dirs: string[] = [];
   const makeTmp = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "arbor-b2-"));
@@ -153,7 +152,7 @@ describe("Batch 2 (#212/#213): workspace files, archive, FinOps store & 4-provid
     expect(pngRes.observation.text).toContain(SAMPLE_PNG_BASE64);
   });
 
-  it("lowers materialized Vision & PDF AttachmentRefs natively across all 4 provider adapters", () => {
+  it("lowers materialized Vision & PDF AttachmentRefs natively across all 3 provider adapters", () => {
     const anthImg = anthropicRequestBody(
       "claude-sonnet-4",
       makeMultimodalRequest("image/png", SAMPLE_PNG_BASE64),
@@ -177,14 +176,6 @@ describe("Batch 2 (#212/#213): workspace files, archive, FinOps store & 4-provid
       makeMultimodalRequest("application/pdf", "JVBERi0xLjQ="),
     );
     expect(JSON.stringify(oaiRespPdf.input)).toContain('"type":"input_file"');
-
-    const oaiCompatImg = openAICompatibleRequestBody(
-      "gpt-4o",
-      makeMultimodalRequest("image/png", SAMPLE_PNG_BASE64),
-    );
-    expect(JSON.stringify(oaiCompatImg.messages)).toContain(
-      '"type":"image_url"',
-    );
 
     const gemImg = geminiRequestBody(
       "gemini-2.5-pro",

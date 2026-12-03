@@ -38,7 +38,6 @@ export const ALLOWED_EDGES: Record<string, ReadonlyArray<string>> = {
   "worker-local": ["domain", "ports"],
   "provider-fake": ["domain", "ports"],
   "provider-testecho": ["domain", "ports"],
-  "provider-openai": ["domain", "ports"],
   "provider-openai-responses": ["domain", "ports"],
   "provider-anthropic": ["domain", "ports"],
   "provider-gemini": ["domain", "ports"],

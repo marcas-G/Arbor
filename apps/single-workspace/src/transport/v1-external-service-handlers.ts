@@ -35,7 +35,6 @@ const SafeEndpointSchema = Schema.Trim.pipe(
 );
 const ProtocolFamilySchema = Schema.Literals([
   "openai-responses",
-  "openai-chat-completions",
   "anthropic-messages",
   "gemini-generate-content",
 ]);

@@ -3,9 +3,9 @@ import { type Context, Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, beforeAll } from "vitest";
 import type {
-  OpenAISdkChunk,
-  OpenAISdkClient,
-} from "../../../adapters/provider-openai/src/index.js";
+  OpenAIResponsesSdkChunk,
+  OpenAIResponsesSdkClient,
+} from "../../../adapters/provider-openai-responses/src/index.js";
 import { buildSingleWorkspaceLayer } from "../../../apps/single-workspace/src/composition.js";
 import {
   ProductionDaemonService,
@@ -211,10 +211,10 @@ export const makeModelCatalog = (
   entries: [
     {
       modelRef,
-      adapterId: "provider-openai",
+      adapterId: "provider-openai-responses",
       capability: {
         modelRef,
-        family: "openai-compatible",
+        family: "openai-responses",
         contextWindow: capability.contextWindow,
         outputCeiling: capability.outputCeiling,
         toolProtocol: "json",
@@ -227,9 +227,11 @@ export const makeModelCatalog = (
 export const makeRecordingProvider = (
   responseText: string,
   requests: Array<Readonly<Record<string, unknown>>>,
-): OpenAISdkClient => ({
+): OpenAIResponsesSdkClient => ({
   externalEffectPossible: false,
-  streamChat: async function* ({ request }): AsyncIterable<OpenAISdkChunk> {
+  streamResponse: async function* ({
+    request,
+  }): AsyncIterable<OpenAIResponsesSdkChunk> {
     requests.push({
       model: request.modelRef,
       messages: [
@@ -349,7 +351,7 @@ export const withPublicConversationApp = async (
     readonly databaseFile: string;
     readonly project: PublicProject;
     readonly modelRef: string;
-    readonly provider: OpenAISdkClient;
+    readonly provider: OpenAIResponsesSdkClient;
     readonly secretRef?: SecretRef;
     readonly blobRoot?: string;
     readonly modelCapability?: {
@@ -382,7 +384,10 @@ export const withPublicConversationApp = async (
     projectId,
     modelCatalog: makeModelCatalog(input.modelRef, input.modelCapability),
     modelRef: input.modelRef,
-    provider: { adapterId: "provider-openai", client: input.provider },
+    provider: {
+      adapterId: "provider-openai-responses",
+      client: input.provider,
+    },
     ...(input.blobRoot === undefined ? {} : { blobRoot: input.blobRoot }),
     ...(input.secretRef === undefined ? {} : { secretRef: input.secretRef }),
     projectResourceProfiles,
@@ -524,7 +529,7 @@ export const runPublicConversation = async (input: {
   readonly databaseFile: string;
   readonly project: PublicProject;
   readonly modelRef: string;
-  readonly provider: OpenAISdkClient;
+  readonly provider: OpenAIResponsesSdkClient;
   readonly secretRef?: SecretRef;
   readonly turns: ReadonlyArray<PublicConversationTurn>;
 }): Promise<PublicConversationResult> => {

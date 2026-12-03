@@ -4,16 +4,16 @@ import { resolveModelCatalogEntry } from "../src/model-catalog.js";
 
 describe("default provider model catalog", () => {
   it.each([
-    ["model-deepseek-compatible", "deepseek-compatible"],
-    ["model-qwen-compatible", "qwen-compatible"],
-    ["model-openrouter-compatible", "openrouter-compatible"],
+    ["model-deepseek-compatible", "deepseek-anthropic"],
+    ["model-qwen-compatible", "qwen-anthropic"],
+    ["model-openrouter-compatible", "openrouter-anthropic"],
   ])(
-    "%s is an explicit OpenAI-compatible deployment profile",
+    "%s is an explicit Anthropic Messages deployment profile",
     (modelRef, family) => {
       const entry = resolveModelCatalogEntry(DEFAULT_MODEL_CATALOG, modelRef);
       expect(entry).toMatchObject({
         modelRef,
-        adapterId: "provider-openai",
+        adapterId: "provider-anthropic",
         capability: {
           family,
           capabilities: ["text", "tools"],

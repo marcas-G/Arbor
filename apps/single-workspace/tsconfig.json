@@ -49,9 +49,6 @@
       "path": "../../adapters/worker-local"
     },
     {
-      "path": "../../adapters/provider-openai"
-    },
-    {
       "path": "../../adapters/provider-openai-responses"
     },
     {

@@ -58,13 +58,13 @@ describe("agent driver", () => {
         const bindingFingerprint = `p16fp_${"a".repeat(64)}`;
         const reasoningBinding = {
           modelRef: "model-test",
-          protocolFamily: "openai-chat-completions-sse",
+          protocolFamily: "openai-responses",
           bindingFingerprint,
         };
         const priorReasoning: ReasoningAttachment = {
           attachmentType: "provider-reasoning-v1",
           modelRef: "model-test",
-          protocolFamily: "openai-chat-completions-sse",
+          protocolFamily: "openai-responses",
           bindingFingerprint,
           opaquePayload: "OLD EXECUTION REASONING MUST NOT BE SENT",
           receivedAt: "2026-10-24T00:00:00.000Z",

@@ -6,14 +6,15 @@ Arbor requires a real model provider before starting any task. When no model is 
 
 ## 1. Supported Protocol Families
 
-Arbor ships with 4 native provider adapters covering major cloud and self-hosted LLM APIs:
+Arbor converges production model providers onto **3 modern native protocols** — legacy `openai-chat-completions` / `openai-compatible` is no longer supported and fails closed on load:
 
-| Protocol Family (`protocolFamily`) | Example Providers / Models | Notes |
-|---|---|---|
-| `openai-responses` | OpenAI Responses API (GPT-5 / o3 and official OpenAI models) | Native adapter with streaming output, reasoning protocol binding, and 429/5xx backoff retries |
-| `openai-chat-completions` | OpenAI Chat Completions and compatible endpoints (DeepSeek, Qwen, OpenRouter, self-hosted vLLM / LiteLLM, etc.) | Native adapter with custom `endpoint` and `wireModelName` support |
-| `anthropic-messages` | Anthropic Messages API (Claude Sonnet / Opus, etc.) | Native adapter with prompt caching and streaming tool calls |
-| `gemini-generate-content` | Google Gemini API (Gemini 2.5 Pro / Flash, etc.) | Native adapter with streaming output and tool schema normalization |
+| Protocol Family (`protocolFamily`) | Policy | Example Providers / Models | Notes |
+|---|---|---|---|
+| `openai-responses` | **Preferred** | OpenAI (`gpt-5`, `gpt-4.1`, `o3`), xAI Grok, Volcengine Ark / Doubao, Azure AI Foundry, self-hosted vLLM | Native Responses API adapter with streaming output, reasoning protocol binding, multimodal input, and 429/5xx backoff retries |
+| `anthropic-messages` | **Fallback** | Anthropic Claude (`claude-sonnet-4`, `claude-opus-4`), DeepSeek, Qwen (DashScope), Zhipu GLM, Kimi (Moonshot), MiniMax, OpenRouter | Native Anthropic Messages adapter with prompt caching, extended thinking, multimodal input, and streaming tool calls |
+| `gemini-generate-content` | **Google Exception** | Google Gemini (`gemini-2.5-pro`, `gemini-2.5-flash`) | Native Google Gemini `generateContent` adapter with streaming output, thought signatures, and tool schema normalization |
+
+> **Legacy Config Fail-Closed:** If an existing `arbor.config.json` or `config.json` on disk specifies `"openai-chat-completions"` or `"openai-compatible"`, Arbor rejects it fail-closed with a typed validation error instructing you to reconfigure with `openai-responses`, `anthropic-messages`, or `gemini-generate-content`.
 
 > **Verified vs. Experimental:** In the workbench Settings page, flagship models backed by official L3 qualification evidence are labeled **Verified**. Custom or newly released models that pass live connectivity checks outside the qualified list are labeled **Experimental** and can be used after explicit user confirmation.
 
@@ -52,15 +53,15 @@ Store only a `SecretRef` (environment variable or private file reference) in the
 }
 ```
 
-Example for an OpenAI-compatible endpoint (DeepSeek, OpenRouter, or a self-hosted gateway):
+Example for a third-party vendor using the `anthropic-messages` protocol (DeepSeek, Qwen, Zhipu GLM, Kimi, MiniMax, or OpenRouter):
 
 ```json
 {
   "provider": {
-    "deploymentId": "openai-compat",
-    "protocolFamily": "openai-chat-completions",
+    "deploymentId": "deepseek-anthropic",
+    "protocolFamily": "anthropic-messages",
     "modelRef": "deepseek-chat",
-    "endpoint": "https://api.deepseek.com/v1",
+    "endpoint": "https://api.deepseek.com/anthropic",
     "secret": {
       "kind": "file",
       "ref": "/home/you/.config/arbor/secrets/deepseek.key"

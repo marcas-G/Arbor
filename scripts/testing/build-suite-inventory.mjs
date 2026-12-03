@@ -136,7 +136,7 @@ const classify = (suiteFile) => {
   if (
     suiteFile.startsWith("packages/") ||
     suiteFile.startsWith("adapters/environment-local/test/") ||
-    suiteFile.startsWith("adapters/provider-openai/test/") ||
+    suiteFile.startsWith("adapters/provider-openai-responses/test/") ||
     l1AdapterFiles.has(suiteFile) ||
     l1SingleWorkspaceFiles.has(suiteFile) ||
     l1Exceptions.has(suiteFile) ||

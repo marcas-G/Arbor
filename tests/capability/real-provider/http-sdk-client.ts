@@ -1,9 +1,9 @@
-import type { OpenAISdkClient } from "../../../adapters/provider-openai/src/index.js";
+import type { OpenAIResponsesSdkClient } from "../../../adapters/provider-openai-responses/src/index.js";
 import {
-  type OpenAICompatibleFetch,
-  OpenAICompatibleFetchClient,
-  type OpenAICompatibleFetchResponse,
-} from "../../../adapters/provider-openai/src/index.js";
+  type OpenAIResponsesFetch,
+  OpenAIResponsesFetchClient,
+  type OpenAIResponsesFetchResponse,
+} from "../../../adapters/provider-openai-responses/src/index.js";
 
 export interface HttpProviderCallEvidence {
   readonly providerTurnId: string;
@@ -60,7 +60,7 @@ const captureFetch =
     readonly captures: Array<HttpProviderCallEvidence>;
     readonly providerTurnId: string;
     readonly attemptNo: number;
-  }): OpenAICompatibleFetch =>
+  }): OpenAIResponsesFetch =>
   async (url, init) => {
     const capture: HttpProviderCallEvidence = {
       providerTurnId: input.providerTurnId,
@@ -104,7 +104,7 @@ const captureFetch =
         ok: response.ok,
         status: response.status,
         body,
-      } satisfies OpenAICompatibleFetchResponse;
+      } satisfies OpenAIResponsesFetchResponse;
     } catch (error) {
       capture.error = error instanceof Error ? error.message : String(error);
       throw error;
@@ -184,10 +184,10 @@ export const makeHttpProviderClient = (input: {
   readonly runtime: HttpProviderRuntime;
   readonly apiKey?: string;
   readonly captures: Array<HttpProviderCallEvidence>;
-}): OpenAISdkClient => ({
+}): OpenAIResponsesSdkClient => ({
   externalEffectPossible: !isLoopbackEndpoint(input.runtime.endpoint),
-  streamChat: async function* (request) {
-    const client = OpenAICompatibleFetchClient({
+  streamResponse: async function* (request) {
+    const client = OpenAIResponsesFetchClient({
       baseUrl: input.runtime.endpoint,
       model: input.runtime.model,
       ...(input.runtime.authMode === "none"
@@ -199,6 +199,6 @@ export const makeHttpProviderClient = (input: {
         attemptNo: request.context.attemptNo,
       }),
     });
-    yield* client.streamChat(request);
+    yield* client.streamResponse(request);
   },
 });
