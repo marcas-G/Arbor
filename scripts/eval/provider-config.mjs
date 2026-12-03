@@ -5,6 +5,15 @@ import { secretRef } from "../../packages/ports/dist/provider.js";
 
 const INLINE_SECRET_REF = "arbor:inline-secret";
 
+const isDeepSeekEndpoint = (endpoint) => {
+  try {
+    const hostname = new URL(endpoint).hostname.toLowerCase();
+    return hostname === "deepseek.com" || hostname.endsWith(".deepseek.com");
+  } catch {
+    return false;
+  }
+};
+
 const readTrimmedKeyFile = (filePath) => {
   if (!filePath || !existsSync(filePath)) return undefined;
   const raw = readFileSync(filePath, "utf8").trim();
@@ -50,7 +59,7 @@ export const resolveEvalProviderConfig = (overrides = {}) => {
     process.env.ARBOR_EVAL_MODEL?.trim() ??
     "deepseek-flash";
 
-  const isDeepSeek = endpoint.includes("deepseek.com");
+  const isDeepSeek = isDeepSeekEndpoint(endpoint);
   const explicitKeyEnv = process.env.ARBOR_EVAL_API_KEY_ENV?.trim();
   const explicitKeyFile = process.env.ARBOR_EVAL_API_KEY_FILE?.trim();
   const defaultKeyFile = isDeepSeek
