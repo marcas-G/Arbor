@@ -54,7 +54,7 @@ const reasoningBlobRef = "reasoning-blob-ref";
 const reasoningAttachment: ReasoningAttachment = {
   attachmentType: "provider-reasoning-v1",
   modelRef: "model-deepseek",
-  protocolFamily: "openai-chat-completions-sse",
+  protocolFamily: "anthropic-messages",
   bindingFingerprint,
   opaquePayload: "opaque synthetic reasoning",
   receivedAt: "2026-10-24T00:00:01.000Z",
@@ -121,7 +121,7 @@ describe("S4-CONTEXT-DG-01 AssistantMessage projection", () => {
       false,
       {
         modelRef: "model-deepseek",
-        protocolFamily: "openai-chat-completions-sse",
+        protocolFamily: "anthropic-messages",
         bindingFingerprint,
       },
       new Map([
@@ -134,7 +134,7 @@ describe("S4-CONTEXT-DG-01 AssistantMessage projection", () => {
         _tag: "ReasoningAttachment",
         providerTurnId,
         modelRef: "model-deepseek",
-        protocolFamily: "openai-chat-completions-sse",
+        protocolFamily: "anthropic-messages",
         bindingFingerprint,
         opaquePayload: "opaque synthetic reasoning",
       },
@@ -143,7 +143,7 @@ describe("S4-CONTEXT-DG-01 AssistantMessage projection", () => {
       {
         messageId: providerTurnId,
         modelRef: "model-deepseek",
-        protocolFamily: "openai-chat-completions-sse",
+        protocolFamily: "anthropic-messages",
         bindingFingerprint,
         decision: "Inject",
       },
@@ -155,7 +155,7 @@ describe("S4-CONTEXT-DG-01 AssistantMessage projection", () => {
       false,
       {
         modelRef: "model-deepseek",
-        protocolFamily: "openai-chat-completions-sse",
+        protocolFamily: "anthropic-messages",
         bindingFingerprint: `p16fp_${"b".repeat(64)}`,
       },
       new Map([
@@ -178,7 +178,7 @@ describe("S4-CONTEXT-DG-01 AssistantMessage projection", () => {
         false,
         {
           modelRef: "model-deepseek",
-          protocolFamily: "openai-chat-completions-sse",
+          protocolFamily: "anthropic-messages",
           bindingFingerprint,
         },
         new Map([[reasoningBlobRef, new TextEncoder().encode("not-json")]]),

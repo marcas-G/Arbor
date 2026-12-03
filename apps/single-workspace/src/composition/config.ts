@@ -93,7 +93,6 @@ import {
 import type { UsageService } from "@arbor/projection-runtime";
 import type { AnthropicSdkClient } from "@arbor/provider-anthropic";
 import type { GeminiSdkClient } from "@arbor/provider-gemini";
-import type { OpenAISdkClient } from "@arbor/provider-openai";
 import type { OpenAIResponsesSdkClient } from "@arbor/provider-openai-responses";
 import type { ProviderRuntimeConfig } from "@arbor/provider-runtime";
 import type {
@@ -138,10 +137,6 @@ export type SecretStoreConfig =
  * ProviderRegistry. A real adapter is never auto-discovered and never
  * chosen by a runtime/LLM decision. */
 export type ProviderAdapterConfig =
-  | {
-      readonly adapterId: "provider-openai";
-      readonly client: OpenAISdkClient;
-    }
   | {
       readonly adapterId: "provider-openai-responses";
       readonly client: OpenAIResponsesSdkClient;
@@ -228,7 +223,6 @@ export interface SingleWorkspaceConfig {
   readonly deployment?: ModelDeployment;
   /** Optional explicit protocol family for custom modelRef deployments. */
   readonly providerProtocolFamily?:
-    | "openai-chat-completions"
     | "openai-responses"
     | "anthropic-messages"
     | "gemini-generate-content";

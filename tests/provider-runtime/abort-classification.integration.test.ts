@@ -3,7 +3,7 @@
 import { rmSync } from "node:fs";
 import { Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
-import type { OpenAISdkClient } from "../../adapters/provider-openai/src/index.js";
+import type { OpenAIResponsesSdkClient } from "../../adapters/provider-openai-responses/src/index.js";
 import type { ProviderRuntimeExecutionPolicy } from "../../packages/ports/src/index.js";
 import {
   type HttpProviderRuntime,
@@ -152,7 +152,7 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
               () =>
                 bodyController.enqueue(
                   new TextEncoder().encode(
-                    'data: {"choices":[{"delta":{"content":"late"}}]}\n\n',
+                    'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"late"}\n\n',
                   ),
                 ),
               { once: true },
@@ -163,7 +163,7 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
             sent = true;
             bodyController.enqueue(
               new TextEncoder().encode(
-                'data: {"choices":[{"delta":{"content":"first chunk"}}]}\n\n',
+                'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"first chunk"}\n\n',
               ),
             );
           },
@@ -188,10 +188,10 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
       outputCeiling: 2_048,
     };
     const base = makeHttpProviderClient({ runtime, captures: [] });
-    const sdk: OpenAISdkClient = {
+    const sdk: OpenAIResponsesSdkClient = {
       externalEffectPossible: false,
-      streamChat: async function* (input) {
-        for await (const chunk of base.streamChat(input)) {
+      streamResponse: async function* (input) {
+        for await (const chunk of base.streamResponse(input)) {
           yield chunk;
           if (chunk.type === "text") textDelivered.resolve();
         }

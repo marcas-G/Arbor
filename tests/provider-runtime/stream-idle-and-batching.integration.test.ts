@@ -4,10 +4,9 @@ import { describe, expect, it } from "vitest";
 import { providerAnthropicAdapter } from "../../adapters/provider-anthropic/src/index.js";
 import { providerGeminiAdapter } from "../../adapters/provider-gemini/src/index.js";
 import {
-  OpenAIProviderLive,
-  providerOpenaiAdapter,
-} from "../../adapters/provider-openai/src/index.js";
-import { providerOpenaiResponsesAdapter } from "../../adapters/provider-openai-responses/src/index.js";
+  OpenAIResponsesProviderLive,
+  providerOpenaiResponsesAdapter,
+} from "../../adapters/provider-openai-responses/src/index.js";
 import {
   type CanonicalProviderEvent,
   computeRetryBackoffMs,
@@ -42,7 +41,7 @@ describe("S-03 & f40d4889 #2: stream idle timeout, delta batching, and Retry-Aft
     };
     const sdk = {
       externalEffectPossible: false,
-      streamChat: async function* () {
+      streamResponse: async function* () {
         yield { type: "response_started" as const };
         for (let i = 0; i < 6; i += 1) {
           await new Promise((resolve) => setTimeout(resolve, 30));
@@ -85,7 +84,7 @@ describe("S-03 & f40d4889 #2: stream idle timeout, delta batching, and Retry-Aft
     };
     const sdk = {
       externalEffectPossible: false,
-      streamChat: async function* () {
+      streamResponse: async function* () {
         yield { type: "response_started" as const };
         yield { type: "text" as const, text: "first" };
         await new Promise((resolve) => setTimeout(resolve, 250));
@@ -116,7 +115,7 @@ describe("S-03 & f40d4889 #2: stream idle timeout, delta batching, and Retry-Aft
     const deltaCount = 60;
     const sdk = {
       externalEffectPossible: false,
-      streamChat: async function* () {
+      streamResponse: async function* () {
         yield { type: "response_started" as const };
         for (let i = 0; i < deltaCount; i += 1) {
           yield { type: "text" as const, text: `t${i}` };
@@ -145,7 +144,7 @@ describe("S-03 & f40d4889 #2: stream idle timeout, delta batching, and Retry-Aft
       await initialize(harness);
       const baseWithCountingStore = Layer.mergeAll(
         Layer.provideMerge(countingLayer, harness.app),
-        OpenAIProviderLive(sdk),
+        OpenAIResponsesProviderLive(sdk),
         Layer.succeed(SecretStorePort, {
           resolve: () => Effect.die("unused"),
         }),
@@ -199,13 +198,8 @@ describe("S-03 & f40d4889 #2: stream idle timeout, delta batching, and Retry-Aft
     );
   });
 
-  it("extracts Retry-After header on 429 and 503 across all 4 native adapters", async () => {
+  it("extracts Retry-After header on 429 and 503 across all 3 native adapters", async () => {
     const cases = [
-      {
-        name: "provider-openai",
-        adapter: providerOpenaiAdapter,
-        endpoint: "https://api.openai.com/v1",
-      },
       {
         name: "provider-openai-responses",
         adapter: providerOpenaiResponsesAdapter,

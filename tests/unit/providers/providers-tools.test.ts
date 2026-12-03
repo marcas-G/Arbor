@@ -5,12 +5,12 @@ import type { Stream as StreamNS } from "effect";
 import { Effect, Layer, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  classifyOpenAISdkFailure,
-  OpenAIProtocolError,
-  type OpenAISdkChunk,
-  type OpenAISdkClient,
-  OpenAISdkError,
-} from "../../../adapters/provider-openai/src/index.js";
+  classifyOpenAIResponsesFailure,
+  OpenAIResponsesProtocolError,
+  type OpenAIResponsesSdkChunk,
+  type OpenAIResponsesSdkClient,
+  OpenAIResponsesSdkError,
+} from "../../../adapters/provider-openai-responses/src/index.js";
 import { selectProviderLayer } from "../../../apps/single-workspace/src/composition.js";
 import {
   Actor,
@@ -88,7 +88,7 @@ const invocationId = parse(ToolInvocationId)(
 );
 
 const request: PortableModelRequest = {
-  modelRef: "model-openai",
+  modelRef: "model-openai-responses",
   instructions: [],
   messages: [],
   toolDefinitions: [],
@@ -107,11 +107,11 @@ const providerContext: ProviderExecutionContext = {
 };
 
 const sdkClient = (
-  chunks: ReadonlyArray<OpenAISdkChunk>,
-  error?: OpenAISdkError,
-): OpenAISdkClient => ({
+  chunks: ReadonlyArray<OpenAIResponsesSdkChunk>,
+  error?: OpenAIResponsesSdkError,
+): OpenAIResponsesSdkClient => ({
   externalEffectPossible: false,
-  streamChat: () =>
+  streamResponse: () =>
     (async function* () {
       for (const chunk of chunks) {
         yield chunk;
@@ -149,41 +149,51 @@ describe("provider adapter", () => {
     const transport = Object.assign(new Error("local socket detail"), {
       code: "ECONNRESET",
     });
-    expect(classifyOpenAISdkFailure(transport).kind).toBe("TransportFailed");
-    expect(classifyOpenAISdkFailure(transport, true).kind).toBe(
+    expect(classifyOpenAIResponsesFailure(transport).kind).toBe(
+      "TransportFailed",
+    );
+    expect(classifyOpenAIResponsesFailure(transport, true).kind).toBe(
       "StreamInterrupted",
     );
     expect(
-      classifyOpenAISdkFailure(new OpenAIProtocolError("malformed-sse")).kind,
+      classifyOpenAIResponsesFailure(
+        new OpenAIResponsesProtocolError("malformed-sse"),
+      ).kind,
     ).toBe("ProtocolViolation");
     expect(
-      classifyOpenAISdkFailure(new OpenAISdkError(418, "future-provider-class"))
-        .kind,
+      classifyOpenAIResponsesFailure(
+        new OpenAIResponsesSdkError(418, "future-provider-class"),
+      ).kind,
     ).toBe("UnknownProviderFailure");
     expect(
-      classifyOpenAISdkFailure(new OpenAISdkError(401, "invalid_api_key")).kind,
+      classifyOpenAIResponsesFailure(
+        new OpenAIResponsesSdkError(401, "invalid_api_key"),
+      ).kind,
     ).toBe("AuthenticationFailed");
     expect(
-      classifyOpenAISdkFailure(new OpenAISdkError(403, "permission_denied"))
-        .kind,
+      classifyOpenAIResponsesFailure(
+        new OpenAIResponsesSdkError(403, "permission_denied"),
+      ).kind,
     ).toBe("AuthorizationFailed");
     expect(
-      classifyOpenAISdkFailure(new OpenAISdkError(429, "insufficient_quota"))
-        .kind,
+      classifyOpenAIResponsesFailure(
+        new OpenAIResponsesSdkError(429, "insufficient_quota"),
+      ).kind,
     ).toBe("QuotaExceeded");
     expect(
-      classifyOpenAISdkFailure(new Error("future native failure")).kind,
+      classifyOpenAIResponsesFailure(new Error("future native failure")).kind,
     ).toBe("UnknownProviderFailure");
     expect(
-      classifyOpenAISdkFailure(new Error("future native failure"), true).kind,
+      classifyOpenAIResponsesFailure(new Error("future native failure"), true)
+        .kind,
     ).toBe("UnknownProviderFailure");
     expect(
-      classifyOpenAISdkFailure(
+      classifyOpenAIResponsesFailure(
         Object.assign(new Error("unrequested abort"), { name: "AbortError" }),
       ).kind,
     ).toBe("UnknownProviderFailure");
     expect(
-      classifyOpenAISdkFailure({
+      classifyOpenAIResponsesFailure({
         _tag: "ProviderFailure",
         kind: "FutureFailure",
       }).kind,
@@ -192,7 +202,7 @@ describe("provider adapter", () => {
 
   it("is selected at the composition root and emits canonical events", async () => {
     const selected = selectProviderLayer({
-      adapterId: "provider-openai",
+      adapterId: "provider-openai-responses",
       client: sdkClient([
         { type: "text", text: "hello" },
         { type: "usage", inputTokens: 3, outputTokens: 4 },
@@ -220,8 +230,11 @@ describe("provider adapter", () => {
 
   it("translates an injected SDK error to ProviderFailure (retryable class)", async () => {
     const selected = selectProviderLayer({
-      adapterId: "provider-openai",
-      client: sdkClient([], new OpenAISdkError(429, "rate_limit_exceeded")),
+      adapterId: "provider-openai-responses",
+      client: sdkClient(
+        [],
+        new OpenAIResponsesSdkError(429, "rate_limit_exceeded"),
+      ),
     });
     const failure = await runProvider(
       selected,
@@ -238,14 +251,19 @@ describe("provider adapter", () => {
     expect(failure.kind).toBe("RateLimited");
     expect(providerFailureDisposition(failure.kind)).toBe("retryable");
     // No SDK type leaks into the error channel value.
-    expect(failure instanceof OpenAISdkError).toBe(false);
-    expect((failure as { name?: string }).name).not.toBe("OpenAISdkError");
+    expect(failure instanceof OpenAIResponsesSdkError).toBe(false);
+    expect((failure as { name?: string }).name).not.toBe(
+      "OpenAIResponsesSdkError",
+    );
   });
 
   it("preserves an unknown SDK failure as UnknownProviderFailure (terminal)", async () => {
     const selected = selectProviderLayer({
-      adapterId: "provider-openai",
-      client: sdkClient([], new OpenAISdkError(418, "no_such_provider_class")),
+      adapterId: "provider-openai-responses",
+      client: sdkClient(
+        [],
+        new OpenAIResponsesSdkError(418, "no_such_provider_class"),
+      ),
     });
     const failure = await runProvider(
       selected,
@@ -269,7 +287,9 @@ describe("provider adapter", () => {
       [RunError] extends [ProviderFailure] ? true : false
     >;
     type NoSdkInError = Expect<
-      [Extract<RunError, OpenAISdkError>] extends [never] ? true : false
+      [Extract<RunError, OpenAIResponsesSdkError>] extends [never]
+        ? true
+        : false
     >;
     const closed: ClosedToProviderFailure = true;
     const noSdk: NoSdkInError = true;
@@ -285,7 +305,7 @@ describe("model catalog / model capability", () => {
       "model-deepseek-v4-flash",
     );
 
-    expect(deepseek?.adapterId).toBe("provider-openai");
+    expect(deepseek?.adapterId).toBe("provider-anthropic");
     expect(deepseek?.capability).toMatchObject({
       modelRef: "model-deepseek-v4-flash",
       family: "deepseek",
@@ -297,10 +317,10 @@ describe("model catalog / model capability", () => {
   it("deterministically resolves modelRef -> adapter + capability; unknown -> typed error", async () => {
     const openai = resolveModelCatalogEntry(
       DEFAULT_MODEL_CATALOG,
-      "model-openai",
+      "model-openai-responses",
     );
-    expect(openai?.adapterId).toBe("provider-openai");
-    expect(openai?.capability.modelRef).toBe("model-openai");
+    expect(openai?.adapterId).toBe("provider-openai-responses");
+    expect(openai?.capability.modelRef).toBe("model-openai-responses");
 
     const fake = resolveModelCatalogEntry(DEFAULT_MODEL_CATALOG, "model-fake");
     expect(fake).toBeUndefined();

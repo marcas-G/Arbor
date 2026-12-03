@@ -59,7 +59,7 @@ if (nativeProfile === undefined) throw new Error("AH19 native profile missing");
 const adapter: ProtocolAdapter = {
   adapterId: "provider-ah19",
   profile: {
-    protocolFamily: "openai-chat-completions-sse",
+    protocolFamily: "openai-responses",
     authMode: { _tag: "BearerSecret" },
     capabilityFlags: {
       reportsCacheTokens: false,

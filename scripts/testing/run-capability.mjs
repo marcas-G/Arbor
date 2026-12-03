@@ -615,7 +615,7 @@ const report = {
       ready: providerState.ready,
       ...(providerState.ready
         ? {
-            provider: "openai-compatible",
+            provider: "openai-responses",
             model: process.env.ARBOR_CAPABILITY_MODEL,
             endpoint: process.env.ARBOR_CAPABILITY_PROVIDER_URL,
             serverBuildId: process.env.ARBOR_CAPABILITY_SERVER_BUILD_ID,

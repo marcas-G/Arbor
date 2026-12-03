@@ -23,7 +23,10 @@ import {
   buildSingleWorkspaceLayer,
   ProductionDaemonService,
 } from "../src/index.js";
-import { makeExternalServiceSettings } from "../src/settings/external-service-settings.js";
+import {
+  ExternalServiceSettingsError,
+  makeExternalServiceSettings,
+} from "../src/settings/external-service-settings.js";
 import {
   hasConfiguredModel,
   makeModelSetup,
@@ -49,16 +52,14 @@ afterEach(() => {
 });
 
 describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyless loopback", () => {
-  it("registers all 4 native adapters and catalog families and resolves custom modelRefs", () => {
+  it("registers all 3 native adapters and catalog families and resolves custom modelRefs", () => {
     expect(PROVIDER_REGISTRY_TABLE.map((a) => a.adapterId)).toEqual([
-      "provider-openai",
       "provider-openai-responses",
       "provider-anthropic",
       "provider-gemini",
     ]);
 
     for (const modelRef of [
-      "model-openai",
       "model-openai-responses",
       "model-anthropic",
       "model-gemini",
@@ -72,11 +73,11 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
       {
         databaseFile: ":memory:",
         modelRef: "deepseek-chat",
-        providerProtocolFamily: "openai-chat-completions",
+        providerProtocolFamily: "anthropic-messages",
         deployment: {
           deploymentId: "dep-deepseek",
           modelRef: "deepseek-chat",
-          endpoint: "https://api.deepseek.com",
+          endpoint: "https://api.deepseek.com/anthropic",
           wireModelName: "deepseek-chat",
           secretRef: secretRef("DEEPSEEK_API_KEY"),
         },
@@ -84,7 +85,7 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
       },
       {},
     );
-    expect(customDeepseek.modelAdapter.adapterId).toBe("provider-openai");
+    expect(customDeepseek.modelAdapter.adapterId).toBe("provider-anthropic");
     expect(customDeepseek.deploymentBinding?.deployment.modelRef).toBe(
       "deepseek-chat",
     );
@@ -141,10 +142,10 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
     });
 
     settings.createModelDeployment({
-      deploymentId: "dep-local-ollama",
-      protocolFamily: "openai-chat-completions",
+      deploymentId: "dep-local-vllm",
+      protocolFamily: "openai-responses",
       modelRef: "llama3.2",
-      endpoint: "http://127.0.0.1:11434/v1",
+      endpoint: "http://127.0.0.1:8000/v1",
       wireModelName: "llama3.2",
     });
 
@@ -163,10 +164,10 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
       configPath,
       JSON.stringify({
         provider: {
-          deploymentId: "dep-ollama",
-          protocolFamily: "openai-chat-completions",
-          modelRef: "model-openai",
-          endpoint: "http://127.0.0.1:11434/v1",
+          deploymentId: "dep-vllm",
+          protocolFamily: "openai-responses",
+          modelRef: "model-openai-responses",
+          endpoint: "http://127.0.0.1:8000/v1",
           wireModelName: "llama3.2",
         },
       }),
@@ -190,6 +191,41 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
     });
   });
 
+  it("fails closed when a local config file still specifies removed openai-chat-completions or openai-compatible", () => {
+    const dir = makeTempDir("arbor-legacy-protocol-fail-closed-");
+    for (const legacyFamily of [
+      "openai-chat-completions",
+      "openai-compatible",
+    ]) {
+      const configPath = join(dir, `legacy-${legacyFamily}.json`);
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          provider: {
+            deploymentId: "legacy-removed",
+            protocolFamily: legacyFamily,
+            modelRef: "model-openai",
+            endpoint: "https://api.openai.com/v1",
+          },
+        }),
+        { mode: 0o600 },
+      );
+      process.env.ARBOR_CONFIG = configPath;
+      const loaded = findArborConfigFile();
+      expect(loaded?.ok).toBe(false);
+      if (loaded && !loaded.ok) {
+        expect(loaded.error.reason).toContain("openai-responses");
+        expect(loaded.error.reason).toContain("anthropic-messages");
+      }
+      const settings = makeExternalServiceSettings({ configPath });
+      expect(() => settings.listModelDeployments()).toThrow(
+        ExternalServiceSettingsError,
+      );
+      const hotReload = makeProviderHotReloadController();
+      expect(hotReload.reloadFromConfigPath(configPath)).toBe(false);
+    }
+  });
+
   it("applies hot-reloaded modelRef, secretRef, and executionPolicyOverrides on live turns without restart", async () => {
     const dir = makeTempDir("arbor-hot-reload-live-turn-");
     const secretFile = join(dir, "provider-deepseek-chat.key");
@@ -199,28 +235,21 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
     let receivedAuthHeader: string | undefined;
     let receivedWireModel: string | undefined;
     const ssePayload = [
-      `data: ${JSON.stringify({
-        id: "chatcmpl-hot-reload",
-        object: "chat.completion.chunk",
-        choices: [
-          {
-            index: 0,
-            delta: { role: "assistant", content: "HOT_RELOAD_OK" },
-            finish_reason: null,
-          },
-        ],
+      `event: response.output_text.delta\ndata: ${JSON.stringify({
+        type: "response.output_text.delta",
+        delta: "HOT_RELOAD_OK",
       })}`,
-      `data: ${JSON.stringify({
-        id: "chatcmpl-hot-reload",
-        object: "chat.completion.chunk",
-        choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-        usage: {
-          prompt_tokens: 10,
-          completion_tokens: 4,
-          total_tokens: 14,
+      `event: response.completed\ndata: ${JSON.stringify({
+        type: "response.completed",
+        response: {
+          id: "resp_hot_reload",
+          status: "completed",
+          usage: {
+            input_tokens: 10,
+            output_tokens: 4,
+          },
         },
       })}`,
-      "data: [DONE]",
       "",
     ].join("\n\n");
     const fetchSpy = vi
@@ -354,11 +383,11 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
               configPath,
               JSON.stringify({
                 provider: {
-                  deploymentId: "deepseek-chat",
-                  protocolFamily: "openai-chat-completions",
-                  modelRef: "deepseek-chat",
-                  endpoint: "https://api.deepseek.com/v1",
-                  wireModelName: "deepseek-chat",
+                  deploymentId: "gpt-4-1",
+                  protocolFamily: "openai-responses",
+                  modelRef: "gpt-4.1",
+                  endpoint: "https://api.openai.com/v1",
+                  wireModelName: "gpt-4.1",
                   secret: { kind: "file", ref: secretFile, root: dir },
                   executionPolicyOverrides: { connectTimeoutMs: 45000 },
                 },
@@ -366,9 +395,9 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
             );
             expect(hotReload.reloadFromConfigPath(configPath)).toBe(true);
             expect(hotReload.getActiveSelection?.()).toMatchObject({
-              modelRef: "deepseek-chat",
-              providerRef: "provider-openai",
-              protocolFamily: "openai-chat-completions-sse",
+              modelRef: "gpt-4.1",
+              providerRef: "provider-openai-responses",
+              protocolFamily: "openai-responses",
               secretRef: secretFile,
               executionPolicyOverrides: { connectTimeoutMs: 45000 },
             });
@@ -390,9 +419,9 @@ describe("BE-P0-06, BE-P0-07 & BE-P1-20: native adapters, hot reload, and keyles
       );
 
       expect(receivedAuthHeader).toBe("Bearer sk-hot-reload-live-secret");
-      expect(receivedWireModel).toBe("deepseek-chat");
+      expect(receivedWireModel).toBe("gpt-4.1");
       expect(turns.length).toBeGreaterThanOrEqual(1);
-      expect(turns[0]?.model_ref).toBe("deepseek-chat");
+      expect(turns[0]?.model_ref).toBe("gpt-4.1");
       expect(turns[0]?.finish_reason?.toLowerCase()).toBe("stop");
       const policy = JSON.parse(turns[0]?.execution_policy_json ?? "{}") as {
         connectTimeoutMs?: number;

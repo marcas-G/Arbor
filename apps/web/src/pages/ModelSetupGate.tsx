@@ -7,13 +7,14 @@ import {
 } from "react";
 import {
   classifyModelQualification,
-  inferCompatiblePreset,
+  defaultPresetForProtocol,
+  inferProtocolPreset,
   isModelProtocolFamily,
   MODEL_PROTOCOL_FAMILIES,
   type ModelProtocolFamily,
-  OPENAI_COMPATIBLE_PRESETS,
-  type OpenAICompatiblePresetId,
   PROTOCOL_DEFAULTS,
+  PROTOCOL_PRESETS,
+  type ProviderPresetId,
   suggestedVerifiedModels,
 } from "../api/modelCatalog.js";
 import {
@@ -47,25 +48,30 @@ const messageKeys: Readonly<Record<string, MessageKey>> = {
 
 const protocolLabelKey: Readonly<Record<ModelProtocolFamily, MessageKey>> = {
   "openai-responses": "settings.modelServices.protocols.openaiResponses",
-  "openai-compatible": "settings.modelServices.protocols.openaiCompatible",
   "anthropic-messages": "settings.modelServices.protocols.anthropicMessages",
   "google-gemini": "settings.modelServices.protocols.googleGemini",
 };
 
 const protocolHintKey: Readonly<Record<ModelProtocolFamily, MessageKey>> = {
   "openai-responses": "settings.modelServices.protocols.openaiResponsesHint",
-  "openai-compatible": "settings.modelServices.protocols.openaiCompatibleHint",
   "anthropic-messages":
     "settings.modelServices.protocols.anthropicMessagesHint",
   "google-gemini": "settings.modelServices.protocols.googleGeminiHint",
 };
 
-const presetLabelKey: Readonly<Record<OpenAICompatiblePresetId, MessageKey>> = {
+const presetLabelKey: Readonly<Record<ProviderPresetId, MessageKey>> = {
   openai: "settings.modelServices.presets.openai",
+  xai: "settings.modelServices.presets.xai",
+  volcengine: "settings.modelServices.presets.volcengine",
+  "azure-foundry": "settings.modelServices.presets.azureFoundry",
+  vllm: "settings.modelServices.presets.vllm",
+  anthropic: "settings.modelServices.presets.anthropic",
   deepseek: "settings.modelServices.presets.deepseek",
   qwen: "settings.modelServices.presets.qwen",
+  zhipu: "settings.modelServices.presets.zhipu",
+  kimi: "settings.modelServices.presets.kimi",
+  minimax: "settings.modelServices.presets.minimax",
   openrouter: "settings.modelServices.presets.openrouter",
-  "local-loopback": "settings.modelServices.presets.localLoopback",
   custom: "settings.modelServices.presets.custom",
 };
 
@@ -77,7 +83,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
   >("loading");
   const [protocol, setProtocol] =
     useState<ModelProtocolFamily>("openai-responses");
-  const [preset, setPreset] = useState<OpenAICompatiblePresetId>("openai");
+  const [preset, setPreset] = useState<ProviderPresetId>("openai");
   const [endpoint, setEndpoint] = useState(
     PROTOCOL_DEFAULTS["openai-responses"].endpoint,
   );
@@ -203,15 +209,15 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
     if (!isModelProtocolFamily(value)) return;
     setProtocol(value);
     setEndpoint(PROTOCOL_DEFAULTS[value].endpoint);
-    if (value === "openai-compatible") {
-      setPreset("openai");
-    }
+    setPreset(defaultPresetForProtocol(value));
     setExperimentalConfirmed(false);
     setProblem(null);
   };
 
   const handlePresetChange = (value: string): void => {
-    const matched = OPENAI_COMPATIBLE_PRESETS.find((item) => item.id === value);
+    const matched = PROTOCOL_PRESETS[protocol].find(
+      (item) => item.id === value,
+    );
     if (matched === undefined) return;
     setPreset(matched.id);
     if (matched.endpoint !== "") {
@@ -253,11 +259,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
       };
       if (!response.ok || body.ok !== true) {
         if (body.code === "model-setup/invalid-provider-response") {
-          setProblem(
-            protocol === "openai-compatible"
-              ? t("shell.modelSetup.errors.invalidProviderResponse")
-              : t("settings.modelServices.gate.invalidProtocolResponse"),
-          );
+          setProblem(t("settings.modelServices.gate.invalidProtocolResponse"));
           return;
         }
         const key = messageKeys[body.code ?? ""];
@@ -285,7 +287,8 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
     value: family,
     label: t(protocolLabelKey[family]),
   }));
-  const presetOptions = OPENAI_COMPATIBLE_PRESETS.map((item) => ({
+  const activePresets = PROTOCOL_PRESETS[protocol];
+  const presetOptions = activePresets.map((item) => ({
     value: item.id,
     label: t(presetLabelKey[item.id]),
   }));
@@ -370,7 +373,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
                 </p>
               </div>
 
-              {protocol === "openai-compatible" ? (
+              {activePresets.length > 0 ? (
                 <div className="grid gap-ui-1">
                   <label
                     htmlFor={`${formId}-preset`}
@@ -402,8 +405,8 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
                   onChange={(event) => {
                     const nextEndpoint = event.target.value;
                     setEndpoint(nextEndpoint);
-                    if (protocol === "openai-compatible") {
-                      setPreset(inferCompatiblePreset(nextEndpoint));
+                    if (activePresets.length > 0) {
+                      setPreset(inferProtocolPreset(protocol, nextEndpoint));
                     }
                     setExperimentalConfirmed(false);
                   }}

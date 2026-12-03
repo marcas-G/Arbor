@@ -12,13 +12,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const KNOWN_ADAPTERS = [
-  "provider-openai",
   "provider-openai-responses",
   "provider-anthropic",
   "provider-gemini",
   "provider-fake",
   "provider-testecho",
-  "provider-openai@dep-openai-compat-echo",
+  "provider-openai-responses@dep-openai-compat-echo",
 ];
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");

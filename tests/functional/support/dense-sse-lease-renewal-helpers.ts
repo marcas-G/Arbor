@@ -22,10 +22,10 @@ import {
   WorkWaitStoreLive,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import {
-  type OpenAICompatibleFetch,
-  OpenAICompatibleFetchClient,
-  OpenAIProviderLive,
-} from "../../../adapters/provider-openai/src/index.js";
+  type OpenAIResponsesFetch,
+  OpenAIResponsesFetchClient,
+  OpenAIResponsesProviderLive,
+} from "../../../adapters/provider-openai-responses/src/index.js";
 import { WorkerDispatchPortLive } from "../../../adapters/worker-local/src/index.js";
 import {
   CommandGateway,
@@ -193,22 +193,13 @@ export const cleanupDenseCase = async () => {
   denseState.driverError = undefined;
 };
 
-const sseData = (data: unknown): string => `data: ${JSON.stringify(data)}\n\n`;
-
-const chatChunk = (
-  delta: Record<string, unknown>,
-  finishReason: string | null,
-) => ({
-  id: "chatcmpl-p9-dense-sse",
-  object: "chat.completion.chunk",
-  choices: [{ index: 0, delta, finish_reason: finishReason }],
-  usage: null,
-});
+const sseEvent = (event: string, data: unknown): string =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
 export const startDenseProvider = async (): Promise<string> =>
   new Promise((resolveStart, rejectStart) => {
     providerServer = createServer((request, response) => {
-      if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
+      if (request.method !== "POST" || request.url !== "/v1/responses") {
         response.writeHead(404).end();
         return;
       }
@@ -232,7 +223,12 @@ export const startDenseProvider = async (): Promise<string> =>
       };
 
       void (async () => {
-        await write(sseData(chatChunk({ role: "assistant" }, null)));
+        await write(
+          sseEvent("response.created", {
+            type: "response.created",
+            response: { id: "resp-p9-dense-sse" },
+          }),
+        );
         let localFrames = 0;
         while (!denseState.finishStream && localFrames < maxDenseFrames) {
           for (
@@ -242,7 +238,12 @@ export const startDenseProvider = async (): Promise<string> =>
             !denseState.finishStream;
             index += 1
           ) {
-            await write(sseData(chatChunk({ content: "." }, null)));
+            await write(
+              sseEvent("response.output_text.delta", {
+                type: "response.output_text.delta",
+                delta: ".",
+              }),
+            );
             localFrames += 1;
             denseState.framesWritten += 1;
           }
@@ -254,21 +255,24 @@ export const startDenseProvider = async (): Promise<string> =>
         }
         if (!denseState.finishStream) denseState.frameCapReached = true;
         await write(
-          sseData(chatChunk({ content: " p9-renewal-result-retained" }, null)),
+          sseEvent("response.output_text.delta", {
+            type: "response.output_text.delta",
+            delta: " p9-renewal-result-retained",
+          }),
         );
         await write(
-          sseData({
-            id: "chatcmpl-p9-dense-sse-final",
-            object: "chat.completion.chunk",
-            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-            usage: {
-              prompt_tokens: 8,
-              completion_tokens: localFrames + 3,
-              total_tokens: localFrames + 11,
+          sseEvent("response.completed", {
+            type: "response.completed",
+            response: {
+              id: "resp-p9-dense-sse",
+              status: "completed",
+              usage: {
+                input_tokens: 8,
+                output_tokens: localFrames + 3,
+              },
             },
           }),
         );
-        await write("data: [DONE]\n\n");
         response.end();
       })().catch((error: unknown) => {
         denseState.driverError = error;
@@ -337,7 +341,7 @@ const providerRequest = {
 
 export const makeApp = (
   providerBaseUrl: string,
-  fetcher: OpenAICompatibleFetch,
+  fetcher: OpenAIResponsesFetch,
 ) => {
   const base = layer({ filename: databaseFile });
   const infra = Layer.mergeAll(
@@ -372,8 +376,8 @@ export const makeApp = (
   const providerRuntime = Layer.provide(
     ProviderRuntimeLive({ systemDefault: DEFAULT_POLICY }),
     Layer.mergeAll(
-      OpenAIProviderLive(
-        OpenAICompatibleFetchClient({
+      OpenAIResponsesProviderLive(
+        OpenAIResponsesFetchClient({
           baseUrl: providerBaseUrl,
           model: modelRef,
           allowUnauthenticated: true,

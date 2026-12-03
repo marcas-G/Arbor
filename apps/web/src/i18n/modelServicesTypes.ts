@@ -3,8 +3,6 @@ export interface ModelServicesMessages {
     readonly label: string;
     readonly openaiResponses: string;
     readonly openaiResponsesHint: string;
-    readonly openaiCompatible: string;
-    readonly openaiCompatibleHint: string;
     readonly anthropicMessages: string;
     readonly anthropicMessagesHint: string;
     readonly googleGemini: string;
@@ -13,10 +11,17 @@ export interface ModelServicesMessages {
   readonly presets: {
     readonly label: string;
     readonly openai: string;
+    readonly xai: string;
+    readonly volcengine: string;
+    readonly azureFoundry: string;
+    readonly vllm: string;
+    readonly anthropic: string;
     readonly deepseek: string;
     readonly qwen: string;
+    readonly zhipu: string;
+    readonly kimi: string;
+    readonly minimax: string;
     readonly openrouter: string;
-    readonly localLoopback: string;
     readonly custom: string;
   };
   readonly qualification: {

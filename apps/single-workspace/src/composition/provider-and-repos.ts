@@ -207,7 +207,7 @@ export const resolveProviderSelection = (
         : config.provider !== undefined
           ? config.provider.adapterId
           : config.deployment?.endpoint !== undefined
-            ? "provider-openai"
+            ? "provider-openai-responses"
             : undefined;
     if (fallbackAdapterId !== undefined) {
       const base = catalog.entries.find(
@@ -368,6 +368,15 @@ export const makeProviderHotReloadController =
             parsed.provider === null ||
             typeof parsed.provider.deploymentId !== "string" ||
             typeof parsed.provider.modelRef !== "string"
+          ) {
+            return false;
+          }
+          const rawPf: unknown = parsed.provider.protocolFamily;
+          if (
+            rawPf !== undefined &&
+            rawPf !== "openai-responses" &&
+            rawPf !== "anthropic-messages" &&
+            rawPf !== "gemini-generate-content"
           ) {
             return false;
           }

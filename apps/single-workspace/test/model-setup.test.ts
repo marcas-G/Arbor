@@ -46,16 +46,15 @@ describe("first-run model configuration", () => {
     const { service, configPath, requestRestart } = configuration();
     const fetch = vi.fn(() =>
       Promise.resolve(
-        new Response(
-          JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
-          { status: 200 },
-        ),
+        new Response(JSON.stringify({ id: "resp_1", output_text: "OK" }), {
+          status: 200,
+        }),
       ),
     );
     vi.stubGlobal("fetch", fetch);
     await service.save(input);
     expect(fetch).toHaveBeenCalledWith(
-      `${input.endpoint}/chat/completions`,
+      `${input.endpoint}/responses`,
       expect.objectContaining({ redirect: "error" }),
     );
     const raw = readFileSync(configPath, "utf8");
@@ -221,7 +220,7 @@ describe("first-run model configuration", () => {
     expect(existsSync(configPath)).toBe(false);
   });
 
-  it("sends max_completion_tokens for OpenAI reasoning models during connection check", async () => {
+  it("sends max_output_tokens for OpenAI Responses connection check", async () => {
     const { service } = configuration();
     let capturedBody: Record<string, unknown> | undefined;
     vi.stubGlobal(
@@ -232,15 +231,14 @@ describe("first-run model configuration", () => {
           unknown
         >;
         return Promise.resolve(
-          new Response(
-            JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
-            { status: 200 },
-          ),
+          new Response(JSON.stringify({ id: "resp_2", output_text: "OK" }), {
+            status: 200,
+          }),
         );
       }),
     );
     await service.save({ ...input, model: "gpt-5-mini" });
-    expect(capturedBody?.max_completion_tokens).toBe(16);
+    expect(capturedBody?.max_output_tokens).toBe(16);
     expect(capturedBody?.max_tokens).toBeUndefined();
   });
 });

@@ -161,9 +161,9 @@ describe("Wave 4 HTTP settings handlers (all 11 endpoints)", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         deploymentId: "dep-1",
-        protocolFamily: "openai-chat-completions",
-        modelRef: "model-openai",
-        wireModelName: "gpt-4o",
+        protocolFamily: "openai-responses",
+        modelRef: "model-openai-responses",
+        wireModelName: "gpt-4.1",
         endpoint: "https://api.openai.com/v1",
         apiKey: "sk-secret-key-alpha-1234",
       }),
@@ -201,9 +201,9 @@ describe("Wave 4 HTTP settings handlers (all 11 endpoints)", () => {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        protocolFamily: "openai-chat-completions",
-        modelRef: "model-openai",
-        wireModelName: "gpt-4o",
+        protocolFamily: "openai-responses",
+        modelRef: "model-openai-responses",
+        wireModelName: "gpt-4.1",
         endpoint: "https://api.openai.com/v1",
         apiKey: "sk-rotated-key-beta-5678",
       }),
@@ -219,8 +219,8 @@ describe("Wave 4 HTTP settings handlers (all 11 endpoints)", () => {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          protocolFamily: "openai-chat-completions",
-          modelRef: "model-openai",
+          protocolFamily: "openai-responses",
+          modelRef: "model-openai-responses",
           endpoint: "https://api.openai.com/v1",
         }),
       },
@@ -232,8 +232,8 @@ describe("Wave 4 HTTP settings handlers (all 11 endpoints)", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         deploymentId: "other-id",
-        protocolFamily: "openai-chat-completions",
-        modelRef: "model-openai",
+        protocolFamily: "openai-responses",
+        modelRef: "model-openai-responses",
         endpoint: "https://api.openai.com/v1",
       }),
     });
@@ -344,7 +344,7 @@ describe("Wave 4 HTTP settings handlers (all 11 endpoints)", () => {
       providers: [
         {
           deploymentId: "dep-1",
-          protocolFamily: "openai-chat-completions",
+          protocolFamily: "openai-responses",
           endpoint: "https://api.openai.com/v1",
           qualificationBadge: "Experimental",
         },

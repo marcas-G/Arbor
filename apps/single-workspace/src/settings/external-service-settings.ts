@@ -23,7 +23,6 @@ import {
   probeV1DeploymentConnection,
   type QualifiedModelsManifest,
   resolveV1DeploymentBinding,
-  V1_PROTOCOL_FAMILIES,
   type V1ExternalServiceDisclosureDto,
   type V1GitHttpsCredentialDto,
   type V1ModelDeploymentDto,
@@ -36,6 +35,7 @@ import {
   type V1UpsertWebSearchSettingsInput,
   type V1WebSearchSettingsDto,
   v1ProtocolFamilyFromModelRef,
+  validateV1ProtocolFamily,
   type WebSearchProviderKind,
 } from "./provider-adapters-v1.js";
 import {
@@ -136,10 +136,11 @@ const parseDep = (raw: unknown): StoredDep | undefined => {
   ];
   if (!id || !mr || !ep || mr === "model-fake" || mr === "model-testecho")
     return undefined;
-  const pf =
-    pfRaw && (V1_PROTOCOL_FAMILIES as ReadonlyArray<string>).includes(pfRaw)
-      ? (pfRaw as V1ProviderProtocolFamily)
-      : (v1ProtocolFamilyFromModelRef(mr) ?? "openai-chat-completions");
+  const pfCheck = pfRaw !== undefined ? validateV1ProtocolFamily(pfRaw) : null;
+  if (pfCheck && !pfCheck.ok) fail("invalid-request", pfCheck.reason);
+  const pf: V1ProviderProtocolFamily = pfCheck?.ok
+    ? pfCheck.protocolFamily
+    : (v1ProtocolFamilyFromModelRef(mr) ?? "openai-responses");
   return clean<StoredDep>({
     deploymentId: id,
     protocolFamily: pf,
@@ -542,8 +543,8 @@ export const makeExternalServiceSettings = (
           if (envKey || loopback) {
             const envDep: StoredDep = clean<StoredDep>({
               deploymentId: "env-default",
-              protocolFamily: "openai-chat-completions",
-              modelRef: "model-openai",
+              protocolFamily: "openai-responses",
+              modelRef: "model-openai-responses",
               endpoint: envUrl.replace(/\/+$/u, ""),
               wireModelName: envModel,
               ...(envKey ? { secret: { kind: "env", ref: envKeyVar } } : {}),
@@ -656,8 +657,8 @@ export const makeExternalServiceSettings = (
         undefined,
         {
           deploymentId: `local-${randomUUID()}`,
-          protocolFamily: "openai-chat-completions",
-          modelRef: "model-openai",
+          protocolFamily: "openai-responses",
+          modelRef: "model-openai-responses",
           endpoint: i.endpoint,
           wireModelName: norm(i.model, "model"),
           ...(i.apiKey.length > 0 ? { apiKey: i.apiKey } : {}),

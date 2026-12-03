@@ -22,9 +22,11 @@ import {
  */
 
 export type ProtocolAdapterId = string;
-/** Frozen legacy values; new families register additional `provider-<family>` ids. */
+/** Supported native provider protocol families plus the test-only in-process family. */
 export type ProviderProtocolFamily =
-  | "openai-chat-completions-sse"
+  | "openai-responses"
+  | "anthropic-messages"
+  | "gemini-generate-content"
   | "in-process-deterministic"
   | (string & {});
 

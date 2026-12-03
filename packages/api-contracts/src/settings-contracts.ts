@@ -102,7 +102,6 @@ export const HttpsOrLocalHttpUrlSchema = Schema.Trim.pipe(
 
 export const ProviderProtocolFamilySchema = Schema.Literals([
   "openai-responses",
-  "openai-chat-completions",
   "anthropic-messages",
   "gemini-generate-content",
 ]);

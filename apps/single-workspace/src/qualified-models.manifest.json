@@ -4,20 +4,6 @@
   "generatedAt": "2026-11-29T00:00:00Z",
   "entries": [
     {
-      "deploymentId": "dep-openai-gpt4o",
-      "adapterId": "provider-openai",
-      "protocolFamily": "openai-chat-completions",
-      "internalProtocolFamily": "openai-chat-completions-sse",
-      "modelRef": "model-openai",
-      "wireModelName": "gpt-4o",
-      "endpoint": "https://api.openai.com/v1",
-      "bindingFingerprint": "p16fp_e2c98cc0568785d03d1fbdd0daa17d441c75791574b92f4441f751735e7af92a",
-      "protocolBindingFingerprint": "p16fp_05fdc5477438a6893238cfc29e9db6fb572e928c2556b862753038fe65d10edb",
-      "allowCustomDeploymentId": true,
-      "l3Status": "NOT_RUN",
-      "capabilities": ["text", "tools"]
-    },
-    {
       "deploymentId": "dep-openai-responses-gpt41",
       "adapterId": "provider-openai-responses",
       "protocolFamily": "openai-responses",

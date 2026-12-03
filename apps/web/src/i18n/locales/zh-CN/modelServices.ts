@@ -4,23 +4,29 @@ export const modelServicesZhCN: ModelServicesMessages = {
   protocols: {
     label: "协议族",
     openaiResponses: "OpenAI Responses",
-    openaiResponsesHint: "OpenAI 原生 Responses 协议（支持推理与工具流）",
-    openaiCompatible: "OpenAI Chat Completions 兼容",
-    openaiCompatibleHint:
-      "支持 OpenAI、DeepSeek、通义千问 Qwen、OpenRouter 及本机兼容端点",
+    openaiResponsesHint:
+      "首选原生 Responses 协议（支持 OpenAI、xAI Grok、火山方舟、Azure AI Foundry、vLLM）",
     anthropicMessages: "Anthropic Messages",
-    anthropicMessagesHint: "Anthropic Claude 原生 Messages 协议",
+    anthropicMessagesHint:
+      "原生 Anthropic Messages 协议（支持 Claude、DeepSeek、通义千问、智谱 GLM、Kimi、MiniMax、OpenRouter）",
     googleGemini: "Google Gemini",
     googleGeminiHint: "Google Gemini 原生 generateContent 协议",
   },
   presets: {
-    label: "兼容服务商模板",
+    label: "服务商预设",
     openai: "OpenAI",
+    xai: "xAI Grok",
+    volcengine: "火山方舟 / 豆包",
+    azureFoundry: "Azure AI Foundry",
+    vllm: "vLLM（本机回环）",
+    anthropic: "Anthropic Claude",
     deepseek: "DeepSeek",
     qwen: "Qwen（通义千问）",
+    zhipu: "智谱 GLM",
+    kimi: "Kimi（月之暗面）",
+    minimax: "MiniMax",
     openrouter: "OpenRouter",
-    localLoopback: "本机兼容端点（Loopback）",
-    custom: "自定义兼容地址",
+    custom: "自定义端点",
   },
   qualification: {
     verifiedBadge: "已验证",

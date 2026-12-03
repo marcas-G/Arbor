@@ -89,8 +89,8 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
                 {
                   deploymentId: "dep_custom",
                   label: "本机实验推理",
-                  protocol: "openai-compatible",
-                  endpoint: "http://127.0.0.1:11434/v1",
+                  protocol: "openai-responses",
+                  endpoint: "http://127.0.0.1:8000/v1",
                   model: "qwen2.5-coder:32b",
                   isDefault: activeId === "dep_custom",
                   qualification: "Experimental",

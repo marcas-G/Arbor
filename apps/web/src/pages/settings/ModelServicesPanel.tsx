@@ -9,13 +9,14 @@ import {
 } from "../../api/hostConfig.js";
 import {
   classifyModelQualification,
-  inferCompatiblePreset,
+  defaultPresetForProtocol,
+  inferProtocolPreset,
   isModelProtocolFamily,
   MODEL_PROTOCOL_FAMILIES,
   type ModelProtocolFamily,
-  OPENAI_COMPATIBLE_PRESETS,
-  type OpenAICompatiblePresetId,
   PROTOCOL_DEFAULTS,
+  PROTOCOL_PRESETS,
+  type ProviderPresetId,
 } from "../../api/modelCatalog.js";
 import { Badge } from "../../components/Badge.js";
 import { Card } from "../../components/Card.js";
@@ -32,17 +33,23 @@ import styles from "./settings.styles.js";
 
 const protocolLabelKey: Readonly<Record<ModelProtocolFamily, MessageKey>> = {
   "openai-responses": "settings.modelServices.protocols.openaiResponses",
-  "openai-compatible": "settings.modelServices.protocols.openaiCompatible",
   "anthropic-messages": "settings.modelServices.protocols.anthropicMessages",
   "google-gemini": "settings.modelServices.protocols.googleGemini",
 };
 
-const presetLabelKey: Readonly<Record<OpenAICompatiblePresetId, MessageKey>> = {
+const presetLabelKey: Readonly<Record<ProviderPresetId, MessageKey>> = {
   openai: "settings.modelServices.presets.openai",
+  xai: "settings.modelServices.presets.xai",
+  volcengine: "settings.modelServices.presets.volcengine",
+  "azure-foundry": "settings.modelServices.presets.azureFoundry",
+  vllm: "settings.modelServices.presets.vllm",
+  anthropic: "settings.modelServices.presets.anthropic",
   deepseek: "settings.modelServices.presets.deepseek",
   qwen: "settings.modelServices.presets.qwen",
+  zhipu: "settings.modelServices.presets.zhipu",
+  kimi: "settings.modelServices.presets.kimi",
+  minimax: "settings.modelServices.presets.minimax",
   openrouter: "settings.modelServices.presets.openrouter",
-  "local-loopback": "settings.modelServices.presets.localLoopback",
   custom: "settings.modelServices.presets.custom",
 };
 
@@ -109,7 +116,7 @@ export function ModelServicesPanel({
   const [label, setLabel] = useState("");
   const [protocol, setProtocol] =
     useState<ModelProtocolFamily>("openai-responses");
-  const [preset, setPreset] = useState<OpenAICompatiblePresetId>("openai");
+  const [preset, setPreset] = useState<ProviderPresetId>("openai");
   const [endpoint, setEndpoint] = useState(
     PROTOCOL_DEFAULTS["openai-responses"].endpoint,
   );
@@ -145,7 +152,7 @@ export function ModelServicesPanel({
     setEditor({ kind: "edit", deployment });
     setLabel(deployment.label ?? "");
     setProtocol(deployment.protocol);
-    setPreset(inferCompatiblePreset(deployment.endpoint));
+    setPreset(inferProtocolPreset(deployment.protocol, deployment.endpoint));
     setEndpoint(deployment.endpoint);
     setModel(deployment.model);
     // Security invariant: NEVER populate or echo existing API key into form memory.
@@ -250,7 +257,8 @@ export function ModelServicesPanel({
     value: family,
     label: t(protocolLabelKey[family]),
   }));
-  const presetOptions = OPENAI_COMPATIBLE_PRESETS.map((item) => ({
+  const activePresets = PROTOCOL_PRESETS[protocol];
+  const presetOptions = activePresets.map((item) => ({
     value: item.id,
     label: t(presetLabelKey[item.id]),
   }));
@@ -547,15 +555,13 @@ export function ModelServicesPanel({
                         if (!isModelProtocolFamily(value)) return;
                         setProtocol(value);
                         setEndpoint(PROTOCOL_DEFAULTS[value].endpoint);
-                        if (value === "openai-compatible") {
-                          setPreset("openai");
-                        }
+                        setPreset(defaultPresetForProtocol(value));
                         setExperimentalConfirmed(false);
                       }}
                     />
                   </div>
 
-                  {protocol === "openai-compatible" ? (
+                  {activePresets.length > 0 ? (
                     <div className="grid gap-ui-1">
                       <label
                         htmlFor={`${formId}-preset`}
@@ -569,7 +575,7 @@ export function ModelServicesPanel({
                         options={presetOptions}
                         disabled={busyAction === "upsert"}
                         onValueChange={(value) => {
-                          const matched = OPENAI_COMPATIBLE_PRESETS.find(
+                          const matched = activePresets.find(
                             (item) => item.id === value,
                           );
                           if (matched === undefined) return;
@@ -600,7 +606,13 @@ export function ModelServicesPanel({
                       value={endpoint}
                       disabled={busyAction === "upsert"}
                       onChange={(event) => {
-                        setEndpoint(event.target.value);
+                        const nextEndpoint = event.target.value;
+                        setEndpoint(nextEndpoint);
+                        if (activePresets.length > 0) {
+                          setPreset(
+                            inferProtocolPreset(protocol, nextEndpoint),
+                          );
+                        }
                         setExperimentalConfirmed(false);
                       }}
                     />

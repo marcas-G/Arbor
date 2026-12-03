@@ -1,5 +1,5 @@
 {
-  "$comment": "Arbor provider config. Copy to an untracked arbor.config.json and edit the endpoint/model for your OpenAI-compatible service. Keep credentials outside this file: use an env SecretRef or a private key file. Process execution remains Disabled unless an exact release-qualified Native OS tuple is provisioned. Lookup order: ARBOR_CONFIG, ./arbor.config.json, then ~/.config/arbor/arbor.config.json.",
+  "$comment": "Arbor provider config. Copy to an untracked arbor.config.json and edit the endpoint/model for your openai-responses, anthropic-messages, or gemini-generate-content service. Keep credentials outside this file: use an env SecretRef or a private key file. Process execution remains Disabled unless an exact release-qualified Native OS tuple is provisioned. Lookup order: ARBOR_CONFIG, ./arbor.config.json, then ~/.config/arbor/arbor.config.json.",
   "runtime": {
     "processExecutionMode": {
       "version": 1,
@@ -8,10 +8,10 @@
   },
   "provider": {
     "deploymentId": "dep-env",
-    "modelRef": "model-openai",
-    "endpoint": "https://api.deepseek.com/v1",
-    "wireModelName": "deepseek-v4-flash",
-    "reasoning": { "dialect": "deepseek", "enabled": true },
+    "protocolFamily": "openai-responses",
+    "modelRef": "model-openai-responses",
+    "endpoint": "https://api.openai.com/v1",
+    "wireModelName": "gpt-4.1",
     "secret": { "kind": "env", "ref": "ARBOR_MODEL_API_KEY" },
     "executionPolicyOverrides": {}
   }

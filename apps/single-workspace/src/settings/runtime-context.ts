@@ -173,7 +173,7 @@ export const deploymentFromEnv = (): ModelDeployment | undefined => {
   }
   return {
     deploymentId: process.env.ARBOR_PROVIDER_DEPLOYMENT_ID ?? "dep-env",
-    modelRef: "model-openai",
+    modelRef: "model-openai-responses",
     endpoint: baseUrl,
     ...(modelName !== undefined && modelName.length > 0
       ? { wireModelName: modelName }

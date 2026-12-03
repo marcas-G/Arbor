@@ -12,7 +12,6 @@ import {
 } from "../../adapters/persistence-sqlite/src/index.js";
 import { providerAnthropicAdapter } from "../../adapters/provider-anthropic/src/index.js";
 import { providerGeminiAdapter } from "../../adapters/provider-gemini/src/index.js";
-import { providerOpenaiAdapter } from "../../adapters/provider-openai/src/index.js";
 import { providerOpenaiResponsesAdapter } from "../../adapters/provider-openai-responses/src/index.js";
 import {
   ContextEpochNumber,
@@ -282,79 +281,6 @@ const sseNamed = (
     .join("");
 
 export const NATIVE_L2_SPECS: ReadonlyArray<NativeL2Spec> = [
-  {
-    adapterId: "provider-openai",
-    adapter: providerOpenaiAdapter,
-    endpoint: "http://127.0.0.1:9101/v1",
-    wireModelName: "gpt-4o",
-    reasoning: { dialect: "openai", effort: "medium" },
-    turn1Sse: `${[
-      {
-        choices: [
-          {
-            delta: {
-              reasoning: "check-file",
-              tool_calls: [
-                {
-                  index: 0,
-                  id: "call_oa_1",
-                  function: { name: "read", arguments: '{"path":"a.ts"}' },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      { choices: [{ finish_reason: "tool_calls" }] },
-      {
-        usage: {
-          prompt_tokens: 40,
-          completion_tokens: 18,
-          prompt_cache_hit_tokens: 12,
-          completion_tokens_details: { reasoning_tokens: 6 },
-        },
-      },
-    ]
-      .map((c) => `data: ${JSON.stringify(c)}\n\n`)
-      .join("")}data: [DONE]\n\n`,
-    turn2Sse: `${[
-      { choices: [{ delta: { content: "done" }, finish_reason: "stop" }] },
-      { usage: { prompt_tokens: 60, completion_tokens: 8 } },
-    ]
-      .map((c) => `data: ${JSON.stringify(c)}\n\n`)
-      .join("")}data: [DONE]\n\n`,
-    malformedSse: `${[
-      {
-        choices: [
-          {
-            delta: {
-              tool_calls: [
-                {
-                  index: 0,
-                  id: "bad",
-                  function: { name: "read", arguments: '{"x":' },
-                },
-              ],
-            },
-          },
-        ],
-      },
-      { choices: [{ finish_reason: "tool_calls" }] },
-    ]
-      .map((c) => `data: ${JSON.stringify(c)}\n\n`)
-      .join("")}data: [DONE]\n\n`,
-    expectedUsage: {
-      inputTokens: 40,
-      outputTokens: 18,
-      reasoningTokens: 6,
-      cacheReadTokens: 12,
-      cacheWriteTokens: null,
-    },
-    verifyReplayBody: (body) => {
-      const messages = body.messages as Array<Record<string, unknown>>;
-      return messages[1]?.reasoning_content === "check-file";
-    },
-  },
   {
     adapterId: "provider-openai-responses",
     adapter: providerOpenaiResponsesAdapter,

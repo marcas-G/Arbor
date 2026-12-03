@@ -283,7 +283,7 @@ describe("external service settings, qualification manifest & model setup unlock
     const list = settings.listModelDeployments();
     expect(list.configured).toBe(true);
     expect(list.defaultDeploymentId).toBe("legacy-1");
-    expect(list.deployments[0]?.protocolFamily).toBe("openai-chat-completions");
+    expect(list.deployments[0]?.protocolFamily).toBe("openai-responses");
 
     const decoy = join(root, "outside.txt");
     writeFileSync(decoy, "do-not-overwrite");
@@ -340,8 +340,8 @@ describe("external service settings, qualification manifest & model setup unlock
 
     settings.createModelDeployment({
       deploymentId: "dep-open",
-      protocolFamily: "openai-chat-completions",
-      modelRef: "model-openai",
+      protocolFamily: "openai-responses",
+      modelRef: "model-openai-responses",
       endpoint: "https://api.openai.com/v1",
       apiKey: "sk-provider-secret-xyz",
     });
@@ -349,7 +349,7 @@ describe("external service settings, qualification manifest & model setup unlock
     expect(disclosure.providers).toEqual([
       {
         deploymentId: "dep-open",
-        protocolFamily: "openai-chat-completions",
+        protocolFamily: "openai-responses",
         endpoint: "https://api.openai.com/v1",
         qualificationBadge: "Experimental",
       },
@@ -389,7 +389,6 @@ describe("external service settings, qualification manifest & model setup unlock
     expect(manifest.entries.map((e) => e.protocolFamily).sort()).toEqual([
       "anthropic-messages",
       "gemini-generate-content",
-      "openai-chat-completions",
       "openai-responses",
     ]);
     for (const entry of manifest.entries) {
@@ -414,7 +413,7 @@ describe("external service settings, qualification manifest & model setup unlock
     }
 
     // Injected PROVEN manifest promotes matching binding, and invalidates on wireModel/endpoint/reasoning change
-    const target = manifest.entries[1];
+    const target = manifest.entries[0];
     expect(target).toBeDefined();
     if (!target) throw new Error("expected manifest entry");
     const provenManifest: QualifiedModelsManifest = {
@@ -461,18 +460,8 @@ describe("external service settings, qualification manifest & model setup unlock
     }
   });
 
-  it("probes all 4 native protocols with tool definitions, redirect=error, and secret redaction", async () => {
+  it("probes all 3 native protocols with tool definitions, redirect=error, and secret redaction", async () => {
     const cases = [
-      {
-        protocolFamily: "openai-chat-completions" as const,
-        modelRef: "model-openai",
-        endpoint: "https://api.openai.com/v1",
-        expectedUrl: "https://api.openai.com/v1/chat/completions",
-        headerCheck: (h: Record<string, string>) =>
-          h.authorization === "Bearer sk-probe-test",
-        bodyCheck: (b: Record<string, unknown>) => Array.isArray(b.tools),
-        okBody: JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
-      },
       {
         protocolFamily: "openai-responses" as const,
         modelRef: "gpt-4.1",

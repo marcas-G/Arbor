@@ -37,7 +37,7 @@ const renderGate = (locale: "zh-CN" | "en" = "zh-CN") => {
   );
 };
 
-describe("ModelSetupGate — fail-closed 4-protocol first-run wizard", () => {
+describe("ModelSetupGate — fail-closed 3-protocol first-run wizard", () => {
   it("blocks project/work interactions before configuration and masks API key", async () => {
     vi.stubGlobal(
       "fetch",
@@ -155,7 +155,7 @@ describe("ModelSetupGate — fail-closed 4-protocol first-run wizard", () => {
     expect(document.body.textContent).not.toContain("sk-secret-local-test");
   });
 
-  it("supports all 4 protocol families and OpenAI-compatible presets with wire-compatible POST /model-setup", async () => {
+  it("supports all 3 native protocol families and protocol-scoped vendor presets with wire-compatible POST /model-setup", async () => {
     const submittedPayloads: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn(
       (_url: RequestInfo | URL, options?: RequestInit) => {
@@ -179,42 +179,65 @@ describe("ModelSetupGate — fail-closed 4-protocol first-run wizard", () => {
     );
     expect(optionValues).toEqual([
       "openai-responses",
-      "openai-compatible",
       "anthropic-messages",
       "google-gemini",
     ]);
 
-    fireEvent.change(protocolSelect, {
-      target: { value: "openai-compatible" },
-    });
-    const presetSelect = screen.getByLabelText(
-      "兼容服务商模板",
+    const responsesPresetSelect = screen.getByLabelText(
+      "服务商预设",
     ) as HTMLSelectElement;
-    expect(Array.from(presetSelect.options).map((opt) => opt.value)).toEqual(
+    expect(
+      Array.from(responsesPresetSelect.options).map((opt) => opt.value),
+    ).toEqual(
       expect.arrayContaining([
         "openai",
-        "deepseek",
-        "qwen",
-        "openrouter",
-        "local-loopback",
+        "xai",
+        "volcengine",
+        "azure-foundry",
+        "vllm",
+        "custom",
       ]),
     );
 
-    fireEvent.change(presetSelect, { target: { value: "deepseek" } });
     const endpointInput = screen.getByLabelText("接口地址") as HTMLInputElement;
     const modelInput = screen.getByLabelText("模型名称") as HTMLInputElement;
-    expect(endpointInput.value).toBe("https://api.deepseek.com/v1");
-    expect(modelInput.value).toBe("deepseek-chat");
-    expect(screen.getByText("已验证")).toBeTruthy();
+
+    fireEvent.change(responsesPresetSelect, { target: { value: "xai" } });
+    expect(endpointInput.value).toBe("https://api.x.ai/v1");
+    expect(modelInput.value).toBe("grok-3");
 
     fireEvent.change(protocolSelect, {
       target: { value: "anthropic-messages" },
     });
     expect(endpointInput.value).toBe("https://api.anthropic.com/v1");
 
+    const anthropicPresetSelect = screen.getByLabelText(
+      "服务商预设",
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(anthropicPresetSelect.options).map((opt) => opt.value),
+    ).toEqual(
+      expect.arrayContaining([
+        "anthropic",
+        "deepseek",
+        "qwen",
+        "zhipu",
+        "kimi",
+        "minimax",
+        "openrouter",
+        "custom",
+      ]),
+    );
+
+    fireEvent.change(anthropicPresetSelect, { target: { value: "deepseek" } });
+    expect(endpointInput.value).toBe("https://api.deepseek.com/anthropic");
+    expect(modelInput.value).toBe("deepseek-chat");
+    expect(screen.getByText("已验证")).toBeTruthy();
+
     fireEvent.change(protocolSelect, {
       target: { value: "google-gemini" },
     });
+    expect(screen.queryByLabelText("服务商预设")).toBeNull();
     expect(endpointInput.value).toBe(
       "https://generativelanguage.googleapis.com/v1beta",
     );

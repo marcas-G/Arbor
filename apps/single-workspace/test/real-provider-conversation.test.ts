@@ -17,10 +17,10 @@ import {
   secretRef,
 } from "@arbor/ports";
 import {
-  OpenAICompatibleFetchClient,
-  type OpenAISdkChunk,
-  type OpenAISdkClient,
-} from "@arbor/provider-openai";
+  OpenAIResponsesFetchClient,
+  type OpenAIResponsesSdkChunk,
+  type OpenAIResponsesSdkClient,
+} from "@arbor/provider-openai-responses";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
@@ -118,13 +118,11 @@ describe("production conversation model context", () => {
         let observedRequest: Record<string, unknown> | undefined;
         let actualWireRequest: Record<string, unknown> | undefined;
         let manifestAtProviderCall: Record<string, unknown> | undefined;
-        const providerEvents: OpenAISdkChunk[] = [];
+        const providerEvents: OpenAIResponsesSdkChunk[] = [];
         const responseText = [
-          `data: ${JSON.stringify({ choices: [{ delta: { content: assistantAnswer }, finish_reason: null }] })}`,
+          `event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", delta: assistantAnswer })}`,
           "",
-          `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}`,
-          "",
-          "data: [DONE]",
+          `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { id: "resp_1", status: "completed" } })}`,
           "",
           "",
         ].join("\n");
@@ -154,10 +152,10 @@ describe("production conversation model context", () => {
                   "ExecutionDriverPort -> agent-runtime AgentLoopDriverLive",
                   "ModelContext.prepareTurn with current claimed Human Input",
                   "ProviderRuntime.runTurn",
-                  "OpenAIProviderLive -> OpenAICompatibleFetchClient -> live endpoint",
+                  "OpenAIResponsesProviderLive -> OpenAIResponsesFetchClient -> live endpoint",
                 ],
                 provider: {
-                  adapterId: "provider-openai",
+                  adapterId: "provider-openai-responses",
                   endpoint: liveBaseUrl,
                   modelRef,
                   authMode:
@@ -181,10 +179,10 @@ describe("production conversation model context", () => {
           entries: [
             {
               modelRef,
-              adapterId: "provider-openai",
+              adapterId: "provider-openai-responses",
               capability: {
                 modelRef,
-                family: "openai-compatible",
+                family: "openai-responses",
                 contextWindow: 8_192,
                 outputCeiling: 512,
                 toolProtocol: "json",
@@ -193,7 +191,7 @@ describe("production conversation model context", () => {
             },
           ],
         };
-        const transport = OpenAICompatibleFetchClient({
+        const transport = OpenAIResponsesFetchClient({
           baseUrl: liveHumanInput
             ? (liveBaseUrl as string)
             : "http://wave1-human-provider.test/v1",
@@ -218,9 +216,9 @@ describe("production conversation model context", () => {
             };
           },
         });
-        const client: OpenAISdkClient = {
+        const client: OpenAIResponsesSdkClient = {
           externalEffectPossible: false,
-          streamChat: async function* (input) {
+          streamResponse: async function* (input) {
             portableRequest = input.request;
             const providerTurnId = input.context.providerTurnId;
             const database = new DatabaseSync(databaseFile);
@@ -249,7 +247,7 @@ describe("production conversation model context", () => {
             } finally {
               database.close();
             }
-            for await (const event of transport.streamChat(input)) {
+            for await (const event of transport.streamResponse(input)) {
               if (event.type !== "reasoning") {
                 providerEvents.push(event);
               }
@@ -262,7 +260,7 @@ describe("production conversation model context", () => {
           projectId,
           modelCatalog,
           modelRef,
-          provider: { adapterId: "provider-openai", client },
+          provider: { adapterId: "provider-openai-responses", client },
         });
 
         const result = yield* Effect.provide(
@@ -381,7 +379,8 @@ describe("production conversation model context", () => {
         ).toEqual([
           { _tag: "Message", role: "user", text: currentHumanQuestion },
         ]);
-        expect(observedRequest?.messages).toContainEqual({
+        expect(observedRequest?.input).toContainEqual({
+          type: "message",
           role: "user",
           content: currentHumanQuestion,
         });
@@ -407,7 +406,7 @@ describe("production conversation model context", () => {
             result.manifests[0]?.compiled_request_hash,
         });
         expect(manifest).toMatchObject({
-          providerRef: "provider-openai",
+          providerRef: "provider-openai-responses",
           modelRef,
         });
         expect(manifest.contextRefs).toContain(
@@ -439,11 +438,9 @@ describe("production conversation model context", () => {
 
         let observedRequest: Record<string, unknown> | undefined;
         const responseText = [
-          `data: ${JSON.stringify({ choices: [{ delta: { content: assistantAnswer }, finish_reason: null }] })}`,
+          `event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", delta: assistantAnswer })}`,
           "",
-          `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}`,
-          "",
-          "data: [DONE]",
+          `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { id: "resp_2", status: "completed" } })}`,
           "",
           "",
         ].join("\n");
@@ -454,10 +451,10 @@ describe("production conversation model context", () => {
           entries: [
             {
               modelRef: "integration-model",
-              adapterId: "provider-openai",
+              adapterId: "provider-openai-responses",
               capability: {
                 modelRef: "integration-model",
-                family: "openai-compatible",
+                family: "openai-responses",
                 contextWindow: 8_192,
                 outputCeiling: 512,
                 toolProtocol: "json",
@@ -472,8 +469,8 @@ describe("production conversation model context", () => {
           modelCatalog,
           modelRef: "integration-model",
           provider: {
-            adapterId: "provider-openai",
-            client: OpenAICompatibleFetchClient({
+            adapterId: "provider-openai-responses",
+            client: OpenAIResponsesFetchClient({
               baseUrl: "http://model.test/v1",
               fetch: async (_url, init) => {
                 observedRequest = JSON.parse(init.body) as Record<
@@ -728,10 +725,11 @@ describe("production conversation model context", () => {
           app,
         );
 
-        const outboundMessages = observedRequest?.messages;
+        const outboundMessages = observedRequest?.input;
         expect(observedRequest?.model).toBe("integration-model");
         expect(Array.isArray(outboundMessages)).toBe(true);
         expect(outboundMessages).toContainEqual({
+          type: "message",
           role: "user",
           content: humanQuestion,
         });
@@ -740,23 +738,25 @@ describe("production conversation model context", () => {
               (message) =>
                 typeof message === "object" &&
                 message !== null &&
-                (message as Record<string, unknown>).role !== "system",
+                (message as Record<string, unknown>).role !== "system" &&
+                (message as Record<string, unknown>).role !== "developer",
             )
           : [];
         expect(conversationMessages).toEqual([
-          { role: "user", content: priorHumanQuestion },
-          { role: "assistant", content: priorAssistantAnswer },
-          { role: "user", content: humanQuestion },
+          { type: "message", role: "user", content: priorHumanQuestion },
+          { type: "message", role: "assistant", content: priorAssistantAnswer },
+          { type: "message", role: "user", content: humanQuestion },
         ]);
         // Root Human Conversation is a response episode, not a Work execution.
         // BE-P1-10 / Domain 04 §1.1: RootConversation exposes bounded MAC
         // controls plus admitted read-only inspection tools (no write/shell).
         const toolNames = (
           (observedRequest?.tools ?? []) as Array<{
+            name?: string;
             function?: { name?: string };
           }>
         )
-          .map((tool) => tool.function?.name)
+          .map((tool) => tool.name ?? tool.function?.name)
           .sort();
         expect(toolNames).toEqual([
           "accept_result",

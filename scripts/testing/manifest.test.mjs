@@ -195,7 +195,9 @@ test("unknown paths conservatively select every lane and explain why", () => {
 });
 
 test("provider-facing changes keep real-provider qualification explicit", () => {
-  const plan = planTestImpact(["adapters/provider-openai/src/client.ts"]);
+  const plan = planTestImpact([
+    "adapters/provider-openai-responses/src/client.ts",
+  ]);
   assert.ok(plan.selectedLanes.includes("provider"));
   assert.match(plan.realProviderL3, /not-run/);
   assert.equal(plan.completeCoverage, false);

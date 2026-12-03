@@ -1,15 +1,15 @@
 {
   "deploymentId": "dep-env",
-  "adapterId": "provider-openai",
+  "adapterId": "provider-openai-responses",
   "modelRef": "model-openai",
-  "bindingFingerprint": "p16fp_58a719d185fa529f17db2c1b76d8e7bf9c64e68fd9126fd158ce898cef1a88a3",
+  "bindingFingerprint": "p16fp_ca23056f59843a24ad6785f59542189a451ae92751b900311defbb3ca00e765a",
   "identity": {
-    "adapterId": "provider-openai",
+    "adapterId": "provider-openai-responses",
     "providerSite": "https://api.deepseek.com/v1",
     "wireModelName": "deepseek-chat",
     "modelRevision": "deepseek-chat (V3.x line, live 2026-09-29)",
     "serverBuildId": "api.deepseek.com live",
-    "protocolFamily": "openai-chat-completions-sse",
+    "protocolFamily": "openai-responses",
     "failureTaxonomy": "phase1-v2"
   },
   "qualificationRunnerVersion": "qrun-1.2.0",

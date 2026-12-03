@@ -45,7 +45,6 @@ export interface ArborProviderConfigFile {
   readonly provider: {
     readonly deploymentId: string;
     readonly protocolFamily?:
-      | "openai-chat-completions"
       | "openai-responses"
       | "anthropic-messages"
       | "gemini-generate-content";
@@ -178,7 +177,6 @@ export const INLINE_SECRET_REF = "arbor:inline-secret";
 export interface LoadedProviderConfig {
   readonly deployment: ModelDeployment;
   readonly protocolFamily?:
-    | "openai-chat-completions"
     | "openai-responses"
     | "anthropic-messages"
     | "gemini-generate-content";
@@ -356,6 +354,38 @@ export const findArborConfigFile = (
             "provider.deploymentId and provider.modelRef are required strings",
         },
       };
+    }
+    const protocolFamily: unknown = config.provider.protocolFamily;
+    if (protocolFamily !== undefined) {
+      if (
+        protocolFamily === "openai-chat-completions" ||
+        protocolFamily === "openai-chat-completions-sse" ||
+        protocolFamily === "openai-compatible"
+      ) {
+        return {
+          ok: false,
+          error: {
+            _tag: "ProviderConfigInvalid",
+            path,
+            reason: `Legacy protocolFamily "${protocolFamily}" is no longer supported. Reconfigure with "openai-responses", "anthropic-messages", or "gemini-generate-content".`,
+          },
+        };
+      }
+      if (
+        protocolFamily !== "openai-responses" &&
+        protocolFamily !== "anthropic-messages" &&
+        protocolFamily !== "gemini-generate-content"
+      ) {
+        return {
+          ok: false,
+          error: {
+            _tag: "ProviderConfigInvalid",
+            path,
+            reason:
+              'provider.protocolFamily must be "openai-responses", "anthropic-messages", or "gemini-generate-content"',
+          },
+        };
+      }
     }
     const secret = config.provider.secret;
     if (secret !== undefined) {

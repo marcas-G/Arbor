@@ -31,7 +31,6 @@
     "@arbor/projection-runtime": "workspace:*",
     "@arbor/provider-anthropic": "workspace:*",
     "@arbor/provider-gemini": "workspace:*",
-    "@arbor/provider-openai": "workspace:*",
     "@arbor/provider-openai-responses": "workspace:*",
     "@arbor/provider-runtime": "workspace:*",
     "@arbor/sandbox-local": "workspace:*",

@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { OpenAICompatibleFetch } from "../../../adapters/provider-openai/src/index.js";
+import type { OpenAIResponsesFetch } from "../../../adapters/provider-openai-responses/src/index.js";
 import {
   LEASE_RENEW_INTERVAL_MS,
   LEASE_TTL_MS,
@@ -37,7 +37,7 @@ describe("dense SSE lease renewal qualification", () => {
     try {
       const providerBaseUrl = await startDenseProvider();
       phase = "construct provider client and app";
-      const fetcher: OpenAICompatibleFetch = async (url, init) => {
+      const fetcher: OpenAIResponsesFetch = async (url, init) => {
         const response = await fetch(url, {
           method: init.method,
           headers: init.headers,
@@ -57,7 +57,7 @@ describe("dense SSE lease renewal qualification", () => {
               const complete = partial + decoder.decode();
               denseState.framesConsumed += complete
                 .split("\n\n")
-                .filter((frame) => frame.startsWith("data:")).length;
+                .filter((frame) => frame.includes("data:")).length;
               controller.close();
               return;
             }
@@ -66,7 +66,7 @@ describe("dense SSE lease renewal qualification", () => {
             ).split("\n\n");
             partial = frames.pop() ?? "";
             denseState.framesConsumed += frames.filter((frame) =>
-              frame.startsWith("data:"),
+              frame.includes("data:"),
             ).length;
             controller.enqueue(result.value);
           },
