@@ -358,11 +358,11 @@ export const runHardSuite = async (options = {}) => {
         repoDir: workDir,
         objective: `Verify ${vs.feature} in ${vs.repoKey}.`,
         verificationMission: {
-          goal: `Concisely verify ${vs.feature} in ${vs.repoKey}: run \`${pytestCmd}\` first, inspect modified files only if needed, and immediately conclude.`,
+          goal: `Concisely verify ${vs.feature} in ${vs.repoKey}: inspect the patched test files (${testFiles.join(", ")}) and target implementation, execute targeted verification checks with \`PYTHONPATH=.:src python3\` (or \`${pytestCmd}\` if available in the isolated copy), and immediately conclude Pass or Fail.`,
           criteria: [
             {
-              criterionId: "pytest-passes",
-              requirement: `\`${pytestCmd}\` exits 0.`,
+              criterionId: "tests-and-behavior-verified",
+              requirement: `All assertions in ${testFiles.join(", ")} pass when exercised via python3 / pytest against the current implementation.`,
               required: true,
             },
             {

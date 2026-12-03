@@ -34,6 +34,7 @@ import {
   makeWorkspaceSandboxAuthorizationHandlers,
   makeWorkspaceWorkCommandHandlers,
   type ParentUserGovernanceFacts,
+  type WorkspaceIsolationMaterializer,
 } from "@arbor/application";
 import type {
   ProjectId,
@@ -152,6 +153,10 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
   },
   sandboxPolicyGrantIssuerConfigSnapshot?: SandboxPolicyAuthoritySnapshotV2,
   sandboxPolicyDecisionPreparation?: DecideSandboxPolicyPreparation,
+  workspaceIsolation?: {
+    readonly dataDir: string;
+    readonly isolationMaterializer: WorkspaceIsolationMaterializer;
+  },
 ): Layer.Layer<
   CommandHandlerRegistry,
   never,
@@ -416,6 +421,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           ...(Option.isSome(workspaceAuthorizations)
             ? { workspaceAuthorizations: workspaceAuthorizations.value }
             : {}),
+          ...(workspaceIsolation === undefined ? {} : workspaceIsolation),
         }),
         ...makeProjectGovernanceCommandHandlers({
           projects,

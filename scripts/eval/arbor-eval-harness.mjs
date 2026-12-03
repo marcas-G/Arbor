@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect, Option } from "effect";
@@ -42,6 +48,10 @@ import {
   TransactionPort,
   VerificationRepository,
 } from "../../packages/ports/dist/index.js";
+import {
+  applyIsolatedChildDiff,
+  registerFilesystemOwnershipClaim,
+} from "./arbor-eval-isolation-helpers.mjs";
 import { resolveEvalProviderConfig } from "./provider-config.mjs";
 import { collectSqliteTelemetry } from "./telemetry-collector.mjs";
 
@@ -173,24 +183,11 @@ const createProjectAndEnableBypass = (input) =>
       authority: { _tag: "CreateProjectAuthority" },
     });
 
-    const ownership = yield* ResourceOwnershipRepository;
-    const tx = yield* TransactionPort;
-    const resolvedRepo = realpathSync(input.repoDir);
-    yield* tx.transact(
-      ownership.insertClaim({
-        claimId: newId("roc"),
-        workspaceId: input.rootWorkspaceId,
-        region: {
-          resourceSpaceId: "filesystem",
-          normalizedRegion: { kind: "FileTree", path: resolvedRepo },
-        },
-        sourceAddressSnapshot: { _tag: "FileTree", path: resolvedRepo },
-        resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-        resolvedAtEnvironmentRevision: "local",
-        createdAt: new Date().toISOString(),
-        releasedAt: null,
-      }),
-    );
+    yield* registerFilesystemOwnershipClaim({
+      claimId: newId("roc"),
+      workspaceId: input.rootWorkspaceId,
+      path: input.repoDir,
+    });
 
     if (input.enableBypass !== false) {
       yield* executeCommand({
@@ -555,6 +552,9 @@ export const runArborChildDelegationTask = async (input) => {
   let childCreationError = null;
   let childSettlement = null;
   let parentSettlement = null;
+  let childWorktreePath = null;
+  let childDiffApplied = false;
+  let childDiffError = null;
 
   try {
     const program = Effect.gen(function* () {
@@ -570,6 +570,12 @@ export const runArborChildDelegationTask = async (input) => {
       });
 
       const childWorkspaceId = parse(WorkspaceId)(newId("ws"));
+      childWorktreePath = join(
+        runtime.tempRoot,
+        "workspaces",
+        String(childWorkspaceId),
+        "tree",
+      );
       const childSessionId = newId("ses");
       const resolvedRepo = realpathSync(input.repoDir);
       const childAddresses =
@@ -628,6 +634,14 @@ export const runArborChildDelegationTask = async (input) => {
       } catch (err) {
         childCreationError = err instanceof Error ? err.message : String(err);
         return;
+      }
+
+      if (existsSync(childWorktreePath)) {
+        yield* registerFilesystemOwnershipClaim({
+          claimId: newId("roc"),
+          workspaceId: childWorkspaceId,
+          path: childWorktreePath,
+        });
       }
 
       yield* executeCommand({
@@ -753,6 +767,10 @@ export const runArborChildDelegationTask = async (input) => {
     error = err instanceof Error ? err.message : JSON.stringify(err);
   }
 
+  const diffOutcome = applyIsolatedChildDiff(childWorktreePath, input.repoDir);
+  childDiffApplied = diffOutcome.applied;
+  childDiffError = diffOutcome.error;
+
   const telemetry = collectSqliteTelemetry(runtime.databaseFile);
   cleanupTempRoot(runtime.tempRoot);
 
@@ -763,6 +781,8 @@ export const runArborChildDelegationTask = async (input) => {
     childCreationError,
     childSettlement,
     parentSettlement,
+    childDiffApplied,
+    childDiffError,
     error,
     telemetry,
   };

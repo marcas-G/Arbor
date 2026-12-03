@@ -48,6 +48,18 @@ const hasExactKeys = (
   Object.keys(value).length === keys.length &&
   keys.every((key) => Object.hasOwn(value, key));
 
+const hasAllowedKeys = (
+  value: Record<string, unknown>,
+  requiredKeys: readonly string[],
+  optionalKeys: readonly string[],
+): boolean => {
+  const allowed = new Set([...requiredKeys, ...optionalKeys]);
+  return (
+    requiredKeys.every((key) => Object.hasOwn(value, key)) &&
+    Object.keys(value).every((key) => allowed.has(key))
+  );
+};
+
 const isAuthorizationReceipt = (
   value: Record<string, unknown>,
   schemaVersion: string | null,
@@ -73,13 +85,17 @@ const isAuthorizationReceipt = (
     return true;
   return (
     schemaVersion === "1" &&
-    hasExactKeys(value, [
-      "workspaceId",
-      "projectId",
-      "parentWorkspaceId",
-      "primarySessionId",
-      "workspaceAuthorization",
-    ]) &&
+    hasAllowedKeys(
+      value,
+      [
+        "workspaceId",
+        "projectId",
+        "parentWorkspaceId",
+        "primarySessionId",
+        "workspaceAuthorization",
+      ],
+      ["isolationRoot", "responsibilityScope"],
+    ) &&
     value.projectId === projectId &&
     value.workspaceId === workspaceId &&
     typeof value.parentWorkspaceId === "string" &&
