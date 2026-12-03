@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -49,6 +48,10 @@ import {
   TransactionPort,
   VerificationRepository,
 } from "../../packages/ports/dist/index.js";
+import {
+  applyIsolatedChildDiff,
+  registerFilesystemOwnershipClaim,
+} from "./arbor-eval-isolation-helpers.mjs";
 import { resolveEvalProviderConfig } from "./provider-config.mjs";
 import { collectSqliteTelemetry } from "./telemetry-collector.mjs";
 
@@ -180,24 +183,11 @@ const createProjectAndEnableBypass = (input) =>
       authority: { _tag: "CreateProjectAuthority" },
     });
 
-    const ownership = yield* ResourceOwnershipRepository;
-    const tx = yield* TransactionPort;
-    const resolvedRepo = realpathSync(input.repoDir);
-    yield* tx.transact(
-      ownership.insertClaim({
-        claimId: newId("roc"),
-        workspaceId: input.rootWorkspaceId,
-        region: {
-          resourceSpaceId: "filesystem",
-          normalizedRegion: { kind: "FileTree", path: resolvedRepo },
-        },
-        sourceAddressSnapshot: { _tag: "FileTree", path: resolvedRepo },
-        resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-        resolvedAtEnvironmentRevision: "local",
-        createdAt: new Date().toISOString(),
-        releasedAt: null,
-      }),
-    );
+    yield* registerFilesystemOwnershipClaim({
+      claimId: newId("roc"),
+      workspaceId: input.rootWorkspaceId,
+      path: input.repoDir,
+    });
 
     if (input.enableBypass !== false) {
       yield* executeCommand({
@@ -647,27 +637,11 @@ export const runArborChildDelegationTask = async (input) => {
       }
 
       if (existsSync(childWorktreePath)) {
-        const ownership = yield* ResourceOwnershipRepository;
-        const tx = yield* TransactionPort;
-        const resolvedChildTree = realpathSync(childWorktreePath);
-        yield* tx.transact(
-          ownership.insertClaim({
-            claimId: newId("roc"),
-            workspaceId: childWorkspaceId,
-            region: {
-              resourceSpaceId: "filesystem",
-              normalizedRegion: { kind: "FileTree", path: resolvedChildTree },
-            },
-            sourceAddressSnapshot: {
-              _tag: "FileTree",
-              path: resolvedChildTree,
-            },
-            resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-            resolvedAtEnvironmentRevision: "local",
-            createdAt: new Date().toISOString(),
-            releasedAt: null,
-          }),
-        );
+        yield* registerFilesystemOwnershipClaim({
+          claimId: newId("roc"),
+          workspaceId: childWorkspaceId,
+          path: childWorktreePath,
+        });
       }
 
       yield* executeCommand({
@@ -793,51 +767,9 @@ export const runArborChildDelegationTask = async (input) => {
     error = err instanceof Error ? err.message : JSON.stringify(err);
   }
 
-  if (childWorktreePath !== null && existsSync(childWorktreePath)) {
-    try {
-      const childDiff = execFileSync("git", ["-C", childWorktreePath, "diff"], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      if (childDiff.trim().length > 0) {
-        try {
-          execFileSync("git", ["-C", input.repoDir, "apply", "--3way"], {
-            input: childDiff,
-            encoding: "utf8",
-            stdio: ["pipe", "pipe", "pipe"],
-          });
-          childDiffApplied = true;
-        } catch {
-          execFileSync("git", ["-C", input.repoDir, "apply"], {
-            input: childDiff,
-            encoding: "utf8",
-            stdio: ["pipe", "pipe", "pipe"],
-          });
-          childDiffApplied = true;
-        }
-      }
-    } catch (diffErr) {
-      childDiffError =
-        diffErr instanceof Error ? diffErr.message : String(diffErr);
-    } finally {
-      try {
-        execFileSync(
-          "git",
-          [
-            "-C",
-            input.repoDir,
-            "worktree",
-            "remove",
-            "--force",
-            childWorktreePath,
-          ],
-          { stdio: "pipe" },
-        );
-      } catch {
-        // Best-effort git worktree metadata cleanup before removing tempRoot
-      }
-    }
-  }
+  const diffOutcome = applyIsolatedChildDiff(childWorktreePath, input.repoDir);
+  childDiffApplied = diffOutcome.applied;
+  childDiffError = diffOutcome.error;
 
   const telemetry = collectSqliteTelemetry(runtime.databaseFile);
   cleanupTempRoot(runtime.tempRoot);
