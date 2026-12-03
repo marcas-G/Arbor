@@ -12,6 +12,19 @@ import {
 const utf8 = new TextEncoder();
 const fatalUtf8 = new TextDecoder("utf-8", { fatal: true });
 const MAX_OBSERVATION_BYTES = 131_072;
+export const SQLITE_OBSERVATION_JSON_MAX_BYTES = 16_384;
+const INLINE_TRUNCATION_SUFFIX =
+  "\n...[truncated to fit 16KB inline observation; full output stored in artifact]";
+
+const sliceSurrogateSafe = (text: string, maxUnits: number): string => {
+  if (maxUnits <= 0) return "";
+  if (maxUnits >= text.length) return text;
+  const last = text.charCodeAt(maxUnits - 1);
+  if (last >= 0xd800 && last <= 0xdbff) {
+    return text.slice(0, maxUnits - 1);
+  }
+  return text.slice(0, maxUnits);
+};
 
 const sha256 = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
@@ -340,6 +353,85 @@ export const encodeToolObservationEvidence = (input: {
       observation,
     },
   };
+};
+
+export const encodeToolObservationEvidenceWithinByteLimit = (
+  input: {
+    readonly observation: ToolObservationEvidenceObservation;
+    readonly settlement: ToolObservationSettlement;
+    readonly resultRef: string | null;
+  },
+  maxBytes = SQLITE_OBSERVATION_JSON_MAX_BYTES,
+):
+  | { readonly _tag: "Encoded"; readonly evidence: ToolObservationEvidence }
+  | {
+      readonly _tag: "Failure";
+      readonly failureCode: ToolObservationReplayFailureCode;
+    } => {
+  const initial = encodeToolObservationEvidence(input);
+  if (
+    initial._tag === "Encoded" &&
+    initial.evidence.bytes.byteLength <= maxBytes
+  ) {
+    return initial;
+  }
+  const obs = input.observation;
+  if (
+    obs._tag !== "Success" &&
+    obs._tag !== "ExpectedFailure" &&
+    obs._tag !== "ReconciledNoEffect"
+  ) {
+    return initial;
+  }
+  const sourceText = obs.observation.text;
+  const maxTextUnits = Math.min(
+    sourceText.length,
+    TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS,
+  );
+  let low = 0;
+  let high = maxTextUnits;
+  let best:
+    | { readonly _tag: "Encoded"; readonly evidence: ToolObservationEvidence }
+    | undefined;
+
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const prefix = sliceSurrogateSafe(sourceText, mid);
+    const candidateText =
+      prefix.length + INLINE_TRUNCATION_SUFFIX.length <=
+      TOOL_OBSERVATION_MAX_TEXT_UTF16_CODE_UNITS
+        ? `${prefix}${INLINE_TRUNCATION_SUFFIX}`
+        : prefix;
+    const candidate = encodeToolObservationEvidence({
+      ...input,
+      observation: {
+        ...obs,
+        observation: {
+          text: candidateText,
+          truncated: true,
+        },
+      },
+    });
+    if (
+      candidate._tag === "Encoded" &&
+      candidate.evidence.bytes.byteLength <= maxBytes
+    ) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  if (best !== undefined) {
+    return best;
+  }
+  return encodeToolObservationEvidence({
+    ...input,
+    observation: {
+      ...obs,
+      observation: { text: "", truncated: true },
+    },
+  });
 };
 
 export const decodeToolObservationEvidence = (input: {

@@ -363,10 +363,23 @@ export const openAIResponsesRequestBody = (
     (reasoning.enabled === true ||
       (reasoning.effort !== undefined && reasoning.effort !== "none"));
 
+  const loweredInput = lowerInputItems(items);
+  const input =
+    loweredInput.length > 0
+      ? loweredInput
+      : [
+          {
+            type: "message",
+            role: "user",
+            content:
+              "Proceed with the instructions and context above for this turn.",
+          },
+        ];
+
   return {
     model: modelRef,
     ...(instructions.length > 0 ? { instructions } : {}),
-    input: lowerInputItems(items),
+    input,
     max_output_tokens: request.budget.maxOutputTokens,
     stream: true,
     ...(request.toolDefinitions.length > 0

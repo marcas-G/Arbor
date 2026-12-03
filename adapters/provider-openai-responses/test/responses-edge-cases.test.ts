@@ -79,4 +79,50 @@ describe("BE-P1-13 OpenAI Responses adapter edge cases", () => {
       },
     });
   });
+
+  it("emits a non-empty user input item when WorkEpisode or Verifier turn 0 has instructions only", async () => {
+    const { openAIResponsesRequestBody } = await import("../src/request.js");
+    const body = openAIResponsesRequestBody("deepseek-flash", {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "model-openai-responses",
+      instructions: [
+        {
+          slotId: "sys",
+          authorityRole: "A0",
+          text: "Execute the assigned software task.",
+        },
+      ],
+      inputItems: [],
+      toolDefinitions: [],
+      outputContractRef: "work-turn",
+      budget: { maxOutputTokens: 1024 },
+      cacheHints: [],
+    });
+    const input = body.input as Array<{
+      readonly type: string;
+      readonly role: string;
+      readonly content: string;
+    }>;
+    expect(Array.isArray(input)).toBe(true);
+    expect(input.length).toBeGreaterThan(0);
+    expect(input[0]).toMatchObject({
+      type: "message",
+      role: "user",
+    });
+    expect(input[0]?.content.length).toBeGreaterThan(0);
+  });
+
+  it("maps HTTP 402 and insufficient_balance_error to QuotaExceeded", () => {
+    expect(
+      classifyOpenAIResponsesFailure(
+        new OpenAIResponsesSdkError(402, "insufficient_balance_error"),
+      ).kind,
+    ).toBe("QuotaExceeded");
+    expect(
+      classifyOpenAIResponsesFailure(
+        new OpenAIResponsesSdkError(402, "payment_required"),
+      ).kind,
+    ).toBe("QuotaExceeded");
+  });
 });

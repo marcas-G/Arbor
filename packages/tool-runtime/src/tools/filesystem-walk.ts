@@ -23,6 +23,15 @@ export const DEFAULT_IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
   "dist",
   ".next",
   "build",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
+  ".tox",
+  ".eggs",
+  "target",
 ]);
 
 // Linux first-release implementation. Pin each directory descriptor, never

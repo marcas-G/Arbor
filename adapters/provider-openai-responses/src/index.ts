@@ -51,6 +51,8 @@ const KIND_BY_CODE: Readonly<Record<string, ProviderFailureKind>> = {
   rate_limit_exceeded: "RateLimited",
   insufficient_quota: "QuotaExceeded",
   quota_exceeded: "QuotaExceeded",
+  insufficient_balance_error: "QuotaExceeded",
+  insufficient_balance: "QuotaExceeded",
   invalid_api_key: "AuthenticationFailed",
   authentication_error: "AuthenticationFailed",
   permission_denied: "AuthorizationFailed",
@@ -151,6 +153,7 @@ export const classifyOpenAIResponsesFailure = (
     if (byCode !== undefined) return failed(byCode, error.code, retryAfterMs);
     if (error.status === 429)
       return failed("RateLimited", "http-429", retryAfterMs);
+    if (error.status === 402) return failed("QuotaExceeded", "http-402");
     if (error.status === 401) return failed("AuthenticationFailed", "http-401");
     if (error.status === 403) return failed("AuthorizationFailed", "http-403");
     if (

@@ -399,7 +399,7 @@ describe("S4-CONTEXT-DG-01: WorkspaceWork text-only Stop continuity", () => {
   });
 
   it("documents that the no-action path is finite, but ends at the hard turn limit", async () => {
-    expect(MAX_TURNS).toBe(24);
+    expect(MAX_TURNS).toBe(48);
     const finalTurn = await runPlainStopWorkStep(MAX_TURNS - 1);
     expect(finalTurn.result).toEqual({ _tag: "Continue" });
     expect(finalTurn.transitions.map((step) => step.state)).toEqual([
