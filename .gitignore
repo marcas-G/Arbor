@@ -20,23 +20,12 @@ capability.config.json
 .test-results/
 playwright-report/
 
-# Disposable local database/workspace fixtures created by functional and
-# runtime-safety tests. Their manifests are evidence, not repository source.
+# Disposable local database/workspace fixtures created at repo root by
+# functional and runtime tests. Their manifests are evidence, not repository source.
 .arbor-functional-schema44-*/
-arbor-schema*-clone-*/
-arbor-schema*-template-*/
-arbor-schema*-test-*/
-arbor-blob-composition-*/
-.blocked-workepisode-*/
-.wave2-schema44-*/
-.user-data-backup-*/
-p12-runtime-safety-template-*/
 .arbor-p39-writer-*.sqlite*
 .arbor-p39-test-tmp/
 .arbor-artifacts/
-p12-production-template-*/
-.mac-*/
-.rai-*/
 
 # Local provider configuration — may contain inline credentials
 arbor.config.json
