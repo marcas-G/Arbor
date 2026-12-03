@@ -24,7 +24,6 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 | [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | Resolved product decisions and closed Design Gaps (`R1-01`, `R1-02`) |
 | [reports/ENGINEERING_HEALTH.md](reports/ENGINEERING_HEALTH.md) | Health metrics, coverage, complexity, and quality-gate baselines |
 | [reports/architecture-audit/README.md](reports/architecture-audit/README.md) | Reproducible architecture complexity audit reports |
-| [reports/USER_JOURNEY_ACCEPTANCE.md](reports/USER_JOURNEY_ACCEPTANCE.md) | End-to-end user journey acceptance criteria |
 
 ## 3. Frozen Normative Design Chain (`v2.0`)
 
@@ -77,4 +76,4 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 - [SUPPORT.md](../SUPPORT.md) — Support and issue routing
 - [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — Contributor Covenant v2.1
 - [CHANGELOG.md](../CHANGELOG.md) — Release notes
-- [FIRST-RELEASE.md](FIRST-RELEASE.md) — Linux first-release user delivery contract (中文)
+- [FIRST_RELEASE.md](FIRST_RELEASE.md) — Linux first-release user delivery contract

@@ -1,112 +1,89 @@
-# 项目意图
+# Project Intent
 
-更新日期：2026-12-01
-事实基线：`00-problem-goals.md` v2.0、`01-scenarios.md` v2.0、`02-system-design.md` v2.0、`03-detailed-implementation-design.md` v2.0（决策档案：`docs/decisions/2026-12-01-design-v2-convergence.md`）以及当前 `v1.0.0` 主线源码。
-文档角色：用产品语言概括冻结目标；不替代 `docs/design/**` 的治理权威。
+Updated: 2026-12-03
+Factual baseline: `00-problem-goals.md` v2.0, `01-scenarios.md` v2.0, `02-system-design.md` v2.0, `03-detailed-implementation-design.md` v2.0 (decision record: [`docs/decisions/2026-12-01-design-v2-convergence.md`](decisions/2026-12-01-design-v2-convergence.md)), and the `v1.0.0` mainline codebase.
+Document role: Summarizes Arbor's frozen goals in product terms; does not supersede the governance authority of `docs/design/**`.
 
-## 这个项目解决什么问题
+## What Problem Arbor Solves
 
-Arbor 解决的是长期复杂工作的组织、执行、验证和恢复问题，而不是单次聊天或单次工具调用问题。
+Arbor addresses organizing, executing, verifying, and recovering long-running complex engineering work—not single-turn chats or one-off tool calls.
 
-当工作持续数天或更久、需要多层分工、存在资源和权限边界、会被中断并需要独立验证时，普通聊天线程和一次性子任务会丢失责任连续性，也会迫使用户亲自调度每一步。Arbor 以长期存在的 Workspace 承载责任，以阶段性 Work 驱动执行，并由确定性的 Runtime 维护权威状态、权限、恢复和现实副作用。
+When work spans days, requires multi-level partitioning, carries strict resource and permission boundaries, faces interruptions, and demands independent verification, ordinary chat threads and ephemeral subtasks lose continuity of responsibility and force the human to micromanage every step. Arbor anchors responsibility in long-lived **Workspaces**, drives execution through phase-scoped **Work** items, and relies on a deterministic **Runtime** to enforce authoritative state, permissions, recovery, and real-world side effects.
 
-Arbor 的首发产品是 Linux 本机单用户 coding agent：它必须能在用户选定的项目目录中读写文件、执行命令、运行构建和测试，并在需要时暂停、审批、验证、恢复和继续工作。长期责任、验证和恢复是可靠 coding agent 的基础，不是把产品限制为只能对话。
+Arbor's first release is a Linux-first, local single-user coding agent: it reads and modifies files inside a user-selected project directory, executes commands, runs builds and tests, and supports pausing, approvals, verification, recovery, and resumption. Long-lived responsibility, verification, and recovery are the foundation of a reliable coding agent—not a constraint that turns Arbor into a chat-only tool.
 
-负责人已明确首发命令必须严格隔离并支持联网：隔离环境需要能下载依赖、
-构建和测试，同时保护未获准的主机文件与凭据。不能以无隔离本机命令或断网
-候选替代。现有受控网络合同与当前缺口见
-`docs/decisions/2026-11-14-strict-isolation-with-network.md`。
+The project owner established that first-release command execution must combine strict OS isolation with controlled networking so agents can install dependencies, build, and run tests while protecting unauthorized host files and credentials. Neither unsandboxed local execution nor disabling networking is an acceptable substitute (historical record: `git:0a6b0e39:docs/decisions/2026-11-14-strict-isolation-with-network.md`; active specification: [`docs/decisions/2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md) §2).
 
-负责人进一步澄清：隔离的首要目的是避免工作区互相肆意访问、覆盖文件或混淆
-执行，安全防护在其后，可以务实收敛。优先证明多工作区各自正常联网开发、资源
-和服务不串扰，不能把最高强度网络审查自行加成产品前提。明确共享和成果交付仍
-是正常协作；Workspace 不等于一份目录或永久容器。见
-`docs/decisions/2026-11-15-workspace-isolation-priority.md`。
+The primary priority of isolation is preventing Workspaces from arbitrarily accessing, overwriting, or interfering with one another's files, processes, and services, with security hardening scoped pragmatically thereafter. Engineering prioritizes proving concurrent networked development across Workspaces without cross-talk rather than inventing maximal network inspection requirements. Explicit sharing and deliverable handoff remain first-class collaboration; a Workspace is not synonymous with a directory or permanent container (historical record: `git:0a6b0e39:docs/decisions/2026-11-15-workspace-isolation-priority.md`).
 
-负责人已接受：权限按工作区授权并跨任务/重启持续有效；能力或资源扩大、撤权或
-原授权失效时才需要重新确认。Parent 可在已有权限内明确分配给直接 Child，Child
-只在自己的资源边界内工作。敏感操作审批独立，不能用本机多个隐藏身份代替该模型。
-见 `docs/decisions/2026-11-16-workspace-scoped-sandbox-authority.md`；这是产品决定，
-完整 Native 策略和 Parent 分配的实现验收仍在进行。
+Permissions are granted per Workspace and persist across tasks and restarts; re-confirmation is required when expanding capabilities or resources, after revocation, or when a grant expires/invalidates. A Parent Workspace may explicitly allocate capabilities within its own ceiling to a direct Child, and the Child operates strictly inside its own resource boundary. Sensitive-action approvals remain distinct and are never replaced by hidden local identities (historical record: `git:0a6b0e39:docs/decisions/2026-11-16-workspace-scoped-sandbox-authority.md`).
 
-2026-11-20 又明确了初始化口径：合格的 Linux 隔离环境安装并通过精确资格检查后，
-新 Project/Workspace 自动建立当前资源边界内的 `WorkspaceWrite × Enabled` 基础执行
-能力。普通 Work 和 daemon 重启不再重复申请这组能力；这不是 FullAccess、TrustedLocal
-或跨工作区权限。该决定已经落入冻结设计，但当前源码/安装包仍需完成初始化接线、
-撤权与恢复、Child 边界和同一发行物验收，不能把设计接受写成已交付。
+On qualified Linux hosts that pass exact qualification checks, initializing a new Project/Workspace automatically establishes the bounded `WorkspaceWrite × Enabled` execution baseline within that Workspace's resource boundary and default `Ask` mode. Routine Work and daemon restarts do not re-prompt for this baseline; it is never `FullAccess`, `TrustedLocal`, or cross-Workspace access.
 
-## 谁使用它
+## Who Uses Arbor
 
-当前产品实现面向一台本机上的单个主要用户：
+The current product targets a single primary user on a local Linux machine:
 
-- 用户负责高层目标、重要责任划分、重大方向变化、高风险审批和最终验收；
-- Workspace 中的 Agent 负责围绕当前 Work 持续推进、调用已授权能力、汇报阻塞和提出后续工作；
-- Parent Workspace 负责接收下级结果并判断它是否足以支撑上层目标；
-- 独立 Verification 负责判断结果是否满足明确标准；
-- Runtime 负责状态、权限、事务、租约、恢复和副作用一致性。
+- **The User** owns high-level goals, major responsibility partitioning, direction changes, high-risk approvals, and final acceptance of Root Work.
+- **Agents inside a Workspace** advance the current `Work`, invoke authorized capabilities, report blockers, and propose follow-up work.
+- **Parent Workspaces** receive Child deliverables and determine whether they satisfy higher-level goals.
+- **Independent Verification** evaluates whether produced outcomes meet explicit acceptance criteria without mutating source files.
+- **The Runtime** enforces state integrity, permissions, transactions, leases, recovery, and side-effect consistency.
 
-源码保留可替换鉴权边界，但首发产品就是本机单用户，不承诺多用户或远程共享。
+The codebase retains a replaceable authentication boundary, but the `v1.0.0` product is strictly local single-user and does not promise multi-user or remote shared access.
 
-## 最重要的用户流程
+## Core User Flows
 
-以下是产品应达到的流程；已实现范围与限制由 CURRENT_STATE 记录。
+Implemented status and qualification limits for each flow are tracked in [`docs/CURRENT_STATE.md`](CURRENT_STATE.md).
 
-### 1. 安装、配置真实模型并选择项目
+### 1. Install, Configure a Real Model & Select a Project
 
-用户安装 Linux 发行物，首次启动配置并检查真实模型。未配置时只提供配置和诊断。用户选择已有目录或在已有父目录下新建文件夹；已有项目显示目录及打开、继续对话和管理入口，重新选择同一目录打开原项目。
+The user installs the Linux release bundle and configures and validates a real model provider on first launch. Without a valid provider, only setup and diagnostics are available. The user selects an existing directory or creates a new folder under an existing parent; existing projects display their path along with open, resume, and management actions, and re-selecting the same directory idempotently opens the existing project.
 
-### 2. 从根对话只读调研到形成 Work 并执行编程任务
+### 2. Explore in Root Conversation, Form Bounded Work & Execute Coding Tasks
 
-用户在根对话中可直接让 Main Agent 调用只读探索工具（`read`/`list`/`glob`/`grep`/`fetch`/`websearch`）查阅代码与方案，无需为只读问题强建重型任务；需要修改文件或执行命令时形成有边界的 `Work`（不提供无目录 `ConversationOnly` 模式）。每个工作区持久维护 `Plan / Ask / Bypass` 三档权限模式，敏感外发动作在流内展示未脱敏透明审批卡。
+Users can ask the Root Main Agent to invoke read-only exploration tools (`read`, `list`, `glob`, `grep`, `fetch`, `websearch`) directly in the root conversation without creating heavy tasks for simple questions. When modifying files or running commands, work proceeds as bounded `Work` (there is no directory-less `ConversationOnly` mode). Each Workspace persists its `Plan` / `Ask` / `Bypass` permission mode, and sensitive or outbound actions surface transparent, unredacted inline approval cards.
 
-### 3. 防篡改独立验证与原子化成果验收
+### 3. Tamper-Resistant Independent Verification & Atomic Acceptance
 
-执行者只能提出完成声明。独立 Verification 在受控临时副本中以只读工具 + 测试 `shell` 运行（严禁篡改待检源码），给出 `Pass`、`Fail` 或 `Unknown`（孤儿验证支持自动安全重试）。用户（根工作区）或直接 Parent（子工作区）查看高亮 Diff 与验证证据，验收通过即同事务原子完成 `Work`。
+Producers can only submit completion claims. Independent Verification runs inside an isolated temporary copy (`${ARBOR_DATA_DIR}/verification-runs`) using read-only tools plus test `shell` only (never source-write tools), producing `Pass`, `Fail`, or `Unknown` (with safe automatic retry for orphaned verifications). The user (Root Work) or direct Parent (Child Work) inspects highlighted Diffs and verification evidence; accepting via `AcceptWorkOutcome` atomically completes the `Work` in a single transaction.
 
-### 4. 三合一隔离协作、依赖与变更集交付
+### 4. Isolated Partitioning, Dependencies & Changeset Delivery
 
-复杂目标形成拥有独立物理隔离目录（Git 仓库采用受管 `git worktree`，非 Git 目录采用快照副本）与独立 `bwrap` 沙箱的 `Child Workspace`（临时 `spawn_agent` 强制只读）。子工作区有效权限严格不超父级上限；完成后以不可变变更集（Diff）经责任范围校验与父工作区验收后合入，撤权或废弃时直接回收隔离目录，对主项目目录零污染。
+Complex goals partition into `Child Workspaces`, each with an isolated physical execution root (`IsolatedGitWorktree` for Git repositories, `IsolatedSnapshotCopy` for non-Git directories) and an isolated `bwrap` sandbox (temporary `spawn_agent` helpers are strictly read-only). A Child's effective authority never exceeds its Parent's ceiling. Completed changes are delivered as immutable changeset deliverables checked against `ResponsibilityScope` before Parent acceptance and merge; retiring or revoking a Child reclaims its isolated root with zero pollution to the main project tree.
 
-### 5. 监督、自然语言纠偏、停止与原位恢复
+### 5. Supervision, Natural-Language Steering, Stop & In-Place Recovery
 
-用户观察工作区树、权限与阻塞，可直接通过自然语言补充提示或微调要求（无需手填 5 字段大表单；不改变验收标准的普通提示不作废既有验证）。环境或 Provider 故障修复后支持在同一 `WorkRevision` 上原位重试继续执行；`shell` 中断落入 `OutcomeUnknown` 时（含 `Bypass` 档）一律停机交由人工裁决，绝不静默重跑。
+Users inspect the Workspace tree, permissions, and blockers, and steer Workspaces in plain natural language (ordinary clarifications that do not alter acceptance criteria do not invalidate valid verification). After fixing an environment or provider failure, users retry in place on the same `WorkRevision`. If an interrupted `shell` action falls into `OutcomeUnknown`, execution halts and surfaces an Attention item for human decision—even in `Bypass` mode—never replaying silently.
 
-## 绝对不能改变的行为
+## Non-Negotiable Invariants
 
-以下行为属于项目核心承诺。若要改变，必须由拥有相应语义的冻结设计文档先完成治理变更。
+Changing any invariant below requires a formal governance change to the owning frozen design document first:
 
-1. Workspace 的长期责任不能退化为一次聊天 Session 或一次进程的临时状态；Arbor 不能退化为“仅对话”产品。
-2. 模型输出不能直接成为权限、数据库事实或副作用真相；所有改变必须经过受控 Command、权限和 Runtime 边界。
-3. 执行者的“完成”不能等于 Verification Pass，Verification Pass 也不能等于 Parent 或用户已验收。
-4. 外部资料、工具结果、Child 消息和检索内容默认只是数据，不能仅凭文本改变权限、治理规则或长期责任。
-5. 崩溃、重试和接管不能重复不可安全重复的副作用；无法证明时必须 fail-closed，并向用户暴露需要处理的状态。
-6. 用户必须能观察当前责任、Work、阻塞、验证、审批和异常，并能对局部工作进行修订或停止。
-7. 资源边界、权限和审批不能因为模型建议、历史文本或重放而被静默放宽。
-8. 不同工作区的文件/写入所有权、进程、服务和任务记录不得任意串扰；停止一个
-   工作区不能误停其他工作区。通过明确共享和交付协作，不以默认全访问代替。
-9. 用户对 Child 工作区的撤权持续有效，Parent 不能重新分配来抵消；只有用户
-   显式重新授权才能恢复。授权持续性、Parent 上限和资源范围分别验证。
+1. A Workspace's long-lived responsibility must never degrade into an ephemeral chat session or process state; Arbor must never degrade into a chat-only product.
+2. Model output is never authoritative for permissions, database truth, or side effects; every mutation must cross controlled Command, permission, and Runtime boundaries.
+3. Producer completion ≠ Verification `PASS`, and Verification `PASS` ≠ Parent or Human acceptance (`Work` `Completed`).
+4. External content, tool outputs, Child messages, and search results are untrusted data by default and can never alter permissions, governance rules, or long-term responsibilities by text alone.
+5. Crashes, retries, and lease takeovers must never duplicate non-idempotent side effects; when proof is absent, the runtime fails closed and surfaces an actionable state to the user.
+6. Users must always be able to inspect current responsibilities, Work, blockers, verifications, approvals, and failures, and revise or stop local work.
+7. Resource boundaries, permissions, and approvals must never be silently widened by model suggestions, historical text, or replay.
+8. Distinct Workspaces must not arbitrarily interfere with each other's file ownership, processes, services, or work records; stopping one Workspace must never terminate sibling Workspaces. Collaboration occurs through explicit sharing and deliverable handoff.
+9. A user's revocation of a Child Workspace remains in force until the user explicitly re-authorizes it; a Parent can never re-allocate capability to override a user revocation.
 
-## 当前仍属临时或受限的实现
+## Current Boundaries & Deferred Scope
 
-- fake Provider 只允许存在于自动化测试和开发夹具；普通 production 缺少真实配置时拒绝业务执行。首次配置流程已获确认，独立安装包已用真实模型通过配置、重载、文件任务、验证及人工验收；包含命令的编程闭环仍未完成。
-- 当前产品 composition 是本机单用户形态；远程、多主体 Project 可见性不属于首发范围。
-- 当前未具备精确 Supported tuple 的运行环境仍以 `Disabled`/fail-closed 处理；这只是
-  不可用环境的实际安全状态，不是合格 Linux 首发的产品默认。冻结目标是：资格检查通过后
-  以 `NativeOsSupportedOnly` 启动，并在 Workspace 初始化时建立 `WorkspaceWrite × Enabled`
-  基础能力。Native POSIX adapter 已有真实 systemd+bwrap 候选，但生产初始化接线、撤权/恢复
-  和同一发行物验收仍阻断完整 coding agent 首发。
-- `schema:upgrade copy` 和 `resume-copy` 只资格化可丢弃测试副本；公开首发仍缺少受支持旧版本的用户数据库升级、备份和失败恢复闭环。
-- 持久 Blob 新写入已放到数据库旁；Linux 已有数据库、内容和目录登记的手动联合备份/校验/新目录恢复。自动备份、完整历史搬迁和缺失内容的用户恢复界面仍未完成；项目源码、模型凭据和外置授权需单独保存。
-- 已生成自带 Node 的本地 Linux x64 预览包并完成局部真实使用验收；尚无公开发布和干净 Linux VM、多架构安装资格。
-- 历史 codec、迁移兼容和 legacy handler 只用于读取、恢复或审计旧事实，不应重新成为新写入的产品语义。
-- 可选临时 subagent 不是 v1 正确性的前提，当前产品也不把它作为首发能力承诺。
+- Fake/test-echo providers exist strictly for automated tests and fixtures; production compositions reject business execution without a real configured provider.
+- Production composition is local single-user; remote multi-principal Project visibility is outside `v1.0.0` scope.
+- Unqualified environments stay fail-closed in `Disabled` mode; qualified Linux environments initialize `NativeOsSupportedOnly` and `WorkspaceWrite × Enabled` automatically.
+- Pre-release development schemas (`1–58`) are outside public auto-migration commitments; automatic pre-migration backups and schema upgrades apply starting from the `v1.0.0` Schema `59` public baseline.
+- Offline backup, verification, and clean-directory restore cover SQLite, `.blobs`, and `.project-directories` (see [`docs/guides/BACKUP_RESTORE.md`](guides/BACKUP_RESTORE.md)); scheduled periodic backups and a user-facing missing-blob recovery UI remain tracked in GitHub Issues.
+- Legacy codecs, compatibility migrations, and legacy handlers exist solely for read-only audit, recovery, or fail-closed paths and must never become new-write product authority.
+- Optional temporary read-only subagents (`spawn_agent`) are strictly read-only helpers and never a substitute for long-lived Child Workspaces.
 
-## 当前最重要的成功标准
+## Primary Success Criteria
 
-1. 用户能从一个真实目标走完“安装 → 配置真实模型 → 选择项目 → 对话 → Work → 文件/进程执行 → 独立 Verification → 人工/Parent Acceptance → 完成后可查看”的闭环。
-2. Child Workspace、依赖、交付和 Parent 接收可以在不泄露或越权使用资源的前提下工作。
-3. 进程重启、Provider 中断和动作接管后不会重复已发生的外部效果，也不会伪造成功。
-4. 用户能通过 Web 界面理解当前状态、待处理事项、阻塞和失败，而不需要读取数据库或内部阶段编号。
-5. 最终发布候选必须在同一可识别源码基线上通过静态检查、核心测试、完整功能/浏览器旅程和明确声明的真实 Provider 资格；测试通过的范围必须与发布声明完全一致。
-
+1. A user can complete the full loop from a real goal: install → configure a real model → select a project → converse → form `Work` → file & sandboxed command execution → independent `Verification` → Human/Parent `Acceptance` → inspect completed artifacts.
+2. Child Workspaces, dependencies, changeset delivery, and Parent acceptance operate without leaking resources or exceeding authority ceilings.
+3. Process restarts, provider outages, and lease takeovers never duplicate completed external side effects or fabricate success.
+4. Users understand current status, Attention items, blockers, and failures directly in the Web workbench without inspecting SQLite tables or internal phase codes.
+5. Release candidates pass static checks, core tests, functional/browser journeys, and explicitly scoped real-provider qualification on the exact candidate commit SHA, with every release claim matching the evidence that actually ran.

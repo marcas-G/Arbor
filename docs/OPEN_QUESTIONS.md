@@ -1,109 +1,111 @@
-# 待项目负责人确认的问题（已全部定案归档）
+# Product Decisions & Resolved Open Questions (Archived)
 
-更新日期：2026-12-01
-状态：**`Q-001` 至 `Q-019` 及设计链 `v2.0` 架构收敛决策（`D1`–`D8`）已全部由项目负责人确认定案。**
-完整定案与重构档案见：
-- 设计链 v2.0 整体收敛决策：`docs/decisions/2026-12-01-design-v2-convergence.md`
-- 后端定案：`docs/decisions/2026-11-29-v1-backend-product-decisions.md`
-- 前端定案：`docs/decisions/2026-11-29-v1-frontend-product-decisions.md`
+Updated: 2026-12-03
+Status: **All product questions (`Q-001` through `Q-019`), `v2.0` design-chain convergence decisions (`D1`–`D8`), and Design Gaps (`R1-01`, `R1-02`) have been formally decided and closed (`0` open Design Gaps).**
 
-> 注意：下列问题均已完成**产品决策确认**，不代表对应的冻结设计增量修订包、生产代码实现或同 commit 发布资格验收已经完成；未完成的工程与门禁差距继续由 `docs/KNOWN_PROBLEMS.md` 跟踪。
+Canonical decision records:
+- Design chain `v2.0` convergence decision: [`docs/decisions/2026-12-01-design-v2-convergence.md`](decisions/2026-12-01-design-v2-convergence.md)
+- `R1-01` & `R1-02` design-gap resolution: [`docs/decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md`](decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md)
+- Backend `v1` product decisions: [`docs/decisions/2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md)
+- Frontend `v1` product decisions: [`docs/decisions/2026-11-29-v1-frontend-product-decisions.md`](decisions/2026-11-29-v1-frontend-product-decisions.md)
 
-## 已确认的核心产品前提
+> **Note:** Entries below record **accepted product decisions**. Remaining implementation or qualification follow-ups are tracked via GitHub Issues (indexed in [`docs/KNOWN_PROBLEMS.md`](KNOWN_PROBLEMS.md)) and [`docs/CURRENT_STATE.md`](CURRENT_STATE.md). Earlier pre-`v2.0` decision memos removed during archive cleanup are cited by immutable Git provenance (`git:0a6b0e39:docs/decisions/...`).
 
-- Arbor 是开源项目（MIT），首发平台是 Linux（本机单用户 coding agent，须同时交付 `x64` 与 `arm64` 自包含发行物及官方一键安装/环境初始化脚本）。
-- 首发必须包含文件操作、严格隔离进程执行、受控联网、构建、测试、受控开发预览、独立验证、停止和恢复等完整 coding agent 能力；不提供无隔离裸跑模式，也不将“仅对话”作为产品模式。
-- 必须配置真实模型（未配置或连接检查失败时阻断任务启动），支持在工作台设置页常态化管理多协议模型与可选搜索服务凭据，严禁以 fake Provider 冒充产品能力。
-- 产品界面（Web 工作台与 CLI 用户提示）在 `v1.0.0` 原生支持简体中文 / English 双语切换，严禁裸露内部枚举或工单代号。
+## Confirmed Core Product Premises
 
----
-
-## 已解决：Q-001 公开首发从哪个用户可见版本开始支持升级（2026-11-29）
-
-首个公开发行版定为 **`v1.0.0`**，以 `v1.0.0` 的最终 SQLite Schema 建立公开用户数据库升级起点（未发布的开发期 Schema 不列入普通用户兼容承诺）。自 `v1.0.0` 起的后续版本在启动迁移或执行 `arbor upgrade` 前自动备份 SQLite 主库与 `.blobs`（默认保留最近 5 份且不超过 30 天），迁移失败时保留原库与备份、阻断启动并提供恢复指引。详见 `docs/decisions/2026-11-29-v1-backend-product-decisions.md` §一。
-
-## 已解决：Q-002 损坏或无法证明归属的历史记录如何向用户呈现（2026-11-29）
-
-保持 fail-closed，将相关 Work 标记为**只读封存态（Read-Only Sealed）**，完整保留原始记录与审计链路；界面提供一键“基于原目标新建替代任务”入口，严禁在损坏记录上继续执行任何外部副作用。详见前后端定案文档。
-
-## 已解决：Q-003 旧 Project 无法证明最初资源来源时如何处理（2026-11-29）
-
-旧 Project 默认设为**只读态**，不自动恢复旧资源权限；允许用户在界面中重新选择宿主机真实目录建立新绑定（旧历史与审计记录保持只读可查，后续新工作按新授权边界执行）。详见前后端定案文档。
-
-## 已解决：Q-004 公开 Provider 支持矩阵的展示粒度（2026-11-29）
-
-`v1.0.0` 完整提供 OpenAI Responses、OpenAI Chat Completions 兼容族（DeepSeek/Qwen/OpenRouter 等）、Anthropic Messages、Google Gemini 四大原生适配器，且每协议族至少完成 1 个主力模型的真实 L3 资格实证并标为 **“已验证 / Verified”**；对仅通过实时连接检查但不在官方 L3 清单内的自定义/新模型，显著标注 **“实验性 / Experimental”** 提示并在用户确认后允许使用。详见前后端定案文档 §一、§四。
-
-## 已解决：Q-005 发布安装器是否提供自动更新（2026-11-29）
-
-`v1.0.0` 不做守护进程后台静默下载替换与默认后台遥测；提供 CLI `arbor upgrade`（升级前自动停机备份）以及 Web 设置页内由用户手动点击触发的“检查更新”按钮与升级指引。详见前后端定案文档。
-
-## 已解决：Q-006 开源许可证采用 MIT（2026-11-14）
-
-负责人于 2026-11-14 明确选择 MIT，见 `docs/decisions/2026-11-14-mit-license.md`。发行打包须完整包含项目 MIT 许可证及捆绑运行时与第三方依赖许可证。
-
-## 已解决：Q-007 首次模型配置流程（2026-11-14 确认，2026-11-29 扩展常态管理）
-
-首次使用流程为：选择协议族并填写真实模型 → 连接检查成功后保存到本机私有凭据文件 → 自动重新加载进入工作台；同时在 `v1.0.0` 设置页补齐常态化多模型新增/切换与 API Key 轮换面板。见 `docs/decisions/2026-11-14-first-run-model-setup.md` 与 `docs/decisions/2026-11-29-v1-frontend-product-decisions.md` §一。
-
-## 已解决：Q-008 首发必须严格隔离并支持联网（2026-11-14）
-
-首发保持严格 OS 隔离且支持受控联网开发，不采用无隔离本机模式，也不以断网替代隔离。见 `docs/decisions/2026-11-14-strict-isolation-with-network.md` 与 `docs/decisions/2026-11-15-workspace-isolation-priority.md`。
-
-## 已解决：Q-009 网络使用场景的具体支持范围（2026-11-29）
-
-正式签批 `Linux Workspace Network V2` 方向：`v1.0.0` 支持同沙箱内 loopback TCP 与沙箱受控私有目录 Unix socket、公网 HTTPS（IPv4/IPv6 + 宿主受信层接入上游代理）与公开包源 HTTP `:80`、按项目配置受控 HTTPS Git 凭据（不透传宿主 `~/.ssh`），以及受控本机开发预览端口映射；原始 Git SSH（`:22`）与宿主机/公司内网服务白名单穿透明确延后至 `v1.1`。详见 `docs/decisions/2026-11-29-v1-backend-product-decisions.md` §二。
-
-## 已解决：Q-010 首发内置工具范围（2026-11-29）
-
-`v1.0.0` 正式交付本地核心 10 工具（`read`、`write`、`edit`、`patch`、`delete`、`move`、`list`、`glob`、`grep`、`shell`）+ 内置联网工具（公开只读 `fetch` 与可选自配 Key 的 `websearch`），并关闭未接通执行授权存储的动态自定义项目工具暴露（消除 `GAP-TOOL-01`）。详见后端定案 §三。
-
-## 已解决：Q-011 首发是否提供实时网页搜索和网页读取（2026-11-29）
-
-纳入 `v1.0.0`：内置无登录态公开 HTTPS/HTTP 只读 `fetch`（禁内网/宿主机/`file://`，逐跳重验目标）；内置可选 `websearch`（不捆绑共享密钥，由用户自行配置搜索服务 API Key 后启用，明示数据发往的服务商且结果 URL 不豁免后续抓取校验）。详见前后端定案文档。
-
-## 已解决：Q-012 首发是否提供用户开发预览与 Agent 浏览器（2026-11-29）
-
-拆分为两项独立决策：(1) **用户在自身浏览器查看项目本地开发预览纳入 `v1.0.0`**（提供指定沙箱端口到宿主机 `127.0.0.1` 独立隔离 Origin 的单向映射，支持 HTTP 与 HMR WebSocket，随任务停止自动回收）；(2) **供 Agent 自主操纵外部网站的自动化浏览器延后至 `v1.1+`**。详见前后端定案文档。
-
-## 已解决：Q-013 首发是否支持 MCP 或其他远程扩展（2026-11-29）
-
-`v1.0.0` 暂不提供本机 `stdio` MCP 与远程 HTTP/SSE/WebSocket MCP 扩展，统一延后至 `v1.1` 完成同等沙箱隔离与动态工具清单权限模型后再开放。详见后端定案 §三。
-
-## 已解决：Q-014 网络失败或停止后，哪些请求允许自动重试（2026-11-29）
-
-底层自动退避重试严格限定于模型瞬断/429（无外部副作用前）与纯只读内置工具（`fetch`、`websearch`）超时；任何 `shell` 或可能包含外部写副作用的操作一旦进入 `OutcomeUnknown`，即便在 `Bypass` 档位下也严禁引擎静默自动重放，一律挂起产生 Attention 由人工确认下一步。详见后端定案 §五。
-
-## 已解决：Q-015 项目内容外发控制与工作区权限分级（2026-11-29）
-
-不做重型内容防泄漏（DLP）承诺；采用 **“OS 物理沙箱硬边界 × Workspace 3 档可切换审批模式（`Plan` 只读 / `Ask` 默认常规直通+敏感与外发询问 / `Bypass` 沙箱内免弹窗自治）”**，并将 `fetch`/`websearch` 读取权限与 `shell` 外发写权限严格解耦，界面集中公示已启用外部服务，任务流内联展示透明可读审批卡（支持“本工作区记住此类操作”）。详见前后端定案文档。
-
-## 已解决：Q-016 工作区执行授权是否跨任务和重启持续有效（2026-11-16 / 2026-11-20）
-
-工作区授权跨任务与重启持续有效；合格 Linux 环境安装后，Workspace 初始化通过 `SystemInitialization` 自动建立当前边界内的 `WorkspaceWrite × Enabled` 基线。见 `docs/decisions/2026-11-16-workspace-scoped-sandbox-authority.md` 与 `docs/decisions/2026-11-20-workspace-default-execution-capability.md`。
-
-## 已解决：Q-017 Parent 是否可以在已有权限内给 Child 分配能力（2026-11-16）
-
-Parent 可在自身当前权限上限内明确分配给直接 Child，超出上限时向用户升级。见 `docs/decisions/2026-11-16-workspace-scoped-sandbox-authority.md`。
-
-## 已解决：Q-018 用户撤销 Child 权限后，Parent 能否再次授予（2026-11-16）
-
-用户撤销决定仅能由用户显式重新授权解除，Parent 不能自行恢复或重新授予。见 `docs/decisions/2026-11-16-workspace-scoped-sandbox-authority.md`。
-
-## 已解决：Q-019 独立验证运行命令的项目环境（2026-11-16）
-
-采用受控用户数据目录下的沙箱临时副本方案（包含获准未提交改动，不修改原工作区成果，网络不超出当前工作区授权，结束即清理临时副本并保留验证证据）。见 `docs/decisions/2026-11-16-independent-verification-command-environment.md`。
+- Arbor is an open-source project (MIT) targeting Linux first as a local single-user coding agent, shipping self-contained `x64` and `arm64` release bundles alongside an official one-command installer and environment setup script.
+- First release delivers full coding-agent capabilities: file operations, strictly isolated process execution, controlled networking, builds, tests, controlled local dev preview, independent verification, stop, and crash recovery. Arbor never provides an unsandboxed bare-metal mode and does not ship a chat-only product mode.
+- Real model configuration is mandatory (missing configuration or failed connectivity checks block task startup). Users manage multi-protocol models and optional search credentials continuously from workbench Settings, and fake providers are never used to represent product capabilities.
+- Both the Web workbench and CLI user prompts natively support English / Simplified Chinese switching in `v1.0.0`, without leaking raw internal enum or ticket codes.
 
 ---
 
-## 已裁决闭合的 Design Gaps（v2.0 设计链一致性核对，2026-12-02）
+## Resolved: Q-001 Public Upgrade Baseline Version (2026-11-29)
 
-> 项目负责人已于 2026-12-02 对 `R1-01` 与 `R1-02` 作出正式裁决并落入 `docs/design/03-detailed-implementation-design.md`（v2.0），决策档案见 [`docs/decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md`](decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md)。当前待人工裁决的 Design Gap 为 **0 项**。
+The first public release is **`v1.0.0`**, whose final SQLite schema (Schema `59`, tracked in `arbor_release_lineage`) establishes the public user database upgrade baseline. Pre-release development schemas are excluded from ordinary user auto-migration commitments. Subsequent releases from `v1.0.0` onward automatically back up the SQLite database and `.blobs` before startup migration or `arbor upgrade` (retaining the latest 5 backups up to 30 days by default), preserving the original database and backup on failure while blocking startup with recovery instructions. See [`docs/decisions/2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md) §1.
 
-### 已解决：Design Gap R1-01（`DeliverableId` 前缀与活跃内部 ID 集合）
+## Resolved: Q-002 Presenting Corrupted or Unprovable Historical Records (2026-11-29)
 
-- **裁决（2026-12-02）**：`docs/design/03-detailed-implementation-design.md` §2.1 对齐生产代码前缀 `del_`（零破坏、无需数据迁移），并补齐活跃内部事件与证据标识符集合（`MessageId`、`ProviderTurnId`、`ToolInvocationId`、`EventId`、`EvidenceId`、`ArtifactId`、`DecisionId`、`PermissionGrantId`）。
+Fail closed and mark affected `Work` items as **Read-Only Sealed (`SealedReadOnly`)**, preserving original records and audit trails intact. The UI provides a one-click action to create a replacement `Work` from the original goal and strictly prohibits further external side effects on corrupted records. See the backend and frontend decision records.
 
-### 已解决：Design Gap R1-02（自动备份清单文件名）
+## Resolved: Q-003 Handling Legacy Projects Without Provable Resource Origin (2026-11-29)
 
-- **裁决（2026-12-02）**：`docs/design/03-detailed-implementation-design.md` §7.2 对齐生产代码（`apps/single-workspace/src/maintenance/backup-manager.ts`）与 [`docs/guides/BACKUP_RESTORE.md`](guides/BACKUP_RESTORE.md) 统一使用的 `backup.json`。
+Legacy Projects default to **read-only**, never silently restoring old directory permissions. Users can re-select a real host directory in the UI to establish a fresh binding while keeping prior history and audit logs readable under read-only mode. See the backend and frontend decision records.
+
+## Resolved: Q-004 Public Provider Support Matrix Granularity (2026-11-29)
+
+`v1.0.0` provides four native adapters: OpenAI Responses, OpenAI Chat Completions-compatible endpoints (DeepSeek, Qwen, OpenRouter, etc.), Anthropic Messages, and Google Gemini. Each protocol family qualifies at least one flagship model with real L3 evidence labeled **Verified**; custom or newly released models that pass live connectivity checks outside the official L3 list are clearly marked **Experimental** and permitted after explicit user confirmation. See the backend and frontend decision records §1 and §4.
+
+## Resolved: Q-005 Installer Auto-Update Policy (2026-11-29)
+
+`v1.0.0` performs no silent background daemon self-replacement and no default background telemetry. Upgrades are user-initiated via CLI `arbor upgrade` (with automatic pre-upgrade stop and backup) or the manual **Check for Updates** button and guidance in Web Settings. See the backend and frontend decision records.
+
+## Resolved: Q-006 Open-Source License — MIT (2026-11-14)
+
+The project owner selected the MIT license on 2026-11-14 (historical record: `git:0a6b0e39:docs/decisions/2026-11-14-mit-license.md`). Release bundles must include Arbor's MIT license along with licenses for the bundled runtime and third-party dependencies.
+
+## Resolved: Q-007 First-Run Model Setup & Ongoing Management (2026-11-14; Extended 2026-11-29)
+
+First-run flow: select protocol family and real model → verify live connectivity → persist to private local credentials → hot-reload into the workbench. `v1.0.0` Settings adds ongoing multi-model management, switching, and API key rotation. See historical record `git:0a6b0e39:docs/decisions/2026-11-14-first-run-model-setup.md` and [`docs/decisions/2026-11-29-v1-frontend-product-decisions.md`](decisions/2026-11-29-v1-frontend-product-decisions.md) §1.
+
+## Resolved: Q-008 Strict Isolation With Controlled Networking (2026-11-14)
+
+First release retains strict OS isolation while supporting controlled networked development—neither unsandboxed local execution nor disabling networking as a substitute for isolation is accepted. See historical records `git:0a6b0e39:docs/decisions/2026-11-14-strict-isolation-with-network.md` and `git:0a6b0e39:docs/decisions/2026-11-15-workspace-isolation-priority.md`.
+
+## Resolved: Q-009 Concrete Network Support Scope (2026-11-29)
+
+Formally approved **Linux Workspace Network V2**: `v1.0.0` supports same-sandbox loopback TCP and sandbox-private path Unix domain sockets, public HTTPS (IPv4/IPv6 + host trusted upstream proxy chaining) and public package-registry HTTP `:80`, per-project controlled HTTPS Git credentials (never forwarding host `~/.ssh`), and controlled local dev preview port forwarding. Raw Git SSH (`:22`) and explicit host/corporate intranet allowlisting are deferred to `v1.1`. See [`docs/decisions/2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md) §2.
+
+## Resolved: Q-010 Built-In Tool Surface for First Release (2026-11-29)
+
+`v1.0.0` ships 10 local core tools (`read`, `write`, `edit`, `patch`, `delete`, `move`, `list`, `glob`, `grep`, `shell`) plus 2 built-in network tools (public read-only `fetch` and optional user-keyed `websearch`), while closing exposure of unbacked dynamic custom project tools (`GAP-TOOL-01`). See backend decision record §3.
+
+## Resolved: Q-011 Live Web Search and Page Fetching (2026-11-29)
+
+Included in `v1.0.0`: built-in unauthenticated public read-only `fetch` (blocking intranet/host/`file://` and re-validating every redirect hop) and optional `websearch` (no bundled shared API key; enabled once the user configures their own search provider key, transparently disclosing data destination and validating fetched result URLs independently). See backend and frontend decision records.
+
+## Resolved: Q-012 User Dev Preview vs. Autonomous Agent Browser (2026-11-29)
+
+Split into two decisions: (1) **User-facing local dev preview in the user's own browser is included in `v1.0.0`** (one-way mapping of a specified sandbox port to an isolated `127.0.0.1` origin supporting HTTP and HMR WebSockets, torn down automatically on stop); (2) **Autonomous browser automation for agents driving external websites is deferred to `v1.1+`**. See backend and frontend decision records.
+
+## Resolved: Q-013 MCP and Remote Extensions (2026-11-29)
+
+`v1.0.0` defers local `stdio` MCP and remote HTTP/SSE/WebSocket MCP extensions to `v1.1`, pending equivalent sandbox isolation and dynamic tool-manifest permission governance. See backend decision record §3.
+
+## Resolved: Q-014 Automatic Retry Boundary After Network Failures or Stops (2026-11-29)
+
+Automatic backoff retries are strictly confined to transient model errors/429s (before external side effects) and read-only built-in tools (`fetch`, `websearch`). Any `shell` command or potentially mutating external action entering `OutcomeUnknown` is never silently replayed—even in `Bypass` mode—and always suspends with an Attention item for human confirmation. See backend decision record §5.
+
+## Resolved: Q-015 Outbound Data Control & Workspace Permission Tiers (2026-11-29)
+
+Rather than claiming heavy DLP inspection, Arbor combines a **hard Linux OS sandbox boundary × 3-tier switchable Workspace approval mode (`Plan` read-only / `Ask` default routine-pass + prompt on sensitive or outbound writes / `Bypass` prompt-free autonomy inside the OS sandbox)**. `fetch`/`websearch` read authority is decoupled from `shell` outbound write authority, enabled external services are surfaced in Settings, and inline approval cards display transparent unredacted context (with *"Remember for this Workspace"*). See backend and frontend decision records.
+
+## Resolved: Q-016 Persistence of Workspace Execution Grants Across Tasks & Restarts (2026-11-16 / 2026-11-20)
+
+Workspace execution grants persist across tasks and restarts. On qualified Linux hosts, Workspace initialization establishes the bounded `WorkspaceWrite × Enabled` baseline via `SystemInitialization`. See historical records `git:0a6b0e39:docs/decisions/2026-11-16-workspace-scoped-sandbox-authority.md` and `git:0a6b0e39:docs/decisions/2026-11-20-workspace-default-execution-capability.md`.
+
+## Resolved: Q-017 Parent Capability Delegation Within Ceiling (2026-11-16)
+
+A Parent Workspace may explicitly allocate capabilities to a direct Child within the Parent's own current ceiling; requests exceeding that ceiling escalate to the user. See historical record `git:0a6b0e39:docs/decisions/2026-11-16-workspace-scoped-sandbox-authority.md`.
+
+## Resolved: Q-018 Re-Granting After User Revocation of a Child Workspace (2026-11-16)
+
+User revocations remain in effect until explicitly reversed by the user; a Parent Workspace cannot restore or re-grant revoked Child capabilities. See historical record `git:0a6b0e39:docs/decisions/2026-11-16-workspace-scoped-sandbox-authority.md`.
+
+## Resolved: Q-019 Command Environment for Independent Verification (2026-11-16)
+
+Independent verification runs against a sandboxed temporary copy under the controlled user data directory (`${ARBOR_DATA_DIR}/verification-runs`), including approved uncommitted edits, without modifying the source Workspace, respecting the Workspace's network boundary, cleaning up the temporary copy upon completion, and retaining verification evidence. See historical record `git:0a6b0e39:docs/decisions/2026-11-16-independent-verification-command-environment.md`.
+
+---
+
+## Resolved & Closed Design Gaps (`v2.0` Design-Chain Consistency Audit, 2026-12-02)
+
+> On 2026-12-02, the Manual Governor formally resolved `R1-01` and `R1-02` into `docs/design/03-detailed-implementation-design.md` (`v2.0`). See [`docs/decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md`](decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md). Open Design Gaps awaiting manual governance: **`0`**.
+
+### Resolved: Design Gap R1-01 (`DeliverableId` Prefix & Active Internal ID Set)
+
+- **Resolution (2026-12-02):** Aligned `docs/design/03-detailed-implementation-design.md` §2.1 to the production prefix `del_` (zero breaking change, no data migration) and explicitly documented the active internal event/evidence identifier set (`MessageId`, `ProviderTurnId`, `ToolInvocationId`, `EventId`, `EvidenceId`, `ArtifactId`, `DecisionId`, `PermissionGrantId`).
+
+### Resolved: Design Gap R1-02 (Automatic Backup Manifest Filename)
+
+- **Resolution (2026-12-02):** Aligned `docs/design/03-detailed-implementation-design.md` §7.2 to `backup.json`, matching production code (`apps/single-workspace/src/maintenance/backup-manager.ts`) and [`docs/guides/BACKUP_RESTORE.md`](guides/BACKUP_RESTORE.md).

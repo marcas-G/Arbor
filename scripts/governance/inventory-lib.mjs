@@ -25,7 +25,7 @@ export function classify(path) {
     path === "docs/reports/ENGINEERING_HEALTH.md"
   )
     return "engineering-governance";
-  if (path.startsWith("docs/") || /^(README|FIRST-RELEASE)\.md$/.test(path))
+  if (path.startsWith("docs/") || /^(README|FIRST_RELEASE)\.md$/.test(path))
     return "documentation";
   if (path.startsWith("scripts/") || path.startsWith(".github/"))
     return "engineering-tool";
