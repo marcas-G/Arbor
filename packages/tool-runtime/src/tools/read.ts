@@ -199,6 +199,7 @@ export const readExecutor: ToolExecutor = {
             slice,
             startLine,
           );
+          const nextOffset = sliceTruncated ? offset + slice.length : undefined;
           const fullPayload = {
             text: slice,
             numberedText,
@@ -206,6 +207,7 @@ export const readExecutor: ToolExecutor = {
             endLine,
             totalLines,
             truncated: sliceTruncated,
+            ...(nextOffset !== undefined ? { nextOffset } : {}),
             byteSize,
           };
           return {
@@ -225,6 +227,11 @@ export const readExecutor: ToolExecutor = {
                   sliceTruncated ||
                   boundedText.truncated ||
                   boundedNumbered.truncated;
+                const resumeOffset =
+                  nextOffset ??
+                  (truncated
+                    ? Math.min(content.length, offset + boundedText.text.length)
+                    : undefined);
                 return {
                   value: {
                     text: boundedText.text,
@@ -233,6 +240,12 @@ export const readExecutor: ToolExecutor = {
                     endLine,
                     totalLines,
                     truncated,
+                    ...(resumeOffset !== undefined && truncated
+                      ? {
+                          nextOffset: resumeOffset,
+                          paginationHint: `Truncated (lines ${startLine}-${endLine} of ${totalLines}). Pass offset=${resumeOffset} to read further.`,
+                        }
+                      : {}),
                     byteSize,
                   },
                   truncated,

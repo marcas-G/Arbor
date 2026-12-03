@@ -274,4 +274,41 @@ describe("canonical tool observation evidence codec", () => {
       }),
     ).toMatchObject({ _tag: "Failure", failureCode: "ResultRefMismatch" });
   });
+
+  it("trims oversized inline observation text to fit the SQLite 16384-byte observation_json guard", async () => {
+    const codec = await import("../src/tool-observation-evidence-codec.js");
+    const largeText = `${'line "quoted"\n'.repeat(1400)}tail`;
+    const resultRef = "art_018f2b3c-4d5e-7abc-8def-0123456789a1";
+    const encoded = codec.encodeToolObservationEvidenceWithinByteLimit(
+      {
+        settlement: { _tag: "Success" },
+        observation: {
+          _tag: "Success",
+          resultRef,
+          observation: { text: largeText, truncated: false },
+        },
+        resultRef,
+      },
+      16_384,
+    );
+    expect(encoded._tag).toBe("Encoded");
+    if (encoded._tag !== "Encoded") return;
+    expect(encoded.evidence.bytes.byteLength).toBeLessThanOrEqual(16_384);
+    expect(encoded.evidence.observation._tag).toBe("Success");
+    if (encoded.evidence.observation._tag === "Success") {
+      expect(encoded.evidence.observation.observation.truncated).toBe(true);
+      expect(
+        encoded.evidence.observation.observation.text.length,
+      ).toBeGreaterThan(0);
+    }
+    expect(
+      decodeToolObservationEvidence({
+        formatVersion: encoded.evidence.formatVersion,
+        bytes: encoded.evidence.bytes,
+        sha256: encoded.evidence.sha256,
+        settlement: { _tag: "Success" },
+        resultRef,
+      })._tag,
+    ).toBe("Decoded");
+  });
 });

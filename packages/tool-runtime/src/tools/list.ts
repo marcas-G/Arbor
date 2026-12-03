@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Effect } from "effect";
 import {
@@ -9,6 +9,7 @@ import type { ToolExecutionResult, ToolExecutor } from "../runtime.js";
 import { resolveExistingWithin } from "../safe-path.js";
 import { resolveSandboxTarget } from "../sandbox-target.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
+import { DEFAULT_IGNORED_DIRECTORIES } from "./filesystem-walk.js";
 
 const MAX_ENTRIES = 500;
 
@@ -22,15 +23,27 @@ const walk = (
   if (depth > maxDepth || out.length >= MAX_ENTRIES) {
     return;
   }
-  for (const entry of readdirSync(current)) {
+  const names = readdirSync(current).sort();
+  for (const entry of names) {
     if (out.length >= MAX_ENTRIES) {
       return;
     }
+    if (DEFAULT_IGNORED_DIRECTORIES.has(entry)) {
+      continue;
+    }
     const absolute = join(current, entry);
-    const safeAbsolute = resolveExistingWithin(root, relative(root, absolute));
+    let safeAbsolute: string;
+    let stat: ReturnType<typeof statSync>;
+    try {
+      const linkStat = lstatSync(absolute);
+      safeAbsolute = resolveExistingWithin(root, relative(root, absolute));
+      stat = linkStat.isSymbolicLink() ? statSync(safeAbsolute) : linkStat;
+    } catch {
+      // Skip broken or out-of-sandbox symlinks without aborting the listing.
+      continue;
+    }
     const rel = relative(root, absolute);
     const portableRel = rel.replaceAll("\\", "/");
-    const stat = statSync(safeAbsolute);
     out.push(stat.isDirectory() ? `${portableRel}/` : portableRel);
     if (stat.isDirectory()) {
       walk(root, safeAbsolute, depth + 1, maxDepth, out);

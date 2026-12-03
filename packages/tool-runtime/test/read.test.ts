@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
-import { readExecutor } from "../src/index.js";
+import { listExecutor, readExecutor } from "../src/index.js";
 import { executeFsTool, fsToolSandbox } from "./fs-tool-harness.js";
 
 const root = mkdtempSync(join(tmpdir(), "arbor-read-"));
@@ -71,5 +71,56 @@ describe("read tool", () => {
       );
       expect(result.settlement._tag).toBe("ExpectedFailure");
     }),
+  );
+
+  it.effect(
+    "returns nextOffset pagination metadata when read slice is truncated",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* executeRead(
+          '{"target":{"mount":"workspace","path":"a.txt"},"offset":0,"limit":5}',
+        );
+        expect(result.settlement._tag).toBe("Success");
+        const parsed = JSON.parse(result.observation.text) as {
+          readonly truncated: boolean;
+          readonly nextOffset?: number;
+        };
+        expect(parsed.truncated).toBe(true);
+        expect(parsed.nextOffset).toBe(5);
+      }),
+  );
+
+  it.effect(
+    "list skips .venv and out-of-root symlinks instead of failing the entire directory listing",
+    () =>
+      Effect.gen(function* () {
+        const listRoot = mkdtempSync(join(tmpdir(), "arbor-list-venv-"));
+        mkdirSync(join(listRoot, ".venv", "bin"), { recursive: true });
+        mkdirSync(join(listRoot, "src"), { recursive: true });
+        writeFileSync(join(listRoot, "src", "app.py"), "print('ok')\n");
+        symlinkSync(
+          "/usr/bin/python3",
+          join(listRoot, ".venv", "bin", "python"),
+        );
+        symlinkSync("/etc/hosts", join(listRoot, "external-symlink"));
+        const result = yield* executeFsTool(
+          listExecutor,
+          {
+            toolName: "list",
+            toolVersion: "1",
+            argumentsJson:
+              '{"target":{"mount":"workspace","path":"."},"depth":2}',
+          },
+          fsToolSandbox(listRoot, "ReadOnly"),
+        );
+        expect(result.settlement._tag).toBe("Success");
+        const parsed = JSON.parse(result.observation.text) as {
+          readonly entries: ReadonlyArray<string>;
+        };
+        expect(parsed.entries).toContain("src/");
+        expect(parsed.entries).toContain("src/app.py");
+        expect(parsed.entries.some((e) => e.startsWith(".venv"))).toBe(false);
+        expect(parsed.entries).not.toContain("external-symlink");
+      }),
   );
 });

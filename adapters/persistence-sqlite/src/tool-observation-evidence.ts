@@ -23,7 +23,7 @@ import {
 } from "./repository-error.js";
 import {
   decodeToolObservationEvidence,
-  encodeToolObservationEvidence,
+  encodeToolObservationEvidenceWithinByteLimit,
 } from "./tool-observation-evidence-codec.js";
 
 interface EvidenceInvocationRow {
@@ -631,7 +631,7 @@ export const ToolObservationEvidenceStoreLive: Layer.Layer<
               observation = { ...observation, resultRef };
             }
           }
-          const encoded = encodeToolObservationEvidence({
+          const encoded = encodeToolObservationEvidenceWithinByteLimit({
             observation,
             settlement: candidate.settlement,
             resultRef,
@@ -641,6 +641,7 @@ export const ToolObservationEvidenceStoreLive: Layer.Layer<
               replayFailure(invocationId, encoded.failureCode),
             );
           }
+          observation = encoded.evidence.observation;
           yield* validateArtifactRef(invocationId, resultRef);
           if (observation._tag === "ReconciledNoEffect") {
             yield* verifyReconciledNoEffect(
