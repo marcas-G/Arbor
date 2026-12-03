@@ -14,7 +14,7 @@
   <a href="https://github.com/marcas-G/Arbor/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcas-G/Arbor/ci.yml?branch=master&amp;style=flat-square&amp;label=CI" alt="Arbor CI" /></a>
   <a href="https://github.com/marcas-G/Arbor/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcas-G/Arbor/codeql.yml?branch=master&amp;style=flat-square&amp;label=CodeQL" alt="CodeQL" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f6a4b?style=flat-square" alt="License: MIT" /></a>
-  <a href="https://github.com/marcas-G/Arbor/releases"><img src="https://img.shields.io/github/v/release/marcas-G/Arbor?style=flat-square&amp;label=Release&amp;color=2b5b78" alt="GitHub Release" /></a>
+  <a href="https://github.com/marcas-G/Arbor/releases/latest"><img src="https://img.shields.io/github/v/release/marcas-G/Arbor?style=flat-square&amp;label=Release&amp;color=2b5b78" alt="GitHub Release" /></a>
 </p>
 
 <p>
@@ -27,6 +27,18 @@
   <a href="#权限模式">权限模式</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#文档">文档</a>
+</p>
+
+<br />
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/arbor-workbench-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/arbor-workbench-light.png" />
+    <img src="docs/assets/arbor-workbench-light.png" alt="Arbor 工作台界面：展示根工作区协同多个隔离并行子工作区、Plan/Ask/Bypass 权限模式切换以及独立验证结果摘要" width="880" />
+  </picture>
+  <br />
+  <em>Arbor 工作台 — 将工程任务拆分到持久化子工作区并行推进，按工作区配置权限边界，并审阅独立验证通过的变更结果。</em>
 </p>
 
 </div>
@@ -80,7 +92,23 @@
 
 ## 快速开始
 
-**环境要求：** **Linux**（`x64` 或 `arm64`）并安装 **`bwrap`**（Bubblewrap）、**Node.js `24.21.0`**（[`.nvmrc`](.nvmrc)）与 **`pnpm 12.4.2`**（[`package.json`](package.json)）。
+### 安装 Linux 发布版 *（推荐）*
+
+**环境要求：** **Linux**（`x64` 或 `arm64`）并安装 **`bwrap`**（Bubblewrap）。[GitHub Releases](https://github.com/marcas-G/Arbor/releases/latest)（`v1.0.0`）预构建包自带 Node.js 运行时，安装脚本会自动完成 SHA-256 校验与沙箱环境检测。
+
+```bash
+curl -fsSL https://github.com/marcas-G/Arbor/releases/latest/download/install.sh | bash
+arbor open
+```
+
+如需离线或手动校验安装，可从[最新发布页](https://github.com/marcas-G/Arbor/releases/latest)下载 `arbor-1.0.0-linux-x64.tar.gz` 或 `arbor-1.0.0-linux-arm64.tar.gz` 及 `SHA256SUMS`，再通过 `install.sh --archive` 安装。
+
+> [!TIP]
+> 首次启动会自动打开本地浏览器配置向导，连接真实模型服务商（**OpenAI**、**Anthropic**、**Google Gemini**，或 DeepSeek、Qwen、OpenRouter 等 **OpenAI 兼容接口**），通过连通性检测并将凭据私有保存至本地后进入工作台。
+
+### 从源码运行
+
+除 Linux 与 `bwrap` 外，还需 **Node.js `24.21.0`**（[`.nvmrc`](.nvmrc)）与 **`pnpm 12.4.2`**（[`package.json`](package.json)）：
 
 ```bash
 git clone https://github.com/marcas-G/Arbor.git && cd Arbor
@@ -89,23 +117,21 @@ pnpm build && pnpm --filter @arbor/web build
 node scripts/cli/start-user.mjs open
 ```
 
-> [!TIP]
-> 首次启动会自动打开本地浏览器配置向导，连接真实模型服务商（**OpenAI**、**Anthropic**、**Google Gemini**，或 DeepSeek、Qwen、OpenRouter 等 **OpenAI 兼容接口**），通过连通性检测并将凭据私有保存至本地后进入工作台。
-
 <details>
 <summary>更多本地服务与贡献者命令</summary>
 
 ```bash
-# 后台服务生命周期与环境诊断
-node scripts/cli/start-user.mjs start   # 后台启动服务
-node scripts/cli/start-user.mjs status  # 查看运行状态
-node scripts/cli/start-user.mjs stop    # 停止后台服务
-node scripts/cli/start-user.mjs doctor  # 检查 Linux 沙箱与本地环境就绪状态
+# 发布版 CLI 后台服务与环境诊断
+arbor start                             # 后台启动服务
+arbor status                            # 查看运行状态
+arbor stop                              # 停止后台服务
+arbor doctor                            # 检查 Linux 沙箱与本地环境就绪状态
 
-# 前台运行与开发模式
-pnpm start                          # 前台启动服务
-pnpm dev                            # 热重载开发模式
-pnpm check:release                  # 贡献者完整发布验证门禁
+# 源码运行与贡献者命令
+node scripts/cli/start-user.mjs doctor  # 从源码检查 Linux 沙箱与运行环境
+pnpm start                              # 前台启动服务
+pnpm dev                                # 热重载开发模式
+pnpm check:release                      # 贡献者完整发布验证门禁
 ```
 
 </details>
