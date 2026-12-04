@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 export const newId = (prefix) => {
@@ -33,11 +33,15 @@ export const snapshotRepoHashes = (rootDir) => {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(full);
-      } else if (entry.isFile() && statSync(full).isFile()) {
-        const rel = relative(rootDir, full).replaceAll("\\", "/");
-        result[rel] = createHash("sha256")
-          .update(readFileSync(full))
-          .digest("hex");
+      } else if (entry.isFile()) {
+        try {
+          const rel = relative(rootDir, full).replaceAll("\\", "/");
+          result[rel] = createHash("sha256")
+            .update(readFileSync(full))
+            .digest("hex");
+        } catch {
+          // Ignore files removed or inaccessible mid-walk.
+        }
       }
     }
   };

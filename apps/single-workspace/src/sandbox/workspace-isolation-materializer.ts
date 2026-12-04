@@ -1,7 +1,6 @@
 import {
   cpSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -82,12 +81,17 @@ const collectRegularFiles = (
   excludedAbsPrefix?: string,
 ): Map<string, Uint8Array> => {
   const files = new Map<string, Uint8Array>();
-  if (!existsSync(rootDir)) return files;
 
   const walk = (absDir: string, relPrefix: string): void => {
-    const entries = readdirSync(absDir, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    );
+    const entries = (() => {
+      try {
+        return readdirSync(absDir, { withFileTypes: true }).sort((a, b) =>
+          a.name.localeCompare(b.name),
+        );
+      } catch {
+        return [];
+      }
+    })();
     for (const entry of entries) {
       if (IGNORED_SOURCE_ENTRIES.has(entry.name)) continue;
       const absPath = join(absDir, entry.name);
@@ -100,16 +104,14 @@ const collectRegularFiles = (
       }
       const relPath =
         relPrefix.length === 0 ? entry.name : posix.join(relPrefix, entry.name);
-      let stat: ReturnType<typeof lstatSync>;
-      try {
-        stat = lstatSync(absPath);
-      } catch {
-        continue;
-      }
-      if (stat.isDirectory()) {
+      if (entry.isDirectory()) {
         walk(absPath, relPath);
-      } else if (stat.isFile()) {
-        files.set(relPath, new Uint8Array(readFileSync(absPath)));
+      } else if (entry.isFile()) {
+        try {
+          files.set(relPath, new Uint8Array(readFileSync(absPath)));
+        } catch {
+          // Ignore disappeared or unreadable files during snapshot collection.
+        }
       }
     }
   };
