@@ -397,5 +397,55 @@ describe.skipIf(process.platform !== "linux")(
       expect(await readdir(copy.rootPath)).toEqual(["src"]);
       await copy.dispose();
     });
+
+    it("excludes Python/Rust virtualenv and cache directories (including .venv escaping symlinks) from capture", async () => {
+      const input = await fixture();
+      await mkdir(join(input.sourceDirectory, "src"));
+      await writeFile(
+        join(input.sourceDirectory, "src", "app.py"),
+        "def ok():\n    return 1\n",
+      );
+      await mkdir(join(input.sourceDirectory, ".venv", "bin"), {
+        recursive: true,
+      });
+      await symlink(
+        "/usr/bin/python3",
+        join(input.sourceDirectory, ".venv", "bin", "python"),
+      );
+      for (const dir of [
+        "venv",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".tox",
+        ".eggs",
+        "target",
+      ]) {
+        await mkdir(join(input.sourceDirectory, dir), { recursive: true });
+        await writeFile(
+          join(input.sourceDirectory, dir, "artifact.tmp"),
+          "ignored\n",
+        );
+      }
+      const copy = await createVerificationInputCopy({
+        ...input,
+        limits: {
+          maxEntries: 10,
+          maxBytes: 1024 * 1024,
+          maxDepth: 16,
+          timeoutMs: 30_000,
+        },
+      });
+      const manifest = JSON.parse(copy.manifestJson) as {
+        entries: Array<{ path: string }>;
+      };
+      expect(manifest.entries.map((entry) => entry.path)).toEqual([
+        "src",
+        "src/app.py",
+      ]);
+      expect(await readdir(copy.rootPath)).toEqual(["src"]);
+      await copy.dispose();
+    });
   },
 );

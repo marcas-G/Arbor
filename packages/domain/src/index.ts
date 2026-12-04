@@ -36,6 +36,7 @@ export * from "./session.js";
 export * from "./snapshot-identity.js";
 export * from "./verification.js";
 export * from "./verification-sandbox-binding.js";
+export * from "./w2w-protocol.js";
 export * from "./windows-operator-trust-v1.js";
 export * from "./work.js";
 export * from "./workspace.js";

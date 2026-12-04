@@ -11,10 +11,12 @@ import {
   Clock,
   CommandStore,
   ControlApprovalStore,
+  CurrentSandboxAuthoritySnapshotPort,
   DecisionRequestStore,
   DeliverableRepository,
   DependencyRepository,
   DomainEventJournal,
+  ExecutionScheduler,
   FormationFulfillmentStore,
   FormationProposalStore,
   IdGenerator,
@@ -69,6 +71,13 @@ import {
   verificationWaitEligibilityHandler,
 } from "./control-actions/verification.js";
 import {
+  cancelChildWorkHandler,
+  guideChildHandler,
+  reviewDeliveryHandler,
+  type W2WActionDependencies,
+} from "./control-actions/w2w.js";
+import { escalateHandler } from "./control-actions/w2w-escalate.js";
+import {
   type AcceptResultDependencies,
   acceptResultHandler,
   type ClaimCompletionDependencies,
@@ -113,6 +122,13 @@ export {
 export type { SendMessageDependencies } from "./control-actions/send-message.js";
 export type { VerificationActionDependencies } from "./control-actions/verification.js";
 export {
+  cancelChildWorkHandler,
+  guideChildHandler,
+  reviewDeliveryHandler,
+  type W2WActionDependencies,
+} from "./control-actions/w2w.js";
+export { escalateHandler } from "./control-actions/w2w-escalate.js";
+export {
   type AcceptResultDependencies,
   acceptResultHandler,
   type ClaimCompletionDependencies,
@@ -143,7 +159,12 @@ export const makeSingleWorkspaceControlActionHandlers = (
     Partial<Pick<UpdatePlanDependencies, "plans">> &
     Partial<Pick<SelectCurrentWorkDependencies, "decisions">> &
     Partial<WorkspacePlacementDependencies> &
-    Partial<Pick<AllocateWorkspaceSandboxDependencies, "authorizations">> &
+    Partial<
+      Pick<
+        AllocateWorkspaceSandboxDependencies,
+        "authorizations" | "currentAuthoritySnapshot"
+      >
+    > &
     Partial<Pick<AcceptResultDependencies, "acceptances">> &
     Partial<
       Pick<
@@ -169,7 +190,12 @@ export const makeSingleWorkspaceControlActionHandlers = (
         ResolveWorkBlockerActionDependencies,
         "blockers" | "loopSteps" | "providerTurns" | "ids" | "sessionWrites"
       >
-    >,
+    > &
+    Partial<Pick<W2WActionDependencies, "scheduler">> &
+    Partial<{
+      w2wWaits: W2WActionDependencies["waits"];
+      w2wInbox: W2WActionDependencies["inbox"];
+    }>,
 ): ReadonlyArray<AgentActionHandler> => {
   const handlers: AgentActionHandler[] = [
     sendMessageHandler(dependencies),
@@ -178,6 +204,7 @@ export const makeSingleWorkspaceControlActionHandlers = (
     proposeChildWorkspaceHandler(dependencies),
     declareDependencyHandler(dependencies),
     produceDeliverableHandler(dependencies),
+    escalateHandler(dependencies),
   ];
   if (
     dependencies.blockers !== undefined &&
@@ -210,7 +237,10 @@ export const makeSingleWorkspaceControlActionHandlers = (
         verifications: dependencies.waitVerifications,
         tx: dependencies.tx,
         blockedWaitEnabled: handlers.some(
-          (handler) => handler.action === "ResolveWorkBlocker",
+          (handler) =>
+            handler.action === "ResolveWorkBlocker" ||
+            handler.action === "Escalate" ||
+            handler.action === "GuideChild",
         ),
       }),
     );
@@ -244,6 +274,89 @@ export const makeSingleWorkspaceControlActionHandlers = (
           ? {}
           : { acceptances: dependencies.acceptances }),
         works: dependencies.works,
+        workspaces: dependencies.workspaces,
+        blobs: dependencies.blobs,
+        tx: dependencies.tx,
+        clock: dependencies.clock,
+      }),
+      guideChildHandler({
+        placement,
+        gateway: dependencies.gateway,
+        ...(dependencies.commandHandlerRegistry === undefined
+          ? {}
+          : { commandHandlerRegistry: dependencies.commandHandlerRegistry }),
+        ...(dependencies.commandReceipts === undefined
+          ? {}
+          : { commandReceipts: dependencies.commandReceipts }),
+        works: dependencies.works,
+        workspaces: dependencies.workspaces,
+        blobs: dependencies.blobs,
+        ...(dependencies.w2wWaits !== undefined
+          ? { waits: dependencies.w2wWaits }
+          : dependencies.waits !== undefined
+            ? { waits: dependencies.waits }
+            : {}),
+        ...(dependencies.w2wInbox === undefined
+          ? {}
+          : { inbox: dependencies.w2wInbox }),
+        ...(dependencies.scheduler === undefined
+          ? {}
+          : { scheduler: dependencies.scheduler }),
+        tx: dependencies.tx,
+        clock: dependencies.clock,
+      }),
+      reviewDeliveryHandler({
+        placement,
+        gateway: dependencies.gateway,
+        ...(dependencies.commandHandlerRegistry === undefined
+          ? {}
+          : { commandHandlerRegistry: dependencies.commandHandlerRegistry }),
+        ...(dependencies.commandReceipts === undefined
+          ? {}
+          : { commandReceipts: dependencies.commandReceipts }),
+        ...(dependencies.acceptances === undefined
+          ? {}
+          : { acceptances: dependencies.acceptances }),
+        works: dependencies.works,
+        workspaces: dependencies.workspaces,
+        blobs: dependencies.blobs,
+        ...(dependencies.w2wWaits !== undefined
+          ? { waits: dependencies.w2wWaits }
+          : dependencies.waits !== undefined
+            ? { waits: dependencies.waits }
+            : {}),
+        ...(dependencies.w2wInbox === undefined
+          ? {}
+          : { inbox: dependencies.w2wInbox }),
+        ...(dependencies.scheduler === undefined
+          ? {}
+          : { scheduler: dependencies.scheduler }),
+        tx: dependencies.tx,
+        clock: dependencies.clock,
+      }),
+      cancelChildWorkHandler({
+        placement,
+        gateway: dependencies.gateway,
+        ...(dependencies.commandHandlerRegistry === undefined
+          ? {}
+          : { commandHandlerRegistry: dependencies.commandHandlerRegistry }),
+        ...(dependencies.commandReceipts === undefined
+          ? {}
+          : { commandReceipts: dependencies.commandReceipts }),
+        works: dependencies.works,
+        workspaces: dependencies.workspaces,
+        blobs: dependencies.blobs,
+        ...(dependencies.w2wWaits !== undefined
+          ? { waits: dependencies.w2wWaits }
+          : dependencies.waits !== undefined
+            ? { waits: dependencies.waits }
+            : {}),
+        ...(dependencies.w2wInbox === undefined
+          ? {}
+          : { inbox: dependencies.w2wInbox }),
+        ...(dependencies.scheduler === undefined
+          ? {}
+          : { scheduler: dependencies.scheduler }),
         tx: dependencies.tx,
         clock: dependencies.clock,
       }),
@@ -261,6 +374,11 @@ export const makeSingleWorkspaceControlActionHandlers = (
           workspaces: dependencies.workspaces,
           authorizations: dependencies.authorizations,
           placement,
+          ...(dependencies.currentAuthoritySnapshot === undefined
+            ? {}
+            : {
+                currentAuthoritySnapshot: dependencies.currentAuthoritySnapshot,
+              }),
           clock: dependencies.clock,
           tx: dependencies.tx,
         }),
@@ -416,6 +534,10 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
       );
       const controlApprovals =
         yield* Effect.serviceOption(ControlApprovalStore);
+      const currentAuthoritySnapshot = yield* Effect.serviceOption(
+        CurrentSandboxAuthoritySnapshotPort,
+      );
+      const scheduler = yield* Effect.serviceOption(ExecutionScheduler);
       return SingleWorkspaceControlActionHandlers.of(
         makeSingleWorkspaceControlActionHandlers({
           gateway,
@@ -494,6 +616,12 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
           ...(Option.isSome(controlApprovals)
             ? { approvals: controlApprovals.value }
             : {}),
+          ...(Option.isSome(currentAuthoritySnapshot)
+            ? { currentAuthoritySnapshot: currentAuthoritySnapshot.value }
+            : {}),
+          ...(Option.isSome(scheduler) ? { scheduler: scheduler.value } : {}),
+          w2wWaits: waits,
+          w2wInbox: inbox,
           ...(qualificationProbes.bindingAttention === undefined
             ? {}
             : {

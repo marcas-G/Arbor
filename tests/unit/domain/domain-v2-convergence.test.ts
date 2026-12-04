@@ -511,7 +511,14 @@ describe("v2.0 domain convergence (BE-P0-15 / BE-P0-16 / BE-P0-17 / BE-P1-02)", 
             }),
         },
         workspaces: {
-          findById: () => Effect.succeed(Option.some(child)),
+          findById: (id) =>
+            Effect.succeed(
+              id === ROOT_WS
+                ? Option.some(makeRootWorkspace())
+                : id === CHILD_WS
+                  ? Option.some(child)
+                  : Option.none(),
+            ),
           clearCurrentWorkIfRevision: () =>
             Effect.sync(() => {
               clearedCurrentWorkCalled = true;

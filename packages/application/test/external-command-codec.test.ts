@@ -656,4 +656,67 @@ describe("Workspace sandbox human wire commands", () => {
       CommandInputContractRegistry.lookup("BindWorkspaceSandboxPolicy"),
     ).toBeUndefined();
   });
+
+  it("accepts internal AcceptWorkOutcome with ChangesetDeliverable and SettleExecution with CognitiveEscalation", () => {
+    const acceptContract =
+      CommandInputContractRegistry.lookup("AcceptWorkOutcome");
+    expect(acceptContract).toBeDefined();
+    expect(
+      acceptContract?.decodeInternalPayload({
+        acceptanceId: `acc_${UUID_V7}`,
+        workId: `wrk_${UUID_V7}`,
+        targetWorkRevision: 0,
+        verificationId: `ver_${UUID_V7}`,
+        changeset: {
+          baseSnapshotRef: "sha256:base",
+          headSnapshotRef: "sha256:head",
+          changedPaths: ["src/auth/tokens.py"],
+          diffBlobRef: "blob:diff",
+          withinResponsibilityScope: true,
+          outOfScopePaths: [],
+        },
+        allowOutOfScopeIntegration: false,
+      }).ok,
+    ).toBe(true);
+
+    const settleContract =
+      CommandInputContractRegistry.lookup("SettleExecution");
+    expect(settleContract).toBeDefined();
+    expect(
+      settleContract?.decodeInternalPayload({
+        executionId: `exe_${UUID_V7}`,
+        settlement: {
+          _tag: "Completed",
+          result: {
+            _tag: "Blocked",
+            workId: `wrk_${UUID_V7}`,
+            targetWorkRevision: 0,
+            blockerId: "a".repeat(64),
+            waitFor: { mode: "Any", conditions: [{ _tag: "Manual" }] },
+            request: "Missing upstream fields on Transaction",
+            failedActionRefs: [
+              {
+                executionId: `exe_${UUID_V7}`,
+                providerTurnId: `ptn_${UUID_V7}`,
+                logicalStepNo: 1,
+                repairAttempt: 0,
+                actionIndex: 0,
+                logicalActionId: "act_1",
+                callRef: "call_1",
+                resultRef: "res_1",
+                settlementRef: "stl_1",
+                observationSourceRef: "obs_1",
+                terminalDenial: {
+                  _tag: "CognitiveEscalation",
+                  category: "ContractConflict",
+                  triedSummary:
+                    "Inspected src/core/ledger_types.py; out of scope.",
+                },
+              },
+            ],
+          },
+        },
+      }).ok,
+    ).toBe(true);
+  });
 });

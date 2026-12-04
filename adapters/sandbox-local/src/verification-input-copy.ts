@@ -95,6 +95,15 @@ const contained = (parent: string, child: string): boolean => {
 const DEFAULT_IGNORED_VERIFICATION_ENTRIES: ReadonlySet<string> = new Set([
   ".git",
   "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
+  ".tox",
+  ".eggs",
+  "target",
 ]);
 
 const isExcludedPath = (

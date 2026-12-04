@@ -1,6 +1,6 @@
 import { InputPromotionService } from "@arbor/application";
 import type { AgentExecutionState, Execution, WakeReason } from "@arbor/domain";
-import { executionEpisode } from "@arbor/domain";
+import { executionEpisode, resolveInboxEnvelopeKind } from "@arbor/domain";
 import {
   type AgentLoopStepFence,
   AgentLoopStepStore,
@@ -197,6 +197,7 @@ export const AgentLoopDriverLive = (
               observation,
             );
           let progressedSinceBoundary = false;
+          let mutatedSinceBoundary = false;
           const admitProviderTurn = (
             operationKind: PortableOperationKind,
             compiledRequestHash: string,
@@ -213,6 +214,7 @@ export const AgentLoopDriverLive = (
                 retryCount: 0,
                 chainDepth: 0,
                 durableProgress: progressedSinceBoundary,
+                mutatingProgress: mutatedSinceBoundary,
                 ...(leaseGeneration !== undefined
                   ? { inFlight: "begin" as const, leaseGeneration }
                   : {}),
@@ -220,6 +222,7 @@ export const AgentLoopDriverLive = (
               });
               if (decision === "Continue") {
                 progressedSinceBoundary = false;
+                mutatedSinceBoundary = false;
               }
               return { activity, decision } as const;
             });
@@ -263,7 +266,14 @@ export const AgentLoopDriverLive = (
             turn < MAX_TURNS;
             turn += 1, repairAttempt = 0
           ) {
-            if (loopStepFence !== undefined) {
+            // Only WorkspaceExecution sessions (WorkspacePrimary) own Workspace
+            // Inbox promotion; ExecutionBoundAgentBinding runs (e.g.
+            // IndependentVerifier) use isolated ephemeral sessions and must never
+            // consume Workspace Inbox entries.
+            if (
+              loopStepFence !== undefined &&
+              input.execution.binding._tag === "WorkspaceExecution"
+            ) {
               const pending = yield* tx
                 .transact(inbox.listUnconsumed(input.execution.workspaceId))
                 .pipe(Effect.mapError(failure));
@@ -281,7 +291,7 @@ export const AgentLoopDriverLive = (
               const eligiblePending = workspaceInputExecution
                 ? pending
                 : pending.filter(
-                    (entry) => !entry.entryKey.startsWith("child-result:"),
+                    (entry) => resolveInboxEnvelopeKind(entry) !== "Deliver",
                   );
               for (const selected of selectPendingInputPromotions(
                 eligiblePending,
@@ -389,6 +399,8 @@ export const AgentLoopDriverLive = (
             currentLoopStep = actionProgression.loopStep;
             progressedSinceBoundary =
               progressedSinceBoundary || actionProgression.durableProgress;
+            mutatedSinceBoundary =
+              mutatedSinceBoundary || actionProgression.mutatingProgress;
             const observations = actionProgression.observations;
             const finalization = yield* completeAgentLoopStep({
               input,

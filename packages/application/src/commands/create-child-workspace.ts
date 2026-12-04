@@ -217,8 +217,41 @@ export const makeCreateChildWorkspaceHandler = (
           }
         }
       }
+      const deriveScopeFromIncludes = (
+        includes: ReadonlyArray<string>,
+      ): ResponsibilityScope | undefined => {
+        const globs: string[] = [];
+        for (const raw of includes) {
+          const trimmed = raw
+            .trim()
+            .replaceAll("\\", "/")
+            .replace(/^\.?\//u, "")
+            .replace(/\/+$/u, "");
+          if (
+            trimmed.length === 0 ||
+            trimmed === "." ||
+            trimmed.includes("..")
+          ) {
+            continue;
+          }
+          if (trimmed.includes("*")) {
+            globs.push(trimmed);
+          } else {
+            globs.push(trimmed);
+            const lastSegment = trimmed.split("/").at(-1) ?? "";
+            if (!lastSegment.includes(".")) {
+              globs.push(`${trimmed}/**`);
+            }
+          }
+        }
+        return globs.length > 0
+          ? { allowedWriteGlobs: [...new Set(globs)] }
+          : undefined;
+      };
       const resolvedScope =
-        payload.responsibilityScope ?? DEFAULT_RESPONSIBILITY_SCOPE;
+        payload.responsibilityScope ??
+        deriveScopeFromIncludes(payload.responsibilityDefinition.includes) ??
+        DEFAULT_RESPONSIBILITY_SCOPE;
       const delegation = payload.ownershipDelegationApproval;
       if (delegation !== undefined) {
         const identity = (address: unknown): string | null => {
@@ -307,6 +340,29 @@ export const makeCreateChildWorkspaceHandler = (
         }
       }
 
+      const isolationTreePath =
+        resolvedIsolationRoot?._tag === "IsolatedGitWorktree"
+          ? resolvedIsolationRoot.worktreePath
+          : resolvedIsolationRoot?._tag === "IsolatedSnapshotCopy"
+            ? resolvedIsolationRoot.copyPath
+            : undefined;
+      const nonFsAddresses = payload.resourceBoundary.addresses.filter(
+        (addr) => addr._tag !== "FileTree" && addr._tag !== "GitWorktree",
+      );
+      const effectiveResourceBoundary: ResourceBoundary =
+        payload.isolationRoot === undefined &&
+        delegation === undefined &&
+        isolationTreePath !== undefined
+          ? {
+              basisResponsibilityRevision:
+                payload.resourceBoundary.basisResponsibilityRevision,
+              addresses: [
+                { _tag: "FileTree", path: isolationTreePath },
+                ...nonFsAddresses,
+              ],
+            }
+          : payload.resourceBoundary;
+
       yield* dependencies.workspaces.create(
         createWorkspace({
           workspaceId: payload.workspaceId,
@@ -315,7 +371,7 @@ export const makeCreateChildWorkspaceHandler = (
           name: payload.name,
           responsibilityDefinition: payload.responsibilityDefinition,
           responsibilityRevision: payload.responsibilityRevision,
-          resourceBoundary: payload.resourceBoundary,
+          resourceBoundary: effectiveResourceBoundary,
           resourceBoundaryRevision: payload.resourceBoundaryRevision,
           agentBinding: payload.agentBinding,
           primarySessionId: payload.primarySession.sessionId,
@@ -381,6 +437,19 @@ export const makeCreateChildWorkspaceHandler = (
           delegation: {
             ...delegation,
           },
+        });
+      } else if (
+        isolationTreePath !== undefined &&
+        dependencies.activations !== undefined
+      ) {
+        yield* dependencies.activations.insertPending({
+          projectId: envelope.projectId,
+          workspaceId: payload.workspaceId,
+          resourceBoundaryRevision: payload.resourceBoundaryRevision,
+          status: "Pending",
+          createdAt: envelope.issuedAt,
+          updatedAt: envelope.issuedAt,
+          activatedAt: null,
         });
       }
 

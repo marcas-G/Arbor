@@ -312,11 +312,17 @@ export const BLOCKED_ACTION_DENIAL_MAP = {
   ProcessExecutionDisabled: "views.blockedAction.ProcessExecutionDisabled",
   NativeOsTupleUnavailable: "views.blockedAction.NativeOsTupleUnavailable",
   HandlerRejected: "views.blockedAction.HandlerRejected",
+  NeedClarification: "views.blockedAction.NeedClarification",
+  NeedDecision: "views.blockedAction.NeedDecision",
+  NeedAuthority: "views.blockedAction.NeedAuthority",
+  ContractConflict: "views.blockedAction.ContractConflict",
+  TrialExhausted: "views.blockedAction.TrialExhausted",
 } as const satisfies Record<BlockedActionDenialCategory, MessageKey>;
 
 export const BLOCKED_ACTION_KIND_MAP = {
   Executable: "views.blockedAction.Executable",
   P4NoEffectDenied: "views.blockedAction.P4NoEffectDenied",
+  CognitiveEscalation: "views.blockedAction.CognitiveEscalation",
 } as const satisfies Record<BlockedActionKind, MessageKey>;
 
 export const SIDE_EFFECT_SEMANTICS_MAP = {

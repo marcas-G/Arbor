@@ -21,7 +21,10 @@ export const selectPendingInputPromotions = (
   // own exact response-job lifecycle. Neither may be drained into an Agent
   // Session merely because a Workspace execution starts.
   const queued = entries.find(
-    (entry) => entry.kind === "Message" || entry.kind === "SpecialistSettled",
+    (entry) =>
+      entry.kind === "Message" ||
+      entry.kind === "WorkBlocked" ||
+      entry.kind === "SpecialistSettled",
   );
   return queued === undefined
     ? steer

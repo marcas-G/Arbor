@@ -69,14 +69,22 @@ export interface BlockedWorkEpisodeView {
     readonly disposition: "Blocked";
     readonly failedActions: ReadonlyArray<{
       readonly actionId: string;
-      readonly actionKind: "Executable" | "P4NoEffectDenied";
+      readonly actionKind:
+        | "Executable"
+        | "P4NoEffectDenied"
+        | "CognitiveEscalation";
       readonly status: "Denied";
       readonly denialCategory:
         | Extract<
             TerminalActionDenial,
             { readonly _tag: "P4NoEffectDenied" }
           >["reasonCode"]
-        | "HandlerRejected";
+        | "HandlerRejected"
+        | "NeedClarification"
+        | "NeedDecision"
+        | "NeedAuthority"
+        | "ContractConflict"
+        | "TrialExhausted";
       readonly request: string;
       readonly observationRef: string;
     }>;
@@ -264,12 +272,16 @@ export const deriveWorkDetail = (
               actionKind:
                 action.terminalDenial._tag === "P4NoEffectDenied"
                   ? "P4NoEffectDenied"
-                  : action.terminalDenial.routeKind,
+                  : action.terminalDenial._tag === "CognitiveEscalation"
+                    ? "CognitiveEscalation"
+                    : action.terminalDenial.routeKind,
               status: "Denied" as const,
               denialCategory:
                 action.terminalDenial._tag === "P4NoEffectDenied"
                   ? action.terminalDenial.reasonCode
-                  : "HandlerRejected",
+                  : action.terminalDenial._tag === "CognitiveEscalation"
+                    ? action.terminalDenial.category
+                    : "HandlerRejected",
               request: request as string,
               observationRef: action.observationSourceRef,
             })),

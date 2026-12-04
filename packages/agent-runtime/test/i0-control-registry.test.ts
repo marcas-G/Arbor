@@ -113,6 +113,7 @@ describe("I0 ControlToolRegistry", () => {
     expect(registry.definitions().map((tool) => tool.name)).toEqual([
       "wait",
       "send_message",
+      "escalate",
     ]);
     expect(registry.classify("wait")).toBe("Control");
     expect(registry.classify("arbor_wait")).toBe("Control");

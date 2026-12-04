@@ -6,6 +6,7 @@ import {
 import type {
   BlockedActionRef,
   ExecutionSettlement,
+  W2WEscalationCategory,
   WorkRevision,
 } from "@arbor/domain";
 import { workEpisode as exactWorkEpisode } from "@arbor/domain";
@@ -59,10 +60,17 @@ const compareActionOrder = (
   left.repairAttempt - right.repairAttempt ||
   (left.actionIndex ?? 0) - (right.actionIndex ?? 0);
 
+export interface BlockedSettlementOptions {
+  readonly blockerCategory?: "AuthorityBlocked" | W2WEscalationCategory;
+  readonly triedSummary?: string;
+  readonly loopAction?: AgentLoopStepActionRecord;
+}
+
 export const makeBlockedSettlement = (
   dependencies: AgentLoopActionDependencies,
   request: string,
   currentLoopStep: AgentLoopStepRecord | undefined,
+  options?: BlockedSettlementOptions,
 ): Effect.Effect<ExecutionSettlement | null, BlockedSettlementError> =>
   Effect.gen(function* () {
     const execution = dependencies.input.execution;
@@ -163,8 +171,7 @@ export const makeBlockedSettlement = (
       );
       return !laterSuccess;
     });
-    if (unresolved.length === 0) return null;
-    const mappedRefs = unresolved.map(
+    let mappedRefs = unresolved.map(
       ({ step: item, action, terminalDenial }) => ({
         executionId: execution.executionId,
         providerTurnId: item.providerTurnId,
@@ -179,6 +186,53 @@ export const makeBlockedSettlement = (
         terminalDenial,
       }),
     );
+    if (
+      mappedRefs.length === 0 &&
+      options?.blockerCategory !== undefined &&
+      options.blockerCategory !== "AuthorityBlocked" &&
+      typeof options.triedSummary === "string" &&
+      options.triedSummary.trim().length > 0
+    ) {
+      const escalationCategory: W2WEscalationCategory = options.blockerCategory;
+      const waitRow =
+        options.loopAction ??
+        actions
+          .filter(
+            (entry) =>
+              entry.step.identity.logicalStepNo ===
+                current.identity.logicalStepNo &&
+              entry.step.identity.repairAttempt ===
+                current.identity.repairAttempt &&
+              entry.action.routeKind === "Control" &&
+              (entry.action.actionKind === "wait" ||
+                entry.action.actionKind === "escalate"),
+          )
+          .at(-1)?.action;
+      if (waitRow !== undefined) {
+        mappedRefs = [
+          {
+            executionId: execution.executionId,
+            providerTurnId: current.providerTurnId,
+            logicalStepNo: current.identity.logicalStepNo,
+            repairAttempt: current.identity.repairAttempt,
+            actionIndex: waitRow.actionIndex,
+            logicalActionId: waitRow.logicalActionId,
+            callRef: waitRow.callRef,
+            resultRef: waitRow.resultRef ?? `cognitive:${waitRow.callRef}`,
+            settlementRef:
+              waitRow.settlementRef ??
+              `settlement:${execution.executionId}:${waitRow.callRef}`,
+            observationSourceRef:
+              waitRow.observationSourceRef ?? `obs:${waitRow.callRef}`,
+            terminalDenial: {
+              _tag: "CognitiveEscalation" as const,
+              category: escalationCategory,
+              triedSummary: options.triedSummary,
+            },
+          },
+        ];
+      }
+    }
     const firstRef = mappedRefs[0];
     if (firstRef === undefined) return null;
     const refs = [firstRef, ...mappedRefs.slice(1)] as const;

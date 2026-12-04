@@ -660,11 +660,23 @@ export const makeExternalSubmissionFromServices = (
         });
       }
       if (envelope.commandType === "CreateChildWorkspace") {
-        return activateIfMissing({
-          projectId: envelope.projectId,
-          workspaceId: String(payload.workspaceId) as WorkspaceId,
-          resourceBoundaryRevision: Number(payload.resourceBoundaryRevision),
-          resourceBoundary: payloadRecord(payload.resourceBoundary),
+        const workspaceId = String(payload.workspaceId) as WorkspaceId;
+        return Effect.gen(function* () {
+          const workspace = yield* tx.transact(
+            workspaces.findById(workspaceId),
+          );
+          const committedBoundary = Option.isSome(workspace)
+            ? workspace.value.resourceBoundary
+            : payloadRecord(payload.resourceBoundary);
+          const committedRevision = Option.isSome(workspace)
+            ? workspace.value.resourceBoundaryRevision
+            : Number(payload.resourceBoundaryRevision);
+          yield* activateIfMissing({
+            projectId: envelope.projectId,
+            workspaceId,
+            resourceBoundaryRevision: committedRevision,
+            resourceBoundary: committedBoundary,
+          });
         });
       }
       if (envelope.commandType === "SteerWork") {

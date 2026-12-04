@@ -28,7 +28,6 @@ import {
   Principal,
   ProjectId,
   parse,
-  ResourceBoundaryRevision,
   VerificationId,
   WorkId,
   WorkspaceId,
@@ -38,10 +37,13 @@ import {
   Clock,
   EnvironmentRevisionStore,
   ExecutionRepository,
-  ResourceOwnershipRepository,
   TransactionPort,
   VerificationRepository,
 } from "../../packages/ports/dist/index.js";
+import {
+  applyChildWorktreeDiffIfNeeded,
+  ensureEvalChildOwnershipClaim,
+} from "./child-diff-bridge.mjs";
 import { resolveEvalProviderConfig } from "./provider-config.mjs";
 import { collectSqliteTelemetry } from "./telemetry-collector.mjs";
 
@@ -555,6 +557,7 @@ export const runArborChildDelegationTask = async (input) => {
   let childCreationError = null;
   let childSettlement = null;
   let parentSettlement = null;
+  let childWorktreePath = null;
 
   try {
     const program = Effect.gen(function* () {
@@ -570,6 +573,12 @@ export const runArborChildDelegationTask = async (input) => {
       });
 
       const childWorkspaceId = parse(WorkspaceId)(newId("ws"));
+      childWorktreePath = join(
+        runtime.tempRoot,
+        "workspaces",
+        String(childWorkspaceId),
+        "tree",
+      );
       const childSessionId = newId("ses");
       const resolvedRepo = realpathSync(input.repoDir);
       const childAddresses =
@@ -629,6 +638,12 @@ export const runArborChildDelegationTask = async (input) => {
         childCreationError = err instanceof Error ? err.message : String(err);
         return;
       }
+
+      yield* ensureEvalChildOwnershipClaim({
+        childWorktreePath,
+        childWorkspaceId,
+        newId,
+      });
 
       yield* executeCommand({
         commandType: "SetWorkspacePermissionMode",
@@ -753,6 +768,11 @@ export const runArborChildDelegationTask = async (input) => {
     error = err instanceof Error ? err.message : JSON.stringify(err);
   }
 
+  const { childDiffApplied, childDiffError } = applyChildWorktreeDiffIfNeeded({
+    childWorktreePath,
+    repoDir: input.repoDir,
+  });
+
   const telemetry = collectSqliteTelemetry(runtime.databaseFile);
   cleanupTempRoot(runtime.tempRoot);
 
@@ -763,6 +783,8 @@ export const runArborChildDelegationTask = async (input) => {
     childCreationError,
     childSettlement,
     parentSettlement,
+    childDiffApplied,
+    childDiffError,
     error,
     telemetry,
   };

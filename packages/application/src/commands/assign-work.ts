@@ -25,7 +25,9 @@ import { commandErr, commandOk } from "../command-result.js";
 import type { CommandHandler } from "../gateway.js";
 import {
   consumeAssignWorkApproval,
+  syncChildBaselineFromParent,
   verifyCurrentWorkspaceApprovalEvidence,
+  verifyInboxChildAssignWorkEvidence,
   verifyParentAssignWorkEvidence,
 } from "./assign-work-helpers.js";
 
@@ -52,6 +54,14 @@ export interface AssignWorkResult {
   readonly revision: WorkRevision;
 }
 
+export interface ChildWorkspaceBaselineSynchronizer {
+  readonly syncFromParent: (input: {
+    readonly workspaceId: WorkspaceId;
+    readonly parentRootPath: string;
+    readonly childTreePath: string;
+  }) => Effect.Effect<void>;
+}
+
 export interface AssignWorkDependencies {
   readonly clock?: Pick<ClockService, "now">;
   readonly projects: ProjectRepositoryService;
@@ -66,6 +76,7 @@ export interface AssignWorkDependencies {
     ControlApprovalStoreService,
     "findById" | "consumeApproved"
   >;
+  readonly isolationSynchronizer?: ChildWorkspaceBaselineSynchronizer;
 }
 
 export const makeAssignWorkHandler = (
@@ -158,6 +169,29 @@ export const makeAssignWorkHandler = (
         binding = verified.binding;
       }
 
+      const inboxChildEvidence = envelope.assignWorkInboxChildEvidence;
+      let inboxChildApprovalAuthority:
+        | Extract<
+            NonNullable<AssignWorkApprovalCommandEvidence["authority"]>,
+            { readonly _tag: "ActionApproval" }
+          >
+        | undefined;
+      let inboxChildCheckedAt: string | undefined;
+      if (inboxChildEvidence !== undefined) {
+        const verified = yield* verifyInboxChildAssignWorkEvidence(
+          dependencies,
+          envelope,
+          context,
+          currentWorkspace,
+          inboxChildEvidence,
+        );
+        if (!verified.ok) return verified.error;
+        if (verified.authority._tag === "ActionApproval") {
+          inboxChildApprovalAuthority = verified.authority;
+          inboxChildCheckedAt = verified.authorityCheckedAt;
+        }
+      }
+
       const assigned = assignWork({
         workId: payload.workId,
         projectId: envelope.projectId,
@@ -197,6 +231,23 @@ export const makeAssignWorkHandler = (
         );
         if (!consumed.ok) return consumed.error;
       }
+      if (inboxChildApprovalAuthority !== undefined) {
+        const consumed = yield* consumeAssignWorkApproval(
+          dependencies.approvals,
+          inboxChildApprovalAuthority,
+          inboxChildCheckedAt,
+          envelope.commandId,
+          "Parent non-Work direct-child AssignWork ActionApproval store is unavailable",
+          "Parent non-Work direct-child AssignWork ActionApproval was no longer consumable",
+        );
+        if (!consumed.ok) return consumed.error;
+      }
+      yield* syncChildBaselineFromParent(
+        dependencies.workspaces,
+        dependencies.isolationSynchronizer,
+        currentWorkspace,
+      );
+
       yield* dependencies.works.create(assigned.value);
       if (dependencies.revisions !== undefined) {
         yield* dependencies.revisions.append({

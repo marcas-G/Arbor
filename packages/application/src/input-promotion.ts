@@ -1,10 +1,17 @@
-import { type SessionId, type WorkspaceId, workEpisode } from "@arbor/domain";
 import {
+  type MessageId,
+  type SessionId,
+  type WorkspaceId,
+  workEpisode,
+} from "@arbor/domain";
+import {
+  BlobStorePort,
   ExecutionRepository,
   type ExecutionRepositoryError,
   InboxProjectionStore,
   type InboxProjectionStoreError,
   type LeaseFencingRejected,
+  MessageStore,
   type SessionEpochConflict,
   SessionRepository,
   type SessionRepositoryError,
@@ -89,6 +96,8 @@ const makeInputPromotionServiceLive = (
       const sessions = yield* SessionRepository;
       const inbox = yield* InboxProjectionStore;
       const executions = yield* ExecutionRepository;
+      const messages = yield* Effect.serviceOption(MessageStore);
+      const blobs = yield* Effect.serviceOption(BlobStorePort);
       return InputPromotionService.of({
         promoteInbox: (input) =>
           Effect.gen(function* () {
@@ -98,6 +107,37 @@ const makeInputPromotionServiceLive = (
               sessionId: input.targetSessionId,
               entryKey: input.entryKey,
             };
+            let resolvedMessageBody: string | null = null;
+            if (
+              input.entryKey.startsWith("msg:") &&
+              Option.isSome(messages) &&
+              Option.isSome(blobs)
+            ) {
+              const messageId = input.entryKey.slice(4) as MessageId;
+              const storedMsg = yield* Effect.match(
+                tx.transact(messages.value.findById(messageId)),
+                {
+                  onFailure: () => Option.none(),
+                  onSuccess: (value) => value,
+                },
+              );
+              if (Option.isSome(storedMsg)) {
+                const rawBytes = yield* blobs.value
+                  .get(storedMsg.value.message.bodyRef as never)
+                  .pipe(
+                    Effect.catchTag("BlobStoreError", () =>
+                      Effect.succeed(null),
+                    ),
+                  );
+                if (rawBytes !== null) {
+                  const decoded = new TextDecoder().decode(rawBytes);
+                  resolvedMessageBody =
+                    decoded.length > 12_000
+                      ? `${decoded.slice(0, 12_000)}…[truncated]`
+                      : decoded;
+                }
+              }
+            }
             const receipt = yield* tx.transact(
               Effect.gen(function* () {
                 const entry = yield* inbox.findByKey(
@@ -133,6 +173,12 @@ const makeInputPromotionServiceLive = (
                   executionValue === undefined
                     ? null
                     : workEpisode(executionValue);
+                const fullText =
+                  resolvedMessageBody !== null &&
+                  resolvedMessageBody.trim().length > 0 &&
+                  !entry.value.summary.includes(resolvedMessageBody)
+                    ? `${entry.value.summary}\n\n${resolvedMessageBody}`
+                    : entry.value.summary;
                 const item = {
                   _tag: "UserMessage" as const,
                   source: {
@@ -142,7 +188,7 @@ const makeInputPromotionServiceLive = (
                     kind: entry.value.kind,
                   },
                   contentRef: `inbox:${entry.value.entryKey}`,
-                  text: entry.value.summary,
+                  text: fullText,
                   trust: "DataOnly" as const,
                   delivery: input.delivery,
                 };

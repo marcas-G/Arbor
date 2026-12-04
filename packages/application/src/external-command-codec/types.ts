@@ -14,6 +14,7 @@ import type {
   CompleteWorkPayload,
 } from "../commands/accept-complete.js";
 import type { AssignWorkPayload } from "../commands/assign-work.js";
+import type { CancelWorkPayload } from "../commands/cancel-work.js";
 import type {
   ConcludeVerificationPayload,
   RecordVerificationEvidencePayload,
@@ -72,6 +73,7 @@ export type RegisteredCommandType =
   | "ResolveControlApproval"
   | "ResolveExecutableApproval"
   | "SteerWork"
+  | "CancelWork"
   | "AcceptWorkOutcome"
   | "CompleteWork"
   | "StartVerification"
@@ -173,6 +175,7 @@ export interface ExternalCommandPayloadMap {
   readonly ResolveControlApproval: ResolveControlApprovalPayload;
   readonly ResolveExecutableApproval: ResolveExecutableApprovalPayload;
   readonly SteerWork: SteerWorkPayload;
+  readonly CancelWork: CancelWorkPayload;
   readonly AcceptWorkOutcome: AcceptWorkOutcomePayload;
   readonly CompleteWork: CompleteWorkPayload;
   readonly StartVerification: StartVerificationPayload;

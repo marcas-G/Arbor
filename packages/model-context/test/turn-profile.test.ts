@@ -151,6 +151,42 @@ const resolver = makeTurnProfileResolver({
           hash: "propose-hash",
           requiredCapability: "agent:formation",
         },
+        {
+          stableId: "core.control.guide-child",
+          name: "guide_child",
+          description: "guide or unblock direct child",
+          schemaJson: "{}",
+          version: "1",
+          hash: "guide-hash",
+          requiredCapability: "agent:steer-child",
+        },
+        {
+          stableId: "core.control.review-delivery",
+          name: "review_delivery",
+          description: "review child PASS delivery",
+          schemaJson: "{}",
+          version: "1",
+          hash: "review-hash",
+          requiredCapability: "agent:accept-result",
+        },
+        {
+          stableId: "core.control.cancel-child-work",
+          name: "cancel_child_work",
+          description: "cancel child work",
+          schemaJson: "{}",
+          version: "1",
+          hash: "cancel-child-hash",
+          requiredCapability: "agent:cancel-child-work",
+        },
+        {
+          stableId: "core.control.escalate",
+          name: "escalate",
+          description: "escalate to parent",
+          schemaJson: "{}",
+          version: "1",
+          hash: "escalate-hash",
+          requiredCapability: "agent:communicate",
+        },
       ]),
   },
   verificationForExecution: (executionId) =>
@@ -190,8 +226,10 @@ describe("TurnProfileResolver", () => {
           "list_workspaces",
           "read_workspace",
           "allocate_workspace_sandbox",
-          "accept_result",
           "propose_workspace",
+          "guide_child",
+          "review_delivery",
+          "cancel_child_work",
         ]);
       }),
   );
@@ -226,14 +264,16 @@ describe("TurnProfileResolver", () => {
         ]);
         expect(first.controlTools.map((tool) => tool.name)).toEqual([
           "claim_completion",
-          "send_message",
           "assign_work",
           "list_workspaces",
           "read_workspace",
           "allocate_workspace_sandbox",
-          "accept_result",
           "update_plan",
           "propose_workspace",
+          "guide_child",
+          "review_delivery",
+          "cancel_child_work",
+          "escalate",
         ]);
       }),
   );
@@ -279,11 +319,14 @@ describe("TurnProfileResolver", () => {
           },
         });
         expect(inbox.controlTools.map((tool) => tool.name)).toEqual([
-          "send_message",
+          "assign_work",
           "list_workspaces",
           "read_workspace",
           "allocate_workspace_sandbox",
-          "accept_result",
+          "guide_child",
+          "review_delivery",
+          "cancel_child_work",
+          "escalate",
         ]);
       }),
   );

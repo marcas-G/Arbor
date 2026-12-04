@@ -60,6 +60,7 @@ const externalOriginPolicies: Readonly<
   ResolveControlApproval: "external human approval",
   ResolveExecutableApproval: "external human approval",
   SteerWork: "external human",
+  CancelWork: "external human",
   AcceptWorkOutcome:
     "external root-parent/human; parent-agent remains typed internal",
   CompleteWork: "reject external",

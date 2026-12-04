@@ -22,8 +22,9 @@
 | [05-tools-and-providers.md](implementation/domains/05-tools-and-providers.md) | 12 内置工具精确 Schema 与副作用分类、`net:read` 绑定、四大原生 Provider 与热管理 |
 | [06-persistence-recovery-ops.md](implementation/domains/06-persistence-recovery-ops.md) | 单写者 SQLite 基线（Schema 59+）、`OutcomeUnknown` 人工裁决、只读封存、自动备份升级与 CLI |
 | [07-transport-and-web-surface.md](implementation/domains/07-transport-and-web-surface.md) | `/commands` + `/views/:view` + `/api/v1/*` 双面传输分工、幂等提交锁、双主题与中英双语工作台 |
+| [08-inter-workspace-protocol.md](implementation/domains/08-inter-workspace-protocol.md) | 工作区严格树形 W2W v1 通信协议（4 下行 + 3 上行）、单一顺序化入箱唤醒管线与 2B 控制工具面 |
 
-> **历史档案说明**：`docs/design/implementation/{MAC,P1..P17}/` 作为早期分阶段建设的历史溯源档案只读保留，不再作为新增开发的当前规范依据；若历史阶段文档与本文或上述 7 份领域子契约冲突，一律以本文为准。
+> **历史档案说明**：`docs/design/implementation/{MAC,P1..P17}/` 作为早期分阶段建设的历史溯源档案只读保留，不再作为新增开发的当前规范依据；若历史阶段文档与本文或上述 8 份领域子契约冲突，一律以本文为准。
 
 ---
 
@@ -176,11 +177,11 @@ export type ExecutionEpisodeBinding =
 
 | `TurnProfile` 用途 | 允许的可执行工具（`executableTools`） | 允许的控制工具（`controlTools`） |
 |---|---|---|
-| **`RootConversation`** | **只读探索子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（按配置与网络开关可见） | `assign_work`, `propose_workspace`, `accept_result`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `ask_question` |
-| **`WorkspaceWork`** | 全部当前工作区可见的 **13 内置工具**（受 `Plan/Ask/Bypass` 与沙箱上限约束） | `claim_completion`, `revise_local_plan`, `spawn_agent`, `assign_work`, `propose_workspace`, `produce_deliverable`, `declare_dependency`, `send_message`, `wait`, `ask_question` |
+| **`RootConversation`** | **只读探索子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（按配置与网络开关可见） | `assign_work`, `guide_child`, `review_delivery`, `cancel_child_work`, `propose_workspace`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `ask_question` |
+| **`WorkspaceWork`** | 全部当前工作区可见的 **13 内置工具**（受 `Plan/Ask/Bypass` 与沙箱上限约束） | `claim_completion`, `update_plan`, `spawn_agent`, `assign_work`, `guide_child`, `review_delivery`, `cancel_child_work`, `escalate`, `propose_workspace`, `allocate_workspace_sandbox`, `list_workspaces`, `read_workspace`, `wait`, `ask_question` |
 | **`ReadOnlySubagent`** | **严格只读子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（**物理屏蔽一切写工具与 `shell`**；支持 `.arbor/agents/*.md` 角色画像） | 仅返回调查结果控制出口 |
-| **`Verifier`** | **防篡改验证子集**：`read@2`, `list@2`, `glob@1`, `grep@1` + 临时副本内的 `shell@3`（**严禁暴露 `write`/`edit`/`patch`/`delete`/`move`**） | `conclude_verification` |
-| **`WorkspaceInput`** | 只读文件查看：`read@2`, `list@2` | `accept_result`, `send_message`, `assign_work`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox` |
+| **`Verifier`** | **防篡改验证子集**：`read@2`, `list@2`, `glob@1`, `grep@1` + 临时副本内的 `shell@3`（**严禁暴露 `write`/`edit`/`patch`/`delete`/`move`**） | `record_verification_evidence`, `conclude_verification` |
+| **`WorkspaceInput`** | 只读文件查看：`read@2`, `list@2` | `assign_work`, `guide_child`, `review_delivery`, `cancel_child_work`, `escalate`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox` |
 
 ### 4.2 首发 12 个生产内置工具精确契约
 

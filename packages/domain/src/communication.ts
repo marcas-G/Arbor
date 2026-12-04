@@ -1,4 +1,5 @@
 import type { MessageId, WorkspaceId } from "./ids.js";
+import type { W2WEnvelopeKind } from "./w2w-protocol.js";
 
 /** P6 `02` §1 (D2). The four model-visible message kinds. Report is
  * cognitive upward exposure — NOT a Deliverable and cannot satisfy any
@@ -45,6 +46,7 @@ export interface InboxEntry {
     | "HumanConversation";
   readonly summary: string;
   readonly correlationId?: string | undefined;
+  readonly envelopeKind?: W2WEnvelopeKind | undefined;
   readonly admittedAt: string;
   readonly revision?: number | undefined;
   readonly updatedAt?: string | undefined;

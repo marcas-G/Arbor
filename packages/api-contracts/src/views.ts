@@ -376,7 +376,12 @@ export type BlockedActionDenialCategory =
       TerminalActionDenial,
       { readonly _tag: "P4NoEffectDenied" }
     >["reasonCode"]
-  | "HandlerRejected";
+  | "HandlerRejected"
+  | "NeedClarification"
+  | "NeedDecision"
+  | "NeedAuthority"
+  | "ContractConflict"
+  | "TrialExhausted";
 
 export interface BlockedWorkEpisode {
   readonly sourceExecutionId: ExecutionId;
@@ -385,7 +390,10 @@ export interface BlockedWorkEpisode {
     readonly disposition: "Blocked";
     readonly failedActions: ReadonlyArray<{
       readonly actionId: string;
-      readonly actionKind: "Executable" | "P4NoEffectDenied";
+      readonly actionKind:
+        | "Executable"
+        | "P4NoEffectDenied"
+        | "CognitiveEscalation";
       readonly status: "Denied";
       readonly denialCategory: BlockedActionDenialCategory;
       readonly request: string;

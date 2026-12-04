@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
 import type { Workspace, WorkspaceId } from "@arbor/domain";
 import {
   AcceptanceRepository,
+  BlobStorePort,
   FormationFulfillmentStore,
   FormationProposalStore,
   sha256Hex,
@@ -11,6 +13,10 @@ import {
   WorkspaceRepository,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
+import {
+  computeIsolatedWorkspaceChangeset,
+  resolveWorkspaceTreePath,
+} from "../sandbox/workspace-isolation-materializer.js";
 
 const PAGE_SIZE = 20;
 
@@ -64,6 +70,7 @@ export const WorkspacePlacementPortLive: Layer.Layer<
     const verifications = yield* VerificationRepository;
     const works = yield* WorkRepository;
     const workspaces = yield* WorkspaceRepository;
+    const blobs = yield* Effect.serviceOption(BlobStorePort);
 
     const list = (input: {
       readonly rootWorkspaceId: WorkspaceId;
@@ -117,8 +124,21 @@ export const WorkspacePlacementPortLive: Layer.Layer<
                 resultRef: string;
                 objective: string;
                 workRevision: import("@arbor/domain").WorkRevision;
+                changedPaths?: ReadonlyArray<string>;
+                withinResponsibilityScope?: boolean;
+                outOfScopePaths?: ReadonlyArray<string>;
+                diffPreview?: string;
+                verificationSummary?: string | null;
               }> = [];
               if (workspace.workspaceId !== input.rootWorkspaceId) {
+                const childTreePath = resolveWorkspaceTreePath(workspace);
+                const computedChangeset =
+                  childTreePath !== null && existsSync(childTreePath)
+                    ? computeIsolatedWorkspaceChangeset({
+                        childTreePath,
+                        scope: workspace.responsibilityScope,
+                      })
+                    : null;
                 for (const work of open) {
                   const history = yield* verifications.listByWork(work.workId);
                   const pass = history.find(
@@ -133,6 +153,29 @@ export const WorkspacePlacementPortLive: Layer.Layer<
                     work.revision,
                   );
                   if (Option.isSome(accepted)) continue;
+                  let verificationSummary: string | null = null;
+                  if (pass.summaryRef !== null && Option.isSome(blobs)) {
+                    const bytes = yield* blobs.value
+                      .get(pass.summaryRef as never)
+                      .pipe(
+                        Effect.catchTag("BlobStoreError", () =>
+                          Effect.succeed(null),
+                        ),
+                      );
+                    if (bytes !== null) {
+                      const decoded = new TextDecoder().decode(bytes);
+                      verificationSummary =
+                        decoded.length > 2_000
+                          ? `${decoded.slice(0, 2_000)}…[truncated]`
+                          : decoded;
+                    }
+                  }
+                  const diffPreview =
+                    computedChangeset === null
+                      ? undefined
+                      : computedChangeset.diffText.length > 6_000
+                        ? `${computedChangeset.diffText.slice(0, 6_000)}\n...[diff truncated]`
+                        : computedChangeset.diffText;
                   readyResults.push({
                     resultRef: resultRef({
                       parentWorkspaceId: input.rootWorkspaceId,
@@ -143,6 +186,16 @@ export const WorkspacePlacementPortLive: Layer.Layer<
                     }),
                     objective: work.objective,
                     workRevision: work.revision,
+                    ...(computedChangeset === null
+                      ? {}
+                      : {
+                          changedPaths: computedChangeset.changedPaths,
+                          withinResponsibilityScope:
+                            computedChangeset.withinResponsibilityScope,
+                          outOfScopePaths: computedChangeset.outOfScopePaths,
+                          ...(diffPreview === undefined ? {} : { diffPreview }),
+                        }),
+                    verificationSummary,
                   });
                 }
               }
@@ -236,38 +289,25 @@ export const WorkspacePlacementPortLive: Layer.Layer<
           }),
         ),
       read: (rootWorkspaceId, ref) =>
-        tx.transact(
-          Effect.gen(function* () {
-            const root = yield* workspaces.findById(rootWorkspaceId);
-            if (Option.isNone(root)) return Option.none();
-            const target =
-              ref === "current"
-                ? root.value
-                : (yield* workspaces.listActiveChildren(rootWorkspaceId)).find(
-                    (child) => childRef(rootWorkspaceId, child) === ref,
-                  );
-            if (target === undefined) return Option.none();
-            const open = yield* works.listByWorkspace(
-              target.workspaceId,
-              "Open",
-            );
-            const current = open.find(
-              (work) => work.workId === target.currentWorkId,
-            );
-            return Option.some({
-              ref:
-                target.workspaceId === rootWorkspaceId
-                  ? "current"
-                  : childRef(rootWorkspaceId, target),
-              name: target.name,
-              responsibilitySummary: responsibilitySummary(target),
-              currentWorkSummary: current?.objective ?? null,
-              openWorkCount: open.length,
-              readyResults: [],
-              revision: Number(target.revision),
+        Effect.gen(function* () {
+          if (ref === "current") {
+            const listed = yield* list({ rootWorkspaceId });
+            return Option.some(listed.current);
+          }
+          let cursor: string | undefined;
+          while (true) {
+            const page = yield* list({
+              rootWorkspaceId,
+              ...(cursor === undefined ? {} : { cursor }),
             });
-          }),
-        ),
+            const found = page.directChildren.find(
+              (child) => child.ref === ref,
+            );
+            if (found !== undefined) return Option.some(found);
+            if (page.nextCursor === null) return Option.none();
+            cursor = page.nextCursor;
+          }
+        }),
       resolveResultRef: (parentWorkspaceId, ref) =>
         tx.transact(
           Effect.gen(function* () {

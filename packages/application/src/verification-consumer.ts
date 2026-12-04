@@ -331,15 +331,24 @@ export const runVerificationConsumer = <R>(
         continue;
       }
       const history = yield* dependencies.verifications.listByWork(workId);
-      const sameRevision = history.find(
+      const openSameRevision = history.find(
         (verification) =>
-          Number(verification.targetWorkRevision) === workRevision,
+          Number(verification.targetWorkRevision) === workRevision &&
+          verification.state.status === "Open",
       );
-      if (sameRevision !== undefined) {
+      if (openSameRevision !== undefined) {
+        records.push(replayRecord(openSameRevision, ids, workId));
+        continue;
+      }
+      const passedSameRevision = history.find(
+        (verification) =>
+          Number(verification.targetWorkRevision) === workRevision &&
+          verification.state.status === "Concluded" &&
+          verification.state.verdict === "Pass",
+      );
+      if (passedSameRevision !== undefined) {
         records.push(
-          sameRevision.state.status === "Open"
-            ? replayRecord(sameRevision, ids, workId)
-            : `skipped:VerificationAlreadyConcluded:${workId}:${workRevision}`,
+          `skipped:VerificationAlreadyConcluded:${workId}:${workRevision}`,
         );
         continue;
       }

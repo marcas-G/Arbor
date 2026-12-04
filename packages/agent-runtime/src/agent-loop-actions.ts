@@ -38,6 +38,7 @@ import { checkFreshness, requirementForAction } from "./freshness.js";
 import {
   agentActionSafetyFingerprint,
   isDurableSuccessfulActionProgress,
+  isMutatingSuccessfulActionProgress,
 } from "./safety-identity.js";
 
 export { makeBlockedSettlement } from "./agent-loop-actions/blocked-settlement.js";
@@ -106,6 +107,7 @@ export const executeAgentLoopActions = (
       readonly observation: BoundedObservation;
     }> = [];
     let durableProgress = false;
+    let mutatingProgress = false;
     let priorExecutableActionFailed = false;
 
     // A committed step can advance only after exact ledger verification.
@@ -121,6 +123,7 @@ export const executeAgentLoopActions = (
         loopStep: verification,
         observations,
         durableProgress,
+        mutatingProgress,
       };
     }
 
@@ -260,6 +263,7 @@ export const executeAgentLoopActions = (
         );
         if (result._tag !== "Continue") return result;
         durableProgress = result.durableProgress;
+        mutatingProgress = mutatingProgress || result.mutatingProgress;
         if (result.actionFailed) {
           priorExecutableActionFailed = true;
         }
@@ -508,6 +512,15 @@ export const executeAgentLoopActions = (
           dependencies,
           handled.outcome.request,
           currentLoopStep,
+          {
+            ...(handled.outcome.blockerCategory === undefined
+              ? {}
+              : { blockerCategory: handled.outcome.blockerCategory }),
+            ...(handled.outcome.triedSummary === undefined
+              ? {}
+              : { triedSummary: handled.outcome.triedSummary }),
+            ...(loopAction === undefined ? {} : { loopAction }),
+          },
         );
         if (blocked === null) {
           const observation: BoundedObservation = {
@@ -566,6 +579,14 @@ export const executeAgentLoopActions = (
           persistenceCommitted: persisted,
           status: "Succeeded",
         });
+      mutatingProgress =
+        mutatingProgress ||
+        isMutatingSuccessfulActionProgress({
+          routeKind: "Control",
+          actionName: invocation.toolName,
+          persistenceCommitted: persisted,
+          status: "Succeeded",
+        });
     }
 
     return {
@@ -573,6 +594,7 @@ export const executeAgentLoopActions = (
       ...(currentLoopStep === undefined ? {} : { loopStep: currentLoopStep }),
       observations,
       durableProgress,
+      mutatingProgress,
     };
   });
 };

@@ -124,6 +124,7 @@ export const DependencyAwareRunnableWorkSourceLive: Layer.Layer<
           const holdPersistenceAvailable = Option.isSome(completionHoldRead)
             ? yield* completionHoldRead.value.available
             : false;
+          const claimCountsByWork = new Map<WorkId, number>();
           if (holdPersistenceAvailable) {
             // Completion claims come from the persistence adapter: it owns
             // the row shape, the binding-generation columns and the claim
@@ -147,7 +148,7 @@ export const DependencyAwareRunnableWorkSourceLive: Layer.Layer<
               const claimsForWork = allClaims.filter(
                 (claim) => claim.workId === work.workId,
               );
-              const holdsCurrentRevision = claimsForWork.some(
+              const matchingClaims = claimsForWork.filter(
                 (claim) =>
                   // Episode rows carry the binding revision; the original
                   // classification matched `episode_revision = work.revision`
@@ -161,7 +162,8 @@ export const DependencyAwareRunnableWorkSourceLive: Layer.Layer<
                     claim.bindingWorkRevision ?? work.revision,
                   ),
               );
-              if (holdsCurrentRevision) {
+              claimCountsByWork.set(work.workId, matchingClaims.length);
+              if (matchingClaims.length > 0) {
                 held.add(work.workId);
               }
             }
@@ -192,17 +194,25 @@ export const DependencyAwareRunnableWorkSourceLive: Layer.Layer<
               const history = yield* verifications.value.listByWork(
                 work.workId,
               );
-              const concludedCurrentRevision = history.filter(
+              const currentRevisionHistory = history.filter(
                 (verification) =>
-                  verification.targetWorkRevision === work.revision &&
-                  verification.state.status === "Concluded",
+                  verification.targetWorkRevision === work.revision,
               );
+              const hasOpenCurrentRevision = currentRevisionHistory.some(
+                (verification) => verification.state.status === "Open",
+              );
+              const concludedCurrentRevision = currentRevisionHistory.filter(
+                (verification) => verification.state.status === "Concluded",
+              );
+              const claimCount = claimCountsByWork.get(work.workId) ?? 0;
               if (
+                hasOpenCurrentRevision ||
                 concludedCurrentRevision.some(
                   (verification) =>
                     verification.state.status === "Concluded" &&
                     verification.state.verdict === "Pass",
-                )
+                ) ||
+                claimCount > concludedCurrentRevision.length
               ) {
                 held.add(work.workId);
               } else if (concludedCurrentRevision.length > 0) {

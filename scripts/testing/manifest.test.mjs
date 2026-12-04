@@ -34,7 +34,7 @@ test("checked-in profile inventory matches the configured functional suites", ()
     result.pendingDispositionFiles,
     pendingDisposition.entries.length,
   );
-  assert.equal(result.pendingDispositionFiles, 4);
+  assert.equal(result.pendingDispositionFiles, 10);
   assert.ok(result.scriptTestFiles >= 18);
   for (const expectedGlob of [
     "scripts/cli/*.test.mjs",

@@ -1,9 +1,9 @@
 import { describe, it } from "vitest";
-import { ah10SendMsgTakeOverDecisionRequest } from "./phases-decision-takeover.js";
-import { ah10SendMsgRecoverReceiptState } from "./phases-message-receipt-state.js";
-import { ah10SendMsgTakeOverQuery } from "./phases-query-takeover.js";
-import { ah10SendMsgReplyScenario } from "./phases-reply-seed.js";
-import { ah10SendMsgReplyTakeover } from "./phases-reply-takeover.js";
+import { ah10SendMsgTakeOverDecisionRequest } from "../process/sendmsg/phases-decision-takeover.js";
+import { ah10SendMsgRecoverReceiptState } from "../process/sendmsg/phases-message-receipt-state.js";
+import { ah10SendMsgTakeOverQuery } from "../process/sendmsg/phases-query-takeover.js";
+import { ah10SendMsgReplyScenario } from "../process/sendmsg/phases-reply-seed.js";
+import { ah10SendMsgReplyTakeover } from "../process/sendmsg/phases-reply-takeover.js";
 
 describe("real daemon SendMessage generation takeover", () => {
   it.each([

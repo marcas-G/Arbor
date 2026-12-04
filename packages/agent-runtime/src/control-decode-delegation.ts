@@ -63,19 +63,32 @@ export const decodeAcceptResultControl = (
   object: Record<string, unknown>,
 ): Effect.Effect<ControlToolInvocation, ControlToolDecodeError> =>
   Effect.gen(function* () {
+    const keys = Object.keys(object);
     if (
-      !hasOnlyControlFields(object, ["resultRef"]) ||
+      keys.some(
+        (key) => key !== "resultRef" && key !== "allowOutOfScopeIntegration",
+      ) ||
       typeof object.resultRef !== "string" ||
-      !object.resultRef.startsWith("rref_")
+      !object.resultRef.startsWith("rref_") ||
+      (object.allowOutOfScopeIntegration !== undefined &&
+        typeof object.allowOutOfScopeIntegration !== "boolean")
     ) {
       return yield* invalidControlArguments(
         invocation.toolName,
-        "accept_result requires one scoped rref_ resultRef",
+        "accept_result requires one scoped rref_ resultRef (and optional boolean allowOutOfScopeIntegration)",
       );
     }
     return {
       invocation,
-      action: { _tag: "AcceptResult", resultRef: object.resultRef },
+      action: {
+        _tag: "AcceptResult",
+        resultRef: object.resultRef,
+        ...(object.allowOutOfScopeIntegration === undefined
+          ? {}
+          : {
+              allowOutOfScopeIntegration: object.allowOutOfScopeIntegration,
+            }),
+      },
     };
   });
 

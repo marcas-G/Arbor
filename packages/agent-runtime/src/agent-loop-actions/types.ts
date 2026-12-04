@@ -130,6 +130,7 @@ export type AgentLoopActionOutcome =
         readonly observation: BoundedObservation;
       }>;
       readonly durableProgress: boolean;
+      readonly mutatingProgress: boolean;
     }
   | { readonly _tag: "DecisionStale" }
   | { readonly _tag: "RecoveryBlocked" }

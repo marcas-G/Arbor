@@ -50,7 +50,12 @@ import {
   sandboxIssuerSnapshotOf,
 } from "../sandbox/sandbox-authority-bundle.js";
 import { makeSandboxPolicyDecisionPreparation } from "../sandbox/sandbox-policy-decision-preparation.js";
+import {
+  makeProductionChildBaselineSynchronizer,
+  makeProductionWorkspaceIsolationMaterializer,
+} from "../sandbox/workspace-isolation-materializer.js";
 import { makeProjectResourceProfilePort } from "../settings/project-resource-profiles.js";
+import { resolveDaemonRuntimePaths } from "../settings/runtime-context.js";
 import type {
   RuntimeLayerInjectionOptions,
   SingleWorkspaceConfig,
@@ -227,10 +232,21 @@ export const buildCommandAndToolFoundation = <
                     config.sandboxPolicyDecisionPreparationQualificationProbe,
                 }),
           });
+        const workspaceIsolation =
+          config.databaseFile !== ":memory:"
+            ? {
+                dataDir: resolveDaemonRuntimePaths(config.databaseFile).dataDir,
+                isolationMaterializer:
+                  makeProductionWorkspaceIsolationMaterializer(),
+                isolationSynchronizer:
+                  makeProductionChildBaselineSynchronizer(),
+              }
+            : undefined;
         return makeSingleWorkspaceCommandHandlerRegistryLive(
           governance,
           sandboxIssuerSnapshotOf(authoritySnapshot),
           preparation,
+          workspaceIsolation,
         );
       }),
     ),

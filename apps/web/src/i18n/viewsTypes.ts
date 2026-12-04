@@ -182,6 +182,12 @@ export interface ViewsMessages {
     readonly ProcessExecutionDisabled: string;
     readonly NativeOsTupleUnavailable: string;
     readonly HandlerRejected: string;
+    readonly CognitiveEscalation: string;
+    readonly NeedClarification: string;
+    readonly NeedDecision: string;
+    readonly NeedAuthority: string;
+    readonly ContractConflict: string;
+    readonly TrialExhausted: string;
   };
   readonly sideEffect: {
     readonly ReadOnly: string;

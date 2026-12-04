@@ -17,6 +17,7 @@ import {
   type CommandId as CommandIdType,
   type Execution,
   executionEpisode,
+  formatW2WProtocolError,
   parse,
   WorkId,
   WorkRevision,
@@ -26,6 +27,7 @@ import {
 import {
   type AssignWorkApprovalCommandEvidence,
   type AssignWorkCommandEvidence,
+  type AssignWorkInboxChildEvidence,
   type AssignWorkTargetBindingRepositoryService,
   type ClockService,
   type CommandStoreService,
@@ -516,6 +518,7 @@ export const assignWorkHandler = (
         context,
       );
       let commandEvidence: AssignWorkCommandEvidence | undefined;
+      let inboxChildEvidence: AssignWorkInboxChildEvidence | undefined;
       let approvalCommandEvidence:
         | AssignWorkApprovalCommandEvidence
         | undefined;
@@ -523,40 +526,95 @@ export const assignWorkHandler = (
         if (
           action.targetWorkspaceRef === undefined ||
           assignWorkEvidence === undefined ||
-          logicalActionId === undefined ||
-          payload.provenance.predecessorWorkId === null
+          logicalActionId === undefined
         ) {
           return yield* Effect.fail(
             actionError(
-              "Direct-child AssignWork is missing trusted target, source-action, or authorization evidence",
+              formatW2WProtocolError({
+                code: "AuthorityBindingFailed",
+                reason:
+                  "Direct-child AssignWork failed runtime action authorization binding (targetWorkspaceRef, control approval, or action identity missing).",
+                allowedNextActions: [
+                  "assign_work (with active direct-child targetWorkspaceRef)",
+                  "list_workspaces",
+                ],
+                doNotMutate: ["allocate_workspace_sandbox"],
+              }),
               "action/canonical-rejected",
               "WaitForStateChange",
             ),
           );
         }
-        commandEvidence = {
-          commandId,
-          projectId: execution.projectId,
-          executionId: execution.executionId,
-          providerTurnId: invocation.providerTurnId,
-          logicalActionId,
-          callRef: invocation.callRef,
-          parentWorkspaceId: execution.workspaceId,
-          parentWorkId: payload.provenance.predecessorWorkId,
-          targetWorkspaceRef: action.targetWorkspaceRef,
-          target: resolvedChild,
-          authority: assignWorkEvidence,
-          action: {
-            _tag: "AssignWork",
+        if (
+          episode?._tag === "InboxEpisode" ||
+          episode?._tag === "ConversationResponseEpisode"
+        ) {
+          inboxChildEvidence = {
+            commandId,
+            projectId: execution.projectId,
+            executionId: execution.executionId,
+            providerTurnId: invocation.providerTurnId,
+            logicalActionId,
+            callRef: invocation.callRef,
+            parentWorkspaceId: execution.workspaceId,
+            inboxEntryKey:
+              episode._tag === "InboxEpisode"
+                ? episode.entryKey
+                : `conv:${episode.messageId}`,
             targetWorkspaceRef: action.targetWorkspaceRef,
-            objective: action.objective,
-            why: action.why,
-            constraints: action.constraints,
-            completionExpectation: action.completionExpectation,
-            verificationMission: action.verificationMission,
-            reason: action.reason,
-          },
-        };
+            target: resolvedChild,
+            authority: assignWorkEvidence,
+            action: {
+              _tag: "AssignWork",
+              targetWorkspaceRef: action.targetWorkspaceRef,
+              objective: action.objective,
+              why: action.why,
+              constraints: action.constraints,
+              completionExpectation: action.completionExpectation,
+              verificationMission: action.verificationMission,
+              reason: action.reason,
+            },
+          };
+        } else {
+          if (payload.provenance.predecessorWorkId === null) {
+            return yield* Effect.fail(
+              actionError(
+                formatW2WProtocolError({
+                  code: "MissingParentWork",
+                  reason:
+                    "Direct-child AssignWork outside InboxEpisode/RootConversation requires an active Parent WorkEpisode (workId).",
+                  allowedNextActions: ["list_workspaces", "read_workspace"],
+                  doNotMutate: ["allocate_workspace_sandbox"],
+                }),
+                "action/canonical-rejected",
+                "WaitForStateChange",
+              ),
+            );
+          }
+          commandEvidence = {
+            commandId,
+            projectId: execution.projectId,
+            executionId: execution.executionId,
+            providerTurnId: invocation.providerTurnId,
+            logicalActionId,
+            callRef: invocation.callRef,
+            parentWorkspaceId: execution.workspaceId,
+            parentWorkId: payload.provenance.predecessorWorkId,
+            targetWorkspaceRef: action.targetWorkspaceRef,
+            target: resolvedChild,
+            authority: assignWorkEvidence,
+            action: {
+              _tag: "AssignWork",
+              targetWorkspaceRef: action.targetWorkspaceRef,
+              objective: action.objective,
+              why: action.why,
+              constraints: action.constraints,
+              completionExpectation: action.completionExpectation,
+              verificationMission: action.verificationMission,
+              reason: action.reason,
+            },
+          };
+        }
       } else if (
         assignWorkEvidence?._tag === "ActionApproval" &&
         context._tag === "ExecutionOrigin" &&
@@ -614,6 +672,9 @@ export const assignWorkHandler = (
           ...(commandEvidence === undefined
             ? {}
             : { assignWorkEvidence: commandEvidence }),
+          ...(inboxChildEvidence === undefined
+            ? {}
+            : { assignWorkInboxChildEvidence: inboxChildEvidence }),
           ...(approvalCommandEvidence === undefined
             ? {}
             : { assignWorkApprovalEvidence: approvalCommandEvidence }),
@@ -651,7 +712,9 @@ export const assignWorkHandler = (
       const approvalAuthority =
         commandEvidence?.authority._tag === "ActionApproval"
           ? commandEvidence.authority
-          : approvalCommandEvidence?.authority;
+          : inboxChildEvidence?.authority._tag === "ActionApproval"
+            ? inboxChildEvidence.authority
+            : approvalCommandEvidence?.authority;
       return assignWorkObservation(
         `WorkAssigned(${receipt.resolution.result.workId}, ${targetWorkspaceId})`,
         approvalAuthority === undefined

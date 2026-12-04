@@ -10,7 +10,9 @@ describe("DID v1.31 MAC-P1 Root Conversation work-initiation boundary", () => {
     const profile = source("packages/model-context/src/turn-profile.ts");
     for (const stableId of [
       "core.control.assign-work",
-      "core.control.accept-result",
+      "core.control.guide-child",
+      "core.control.review-delivery",
+      "core.control.cancel-child-work",
       "core.control.list-workspaces",
       "core.control.read-workspace",
       "core.control.propose-workspace",

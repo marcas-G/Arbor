@@ -230,24 +230,79 @@ const deliverVerificationConcluded = (
       if (effectPlan.admitParentResult && parentWorkspaceId !== null) {
         const verificationId = payload.verificationId as VerificationId;
         const targetWorkRevision = payload.targetWorkRevision as WorkRevision;
-        yield* deps.tx.transact(
-          deps.inbox.admitUpsert({
-            recipientWorkspaceId: parentWorkspaceId,
-            entryKey: `child-result:${verificationId}:${targetWorkRevision}`,
-            kind: "Message",
-            summary: `Child result ready for Work ${workId} revision ${targetWorkRevision}`,
-            admittedAt: event.occurredAt,
+        const admitInbox =
+          deps.inbox.admitUpsertSequenced ?? deps.inbox.admitUpsert;
+        const inboxSequence = yield* deps.tx.transact(
+          Effect.gen(function* () {
+            yield* admitInbox({
+              recipientWorkspaceId: parentWorkspaceId,
+              entryKey: `child-result:${verificationId}:${targetWorkRevision}`,
+              kind: "Message",
+              envelopeKind: "Deliver",
+              summary: `Child result ready for Work ${workId} revision ${targetWorkRevision}`,
+              admittedAt: event.occurredAt,
+            });
+            return deps.inbox.currentSequence === undefined
+              ? undefined
+              : yield* deps.inbox.currentSequence(parentWorkspaceId);
           }),
         );
         yield* deliverWakeSignal(
           {
             workspaceId: parentWorkspaceId,
             reason: "InputArrived",
-            detail: { verificationId, workId, targetWorkRevision },
+            detail: {
+              verificationId,
+              workId,
+              targetWorkRevision,
+              ...(inboxSequence === undefined ? {} : { inboxSequence }),
+            },
           },
           deps,
         );
         return delivered(event, "ChildResultReady", parentWorkspaceId);
+      }
+    }
+    if (verdict === "Unknown") {
+      const owner = yield* deps.tx.transact(
+        deps.workspaces.findById(work.value.workspaceId),
+      );
+      const parentWorkspaceId = Option.isSome(owner)
+        ? owner.value.parentWorkspaceId
+        : null;
+      if (parentWorkspaceId !== null) {
+        const verificationId = payload.verificationId as VerificationId;
+        const targetWorkRevision = payload.targetWorkRevision as WorkRevision;
+        const admitInbox =
+          deps.inbox.admitUpsertSequenced ?? deps.inbox.admitUpsert;
+        const inboxSequence = yield* deps.tx.transact(
+          Effect.gen(function* () {
+            yield* admitInbox({
+              recipientWorkspaceId: parentWorkspaceId,
+              entryKey: `w2w-alert:ver-unknown:${verificationId}`,
+              kind: "WorkBlocked",
+              envelopeKind: "Alert",
+              summary: `[W2W Alert:VerificationUnknown] Child Work ${workId} revision ${targetWorkRevision} verification ${verificationId} concluded Unknown; parent/human adjudication required.`,
+              admittedAt: event.occurredAt,
+            });
+            return deps.inbox.currentSequence === undefined
+              ? undefined
+              : yield* deps.inbox.currentSequence(parentWorkspaceId);
+          }),
+        );
+        yield* deliverWakeSignal(
+          {
+            workspaceId: parentWorkspaceId,
+            reason: "InputArrived",
+            detail: {
+              verificationId,
+              workId,
+              targetWorkRevision,
+              ...(inboxSequence === undefined ? {} : { inboxSequence }),
+            },
+          },
+          deps,
+        );
       }
     }
     return delivered(event, "VerificationConcluded", work.value.workspaceId);
@@ -270,12 +325,20 @@ const deliverMessageSignal = (
       );
     }
     const message = stored.value.message;
+    const readSequence = (recipientWorkspaceId: WorkspaceId) =>
+      deps.inbox.currentSequence === undefined
+        ? Effect.succeed(undefined)
+        : deps.tx.transact(deps.inbox.currentSequence(recipientWorkspaceId));
     if (message.kind === "DecisionRequest") {
+      const inboxSequence = yield* readSequence(message.recipientWorkspaceId);
       yield* deliverWakeSignal(
         {
           workspaceId: message.recipientWorkspaceId,
           reason: "InputArrived",
-          detail: { messageId },
+          detail: {
+            messageId,
+            ...(inboxSequence === undefined ? {} : { inboxSequence }),
+          },
         },
         deps,
       );
@@ -286,6 +349,7 @@ const deliverMessageSignal = (
       );
     }
     if (message.kind === "Deliver") {
+      const inboxSequence = yield* readSequence(message.recipientWorkspaceId);
       yield* deliverWakeSignal(
         {
           workspaceId: message.recipientWorkspaceId,
@@ -295,6 +359,7 @@ const deliverMessageSignal = (
             ...(typeof payload.deliverableId === "string"
               ? { deliverableId: payload.deliverableId }
               : {}),
+            ...(inboxSequence === undefined ? {} : { inboxSequence }),
           },
         },
         deps,

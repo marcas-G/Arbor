@@ -41,6 +41,16 @@ const terminalDenial = (value: unknown): boolean =>
     HandlerRejected: tagged("HandlerRejected", {
       routeKind: literal("Executable"),
     }),
+    CognitiveEscalation: tagged("CognitiveEscalation", {
+      category: oneOf(
+        "NeedClarification",
+        "NeedDecision",
+        "NeedAuthority",
+        "ContractConflict",
+        "TrialExhausted",
+      ),
+      triedSummary: stringValue,
+    }),
   });
 
 const blockedActionRef: Validator = (value) =>
@@ -525,14 +535,32 @@ export const resultDecoders: ResultDecoderRegistry = {
         severity: oneOf("Normal", "Critical"),
       }),
   },
-  AcceptWorkOutcome: {
+  CancelWork: {
     "1": (value) =>
       objectWith(value, {
-        acceptanceId: id("AcceptanceId"),
         workId: id("WorkId"),
-        targetWorkRevision: workRevision,
-        verificationId: id("VerificationId"),
+        workspaceId: id("WorkspaceId"),
+        lifecycle: literal("Cancelled"),
+        revision: workRevision,
+        clearedCurrentWork: booleanValue,
       }),
+  },
+  AcceptWorkOutcome: {
+    "1": (value) =>
+      objectWith(
+        value,
+        {
+          acceptanceId: id("AcceptanceId"),
+          workId: id("WorkId"),
+          targetWorkRevision: workRevision,
+          verificationId: id("VerificationId"),
+        },
+        {
+          lifecycle: literal("Completed"),
+          clearedCurrentWork: booleanValue,
+          changesetMerged: booleanValue,
+        },
+      ),
   },
   CompleteWork: {
     "1": (value) =>

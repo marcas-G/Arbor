@@ -15,6 +15,8 @@ import {
   type ClockService,
   type CommittedSandboxPolicyDecisionV1,
   type CurrentSandboxAuthoritySnapshotPortService,
+  ExecutionScheduler,
+  InboxProjectionStore,
   type RecoveryEvidenceStoreService,
   type SandboxPolicyDecisionStoreService,
   type SandboxPolicyRequirementReadPortService,
@@ -227,6 +229,71 @@ const environmentOrAuthorizationChangedSinceUnavailable = (input: {
     return false;
   });
 
+/** Surface a child execution's pre-dispatch policy block to its direct Parent
+ * Workspace Inbox as a sequenced W2W Alert once per executionId so the Parent
+ * never stalls unaware and is re-evaluated immediately. */
+const notifyParentOfChildPolicyAlert = (input: {
+  readonly execution: Execution;
+  readonly executionId: ExecutionId;
+  readonly reason: string;
+  readonly tx: TransactionPortService;
+  readonly clock: ClockService;
+  readonly policyWorkspaces: Option.Option<WorkspaceRepositoryService>;
+}) =>
+  Effect.gen(function* () {
+    const inboxStore = yield* Effect.serviceOption(InboxProjectionStore);
+    if (
+      Option.isNone(inboxStore) ||
+      Option.isNone(input.policyWorkspaces) ||
+      input.execution.binding._tag !== "WorkspaceExecution"
+    ) {
+      return;
+    }
+    const now = yield* input.clock.now();
+    const workspaces = input.policyWorkspaces.value;
+    const inbox = inboxStore.value;
+    const admitInbox = inbox.admitUpsertSequenced ?? inbox.admitUpsert;
+    const notifiedParent = yield* Effect.match(
+      input.tx.transact(
+        Effect.gen(function* () {
+          const child = yield* workspaces.findById(input.execution.workspaceId);
+          if (Option.isNone(child) || child.value.parentWorkspaceId === null) {
+            return undefined;
+          }
+          const parentWorkspaceId = child.value.parentWorkspaceId;
+          const entryKey = `w2w-alert:policy:${input.executionId}`;
+          const existing = yield* inbox.findByKey(parentWorkspaceId, entryKey);
+          if (Option.isSome(existing)) return undefined;
+          yield* admitInbox({
+            recipientWorkspaceId: parentWorkspaceId,
+            entryKey,
+            kind: "WorkBlocked",
+            envelopeKind: "Alert",
+            summary: `[W2W Alert:SandboxPolicyBlocked] Child Workspace "${child.value.name}" (${child.value.workspaceId}) execution ${input.executionId} is blocked at pre-dispatch (${input.reason}). Check child sandbox authorization/expiration or escalate to Human.`,
+            admittedAt: now,
+          });
+          return parentWorkspaceId;
+        }),
+      ),
+      {
+        onFailure: () => undefined,
+        onSuccess: (parentId) => parentId,
+      },
+    );
+    if (notifiedParent !== undefined) {
+      const scheduler = yield* Effect.serviceOption(ExecutionScheduler);
+      if (Option.isSome(scheduler)) {
+        yield* Effect.match(
+          scheduler.value.reevaluate(notifiedParent, { _tag: "InputArrived" }),
+          {
+            onFailure: () => undefined,
+            onSuccess: () => undefined,
+          },
+        );
+      }
+    }
+  });
+
 /** The pre-dispatch policy gate never grants authority or admits a tool effect. */
 export const checkExecutionPolicyBeforeDispatch = (
   execution: Execution,
@@ -243,6 +310,18 @@ export const checkExecutionPolicyBeforeDispatch = (
   sandboxUnavailableStore: Option.Option<SandboxProviderUnavailableStoreService>,
 ) =>
   Effect.gen(function* () {
+    const blocked = (reason: string) =>
+      Effect.map(
+        notifyParentOfChildPolicyAlert({
+          execution,
+          executionId,
+          reason,
+          tx,
+          clock,
+          policyWorkspaces,
+        }),
+        () => ({ _tag: "RecoveryBlocked" as const }),
+      );
     // Check for an active SandboxProviderUnavailable fact BEFORE attempting to
     // bind or renew a workspace sandbox policy. Without this guard, each
     // scheduler tick would auto-mint policyRevision + 1 under the same broken
@@ -271,7 +350,7 @@ export const checkExecutionPolicyBeforeDispatch = (
           policyWorkspaces,
         });
       if (!canAttemptRebind) {
-        return { _tag: "RecoveryBlocked" as const };
+        return yield* blocked("sandbox provider unavailable");
       }
       const readmissionGate = yield* Effect.serviceOption(
         WorkReadmissionGateStore,
@@ -301,7 +380,7 @@ export const checkExecutionPolicyBeforeDispatch = (
         }
       }
       if (!allowPolicyBind) {
-        return { _tag: "RecoveryBlocked" as const };
+        return yield* blocked("readmission gate active");
       }
     }
     // Standing authority is converted to an exact execution snapshot before
@@ -316,7 +395,7 @@ export const checkExecutionPolicyBeforeDispatch = (
         bindingOutcome._tag === "Unavailable" &&
         activeUnavailableBeforeBind !== undefined
       ) {
-        return { _tag: "RecoveryBlocked" as const };
+        return yield* blocked("sandbox policy binding unavailable");
       }
     }
     if (Option.isSome(sandboxPolicyRequirements)) {
@@ -393,7 +472,9 @@ export const checkExecutionPolicyBeforeDispatch = (
         );
       }
       if (policyMustWaitForHuman) {
-        return { _tag: "RecoveryBlocked" as const };
+        return yield* blocked(
+          "missing, expired, or unapproved sandbox policy authorization",
+        );
       }
     }
     if (
@@ -409,7 +490,7 @@ export const checkExecutionPolicyBeforeDispatch = (
         ),
       );
       if (required.some((item) => item.executionId === executionId)) {
-        return { _tag: "RecoveryBlocked" as const };
+        return yield* blocked("sandbox policy decision required");
       }
     }
     if (
@@ -425,7 +506,7 @@ export const checkExecutionPolicyBeforeDispatch = (
           sandboxPolicyDecisions: sandboxPolicyDecisions.value,
         });
       if (activeUnavailableAfterBind !== undefined) {
-        return { _tag: "RecoveryBlocked" as const };
+        return yield* blocked("sandbox provider unavailable after bind");
       }
     }
     return undefined;

@@ -55,6 +55,10 @@ const stableIdOf = (action: AgentAction): string =>
     ProduceDeliverable: "core.control.produce-deliverable",
     Deliver: "core.control.deliver",
     ProposeChildWorkspace: "core.control.propose-workspace",
+    GuideChild: "core.control.guide-child",
+    ReviewDelivery: "core.control.review-delivery",
+    CancelChildWork: "core.control.cancel-child-work",
+    Escalate: "core.control.escalate",
   })[action._tag];
 
 const targetOf = (action: AgentAction, workspaceId: string): string => {
@@ -68,7 +72,11 @@ const targetOf = (action: AgentAction, workspaceId: string): string => {
     case "AllocateWorkspaceSandbox":
       return action.targetWorkspaceRef;
     case "AcceptResult":
+    case "ReviewDelivery":
       return action.resultRef;
+    case "GuideChild":
+    case "CancelChildWork":
+      return action.targetWorkspaceRef;
     default:
       return workspaceId;
   }
@@ -102,6 +110,9 @@ const mutatingControlActionsBlockedInPlan = new Set<AgentAction["_tag"]>([
   "AssignWork",
   "AllocateWorkspaceSandbox",
   "AcceptResult",
+  "GuideChild",
+  "ReviewDelivery",
+  "CancelChildWork",
   "ClaimCompletion",
   "DeclareDependency",
   "ProduceDeliverable",
@@ -116,6 +127,10 @@ const intrinsic = new Set<AgentAction["_tag"]>([
   "ListWorkspaces",
   "ReadWorkspace",
   "AcceptResult",
+  "GuideChild",
+  "ReviewDelivery",
+  "CancelChildWork",
+  "Escalate",
   "UpdatePlan",
   "RecordVerificationEvidence",
   "ConcludeVerification",
@@ -746,24 +761,16 @@ export const ControlActionAuthorizerLive: Layer.Layer<
           approvals.findById(input.approvalId),
         );
         if (Option.isNone(existing)) return false;
-        if (input.alreadyConsumedByCommandId !== undefined) {
-          return (
-            existing.value.state === "Consumed" &&
-            existing.value.revision === input.approvalRevision + 1 &&
-            existing.value.consumedBy === input.alreadyConsumedByCommandId &&
-            existing.value.actionDigest === input.actionDigest &&
-            existing.value.controlBasisDigest === input.controlBasisDigest
-          );
-        }
-        if (
+        const isConsumedBy = (commandId: string): boolean =>
           existing.value.state === "Consumed" &&
           existing.value.revision === input.approvalRevision + 1 &&
-          existing.value.consumedBy === input.consumedBy &&
+          existing.value.consumedBy === commandId &&
           existing.value.actionDigest === input.actionDigest &&
-          existing.value.controlBasisDigest === input.controlBasisDigest
-        ) {
-          return true;
+          existing.value.controlBasisDigest === input.controlBasisDigest;
+        if (input.alreadyConsumedByCommandId !== undefined) {
+          return isConsumedBy(input.alreadyConsumedByCommandId);
         }
+        if (isConsumedBy(input.consumedBy)) return true;
         if (
           existing.value.state !== "Approved" ||
           existing.value.revision !== input.approvalRevision ||

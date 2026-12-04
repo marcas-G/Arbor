@@ -222,21 +222,36 @@ export const readOpenAIResponsesSse = async function* (
       const callRef =
         stringField(item, "call_id") ?? pending?.callRef ?? itemId ?? "";
       const toolName = stringField(item, "name") ?? pending?.toolName ?? "";
-      const argumentsJson =
+      const pendingArgs =
         pending !== undefined && pending.argumentsJson.length > 0
           ? pending.argumentsJson
-          : typeof item.arguments === "string"
-            ? item.arguments
-            : "";
+          : "";
+      const doneItemArgs =
+        typeof item.arguments === "string" ? item.arguments : "";
       if (callRef.length === 0 || toolName.length === 0) {
         throw new OpenAIResponsesProtocolError("tool-call-missing-identity");
       }
-      if (argumentsJson.length === 0) {
-        throw new OpenAIResponsesProtocolError("tool_arguments_truncated");
-      }
-      try {
-        JSON.parse(argumentsJson);
-      } catch {
+      const isValidJson = (raw: string): boolean => {
+        if (raw.length === 0) return false;
+        try {
+          JSON.parse(raw);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      let argumentsJson: string;
+      if (isValidJson(pendingArgs)) {
+        argumentsJson = pendingArgs;
+      } else if (isValidJson(doneItemArgs)) {
+        argumentsJson = doneItemArgs;
+      } else if (
+        pendingArgs.length === 0 &&
+        doneItemArgs.length === 0 &&
+        item.status === "completed"
+      ) {
+        argumentsJson = "{}";
+      } else {
         throw new OpenAIResponsesProtocolError("tool_arguments_truncated");
       }
       toolCallEmitted = true;
@@ -263,14 +278,16 @@ export const readOpenAIResponsesSse = async function* (
       const id = stringField(item, "id") ?? "";
       const encryptedContent = stringField(item, "encrypted_content");
       const summary = Array.isArray(item.summary) ? item.summary : undefined;
+      const content = Array.isArray(item.content) ? item.content : undefined;
       const hasEncrypted =
         encryptedContent !== undefined && encryptedContent.length > 0;
       const hasSummary = summary !== undefined && summary.length > 0;
+      const hasContent = content !== undefined && content.length > 0;
       if (id.length === 0) {
         throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
       }
       if (!hasEncrypted && !hasSummary) {
-        if (summary !== undefined) {
+        if (summary !== undefined || hasContent) {
           return [];
         }
         throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
@@ -430,7 +447,7 @@ export const readOpenAIResponsesSse = async function* (
       const lines = buffer.split(/\r?\n/u);
       buffer = lines.pop() ?? "";
       for (const line of lines) {
-        if (line.length === 0) {
+        if (line.trim().length === 0) {
           if (dataLines.length > 0) {
             const chunks = consumeEvent(eventName, dataLines.join("\n"));
             eventName = "";

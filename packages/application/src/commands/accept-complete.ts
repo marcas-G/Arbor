@@ -14,6 +14,7 @@ import {
 import type {
   AcceptanceRepositoryService,
   PendingDomainEvent,
+  TransactionScope,
   VerificationRepositoryService,
   WorkRepositoryService,
   WorkspaceRepositoryService,
@@ -49,7 +50,8 @@ export interface ChangesetMergePort {
         readonly conflictedPaths: ReadonlyArray<string>;
         readonly reason: string;
       },
-    never
+    never,
+    TransactionScope
   >;
 }
 
@@ -207,6 +209,29 @@ export const makeAcceptWorkOutcomeHandler = (
             reason:
               "Child changeset modifies paths outside ResponsibilityScope; explicit allowOutOfScopeIntegration: true governance confirmation required",
           });
+        }
+        if (
+          !scopeMatches &&
+          payload.allowOutOfScopeIntegration === true &&
+          !isHumanOriginatedPrincipal(context.principal) &&
+          dependencies.workspaces !== undefined
+        ) {
+          const parentOption =
+            yield* dependencies.workspaces.findById(parentWorkspaceId);
+          if (
+            Option.isSome(parentOption) &&
+            parentOption.value.responsibilityScope !== undefined &&
+            !isWithinResponsibilityScope(
+              payload.changeset.changedPaths,
+              parentOption.value.responsibilityScope,
+            )
+          ) {
+            return commandErr({
+              _tag: "AuthorityDenied",
+              reason:
+                "Parent Workspace cannot approve out-of-scope Child changes exceeding Parent's own ResponsibilityScope ceiling",
+            });
+          }
         }
         if (dependencies.changesetMerge !== undefined) {
           const mergeOutcome =

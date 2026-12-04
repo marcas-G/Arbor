@@ -101,7 +101,10 @@ const evaluate = (
   // lease bracket completes an already-admitted action; it is not another
   // action boundary and must not consume a repeat slot.
   if (observation?.inFlight !== "end") {
-    if (observation?.durableProgress === true) {
+    if (
+      observation?.durableProgress === true &&
+      observation.mutatingProgress !== false
+    ) {
       state.fingerprints.clear();
     }
     const fingerprintKey = `${activity._tag}:${activity.fingerprint}`;

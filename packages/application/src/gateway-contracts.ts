@@ -10,6 +10,7 @@ import type {
   AgentLoopStepStoreError,
   AssignWorkApprovalCommandEvidence,
   AssignWorkCommandEvidence,
+  AssignWorkInboxChildEvidence,
   AssignWorkTargetBindingStoreError,
   BlobStoreError,
   CommandStoreError,
@@ -92,6 +93,9 @@ export interface GatewayEnvelope<C> {
   /** Exact ActionApproval evidence for current-Workspace AssignWork; consumed
    * by the AssignWork handler in this command transaction. */
   readonly assignWorkApprovalEvidence?: AssignWorkApprovalCommandEvidence;
+  /** Exact InboxEpisode or ConversationResponseEpisode direct-child AssignWork
+   * evidence; verified and consumed when Parent has no active WorkId. */
+  readonly assignWorkInboxChildEvidence?: AssignWorkInboxChildEvidence;
   /** Process-local P12 preparation hook for the exact StopExecution leg of a
    * Critical Steer. External decoding never accepts this field, it is omitted
    * from semantic fingerprints, and CommandGateway invokes it only after its

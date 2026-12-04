@@ -465,7 +465,9 @@ export const buildNativePosixSandboxPort = (
       if (protocol !== "V2") {
         throw new Error("sandbox/network-v1-retired");
       }
-      const settings = makeExternalServiceSettings({});
+      const settings = makeExternalServiceSettings({
+        configPath: defaultArborConfigPath(config.databaseFile),
+      });
       const configured = settings
         .getExternalServiceDisclosure()
         .gitCredentials.find((entry) => entry.secretConfigured);
