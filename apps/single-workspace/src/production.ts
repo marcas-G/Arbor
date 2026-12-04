@@ -531,6 +531,7 @@ export const ProductionDaemonServiceLive = (
         clock,
         ids,
         principal: config.principal,
+        sandboxUnavailableFacts,
       }).pipe(Effect.asVoid);
 
       const recovery: RecoveryDaemon<ProductionDaemonServices> = {
@@ -588,6 +589,7 @@ export const ProductionDaemonServiceLive = (
             );
             yield* recoverProjectResourceActivations;
             yield* recoverIncompleteFormations;
+            yield* recoverOrphanVerifications;
           }),
         ),
       };

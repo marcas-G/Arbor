@@ -1,5 +1,6 @@
 import {
   type Execution,
+  executionEpisode,
   ProviderTurnId,
   parse,
   workEpisode,
@@ -22,7 +23,10 @@ import type {
 import { sha256Hex } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { safetyStop } from "../../agent-loop-policy.js";
-import { belongsToConversationExecution } from "../../checkpoint/conversation/evidence.js";
+import {
+  belongsToConversationExecution,
+  belongsToDecisionExecution,
+} from "../../checkpoint/conversation/evidence.js";
 import {
   nativeCheckpointOwnerExecutionId,
   nativeCompactionProviderTurnId,
@@ -106,21 +110,32 @@ export const loadDecisionSessionContext = (
     const recentTimeline = yield* tx.transact(readExecutionTimeline());
     const typedTimeline = yield* tx.transact(sessions.supportsTypedTimeline());
     const workBinding = workEpisode(input.execution);
-    const conversationTimeline = (entries: ReadonlyArray<SessionEntryRecord>) =>
-      entries.filter(
-        (entry) =>
-          belongsToConversationExecution(entry, input.execution.executionId) &&
-          entry.entryKind !== "CheckpointReference" &&
-          entry.source?.kind !== "CompactionTurn",
-      );
-    let recentSessionEntries = conversationExecution
-      ? conversationTimeline(recentTimeline)
-      : workBinding !== null && typedTimeline
-        ? filterEntriesForWork(recentTimeline, {
-            executionId: input.execution.executionId,
-            workId: workBinding.workId,
-          })
-        : recentTimeline;
+    const decisionExecution =
+      executionEpisode(input.execution)?._tag === "DecisionEpisode";
+    const selectEpisodeTimeline = (
+      entries: ReadonlyArray<SessionEntryRecord>,
+    ) =>
+      conversationExecution
+        ? entries.filter(
+            (entry) =>
+              belongsToConversationExecution(
+                entry,
+                input.execution.executionId,
+              ) &&
+              entry.entryKind !== "CheckpointReference" &&
+              entry.source?.kind !== "CompactionTurn",
+          )
+        : decisionExecution
+          ? entries.filter((entry) =>
+              belongsToDecisionExecution(entry, input.execution.executionId),
+            )
+          : workBinding !== null && typedTimeline
+            ? filterEntriesForWork(entries, {
+                executionId: input.execution.executionId,
+                workId: workBinding.workId,
+              })
+            : entries;
+    let recentSessionEntries = selectEpisodeTimeline(recentTimeline);
     let reasoningAttachmentBlobs =
       yield* loadReasoningAttachmentBlobs(recentSessionEntries);
     let projectionDecision = decideSessionProjection(
@@ -236,15 +251,9 @@ export const loadDecisionSessionContext = (
             ),
           );
         }
-        recentSessionEntries = yield* tx.transact(readExecutionTimeline());
-        if (conversationExecution) {
-          recentSessionEntries = conversationTimeline(recentSessionEntries);
-        } else if (workBinding !== null && typedTimeline) {
-          recentSessionEntries = filterEntriesForWork(recentSessionEntries, {
-            executionId: input.execution.executionId,
-            workId: workBinding.workId,
-          });
-        }
+        recentSessionEntries = selectEpisodeTimeline(
+          yield* tx.transact(readExecutionTimeline()),
+        );
         reasoningAttachmentBlobs =
           yield* loadReasoningAttachmentBlobs(recentSessionEntries);
         projectionDecision = decideSessionProjection(

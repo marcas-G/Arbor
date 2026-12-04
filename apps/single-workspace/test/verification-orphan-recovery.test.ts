@@ -202,4 +202,260 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
     expect(escalated.escalatedVerificationIds).toEqual([verCapped]);
     expect(submittedRetries).toEqual([verRetryable]);
   });
+
+  it("ignores normal Fail verifications when counting orphan retries and stops after 2 Orphaned retries", async () => {
+    const runtimeDir = makeTempDir("arbor-orphan-fail-cap-");
+    const projectId = parse(ProjectId)(
+      "prj_00000000-0000-7000-8000-000000000020",
+    );
+    const workspaceId = parse(WorkspaceId)(
+      "ws_00000000-0000-7000-8000-000000000021",
+    );
+    const workId = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000022");
+    const openVerId = parse(VerificationId)(
+      "ver_00000000-0000-7000-8000-000000000023",
+    );
+    const settledExeId = parse(ExecutionId)(
+      "exe_00000000-0000-7000-8000-000000000024",
+    );
+    const retried: string[] = [];
+    let counter = 1;
+
+    const runWithPriors = (
+      priors: ReadonlyArray<{
+        readonly verificationId: string;
+        readonly conclusionReason: "Orphaned" | null;
+      }>,
+    ) =>
+      Effect.runPromise(
+        makeOrphanVerificationRecovery({
+          sql: {
+            unsafe: () =>
+              Effect.succeed([
+                { verification_id: openVerId, project_id: projectId },
+              ]),
+          } as never,
+          tx: {
+            transact: (
+              eff: Effect.Effect<unknown, unknown, TransactionScope>,
+            ) =>
+              Effect.provideService(eff, TransactionScope, {
+                session: { id: "tx" },
+              } as never),
+          } as never,
+          verifications: {
+            findById: () =>
+              Effect.succeed(
+                Option.some({
+                  verificationId: openVerId,
+                  workId,
+                  ownerWorkspaceId: workspaceId,
+                  targetWorkRevision: parse(WorkRevision)(1),
+                  verificationExecutionIds: [settledExeId],
+                  state: { status: "Open" as const },
+                }),
+              ),
+            listByWork: () =>
+              Effect.succeed([
+                {
+                  verificationId: openVerId,
+                  targetWorkRevision: parse(WorkRevision)(1),
+                  state: { status: "Open" as const },
+                },
+                ...priors.map((p) => ({
+                  verificationId: p.verificationId,
+                  targetWorkRevision: parse(WorkRevision)(1),
+                  state: {
+                    status: "Concluded" as const,
+                    verdict:
+                      p.conclusionReason === "Orphaned" ? "Unknown" : "Fail",
+                    conclusionReason: p.conclusionReason,
+                  },
+                })),
+              ]),
+          } as never,
+          executions: {
+            findById: () =>
+              Effect.succeed(
+                Option.some({
+                  executionId: settledExeId,
+                  state: {
+                    status: "Settled" as const,
+                    settlement: {
+                      _tag: "Failed" as const,
+                      failure: {
+                        _tag: "ExecutionFailure" as const,
+                        reason: "ProviderFailure:StreamInterrupted",
+                      },
+                    },
+                  },
+                }),
+              ),
+          } as never,
+          gateway: {
+            execute: (envelope: {
+              readonly payload: { readonly verificationId: string };
+            }) =>
+              Effect.sync(() => {
+                retried.push(envelope.payload.verificationId);
+                return { resolution: { _tag: "Committed" } };
+              }),
+          } as never,
+          clock: {
+            now: () => Effect.succeed("2026-12-04T00:00:00.000Z"),
+          } as never,
+          ids: {
+            generate: (prefix: string) =>
+              Effect.succeed(`${prefix}_${counter++}` as never),
+          } as never,
+          principal: parse(Principal)("system:daemon"),
+          runtimeDirectory: runtimeDir,
+        }),
+      );
+
+    // 3 prior normal Fail verdicts should NOT block orphan self-healing
+    const withNormalFails = await runWithPriors([
+      { verificationId: "ver_f1", conclusionReason: null },
+      { verificationId: "ver_f2", conclusionReason: null },
+      { verificationId: "ver_f3", conclusionReason: null },
+    ]);
+    expect(withNormalFails.retriedVerificationIds).toEqual([openVerId]);
+    expect(withNormalFails.escalatedVerificationIds).toEqual([]);
+
+    // 2 prior Orphaned retries DO exhaust the cap
+    const withTwoOrphans = await runWithPriors([
+      { verificationId: "ver_o1", conclusionReason: "Orphaned" },
+      { verificationId: "ver_o2", conclusionReason: "Orphaned" },
+    ]);
+    expect(withTwoOrphans.retriedVerificationIds).toEqual([]);
+    expect(withTwoOrphans.escalatedVerificationIds).toEqual([openVerId]);
+  });
+
+  it("refuses auto-retry and escalates on non-retryable provider/outcome failures or active SandboxProviderUnavailable", async () => {
+    const runtimeDir = makeTempDir("arbor-orphan-fail-closed-");
+    const projectId = parse(ProjectId)(
+      "prj_00000000-0000-7000-8000-000000000030",
+    );
+    const workspaceId = parse(WorkspaceId)(
+      "ws_00000000-0000-7000-8000-000000000031",
+    );
+    const workId = parse(WorkId)("wrk_00000000-0000-7000-8000-000000000032");
+    const openVerId = parse(VerificationId)(
+      "ver_00000000-0000-7000-8000-000000000033",
+    );
+    const settledExeId = parse(ExecutionId)(
+      "exe_00000000-0000-7000-8000-000000000034",
+    );
+
+    const runCase = (
+      settlement: unknown,
+      sandboxUnavailableFactsForWs: ReadonlyArray<{
+        workspaceId: WorkspaceId;
+      }> = [],
+    ) => {
+      let gatewayCalled = 0;
+      return Effect.runPromise(
+        makeOrphanVerificationRecovery({
+          sql: {
+            unsafe: () =>
+              Effect.succeed([
+                { verification_id: openVerId, project_id: projectId },
+              ]),
+          } as never,
+          tx: {
+            transact: (
+              eff: Effect.Effect<unknown, unknown, TransactionScope>,
+            ) =>
+              Effect.provideService(eff, TransactionScope, {
+                session: { id: "tx" },
+              } as never),
+          } as never,
+          verifications: {
+            findById: () =>
+              Effect.succeed(
+                Option.some({
+                  verificationId: openVerId,
+                  workId,
+                  ownerWorkspaceId: workspaceId,
+                  targetWorkRevision: parse(WorkRevision)(1),
+                  verificationExecutionIds: [settledExeId],
+                  state: { status: "Open" as const },
+                }),
+              ),
+            listByWork: () => Effect.succeed([]),
+          } as never,
+          executions: {
+            findById: () =>
+              Effect.succeed(
+                Option.some({
+                  executionId: settledExeId,
+                  state: {
+                    status: "Settled" as const,
+                    settlement,
+                  },
+                }),
+              ),
+          } as never,
+          sandboxUnavailableFacts: Option.some({
+            list: () => Effect.succeed(sandboxUnavailableFactsForWs),
+          } as never),
+          gateway: {
+            execute: () => {
+              gatewayCalled += 1;
+              return Effect.succeed({ resolution: { _tag: "Committed" } });
+            },
+          } as never,
+          clock: {
+            now: () => Effect.succeed("2026-12-04T00:00:00.000Z"),
+          } as never,
+          ids: {
+            generate: (prefix: string) =>
+              Effect.succeed(`${prefix}_1` as never),
+          } as never,
+          principal: parse(Principal)("system:daemon"),
+          runtimeDirectory: runtimeDir,
+        }),
+      ).then((res) => ({ ...res, gatewayCalled }));
+    };
+
+    for (const reason of [
+      "ProviderFailure:ProviderUnavailable",
+      "ProviderFailure:AuthenticationFailed",
+      "ProviderFailure:AuthorizationFailed",
+      "ProviderFailure:QuotaExceeded",
+      "ProviderFailure:RequestRejected",
+      "ProviderFailure:ContextLimitExceeded",
+    ]) {
+      const res = await runCase({
+        _tag: "Failed",
+        failure: { _tag: "ExecutionFailure", reason },
+      });
+      expect(res.gatewayCalled).toBe(0);
+      expect(res.retriedVerificationIds).toEqual([]);
+      expect(res.escalatedVerificationIds).toEqual([openVerId]);
+    }
+
+    const unknownRes = await runCase({
+      _tag: "OutcomeUnknown",
+      reconciliation: {
+        _tag: "ReconciliationRequired",
+        invocationRefs: [],
+      },
+    });
+    expect(unknownRes.gatewayCalled).toBe(0);
+    expect(unknownRes.escalatedVerificationIds).toEqual([openVerId]);
+
+    const sandboxBlockedRes = await runCase(
+      {
+        _tag: "Failed",
+        failure: {
+          _tag: "ExecutionFailure",
+          reason: "ProviderFailure:StreamInterrupted",
+        },
+      },
+      [{ workspaceId }],
+    );
+    expect(sandboxBlockedRes.gatewayCalled).toBe(0);
+    expect(sandboxBlockedRes.escalatedVerificationIds).toEqual([openVerId]);
+  });
 });

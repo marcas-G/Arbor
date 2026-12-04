@@ -202,4 +202,80 @@ describe("InboxAdvanced wake release", () => {
         expect(state.reevaluated()).toBe(1);
       }),
   );
+
+  it.effect(
+    "releases a parent VerificationChanged wait when a child passes verification",
+    () =>
+      Effect.gen(function* () {
+        const childWorkId =
+          "wrk_018f2b3c-4d5e-7abc-8def-012345679999" as WorkId;
+        const matching = makeDependencies([
+          {
+            _tag: "VerificationChanged",
+            workId: childWorkId,
+            targetWorkRevision: 0 as never,
+          },
+        ]);
+        const result = yield* deliverWakeSignal(
+          {
+            workspaceId,
+            reason: "InputArrived",
+            detail: {
+              verificationId: "ver_018f2b3c-4d5e-7abc-8def-012345679999",
+              workId: childWorkId,
+              targetWorkRevision: 0,
+              inboxSequence: 12,
+            },
+          },
+          matching.dependencies as never,
+        );
+        expect(result.clearedWaits).toBe(1);
+        expect(matching.cleared()).toBe(1);
+        expect(matching.reevaluated()).toBe(1);
+
+        const wrongWork = makeDependencies([
+          {
+            _tag: "VerificationChanged",
+            workId: `${childWorkId}-other` as WorkId,
+            targetWorkRevision: 0 as never,
+          },
+        ]);
+        const wrongWorkRes = yield* deliverWakeSignal(
+          {
+            workspaceId,
+            reason: "InputArrived",
+            detail: {
+              verificationId: "ver_018f2b3c-4d5e-7abc-8def-012345679999",
+              workId: childWorkId,
+              targetWorkRevision: 0,
+              inboxSequence: 12,
+            },
+          },
+          wrongWork.dependencies as never,
+        );
+        expect(wrongWorkRes.clearedWaits).toBe(0);
+
+        const wrongRevision = makeDependencies([
+          {
+            _tag: "VerificationChanged",
+            workId: childWorkId,
+            targetWorkRevision: 1 as never,
+          },
+        ]);
+        const wrongRevRes = yield* deliverWakeSignal(
+          {
+            workspaceId,
+            reason: "InputArrived",
+            detail: {
+              verificationId: "ver_018f2b3c-4d5e-7abc-8def-012345679999",
+              workId: childWorkId,
+              targetWorkRevision: 0,
+              inboxSequence: 12,
+            },
+          },
+          wrongRevision.dependencies as never,
+        );
+        expect(wrongRevRes.clearedWaits).toBe(0);
+      }),
+  );
 });

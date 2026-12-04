@@ -110,7 +110,14 @@ export const deliverWakeSignal = (
           return 0;
         }
         const detail = signal.detail ?? {};
-        const { dependencyId, inboxSequence, workId, entryKey } = detail;
+        const {
+          dependencyId,
+          inboxSequence,
+          workId,
+          entryKey,
+          verificationId,
+          targetWorkRevision,
+        } = detail;
         if (signal.reason === "HumanIntervention") {
           // A replayed SteerWork receipt must not release a later wait after
           // the Agent has already consumed that exact correction. Check the
@@ -142,7 +149,14 @@ export const deliverWakeSignal = (
           typeof inboxSequence === "number" &&
           Number.isSafeInteger(inboxSequence) &&
           inboxSequence >= 0;
-        if (!dependencySignal && !inboxSignal) {
+        const childVerificationSignal =
+          signal.reason === "InputArrived" &&
+          typeof verificationId === "string" &&
+          typeof workId === "string" &&
+          typeof targetWorkRevision === "number" &&
+          Number.isSafeInteger(targetWorkRevision) &&
+          targetWorkRevision >= 0;
+        if (!dependencySignal && !inboxSignal && !childVerificationSignal) {
           // Malformed delivery record: no wait can match; the reevaluate
           // below still satisfies the at-least-once contract.
           return 0;
@@ -163,6 +177,13 @@ export const deliverWakeSignal = (
                   wait.value.waitSpec.conditions,
                   signal.workspaceId,
                   inboxSequence as number,
+                )) ||
+              (childVerificationSignal &&
+                wait.value.waitSpec.conditions.some(
+                  (condition) =>
+                    condition._tag === "VerificationChanged" &&
+                    condition.workId === workId &&
+                    Number(condition.targetWorkRevision) === targetWorkRevision,
                 )) ||
               (signal.reason === "HumanIntervention" &&
                 work.workId === workId &&

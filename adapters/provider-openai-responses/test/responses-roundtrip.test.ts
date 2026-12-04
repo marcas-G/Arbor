@@ -480,4 +480,156 @@ describe("OpenAI Responses reasoning and tool round-trip", () => {
       expect(fetchCalled, testCase.label).toBe(false);
     }
   });
+
+  it("preserves DeepSeek reasoning_text content with and without encrypted_content on round-trip", async () => {
+    const turn1Events = await Effect.runPromise(
+      Effect.gen(function* () {
+        const provider = yield* ProviderPort;
+        return yield* Stream.runCollect(
+          provider.runTurn({
+            request: {
+              requestVersion: 2,
+              operationKind: "Inference",
+              modelRef: "deepseek-flash",
+              instructions: [],
+              inputItems: [{ _tag: "Message", role: "user", text: "Think" }],
+              toolDefinitions: [],
+              outputContractRef: "agent-directive-v1",
+              budget: { maxOutputTokens: 256 },
+              cacheHints: [],
+            },
+            context: {
+              providerTurnId: TURN_1_ID,
+              attemptNo: 0,
+              secretMaterial: SecretMaterial.of("test-only-key"),
+              cancellationSignal: new AbortController().signal,
+              turnDeadlineAt: new Date(Date.now() + 30_000).toISOString(),
+            },
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          providerOpenaiResponsesAdapter.layerFor({
+            endpoint: "https://api.deepseek.com/v1",
+            transportOverride: {
+              fetch: async () =>
+                sseBody([
+                  {
+                    event: "response.output_item.done",
+                    data: {
+                      type: "response.output_item.done",
+                      output_index: 0,
+                      item: {
+                        type: "reasoning",
+                        id: "rs_ds_enc",
+                        summary: [],
+                        encrypted_content: "enc-ds-1",
+                        content: [{ type: "reasoning_text", text: "step one" }],
+                      },
+                    },
+                  },
+                  {
+                    event: "response.output_item.done",
+                    data: {
+                      type: "response.output_item.done",
+                      output_index: 1,
+                      item: {
+                        type: "reasoning",
+                        id: "rs_ds_content_only",
+                        summary: [],
+                        content: [{ type: "reasoning_text", text: "step two" }],
+                      },
+                    },
+                  },
+                  {
+                    event: "response.completed",
+                    data: {
+                      type: "response.completed",
+                      response: { status: "completed" },
+                    },
+                  },
+                ]),
+            },
+          }),
+        ),
+      ),
+    );
+
+    const reasoningPayload = Array.from(turn1Events)
+      .filter((event) => event._tag === "Canonical")
+      .map((event) => event.event)
+      .filter(
+        (event): event is Extract<typeof event, { _tag: "ReasoningDelta" }> =>
+          event._tag === "ReasoningDelta",
+      )
+      .map((event) => event.text)
+      .join("");
+
+    expect(reasoningPayload.trimEnd().split("\n")).toHaveLength(2);
+
+    const body = openAIResponsesRequestBody("deepseek-flash", {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "deepseek-flash",
+      instructions: [],
+      inputItems: [
+        { _tag: "Message", role: "assistant", text: "" },
+        {
+          _tag: "ReasoningAttachment",
+          providerTurnId: TURN_1_ID,
+          modelRef: "deepseek-flash",
+          protocolFamily: "openai-responses",
+          bindingFingerprint: VALID_FINGERPRINT,
+          opaquePayload: reasoningPayload,
+        },
+        {
+          _tag: "ToolCall",
+          callRef: "call_ds_1",
+          toolName: "read",
+          argumentsJson: '{"path":"a.py"}',
+        },
+        {
+          _tag: "ToolResult",
+          callRef: "call_ds_1",
+          toolName: "read",
+          status: "Succeeded",
+          outputText: "ok",
+          observationRef: "obs_1",
+          artifactRefs: [],
+          truncated: false,
+        },
+      ],
+      toolDefinitions: [],
+      outputContractRef: "agent-directive-v1",
+      budget: { maxOutputTokens: 128 },
+      cacheHints: [],
+    });
+
+    expect(body.input).toEqual([
+      {
+        type: "reasoning",
+        id: "rs_ds_enc",
+        encrypted_content: "enc-ds-1",
+        summary: [],
+        content: [{ type: "reasoning_text", text: "step one" }],
+      },
+      {
+        type: "reasoning",
+        id: "rs_ds_content_only",
+        summary: [],
+        content: [{ type: "reasoning_text", text: "step two" }],
+      },
+      {
+        type: "function_call",
+        call_id: "call_ds_1",
+        name: "read",
+        arguments: '{"path":"a.py"}',
+      },
+      {
+        type: "function_call_output",
+        call_id: "call_ds_1",
+        output: "ok",
+      },
+    ]);
+  });
 });

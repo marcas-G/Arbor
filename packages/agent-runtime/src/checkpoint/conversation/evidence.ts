@@ -9,57 +9,83 @@ import type {
 import { sha256Hex } from "@arbor/ports";
 import { Effect } from "effect";
 
-/** Root conversation shares the Workspace primary Session with Work episodes.
- * Only timeline items causally written by the exact conversation execution may
- * re-enter its next turn; all historical Work/tool traffic stays excluded. */
-export const belongsToConversationExecution = (
+const matchesExecutionTimeline = (
   entry: SessionEntryRecord,
   executionId: string,
+  options: {
+    readonly includeReasoning: boolean;
+    readonly includeCompactionTurn: boolean;
+  },
 ): boolean => {
   const source = entry.source;
   if (source === undefined) return false;
   const providerTurnPrefix = `ptn_${executionId}_`;
   if (
-    (source.kind === "ProviderTurn" ||
-      source.kind === "ProviderTurnCall" ||
-      source.kind === "CompactionTurn") &&
-    (() => {
-      const [providerTurnRef, ...sourceSuffix] = source.ref.split(":");
-      if (
-        providerTurnRef === undefined ||
-        !providerTurnRef.startsWith(providerTurnPrefix)
-      ) {
-        return false;
-      }
-      try {
-        parse(ProviderTurnId)(providerTurnRef);
-      } catch {
-        return false;
-      }
-      switch (source.kind) {
-        case "ProviderTurn":
-          return (
-            sourceSuffix.length === 0 ||
-            (sourceSuffix.length === 1 && sourceSuffix[0] === "assistant")
-          );
-        case "ProviderTurnCall":
-          return (
-            sourceSuffix.length === 1 &&
-            sourceSuffix[0] !== undefined &&
-            sourceSuffix[0].length > 0
-          );
-        case "CompactionTurn":
-          return sourceSuffix.length === 0;
-      }
-    })()
+    source.kind === "ProviderTurn" ||
+    source.kind === "ProviderTurnCall" ||
+    (options.includeReasoning && source.kind === "ProviderTurnReasoning") ||
+    (options.includeCompactionTurn && source.kind === "CompactionTurn")
   ) {
-    return true;
+    const [providerTurnRef, ...sourceSuffix] = source.ref.split(":");
+    if (
+      providerTurnRef === undefined ||
+      !providerTurnRef.startsWith(providerTurnPrefix)
+    ) {
+      return false;
+    }
+    try {
+      parse(ProviderTurnId)(providerTurnRef);
+    } catch {
+      return false;
+    }
+    switch (source.kind) {
+      case "ProviderTurn":
+        return (
+          sourceSuffix.length === 0 ||
+          (sourceSuffix.length === 1 && sourceSuffix[0] === "assistant")
+        );
+      case "ProviderTurnCall":
+        return (
+          sourceSuffix.length === 1 &&
+          sourceSuffix[0] !== undefined &&
+          sourceSuffix[0].length > 0
+        );
+      case "ProviderTurnReasoning":
+        return sourceSuffix.length === 1 && sourceSuffix[0] === "reasoning";
+      case "CompactionTurn":
+        return sourceSuffix.length === 0;
+    }
   }
   return (
     source.kind === "AgentLoopAction" &&
     source.ref.startsWith(`observation_${executionId}_`)
   );
 };
+
+/** Root conversation shares the Workspace primary Session with Work episodes.
+ * Only timeline items causally written by the exact conversation execution may
+ * re-enter its next turn; all historical Work/tool traffic stays excluded. */
+export const belongsToConversationExecution = (
+  entry: SessionEntryRecord,
+  executionId: string,
+): boolean =>
+  matchesExecutionTimeline(entry, executionId, {
+    includeReasoning: false,
+    includeCompactionTurn: true,
+  });
+
+/** DecisionEpisode (SelectCurrentWork) shares the Workspace primary Session
+ * without a Work causalBinding; isolate it to entries produced by this exact
+ * decision execution so prior Work/Inbox assistant turns never leak into it. */
+export const belongsToDecisionExecution = (
+  entry: SessionEntryRecord,
+  executionId: string,
+): boolean =>
+  entry.entryKind !== "CheckpointReference" &&
+  matchesExecutionTimeline(entry, executionId, {
+    includeReasoning: true,
+    includeCompactionTurn: false,
+  });
 
 export const validateConversationCheckpointReceipt = (input: {
   readonly owner: ConversationCheckpointOwner;

@@ -301,13 +301,13 @@ export const makeRetryVerificationHandler = (
       Effect.gen(function* () {
         const payload = envelope.payload;
         if (
-          context._tag !== "External" ||
+          (context._tag !== "External" && context._tag !== "System") ||
           payload.verificationId === payload.successorVerificationId
         ) {
           return commandErr({
             _tag: "AuthorityDenied",
             reason:
-              "RetryVerification requires an authenticated human and a fresh successor id",
+              "RetryVerification requires an authenticated human or daemon system recovery caller and a fresh successor id",
           });
         }
         const workOption = yield* dependencies.works.findById(payload.workId);
@@ -341,30 +341,34 @@ export const makeRetryVerificationHandler = (
             reason: "project is unavailable",
           });
         }
-        const principal = context.principal;
-        const authenticatedHuman =
-          principal.startsWith("user:") ||
-          dependencies.governance.authenticatedHumans.includes(principal);
-        const isRoot = work.workspaceId === projectOption.value.rootWorkspaceId;
-        let ownerAuthorized = isRoot && authenticatedHuman;
-        if (!isRoot && authenticatedHuman) {
-          const workspace = yield* dependencies.workspaces.findById(
-            work.workspaceId,
-          );
-          ownerAuthorized =
-            Option.isSome(workspace) &&
-            workspace.value.projectId === envelope.projectId &&
-            dependencies.governance.directParentOf.some(
-              (edge) =>
-                edge.workspaceId === work.workspaceId &&
-                edge.parentPrincipal === principal,
+        let ownerAuthorized = context._tag === "System";
+        if (context._tag === "External") {
+          const principal = context.principal;
+          const authenticatedHuman =
+            principal.startsWith("user:") ||
+            dependencies.governance.authenticatedHumans.includes(principal);
+          const isRoot =
+            work.workspaceId === projectOption.value.rootWorkspaceId;
+          ownerAuthorized = isRoot && authenticatedHuman;
+          if (!isRoot && authenticatedHuman) {
+            const workspace = yield* dependencies.workspaces.findById(
+              work.workspaceId,
             );
+            ownerAuthorized =
+              Option.isSome(workspace) &&
+              workspace.value.projectId === envelope.projectId &&
+              dependencies.governance.directParentOf.some(
+                (edge) =>
+                  edge.workspaceId === work.workspaceId &&
+                  edge.parentPrincipal === principal,
+              );
+          }
         }
         if (!ownerAuthorized) {
           return commandErr({
             _tag: "AuthorityDenied",
             reason:
-              "RetryVerification requires Root local human or exact direct-Parent human authority",
+              "RetryVerification requires Root local human, exact direct-Parent human, or System recovery authority",
           });
         }
 

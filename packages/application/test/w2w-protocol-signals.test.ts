@@ -245,6 +245,87 @@ describe("W2W workflow signal consumer Deliver & Alert + InboxAdvanced wake", ()
     expect(clearedWaits).toContain(parentWait.workId);
     expect(reevaluated).toContain(parentId);
   });
+
+  it("does NOT emit Parent W2W Alert when VerificationConcluded(Unknown) has conclusionReason Orphaned", async () => {
+    const childWork = makeWork(2);
+    const parentWs = makeWorkspace(parentId, rootId, null);
+    const childWs = makeWorkspace(childId, parentId, workId);
+    const admitted: Array<{
+      readonly recipientWorkspaceId: WorkspaceId;
+      readonly entryKey: string;
+      readonly kind: string;
+      readonly envelopeKind?: string;
+      readonly summary: string;
+    }> = [];
+    let seq = 10;
+
+    const deps = {
+      tx: {
+        transact: <A, E>(eff: Effect.Effect<A, E, TransactionScope>) =>
+          eff.pipe(
+            Effect.provideService(TransactionScope, { session: {} as never }),
+          ),
+      },
+      waits: {
+        findByWork: () => Effect.succeed(Option.none()),
+        listActive: () => Effect.succeed([]),
+        clear: () => Effect.void,
+      },
+      works: {
+        findById: () => Effect.succeed(Option.some(childWork)),
+        listByWorkspace: () => Effect.succeed([childWork]),
+      },
+      workspaces: {
+        findById: (id: WorkspaceId) =>
+          Effect.succeed(
+            id === childId ? Option.some(childWs) : Option.some(parentWs),
+          ),
+      },
+      scheduler: {
+        reevaluate: () => Effect.succeed({ _tag: "Idle" as const }),
+      },
+      dependencies: {} as never,
+      messages: {} as never,
+      executions: { findById: () => Effect.succeed(Option.none()) } as never,
+      inbox: {
+        admitUpsert: () =>
+          Effect.die(new Error("expected admitUpsertSequenced")),
+        admitUpsertSequenced: (entry: (typeof admitted)[number]) =>
+          Effect.sync(() => {
+            admitted.push(entry);
+            seq += 1;
+            return seq;
+          }),
+        currentSequence: () => Effect.succeed(seq),
+        listUnconsumed: () => Effect.succeed([]),
+      },
+    };
+
+    const outcomes = await Effect.runPromise(
+      runWorkflowSignalConsumer(
+        [
+          {
+            eventId: "evt_unknown_orphaned" as never,
+            eventType: "VerificationConcluded",
+            occurredAt: "2026-12-04T10:06:00.000Z",
+            payload: {
+              verificationId: parse(VerificationId)(
+                "ver_018f2b3c-4d5e-7abc-8def-0123456789aa",
+              ),
+              workId,
+              targetWorkRevision: 2,
+              verdict: "Unknown",
+              conclusionReason: "Orphaned",
+            },
+          },
+        ],
+        deps as never,
+      ),
+    );
+
+    expect(outcomes).toHaveLength(1);
+    expect(admitted).toEqual([]);
+  });
 });
 
 describe("W2W AuthorizeWorkspaceSandbox expiresAt guard", () => {

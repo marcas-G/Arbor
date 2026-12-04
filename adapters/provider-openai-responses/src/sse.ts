@@ -286,8 +286,8 @@ export const readOpenAIResponsesSse = async function* (
       if (id.length === 0) {
         throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
       }
-      if (!hasEncrypted && !hasSummary) {
-        if (summary !== undefined || hasContent) {
+      if (!hasEncrypted && !hasSummary && !hasContent) {
+        if (summary !== undefined) {
           return [];
         }
         throw new OpenAIResponsesProtocolError("incomplete-reasoning-item");
@@ -297,6 +297,7 @@ export const readOpenAIResponsesSse = async function* (
         id,
         ...(hasEncrypted ? { encrypted_content: encryptedContent } : {}),
         ...(summary !== undefined ? { summary } : {}),
+        ...(hasContent ? { content } : {}),
       };
       return [
         {

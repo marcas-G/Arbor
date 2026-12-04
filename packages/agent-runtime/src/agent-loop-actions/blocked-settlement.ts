@@ -60,6 +60,13 @@ const compareActionOrder = (
   left.repairAttempt - right.repairAttempt ||
   (left.actionIndex ?? 0) - (right.actionIndex ?? 0);
 
+const MAX_BLOCKED_TEXT_CHARS = 2000;
+
+const boundBlockedText = (text: string): string =>
+  text.length <= MAX_BLOCKED_TEXT_CHARS
+    ? text
+    : `${text.slice(0, MAX_BLOCKED_TEXT_CHARS - 1)}…`;
+
 export interface BlockedSettlementOptions {
   readonly blockerCategory?: "AuthorityBlocked" | W2WEscalationCategory;
   readonly triedSummary?: string;
@@ -227,7 +234,7 @@ export const makeBlockedSettlement = (
             terminalDenial: {
               _tag: "CognitiveEscalation" as const,
               category: escalationCategory,
-              triedSummary: options.triedSummary,
+              triedSummary: boundBlockedText(options.triedSummary),
             },
           },
         ];
@@ -288,7 +295,7 @@ export const makeBlockedSettlement = (
             },
           ],
         },
-        request,
+        request: boundBlockedText(request),
         failedActionRefs: refs,
       },
     };

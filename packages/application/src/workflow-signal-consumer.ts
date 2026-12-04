@@ -263,7 +263,7 @@ const deliverVerificationConcluded = (
         return delivered(event, "ChildResultReady", parentWorkspaceId);
       }
     }
-    if (verdict === "Unknown") {
+    if (verdict === "Unknown" && payload.conclusionReason !== "Orphaned") {
       const owner = yield* deps.tx.transact(
         deps.workspaces.findById(work.value.workspaceId),
       );

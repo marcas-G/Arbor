@@ -4,6 +4,7 @@ import {
   type EnvironmentDriftDeps,
   ensureVerifierSpawned,
   type FormationConsumerDependencies,
+  newUuid7,
   runConversationResponseSettlementSweep,
   runConversationResponseTrigger,
   runFormationConsumer,
@@ -16,6 +17,7 @@ import {
   type CommandId,
   conversationResponseEpisode,
   type ExecutionId,
+  type ExecutionSettlement,
   type ProjectId,
   type VerificationId,
 } from "@arbor/domain";
@@ -39,6 +41,7 @@ import type {
   ProviderDeploymentBreakerService,
   RecordEnvironmentChangeService,
   RetryVerificationOriginRepositoryService,
+  SandboxProviderUnavailableStoreService,
   TransactionPortService,
   VerificationRepositoryService,
   VerificationSignalReconciliationStoreService,
@@ -511,6 +514,29 @@ export const processConversationProjectsTick = <R = never>(deps: {
     }
   });
 
+const NON_RETRYABLE_PROVIDER_FAILURE_PREFIXES = new Set([
+  "ProviderFailure:ProviderUnavailable",
+  "ProviderFailure:AuthenticationFailed",
+  "ProviderFailure:AuthorizationFailed",
+  "ProviderFailure:QuotaExceeded",
+  "ProviderFailure:RequestRejected",
+  "ProviderFailure:ContextLimitExceeded",
+]);
+
+const isAutoRetryableOrphanSettlement = (
+  settlement: ExecutionSettlement | undefined,
+): boolean => {
+  if (settlement === undefined) return true;
+  if (settlement._tag === "OutcomeUnknown") return false;
+  if (
+    settlement._tag === "Failed" &&
+    NON_RETRYABLE_PROVIDER_FAILURE_PREFIXES.has(settlement.failure.reason)
+  ) {
+    return false;
+  }
+  return true;
+};
+
 export const makeOrphanVerificationRecovery = (deps: {
   readonly sql: SqlClient;
   readonly tx: TransactionPortService;
@@ -520,6 +546,7 @@ export const makeOrphanVerificationRecovery = (deps: {
   readonly clock: ClockService;
   readonly ids: IdGeneratorService;
   readonly principal: ProductionDaemonConfig["principal"];
+  readonly sandboxUnavailableFacts?: Option.Option<SandboxProviderUnavailableStoreService>;
   readonly runtimeDirectory?: string;
 }): Effect.Effect<
   {
@@ -541,6 +568,7 @@ export const makeOrphanVerificationRecovery = (deps: {
     const activeVerificationIds = new Set<string>();
     const retriedVerificationIds: string[] = [];
     const escalatedVerificationIds: string[] = [];
+    const unavailableWorkspaceCache = new Map<string, Set<string>>();
 
     for (const row of openRows) {
       const verification = yield* deps.tx.transact(
@@ -554,6 +582,7 @@ export const makeOrphanVerificationRecovery = (deps: {
         continue;
       }
       let hasActiveExecution = false;
+      let hasNonRetryableSettlement = false;
       const settledIds: ExecutionId[] = [];
       for (const executionId of boundIds) {
         const execution = yield* deps.tx.transact(
@@ -566,10 +595,36 @@ export const makeOrphanVerificationRecovery = (deps: {
           hasActiveExecution = true;
         } else {
           settledIds.push(executionId);
+          if (
+            !isAutoRetryableOrphanSettlement(execution.value.state.settlement)
+          ) {
+            hasNonRetryableSettlement = true;
+          }
         }
       }
       if (hasActiveExecution) {
         activeVerificationIds.add(String(v.verificationId));
+        continue;
+      }
+      const ownerWorkspaceId = v.ownerWorkspaceId;
+      if (ownerWorkspaceId === undefined || settledIds.length === 0) {
+        continue;
+      }
+      const sandboxFactsOption = deps.sandboxUnavailableFacts ?? Option.none();
+      let sandboxUnavailable = false;
+      if (Option.isSome(sandboxFactsOption)) {
+        let workspaceSet = unavailableWorkspaceCache.get(row.project_id);
+        if (workspaceSet === undefined) {
+          const facts = yield* deps.tx.transact(
+            sandboxFactsOption.value.list(row.project_id as ProjectId),
+          );
+          workspaceSet = new Set(facts.map((fact) => String(fact.workspaceId)));
+          unavailableWorkspaceCache.set(row.project_id, workspaceSet);
+        }
+        sandboxUnavailable = workspaceSet.has(String(ownerWorkspaceId));
+      }
+      if (hasNonRetryableSettlement || sandboxUnavailable) {
+        escalatedVerificationIds.push(String(v.verificationId));
         continue;
       }
       const workVerifications = yield* deps.tx.transact(
@@ -578,33 +633,35 @@ export const makeOrphanVerificationRecovery = (deps: {
       const priorRetries = workVerifications.filter(
         (candidate) =>
           candidate.targetWorkRevision === v.targetWorkRevision &&
-          candidate.verificationId !== v.verificationId,
+          candidate.verificationId !== v.verificationId &&
+          (candidate.state === undefined ||
+            (candidate.state.status === "Concluded" &&
+              candidate.state.conclusionReason === "Orphaned")),
       ).length;
       if (!shouldAutoRetryOrphanedVerification(priorRetries)) {
         escalatedVerificationIds.push(String(v.verificationId));
         continue;
       }
-      const ownerWorkspaceId = v.ownerWorkspaceId;
-      if (ownerWorkspaceId === undefined || settledIds.length === 0) {
-        continue;
-      }
-      const commandId = yield* deps.ids.generate<CommandId>("CommandId");
+      void deps.ids;
+      const commandId =
+        `cmd_${newUuid7("orphan-retry-command", String(v.verificationId))}` as CommandId;
       const successorVerificationId =
-        yield* deps.ids.generate<VerificationId>("VerificationId");
+        `ver_${newUuid7("orphan-retry-verification", String(v.verificationId))}` as VerificationId;
       const verifierExecutionId =
-        yield* deps.ids.generate<ExecutionId>("ExecutionId");
+        `exe_${newUuid7("orphan-retry-execution", String(v.verificationId))}` as ExecutionId;
       const now = yield* deps.clock.now();
       const payload = {
         workId: v.workId,
         verificationId: v.verificationId,
         expectedWorkRevision: v.targetWorkRevision,
         summaryContent:
-          "Automatic startup recovery retry after orphaned verifier execution.",
+          "Automatic recovery retry after orphaned verifier execution.",
         successorVerificationId,
         verifierExecutionId,
       };
       const projectId = row.project_id as ProjectId;
       const actor = String(deps.principal) as Actor;
+      const sortedSettledIds = settledIds.toSorted();
       const outcome = yield* deps.gateway
         .execute(
           {
@@ -618,7 +675,7 @@ export const makeOrphanVerificationRecovery = (deps: {
           {
             _tag: "System",
             principal: deps.principal,
-            causationRef: `startup-orphan-verification-recovery:${v.verificationId}`,
+            causationRef: `orphan-verification-recovery:${v.verificationId}`,
           },
           {
             _tag: "RetryVerificationAuthority",
@@ -637,7 +694,7 @@ export const makeOrphanVerificationRecovery = (deps: {
             workId: v.workId,
             expectedWorkRevision: v.targetWorkRevision,
             verificationId: v.verificationId,
-            settledVerifierExecutionIds: settledIds,
+            settledVerifierExecutionIds: sortedSettledIds,
           },
         )
         .pipe(Effect.result);
