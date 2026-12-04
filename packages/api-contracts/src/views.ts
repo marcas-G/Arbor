@@ -84,6 +84,7 @@ export type AttentionSource =
   | "F18VerificationSignalReconciliation"
   | "TerminalProviderFailure"
   | "TerminalProviderFailureIntegrity"
+  | "ConversationNeedsAttention"
   | "VerifierOrphan"
   | "VacantProducer";
 
@@ -107,6 +108,7 @@ export const ATTENTION_SOURCES: ReadonlyArray<AttentionSource> = [
   "F18VerificationSignalReconciliation",
   "TerminalProviderFailure",
   "TerminalProviderFailureIntegrity",
+  "ConversationNeedsAttention",
   "VerifierOrphan",
   "VacantProducer",
 ];
@@ -281,6 +283,20 @@ export type TerminalProviderFailureView =
       readonly failureCode: TerminalProviderFailureIntegrityCode;
     };
 
+export interface ConversationAttentionView {
+  readonly messageId: string;
+  readonly jobRevision: number;
+  readonly attentionReason: string;
+  readonly canResume: boolean;
+  readonly canCancel: boolean;
+  readonly safeDiagnostic?: string | undefined;
+}
+
+export type AttentionRowAction =
+  | "RetryVerification"
+  | "ResumeConversationResponse"
+  | "CancelConversationResponse";
+
 export interface AttentionRow {
   readonly source: AttentionSource;
   readonly severity: AttentionSeverity;
@@ -289,7 +305,9 @@ export interface AttentionRow {
   readonly summaryRef: string;
   readonly occurredAt: string;
   readonly terminalProviderFailure?: TerminalProviderFailureView | undefined;
+  readonly conversationAttention?: ConversationAttentionView | undefined;
   readonly failureCode?: string;
+  readonly safeDiagnostic?: string | undefined;
   /** Present only for a verifier-orphan row; binds any recovery UI to the
    * exact open Verification and Work snapshot that produced this Attention. */
   readonly workId?: WorkId;
@@ -297,7 +315,7 @@ export interface AttentionRow {
   readonly targetWorkRevision?: number;
   /** Server-resolved actions for this exact row/principal. Absent or empty
    * means no action is currently exposed. */
-  readonly availableActions?: ReadonlyArray<"RetryVerification">;
+  readonly availableActions?: ReadonlyArray<AttentionRowAction>;
 }
 
 export interface AttentionRes {

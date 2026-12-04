@@ -8,6 +8,7 @@ import {
   type ConversationRetryDecision,
   sha256Hex,
 } from "@arbor/ports";
+import { classifyUnifiedRunFailure } from "./workspace-run-policy.js";
 
 export interface ConversationRetryPolicy {
   readonly version: string;
@@ -42,55 +43,12 @@ const failedReason = (settlement: ExecutionSettlement): string =>
 export const classifyConversationFailure = (
   settlement: ExecutionSettlement,
   responseBody: string | null,
-): ConversationFailureClass | null => {
-  if (settlement._tag === "Completed") {
-    return responseBody === null ? "DeterministicModelFailure" : null;
-  }
-  if (settlement._tag === "OutcomeUnknown") {
-    return "ReconciliationRequired";
-  }
-  if (settlement._tag === "Interrupted") {
-    return "ControlledInterruption";
-  }
-  const reason = settlement.failure.reason.toLowerCase();
-  if (reason.includes("authentication") || reason.includes("invalid_api_key")) {
-    return "AuthenticationFailed";
-  }
-  if (
-    reason.includes("requestrejected") ||
-    reason.includes("bad request") ||
-    reason.includes("portable_request_incompatible")
-  ) {
-    return "RequestRejected";
-  }
-  if (
-    reason.includes("sessioncontextblocked") ||
-    reason.includes("contextblocked") ||
-    reason.includes("contextunsatisfiable")
-  ) {
-    return "ContextBlocked";
-  }
-  if (
-    reason.includes("providerexecutiontimedout") ||
-    reason.includes("streamidletimeout") ||
-    reason.includes("ratelimit") ||
-    reason.includes("rate_limit") ||
-    reason.includes("providerunavailable") ||
-    /(^|\D)5\d\d(\D|$)/.test(reason) ||
-    /(^|\D)429(\D|$)/.test(reason)
-  ) {
-    return "TransientProviderUnavailable";
-  }
-  if (
-    reason.includes("neither text nor a tool invocation") ||
-    reason.includes("contract") ||
-    reason.includes("max turns reached") ||
-    reason.includes("repair")
-  ) {
-    return "DeterministicModelFailure";
-  }
-  return "UnknownFailure";
-};
+): ConversationFailureClass | null =>
+  classifyUnifiedRunFailure({
+    track: "Conversation",
+    settlement,
+    responseBody,
+  }).conversationFailureClass;
 
 const fingerprintOf = (
   failureClass: ConversationFailureClass,

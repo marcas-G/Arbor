@@ -4,6 +4,7 @@ export type {
   AttentionProjectionIntegrityFailure,
   AttentionReadDeps,
   AttentionSourceExecutionBinding,
+  ConversationNeedsAttentionReadFact,
   ExecutionSettlementReadFact,
   TerminalProviderFailureAttentionFact,
   TerminalProviderFailureIntegrityAttentionFact,

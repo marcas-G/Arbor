@@ -1,7 +1,9 @@
+import { classifyWorkspaceRun } from "@arbor/application";
 import type {
   CommandSubmissionContext,
   Execution,
   ExecutionSettlement,
+  WorkId,
 } from "@arbor/domain";
 import {
   conversationResponseEpisode,
@@ -36,6 +38,8 @@ export interface AgentLoopStepCompletionDependencies {
     readonly observation: BoundedObservation;
   }>;
   readonly conversation: boolean;
+  readonly initiatedOpenWorkId?: WorkId;
+  readonly hasActiveOpenWork?: boolean;
   readonly turn: number;
   readonly maxTurns?: number;
   readonly currentLoopStep?: AgentLoopStepRecord;
@@ -158,9 +162,22 @@ export const completeAgentLoopStep = (
       }
     }
 
-    // A claimed human message settles on its first text-only answer: one
-    // provider call per response episode (P14/WAVE1 S04).
+    const runPolicy = classifyWorkspaceRun({
+      execution: input.execution,
+      conversation,
+      ...(dependencies.initiatedOpenWorkId === undefined
+        ? {}
+        : { initiatedOpenWorkId: dependencies.initiatedOpenWorkId }),
+      ...(dependencies.hasActiveOpenWork === undefined
+        ? {}
+        : { hasActiveOpenWork: dependencies.hasActiveOpenWork }),
+    });
+
+    // A claimed human message settles on its first text-only answer only while
+    // operating in Conversational mode (not promoted to GoalDirected).
     if (
+      runPolicy.mode === "Conversational" &&
+      runPolicy.settleOnTextOnly &&
       conversation &&
       decodedOutput.toolInvocations.length === 0 &&
       decodedOutput.text.trim().length > 0
@@ -214,6 +231,8 @@ export const completeAgentLoopStep = (
 
     const episode = executionEpisode(input.execution);
     if (
+      runPolicy.mode === "Conversational" &&
+      runPolicy.settleOnTextOnly &&
       episode?._tag === "InboxEpisode" &&
       decodedOutput.toolInvocations.length === 0 &&
       decodedOutput.text.trim().length > 0
@@ -253,8 +272,8 @@ export const completeAgentLoopStep = (
     }
 
     if (
-      !conversation &&
-      episode?._tag === "WorkEpisode" &&
+      runPolicy.mode === "GoalDirected" &&
+      runPolicy.nudgeOnTextOnly &&
       decodedOutput.toolInvocations.length === 0
     ) {
       yield* tx.transact(
@@ -278,8 +297,8 @@ export const completeAgentLoopStep = (
 
     const effectiveMaxTurns = dependencies.maxTurns ?? MAX_TURNS;
     if (
-      !conversation &&
-      episode?._tag === "WorkEpisode" &&
+      runPolicy.mode === "GoalDirected" &&
+      runPolicy.handoffOnTurnBudgetExhausted &&
       turn + 1 >= effectiveMaxTurns
     ) {
       const settlement = turnBudgetHandoffSettlement();

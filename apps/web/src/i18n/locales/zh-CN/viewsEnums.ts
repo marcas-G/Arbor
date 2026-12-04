@@ -66,6 +66,7 @@ export const viewsEnumsZhCN: ViewsEnumMessages = {
     F18VerificationSignalReconciliation: "验证信号待对账",
     TerminalProviderFailure: "模型提供方终态失败",
     TerminalProviderFailureIntegrity: "模型失败记录完整性异常",
+    ConversationNeedsAttention: "对话回复需要关注",
     VerifierOrphan: "验证器孤立待重试",
     VacantProducer: "生产工作区空缺",
   },

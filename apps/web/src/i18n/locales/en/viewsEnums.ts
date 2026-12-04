@@ -48,6 +48,7 @@ export const viewsEnumsEn: ViewsEnumMessages = {
     F18VerificationSignalReconciliation: "Verification Signal Reconciliation",
     TerminalProviderFailure: "Terminal Provider Failure",
     TerminalProviderFailureIntegrity: "Provider Failure Record Integrity Error",
+    ConversationNeedsAttention: "Conversation Response Needs Attention",
     VerifierOrphan: "Orphaned Verifier Retry Needed",
     VacantProducer: "Vacant Producer Workspace",
   },

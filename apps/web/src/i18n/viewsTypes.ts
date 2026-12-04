@@ -77,6 +77,7 @@ export interface ViewsMessages {
     readonly F18VerificationSignalReconciliation: string;
     readonly TerminalProviderFailure: string;
     readonly TerminalProviderFailureIntegrity: string;
+    readonly ConversationNeedsAttention: string;
     readonly VerifierOrphan: string;
     readonly VacantProducer: string;
   };
@@ -479,6 +480,8 @@ export interface ViewsMessages {
     readonly inspectionEyebrow: string;
     readonly readOnlyNote: string;
     readonly openTargetWorkspace: string;
+    readonly resumeConversation: string;
+    readonly cancelConversation: string;
     readonly unprovable: string;
     readonly fields: {
       readonly source: string;
@@ -488,6 +491,10 @@ export interface ViewsMessages {
       readonly targetWorkspace: string;
       readonly dedupKey: string;
       readonly providerFailure: string;
+      readonly diagnostic: string;
+      readonly conversationReason: string;
+      readonly messageId: string;
+      readonly jobRevision: string;
       readonly workRevision: string;
       readonly work: string;
       readonly verification: string;

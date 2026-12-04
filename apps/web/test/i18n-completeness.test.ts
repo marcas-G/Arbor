@@ -420,7 +420,7 @@ describe("PR-2 exhaustive @arbor/api-contracts enum maps", () => {
       }
     }
 
-    expect(ATTENTION_SOURCES_LIST).toHaveLength(18);
+    expect(ATTENTION_SOURCES_LIST).toHaveLength(19);
   });
 
   it("falls back safely on unknown future enum values with muted badge and raw value in technical details", () => {

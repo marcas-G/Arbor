@@ -3,16 +3,21 @@ import {
   type ProjectId,
   type WorkId,
   type WorkRevision,
+  type WorkspaceId,
 } from "@arbor/domain";
 import {
   type AttentionReadDeps,
+  type ConversationNeedsAttentionReadFact,
   deriveProjectAttention,
   projectionReadError,
   type TreeViewDeps,
 } from "@arbor/projection-runtime";
 import { Effect, Option } from "effect";
 import type { buildIntegrityAndBaseReaders } from "./terminal-provider-integrity.js";
-import type { ProjectionQueryServices } from "./types-and-helpers.js";
+import {
+  loadLatestDiagnosticsByMessage,
+  type ProjectionQueryServices,
+} from "./types-and-helpers.js";
 
 export const buildAttentionAndTreeDeps = (
   ctx: ProjectionQueryServices,
@@ -20,6 +25,7 @@ export const buildAttentionAndTreeDeps = (
   listTerminalProviderFailures: AttentionReadDeps["listTerminalProviderFailures"],
 ): { readonly attention: AttentionReadDeps; readonly tree: TreeViewDeps } => {
   const {
+    sql,
     clock,
     inTx,
     works,
@@ -223,6 +229,45 @@ export const buildAttentionAndTreeDeps = (
               ) ?? Effect.succeed([]);
             }),
           ),
+    listConversationNeedsAttention: (projectId) =>
+      inTx(
+        Effect.gen(function* () {
+          const jobRows = yield* sql.unsafe<{
+            message_id: string;
+            project_id: string;
+            root_workspace_id: string;
+            attention_reason: string | null;
+            revision: number | null;
+            updated_at: string;
+          }>(
+            `SELECT message_id, project_id, root_workspace_id,
+                    attention_reason, revision, updated_at
+             FROM conversation_response_jobs
+             WHERE project_id = ? AND state = 'NeedsAttention'
+             ORDER BY updated_at DESC, message_id ASC`,
+            [projectId],
+          );
+          if (jobRows.length === 0) {
+            return [] as ReadonlyArray<ConversationNeedsAttentionReadFact>;
+          }
+          const diagnosticsByMessage = yield* loadLatestDiagnosticsByMessage(
+            sql,
+            jobRows.map((row) => row.message_id),
+          );
+          return jobRows.map((row): ConversationNeedsAttentionReadFact => {
+            const safeDiagnostic = diagnosticsByMessage.get(row.message_id);
+            return {
+              projectId: row.project_id as ProjectId,
+              workspaceId: row.root_workspace_id as WorkspaceId,
+              messageId: row.message_id,
+              jobRevision: Number(row.revision ?? 0),
+              attentionReason: row.attention_reason ?? "UnknownFailure",
+              occurredAt: row.updated_at,
+              ...(safeDiagnostic === undefined ? {} : { safeDiagnostic }),
+            };
+          });
+        }),
+      ),
   };
 
   const tree: TreeViewDeps = {

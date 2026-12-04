@@ -15,13 +15,7 @@ import type {
   WorkId,
   WorkspaceId,
 } from "@arbor/domain";
-import {
-  CommandId,
-  DecisionId,
-  ExecutionId,
-  isTurnBudgetHandoffSettlement,
-  parse,
-} from "@arbor/domain";
+import { CommandId, DecisionId, ExecutionId, parse } from "@arbor/domain";
 import type { LeaseFencingRejected } from "@arbor/ports";
 import {
   Clock,
@@ -40,6 +34,10 @@ import {
   type ExecutionSettlementQualificationProbe,
   runExecution,
 } from "./execution-runtime.js";
+import {
+  classifyWorkspaceRun,
+  decideWorkspaceWakeContinuation,
+} from "./workspace-run-policy.js";
 
 const systemContext = (principal: Principal): CommandSubmissionContext => ({
   _tag: "System",
@@ -319,20 +317,28 @@ export const consumeWorkspaceWake = (
           leaseQualificationProbe,
         ),
       );
-      if (
-        decision._tag === "AdmitWork" &&
-        outcome !== undefined &&
-        isExecutionSettlement(outcome) &&
-        isTurnBudgetHandoffSettlement(outcome)
-      ) {
-        if (lastContinuedWorkId !== decision.workId) {
-          lastContinuedWorkId = decision.workId;
-          consecutiveAutoContinuations = 0;
-        }
-        if (consecutiveAutoContinuations < maxAutoContinuations) {
-          consecutiveAutoContinuations += 1;
-          continue;
-        }
+      const runPolicy = classifyWorkspaceRun({
+        episode: payload.episode ?? null,
+        ...(decision._tag === "AdmitWork"
+          ? { initiatedOpenWorkId: decision.workId }
+          : {}),
+      });
+      const continuation = decideWorkspaceWakeContinuation({
+        runPolicy,
+        settlement:
+          outcome !== undefined && isExecutionSettlement(outcome)
+            ? outcome
+            : undefined,
+        workId: decision._tag === "AdmitWork" ? decision.workId : undefined,
+        lastContinuedWorkId,
+        consecutiveAutoContinuations,
+        maxAutoContinuations,
+      });
+      lastContinuedWorkId = continuation.nextContinuedWorkId;
+      consecutiveAutoContinuations =
+        continuation.nextConsecutiveAutoContinuations;
+      if (continuation.shouldContinue) {
+        continue;
       }
       return;
     }
