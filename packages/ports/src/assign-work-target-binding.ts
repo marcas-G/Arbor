@@ -114,6 +114,27 @@ export interface AssignWorkCommandEvidence {
   };
 }
 
+/** Process-local evidence for direct-child AssignWork originating from a
+ * Parent Workspace's InboxEpisode or RootConversation (when Parent has no
+ * WorkId to bind in assign_work_target_bindings). Consumed in the same gateway
+ * transaction and never accepted on external wire codecs. */
+export interface AssignWorkInboxChildEvidence {
+  readonly commandId: CommandId;
+  readonly projectId: ProjectId;
+  readonly executionId: ExecutionId;
+  readonly providerTurnId: ProviderTurnId;
+  readonly logicalActionId: string;
+  readonly callRef: string;
+  readonly parentWorkspaceId: WorkspaceId;
+  readonly inboxEntryKey: string;
+  readonly targetWorkspaceRef: string;
+  readonly target: ResolvedChildPlacementRef;
+  readonly authority: AssignWorkControlAuthorizationEvidence;
+  readonly action: AssignWorkActionEvidence & {
+    readonly targetWorkspaceRef: string;
+  };
+}
+
 export interface AssignWorkTargetBinding {
   readonly schemaVersion: 1;
   readonly commandId: CommandId;

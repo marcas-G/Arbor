@@ -31,6 +31,11 @@ export interface WorkspacePlacementCandidate {
     readonly resultRef: string;
     readonly objective: string;
     readonly workRevision: WorkRevision;
+    readonly changedPaths?: ReadonlyArray<string>;
+    readonly withinResponsibilityScope?: boolean;
+    readonly outOfScopePaths?: ReadonlyArray<string>;
+    readonly diffPreview?: string;
+    readonly verificationSummary?: string | null;
   }>;
   readonly revision: number;
 }

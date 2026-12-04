@@ -5,8 +5,10 @@ import {
   workEpisode,
 } from "@arbor/domain";
 import {
+  BlobStorePort,
   LocalPlanStore,
   type PortableInputItem,
+  VerificationRepository,
   WorkspaceKnowledgePort,
   WorkspacePlacementPort,
 } from "@arbor/ports";
@@ -130,6 +132,93 @@ export const loadDecisionWorkspaceContext = (
           messageContextRefs.push(
             `local-plan:${boundWork.workId}:${String(plan.value.revision)}`,
           );
+        }
+        const verificationRepo = yield* Effect.serviceOption(
+          VerificationRepository,
+        );
+        const blobStore = yield* Effect.serviceOption(BlobStorePort);
+        if (Option.isSome(verificationRepo)) {
+          const history = yield* tx.transact(
+            verificationRepo.value.listByWork(boundWork.workId),
+          );
+          const failedOrUnknown = history.filter(
+            (entry) =>
+              entry.targetWorkRevision === currentWork?.revision &&
+              entry.state.status === "Concluded" &&
+              (entry.state.verdict === "Fail" ||
+                entry.state.verdict === "Unknown"),
+          );
+          if (failedOrUnknown.length > 0) {
+            const attempts: Array<{
+              readonly verificationId: string;
+              readonly verdict: "Fail" | "Unknown";
+              readonly summary: string | null;
+              readonly failedOrUnknownCriteria: ReadonlyArray<{
+                readonly criterionId: string;
+                readonly requirement: string;
+                readonly required: boolean;
+                readonly verdict: string;
+              }>;
+            }> = [];
+            for (const entry of failedOrUnknown) {
+              if (
+                entry.state.status !== "Concluded" ||
+                entry.state.verdict === "Pass"
+              ) {
+                continue;
+              }
+              let summary: string | null = null;
+              if (entry.summaryRef !== null && Option.isSome(blobStore)) {
+                const bytes = yield* blobStore.value
+                  .get(entry.summaryRef as never)
+                  .pipe(
+                    Effect.catchTag("BlobStoreError", () =>
+                      Effect.succeed(null),
+                    ),
+                  );
+                if (bytes !== null) {
+                  const decoded = new TextDecoder().decode(bytes);
+                  summary =
+                    decoded.length > 8_000
+                      ? `${decoded.slice(0, 8_000)}…[truncated]`
+                      : decoded;
+                }
+              }
+              const criteriaResults = entry.criteriaResults ?? [];
+              attempts.push({
+                verificationId: String(entry.verificationId),
+                verdict: entry.state.verdict,
+                summary,
+                failedOrUnknownCriteria: criteriaResults
+                  .filter((criterion) => criterion.verdict !== "Pass")
+                  .map((criterion) => ({
+                    criterionId: criterion.criterionId,
+                    requirement: criterion.requirement,
+                    required: criterion.required,
+                    verdict: criterion.verdict,
+                  })),
+              });
+            }
+            const feedbackPayload = {
+              scope: "verification-feedback",
+              provenance: "CanonicalVerification",
+              workId: String(boundWork.workId),
+              workRevision: Number(currentWork.revision),
+              attempts,
+              guidance:
+                "Independent Verification did not pass on the current WorkRevision. Inspect the failedOrUnknownCriteria and summary above, change your implementation strategy rather than repeating the same attempt, re-verify locally, and only then call claim_completion again (or call wait with disposition Blocked if requirements conflict or local remedies are exhausted).",
+            };
+            inputItems.push({
+              _tag: "ContextUpdate",
+              sourceRef: `verification-feedback:${boundWork.workId}`,
+              revision: failedOrUnknown.length,
+              updateKind: "Full",
+              text: JSON.stringify(feedbackPayload),
+            });
+            messageContextRefs.push(
+              `verification-feedback:${boundWork.workId}:${Number(currentWork.revision)}:${failedOrUnknown.length}`,
+            );
+          }
         }
       }
     }

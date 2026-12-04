@@ -52,7 +52,10 @@ export interface FormationConsumerDependencies {
   readonly ownershipWrite?: Pick<
     OwnershipWriteServiceService,
     "activateDelegatedOwnership"
-  >;
+  > &
+    Partial<
+      Pick<OwnershipWriteServiceService, "activatePendingWorkspaceResource">
+    >;
   readonly environment?: Pick<ProjectEnvironmentPortService, "resolve">;
 }
 
@@ -382,6 +385,33 @@ export const runFormationConsumer = (
         );
         if (!activated) continue;
         executed.push("ActivateDelegatedOwnership");
+      } else if (
+        dependencies.ownershipWrite?.activatePendingWorkspaceResource !==
+        undefined
+      ) {
+        const activatePending =
+          dependencies.ownershipWrite.activatePendingWorkspaceResource;
+        const createdChild = yield* Effect.match(
+          dependencies.workspaces.findById(ids.workspaceId),
+          {
+            onFailure: () => Option.none(),
+            onSuccess: (value) => value,
+          },
+        );
+        if (Option.isSome(createdChild)) {
+          yield* Effect.match(
+            activatePending(
+              projectId,
+              ids.workspaceId,
+              createdChild.value.resourceBoundaryRevision,
+              createdChild.value.resourceBoundary.addresses,
+            ),
+            {
+              onFailure: () => undefined,
+              onSuccess: () => undefined,
+            },
+          );
+        }
       }
 
       const assign = formationAssignPlan({

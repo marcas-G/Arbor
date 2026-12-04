@@ -164,6 +164,14 @@ export const makeAuthorizeWorkspaceSandboxHandler = (
       });
       if (authorization?.state !== "Granted")
         return denied("Invalid Workspace authorization selection");
+      if (
+        authorization.expiresAt !== null &&
+        (Number.isNaN(Date.parse(authorization.expiresAt)) ||
+          Date.parse(authorization.expiresAt) <= Date.parse(now))
+      )
+        return denied(
+          "Workspace authorization expiresAt must be null or strictly in the future",
+        );
       if (authority.source.kind === "Human") {
         if (context._tag !== "External")
           return denied(

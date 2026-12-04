@@ -1,11 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  realpathSync,
-  rmSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect, Option } from "effect";
@@ -34,7 +28,6 @@ import {
   Principal,
   ProjectId,
   parse,
-  ResourceBoundaryRevision,
   VerificationId,
   WorkId,
   WorkspaceId,
@@ -44,14 +37,13 @@ import {
   Clock,
   EnvironmentRevisionStore,
   ExecutionRepository,
-  ResourceOwnershipRepository,
   TransactionPort,
   VerificationRepository,
 } from "../../packages/ports/dist/index.js";
 import {
-  applyIsolatedChildDiff,
-  registerFilesystemOwnershipClaim,
-} from "./arbor-eval-isolation-helpers.mjs";
+  applyChildWorktreeDiffIfNeeded,
+  ensureEvalChildOwnershipClaim,
+} from "./child-diff-bridge.mjs";
 import { resolveEvalProviderConfig } from "./provider-config.mjs";
 import { collectSqliteTelemetry } from "./telemetry-collector.mjs";
 
@@ -183,11 +175,24 @@ const createProjectAndEnableBypass = (input) =>
       authority: { _tag: "CreateProjectAuthority" },
     });
 
-    yield* registerFilesystemOwnershipClaim({
-      claimId: newId("roc"),
-      workspaceId: input.rootWorkspaceId,
-      path: input.repoDir,
-    });
+    const ownership = yield* ResourceOwnershipRepository;
+    const tx = yield* TransactionPort;
+    const resolvedRepo = realpathSync(input.repoDir);
+    yield* tx.transact(
+      ownership.insertClaim({
+        claimId: newId("roc"),
+        workspaceId: input.rootWorkspaceId,
+        region: {
+          resourceSpaceId: "filesystem",
+          normalizedRegion: { kind: "FileTree", path: resolvedRepo },
+        },
+        sourceAddressSnapshot: { _tag: "FileTree", path: resolvedRepo },
+        resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
+        resolvedAtEnvironmentRevision: "local",
+        createdAt: new Date().toISOString(),
+        releasedAt: null,
+      }),
+    );
 
     if (input.enableBypass !== false) {
       yield* executeCommand({
@@ -553,8 +558,6 @@ export const runArborChildDelegationTask = async (input) => {
   let childSettlement = null;
   let parentSettlement = null;
   let childWorktreePath = null;
-  let childDiffApplied = false;
-  let childDiffError = null;
 
   try {
     const program = Effect.gen(function* () {
@@ -636,13 +639,11 @@ export const runArborChildDelegationTask = async (input) => {
         return;
       }
 
-      if (existsSync(childWorktreePath)) {
-        yield* registerFilesystemOwnershipClaim({
-          claimId: newId("roc"),
-          workspaceId: childWorkspaceId,
-          path: childWorktreePath,
-        });
-      }
+      yield* ensureEvalChildOwnershipClaim({
+        childWorktreePath,
+        childWorkspaceId,
+        newId,
+      });
 
       yield* executeCommand({
         commandType: "SetWorkspacePermissionMode",
@@ -767,9 +768,10 @@ export const runArborChildDelegationTask = async (input) => {
     error = err instanceof Error ? err.message : JSON.stringify(err);
   }
 
-  const diffOutcome = applyIsolatedChildDiff(childWorktreePath, input.repoDir);
-  childDiffApplied = diffOutcome.applied;
-  childDiffError = diffOutcome.error;
+  const { childDiffApplied, childDiffError } = applyChildWorktreeDiffIfNeeded({
+    childWorktreePath,
+    repoDir: input.repoDir,
+  });
 
   const telemetry = collectSqliteTelemetry(runtime.databaseFile);
   cleanupTempRoot(runtime.tempRoot);

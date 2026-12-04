@@ -87,12 +87,10 @@ describe("WorkContextAssembler", () => {
       workId: String(work.workId),
     });
     const assembled = assembleWorkContext(workspace, work, execution);
-    expect([...assembled.contents.values()].join("\n")).toContain(
-      "call claim_completion",
-    );
-    expect([...assembled.contents.values()].join("\n")).toContain(
-      "use a plain Yielded wait",
-    );
+    const combined = [...assembled.contents.values()].join("\n");
+    expect(combined).toContain("call claim_completion");
+    expect(combined).toContain("strict-tree W2W coordination controls");
+    expect(combined).toContain("call escalate with structured category");
   });
 
   it("does not expose the host filesystem path in the model resource context", () => {

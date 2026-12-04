@@ -159,6 +159,20 @@ export const InboxProjectionStoreLive: Layer.Layer<
     const hasRouteRevision =
       inboxColumns.some((column) => column.name === "revision") &&
       inboxColumns.some((column) => column.name === "updated_at");
+    let sequenceTablePresent = false;
+    const hasSequenceTable = Effect.gen(function* () {
+      if (sequenceTablePresent) return true;
+      const rows = yield* run(
+        sql.unsafe<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'inbox_workspace_sequences'",
+        ),
+      );
+      if (rows.length > 0) {
+        sequenceTablePresent = true;
+        return true;
+      }
+      return false;
+    });
     return InboxProjectionStore.of({
       admitUpsert: (entry) =>
         Effect.gen(function* () {
@@ -200,7 +214,7 @@ export const InboxProjectionStoreLive: Layer.Layer<
             ),
           );
           // Duplicate delivery is a no-op for both the entry and high-water mark.
-          if (inserted.length > 0) {
+          if (inserted.length > 0 && (yield* hasSequenceTable)) {
             yield* run(
               sql.unsafe(
                 "INSERT INTO inbox_workspace_sequences (workspace_id, last_sequence) VALUES (?,1) ON CONFLICT(workspace_id) DO UPDATE SET last_sequence = last_sequence + 1",
@@ -394,6 +408,9 @@ export const InboxProjectionStoreLive: Layer.Layer<
       currentSequence: (workspaceId) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          if (!(yield* hasSequenceTable)) {
+            return 0;
+          }
           const rows = yield* run(
             sql.unsafe<{ last_sequence: number }>(
               "SELECT last_sequence FROM inbox_workspace_sequences WHERE workspace_id = ?",

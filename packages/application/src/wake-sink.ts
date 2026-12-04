@@ -104,7 +104,8 @@ export const deliverWakeSignal = (
         if (
           signal.reason !== "DependencySatisfied" &&
           signal.reason !== "InputArrived" &&
-          signal.reason !== "HumanIntervention"
+          signal.reason !== "HumanIntervention" &&
+          signal.reason !== "ChildDelivered"
         ) {
           return 0;
         }
@@ -136,7 +137,8 @@ export const deliverWakeSignal = (
           typeof dependencyId === "string";
         const inboxSignal =
           (signal.reason === "InputArrived" ||
-            signal.reason === "HumanIntervention") &&
+            signal.reason === "HumanIntervention" ||
+            signal.reason === "ChildDelivered") &&
           typeof inboxSequence === "number" &&
           Number.isSafeInteger(inboxSequence) &&
           inboxSequence >= 0;

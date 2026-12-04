@@ -304,6 +304,17 @@ const completedResult = union("_tag", {
             _tag: literal("HandlerRejected"),
             routeKind: literal("Executable"),
           }),
+          CognitiveEscalation: object({
+            _tag: literal("CognitiveEscalation"),
+            category: enumRule(
+              "NeedClarification",
+              "NeedDecision",
+              "NeedAuthority",
+              "ContractConflict",
+              "TrialExhausted",
+            ),
+            triedSummary: boundedString(1, 2000),
+          }),
         }),
       }),
     ),
@@ -540,11 +551,35 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
       }),
     }),
   }),
+  CancelWork: object({
+    workId: id("WorkId"),
+    workspaceId: id("WorkspaceId"),
+    expectedWorkRevision: workRevision,
+    reason: boundedString(1, 4096),
+    provenance: union("source", {
+      HumanInput: object({ source: literal("HumanInput") }),
+      ParentWorkspace: object({
+        source: literal("ParentWorkspace"),
+        parentWorkspaceId: id("WorkspaceId"),
+      }),
+    }),
+  }),
   AcceptWorkOutcome: object({
     acceptanceId: id("AcceptanceId"),
     workId: id("WorkId"),
     targetWorkRevision: workRevision,
     verificationId: id("VerificationId"),
+    changeset: optional(
+      object({
+        baseSnapshotRef: string,
+        headSnapshotRef: string,
+        changedPaths: array(string),
+        diffBlobRef: string,
+        withinResponsibilityScope: boolean,
+        outOfScopePaths: array(string),
+      }),
+    ),
+    allowOutOfScopeIntegration: optional(boolean),
   }),
   CompleteWork: object({
     workId: id("WorkId"),

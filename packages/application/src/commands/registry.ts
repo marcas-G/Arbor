@@ -20,7 +20,10 @@ import type {
   WorkspaceSandboxAuthorizationStoreService,
 } from "@arbor/ports";
 import type { CommandHandler } from "../gateway.js";
-import { makeAssignWorkHandler } from "./assign-work.js";
+import {
+  type ChildWorkspaceBaselineSynchronizer,
+  makeAssignWorkHandler,
+} from "./assign-work.js";
 import {
   makeCreateChildWorkspaceHandler,
   type WorkspaceIsolationMaterializer,
@@ -65,6 +68,7 @@ export interface CommandExecutionDependencies {
   >;
   readonly dataDir?: string;
   readonly isolationMaterializer?: WorkspaceIsolationMaterializer;
+  readonly isolationSynchronizer?: ChildWorkspaceBaselineSynchronizer;
 }
 
 export const makeWorkspaceWorkCommandHandlers = (

@@ -145,6 +145,15 @@ export type VerifiedCommandAuthority =
       readonly workId: WorkId;
     }
   | {
+      readonly _tag: "CancelWorkAuthority";
+      readonly principal: Principal;
+      readonly commandId: CommandId;
+      readonly semanticRequestFingerprint: SemanticRequestFingerprint;
+      readonly projectId: ProjectId;
+      readonly targetWorkspaceId: WorkspaceId;
+      readonly workId: WorkId;
+    }
+  | {
       /** P7 `01` §2. */
       readonly _tag: "DeclareDependencyAuthority";
       readonly principal: Principal;

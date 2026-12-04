@@ -20,6 +20,12 @@ import {
   UPDATE_PLAN_SCHEMA,
   WAIT_SCHEMA,
 } from "./control-catalog-schemas.js";
+import {
+  CANCEL_CHILD_WORK_SCHEMA,
+  ESCALATE_SCHEMA,
+  GUIDE_CHILD_SCHEMA,
+  REVIEW_DELIVERY_SCHEMA,
+} from "./control-catalog-w2w-schemas.js";
 
 const fnv = (input: string): string => {
   let value = 0x811c9dc5;
@@ -260,6 +266,46 @@ export const controlToolDefinitions =
         description:
           "Ask the user 1–4 structured single-select or multi-select clarification questions (e.g., for /grill-me requirement alignment) and suspend until answered.",
         schemaJson: ASK_QUESTION_SCHEMA,
+        version: "1",
+        requiredCapability: "agent:communicate",
+        legacyNames: [],
+      },
+      {
+        stableId: "core.control.guide-child",
+        name: "guide_child",
+        description:
+          "Answer a child Workspace escalation or steer an Open child Work (ReplyOrGuidance preserves WorkRevision; ContractAmendment advances WorkRevision + 1) and wake the child with synced parent baseline.",
+        schemaJson: GUIDE_CHILD_SCHEMA,
+        version: "1",
+        requiredCapability: "agent:steer-child",
+        legacyNames: [],
+      },
+      {
+        stableId: "core.control.review-delivery",
+        name: "review_delivery",
+        description:
+          "Review a child PASS delivery (rref_ from readyResults): Accept merges the changeset into Parent and completes the Work atomically, or Rework sends concrete feedback and wakes the child to fix.",
+        schemaJson: REVIEW_DELIVERY_SCHEMA,
+        version: "1",
+        requiredCapability: "agent:accept-result",
+        legacyNames: [],
+      },
+      {
+        stableId: "core.control.cancel-child-work",
+        name: "cancel_child_work",
+        description:
+          "Cancel an Open or Blocked Work in a direct child Workspace (optionally retiring the isolated child directory).",
+        schemaJson: CANCEL_CHILD_WORK_SCHEMA,
+        version: "1",
+        requiredCapability: "agent:cancel-child-work",
+        legacyNames: [],
+      },
+      {
+        stableId: "core.control.escalate",
+        name: "escalate",
+        description:
+          "Escalate an unresolvable clarification, decision, authority gap, contract conflict, or exhausted local trial to your direct Parent Workspace and wait for guidance.",
+        schemaJson: ESCALATE_SCHEMA,
         version: "1",
         requiredCapability: "agent:communicate",
         legacyNames: [],

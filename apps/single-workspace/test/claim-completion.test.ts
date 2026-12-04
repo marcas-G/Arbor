@@ -558,7 +558,7 @@ describe("Wave 2 — model-facing control actions through the adopted route", ()
     expect(result.workspaces).toHaveLength(1);
   }, 120_000);
 
-  it("MAC-exposes DeclareDependency and persists an Unsatisfied exact contract", async () => {
+  it("MAC-hides legacy DeclareDependency from WorkEpisode new writes", async () => {
     const { app } = setupApp([declareDependencyTurn]);
     const result = await Effect.runPromise(
       Effect.provide(
@@ -570,11 +570,7 @@ describe("Wave 2 — model-facing control actions through the adopted route", ()
       _tag: "Completed",
       result: { _tag: "Yielded" },
     });
-    expect(result.dependencies).toHaveLength(1);
-    const dependency = result.dependencies[0];
-    expect(dependency?.consumer_work_id).toBe(workId);
-    expect(dependency?.state).toBe("Unsatisfied");
-    expect(dependency?.dependency_id).toMatch(/^dep_/);
+    expect(result.dependencies).toHaveLength(0);
   }, 120_000);
 });
 

@@ -155,7 +155,7 @@ export const ah10GenTakeoverAcceptResult = async (
       }
       if (
         available.has("claim_completion") &&
-        available.has("accept_result") &&
+        available.has("review_delivery") &&
         context.includes(parentMarker) &&
         !probeArmed
       ) {
@@ -164,7 +164,7 @@ export const ah10GenTakeoverAcceptResult = async (
           `Parent Acceptance Work waits for probe ${parentMarker}`,
         );
       }
-      if (context.includes(parentMarker) && available.has("accept_result")) {
+      if (context.includes(parentMarker) && available.has("review_delivery")) {
         if (acceptResultCalls.length > 0) {
           return {
             _tag: "Text",
@@ -191,8 +191,8 @@ export const ah10GenTakeoverAcceptResult = async (
         acceptResultCalls.push({ providerCallIndex: index, resultRef });
         return {
           _tag: "ToolCall",
-          name: "accept_result",
-          arguments: { resultRef },
+          name: "review_delivery",
+          arguments: { resultRef, decision: "Accept" },
         };
       }
       if (context.includes(childMarker)) return childWorkProvider(call);
@@ -300,7 +300,7 @@ export const ah10GenTakeoverAcceptResult = async (
     entry: ah10Child,
     daemonEnvironment: {
       ARBOR_AH10_ROLE: "old",
-      ARBOR_AH10_GATE_ACTION_KIND: "accept_result",
+      ARBOR_AH10_GATE_ACTION_KIND: "review_delivery",
       ARBOR_AH10_PAUSE_LEASE_RENEWAL: "1",
       ARBOR_AH10_PAUSE_BEFORE_FENCED_RECEIPT:
         crashSide === "before" ? "1" : "0",
@@ -323,7 +323,7 @@ export const ah10GenTakeoverAcceptResult = async (
         (event) =>
           event.role === "old" &&
           event.boundary === "AH7AfterActionIntentCommit" &&
-          event.actionKind === "accept_result" &&
+          event.actionKind === "review_delivery" &&
           event.actionIndex === 0,
       ),
     (event) => event !== undefined,
@@ -387,7 +387,7 @@ export const ah10GenTakeoverAcceptResult = async (
     daemonEnvironment: {
       ARBOR_AH10_ROLE: "new",
       ARBOR_AH10_PAUSE_AFTER_CONTROL_RETURN: "0",
-      ARBOR_AH10_GATE_ACTION_KIND: "accept_result",
+      ARBOR_AH10_GATE_ACTION_KIND: "review_delivery",
     },
     onStdout: (line) => pushProbe(events, line),
   });
@@ -409,7 +409,7 @@ export const ah10GenTakeoverAcceptResult = async (
         (event) =>
           event.role === "new" &&
           event.boundary === "AH7AfterActionIntentCommit" &&
-          event.actionKind === "accept_result" &&
+          event.actionKind === "review_delivery" &&
           event.executionId === oldAction.executionId &&
           event.actionIndex === 0,
       ),
@@ -551,7 +551,7 @@ export const ah10GenTakeoverAcceptResult = async (
       action.provider_turn_id === oldAction.providerTurnId &&
       action.logical_action_id === oldAction.logicalActionId &&
       action.call_ref === oldAction.callRef &&
-      action.action_kind === "accept_result" &&
+      action.action_kind === "review_delivery" &&
       action.state === "Applied",
   );
   expect(acceptedAction).toHaveLength(1);

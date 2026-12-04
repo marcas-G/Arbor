@@ -22,6 +22,7 @@ import {
 import {
   type AcceptanceRepositoryService,
   type AgentLoopStepStoreService,
+  type BlobStorePortService,
   type ClockService,
   type CommandStoreService,
   type DecisionRequestStoreService,
@@ -36,6 +37,7 @@ import {
   type WorkWaitStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import { buildChildChangesetForAcceptance } from "../../sandbox/workspace-isolation-materializer.js";
 import { commitDurableControlActionEffect } from "../durable-control-action-effect.js";
 import {
   actionError,
@@ -65,6 +67,8 @@ export interface AcceptResultDependencies {
     "findByWorkRevision"
   >;
   readonly works: WorkRepositoryService;
+  readonly workspaces?: Pick<WorkspaceRepositoryService, "findById">;
+  readonly blobs?: Pick<BlobStorePortService, "put">;
   readonly tx: TransactionPortService;
   readonly placement: WorkspacePlacementPortService;
   readonly clock: ClockService;
@@ -249,11 +253,21 @@ export const acceptResultHandler = (
           ),
         );
       }
+      const changeset = yield* buildChildChangesetForAcceptance({
+        childWorkspaceId: resolved.value.childWorkspaceId,
+        tx: dependencies.tx,
+        workspaces: dependencies.workspaces,
+        blobs: dependencies.blobs,
+      });
       const payload: AcceptWorkOutcomePayload = {
         acceptanceId,
         workId: resolved.value.workId,
         targetWorkRevision: resolved.value.workRevision,
         verificationId: resolved.value.verificationId,
+        ...(changeset === undefined ? {} : { changeset }),
+        ...(action.allowOutOfScopeIntegration === undefined
+          ? {}
+          : { allowOutOfScopeIntegration: action.allowOutOfScopeIntegration }),
       };
       const commandId = generationScopedCommandId(
         "accept-child-result-command",

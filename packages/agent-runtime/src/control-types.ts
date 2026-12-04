@@ -9,6 +9,9 @@ import type {
   ResourceAddress,
   TerminalActionDenial,
   VerificationVerdict,
+  W2WEscalationCategory,
+  W2WGuideMode,
+  W2WReviewDecision,
   WaitSpec,
   WorkId,
   WorkspaceId,
@@ -62,7 +65,11 @@ export type AgentAction =
       readonly networkPolicy: import("@arbor/domain").NetworkPolicyV1;
       readonly expiresAt: string | null;
     }
-  | { readonly _tag: "AcceptResult"; readonly resultRef: string }
+  | {
+      readonly _tag: "AcceptResult";
+      readonly resultRef: string;
+      readonly allowOutOfScopeIntegration?: boolean;
+    }
   | {
       readonly _tag: "ResolveWorkBlocker";
       readonly resolutions: readonly [
@@ -114,6 +121,49 @@ export type AgentAction =
       readonly _tag: "Wait";
       readonly disposition: "Blocked";
       readonly request: string;
+      readonly blockerCategory?: "AuthorityBlocked" | W2WEscalationCategory;
+      readonly triedSummary?: string;
+    }
+  | {
+      readonly _tag: "GuideChild";
+      readonly targetWorkspaceRef: string;
+      readonly mode: W2WGuideMode;
+      readonly guidance: string;
+      readonly workId?: WorkId;
+      readonly objective?: string;
+      readonly why?: string;
+      readonly constraints?: ReadonlyArray<string>;
+      readonly completionExpectation?: string;
+      readonly verificationMission?: {
+        readonly goal: string;
+        readonly criteria: ReadonlyArray<{
+          readonly criterionId: string;
+          readonly requirement: string;
+          readonly required: boolean;
+        }>;
+        readonly riskRequirements: ReadonlyArray<string>;
+      };
+    }
+  | {
+      readonly _tag: "ReviewDelivery";
+      readonly resultRef: string;
+      readonly decision: W2WReviewDecision;
+      readonly feedback?: string;
+      readonly allowOutOfScopeIntegration?: boolean;
+    }
+  | {
+      readonly _tag: "CancelChildWork";
+      readonly targetWorkspaceRef: string;
+      readonly workId?: WorkId;
+      readonly reason: string;
+      readonly retireWorkspace?: boolean;
+    }
+  | {
+      readonly _tag: "Escalate";
+      readonly category: W2WEscalationCategory;
+      readonly summary: string;
+      readonly triedSummary: string;
+      readonly evidenceRefs?: ReadonlyArray<string>;
     }
   | {
       readonly _tag: "SendMessage";
@@ -252,7 +302,12 @@ export type AgentActionOutcome =
         import("@arbor/ports").TransactionScope
       >;
     }
-  | { readonly _tag: "BlockedWorkEpisodeRequest"; readonly request: string };
+  | {
+      readonly _tag: "BlockedWorkEpisodeRequest";
+      readonly request: string;
+      readonly blockerCategory?: "AuthorityBlocked" | W2WEscalationCategory;
+      readonly triedSummary?: string;
+    };
 
 export interface AgentActionHandlerInput {
   readonly action: AgentAction;

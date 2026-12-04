@@ -13,6 +13,7 @@
 5. [domains/05-tools-and-providers.md](domains/05-tools-and-providers.md) — **12 内置工具契约、`net:read` 与 `shell@3` 语义、四大原生 Provider 适配与热管理**
 6. [domains/06-persistence-recovery-ops.md](domains/06-persistence-recovery-ops.md) — **单写者 SQLite 基线（Schema 59+）、`OutcomeUnknown` 裁决、只读封存、自动一致性备份升级与 CLI**
 7. [domains/07-transport-and-web-surface.md](domains/07-transport-and-web-surface.md) — **`/commands` + `/views/:view` + `/api/v1/*` 双面传输边界、幂等提交锁、双主题与中英双语工作台**
+8. [domains/08-inter-workspace-protocol.md](domains/08-inter-workspace-protocol.md) — **工作区严格树形 W2W v1 通信协议（4 下行 + 3 上行）、单一顺序化唤醒管线与 2B 控制工具面**
 
 命名规范统一见：[00-naming-conventions.md](00-naming-conventions.md)。
 

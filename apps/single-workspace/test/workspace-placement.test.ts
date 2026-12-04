@@ -284,7 +284,9 @@ describe("MAC-WorkspacePlacementContext", () => {
           _tag: "Rejected",
           cause: {
             _tag: "AgentActionRejected",
-            safeMessage: expect.stringContaining("trusted target"),
+            safeMessage: expect.stringContaining(
+              "[W2W:AuthorityBindingFailed]",
+            ),
           },
         });
         expect(result.assignedRows).toHaveLength(0);

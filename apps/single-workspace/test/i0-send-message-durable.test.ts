@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
-import { newUuid7 } from "@arbor/application";
 import {
+  CommandGateway,
+  newUuid7,
+  semanticRequestFingerprint,
+  type VerifiedRuntimeCommandAuthority,
+} from "@arbor/application";
+import {
+  Actor,
+  CommandId,
+  type CommandSubmissionContext,
   ExecutionId,
   Principal,
   ProjectId,
@@ -9,7 +17,10 @@ import {
   WorkId,
   WorkspaceId,
 } from "@arbor/domain";
-import { runExecution } from "@arbor/execution-runtime";
+import {
+  type AdmitExecutionPayload,
+  runExecution,
+} from "@arbor/execution-runtime";
 import type { CanonicalProviderEvent } from "@arbor/ports";
 import { BlobStorePort } from "@arbor/ports";
 import { it } from "@effect/vitest";
@@ -25,8 +36,62 @@ import {
 } from "vitest";
 import { ensureLegacyProjectResourceSourceFixture } from "../../../tests/support/legacy-project-resource-source.js";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
-import { admitExecution } from "../src/index.js";
 import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
+
+const admitInboxExecution = (
+  workspaceId: WorkspaceId,
+  executionId: ExecutionId,
+  entryKey: string,
+  commandId: CommandId,
+) =>
+  Effect.gen(function* () {
+    const gateway = yield* CommandGateway;
+    const actor = parse(Actor)("user:i0");
+    const cmdContext: CommandSubmissionContext = {
+      _tag: "System",
+      principal,
+      causationRef: "i0-durable",
+    };
+    const payload: AdmitExecutionPayload = {
+      _tag: "WorkspaceMain",
+      executionId,
+      workspaceId,
+      episode: {
+        _tag: "InboxEpisode",
+        entryKey,
+        inputKind: "Message",
+      },
+    };
+    const authority: VerifiedRuntimeCommandAuthority = {
+      _tag: "AdmitExecutionAuthority",
+      submissionOrigin: "System",
+      principal,
+      commandId,
+      semanticRequestFingerprint: semanticRequestFingerprint({
+        commandType: "AdmitExecution",
+        projectId,
+        actor,
+        schemaVersion: "1",
+        payload,
+      }),
+      projectId,
+      commandKind: "AdmitExecution",
+      workspaceId,
+      bindingKind: "WorkspaceMain",
+    };
+    return yield* gateway.execute(
+      {
+        commandType: "AdmitExecution",
+        commandId,
+        projectId,
+        actor,
+        issuedAt: "t",
+        payload,
+      },
+      cmdContext,
+      authority,
+    );
+  });
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789c1");
 const parentWorkspaceId = parse(WorkspaceId)(
@@ -118,49 +183,38 @@ const reportTurn: ReadonlyArray<CanonicalProviderEvent> = [
   {
     _tag: "ToolCallProposed",
     callRef: "report-call",
-    toolName: "send_message",
-    argumentsJson: JSON.stringify({ kind: "Report", body }),
+    toolName: "escalate",
+    argumentsJson: JSON.stringify({
+      category: "NeedDecision",
+      summary: body,
+      triedSummary: "Completed initial analysis.",
+    }),
   },
   { _tag: "TurnCompleted", finishReason: "ToolCall" },
 ];
 
 const waitTurn: ReadonlyArray<CanonicalProviderEvent> = [
-  {
-    _tag: "ToolCallProposed",
-    callRef: "wait-call",
-    toolName: "wait",
-    argumentsJson: JSON.stringify({
-      reason: "Report submitted; wait for a wake.",
-      waitSpec: { mode: "Any", conditions: [{ _tag: "Manual" }] },
-    }),
-  },
-  { _tag: "TurnCompleted", finishReason: "ToolCall" },
+  { _tag: "TextDelta", text: "Escalation submitted." },
+  { _tag: "TurnCompleted", finishReason: "Stop" },
 ];
 
 const invalidRootReportTurn: ReadonlyArray<CanonicalProviderEvent> = [
   {
     _tag: "ToolCallProposed",
     callRef: "root-report-call",
-    toolName: "send_message",
+    toolName: "escalate",
     argumentsJson: JSON.stringify({
-      kind: "Report",
-      body: invalidRootReportBody,
+      category: "NeedDecision",
+      summary: invalidRootReportBody,
+      triedSummary: "Root escalation validation.",
     }),
   },
   { _tag: "TurnCompleted", finishReason: "ToolCall" },
 ];
 
 const rootRecoveryWaitTurn: ReadonlyArray<CanonicalProviderEvent> = [
-  {
-    _tag: "ToolCallProposed",
-    callRef: "root-recovery-wait-call",
-    toolName: "wait",
-    argumentsJson: JSON.stringify({
-      reason: "No parent target exists; wait for explicit coordination input.",
-      waitSpec: { mode: "Any", conditions: [{ _tag: "Manual" }] },
-    }),
-  },
-  { _tag: "TurnCompleted", finishReason: "ToolCall" },
+  { _tag: "TextDelta", text: "No parent workspace; handled locally." },
+  { _tag: "TurnCompleted", finishReason: "Stop" },
 ];
 
 describe("I0 SendMessage durable integration", () => {
@@ -307,26 +361,26 @@ describe("I0 SendMessage durable integration", () => {
             );
             yield* ensureLegacyProjectResourceSourceFixture();
 
-            yield* admitExecution(
+            yield* admitInboxExecution(
               childWorkspaceId,
               executionId,
-              { _tag: "Work", workId },
-              principal,
+              "child-escalation:1",
+              parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789d1"),
             );
             const settlement = yield* runExecution(
               executionId,
-              { _tag: "WorkSelected" },
+              { _tag: "InputArrived" },
               principal,
             );
-            yield* admitExecution(
+            yield* admitInboxExecution(
               parentWorkspaceId,
               parentExecutionId,
-              { _tag: "Work", workId: parentWorkId },
-              principal,
+              "parent-escalation:1",
+              parse(CommandId)("cmd_018f2b3c-4d5e-7abc-8def-0123456789d2"),
             );
             const invalidSettlement = yield* runExecution(
               parentExecutionId,
-              { _tag: "WorkSelected" },
+              { _tag: "InputArrived" },
               principal,
             );
 
@@ -392,28 +446,30 @@ describe("I0 SendMessage durable integration", () => {
 
         expect(result.settlement).toMatchObject({
           _tag: "Completed",
-          result: { _tag: "Yielded" },
         });
         expect(result.invalidSettlement).toMatchObject({
           _tag: "Completed",
-          result: { _tag: "Yielded" },
         });
         expect(JSON.parse(result.invalidControlResult)).toMatchObject({
           _tag: "ControlResult",
           callRef: "root-report-call",
           status: "Failed",
           disposition: "ModelUsable:action/not-applicable",
-          outputText: expect.stringContaining("no parent target"),
+          outputText: expect.stringContaining("W2W:NotDirectParentChildEdge"),
         });
         expect(result.invalidBodyLookup).toBe("Failure");
         expect(result.messageCount).toBe(1);
         expect(result.message).toMatchObject({
           sender_workspace_id: childWorkspaceId,
           recipient_workspace_id: parentWorkspaceId,
-          kind: "Report",
+          kind: "DecisionRequest",
           correlation_id: null,
         });
-        expect(result.content).toBe(body);
+        expect(JSON.parse(result.content)).toMatchObject({
+          category: "NeedDecision",
+          summary: body,
+          triedSummary: "Completed initial analysis.",
+        });
         expect(result.message?.body_ref).toMatch(/^[a-f0-9]{64}$/);
         expect(result.inbox).toEqual([
           {
@@ -425,10 +481,10 @@ describe("I0 SendMessage durable integration", () => {
         expect(result.sentEvents).toHaveLength(1);
         const occurrence = `${result.providerTurnId}:0`;
         expect(result.message?.message_id).toBe(
-          `msg_${newUuid7("send-message-message", occurrence)}`,
+          `msg_${newUuid7("escalate-message", occurrence)}`,
         );
         expect(result.sentEvents[0]?.caused_by_command_id).toBe(
-          `cmd_${newUuid7("send-message-command", occurrence)}`,
+          `cmd_${newUuid7("escalate-message-command", occurrence)}`,
         );
         expect(result.toolInvocations).toEqual([]);
       }),

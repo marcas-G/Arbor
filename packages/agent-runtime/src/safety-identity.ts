@@ -51,8 +51,36 @@ export const agentActionSafetyFingerprint = (
   )}`;
 };
 
+const READ_ONLY_EXECUTABLE_TOOLS = new Set([
+  "read",
+  "list",
+  "glob",
+  "grep",
+  "fetch",
+  "websearch",
+  "load_skill",
+]);
+
+const READ_ONLY_CONTROL_TOOLS = new Set(["list_workspaces", "read_workspace"]);
+
 /** A sourced unsuccessful result is durable context, not shared D2/D4 progress. */
 export const isDurableSuccessfulActionProgress = (input: {
   readonly persistenceCommitted: boolean;
   readonly status: PortableToolResultStatus;
 }): boolean => input.persistenceCommitted && input.status === "Succeeded";
+
+/**
+ * Pure read-only inspections advance D4 exploration progress without clearing
+ * D2 repeated-failure fingerprints for stagnant edit/test loops.
+ */
+export const isMutatingSuccessfulActionProgress = (input: {
+  readonly routeKind: "Control" | "Executable";
+  readonly actionName: string;
+  readonly persistenceCommitted: boolean;
+  readonly status: PortableToolResultStatus;
+}): boolean => {
+  if (!isDurableSuccessfulActionProgress(input)) return false;
+  return input.routeKind === "Executable"
+    ? !READ_ONLY_EXECUTABLE_TOOLS.has(input.actionName)
+    : !READ_ONLY_CONTROL_TOOLS.has(input.actionName);
+};

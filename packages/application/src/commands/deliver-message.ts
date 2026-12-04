@@ -100,7 +100,8 @@ export interface DeliverMessageDependencies {
     MessageStoreService,
     "append" | "closeCorrelation" | "isCorrelationClosed"
   >;
-  readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert">;
+  readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert"> &
+    Partial<Pick<InboxProjectionStoreService, "admitUpsertSequenced">>;
 }
 
 /** P7 DeliverMessage/1 is a distinct Gateway command. It reuses the frozen
@@ -190,6 +191,9 @@ export const makeDeliverMessageHandler = (
         senderWorkspaceId: payload.senderWorkspaceId,
         message,
       };
+      const admitInbox =
+        dependencies.inbox.admitUpsertSequenced ??
+        dependencies.inbox.admitUpsert;
       const sendMessage = makeSendMessageHandler({
         workspaces: dependencies.workspaces,
         messages: dependencies.messages,
@@ -199,6 +203,15 @@ export const makeDeliverMessageHandler = (
               ...entry,
               summary: `Deliver ${payload.deliverableId} from ${payload.senderWorkspaceId}`,
             }),
+          ...(dependencies.inbox.admitUpsertSequenced === undefined
+            ? {}
+            : {
+                admitUpsertSequenced: (entry) =>
+                  admitInbox({
+                    ...entry,
+                    summary: `Deliver ${payload.deliverableId} from ${payload.senderWorkspaceId}`,
+                  }),
+              }),
         },
       });
       const sendEnvelope = {

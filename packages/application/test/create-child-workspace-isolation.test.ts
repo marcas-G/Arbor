@@ -172,4 +172,133 @@ describe("CreateChildWorkspace isolation root binding", () => {
       { _tag: "FileTree", path: expectedTreePath },
     ]);
   });
+
+  it("inserts pending resource activation intent for isolated child tree and derives responsibilityScope from includes when omitted", async () => {
+    const dataDir = "/tmp/arbor-isolation-test-data-2";
+    const parentRootPath = "/tmp/arbor-parent-repo-2";
+    const expectedTreePath = workspaceIsolationTreePath(
+      dataDir,
+      childWorkspaceId,
+    );
+    const parentWorkspace = createWorkspace({
+      workspaceId: parentWorkspaceId,
+      projectId,
+      parentWorkspaceId: null,
+      name: "Root",
+      responsibilityDefinition: {
+        purpose: "Root workspace",
+        ownedResponsibilities: ["Root"],
+        obligations: [],
+        includes: [],
+        excludes: [],
+        interfaces: [],
+      },
+      responsibilityRevision: parse(ResponsibilityRevision)(0),
+      resourceBoundary: {
+        basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
+        addresses: [{ _tag: "FileTree", path: parentRootPath }],
+      },
+      resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
+      agentBinding: {
+        _tag: "ResponsibilityBoundAgentBinding",
+        workspaceId: parentWorkspaceId,
+      },
+      primarySessionId: parentSessionId,
+      workspacePolicy: {} as WorkspacePolicy,
+      workspacePolicyRevision: parse(Revision)(0),
+      revision: parse(Revision)(0),
+      isolationRoot: {
+        _tag: "ProjectRootDirect",
+        hostRealPath: parentRootPath,
+      },
+    });
+
+    const createdWorkspaces: Workspace[] = [];
+    const pendingActivations: unknown[] = [];
+    const handler = makeCreateChildWorkspaceHandler({
+      dataDir,
+      isolationMaterializer: {
+        materialize: () =>
+          Effect.succeed({
+            _tag: "IsolatedSnapshotCopy",
+            copyPath: expectedTreePath,
+            baseSnapshotDigest: "c".repeat(64),
+          }),
+      },
+      activations: {
+        insertPending: (record: unknown) =>
+          Effect.sync(() => {
+            pendingActivations.push(record);
+          }),
+      } as never,
+      workspaces: {
+        findById: (id: WorkspaceId) =>
+          Effect.succeed(
+            id === parentWorkspaceId
+              ? Option.some(parentWorkspace)
+              : Option.none(),
+          ),
+        create: (ws: Workspace) =>
+          Effect.sync(() => {
+            createdWorkspaces.push(ws);
+          }),
+        update: () => Effect.void,
+        listByProject: () => Effect.succeed([parentWorkspace]),
+      } as never,
+      sessions: {
+        create: () => Effect.void,
+      } as never,
+    });
+
+    const outcome = await Effect.runPromise(
+      handler
+        .execute(
+          {
+            commandId,
+            commandType: "CreateChildWorkspace",
+            projectId,
+            actor: parse(Actor)("human:owner"),
+            issuedAt: "2026-12-03T06:00:00.000Z" as never,
+            payload: {
+              parentWorkspaceId,
+              workspaceId: childWorkspaceId,
+              primarySession: {
+                sessionId: childSessionId,
+                contextEpoch: 0 as ContextEpochNumber,
+              },
+              name: "worker-auth",
+              responsibilityDefinition: {
+                purpose: "Implement Auth",
+                ownedResponsibilities: ["Auth"],
+                obligations: [],
+                includes: ["src/auth", "tests/auth.test.ts"],
+                excludes: [],
+                interfaces: [],
+              },
+              responsibilityRevision: parse(ResponsibilityRevision)(0),
+              resourceBoundary: {
+                basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
+                addresses: [],
+              },
+              resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
+              agentBinding: {
+                _tag: "ResponsibilityBoundAgentBinding",
+                workspaceId: childWorkspaceId,
+              },
+              workspacePolicy: {} as WorkspacePolicy,
+              workspacePolicyRevision: parse(Revision)(0),
+              revision: parse(Revision)(0),
+            },
+          },
+          { _tag: "External", principal: parse(Principal)("human:owner") },
+        )
+        .pipe(Effect.provideService(TransactionScope, {} as never)),
+    );
+
+    expect(outcome.ok).toBe(true);
+    expect(pendingActivations).toHaveLength(1);
+    expect(createdWorkspaces[0]?.responsibilityScope).toEqual({
+      allowedWriteGlobs: ["src/auth", "src/auth/**", "tests/auth.test.ts"],
+    });
+  });
 });

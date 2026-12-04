@@ -134,7 +134,7 @@ describe("model-context harness regressions (S-05(2), 3.1)", () => {
     expect(estimateTextTokens("a".repeat(100), factor)).toBe(50);
   });
 
-  it("3.1: exposes core.control.resolve-work-blocker in WorkspaceWork turn profile", async () => {
+  it("3.1: exposes core.control.escalate and hides retired resolve-work-blocker in WorkspaceWork turn profile", async () => {
     const toolCatalog: ToolCatalogPortService = {
       visibleRefs: () => Effect.succeed([]),
       resolveForModel: () => Effect.die("unused"),
@@ -156,6 +156,14 @@ describe("model-context harness regressions (S-05(2), 3.1)", () => {
             version: "1",
             hash: "h2",
             description: "resolve work blocker",
+            schemaJson: "{}",
+          },
+          {
+            stableId: "core.control.escalate",
+            name: "escalate",
+            version: "1",
+            hash: "h3",
+            description: "escalate to parent",
             schemaJson: "{}",
           },
         ] as never),
@@ -189,6 +197,9 @@ describe("model-context harness regressions (S-05(2), 3.1)", () => {
 
     expect(profile.purpose).toBe("WorkspaceWork");
     expect(profile.controlTools.map((tool) => tool.stableId)).toContain(
+      "core.control.escalate",
+    );
+    expect(profile.controlTools.map((tool) => tool.stableId)).not.toContain(
       "core.control.resolve-work-blocker",
     );
   });

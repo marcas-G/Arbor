@@ -102,24 +102,24 @@ describe("release-functional long-lived responsibility", () => {
         const context = serialized(call);
         const readyResultRef = /rref_[a-f0-9]{64}/u.exec(context)?.[0];
         if (
-          available.has("accept_result") &&
+          available.has("review_delivery") &&
           readyResultRef !== undefined &&
           allowParentAcceptance
         ) {
           return {
             _tag: "ToolCall",
-            name: "accept_result",
-            arguments: { resultRef: readyResultRef },
+            name: "review_delivery",
+            arguments: { resultRef: readyResultRef, decision: "Accept" },
           };
         }
-        if (available.has("accept_result") && readyResultRef !== undefined) {
+        if (available.has("review_delivery") && readyResultRef !== undefined) {
           return {
             _tag: "Text",
             text: "The result is waiting for durable recovery qualification.",
           };
         }
         if (
-          available.has("accept_result") &&
+          available.has("review_delivery") &&
           available.has("list_workspaces") &&
           context.includes("Child result ready")
         ) {

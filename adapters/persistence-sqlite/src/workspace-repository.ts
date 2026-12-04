@@ -45,35 +45,98 @@ interface WorkspaceRow {
   readonly lifecycle: "Active" | "Retired";
 }
 
-const toWorkspace = (row: WorkspaceRow): Workspace => ({
-  workspaceId: row.workspace_id as WorkspaceId,
-  projectId: row.project_id as ProjectId,
-  parentWorkspaceId:
-    row.parent_workspace_id === null
-      ? null
-      : (row.parent_workspace_id as WorkspaceId),
-  name: row.name,
-  responsibilityDefinition: JSON.parse(
-    row.responsibility_definition,
-  ) as ResponsibilityDefinition,
-  responsibilityRevision: Number(
-    row.responsibility_revision,
-  ) as ResponsibilityRevision,
-  resourceBoundary: JSON.parse(row.resource_boundary) as ResourceBoundary,
-  resourceBoundaryRevision: Number(
-    row.resource_boundary_revision,
-  ) as ResourceBoundaryRevision,
-  agentBinding: JSON.parse(
-    row.agent_binding,
-  ) as ResponsibilityBoundAgentBinding,
-  primarySessionId: row.primary_session_id as SessionId,
-  currentWorkId:
-    row.current_work_id === null ? null : (row.current_work_id as WorkId),
-  workspacePolicy: JSON.parse(row.workspace_policy) as WorkspacePolicy,
-  workspacePolicyRevision: Number(row.workspace_policy_revision) as Revision,
-  revision: Number(row.revision) as Revision,
-  lifecycle: row.lifecycle,
+interface PersistedResourceBoundaryEnvelope {
+  readonly basisResponsibilityRevision: ResourceBoundary["basisResponsibilityRevision"];
+  readonly addresses: ResourceBoundary["addresses"];
+  readonly isolationRoot?: Workspace["isolationRoot"];
+  readonly responsibilityScope?: Workspace["responsibilityScope"];
+  readonly depth?: number | undefined;
+}
+
+const encodeResourceBoundary = (
+  boundary: ResourceBoundary,
+  metadata: {
+    readonly isolationRoot?: Workspace["isolationRoot"];
+    readonly responsibilityScope?: Workspace["responsibilityScope"];
+    readonly depth?: number | undefined;
+  },
+): PersistedResourceBoundaryEnvelope => ({
+  basisResponsibilityRevision: boundary.basisResponsibilityRevision,
+  addresses: boundary.addresses,
+  ...(metadata.isolationRoot === undefined
+    ? {}
+    : { isolationRoot: metadata.isolationRoot }),
+  ...(metadata.responsibilityScope === undefined
+    ? {}
+    : { responsibilityScope: metadata.responsibilityScope }),
+  ...(metadata.depth === undefined ? {} : { depth: metadata.depth }),
 });
+
+const decodeResourceBoundary = (
+  rawJson: string,
+): {
+  readonly resourceBoundary: ResourceBoundary;
+  readonly isolationRoot?: Workspace["isolationRoot"];
+  readonly responsibilityScope?: Workspace["responsibilityScope"];
+  readonly depth?: number | undefined;
+} => {
+  const parsed = JSON.parse(rawJson) as PersistedResourceBoundaryEnvelope;
+  return {
+    resourceBoundary: {
+      basisResponsibilityRevision: parsed.basisResponsibilityRevision,
+      addresses: parsed.addresses,
+    },
+    ...(parsed.isolationRoot === undefined
+      ? {}
+      : { isolationRoot: parsed.isolationRoot }),
+    ...(parsed.responsibilityScope === undefined
+      ? {}
+      : { responsibilityScope: parsed.responsibilityScope }),
+    ...(typeof parsed.depth === "number" ? { depth: parsed.depth } : {}),
+  };
+};
+
+const toWorkspace = (row: WorkspaceRow): Workspace => {
+  const decodedBoundary = decodeResourceBoundary(row.resource_boundary);
+  return {
+    workspaceId: row.workspace_id as WorkspaceId,
+    projectId: row.project_id as ProjectId,
+    parentWorkspaceId:
+      row.parent_workspace_id === null
+        ? null
+        : (row.parent_workspace_id as WorkspaceId),
+    name: row.name,
+    responsibilityDefinition: JSON.parse(
+      row.responsibility_definition,
+    ) as ResponsibilityDefinition,
+    responsibilityRevision: Number(
+      row.responsibility_revision,
+    ) as ResponsibilityRevision,
+    resourceBoundary: decodedBoundary.resourceBoundary,
+    resourceBoundaryRevision: Number(
+      row.resource_boundary_revision,
+    ) as ResourceBoundaryRevision,
+    agentBinding: JSON.parse(
+      row.agent_binding,
+    ) as ResponsibilityBoundAgentBinding,
+    primarySessionId: row.primary_session_id as SessionId,
+    currentWorkId:
+      row.current_work_id === null ? null : (row.current_work_id as WorkId),
+    workspacePolicy: JSON.parse(row.workspace_policy) as WorkspacePolicy,
+    workspacePolicyRevision: Number(row.workspace_policy_revision) as Revision,
+    revision: Number(row.revision) as Revision,
+    lifecycle: row.lifecycle,
+    ...(decodedBoundary.isolationRoot === undefined
+      ? {}
+      : { isolationRoot: decodedBoundary.isolationRoot }),
+    ...(decodedBoundary.responsibilityScope === undefined
+      ? {}
+      : { responsibilityScope: decodedBoundary.responsibilityScope }),
+    ...(decodedBoundary.depth === undefined
+      ? {}
+      : { depth: decodedBoundary.depth }),
+  };
+};
 
 export const WorkspaceRepositoryLive: Layer.Layer<
   WorkspaceRepository,
@@ -136,7 +199,13 @@ export const WorkspaceRepositoryLive: Layer.Layer<
                 workspace.name,
                 json(workspace.responsibilityDefinition),
                 workspace.responsibilityRevision,
-                json(workspace.resourceBoundary),
+                json(
+                  encodeResourceBoundary(workspace.resourceBoundary, {
+                    isolationRoot: workspace.isolationRoot,
+                    responsibilityScope: workspace.responsibilityScope,
+                    depth: workspace.depth,
+                  }),
+                ),
                 workspace.resourceBoundaryRevision,
                 json(workspace.agentBinding),
                 workspace.primarySessionId,
@@ -176,17 +245,40 @@ export const WorkspaceRepositoryLive: Layer.Layer<
         newBoundaryRevision,
         newRevision,
       ) =>
-        cas(
-          "UPDATE workspaces SET resource_boundary = ?, resource_boundary_revision = ?, revision = ?, updated_at = ? WHERE workspace_id = ? AND revision = ?",
-          (now) => [
-            json(boundary),
-            newBoundaryRevision,
-            newRevision,
-            now,
-            workspaceId,
-            expectedRevision,
-          ],
-        ),
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const existingRows = yield* run(
+            sql.unsafe<{ resource_boundary: string }>(
+              "SELECT resource_boundary FROM workspaces WHERE workspace_id = ?",
+              [workspaceId],
+            ),
+          );
+          const existingMeta: {
+            readonly isolationRoot?: Workspace["isolationRoot"];
+            readonly responsibilityScope?: Workspace["responsibilityScope"];
+            readonly depth?: number | undefined;
+          } =
+            existingRows[0] === undefined
+              ? {}
+              : decodeResourceBoundary(existingRows[0].resource_boundary);
+          yield* cas(
+            "UPDATE workspaces SET resource_boundary = ?, resource_boundary_revision = ?, revision = ?, updated_at = ? WHERE workspace_id = ? AND revision = ?",
+            (now) => [
+              json(
+                encodeResourceBoundary(boundary, {
+                  isolationRoot: existingMeta.isolationRoot,
+                  responsibilityScope: existingMeta.responsibilityScope,
+                  depth: existingMeta.depth,
+                }),
+              ),
+              newBoundaryRevision,
+              newRevision,
+              now,
+              workspaceId,
+              expectedRevision,
+            ],
+          );
+        }),
       updatePolicyIfRevision: (
         workspaceId,
         expectedRevision,

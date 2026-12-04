@@ -50,7 +50,10 @@ import {
   sandboxIssuerSnapshotOf,
 } from "../sandbox/sandbox-authority-bundle.js";
 import { makeSandboxPolicyDecisionPreparation } from "../sandbox/sandbox-policy-decision-preparation.js";
-import { makeProductionWorkspaceIsolationMaterializer } from "../sandbox/workspace-isolation-materializer.js";
+import {
+  makeProductionChildBaselineSynchronizer,
+  makeProductionWorkspaceIsolationMaterializer,
+} from "../sandbox/workspace-isolation-materializer.js";
 import { makeProjectResourceProfilePort } from "../settings/project-resource-profiles.js";
 import { resolveDaemonRuntimePaths } from "../settings/runtime-context.js";
 import type {
@@ -235,6 +238,8 @@ export const buildCommandAndToolFoundation = <
                 dataDir: resolveDaemonRuntimePaths(config.databaseFile).dataDir,
                 isolationMaterializer:
                   makeProductionWorkspaceIsolationMaterializer(),
+                isolationSynchronizer:
+                  makeProductionChildBaselineSynchronizer(),
               }
             : undefined;
         return makeSingleWorkspaceCommandHandlerRegistryLive(

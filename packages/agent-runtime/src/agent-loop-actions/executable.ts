@@ -11,7 +11,10 @@ import {
   recoveryBindingIdentityFor,
   recoveryBindingPolicyRevisionsFor,
 } from "../recovery-binding-source.js";
-import { isDurableSuccessfulActionProgress } from "../safety-identity.js";
+import {
+  isDurableSuccessfulActionProgress,
+  isMutatingSuccessfulActionProgress,
+} from "../safety-identity.js";
 import {
   actionRejectionObservation,
   isLeaseFencingRejected,
@@ -28,6 +31,7 @@ export type ExecutableActionResult =
   | {
       readonly _tag: "Continue";
       readonly durableProgress: boolean;
+      readonly mutatingProgress: boolean;
       readonly actionFailed: boolean;
     };
 
@@ -141,7 +145,12 @@ export const executeExecutableAction = (
         }
         // A persisted corrective failure is model-visible, but it is not
         // successful progress for the shared P12 D2/D4 signal.
-        return { _tag: "Continue", durableProgress, actionFailed: true };
+        return {
+          _tag: "Continue",
+          durableProgress,
+          mutatingProgress: false,
+          actionFailed: true,
+        };
       }
       const settlement = safetyStop("ExecutableToolInvocationRejected");
       yield* persistActionRejection(settlement, "HandlerRejected", "Denied", {
@@ -249,6 +258,12 @@ export const executeExecutableAction = (
       });
     }
     const actionStatus = executed.outcome.status ?? "Succeeded";
+    const mutatingProgress = isMutatingSuccessfulActionProgress({
+      routeKind: "Executable",
+      actionName: invocation.toolName,
+      persistenceCommitted: persisted,
+      status: actionStatus,
+    });
     durableProgress =
       durableProgress ||
       isDurableSuccessfulActionProgress({
@@ -258,6 +273,7 @@ export const executeExecutableAction = (
     return {
       _tag: "Continue",
       durableProgress,
+      mutatingProgress,
       actionFailed: actionStatus !== "Succeeded",
     };
   });

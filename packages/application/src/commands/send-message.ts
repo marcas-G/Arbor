@@ -57,7 +57,8 @@ export interface SendMessageDependencies {
     MessageStoreService,
     "append" | "closeCorrelation" | "isCorrelationClosed"
   >;
-  readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert">;
+  readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert"> &
+    Partial<Pick<InboxProjectionStoreService, "admitUpsertSequenced">>;
 }
 
 /** `02` §2: Query may only target sender-side ancestors (walk the parent
@@ -229,10 +230,19 @@ export const makeSendMessageHandler = (
         },
       ];
 
-      yield* dependencies.inbox.admitUpsert({
+      const admitInbox =
+        dependencies.inbox.admitUpsertSequenced ??
+        dependencies.inbox.admitUpsert;
+      yield* admitInbox({
         recipientWorkspaceId: message.recipientWorkspaceId,
         entryKey: messageEntryKey(payload.messageId),
         kind: "Message",
+        envelopeKind:
+          message.kind === "Deliver"
+            ? "Deliver"
+            : message.kind === "Reply"
+              ? "Guide"
+              : "Escalate",
         summary: `${message.kind} from ${payload.senderWorkspaceId}`,
         correlationId: message.correlationId,
         admittedAt: envelope.issuedAt,

@@ -15,20 +15,25 @@ import {
   type ChildWorkspaceProposal,
   decodeWorkspaceSandboxAuthorization,
   encodeNetworkPolicyV1,
+  encodeSandboxEnforcementRuleSetV2,
+  formatW2WProtocolError,
+  sandboxEnforcementRuleSetV2ForProvider,
 } from "@arbor/domain";
-import type {
-  AgentLoopStepStoreService,
-  ClockService,
-  CommandStoreService,
-  FormationFulfillmentStoreService,
-  FormationProposalStoreService,
-  InboxProjectionStoreService,
-  ProviderTurnStoreService,
-  SessionRepositoryService,
-  TransactionPortService,
-  WorkspacePlacementPortService,
-  WorkspaceRepositoryService,
-  WorkspaceSandboxAuthorizationStoreService,
+import {
+  type AgentLoopStepStoreService,
+  type ClockService,
+  type CommandStoreService,
+  type CurrentSandboxAuthoritySnapshotPortService,
+  type FormationFulfillmentStoreService,
+  type FormationProposalStoreService,
+  type InboxProjectionStoreService,
+  type ProviderTurnStoreService,
+  type SessionRepositoryService,
+  sha256Hex,
+  type TransactionPortService,
+  type WorkspacePlacementPortService,
+  type WorkspaceRepositoryService,
+  type WorkspaceSandboxAuthorizationStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commitDurableControlActionEffect } from "../durable-control-action-effect.js";
@@ -50,6 +55,10 @@ export interface AllocateWorkspaceSandboxDependencies {
   readonly workspaces: WorkspaceRepositoryService;
   readonly authorizations: WorkspaceSandboxAuthorizationStoreService;
   readonly placement: WorkspacePlacementPortService;
+  readonly currentAuthoritySnapshot?: Pick<
+    CurrentSandboxAuthoritySnapshotPortService,
+    "loadCurrentVerifiedV2"
+  >;
   readonly clock: ClockService;
   readonly tx: TransactionPortService;
 }
@@ -190,6 +199,26 @@ export const allocateWorkspaceSandboxHandler = (
         );
       const targetWorkspaceId = resolved.value.targetWorkspaceId;
       const now = yield* dependencies.clock.now();
+      if (
+        action.expiresAt !== null &&
+        (Number.isNaN(Date.parse(action.expiresAt)) ||
+          Date.parse(action.expiresAt) <= Date.parse(now))
+      ) {
+        return yield* Effect.fail(
+          actionError(
+            formatW2WProtocolError({
+              code: "InvalidSandboxExpiration",
+              reason:
+                "expiresAt must be null or a valid ISO timestamp strictly in the future; refusing to overwrite child sandbox authorization with an expired grant",
+              allowedNextActions: [
+                "allocate_workspace_sandbox (with expiresAt: null or future ISO timestamp)",
+              ],
+            }),
+            "action/precondition",
+            "RetryWithChangedInput",
+          ),
+        );
+      }
       const captured = yield* dependencies.tx.transact(
         Effect.gen(function* () {
           const target =
@@ -236,6 +265,64 @@ export const allocateWorkspaceSandboxHandler = (
         );
       const parent = captured.parent.authorization;
       const target = captured.target.value;
+      if (dependencies.currentAuthoritySnapshot !== undefined) {
+        const host =
+          yield* dependencies.currentAuthoritySnapshot.loadCurrentVerifiedV2();
+        if (host._tag === "Available") {
+          const ruleSet = sandboxEnforcementRuleSetV2ForProvider(
+            parent.providerId,
+          );
+          const ruleDigest =
+            ruleSet === undefined
+              ? undefined
+              : sha256Hex(encodeSandboxEnforcementRuleSetV2(ruleSet));
+          const supported =
+            host.currentHost.osFamily === "Linux" &&
+            ruleDigest !== undefined &&
+            host.snapshot.bundle.providerRegistry.entries.some(
+              (entry) =>
+                entry.status === "Supported" &&
+                entry.providerId === parent.providerId &&
+                entry.osFamily === "Linux" &&
+                entry.osBuild === host.currentHost.osBuild &&
+                entry.tuple.profile === action.profile &&
+                entry.tuple.networkMode === action.networkPolicy.mode &&
+                entry.tuple.networkPolicyCodecVersion === 1 &&
+                entry.tuple.enforcementRuleSetDigest === ruleDigest &&
+                entry.qualificationEvidenceRef !== null,
+            );
+          if (!supported) {
+            const supportedTuples =
+              host.snapshot.bundle.providerRegistry.entries
+                .filter(
+                  (entry) =>
+                    entry.status === "Supported" &&
+                    entry.providerId === parent.providerId &&
+                    entry.osFamily === host.currentHost.osFamily &&
+                    entry.osBuild === host.currentHost.osBuild &&
+                    entry.qualificationEvidenceRef !== null,
+                )
+                .map(
+                  (entry) =>
+                    `${entry.tuple.profile}×network=${entry.tuple.networkMode}`,
+                );
+            return yield* Effect.fail(
+              actionError(
+                formatW2WProtocolError({
+                  code: "AuthorityBindingFailed",
+                  reason: `Requested sandbox tuple (${action.profile}, network=${action.networkPolicy.mode}) is not qualified on current host for provider ${parent.providerId}. Supported tuples: ${supportedTuples.length > 0 ? supportedTuples.join(", ") : "none"}. Refusing to overwrite child sandbox authorization with an unqualified tuple.`,
+                  allowedNextActions: [
+                    "allocate_workspace_sandbox (using a host-supported profile/networkPolicy tuple)",
+                    "assign_work / guide_child (keep existing baseline authorization)",
+                  ],
+                }),
+                "action/precondition",
+                "RetryWithChangedInput",
+              ),
+            );
+          }
+        }
+      }
       const payload: AuthorizeWorkspaceSandboxPayload = {
         workspaceId: targetWorkspaceId,
         expectedAuthorizationRevision: Option.isSome(captured.head)

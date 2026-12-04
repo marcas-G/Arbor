@@ -179,6 +179,13 @@ const resultByCommand = {
     toRevision: 1,
     severity: "Normal",
   },
+  CancelWork: {
+    workId: id("wrk_"),
+    workspaceId: id("ws_"),
+    lifecycle: "Cancelled",
+    revision: 0,
+    clearedCurrentWork: true,
+  },
   AcceptWorkOutcome: {
     acceptanceId: id("acc_"),
     workId: id("wrk_"),

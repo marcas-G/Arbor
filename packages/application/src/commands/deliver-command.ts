@@ -63,7 +63,8 @@ export interface DeliverDependencies {
   readonly works: Pick<WorkRepositoryService, "findById">;
   readonly workspaces: Pick<WorkspaceRepositoryService, "findById">;
   readonly sendMessage: CommandHandler<SendMessagePayload, SendMessageResult>;
-  readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert">;
+  readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert"> &
+    Partial<Pick<InboxProjectionStoreService, "admitUpsertSequenced">>;
   readonly journal: Pick<DomainEventJournalService, "append">;
   readonly clock: Pick<ClockService, "now">;
 }
@@ -220,10 +221,13 @@ export const submitDeliver = (
     // The summary must reference the deliverable, so the Deliver-specific
     // admission lands FIRST; the SendMessage handler's generic admission of
     // the same entryKey is then a no-op (upsert-by-key, D3).
-    yield* dependencies.inbox.admitUpsert({
+    const admitInbox =
+      dependencies.inbox.admitUpsertSequenced ?? dependencies.inbox.admitUpsert;
+    yield* admitInbox({
       recipientWorkspaceId,
       entryKey: messageEntryKey(args.messageId),
       kind: "Message",
+      envelopeKind: "Deliver",
       summary: `Deliver ${args.deliverableId} from ${args.senderWorkspaceId}`,
       correlationId: args.correlationId,
       admittedAt: issuedAt,
