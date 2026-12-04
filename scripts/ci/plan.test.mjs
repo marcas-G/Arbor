@@ -6,10 +6,12 @@ import {
   buildCiPlan,
   checkSummaryMarkdown,
   FUNCTIONAL_SHARD_TOTAL,
+  generatePlan,
   githubOutputsFromPlan,
   POLICY,
   planSummaryMarkdown,
   policyDigest,
+  resolveComparisonBase,
   shardSummaryMarkdown,
   UNIT_SHARD_TOTAL,
 } from "./plan.mjs";
@@ -482,4 +484,145 @@ test("active summaries report dynamic shard counts and skipped lanes", () => {
     docsShard,
     /selection does not require any functional file for this shard/i,
   );
+});
+
+test("L3 push: master impact mode runs L0 fast path for docs-only merges with collect_coverage false", () => {
+  const plan = buildCiPlan(["README.md", "docs/CURRENT_STATE.md"], {
+    mode: "impact",
+    baseSha: "1111111111111111111111111111111111111111",
+    sourceSha: "2222222222222222222222222222222222222222",
+  });
+  assert.equal(plan.mode, "impact");
+  assert.equal(plan.classification, "docs-only");
+  assert.equal(plan.static.profile, "docs");
+  assert.equal(plan.build.required, false);
+  assert.equal(plan.requiredChecks.unit.required, false);
+  assert.equal(plan.requiredChecks.functional.required, false);
+  assert.equal(plan.requiredChecks.web.required, false);
+  assert.equal(plan.requiredChecks["functional-ui"].required, false);
+  assert.equal(plan.requiredChecks.health.required, false);
+  assert.equal(plan.coverage.collect, false);
+
+  const outputs = githubOutputsFromPlan(plan);
+  assert.equal(outputs.mode, "impact");
+  assert.equal(outputs.static_profile, "docs");
+  assert.equal(outputs.run_build, "false");
+  assert.equal(outputs.run_unit, "false");
+  assert.equal(outputs.run_functional, "false");
+  assert.equal(outputs.run_health, "false");
+  assert.equal(outputs.collect_coverage, "false");
+  assert.equal(outputs.coverage_mode, "not-run");
+});
+
+test("L3 impact mode keeps collect_coverage false even on L2 full unit while explicit collectCoverage overrides cleanly", () => {
+  const impactL2 = buildCiPlan(["pnpm-lock.yaml"], { mode: "impact" });
+  assert.equal(impactL2.mode, "impact");
+  assert.equal(impactL2.classification, "lockfile");
+  assert.equal(impactL2.selection.core.scope, "full");
+  assert.equal(impactL2.requiredChecks.health.required, true);
+  assert.equal(impactL2.coverage.collect, false);
+  const impactOutputs = githubOutputsFromPlan(impactL2);
+  assert.equal(impactOutputs.collect_coverage, "false");
+  assert.equal(impactOutputs.coverage_mode, "focused");
+
+  const fullNoCoverage = buildCiPlan(["docs/CURRENT_STATE.md"], {
+    mode: "full",
+    collectCoverage: false,
+  });
+  const fullNoCovOutputs = githubOutputsFromPlan(fullNoCoverage);
+  assert.equal(fullNoCovOutputs.mode, "full");
+  assert.equal(fullNoCovOutputs.collect_coverage, "false");
+  assert.equal(fullNoCovOutputs.coverage_mode, "focused");
+
+  const impactWithCoverage = buildCiPlan(["pnpm-lock.yaml"], {
+    mode: "impact",
+    collectCoverage: true,
+  });
+  const impactWithCovOutputs = githubOutputsFromPlan(impactWithCoverage);
+  assert.equal(impactWithCovOutputs.collect_coverage, "true");
+  assert.equal(impactWithCovOutputs.coverage_mode, "full");
+});
+
+test("resolveComparisonBase and generatePlan handle push before..sha, zero-SHA fallback, unreachable base, and root commit", () => {
+  const HEAD = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const PARENT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const BEFORE = "cccccccccccccccccccccccccccccccccccccccc";
+  const ZERO = "0000000000000000000000000000000000000000";
+
+  const makeGit =
+    ({
+      reachable = new Set([HEAD, PARENT, BEFORE]),
+      diffFiles = ["README.md"],
+    }) =>
+    (args) => {
+      if (args[0] === "rev-parse" && args[1] === "--verify") {
+        const ref = args[2].replace(/\^\{commit\}$/, "");
+        if (ref === "HEAD" || ref === HEAD) return [HEAD];
+        if (ref === `${HEAD}~1`) {
+          if (reachable.has(PARENT)) return [PARENT];
+          throw new Error("no parent");
+        }
+        if (reachable.has(ref)) return [ref];
+        throw new Error(`bad object ${ref}`);
+      }
+      if (args[0] === "diff") {
+        return diffFiles;
+      }
+      throw new Error(`unexpected git args: ${args.join(" ")}`);
+    };
+
+  // Normal push: before..sha resolves directly.
+  const direct = resolveComparisonBase(BEFORE, HEAD, { runGitFn: makeGit({}) });
+  assert.deepEqual(direct, { baseSha: BEFORE, headSha: HEAD, fallback: null });
+
+  // Zero-SHA push falls back to HEAD~1..HEAD and still takes L0 docs-only path.
+  const zeroResolved = resolveComparisonBase(ZERO, HEAD, {
+    runGitFn: makeGit({}),
+  });
+  assert.deepEqual(zeroResolved, {
+    baseSha: PARENT,
+    headSha: HEAD,
+    fallback: "head-parent",
+  });
+  const zeroPlan = generatePlan(
+    { changed: [], base: ZERO, head: HEAD, mode: "impact" },
+    { runGitFn: makeGit({ diffFiles: ["README.md", "docs/ARCHITECTURE.md"] }) },
+  );
+  assert.equal(zeroPlan.mode, "impact");
+  assert.equal(zeroPlan.baseSha, PARENT);
+  assert.equal(zeroPlan.sourceSha, HEAD);
+  assert.equal(zeroPlan.classification, "docs-only");
+  assert.equal(zeroPlan.static.profile, "docs");
+  assert.equal(zeroPlan.build.required, false);
+
+  // Unreachable before commit falls back to HEAD~1..HEAD.
+  const unreachable = resolveComparisonBase(
+    "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+    HEAD,
+    { runGitFn: makeGit({}) },
+  );
+  assert.deepEqual(unreachable, {
+    baseSha: PARENT,
+    headSha: HEAD,
+    fallback: "head-parent",
+  });
+
+  // Unresolvable base (root commit with no HEAD~1): impact mode throws so CLI
+  // emits conservative full fallback; full mode succeeds cleanly.
+  const rootGit = makeGit({ reachable: new Set([HEAD]) });
+  assert.throws(
+    () =>
+      generatePlan(
+        { changed: [], base: ZERO, head: HEAD, mode: "impact" },
+        { runGitFn: rootGit },
+      ),
+    /unable to resolve comparison base/,
+  );
+  const rootFull = generatePlan(
+    { changed: [], base: ZERO, head: HEAD, mode: "full" },
+    { runGitFn: rootGit },
+  );
+  assert.equal(rootFull.mode, "full");
+  assert.equal(rootFull.baseSha, HEAD);
+  assert.equal(rootFull.requiredChecks.unit.required, true);
 });

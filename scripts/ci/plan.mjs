@@ -21,6 +21,7 @@ import {
 import { planTestImpact } from "../testing/plan-test-impact.mjs";
 import {
   checkSummaryMarkdown,
+  githubOutputsFromPlan,
   planSummaryMarkdown,
   shardSummaryMarkdown,
 } from "./plan-report.mjs";
@@ -43,6 +44,7 @@ import {
 
 export {
   checkSummaryMarkdown,
+  githubOutputsFromPlan,
   POLICY,
   planSummaryMarkdown,
   policyDigest,
@@ -122,10 +124,11 @@ export function buildCiPlan(
     functionalFiles = null,
     coreUnitFiles = null,
     mode = "active",
+    collectCoverage = null,
     timings = loadFunctionalTimings(),
   } = {},
 ) {
-  if (mode !== "active" && mode !== "full") {
+  if (mode !== "active" && mode !== "impact" && mode !== "full") {
     throw new Error(`unsupported CI plan mode: ${mode}`);
   }
   const changedPaths = [
@@ -137,7 +140,7 @@ export function buildCiPlan(
       ? {
           name: "full-override",
           description:
-            "full regression mode (push to master, merge_group, workflow_dispatch, or full-ci label)",
+            "full regression mode (merge_group, workflow_call/workflow_dispatch full, or full-ci label)",
           plan: {
             staticProfile: "full",
             build: true,
@@ -258,6 +261,15 @@ export function buildCiPlan(
     runFunctional ||
     runFunctionalUi;
   const buildWeb = runWeb || runFunctional || runFunctionalUi;
+  const shouldCollectCoverage =
+    typeof collectCoverage === "boolean"
+      ? collectCoverage && runUnit && selectionPlan.unit === "full"
+      : mode === "full" && runUnit && selectionPlan.unit === "full";
+  const coverageMode = shouldCollectCoverage
+    ? "full"
+    : runUnit
+      ? "focused"
+      : "not-run";
 
   const coreReason = unitFallbackReason
     ? `${bucket.description} (fallback to full unit: ${unitFallbackReason})`
@@ -334,6 +346,10 @@ export function buildCiPlan(
       required: runBuild,
       buildWeb,
     },
+    coverage: {
+      collect: shouldCollectCoverage,
+      mode: coverageMode,
+    },
     impact: {
       selectedLanes: impact.selectedLanes,
       laneScopes: Object.fromEntries(
@@ -380,7 +396,9 @@ export function buildCiPlan(
       note:
         mode === "full"
           ? "full regression mode: all verification lanes are required"
-          : "active selection: non-required lanes are skipped at job level and verified by Arbor Merge Gate",
+          : mode === "impact"
+            ? "post-merge/impact selection: non-required lanes are skipped at job level and verified by Arbor Merge Gate"
+            : "active selection: non-required lanes are skipped at job level and verified by Arbor Merge Gate",
     },
   };
 }
@@ -417,6 +435,10 @@ function errorPlan(sourceSha, baseSha, error) {
     build: {
       required: true,
       buildWeb: true,
+    },
+    coverage: {
+      collect: true,
+      mode: "full",
     },
     impact: {
       selectedLanes: [],
@@ -486,83 +508,6 @@ function errorPlan(sourceSha, baseSha, error) {
   };
 }
 
-export function githubOutputsFromPlan(plan) {
-  const runUnit = plan.requiredChecks?.unit?.required === true;
-  const runWeb = plan.requiredChecks?.web?.required === true;
-  const runFunctional = plan.requiredChecks?.functional?.required === true;
-  const runFunctionalUi =
-    plan.requiredChecks?.["functional-ui"]?.required === true;
-  const runHealth = plan.requiredChecks?.health?.required !== false;
-  const requiredShards = Array.isArray(plan.requiredChecks?.functional?.shards)
-    ? plan.requiredChecks.functional.shards
-    : [];
-  const functionalShardTotal = runFunctional
-    ? (plan.selection?.functional?.shardTotal ?? requiredShards.length)
-    : 0;
-  const runBuild =
-    plan.build?.required === true ||
-    runUnit ||
-    runWeb ||
-    runFunctional ||
-    runFunctionalUi;
-  const buildWeb =
-    plan.build?.buildWeb === true || runWeb || runFunctional || runFunctionalUi;
-  const unitScope = plan.selection?.core?.scope ?? "full";
-  const unitShardTotal = !runUnit
-    ? 0
-    : typeof plan.selection?.core?.shardTotal === "number"
-      ? plan.selection.core.shardTotal
-      : computeUnitShardTotal(
-          unitScope,
-          plan.selection?.core?.files?.length ?? 0,
-        );
-  const unitShards = Array.from(
-    { length: unitShardTotal },
-    (_, index) => index + 1,
-  );
-  const collectCoverage =
-    plan.mode === "full" && runUnit && unitScope === "full";
-  const coverageMode = collectCoverage
-    ? "full"
-    : runUnit
-      ? "focused"
-      : "not-run";
-  const staticProfile =
-    plan.static?.profile ?? plan.requiredChecks?.static?.profile ?? "full";
-  const runAudit =
-    plan.static?.runAudit ??
-    plan.requiredChecks?.static?.runAudit ??
-    plan.mode === "full";
-  const workflowsChanged =
-    plan.static?.workflowsChanged ??
-    plan.requiredChecks?.static?.workflowsChanged ??
-    false;
-
-  return {
-    mode: plan.mode ?? "full",
-    classification: plan.classification ?? "unclassified",
-    base_sha: plan.baseSha ?? "",
-    static_profile: staticProfile,
-    workflows_changed: String(workflowsChanged),
-    run_audit: String(runAudit),
-    run_health: String(runHealth),
-    run_build: String(runBuild),
-    build_web: String(buildWeb),
-    run_unit: String(runUnit),
-    unit_scope: unitScope,
-    unit_shards_json: JSON.stringify(unitShards),
-    unit_shard_total: String(unitShardTotal),
-    collect_coverage: String(collectCoverage),
-    coverage_mode: coverageMode,
-    run_web: String(runWeb),
-    run_functional: String(runFunctional),
-    functional_scope: plan.selection?.functional?.scope ?? "full",
-    functional_shard_total: String(functionalShardTotal),
-    required_shards_json: JSON.stringify(requiredShards),
-    run_functional_ui: String(runFunctionalUi),
-  };
-}
-
 function runGit(args) {
   const result = spawnSync("git", args, {
     cwd: root,
@@ -602,10 +547,20 @@ function parseArguments(args) {
         index += 1;
         break;
       case "--mode":
-        if (!value || (value !== "active" && value !== "full")) {
-          throw new Error("--mode must be 'active' or 'full'");
+        if (
+          !value ||
+          (value !== "active" && value !== "impact" && value !== "full")
+        ) {
+          throw new Error("--mode must be 'active', 'impact', or 'full'");
         }
         options.mode = value;
+        index += 1;
+        break;
+      case "--collect-coverage":
+        if (value !== "true" && value !== "false") {
+          throw new Error("--collect-coverage must be 'true' or 'false'");
+        }
+        options.collectCoverage = value === "true";
         index += 1;
         break;
       case "--output":
@@ -650,33 +605,82 @@ function writePlan(path, plan) {
   writeFileSync(path, `${JSON.stringify(plan, null, 2)}\n`, "utf8");
 }
 
-function generatePlan(options) {
+const ZERO_SHA = /^0+$/;
+
+export function resolveComparisonBase(
+  baseRef,
+  headRef = "HEAD",
+  { runGitFn = runGit } = {},
+) {
+  const headSha = runGitFn(["rev-parse", "--verify", `${headRef}^{commit}`])[0];
+  const candidate = typeof baseRef === "string" ? baseRef.trim() : "";
+  if (candidate && !ZERO_SHA.test(candidate)) {
+    try {
+      const baseSha = runGitFn([
+        "rev-parse",
+        "--verify",
+        `${candidate}^{commit}`,
+      ])[0];
+      return { baseSha, headSha, fallback: null };
+    } catch {
+      // Unreachable base (e.g. force-push or shallow checkout); fall back to HEAD~1.
+    }
+  }
+  try {
+    const parentSha = runGitFn([
+      "rev-parse",
+      "--verify",
+      `${headSha}~1^{commit}`,
+    ])[0];
+    return { baseSha: parentSha, headSha, fallback: "head-parent" };
+  } catch {
+    return { baseSha: null, headSha, fallback: "unresolvable" };
+  }
+}
+
+export function generatePlan(options, { runGitFn = runGit } = {}) {
   if (options.changed.length > 0) {
     return buildCiPlan(options.changed, {
       mode: options.mode,
+      collectCoverage: options.collectCoverage ?? null,
     });
   }
-  const sourceSha = runGit(["rev-parse", options.head ?? "HEAD"])[0];
-  const baseSha = runGit(["rev-parse", options.base])[0];
-  const changedPaths = runGit([
+  const { baseSha, headSha } = resolveComparisonBase(
+    options.base,
+    options.head ?? "HEAD",
+    { runGitFn },
+  );
+  if (!baseSha) {
+    if (options.mode === "full") {
+      return buildCiPlan([], {
+        sourceSha: headSha,
+        baseSha: headSha,
+        mode: "full",
+        collectCoverage: options.collectCoverage ?? null,
+      });
+    }
+    throw new Error(`unable to resolve comparison base for head ${headSha}`);
+  }
+  const changedPaths = runGitFn([
     "diff",
     "--name-only",
     "--diff-filter=ACMRD",
     "--no-renames",
     `${baseSha}`,
-    `${sourceSha}`,
+    `${headSha}`,
   ]);
   return buildCiPlan(changedPaths, {
-    sourceSha,
+    sourceSha: headSha,
     baseSha,
     mode: options.mode,
+    collectCoverage: options.collectCoverage ?? null,
   });
 }
 
 const usage = [
   "Usage:",
-  "  node scripts/ci/plan.mjs --base <sha> [--head <sha>] [--mode active|full] [--output <file>]",
-  "  node scripts/ci/plan.mjs --changed <path> [--changed <path> ...] [--mode active|full]",
+  "  node scripts/ci/plan.mjs --base <sha> [--head <sha>] [--mode active|impact|full] [--collect-coverage true|false] [--output <file>]",
+  "  node scripts/ci/plan.mjs --changed <path> [--changed <path> ...] [--mode active|impact|full]",
   "  node scripts/ci/plan.mjs --github-outputs <plan.json>",
   "  node scripts/ci/plan.mjs --report <plan.json> [--shard <n>/<total> | --check <name>]",
 ].join("\n");

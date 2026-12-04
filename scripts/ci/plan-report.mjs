@@ -1,8 +1,88 @@
-// Markdown report formatters for Arbor CI plans, functional shards, and checks.
+// Markdown report and GitHub Actions output formatters for Arbor CI plans.
 import {
   loadFunctionalTimings,
   packShards,
 } from "../testing/functional-shard.mjs";
+import { computeUnitShardTotal } from "./unit-selection.mjs";
+
+export function githubOutputsFromPlan(plan) {
+  const runUnit = plan.requiredChecks?.unit?.required === true;
+  const runWeb = plan.requiredChecks?.web?.required === true;
+  const runFunctional = plan.requiredChecks?.functional?.required === true;
+  const runFunctionalUi =
+    plan.requiredChecks?.["functional-ui"]?.required === true;
+  const runHealth = plan.requiredChecks?.health?.required !== false;
+  const requiredShards = Array.isArray(plan.requiredChecks?.functional?.shards)
+    ? plan.requiredChecks.functional.shards
+    : [];
+  const functionalShardTotal = runFunctional
+    ? (plan.selection?.functional?.shardTotal ?? requiredShards.length)
+    : 0;
+  const runBuild =
+    plan.build?.required === true ||
+    runUnit ||
+    runWeb ||
+    runFunctional ||
+    runFunctionalUi;
+  const buildWeb =
+    plan.build?.buildWeb === true || runWeb || runFunctional || runFunctionalUi;
+  const unitScope = plan.selection?.core?.scope ?? "full";
+  const unitShardTotal = !runUnit
+    ? 0
+    : typeof plan.selection?.core?.shardTotal === "number"
+      ? plan.selection.core.shardTotal
+      : computeUnitShardTotal(
+          unitScope,
+          plan.selection?.core?.files?.length ?? 0,
+        );
+  const unitShards = Array.from(
+    { length: unitShardTotal },
+    (_, index) => index + 1,
+  );
+  const collectCoverage =
+    typeof plan.coverage?.collect === "boolean"
+      ? plan.coverage.collect && runUnit && unitScope === "full"
+      : plan.mode === "full" && runUnit && unitScope === "full";
+  const coverageMode = collectCoverage
+    ? "full"
+    : runUnit
+      ? "focused"
+      : "not-run";
+  const staticProfile =
+    plan.static?.profile ?? plan.requiredChecks?.static?.profile ?? "full";
+  const runAudit =
+    plan.static?.runAudit ??
+    plan.requiredChecks?.static?.runAudit ??
+    plan.mode === "full";
+  const workflowsChanged =
+    plan.static?.workflowsChanged ??
+    plan.requiredChecks?.static?.workflowsChanged ??
+    false;
+
+  return {
+    mode: plan.mode ?? "full",
+    classification: plan.classification ?? "unclassified",
+    base_sha: plan.baseSha ?? "",
+    static_profile: staticProfile,
+    workflows_changed: String(workflowsChanged),
+    run_audit: String(runAudit),
+    run_health: String(runHealth),
+    run_build: String(runBuild),
+    build_web: String(buildWeb),
+    run_unit: String(runUnit),
+    unit_scope: unitScope,
+    unit_shards_json: JSON.stringify(unitShards),
+    unit_shard_total: String(unitShardTotal),
+    collect_coverage: String(collectCoverage),
+    coverage_mode: coverageMode,
+    run_web: String(runWeb),
+    run_functional: String(runFunctional),
+    functional_scope: plan.selection?.functional?.scope ?? "full",
+    functional_shard_total: String(functionalShardTotal),
+    required_shards_json: JSON.stringify(requiredShards),
+    run_functional_ui: String(runFunctionalUi),
+  };
+}
 
 const shortSha = (sha) =>
   typeof sha === "string" && sha.length >= 8 ? sha.slice(0, 8) : (sha ?? "—");
