@@ -31,6 +31,7 @@ Updated: 2026-12-03
 - **Crash Recovery & Readmission Control**: Non-cancelled terminal provider failures write to durable `WorkReadmissionGateStore`, preventing infinite re-entry on the same `Work` revision across executions. `OutcomeUnknown` is never replayed silently—it always suspends and raises an Attention item for human confirmation.
 - **Web Workbench & CLI**: Bilingual (English / Simplified Chinese), dual-theme Web workbench (React 19, TanStack Query, Tailwind CSS v4, Radix Primitives) covering project switching, Workspace tree, conversations, inline approval cards, Attention triage, Diff review, and Settings. Unified CLI supports `open`, `start`, `stop`, `doctor`, `sandbox`, `models`, `backup`, `verify-backup`, `restore`, and `upgrade`.
 - **Backup & Restore**: Offline consistent backups (SQLite online backup API + `.blobs` + `.project-directories`), SHA-256 verification, and clean-directory restore (see [`docs/guides/BACKUP_RESTORE.md`](guides/BACKUP_RESTORE.md)).
+- **v2 Continuous Execution & Lean Storage (Phases 1–3)**: Work anti-stall nudges, bounded auto-continuation, unified `WorkspaceRunPolicy`, redacted `safeDiagnostic` passthrough, 5-table lean Event Log storage (`V2RunStore` / `V2RunStoreLive`), single-rule fail-closed startup crash recovery (`recoverV2RunsOnStartup`), and non-destructive Schema 59 → v2 migrator (`migrateV1ToV2Database`) are implemented alongside Schema 59 (see [`docs/ARCHITECTURE_V2_CONTINUOUS_EXECUTION.md`](ARCHITECTURE_V2_CONTINUOUS_EXECUTION.md)).
 
 ---
 
