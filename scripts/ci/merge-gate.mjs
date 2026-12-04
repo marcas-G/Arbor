@@ -62,13 +62,14 @@ export function evaluateMergeGate({ outputs, results }) {
   const runFunctionalUi = planSucceeded
     ? bool(outputs.run_functional_ui, true)
     : true;
+  const runHealth = planSucceeded ? bool(outputs.run_health, true) : true;
 
   checkResult("build", runBuild, results.build);
   checkResult("unit", runUnit, results.unit);
   checkResult("web", runWeb, results.web);
   checkResult("functional", runFunctional, results.functional);
   checkResult("functional-ui", runFunctionalUi, results["functional-ui"]);
-  checkResult("health", true, results.health);
+  checkResult("health", runHealth, results.health);
 
   return {
     ok: failures.length === 0,
@@ -116,6 +117,7 @@ if (
       run_web: env.PLAN_RUN_WEB ?? "",
       run_functional: env.PLAN_RUN_FUNCTIONAL ?? "",
       run_functional_ui: env.PLAN_RUN_FUNCTIONAL_UI ?? "",
+      run_health: env.PLAN_RUN_HEALTH ?? "",
     },
     results: {
       plan: env.RESULT_PLAN ?? "",

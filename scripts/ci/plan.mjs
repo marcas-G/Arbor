@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// CI verification-plan generator — impact-analysis selection & full-mode gate.
+// CI verification-plan generator — L0/L1/L2 impact selection & full-mode gate.
 //
 // Reuses the checked test-impact planner (scripts/testing/plan-test-impact.mjs
-// + tests/impact-map.json), policy classification (scripts/ci/policy.mjs), and
+// + tests/impact-map.json), policy classification (scripts/ci/policy.mjs),
+// workspace-graph unit selection (scripts/ci/unit-selection.mjs), and
 // manifest-backed LPT functional sharding (scripts/testing/functional-shard.mjs
 // + tests/ci-timings.json) to emit an auditable CI Plan for a base..head diff.
 import { spawnSync } from "node:child_process";
@@ -12,19 +13,42 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   collectFunctionalShardFiles,
+  computeFunctionalShardTotal,
   loadFunctionalTimings,
+  MAX_FUNCTIONAL_SHARDS,
   packShards,
 } from "../testing/functional-shard.mjs";
 import { planTestImpact } from "../testing/plan-test-impact.mjs";
 import {
+  checkSummaryMarkdown,
+  planSummaryMarkdown,
+  shardSummaryMarkdown,
+} from "./plan-report.mjs";
+import {
   classifyPolicy,
   escalateFunctional,
   escalateLane,
+  escalateUnit,
+  hasWorkflowChanges,
   POLICY,
   policyDigest,
+  shouldRunAudit,
 } from "./policy.mjs";
+import {
+  collectCoreUnitFiles,
+  computeUnitShardTotal,
+  resolveSelectedCoreUnitTests,
+  UNIT_SHARD_TOTAL,
+} from "./unit-selection.mjs";
 
-export { POLICY, policyDigest };
+export {
+  checkSummaryMarkdown,
+  POLICY,
+  planSummaryMarkdown,
+  policyDigest,
+  shardSummaryMarkdown,
+  UNIT_SHARD_TOTAL,
+};
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const manifest = JSON.parse(
@@ -34,9 +58,8 @@ const impactMapSha256 = createHash("sha256")
   .update(readFileSync(join(root, "tests/impact-map.json")))
   .digest("hex");
 
-// Must mirror the functional and unit matrix widths in .github/workflows/ci.yml.
-export const FUNCTIONAL_SHARD_TOTAL = 10;
-export const UNIT_SHARD_TOTAL = 4;
+// Maximum functional shard width; mirrored as max-parallel in ci.yml.
+export const FUNCTIONAL_SHARD_TOTAL = MAX_FUNCTIONAL_SHARDS;
 
 const toRelative = (path) => {
   const normalized = path.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -49,29 +72,34 @@ function functionalInventory() {
   return collectFunctionalShardFiles().map(toRelative);
 }
 
-function selectedFunctionalFiles(scope, inventory) {
+function selectedFunctionalFiles(scope, inventory, changedPaths = []) {
   if (scope === "full") return [...inventory];
   if (scope === "smoke" || scope === "smoke+risk-selected") {
     const suites = POLICY.functionalSuites[scope] ?? [];
+    const inventorySet = new Set(inventory);
+    const changedFunctional = changedPaths.filter((path) =>
+      inventorySet.has(path),
+    );
     return [
-      ...new Set(suites.flatMap((suite) => manifest.groups[suite] ?? [])),
+      ...new Set([
+        ...suites.flatMap((suite) => manifest.groups[suite] ?? []),
+        ...changedFunctional,
+      ]),
     ].sort();
   }
   return [];
 }
 
-function selectedCoreFiles(plan) {
-  return plan.unit === "selected"
-    ? [...new Set(plan.coreFiles ?? [])].sort()
-    : [];
-}
-
-function buildShardAccounting(inventory, selected, timings) {
-  const inventoryBins = packShards(inventory, FUNCTIONAL_SHARD_TOTAL, timings);
-  const selectedBins = packShards(selected, FUNCTIONAL_SHARD_TOTAL, timings);
+function buildShardAccounting(inventory, selected, timings, scope) {
+  const shardTotal = computeFunctionalShardTotal(selected, timings, { scope });
+  if (shardTotal === 0) {
+    return { shardTotal: 0, shards: {}, requiredShards: [] };
+  }
+  const inventoryBins = packShards(inventory, shardTotal, timings);
+  const selectedBins = packShards(selected, shardTotal, timings);
   const shards = {};
   const requiredShards = [];
-  for (let index = 0; index < FUNCTIONAL_SHARD_TOTAL; index += 1) {
+  for (let index = 0; index < shardTotal; index += 1) {
     const invBin = inventoryBins[index];
     const selBin = selectedBins[index];
     shards[String(index + 1)] = {
@@ -83,7 +111,7 @@ function buildShardAccounting(inventory, selected, timings) {
       requiredShards.push(index + 1);
     }
   }
-  return { shards, requiredShards };
+  return { shardTotal, shards, requiredShards };
 }
 
 export function buildCiPlan(
@@ -92,6 +120,7 @@ export function buildCiPlan(
     sourceSha = null,
     baseSha = null,
     functionalFiles = null,
+    coreUnitFiles = null,
     mode = "active",
     timings = loadFunctionalTimings(),
   } = {},
@@ -108,12 +137,15 @@ export function buildCiPlan(
       ? {
           name: "full-override",
           description:
-            "full regression mode (push to master or explicit full-ci request)",
+            "full regression mode (push to master, merge_group, workflow_dispatch, or full-ci label)",
           plan: {
+            staticProfile: "full",
+            build: true,
             unit: "full",
             functional: "full",
             functionalUi: "full",
             web: true,
+            health: true,
           },
         }
       : classifyPolicy(changedPaths);
@@ -122,6 +154,16 @@ export function buildCiPlan(
   const escalationReasons = [];
   for (const escalation of POLICY.escalations) {
     if (!impact.highRiskTags.includes(escalation.riskTag)) continue;
+    if (escalation.effect.unit) {
+      const before = selectionPlan.unit;
+      selectionPlan.unit = escalateUnit(
+        selectionPlan.unit,
+        escalation.effect.unit,
+      );
+      if (selectionPlan.unit !== before) {
+        escalationReasons.push(`${escalation.riskTag}: ${escalation.reason}`);
+      }
+    }
     if (escalation.effect.functional) {
       const before = selectionPlan.functional;
       selectionPlan.functional = escalateFunctional(
@@ -142,53 +184,126 @@ export function buildCiPlan(
         escalationReasons.push(`${escalation.riskTag}: ${escalation.reason}`);
       }
     }
+    if (escalation.effect.health === true && selectionPlan.health !== true) {
+      selectionPlan.health = true;
+      escalationReasons.push(`${escalation.riskTag}: ${escalation.reason}`);
+    }
   }
 
+  let selectedCore = [];
+  let unitTotalInventory = null;
+  let unitFallbackReason = null;
+  if (selectionPlan.unit === "selected") {
+    if (
+      Array.isArray(selectionPlan.coreFiles) &&
+      selectionPlan.coreFiles.length > 0
+    ) {
+      selectedCore = [...new Set(selectionPlan.coreFiles)].sort();
+    } else {
+      const coreInventory = (coreUnitFiles ?? collectCoreUnitFiles()).map(
+        toRelative,
+      );
+      const resolved = resolveSelectedCoreUnitTests(changedPaths, {
+        inventory: coreInventory,
+      });
+      unitTotalInventory = resolved.totalUnitFiles;
+      unitFallbackReason = resolved.fallbackReason;
+      selectionPlan.unit = resolved.scope;
+      selectedCore = resolved.files;
+    }
+  }
+
+  const unitShardTotal = computeUnitShardTotal(
+    selectionPlan.unit,
+    selectedCore.length,
+  );
+  const unitShards = Array.from(
+    { length: unitShardTotal },
+    (_, index) => index + 1,
+  );
+
   const inventory = (functionalFiles ?? functionalInventory()).map(toRelative);
-  const selected = selectedFunctionalFiles(selectionPlan.functional, inventory);
-  const selectedCore = selectedCoreFiles(selectionPlan);
+  const selected = selectedFunctionalFiles(
+    selectionPlan.functional,
+    inventory,
+    changedPaths,
+  );
   const selectedSet = new Set(selected);
   const notInShardWalk = selected.filter((path) => !inventory.includes(path));
 
-  const { shards, requiredShards } = buildShardAccounting(
+  const {
+    shardTotal: functionalShardTotal,
+    shards,
+    requiredShards,
+  } = buildShardAccounting(
     inventory,
     selected,
     timings,
+    selectionPlan.functional,
   );
+
+  const staticProfile =
+    mode === "full" ? "full" : (selectionPlan.staticProfile ?? "full");
+  const runAudit = shouldRunAudit(changedPaths, mode);
+  const workflowsChanged = hasWorkflowChanges(changedPaths);
+  const runHealth = mode === "full" || selectionPlan.health === true;
+  const runUnit = selectionPlan.unit !== "none";
+  const runWeb = selectionPlan.web === true;
+  const runFunctional = requiredShards.length > 0;
+  const runFunctionalUi = selectionPlan.functionalUi === "full";
+  const runBuild =
+    selectionPlan.build === true ||
+    runUnit ||
+    runWeb ||
+    runFunctional ||
+    runFunctionalUi;
+  const buildWeb = runWeb || runFunctional || runFunctionalUi;
+
+  const coreReason = unitFallbackReason
+    ? `${bucket.description} (fallback to full unit: ${unitFallbackReason})`
+    : bucket.description;
 
   const requiredChecks = {
     static: {
       required: true,
+      profile: staticProfile,
+      runAudit,
+      workflowsChanged,
       reason:
-        "always required (lint, types, architecture, naming, source-lines)",
+        staticProfile === "docs"
+          ? "L0 docs-only static checks (doc links, design chain, planning archive, lint)"
+          : "full static checks (actionlint, lint, types, architecture, manifests, script tests, governance)",
     },
     unit: {
-      required: selectionPlan.unit !== "none",
+      required: runUnit,
+      shards: unitShards,
       reason:
         selectionPlan.unit === "full"
           ? `${bucket.name}: core inventory required`
           : selectionPlan.unit === "selected"
-            ? `${bucket.name}: selected core files required`
+            ? `${bucket.name}: ${selectedCore.length} selected core unit files required`
             : `${bucket.name}: core inventory not required by selection`,
     },
     web: {
-      required: selectionPlan.web === true,
-      reason: selectionPlan.web
+      required: runWeb,
+      reason: runWeb
         ? `${bucket.name}: web build and unit checks required`
         : `${bucket.name}: web checks not required by selection`,
     },
     functional: {
-      required: requiredShards.length > 0,
+      required: runFunctional,
       shards: requiredShards,
       reason: `${bucket.name}: functional scope ${selectionPlan.functional}`,
     },
     "functional-ui": {
-      required: selectionPlan.functionalUi === "full",
+      required: runFunctionalUi,
       reason: `${bucket.name}: functional-ui scope ${selectionPlan.functionalUi}`,
     },
     health: {
-      required: true,
-      reason: "always required (audit + health snapshot)",
+      required: runHealth,
+      reason: runHealth
+        ? `${bucket.name}: full health snapshot (audit, duplication, complexity, coverage) required`
+        : `${bucket.name}: health snapshot skipped on L0/L1 PR (runs on L2 full and Nightly)`,
     },
   };
 
@@ -198,7 +313,7 @@ export function buildCiPlan(
       : inventory.filter((path) => !selectedSet.has(path));
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     mode,
     status: "ok",
     generatedAt: new Date().toISOString(),
@@ -210,6 +325,15 @@ export function buildCiPlan(
     riskTags: [...new Set([bucket.name, ...impact.highRiskTags])].sort(),
     changedPaths,
     unknownPaths: impact.unknownPaths,
+    static: {
+      profile: staticProfile,
+      runAudit,
+      workflowsChanged,
+    },
+    build: {
+      required: runBuild,
+      buildWeb,
+    },
     impact: {
       selectedLanes: impact.selectedLanes,
       laneScopes: Object.fromEntries(
@@ -227,7 +351,11 @@ export function buildCiPlan(
       core: {
         scope: selectionPlan.unit,
         files: selectedCore,
-        reason: bucket.description,
+        shardTotal: unitShardTotal,
+        shards: unitShards,
+        totalUnitFiles: unitTotalInventory,
+        fallbackReason: unitFallbackReason,
+        reason: coreReason,
       },
       functional: {
         scope: selectionPlan.functional,
@@ -235,7 +363,7 @@ export function buildCiPlan(
         files: selected,
         notInShardWalk,
         shards,
-        shardTotal: FUNCTIONAL_SHARD_TOTAL,
+        shardTotal: functionalShardTotal,
         reasons: [bucket.description, ...escalationReasons],
       },
       functionalUi: {
@@ -263,8 +391,12 @@ function errorPlan(sourceSha, baseSha, error) {
     { length: FUNCTIONAL_SHARD_TOTAL },
     (_, i) => i + 1,
   );
+  const allUnitShards = Array.from(
+    { length: UNIT_SHARD_TOTAL },
+    (_, i) => i + 1,
+  );
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     mode: "full",
     status: "error",
     error: error instanceof Error ? error.message : String(error),
@@ -277,6 +409,15 @@ function errorPlan(sourceSha, baseSha, error) {
     riskTags: ["unclassified"],
     changedPaths: [],
     unknownPaths: [],
+    static: {
+      profile: "full",
+      runAudit: true,
+      workflowsChanged: true,
+    },
+    build: {
+      required: true,
+      buildWeb: true,
+    },
     impact: {
       selectedLanes: [],
       laneScopes: {},
@@ -285,9 +426,16 @@ function errorPlan(sourceSha, baseSha, error) {
       impactMapSha256,
     },
     requiredChecks: {
-      static: { required: true, reason: "always required" },
+      static: {
+        required: true,
+        profile: "full",
+        runAudit: true,
+        workflowsChanged: true,
+        reason: "always required",
+      },
       unit: {
         required: true,
+        shards: allUnitShards,
         reason: "plan error: conservative full selection",
       },
       web: {
@@ -303,12 +451,16 @@ function errorPlan(sourceSha, baseSha, error) {
         required: true,
         reason: "plan error: conservative full selection",
       },
-      health: { required: true, reason: "always required" },
+      health: { required: true, reason: "plan error: conservative full" },
     },
     selection: {
       core: {
         scope: "full",
         files: [],
+        shardTotal: UNIT_SHARD_TOTAL,
+        shards: allUnitShards,
+        totalUnitFiles: null,
+        fallbackReason: "plan-error",
         reason: "plan error: conservative full selection",
       },
       functional: {
@@ -340,18 +492,34 @@ export function githubOutputsFromPlan(plan) {
   const runFunctional = plan.requiredChecks?.functional?.required === true;
   const runFunctionalUi =
     plan.requiredChecks?.["functional-ui"]?.required === true;
+  const runHealth = plan.requiredChecks?.health?.required !== false;
   const requiredShards = Array.isArray(plan.requiredChecks?.functional?.shards)
     ? plan.requiredChecks.functional.shards
     : [];
-  const runBuild = runUnit || runWeb || runFunctional || runFunctionalUi;
-  const buildWeb = runWeb || runFunctional || runFunctionalUi;
+  const functionalShardTotal = runFunctional
+    ? (plan.selection?.functional?.shardTotal ?? requiredShards.length)
+    : 0;
+  const runBuild =
+    plan.build?.required === true ||
+    runUnit ||
+    runWeb ||
+    runFunctional ||
+    runFunctionalUi;
+  const buildWeb =
+    plan.build?.buildWeb === true || runWeb || runFunctional || runFunctionalUi;
   const unitScope = plan.selection?.core?.scope ?? "full";
-  const unitShards = !runUnit
-    ? []
-    : unitScope === "selected"
-      ? [1]
-      : Array.from({ length: UNIT_SHARD_TOTAL }, (_, index) => index + 1);
-  const unitShardTotal = unitShards.length;
+  const unitShardTotal = !runUnit
+    ? 0
+    : typeof plan.selection?.core?.shardTotal === "number"
+      ? plan.selection.core.shardTotal
+      : computeUnitShardTotal(
+          unitScope,
+          plan.selection?.core?.files?.length ?? 0,
+        );
+  const unitShards = Array.from(
+    { length: unitShardTotal },
+    (_, index) => index + 1,
+  );
   const collectCoverage =
     plan.mode === "full" && runUnit && unitScope === "full";
   const coverageMode = collectCoverage
@@ -359,11 +527,25 @@ export function githubOutputsFromPlan(plan) {
     : runUnit
       ? "focused"
       : "not-run";
+  const staticProfile =
+    plan.static?.profile ?? plan.requiredChecks?.static?.profile ?? "full";
+  const runAudit =
+    plan.static?.runAudit ??
+    plan.requiredChecks?.static?.runAudit ??
+    plan.mode === "full";
+  const workflowsChanged =
+    plan.static?.workflowsChanged ??
+    plan.requiredChecks?.static?.workflowsChanged ??
+    false;
 
   return {
     mode: plan.mode ?? "full",
     classification: plan.classification ?? "unclassified",
     base_sha: plan.baseSha ?? "",
+    static_profile: staticProfile,
+    workflows_changed: String(workflowsChanged),
+    run_audit: String(runAudit),
+    run_health: String(runHealth),
     run_build: String(runBuild),
     build_web: String(buildWeb),
     run_unit: String(runUnit),
@@ -375,6 +557,7 @@ export function githubOutputsFromPlan(plan) {
     run_web: String(runWeb),
     run_functional: String(runFunctional),
     functional_scope: plan.selection?.functional?.scope ?? "full",
+    functional_shard_total: String(functionalShardTotal),
     required_shards_json: JSON.stringify(requiredShards),
     run_functional_ui: String(runFunctionalUi),
   };
@@ -411,6 +594,11 @@ function parseArguments(args) {
       case "--head":
         if (!value) throw new Error("--head requires a Git ref");
         options.head = value;
+        index += 1;
+        break;
+      case "--changed":
+        if (!value) throw new Error("--changed requires a path");
+        options.changed.push(value);
         index += 1;
         break;
       case "--mode":
@@ -458,106 +646,16 @@ function parseArguments(args) {
   return options;
 }
 
-const shortSha = (sha) =>
-  typeof sha === "string" && sha.length >= 8 ? sha.slice(0, 8) : (sha ?? "—");
-
-function listSection(title, paths, cap = 40) {
-  if (paths.length === 0) return [];
-  const lines = [`- ${title} (${paths.length}):`];
-  for (const path of paths.slice(0, cap)) lines.push(`  - \`${path}\``);
-  if (paths.length > cap) lines.push(`  - … and ${paths.length - cap} more`);
-  return lines;
-}
-
-export function planSummaryMarkdown(plan) {
-  const selection = plan.selection ?? {};
-  const core = selection.core?.scope ?? "—";
-  const functional = selection.functional?.scope ?? "—";
-  const functionalUi = selection.functionalUi?.scope ?? "—";
-  const required = Object.entries(plan.requiredChecks ?? {})
-    .filter(([, check]) => check.required)
-    .map(([name, check]) =>
-      name === "functional" && Array.isArray(check.shards)
-        ? `functional (shards ${check.shards.join(",")})`
-        : name,
-    );
-  const shardEst = Object.entries(selection.functional?.shards ?? {})
-    .map(
-      ([idx, s]) =>
-        `#${idx}:${s.selected}f/${Math.round(s.estimatedSeconds ?? 0)}s`,
-    )
-    .join(" · ");
-  return [
-    "## Arbor CI plan",
-    "",
-    "| Field | Value |",
-    "|---|---|",
-    `| Status | ${plan.status} |`,
-    `| Mode | ${plan.mode ?? "active"} |`,
-    `| Source / base | \`${shortSha(plan.sourceSha)}\` / \`${shortSha(plan.baseSha)}\` |`,
-    `| Classification | ${plan.classification} |`,
-    `| Risk tags | ${plan.riskTags.join(", ")} |`,
-    `| Policy digest | \`${plan.policyDigest}\` |`,
-    `| Changed paths | ${plan.changedPaths.length} |`,
-    "",
-    `- Selected: core **${core}** (${selection.core?.files?.length ?? 0} files) · functional **${functional}** (${selection.functional?.files?.length ?? 0} files) · functional-ui **${functionalUi}**`,
-    shardEst ? `- Functional shards (LPT): ${shardEst}` : null,
-    `- Required checks: ${required.join(", ")}`,
-    `- Skipped checks: ${plan.audit?.wouldSkipChecks?.join(", ") || "none"}.`,
-    "",
-    plan.audit?.note ?? "",
-    "",
-  ]
-    .filter((line) => line !== null)
-    .join("\n");
-}
-
-export function shardSummaryMarkdown(plan, index, total) {
-  const selected = plan.selection?.functional?.files ?? [];
-  const timings = loadFunctionalTimings();
-  const bin = packShards(selected, total, timings)[index - 1];
-  const scope = plan.selection?.functional?.scope ?? "—";
-  const active = bin.files.length > 0;
-  return [
-    `## CI plan report — functional shard ${index}/${total}`,
-    "",
-    `- Plan status: ${plan.status}; mode: ${plan.mode ?? "active"}; classification: ${plan.classification}; functional selection: ${scope}`,
-    `- Selected files for this shard: **${bin.files.length}** (est. **${bin.weightSeconds}s**).`,
-    ...listSection("Assigned files", bin.files),
-    active
-      ? ""
-      : "- Selection does not require any functional file for this shard.",
-    "",
-    active
-      ? "- This shard runs the selected files."
-      : "- This shard is not required and exits without running tests.",
-    "",
-  ]
-    .filter((line) => line !== undefined)
-    .join("\n");
-}
-
-export function checkSummaryMarkdown(plan, checkName) {
-  const check = plan.requiredChecks?.[checkName];
-  const required = check?.required === true;
-  return [
-    `## CI plan report — ${checkName}`,
-    "",
-    `- Plan status: ${plan.status}; mode: ${plan.mode ?? "active"}; classification: ${plan.classification}`,
-    `- Required by selection: **${required ? "yes" : "no"}** — ${check?.reason ?? "unknown check"}`,
-    "",
-    required
-      ? "- This check runs its selected inventory."
-      : "- This check is not required and skipped.",
-    "",
-  ].join("\n");
-}
-
 function writePlan(path, plan) {
   writeFileSync(path, `${JSON.stringify(plan, null, 2)}\n`, "utf8");
 }
 
 function generatePlan(options) {
+  if (options.changed.length > 0) {
+    return buildCiPlan(options.changed, {
+      mode: options.mode,
+    });
+  }
   const sourceSha = runGit(["rev-parse", options.head ?? "HEAD"])[0];
   const baseSha = runGit(["rev-parse", options.base])[0];
   const changedPaths = runGit([
@@ -578,6 +676,7 @@ function generatePlan(options) {
 const usage = [
   "Usage:",
   "  node scripts/ci/plan.mjs --base <sha> [--head <sha>] [--mode active|full] [--output <file>]",
+  "  node scripts/ci/plan.mjs --changed <path> [--changed <path> ...] [--mode active|full]",
   "  node scripts/ci/plan.mjs --github-outputs <plan.json>",
   "  node scripts/ci/plan.mjs --report <plan.json> [--shard <n>/<total> | --check <name>]",
 ].join("\n");
@@ -614,7 +713,9 @@ if (
         console.log(planSummaryMarkdown(plan));
       }
     } else {
-      if (!options.base) throw new Error("--base is required");
+      if (!options.base && options.changed.length === 0) {
+        throw new Error("--base or --changed is required");
+      }
       let plan;
       try {
         plan = generatePlan(options);

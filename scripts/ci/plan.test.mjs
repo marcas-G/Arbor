@@ -11,6 +11,7 @@ import {
   planSummaryMarkdown,
   policyDigest,
   shardSummaryMarkdown,
+  UNIT_SHARD_TOTAL,
 } from "./plan.mjs";
 
 const manifest = JSON.parse(
@@ -30,7 +31,7 @@ test("policy digest binds the policy version via sha256", () => {
   assert.match(digest, /^sha256:[0-9a-f]{64}$/);
   assert.equal(policyDigest(), digest);
   const mutated = structuredClone(POLICY);
-  mutated.buckets[1].all.push("examples/**");
+  mutated.buckets.find((b) => b.name === "docs-only").all.push("examples/**");
   assert.notEqual(policyDigest(mutated), digest);
 });
 
@@ -42,8 +43,12 @@ test("full mode overrides active selection for push-to-master and full-ci", () =
   });
   assert.equal(plan.mode, "full");
   assert.equal(plan.classification, "full-override");
+  assert.equal(plan.static.profile, "full");
+  assert.equal(plan.static.runAudit, true);
   assert.equal(plan.selection.core.scope, "full");
+  assert.equal(plan.selection.core.shardTotal, UNIT_SHARD_TOTAL);
   assert.equal(plan.selection.functional.scope, "full");
+  assert.equal(plan.selection.functional.shardTotal, FUNCTIONAL_SHARD_TOTAL);
   assert.equal(plan.selection.functionalUi.scope, "full");
   assert.equal(plan.requiredChecks.unit.required, true);
   assert.equal(plan.requiredChecks.web.required, true);
@@ -53,30 +58,42 @@ test("full mode overrides active selection for push-to-master and full-ci", () =
     FUNCTIONAL_SHARD_TOTAL,
   );
   assert.equal(plan.requiredChecks["functional-ui"].required, true);
+  assert.equal(plan.requiredChecks.health.required, true);
   assert.deepEqual(plan.audit.wouldSkipChecks, []);
   assert.deepEqual(plan.audit.wouldSkipFunctionalFiles, []);
 
   const outputs = githubOutputsFromPlan(plan);
   assert.equal(outputs.mode, "full");
+  assert.equal(outputs.static_profile, "full");
+  assert.equal(outputs.run_audit, "true");
+  assert.equal(outputs.run_health, "true");
   assert.equal(outputs.collect_coverage, "true");
   assert.equal(outputs.coverage_mode, "full");
   assert.equal(outputs.unit_shards_json, "[1,2,3,4]");
   assert.equal(outputs.unit_shard_total, "4");
+  assert.equal(outputs.functional_shard_total, "10");
   assert.equal(outputs.run_build, "true");
   assert.equal(outputs.build_web, "true");
   assert.equal(outputs.base_sha, "1111111111111111111111111111111111111111");
 });
 
-test("pure documentation diff plans the static lane only", () => {
+test("L0 docs-only PR plans docs static profile only with build, tests, and health skipped", () => {
   const plan = buildCiPlan([
     "docs/engineering/ci-architecture.md",
     "README.md",
+    ".github/pull_request_template.md",
+    ".gitignore",
   ]);
   assert.equal(plan.status, "ok");
   assert.equal(plan.classification, "docs-only");
   assert.deepEqual(plan.riskTags, ["docs-only"]);
+  assert.equal(plan.static.profile, "docs");
+  assert.equal(plan.static.runAudit, false);
+  assert.equal(plan.build.required, false);
   assert.equal(plan.selection.core.scope, "none");
+  assert.equal(plan.selection.core.shardTotal, 0);
   assert.equal(plan.selection.functional.scope, "none");
+  assert.equal(plan.selection.functional.shardTotal, 0);
   assert.equal(plan.selection.functionalUi.scope, "none");
   assert.deepEqual(plan.selection.functional.files, []);
   assert.equal(plan.requiredChecks.static.required, true);
@@ -85,10 +102,11 @@ test("pure documentation diff plans the static lane only", () => {
   assert.equal(plan.requiredChecks.functional.required, false);
   assert.deepEqual(plan.requiredChecks.functional.shards, []);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
-  assert.equal(plan.requiredChecks.health.required, true);
+  assert.equal(plan.requiredChecks.health.required, false);
   assert.deepEqual(plan.audit.wouldSkipChecks.sort(), [
     "functional",
     "functional-ui",
+    "health",
     "unit",
     "web",
   ]);
@@ -96,57 +114,172 @@ test("pure documentation diff plans the static lane only", () => {
   assert.equal(plan.mode, "active");
 
   const outputs = githubOutputsFromPlan(plan);
+  assert.equal(outputs.static_profile, "docs");
+  assert.equal(outputs.run_audit, "false");
+  assert.equal(outputs.run_health, "false");
   assert.equal(outputs.run_build, "false");
   assert.equal(outputs.run_unit, "false");
+  assert.equal(outputs.unit_shard_total, "0");
   assert.equal(outputs.run_functional, "false");
+  assert.equal(outputs.functional_shard_total, "0");
   assert.equal(outputs.required_shards_json, "[]");
   assert.equal(outputs.coverage_mode, "not-run");
 });
 
-test("agent-runtime change plans core full plus the crash-sentinel family", () => {
+test("scripts/governance PR runs static-only with build, unit, functional, and health skipped", () => {
+  const plan = buildCiPlan(["scripts/governance/check-doc-links.mjs"]);
+  assert.equal(plan.classification, "scripts-static");
+  assert.equal(plan.static.profile, "full");
+  assert.equal(plan.build.required, false);
+  assert.equal(plan.selection.core.scope, "none");
+  assert.equal(plan.selection.functional.scope, "none");
+  assert.equal(plan.requiredChecks.unit.required, false);
+  assert.equal(plan.requiredChecks.functional.required, false);
+  assert.equal(plan.requiredChecks.web.required, false);
+  assert.equal(plan.requiredChecks.health.required, false);
+
+  const outputs = githubOutputsFromPlan(plan);
+  assert.equal(outputs.static_profile, "full");
+  assert.equal(outputs.run_build, "false");
+  assert.equal(outputs.run_unit, "false");
+  assert.equal(outputs.run_functional, "false");
+  assert.equal(outputs.run_health, "false");
+});
+
+test("packages/domain PR plans selected unit (1 shard) plus functional smoke (1 shard)", () => {
+  const plan = buildCiPlan(["packages/domain/src/work.ts"]);
+  assert.equal(plan.classification, "domain");
+  assert.equal(plan.static.profile, "full");
+  assert.equal(plan.selection.core.scope, "selected");
+  assert.ok(plan.selection.core.files.length > 0);
+  assert.ok(
+    plan.selection.core.files.every(
+      (f) =>
+        f.startsWith("packages/domain/test/") ||
+        f.startsWith("tests/unit/domain/"),
+    ),
+  );
+  assert.equal(plan.selection.core.shardTotal, 1);
+  assert.equal(plan.selection.functional.scope, "smoke");
+  assert.deepEqual(plan.selection.functional.files, smokeFiles);
+  assert.equal(plan.selection.functional.shardTotal, 1);
+  assert.deepEqual(plan.requiredChecks.functional.shards, [1]);
+  assert.equal(plan.requiredChecks.web.required, false);
+  assert.equal(plan.requiredChecks["functional-ui"].required, false);
+  assert.equal(plan.requiredChecks.health.required, false);
+
+  const outputs = githubOutputsFromPlan(plan);
+  assert.equal(outputs.unit_scope, "selected");
+  assert.equal(outputs.unit_shard_total, "1");
+  assert.equal(outputs.unit_shards_json, "[1]");
+  assert.equal(outputs.functional_shard_total, "1");
+  assert.equal(outputs.required_shards_json, "[1]");
+  assert.equal(outputs.collect_coverage, "false");
+  assert.equal(outputs.run_health, "false");
+});
+
+test("apps/single-workspace/src/runtime PR plans selected unit (1-2 shards) + smoke+risk-selected (3-4 shards) + health false", () => {
+  const plan = buildCiPlan([
+    "apps/single-workspace/src/runtime/scheduler.ts",
+    "apps/single-workspace/src/composition.ts",
+  ]);
+  assert.equal(plan.classification, "single-workspace");
+  assert.equal(plan.selection.core.scope, "selected");
+  assert.ok(plan.selection.core.files.length > 0);
+  assert.ok(
+    plan.selection.core.files.every((f) =>
+      f.startsWith("apps/single-workspace/test/"),
+    ),
+  );
+  assert.ok(
+    plan.selection.core.shardTotal >= 1 && plan.selection.core.shardTotal <= 2,
+    `expected 1-2 unit shards, got ${plan.selection.core.shardTotal}`,
+  );
+  assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
+  assert.deepEqual(plan.selection.functional.files, smokeAndSentinels);
+  assert.ok(
+    plan.selection.functional.shardTotal >= 3 &&
+      plan.selection.functional.shardTotal <= 4,
+    `expected 3-4 functional shards, got ${plan.selection.functional.shardTotal}`,
+  );
+  assert.equal(plan.requiredChecks.web.required, false);
+  assert.equal(plan.requiredChecks["functional-ui"].required, false);
+  assert.equal(plan.requiredChecks.health.required, false);
+
+  const outputs = githubOutputsFromPlan(plan);
+  assert.equal(outputs.run_health, "false");
+  assert.equal(outputs.run_web, "false");
+  assert.equal(outputs.collect_coverage, "false");
+  assert.equal(
+    outputs.functional_shard_total,
+    String(plan.selection.functional.shardTotal),
+  );
+});
+
+test("apps/single-workspace transport API change enables web and functional-ui without forcing 10 functional shards", () => {
+  const plan = buildCiPlan([
+    "apps/single-workspace/src/transport/v1-routes.ts",
+  ]);
+  assert.equal(plan.classification, "single-workspace-transport");
+  assert.equal(plan.selection.core.scope, "selected");
+  assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
+  assert.equal(plan.selection.functional.shardTotal, 4);
+  assert.equal(plan.requiredChecks.web.required, true);
+  assert.equal(plan.requiredChecks["functional-ui"].required, true);
+  assert.equal(plan.requiredChecks.health.required, false);
+});
+
+test("agent-runtime change plans selected unit plus dynamic crash-sentinel shards", () => {
   const plan = buildCiPlan(["packages/agent-runtime/src/agent-loop-driver.ts"]);
   assert.equal(plan.classification, "runtime");
   assert.ok(plan.riskTags.includes("shared-runtime"));
-  assert.equal(plan.selection.core.scope, "full");
+  assert.equal(plan.selection.core.scope, "selected");
+  assert.ok(
+    plan.selection.core.files.some((f) =>
+      f.startsWith("packages/agent-runtime/test/"),
+    ),
+  );
+  assert.ok(
+    plan.selection.core.files.some((f) =>
+      f.startsWith("packages/execution-runtime/test/"),
+    ),
+  );
   assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
   assert.deepEqual(plan.selection.functional.suites, [
     "smoke",
     "crashSentinels",
   ]);
   assert.deepEqual(plan.selection.functional.files, smokeAndSentinels);
+  assert.equal(plan.selection.functional.shardTotal, 4);
   assert.equal(plan.selection.functionalUi.scope, "none");
   assert.equal(plan.requiredChecks.unit.required, true);
   assert.equal(plan.requiredChecks.functional.required, true);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
+  assert.equal(plan.requiredChecks.health.required, false);
   assert.deepEqual(
     plan.audit.wouldSkipFunctionalFiles,
     inventory.filter((path) => !smokeAndSentinels.includes(path)).sort(),
   );
-  // Active PRs skip V8 coverage instrumentation overhead while keeping full unit runs.
   const outputs = githubOutputsFromPlan(plan);
   assert.equal(outputs.collect_coverage, "false");
   assert.equal(outputs.coverage_mode, "focused");
 });
 
-test("execution-runtime change and documentation riders stay in the runtime bucket", () => {
-  const executionOnly = buildCiPlan([
-    "packages/execution-runtime/src/commands/registry.ts",
-  ]);
-  assert.equal(executionOnly.classification, "runtime");
-  assert.equal(executionOnly.selection.functional.scope, "smoke+risk-selected");
-
+test("execution-runtime change with docs riders stays in runtime bucket", () => {
   const withDocs = buildCiPlan([
     "docs/engineering/test-effectiveness.md",
     "./packages/execution-runtime/src/admission.ts",
   ]);
   assert.equal(withDocs.classification, "runtime");
+  assert.equal(withDocs.selection.core.scope, "selected");
+  assert.equal(withDocs.selection.functional.scope, "smoke+risk-selected");
   assert.deepEqual(withDocs.changedPaths, [
     "docs/engineering/test-effectiveness.md",
     "packages/execution-runtime/src/admission.ts",
   ]);
 });
 
-test("web change plans the web build and the browser lane, not core", () => {
+test("web change plans web and browser UI only, with no backend unit or functional", () => {
   const plan = buildCiPlan(["apps/web/src/pages/work.tsx"]);
   assert.equal(plan.classification, "web");
   assert.equal(plan.selection.core.scope, "none");
@@ -155,131 +288,110 @@ test("web change plans the web build and the browser lane, not core", () => {
   assert.equal(plan.requiredChecks.web.required, true);
   assert.equal(plan.requiredChecks["functional-ui"].required, true);
   assert.equal(plan.requiredChecks.unit.required, false);
+  assert.equal(plan.requiredChecks.health.required, false);
 });
 
-test("provider changes run full sharded unit plus functional smoke, excluding shared core wiring", () => {
+test("packages/ports gracefully falls back to full unit (>40% dependents) while keeping smoke+risk-selected", () => {
+  const plan = buildCiPlan(["packages/ports/src/provider.ts"]);
+  assert.equal(plan.classification, "ports");
+  assert.equal(plan.selection.core.scope, "full");
+  assert.match(plan.selection.core.fallbackReason, /^exceeded-threshold:/);
+  assert.equal(plan.selection.core.shardTotal, UNIT_SHARD_TOTAL);
+  assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
+  assert.equal(plan.selection.functional.shardTotal, 4);
+  assert.equal(plan.requiredChecks.web.required, false);
+  assert.equal(plan.requiredChecks.health.required, false);
+});
+
+test("provider changes run selected unit (1-2 shards) plus functional smoke (1 shard)", () => {
   const plan = buildCiPlan([
-    "packages/model-context/src/model-catalog.ts",
+    "packages/provider-runtime/src/policy.ts",
     "docs/engineering/provider-boundaries.md",
     "tests/fixtures/provider-qualification/dep-env/qualification.json",
   ]);
   assert.equal(plan.classification, "provider");
-  assert.equal(plan.selection.core.scope, "full");
+  assert.equal(plan.selection.core.scope, "selected");
+  assert.equal(plan.selection.core.shardTotal, 1);
   assert.equal(plan.selection.functional.scope, "smoke");
   assert.deepEqual(plan.selection.functional.files, smokeFiles);
+  assert.equal(plan.selection.functional.shardTotal, 1);
   assert.equal(plan.selection.functionalUi.scope, "none");
-  assert.equal(plan.requiredChecks.unit.required, true);
-  assert.equal(plan.requiredChecks.functional.required, true);
-  assert.equal(plan.requiredChecks["functional-ui"].required, false);
   assert.equal(plan.requiredChecks.web.required, false);
-  const providerOutputs = githubOutputsFromPlan(plan);
-  assert.equal(providerOutputs.unit_shards_json, "[1,2,3,4]");
-  assert.equal(providerOutputs.unit_shard_total, "4");
-
-  // Shared ports and composition root must NEVER be downgraded into provider-only selection.
-  for (const criticalPath of [
-    "packages/ports/src/provider.ts",
-    "apps/single-workspace/src/composition.ts",
-    "apps/single-workspace/src/main.ts",
-  ]) {
-    const critical = buildCiPlan([criticalPath]);
-    assert.equal(critical.classification, "unclassified", criticalPath);
-    assert.equal(critical.selection.core.scope, "full", criticalPath);
-    assert.equal(critical.selection.functional.scope, "full", criticalPath);
-  }
+  assert.equal(plan.requiredChecks.health.required, false);
 });
 
-test("domain, contracts, and application buckets enable fast safe PR selection", () => {
-  const domain = buildCiPlan(["packages/domain/src/work.ts"]);
-  assert.equal(domain.classification, "domain");
-  assert.equal(domain.selection.core.scope, "full");
-  assert.equal(domain.selection.functional.scope, "smoke");
-  assert.deepEqual(domain.selection.functional.files, smokeFiles);
-  assert.equal(domain.requiredChecks.web.required, false);
-  assert.equal(domain.requiredChecks["functional-ui"].required, false);
-  // Smoke has 5 files across 6 shards -> shard 6 has 0 files and is skipped!
-  assert.equal(
-    domain.requiredChecks.functional.shards.length,
-    smokeFiles.length,
-  );
-
+test("contracts and multi-area PRs compose the union of their buckets", () => {
   const contracts = buildCiPlan(["packages/api-contracts/src/views.ts"]);
   assert.equal(contracts.classification, "contracts");
-  assert.equal(contracts.selection.core.scope, "full");
+  assert.equal(contracts.selection.core.scope, "selected");
   assert.equal(contracts.selection.functional.scope, "smoke");
+  assert.equal(contracts.selection.functional.shardTotal, 1);
   assert.equal(contracts.requiredChecks.web.required, true);
   assert.equal(contracts.requiredChecks["functional-ui"].required, true);
 
-  const app = buildCiPlan(["packages/application/src/work-service.ts"]);
-  assert.equal(app.classification, "application");
-  assert.equal(app.selection.core.scope, "full");
-  assert.equal(app.selection.functional.scope, "smoke+risk-selected");
-});
-
-test("multi-area PRs compose the union of their buckets instead of falling back to full", () => {
   const mixed = buildCiPlan([
     "packages/domain/src/work.ts",
     "packages/application/src/work-service.ts",
     "apps/web/src/pages/work.tsx",
   ]);
   assert.equal(mixed.classification, "mixed:application+domain+web");
-  assert.equal(mixed.selection.core.scope, "full");
+  assert.equal(mixed.selection.core.scope, "selected");
   assert.equal(mixed.selection.functional.scope, "smoke+risk-selected");
   assert.equal(mixed.selection.functionalUi.scope, "full");
   assert.equal(mixed.requiredChecks.web.required, true);
+  assert.equal(mixed.requiredChecks.health.required, false);
 });
 
-test("CI-only changes exercise static, build, full unit, web, and functional smoke", () => {
-  const plan = buildCiPlan([
-    ".github/workflows/ci.yml",
-    ".github/workflows/codeql.yml",
-    ".github/actions/setup-arbor/action.yml",
-    "scripts/ci/plan.mjs",
-    "scripts/ci/merge-gate.mjs",
-  ]);
-  assert.equal(plan.classification, "ci");
-  assert.equal(plan.selection.core.scope, "full");
-  assert.equal(plan.selection.functional.scope, "smoke");
-  assert.deepEqual(plan.selection.functional.files, smokeFiles);
-  assert.equal(plan.selection.functionalUi.scope, "none");
-  assert.equal(plan.requiredChecks.unit.required, true);
-  assert.equal(plan.requiredChecks.functional.required, true);
-  assert.equal(plan.requiredChecks["functional-ui"].required, false);
-  assert.equal(plan.requiredChecks.web.required, true);
-  const ciOutputs = githubOutputsFromPlan(plan);
-  assert.equal(ciOutputs.unit_shards_json, "[1,2,3,4]");
-  assert.equal(ciOutputs.unit_shard_total, "4");
-});
-
-test("lockfile change plans the complete conservative full selection", () => {
-  const plan = buildCiPlan(["docs/notes.md", "pnpm-lock.yaml"]);
-  assert.equal(plan.classification, "lockfile");
-  assert.equal(plan.selection.core.scope, "full");
-  assert.equal(plan.selection.functional.scope, "full");
-  assert.equal(plan.selection.functionalUi.scope, "full");
-  assert.equal(plan.requiredChecks.web.required, true);
-  assert.deepEqual(plan.audit.wouldSkipFunctionalFiles, []);
-  assert.deepEqual(plan.audit.wouldSkipChecks, []);
+test("L2 triggers (lockfile, migration, ci-core) plan 4 unit, 10 functional, health true", () => {
+  const lockfile = buildCiPlan(["docs/notes.md", "pnpm-lock.yaml"]);
+  assert.equal(lockfile.classification, "lockfile");
+  assert.equal(lockfile.static.runAudit, true);
+  assert.equal(lockfile.selection.core.scope, "full");
+  assert.equal(lockfile.selection.core.shardTotal, 4);
+  assert.equal(lockfile.selection.functional.scope, "full");
+  assert.equal(lockfile.selection.functional.shardTotal, 10);
+  assert.equal(lockfile.selection.functionalUi.scope, "full");
+  assert.equal(lockfile.requiredChecks.web.required, true);
+  assert.equal(lockfile.requiredChecks.health.required, true);
+  assert.deepEqual(lockfile.audit.wouldSkipFunctionalFiles, []);
+  assert.deepEqual(lockfile.audit.wouldSkipChecks, []);
   assert.equal(
-    plan.selection.functional.files.length,
-    Object.values(plan.selection.functional.shards).reduce(
+    lockfile.selection.functional.files.length,
+    Object.values(lockfile.selection.functional.shards).reduce(
       (sum, shard) => sum + shard.total,
       0,
     ),
   );
+
+  const migration = buildCiPlan([
+    "adapters/persistence-sqlite/src/migrations/0060_add_index.ts",
+  ]);
+  assert.equal(migration.classification, "schema-migration");
+  assert.equal(migration.selection.core.shardTotal, 4);
+  assert.equal(migration.selection.functional.shardTotal, 10);
+  assert.equal(migration.requiredChecks.health.required, true);
+
+  const ciCore = buildCiPlan([
+    ".github/workflows/ci.yml",
+    "scripts/ci/plan.mjs",
+    "scripts/ci/merge-gate.mjs",
+  ]);
+  assert.equal(ciCore.classification, "ci-core");
+  assert.equal(ciCore.static.workflowsChanged, true);
+  assert.equal(ciCore.selection.core.shardTotal, 4);
+  assert.equal(ciCore.selection.functional.shardTotal, 10);
+  assert.equal(ciCore.requiredChecks.health.required, true);
 });
 
-test("unclassifiable diffs fall back to conservative full selection", () => {
-  for (const paths of [
-    ["packages/agent-runtime/src/a.ts", "apps/single-workspace/src/b.ts"],
-    ["vendor/generated/opaque-output.bin"],
-    [],
-  ]) {
+test("unclassifiable diffs fall back to conservative L2 full selection", () => {
+  for (const paths of [["vendor/generated/opaque-output.bin"], []]) {
     const plan = buildCiPlan(paths);
     assert.equal(plan.classification, "unclassified", JSON.stringify(paths));
     assert.equal(plan.selection.core.scope, "full");
     assert.equal(plan.selection.functional.scope, "full");
+    assert.equal(plan.selection.functional.shardTotal, 10);
     assert.equal(plan.selection.functionalUi.scope, "full");
+    assert.equal(plan.requiredChecks.health.required, true);
     assert.deepEqual(plan.audit.wouldSkipFunctionalFiles, []);
   }
 
@@ -295,27 +407,32 @@ test("impact-map risk tags escalate within the bucket, never below it", () => {
   ]);
   assert.equal(schema.classification, "runtime");
   assert.ok(schema.riskTags.includes("schema"));
+  assert.equal(schema.selection.core.scope, "full");
   assert.equal(schema.selection.functional.scope, "full");
+  assert.equal(schema.selection.functional.shardTotal, 10);
   assert.equal(schema.selection.functionalUi.scope, "full");
+  assert.equal(schema.requiredChecks.health.required, true);
 
   const permissions = buildCiPlan(["packages/domain/src/permission-policy.ts"]);
   assert.ok(permissions.riskTags.includes("permissions"));
-  assert.equal(permissions.selection.core.scope, "full");
+  assert.equal(permissions.selection.core.scope, "selected");
   assert.equal(permissions.selection.functional.scope, "smoke+risk-selected");
+  assert.equal(permissions.selection.functional.shardTotal, 4);
   assert.equal(permissions.selection.functionalUi.scope, "full");
 
   const plain = buildCiPlan(["packages/agent-runtime/src/model-decision.ts"]);
   assert.equal(plain.selection.functionalUi.scope, "none");
 });
 
-test("shard accounting includes s1-s4 capability suite with zero notInShardWalk", () => {
+test("shard accounting uses dynamic shardTotal with zero notInShardWalk", () => {
   const plan = buildCiPlan(["packages/agent-runtime/src/agent-loop-driver.ts"]);
+  const shardTotal = plan.selection.functional.shardTotal;
+  assert.equal(shardTotal, 4);
   const shards = plan.selection.functional.shards;
   assert.deepEqual(
     Object.keys(shards),
-    Array.from({ length: FUNCTIONAL_SHARD_TOTAL }, (_, i) => String(i + 1)),
+    Array.from({ length: shardTotal }, (_, i) => String(i + 1)),
   );
-  assert.equal(plan.selection.functional.shardTotal, FUNCTIONAL_SHARD_TOTAL);
   const selectedInShards = Object.values(shards).reduce(
     (sum, shard) => sum + shard.selected,
     0,
@@ -329,19 +446,14 @@ test("shard accounting includes s1-s4 capability suite with zero notInShardWalk"
     totalInShards,
     selectedInShards + plan.audit.wouldSkipFunctionalFiles.length,
   );
-  assert.equal(
-    plan.requiredChecks.functional.shards.length,
-    FUNCTIONAL_SHARD_TOTAL,
-  );
-  // Every configured functionalVitest file — including s1-s4-public-api.test.ts —
-  // is now part of the shard walk.
+  assert.equal(plan.requiredChecks.functional.shards.length, shardTotal);
   assert.deepEqual(plan.selection.functional.notInShardWalk, []);
   assert.ok(
     inventory.includes("tests/capability/black-box/s1-s4-public-api.test.ts"),
   );
 });
 
-test("active summaries report selected and skipped lanes", () => {
+test("active summaries report dynamic shard counts and skipped lanes", () => {
   const plan = buildCiPlan(
     ["packages/agent-runtime/src/agent-loop-driver.ts"],
     {
@@ -353,12 +465,10 @@ test("active summaries report selected and skipped lanes", () => {
   assert.match(overall, /## Arbor CI plan/);
   assert.match(overall, /smoke\+risk-selected/);
   assert.match(overall, /policy digest/i);
+  assert.match(overall, /Static profile/);
 
-  const shard = shardSummaryMarkdown(plan, 3, FUNCTIONAL_SHARD_TOTAL);
-  assert.match(
-    shard,
-    new RegExp(`functional shard 3/${FUNCTIONAL_SHARD_TOTAL}`),
-  );
+  const shard = shardSummaryMarkdown(plan, 2, 4);
+  assert.match(shard, /functional shard 2\/4/);
   assert.match(shard, /this shard runs the selected files/i);
   assert.match(shard, /selected files for this shard: \*\*\d+\*\*/i);
 
@@ -367,7 +477,7 @@ test("active summaries report selected and skipped lanes", () => {
   assert.match(ui, /required by selection: \*\*no\*\*/i);
 
   const docsPlan = buildCiPlan(["docs/engineering/README.md"]);
-  const docsShard = shardSummaryMarkdown(docsPlan, 1, FUNCTIONAL_SHARD_TOTAL);
+  const docsShard = shardSummaryMarkdown(docsPlan, 1, 1);
   assert.match(
     docsShard,
     /selection does not require any functional file for this shard/i,

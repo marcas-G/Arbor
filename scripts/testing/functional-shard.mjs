@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const DEFAULT_TIMING_WEIGHT_SECONDS = 30;
+export const MAX_FUNCTIONAL_SHARDS = 10;
+export const TARGET_FUNCTIONAL_SHARD_SECONDS = 450;
 
 const toRepoRelative = (filePath, base = root) => {
   const normalizedBase = base.replaceAll("\\", "/").replace(/\/+$/, "");
@@ -71,6 +73,36 @@ export function fileTimingWeight(filePath, timings, base = root) {
     return measured;
   }
   return timings?.defaultWeightSeconds ?? DEFAULT_TIMING_WEIGHT_SECONDS;
+}
+
+export function computeFunctionalShardTotal(
+  selectedFiles,
+  timings = loadFunctionalTimings(),
+  {
+    scope = "selected",
+    maxShards = MAX_FUNCTIONAL_SHARDS,
+    targetSeconds = TARGET_FUNCTIONAL_SHARD_SECONDS,
+    base = root,
+  } = {},
+) {
+  if (!Array.isArray(selectedFiles) || selectedFiles.length === 0) return 0;
+  if (scope === "full") {
+    return Math.min(maxShards, selectedFiles.length);
+  }
+  const totalEstimatedSeconds = selectedFiles.reduce(
+    (sum, file) => sum + fileTimingWeight(file, timings, base),
+    0,
+  );
+  return Math.min(
+    maxShards,
+    Math.max(
+      1,
+      Math.min(
+        selectedFiles.length,
+        Math.ceil(totalEstimatedSeconds / targetSeconds),
+      ),
+    ),
+  );
 }
 
 export function packShards(

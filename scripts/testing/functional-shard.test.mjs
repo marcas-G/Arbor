@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   collectFunctionalShardFiles,
+  computeFunctionalShardTotal,
   loadFunctionalTimings,
   packShards,
   shardFiles,
@@ -24,6 +25,32 @@ test("collectFunctionalShardFiles matches manifest functionalVitest exactly", ()
   );
 });
 
+test("computeFunctionalShardTotal sizes shards dynamically from real timings", () => {
+  const timings = loadFunctionalTimings();
+  const smoke = [...new Set(manifest.groups.smoke)].sort();
+  const smokeRisk = [
+    ...new Set([...manifest.groups.smoke, ...manifest.groups.crashSentinels]),
+  ].sort();
+  const full = [...new Set(manifest.groups.functionalVitest)].sort();
+
+  assert.equal(computeFunctionalShardTotal([], timings), 0);
+  assert.equal(
+    computeFunctionalShardTotal(smoke, timings, { scope: "smoke" }),
+    1,
+  );
+  const riskShards = computeFunctionalShardTotal(smokeRisk, timings, {
+    scope: "smoke+risk-selected",
+  });
+  assert.ok(
+    riskShards >= 3 && riskShards <= 4,
+    `expected 3-4 shards for smoke+risk-selected, got ${riskShards}`,
+  );
+  assert.equal(
+    computeFunctionalShardTotal(full, timings, { scope: "full" }),
+    10,
+  );
+});
+
 test("LPT sharding covers every file exactly once and balances total weight tightly", () => {
   const timings = loadFunctionalTimings();
   const all = collectFunctionalShardFiles();
@@ -35,7 +62,7 @@ test("LPT sharding covers every file exactly once and balances total weight tigh
 
   const weights = bins.map((bin) => bin.weightSeconds);
   const spread = Math.max(...weights) - Math.min(...weights);
-  // Measured timings pack all 80 files into 10 shards within < 40s spread.
+  // Measured timings pack all 74+ files into 10 shards within < 40s spread.
   assert.ok(
     spread < 40,
     `expected tight LPT shard balance (<40s spread), got spread=${spread.toFixed(1)}s (${weights.join(", ")})`,
