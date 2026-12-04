@@ -152,7 +152,7 @@ export type ExecutionEpisodeBinding =
 |---|---|---|
 | `CreateProject` | 人类 | 绑定经宿主机校验的真实目录创建 `Project` 与 `Root Workspace`；若 Linux 沙箱合格则同事务写入 `SystemInitialization`（`WorkspaceWrite × Enabled`）与默认 `Ask` 档位。**拒绝空目录或 `ConversationOnly`** |
 | `RebindProjectDirectory` | 人类 | 针对 `LegacyUnknown` 只读旧项目绑定真实宿主机目录，生成新 `ResourceBoundary` 修订；历史记录保持只读可审计 |
-| `SubmitHumanMessage` / `ResumeConversationResponse` | 人类 | 提交根工作区对话消息（支持可选 `pinnedSkillIds` 与 `contextMentions` `@file`/`@folder`/`@git_diff`/`@git_status`）并准入 `ConversationResponseEpisode`；若响应中途异常中断支持显式重试生成新 Attempt |
+| `SubmitHumanMessage` / `ResumeConversationResponse` | 人类 | 提交当前项目下任意活跃工作区（`Root` 或 `Child`）对话消息（支持可选 `pinnedSkillIds` 与 `contextMentions` `@file`/`@folder`/`@git_diff`/`@git_status`）并在该工作区隔离边界与权限上限内准入 `ConversationResponseEpisode`；若响应中途异常中断支持显式重试生成新 Attempt |
 | `CompactSessionContext` / `ClearRootConversation` | 人类 | 人工触发上下文压缩（`reason: "UserRequested"` + 可选 `focusHint` 推进 `ContextEpochNumber + 1`）或在不删除历史审计记录的前提下开启全新根对话上下文纪元 |
 | `AnswerClarificationQuestion` | 人类 | 回复由 `ask_question` 控制工具挂起的结构化单选/多选/自由补充澄清问答，原位恢复对应 `Execution` |
 | `AssignWork` | 人类 / Agent | 在目标工作区创建 `Open Work`（常规内部调用免人类弹窗审批） |

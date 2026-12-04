@@ -221,7 +221,7 @@ describe("project folder selection", () => {
     expect(
       await screen.findByRole(
         "button",
-        { name: "existing /" },
+        { name: "existing" },
         { timeout: 5000 },
       ),
     ).toBeTruthy();
@@ -277,7 +277,7 @@ describe("project folder selection", () => {
     expect(
       await screen.findByRole(
         "button",
-        { name: "alpha-repo /" },
+        { name: "alpha-repo" },
         { timeout: 5000 },
       ),
     ).toBeTruthy();
@@ -285,13 +285,13 @@ describe("project folder selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "选定 alpha-repo" }));
     expect(pathInput.value).toBe("/home/dev/workspaces/alpha-repo");
     expect(nameInput.value).toBe("alpha-repo");
-    expect(screen.queryByRole("button", { name: "alpha-repo /" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "alpha-repo" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "浏览文件夹" }));
-    await screen.findByRole("button", { name: "alpha-repo /" });
+    await screen.findByRole("button", { name: "alpha-repo" });
     fireEvent.click(screen.getByRole("button", { name: "home" }));
     expect(
-      await screen.findByRole("button", { name: "dev /" }, { timeout: 5000 }),
+      await screen.findByRole("button", { name: "dev" }, { timeout: 5000 }),
     ).toBeTruthy();
   });
 });

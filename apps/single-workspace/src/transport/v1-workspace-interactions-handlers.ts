@@ -63,24 +63,43 @@ const resolveWorkspaceHostRoot = async (
 ): Promise<string | undefined> => {
   if (config.sql === undefined) return undefined;
   const rows = await Effect.runPromise(
-    config.sql.unsafe<{ resource_boundary: string }>(
-      "SELECT resource_boundary FROM workspaces WHERE workspace_id = ?",
+    config.sql.unsafe<{
+      resource_boundary: string;
+      root_resource_boundary: string | null;
+    }>(
+      `SELECT w.resource_boundary, rw.resource_boundary AS root_resource_boundary
+       FROM workspaces w
+       LEFT JOIN projects p ON p.project_id = w.project_id
+       LEFT JOIN workspaces rw ON rw.workspace_id = p.root_workspace_id
+       WHERE w.workspace_id = ?`,
       [workspaceId],
     ),
   );
   const raw = rows[0]?.resource_boundary;
   if (typeof raw !== "string") return undefined;
   try {
-    const parsed = JSON.parse(raw) as {
-      addresses?: ReadonlyArray<{ _tag?: string; path?: string }>;
+    const extractPath = (jsonText: string | null | undefined) => {
+      if (typeof jsonText !== "string") return undefined;
+      const parsed = JSON.parse(jsonText) as {
+        addresses?: ReadonlyArray<{ _tag?: string; path?: string }>;
+      };
+      return parsed.addresses?.find(
+        (entry) =>
+          (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
+          typeof entry.path === "string" &&
+          entry.path.length > 0,
+      )?.path;
     };
-    const match = parsed.addresses?.find(
-      (entry) =>
-        (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
-        typeof entry.path === "string" &&
-        entry.path.length > 0,
-    );
-    return match?.path;
+    const rawPath = extractPath(raw);
+    if (rawPath === undefined) return undefined;
+    if (isAbsolute(rawPath)) return resolve(rawPath);
+    const rootPath = extractPath(rows[0]?.root_resource_boundary);
+    if (rootPath !== undefined && isAbsolute(rootPath)) {
+      const resolvedRoot = resolve(rootPath);
+      const candidate = resolve(resolvedRoot, rawPath);
+      if (isWithinRoot(resolvedRoot, candidate)) return candidate;
+    }
+    return undefined;
   } catch {
     return undefined;
   }

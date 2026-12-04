@@ -18,6 +18,15 @@ import { projectionReadError } from "./errors.js";
 /** P14 `03` §1 — the frozen conversation-turn arms (DID v1.16 G-C). The
  * third arm keeps the pre-P14 session-entry stream verbatim, so unknown
  * kinds always pass through (presentation rule: verbatim + muted). */
+export interface ConversationFailureDiagnosticView {
+  readonly providerErrorKind?: string;
+  readonly safeDiagnostic?: string;
+  readonly httpStatus?: number;
+  readonly timeoutPhase?: string;
+  readonly modelRef?: string;
+  readonly providerAttempts?: number;
+}
+
 export type ConversationResponseStatusView =
   | { readonly state: "Queued"; readonly revision: number }
   | {
@@ -31,12 +40,14 @@ export type ConversationResponseStatusView =
       readonly revision: number;
       readonly nextEligibleAt: string;
       readonly safeReason: string;
+      readonly diagnostic?: ConversationFailureDiagnosticView;
     }
   | {
       readonly state: "NeedsAttention";
       readonly revision: number;
       readonly reason: string;
       readonly canResume: true;
+      readonly diagnostic?: ConversationFailureDiagnosticView;
     }
   | {
       readonly state: "Answered";
@@ -48,6 +59,23 @@ export type ConversationResponseStatusView =
       readonly revision: number;
       readonly reason: string;
     };
+
+export interface ConversationToolCallTraceView {
+  readonly callId: string;
+  readonly toolName: string;
+  readonly status: "running" | "done" | "error";
+  readonly summary?: string;
+  readonly argumentsPreview?: string;
+  readonly durationMs?: number;
+}
+
+export interface ConversationTurnTraceView {
+  readonly hasReasoning: boolean;
+  readonly reasoningText?: string;
+  readonly reasoningDurationMs?: number;
+  readonly reasoningTokens?: number;
+  readonly toolCalls: ReadonlyArray<ConversationToolCallTraceView>;
+}
 
 export type ConversationTurnView =
   | {
@@ -63,6 +91,7 @@ export type ConversationTurnView =
       readonly body: string;
       readonly occurredAt: string;
       readonly messageId?: string;
+      readonly trace?: ConversationTurnTraceView;
     };
 
 /** Mirrors the frozen TranscriptEntry core (P10 `05` §1) extended by P14 `03`:

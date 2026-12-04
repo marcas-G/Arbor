@@ -17,24 +17,46 @@ export function CommandInlineError({
       : rejection === "AuthorityDenied"
         ? t("problems.inlineError.authorityDenied")
         : t("problems.inlineError.actionNotCompleted");
+  const hasDiagnosticDetail =
+    rejection.trim().length > 0 &&
+    rejection !== "RevisionConflict" &&
+    rejection !== "AuthorityDenied";
   return (
     <div
       className={cn(
         "arbor-inline-error",
-        "flex flex-col gap-ui-1 p-[var(--arbor-space-2)_var(--arbor-space-3)] border border-solid border-destructive rounded-sm text-destructive text-small",
+        "flex flex-col gap-1 rounded-md border border-solid border-destructive/40 bg-destructive/5 px-3 py-2 text-small text-foreground",
       )}
       role="alert"
     >
-      <h2 className={cn("arbor-inline-error-title", "m-0 text-body")}>
-        {title}
-      </h2>
-      <p>{t("problems.inlineError.guidance")}</p>
-      <details>
-        <summary>{t("problems.detailsSummary")}</summary>
-        <span className={cn("arbor-mono", "font-mono text-small")}>
-          {rejection}
-        </span>
-      </details>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <h2
+          className={cn(
+            "arbor-inline-error-title",
+            "m-0 text-small font-semibold text-destructive",
+          )}
+        >
+          {title}
+        </h2>
+        <p className="m-0 text-caption text-muted-foreground">
+          {t("problems.inlineError.guidance")}
+        </p>
+      </div>
+      {hasDiagnosticDetail ? (
+        <details className="text-caption text-muted-foreground">
+          <summary className="cursor-pointer select-none hover:text-foreground">
+            {t("problems.detailsSummary")}
+          </summary>
+          <span
+            className={cn(
+              "arbor-mono",
+              "mt-1 block rounded bg-surface-subtle px-2 py-1 font-mono text-caption text-foreground",
+            )}
+          >
+            {rejection}
+          </span>
+        </details>
+      ) : null}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type {
   ProviderContinuationCheckpoint,
   ProviderExecutionTimeout,
   ProviderFailure,
+  ProviderRetryDecision,
   ProviderRetryDecisionRecord,
 } from "@arbor/ports";
 import { formatProviderFailureDiagnostic } from "./safe-diagnostic.js";
@@ -12,6 +13,39 @@ import { formatProviderFailureDiagnostic } from "./safe-diagnostic.js";
 export const timeoutFailure = (
   phase: ProviderExecutionTimeout["phase"],
 ): ProviderExecutionTimeout => ({ _tag: "ProviderExecutionTimeout", phase });
+
+export const buildTerminalAttemptSettlement = (
+  outcome: "Cancelled" | "RetryableFailure" | "TerminalFailure",
+  failure: ProviderFailure,
+  observation: ProviderAttemptObservation,
+  continuationCheckpoint: ProviderContinuationCheckpoint | null,
+  events: ReadonlyArray<CanonicalProviderEvent>,
+  retryDecision: ProviderRetryDecision,
+): ProviderAttemptSettlement => {
+  const httpMatch = /^http[-_\s:]?(\d{3})\b/iu.exec(
+    failure.safeDiagnostic ?? "",
+  );
+  const parsedHttpStatus =
+    httpMatch?.[1] !== undefined ? Number(httpMatch[1]) : undefined;
+  return {
+    outcome,
+    providerErrorKind: failure.kind,
+    ...(failure.safeDiagnostic === undefined
+      ? {}
+      : { safeDiagnostic: failure.safeDiagnostic }),
+    ...(parsedHttpStatus !== undefined &&
+    parsedHttpStatus >= 100 &&
+    parsedHttpStatus <= 599
+      ? { httpStatus: parsedHttpStatus }
+      : {}),
+    taxonomyVersion: "phase1-v2",
+    observation,
+    ...(continuationCheckpoint === null ? {} : { continuationCheckpoint }),
+    canonicalEventPrefixJson: JSON.stringify(events),
+    deliveredPosition: 0,
+    retryDecision,
+  };
+};
 
 export const unknownFailure = (safeDiagnostic: string): ProviderFailure => ({
   _tag: "ProviderFailure",
@@ -60,6 +94,11 @@ export const buildFailedAttemptSettlement = (input: {
     providerFailure === undefined
       ? undefined
       : formatProviderFailureDiagnostic(providerFailure);
+  const httpMatch = /^http[-_\s:]?(\d{3})\b/iu.exec(
+    providerFailure?.safeDiagnostic ?? "",
+  );
+  const parsedHttpStatus =
+    httpMatch?.[1] !== undefined ? Number(httpMatch[1]) : undefined;
   return {
     outcome: input.outcome,
     providerErrorKind: providerFailure?.kind ?? "UnknownProviderFailure",
@@ -72,6 +111,11 @@ export const buildFailedAttemptSettlement = (input: {
     deliveredPosition: 0,
     retryDecision: input.retryDecision,
     ...(safeDiagnostic === undefined ? {} : { safeDiagnostic }),
+    ...(parsedHttpStatus !== undefined &&
+    parsedHttpStatus >= 100 &&
+    parsedHttpStatus <= 599
+      ? { httpStatus: parsedHttpStatus }
+      : {}),
   };
 };
 

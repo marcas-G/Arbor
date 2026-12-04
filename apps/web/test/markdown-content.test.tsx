@@ -125,4 +125,37 @@ describe("MarkdownContent", () => {
     );
     await waitFor(() => expect(screen.getByText("已复制")).toBeTruthy());
   });
+
+  it("supports line-wrap toggle and auto-collapses code blocks over 28 lines", async () => {
+    const thirtyFiveLines = Array.from(
+      { length: 35 },
+      (_, i) => `const line_${String(i + 1)} = ${String(i + 1)};`,
+    ).join("\n");
+    const md = `\`\`\`ts\n${thirtyFiveLines}\n\`\`\``;
+    render(
+      <I18nProvider>
+        <ThemeProvider>
+          <MarkdownContent content={md} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    const expandBtn = await screen.findByRole("button", {
+      name: "展开全部 (35 行)",
+    });
+    expect(screen.queryByText(/line_35/)).toBeNull();
+
+    fireEvent.click(expandBtn);
+    expect(screen.getByText(/line_35/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "收起代码" })).toBeTruthy();
+
+    const wrapBtn = screen.getByRole("button", { name: "自动换行" });
+    expect(wrapBtn.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(wrapBtn);
+    expect(
+      screen
+        .getByRole("button", { name: "取消换行" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
 });

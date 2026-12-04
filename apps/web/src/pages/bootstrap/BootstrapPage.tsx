@@ -1,16 +1,19 @@
 /**
  * web-v1 bootstrap entry: when connected with no project in the URL/session,
  * `/` has no project-scoped route. Folder-First IDE start panel: when zero
- * projects exist yet, presents a single centered workspace opener with no
- * empty-list noise; when projects exist, pairs a compact recent-projects pane
- * with the Folder-First CreateProjectForm (`embedded` to avoid nested cards).
+ * projects exist yet (or while `/projects` is still loading), presents a single
+ * centered workspace opener without remounting `CreateProjectForm`; when
+ * projects already exist, presents a single unified project list card where
+ * "New Project" expands inline in place (never opening a separate page).
  */
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { fetchProjectDirectory } from "../../api/transport.js";
 import { CreateProjectForm } from "../../commands/forms/CreateProjectForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
+import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
+import { Icon } from "../../components/Icon.js";
 import { ProjectDirectoryList } from "../../components/ProjectDirectoryList.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { useSession } from "../../session/SessionContext.js";
@@ -23,6 +26,8 @@ export function BootstrapPage({
   const { t } = useI18n();
   const session = useSession();
   const actor = session.actor?.trim() ?? "";
+  const [createExpanded, setCreateExpanded] = useState(false);
+
   const directory = useQuery({
     queryKey: ["project-directory"],
     queryFn: ({ signal }) =>
@@ -36,67 +41,82 @@ export function BootstrapPage({
       }),
     enabled: session.token !== null,
   });
+
   const confirmedEmpty =
     directory.isSuccess &&
     directory.data.ok === true &&
     directory.data.dto.projects.length === 0;
-
-  const createSection = (
-    <section className="flex min-w-0 flex-col gap-ui-3 rounded-md border border-solid border-border bg-card p-ui-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-solid border-border pb-ui-2">
-        <h2 className="m-0 text-title font-semibold text-foreground">
-          {t("shell.bootstrap.newProject")}
-        </h2>
-        {confirmedEmpty ? (
-          <span className="text-caption text-muted-foreground">
-            {t("shell.projectDirectory.emptyAll")}
-          </span>
-        ) : null}
-      </div>
-      {actor !== "" ? (
-        <CreateProjectForm
-          actor={actor}
-          token={session.token ?? undefined}
-          onSubmitted={onSubmitted}
-          embedded
-          quickStart
-        />
-      ) : (
-        <Empty>{t("shell.bootstrap.missingActor")}</Empty>
-      )}
-    </section>
-  );
+  const hasExistingProjects =
+    directory.isSuccess &&
+    directory.data.ok === true &&
+    directory.data.dto.projects.length > 0;
+  const showInlineCreate = !hasExistingProjects || createExpanded;
 
   return (
     <div
       className={
-        confirmedEmpty
-          ? "mx-auto flex w-full max-w-[38rem] flex-col gap-ui-4 py-ui-4"
-          : "mx-auto flex w-full max-w-[54rem] flex-col gap-ui-4 py-ui-3"
+        hasExistingProjects
+          ? "mx-auto my-auto flex w-full max-w-[42rem] flex-col gap-ui-3 py-ui-3"
+          : "mx-auto my-auto flex w-full max-w-[34rem] flex-col gap-ui-3 py-ui-4"
       }
     >
-      <header className="flex flex-col gap-ui-1 border-b border-solid border-border pb-ui-3">
-        <h1 className="m-0 text-display font-semibold tracking-[-0.02em] text-foreground">
-          {t("shell.bootstrap.title")}
-        </h1>
-        <p className="m-0 text-small text-muted-foreground">
-          {t("shell.bootstrap.description")}
-        </p>
-      </header>
+      <h1 className="sr-only">{t("shell.bootstrap.title")}</h1>
 
-      {confirmedEmpty ? (
-        createSection
-      ) : (
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(22rem,1.08fr)] items-start gap-ui-4 max-[56rem]:grid-cols-1">
-          <section className="flex min-w-0 flex-col gap-ui-2 rounded-md border border-solid border-border bg-card p-ui-3">
-            <h2 className="m-0 border-b border-solid border-border pb-ui-2 text-title font-semibold text-foreground">
-              {t("shell.bootstrap.existingProjects")}
-            </h2>
-            <ProjectDirectoryList />
-          </section>
-          {createSection}
+      <section className="flex min-w-0 flex-col gap-ui-4 rounded-lg border border-solid border-border/65 bg-card p-6 shadow-card max-[47.99rem]:p-ui-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-solid border-border/60 pb-3">
+          <h2 className="m-0 text-title font-semibold tracking-[-0.015em] text-foreground">
+            {confirmedEmpty || directory.isError
+              ? t("shell.bootstrap.newProject")
+              : t("shell.bootstrap.existingProjects")}
+          </h2>
+          {confirmedEmpty ? (
+            <span className="text-caption text-subtle">
+              {t("shell.projectDirectory.emptyAll")}
+            </span>
+          ) : hasExistingProjects ? (
+            <Button
+              type="button"
+              variant={createExpanded ? "quiet" : "primary"}
+              aria-expanded={createExpanded}
+              onClick={() => setCreateExpanded((prev) => !prev)}
+            >
+              {createExpanded ? (
+                t("shell.projectSwitcher.collapseNewProject")
+              ) : (
+                <>
+                  <Icon name="folder-open" size={14} />
+                  <span>{t("shell.bootstrap.newProject")}</span>
+                </>
+              )}
+            </Button>
+          ) : null}
         </div>
-      )}
+
+        {showInlineCreate ? (
+          <div
+            key="inline-create"
+            className={
+              hasExistingProjects
+                ? "border-b border-solid border-border/60 pb-ui-4"
+                : undefined
+            }
+          >
+            {actor !== "" ? (
+              <CreateProjectForm
+                actor={actor}
+                token={session.token ?? undefined}
+                onSubmitted={onSubmitted}
+                embedded
+                quickStart={!hasExistingProjects}
+              />
+            ) : (
+              <Empty>{t("shell.bootstrap.missingActor")}</Empty>
+            )}
+          </div>
+        ) : null}
+
+        {confirmedEmpty || directory.isError ? null : <ProjectDirectoryList />}
+      </section>
     </div>
   );
 }

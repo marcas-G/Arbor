@@ -1,107 +1,104 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { formatRoute, navigate, type Route } from "../api/router.js";
+import { navigate, type Route } from "../api/router.js";
 import { Icon } from "../components/Icon.js";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { useSession } from "../session/SessionContext.js";
-import { handleNavLinkClick, NAV_ITEMS } from "./navItems.js";
+import { useStudio } from "../studio/StudioContext.js";
 import styles from "./shell.styles.js";
 
-export function MobileTabbar({ route }: { readonly route: Route | null }) {
+export function MobileTabbar({
+  route,
+  onOpenProjects,
+}: {
+  readonly route: Route | null;
+  readonly onOpenProjects?: (() => void) | undefined;
+}) {
   const { t } = useI18n();
   const session = useSession();
-  const queryClient = useQueryClient();
+  const studio = useStudio();
   if (session.token === null) {
     return null;
   }
-  const tabs = NAV_ITEMS.filter(
-    (item) => item.key !== "usage" && item.key !== "settings",
-  );
-  const moreActive =
-    route !== null && (route.name === "usage" || route.name === "settings");
+
+  const isChatActive =
+    route?.name === "workbench" &&
+    (studio.studioMode === "stream" || studio.studioMode === "split");
+  const isGraphActive =
+    route?.name === "workbench" && studio.studioMode === "graph";
+  const isInboxActive =
+    route?.name === "workbench" && studio.studioMode === "inbox";
+
+  const openWorkbenchMode = (mode: "stream" | "graph" | "inbox"): void => {
+    if (route === null) return;
+    if (route.name !== "workbench") {
+      navigate({ name: "workbench", projectId: route.projectId });
+    }
+    studio.setStudioMode(mode);
+  };
+
   return (
     <nav
       className={styles.tabbar}
       aria-label={t("shell.brand.mobileNavAriaLabel")}
     >
-      {tabs.map((item) => {
-        const targetRoute =
-          route !== null ? item.toRoute(route.projectId) : null;
-        const active = route !== null && item.match(route);
-        return (
-          <a
-            key={item.key}
-            href={targetRoute !== null ? formatRoute(targetRoute) : undefined}
-            className={cn(
-              styles.tabItem,
-              "no-underline",
-              active ? styles.tabItemActive : "",
-              targetRoute === null ? "pointer-events-none opacity-45" : "",
-            )}
-            aria-disabled={targetRoute === null ? "true" : undefined}
-            aria-current={active ? "page" : undefined}
-            onClick={(event) => handleNavLinkClick(event, targetRoute)}
-          >
-            <Icon name={item.icon} size={18} />
-            <span>{t(item.labelKey)}</span>
-          </a>
-        );
-      })}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            className={cn(
-              styles.tabItem,
-              moreActive ? styles.tabItemActive : "",
-            )}
-            data-active={moreActive ? "true" : undefined}
-          >
-            <Icon name="more" size={18} />
-            <span>{t("shell.nav.more")}</span>
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          side="top"
-          align="end"
-          aria-label={t("shell.nav.more")}
-        >
-          <DropdownMenuItem
-            disabled={route === null}
-            onSelect={() => {
-              if (route !== null)
-                navigate({ name: "usage", projectId: route.projectId });
-            }}
-          >
-            {t("shell.nav.usage")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={route === null}
-            onSelect={() => {
-              if (route !== null)
-                navigate({ name: "settings", projectId: route.projectId });
-            }}
-          >
-            {t("shell.nav.settings")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              void queryClient.invalidateQueries({ queryKey: ["view"] });
-            }}
-          >
-            {t("shell.nav.refreshData")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={session.clearSession}>
-            {t("shell.session.disconnect")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <button
+        type="button"
+        disabled={route === null}
+        className={cn(
+          styles.tabItem,
+          isChatActive && styles.tabItemActive,
+          route === null && "pointer-events-none opacity-45",
+        )}
+        aria-current={isChatActive ? "page" : undefined}
+        onClick={() => openWorkbenchMode("stream")}
+      >
+        <Icon name="conversation" size={18} />
+        <span>{t("studio.streamChat")}</span>
+      </button>
+      <button
+        type="button"
+        disabled={route === null}
+        className={cn(
+          styles.tabItem,
+          isGraphActive && styles.tabItemActive,
+          route === null && "pointer-events-none opacity-45",
+        )}
+        aria-current={isGraphActive ? "page" : undefined}
+        onClick={() => openWorkbenchMode("graph")}
+      >
+        <Icon name="tree" size={18} />
+        <span>{t("studio.modeGraph")}</span>
+      </button>
+      <button
+        type="button"
+        disabled={route === null}
+        className={cn(
+          styles.tabItem,
+          isInboxActive && styles.tabItemActive,
+          route === null && "pointer-events-none opacity-45",
+        )}
+        aria-current={isInboxActive ? "page" : undefined}
+        onClick={() => openWorkbenchMode("inbox")}
+      >
+        <Icon name="inbox" size={18} />
+        <span>{t("studio.modeInbox")}</span>
+      </button>
+      <button
+        type="button"
+        className={styles.tabItem}
+        onClick={() => onOpenProjects?.()}
+      >
+        <Icon name="folder-open" size={18} />
+        <span>{t("shell.projectSwitcher.projectCenter")}</span>
+      </button>
+      <button
+        type="button"
+        className={styles.tabItem}
+        onClick={() => studio.setSettingsModalOpen(true)}
+      >
+        <Icon name="settings" size={18} />
+        <span>{t("shell.nav.settings")}</span>
+      </button>
     </nav>
   );
 }

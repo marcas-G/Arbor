@@ -1,5 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useContext, useId, useMemo, useState } from "react";
+import {
+  type FormEvent,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import {
   fetchHostExternalServices,
   fetchHostModelsConfig,
@@ -18,53 +25,25 @@ import {
   PROTOCOL_PRESETS,
   type ProviderPresetId,
 } from "../../api/modelCatalog.js";
+import {
+  requestModelSetupDialog,
+  subscribeModelConfigured,
+} from "../../api/modelConfigurationEvents.js";
 import { Badge } from "../../components/Badge.js";
-import { Card } from "../../components/Card.js";
 import { MonoText } from "../../components/MonoText.js";
 import { Button } from "../../components/ui/button.js";
 import { Checkbox } from "../../components/ui/checkbox.js";
 import { Input } from "../../components/ui/input.js";
 import { Select } from "../../components/ui/select.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
-import type { MessageKey } from "../../i18n/types.js";
 import { SessionContext } from "../../session/SessionContext.js";
+import {
+  modelErrorKey,
+  presetLabelKey,
+  protocolLabelKey,
+} from "./modelServicesLabels.js";
 import { OutboundServicesSection } from "./OutboundServicesSection.js";
 import styles from "./settings.styles.js";
-
-const protocolLabelKey: Readonly<Record<ModelProtocolFamily, MessageKey>> = {
-  "openai-responses": "settings.modelServices.protocols.openaiResponses",
-  "anthropic-messages": "settings.modelServices.protocols.anthropicMessages",
-  "google-gemini": "settings.modelServices.protocols.googleGemini",
-};
-
-const presetLabelKey: Readonly<Record<ProviderPresetId, MessageKey>> = {
-  openai: "settings.modelServices.presets.openai",
-  xai: "settings.modelServices.presets.xai",
-  volcengine: "settings.modelServices.presets.volcengine",
-  "azure-foundry": "settings.modelServices.presets.azureFoundry",
-  vllm: "settings.modelServices.presets.vllm",
-  anthropic: "settings.modelServices.presets.anthropic",
-  deepseek: "settings.modelServices.presets.deepseek",
-  qwen: "settings.modelServices.presets.qwen",
-  zhipu: "settings.modelServices.presets.zhipu",
-  kimi: "settings.modelServices.presets.kimi",
-  minimax: "settings.modelServices.presets.minimax",
-  openrouter: "settings.modelServices.presets.openrouter",
-  custom: "settings.modelServices.presets.custom",
-};
-
-const modelErrorKey: Readonly<Record<string, MessageKey>> = {
-  "model-setup/authentication-failed":
-    "shell.modelSetup.errors.authenticationFailed",
-  "model-setup/provider-rejected": "shell.modelSetup.errors.providerRejected",
-  "model-setup/connection-failed": "shell.modelSetup.errors.connectionFailed",
-  "model-setup/invalid-endpoint": "shell.modelSetup.errors.invalidEndpoint",
-  "model-setup/invalid-input": "shell.modelSetup.errors.invalidInput",
-  "model-setup/local-configuration-required":
-    "settings.modelServices.gate.localConfigurationRequired",
-  "local-configuration-required":
-    "settings.modelServices.gate.localConfigurationRequired",
-};
 
 type EditorMode =
   | { readonly kind: "closed" }
@@ -128,12 +107,18 @@ export function ModelServicesPanel({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-
   const refreshAll = () => {
     void modelsQuery.refetch();
     void websearchQuery.refetch();
     void externalServicesQuery.refetch();
   };
+  useEffect(() => {
+    return subscribeModelConfigured(() => {
+      void modelsQuery.refetch();
+      void websearchQuery.refetch();
+      void externalServicesQuery.refetch();
+    });
+  }, [modelsQuery, websearchQuery, externalServicesQuery]);
 
   const openAddEditor = () => {
     setEditor({ kind: "add" });
@@ -270,14 +255,25 @@ export function ModelServicesPanel({
       className={styles.section}
       aria-label={t("settings.modelServices.panel.ariaLabel")}
     >
-      <div>
-        <h2 className={styles.sectionTitle}>
-          {t("settings.modelServices.panel.title")}
-        </h2>
-        <p className={styles.note}>{t("settings.modelServices.panel.intro")}</p>
+      <div className="flex items-start justify-between gap-3 border-0 border-b border-solid border-border/60 pr-11 pb-3.5">
+        <div>
+          <h2 className={styles.sectionTitle}>
+            {t("settings.modelServices.panel.title")}
+          </h2>
+          <p className={styles.note}>
+            {t("settings.modelServices.panel.intro")}
+          </p>
+        </div>
+        {modelsData?.ok === true &&
+        modelsData.mode === "multi-model" &&
+        editor.kind === "closed" ? (
+          <Button variant="primary" onClick={openAddEditor}>
+            {t("settings.modelServices.panel.addDeploymentButton")}
+          </Button>
+        ) : null}
       </div>
 
-      <Card>
+      <div className="rounded-lg border border-solid border-border/65 bg-card p-4">
         <div className="flex flex-col gap-ui-3">
           {statusBanner !== null ? (
             <div
@@ -312,42 +308,59 @@ export function ModelServicesPanel({
             </div>
           ) : modelsData.mode === "legacy-single-model" ? (
             <div className="flex flex-col gap-ui-3">
-              <div className="rounded-sm border border-solid border-border bg-surface-subtle p-ui-3 text-small text-muted-foreground">
-                {t("settings.modelServices.panel.legacySingleModelBanner")}
-              </div>
               {modelsData.configured && modelsData.activeModel !== null ? (
-                <div className="flex flex-wrap items-center justify-between gap-ui-2 rounded-sm border border-solid border-border bg-card p-ui-3">
-                  <div className="flex flex-wrap items-center gap-ui-2">
-                    <Badge tone="leaf">
-                      {t("settings.modelServices.panel.activeBadge")}
-                    </Badge>
-                    <MonoText>{modelsData.activeModel}</MonoText>
-                    {modelsData.qualification !== null ? (
-                      <Badge
-                        tone={
-                          modelsData.qualification === "Verified"
-                            ? "leaf"
-                            : "attention"
-                        }
-                      >
-                        {modelsData.qualification === "Verified"
-                          ? t(
-                              "settings.modelServices.qualification.verifiedBadge",
-                            )
-                          : t(
-                              "settings.modelServices.qualification.experimentalBadge",
-                            )}
+                <div className="flex flex-wrap items-center justify-between gap-ui-3">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-ui-2">
+                      <MonoText>{modelsData.activeModel}</MonoText>
+                      <Badge tone="leaf">
+                        {t("settings.modelServices.panel.activeBadge")}
                       </Badge>
-                    ) : null}
+                      {modelsData.qualification === "Experimental" ? (
+                        <Badge tone="attention">
+                          {t(
+                            "settings.modelServices.qualification.experimentalBadge",
+                          )}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+                      {modelsData.qualification === "Verified" ? (
+                        <>
+                          <span>
+                            {t(
+                              "settings.modelServices.qualification.verifiedBadge",
+                            )}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      ) : null}
+                      <span>
+                        {t("settings.modelServices.panel.keyConfiguredBadge")}
+                      </span>
+                    </div>
                   </div>
-                  <Badge tone="muted">
-                    {t("settings.modelServices.panel.keyConfiguredBadge")}
-                  </Badge>
+                  <Button
+                    type="button"
+                    variant="quiet"
+                    onClick={() => requestModelSetupDialog("manual")}
+                  >
+                    {t("settings.modelServices.panel.editDeploymentButton")}
+                  </Button>
                 </div>
               ) : (
-                <p className="m-0 text-small text-muted-foreground">
-                  {t("settings.modelServices.panel.unconfiguredNotice")}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-ui-2">
+                  <p className="m-0 text-small text-muted-foreground">
+                    {t("settings.modelServices.panel.unconfiguredNotice")}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => requestModelSetupDialog("manual")}
+                  >
+                    {t("settings.modelServices.gate.openModelSetupAction")}
+                  </Button>
+                </div>
               )}
             </div>
           ) : (
@@ -357,59 +370,37 @@ export function ModelServicesPanel({
                   {t("settings.modelServices.panel.unconfiguredNotice")}
                 </p>
               ) : (
-                <ul className="m-0 flex list-none flex-col gap-ui-2 p-0">
+                <ul className="m-0 flex list-none flex-col divide-y divide-border/60 p-0">
                   {modelsData.deployments.map((dep) => {
                     const isChecking =
                       busyAction === `check:${dep.deploymentId}`;
                     return (
                       <li
                         key={dep.deploymentId}
-                        className="flex flex-col gap-ui-2 rounded-sm border border-solid border-border bg-surface-subtle p-ui-3"
+                        className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-ui-2">
                           <div className="flex flex-wrap items-center gap-ui-2">
                             {dep.label !== null ? (
-                              <strong className="font-sans text-small text-foreground">
+                              <strong className="font-sans text-small font-medium text-foreground">
                                 {dep.label}
                               </strong>
                             ) : null}
                             <MonoText>{dep.model}</MonoText>
                             {dep.isDefault ? (
-                              <Badge tone="leaf">
+                              <span className="font-sans text-caption font-medium text-primary">
+                                ·{" "}
                                 {t("settings.modelServices.panel.activeBadge")}
+                              </span>
+                            ) : null}
+                            {!dep.hasConfiguredKey ? (
+                              <Badge tone="danger">
+                                {t(
+                                  "settings.modelServices.panel.keyMissingBadge",
+                                )}
                               </Badge>
                             ) : null}
-                            <Badge
-                              tone={
-                                dep.qualification === "Verified"
-                                  ? "leaf"
-                                  : "attention"
-                              }
-                            >
-                              {dep.qualification === "Verified"
-                                ? t(
-                                    "settings.modelServices.qualification.verifiedBadge",
-                                  )
-                                : t(
-                                    "settings.modelServices.qualification.experimentalBadge",
-                                  )}
-                            </Badge>
-                            <Badge
-                              tone={dep.hasConfiguredKey ? "muted" : "danger"}
-                            >
-                              {dep.hasConfiguredKey
-                                ? t(
-                                    "settings.modelServices.panel.keyConfiguredBadge",
-                                  )
-                                : t(
-                                    "settings.modelServices.panel.keyMissingBadge",
-                                  )}
-                            </Badge>
-                            {dep.lastCheckStatus === "ok" ? (
-                              <Badge tone="sky">
-                                {t("settings.modelServices.panel.checkOkBadge")}
-                              </Badge>
-                            ) : dep.lastCheckStatus === "failed" ? (
+                            {dep.lastCheckStatus === "failed" ? (
                               <Badge tone="danger">
                                 {t(
                                   "settings.modelServices.panel.checkFailedBadge",
@@ -478,10 +469,47 @@ export function ModelServicesPanel({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-ui-2 text-caption text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
                           <span>{t(protocolLabelKey[dep.protocol])}</span>
-                          <span>·</span>
+                          <span aria-hidden="true">·</span>
                           <MonoText>{dep.endpoint}</MonoText>
+                          {dep.qualification === "Verified" ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-accent-foreground">
+                                {t(
+                                  "settings.modelServices.qualification.verifiedBadge",
+                                )}
+                              </span>
+                            </>
+                          ) : dep.qualification === "Experimental" ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {t(
+                                  "settings.modelServices.qualification.experimentalBadge",
+                                )}
+                              </span>
+                            </>
+                          ) : null}
+                          {dep.hasConfiguredKey ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {t(
+                                  "settings.modelServices.panel.keyConfiguredBadge",
+                                )}
+                              </span>
+                            </>
+                          ) : null}
+                          {dep.lastCheckStatus === "ok" ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-sky">
+                                {t("settings.modelServices.panel.checkOkBadge")}
+                              </span>
+                            </>
+                          ) : null}
                         </div>
                       </li>
                     );
@@ -489,18 +517,12 @@ export function ModelServicesPanel({
                 </ul>
               )}
 
-              {editor.kind === "closed" ? (
-                <div>
-                  <Button variant="primary" onClick={openAddEditor}>
-                    {t("settings.modelServices.panel.addDeploymentButton")}
-                  </Button>
-                </div>
-              ) : (
+              {editor.kind === "closed" ? null : (
                 <form
                   onSubmit={(event) => {
                     void handleSaveDeployment(event);
                   }}
-                  className="flex flex-col gap-ui-3 rounded-md border border-solid border-border bg-card p-ui-4"
+                  className="flex flex-col gap-ui-3 border-t border-solid border-border/60 pt-ui-4"
                 >
                   <div className="flex items-center justify-between gap-ui-2">
                     <h3 className="m-0 font-sans text-body font-semibold text-foreground">
@@ -744,7 +766,7 @@ export function ModelServicesPanel({
             </div>
           )}
         </div>
-      </Card>
+      </div>
 
       <OutboundServicesSection
         models={modelsData}

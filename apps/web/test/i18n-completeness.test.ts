@@ -99,6 +99,7 @@ describe("PR-2 i18n dictionary completeness & terminology", () => {
       "problems",
       "settings",
       "devtoolsOps",
+      "studio",
     ] as const;
     expect(Object.keys(zhCNMessages).sort()).toEqual([...modules].sort());
     expect(Object.keys(enMessages).sort()).toEqual([...modules].sort());
@@ -423,7 +424,7 @@ describe("PR-2 exhaustive @arbor/api-contracts enum maps", () => {
     expect(ATTENTION_SOURCES_LIST).toHaveLength(19);
   });
 
-  it("falls back safely on unknown future enum values with muted badge and raw value in technical details", () => {
+  it("falls back safely on unknown future enum values with muted badge and raw value in title", () => {
     const resolved = resolveEnumLabel(
       WORK_LIFECYCLE_MAP,
       "FuturePaused",
@@ -448,8 +449,8 @@ describe("PR-2 exhaustive @arbor/api-contracts enum maps", () => {
     );
     const badge = screen.getByText("未知状态");
     expect(badge.className).toContain("arbor-badge-muted");
-    expect(screen.getByText("技术详情")).toBeTruthy();
-    expect(screen.getByText("FuturePaused")).toBeTruthy();
+    expect(screen.getByTitle("FuturePaused")).toBeTruthy();
+    expect(screen.queryByText("技术详情")).toBeNull();
     unmount();
 
     localStorage.setItem(LOCALE_STORAGE_KEY, "en");
@@ -464,11 +465,10 @@ describe("PR-2 exhaustive @arbor/api-contracts enum maps", () => {
         }),
       ),
     );
-    expect(screen.getByText("Unknown Status").className).toContain(
-      "arbor-badge-muted",
-    );
-    expect(screen.getByText("Technical Details")).toBeTruthy();
-    expect(screen.getByText("FuturePaused")).toBeTruthy();
+    const enBadge = screen.getByText("Unknown Status");
+    expect(enBadge.className).toContain("arbor-badge-muted");
+    expect(screen.getByTitle("FuturePaused")).toBeTruthy();
+    expect(screen.queryByText("Technical Details")).toBeNull();
   });
 });
 
@@ -531,7 +531,7 @@ describe("PR-2 I18nProvider & TimeText dynamic switching", () => {
 });
 
 describe("PR-2 TechnicalIdChip", () => {
-  it("renders compact pill, copies full id via clipboard, and reveals full id & details inside <details>", async () => {
+  it("renders compact pill with full id in title and copies full id via clipboard without technical-details expander", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -555,11 +555,7 @@ describe("PR-2 TechnicalIdChip", () => {
     const copyButton = screen.getByRole("button", { name: /复制/ });
     fireEvent.click(copyButton);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(fullId));
-
-    const summary = screen.getByText("技术详情");
-    fireEvent.click(summary);
-    expect(screen.getByText(fullId)).toBeTruthy();
-    expect(screen.getByText("4")).toBeTruthy();
+    expect(screen.queryByText("技术详情")).toBeNull();
   });
 });
 

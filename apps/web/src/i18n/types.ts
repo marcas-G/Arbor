@@ -1,9 +1,15 @@
 import type { DevtoolsOpsMessages } from "./devtoolsOpsTypes.js";
 import type { ModelServicesMessages } from "./modelServicesTypes.js";
 import type { PermissionsSelfHealMessages } from "./permissionsSelfHealTypes.js";
+import type { StudioMessages } from "./studioTypes.js";
 import type { ViewsMessages } from "./viewsTypes.js";
 
-export type { DevtoolsOpsMessages, ModelServicesMessages, ViewsMessages };
+export type {
+  DevtoolsOpsMessages,
+  ModelServicesMessages,
+  StudioMessages,
+  ViewsMessages,
+};
 export type Locale = "zh-CN" | "en";
 
 export const LOCALE_STORAGE_KEY = "arbor.locale.v1";
@@ -53,7 +59,7 @@ export interface ShellMessages {
     readonly projectCenter: string;
     readonly newProject: string;
     readonly newProjectSubtitle: string;
-    readonly backToList: string;
+    readonly collapseNewProject: string;
     readonly sessionUnavailable: string;
   };
   readonly projectDirectory: {
@@ -168,6 +174,7 @@ export interface GovernanceMessages {
     readonly DecideSandboxPolicy: string;
     readonly AuthorizeWorkspaceSandbox: string;
     readonly RevokeWorkspaceSandboxAuthorization: string;
+    readonly SetWorkspacePermissionMode: string;
     readonly RevokePermission: string;
     readonly SubmitHumanMessage: string;
     readonly ResumeConversationResponse: string;
@@ -298,8 +305,6 @@ export interface GovernanceMessages {
     readonly createNamePlaceholderQuick: string;
     readonly createNamePlaceholder: string;
     readonly createLocationLegend: string;
-    readonly createUnboundNotice: string;
-    readonly createUnboundCheckbox: string;
     readonly createDirFailedFallback: string;
     readonly createFilesLegend: string;
     readonly createLoadingProfiles: string;
@@ -307,7 +312,6 @@ export interface GovernanceMessages {
     readonly createProfilesError: string;
     readonly createProfileAvailable: string;
     readonly createProfileUnavailable: string;
-    readonly createConversationOnly: string;
     readonly createNoProfilesHint: string;
     readonly createSelectProfileHint: string;
     readonly createStaleDirectory: string;
@@ -539,6 +543,7 @@ export interface Messages {
   readonly problems: ProblemsMessages;
   readonly settings: SettingsMessages;
   readonly devtoolsOps: DevtoolsOpsMessages;
+  readonly studio: StudioMessages;
 }
 
 type DotPath<T> = T extends string

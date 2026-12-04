@@ -14,8 +14,8 @@ export function GateShell({
   return (
     <main className="grid min-h-dvh w-full place-items-center bg-background px-ui-4 py-ui-6 text-foreground">
       <div className={cn("flex w-full flex-col gap-ui-3", maxWidthClass)}>
-        <div className="flex items-center gap-ui-2 border-b border-solid border-border pb-ui-2">
-          <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground">
+        <div className="flex items-center gap-ui-2 border-b border-solid border-border/65 pb-ui-3">
+          <span className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-sm border border-solid border-primary/20 bg-accent text-accent-foreground">
             <Icon name="leaf" size={13} />
           </span>
           <strong className="font-sans text-body font-semibold tracking-tight text-foreground">

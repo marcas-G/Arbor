@@ -116,7 +116,7 @@ describe("contextual file permission", () => {
     expect(requests[1]?.commandId).toBe(requests[0]?.commandId);
     expect(requests[1]?.payload).toEqual(requests[0]?.payload);
     expect(screen.getByRole("status").textContent).toContain(
-      "授权本身不会自动重试",
+      "授权不会自动重试",
     );
     expect(fetch).toHaveBeenCalledTimes(2);
   });

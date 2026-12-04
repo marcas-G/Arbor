@@ -198,17 +198,11 @@ export function LocalPreviewCard({
         </p>
       )}
       {effectivePorts.length === 0 ? (
-        <p
-          className={
-            compact
-              ? "m-0 text-caption text-muted-foreground"
-              : "m-0 rounded-sm border border-dashed border-border px-ui-3 py-ui-2 text-small text-muted-foreground"
-          }
-        >
+        <p className="m-0 text-caption text-muted-foreground">
           {t("devtoolsOps.preview.emptyPorts")}
         </p>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-ui-2 p-0">
+        <ul className="m-0 flex list-none flex-col divide-y divide-border/60 p-0">
           {effectivePorts.map((port) => {
             const liveActive = port.enabled && activeExecutionPresent;
             const safeUrl = liveActive
@@ -221,7 +215,7 @@ export function LocalPreviewCard({
             return (
               <li
                 key={port.internalPort}
-                className="flex flex-col gap-ui-2 rounded-md border border-solid border-border bg-surface-subtle p-ui-3"
+                className="flex flex-col gap-ui-2 py-2.5 first:pt-0 last:pb-0"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -293,9 +287,9 @@ export function LocalPreviewCard({
     return (
       <section
         aria-label={t("devtoolsOps.preview.cardTitle")}
-        className="flex flex-col gap-ui-2 rounded-md border border-solid border-border bg-card p-ui-3"
+        className="flex flex-col gap-ui-2"
       >
-        <strong className="font-sans text-small font-semibold text-foreground">
+        <strong className="font-sans text-caption font-semibold text-muted-foreground">
           {t("devtoolsOps.preview.cardTitle")}
         </strong>
         {body}

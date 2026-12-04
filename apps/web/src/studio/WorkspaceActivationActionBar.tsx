@@ -1,0 +1,238 @@
+import type { AttentionRow } from "@arbor/api-contracts";
+import { useQueryClient } from "@tanstack/react-query";
+import { useContext, useEffect, useState } from "react";
+import {
+  activateWorkspaceResourcesApi,
+  fetchWorkspaceActivationStatus,
+  type WorkspaceActivationStatusDto,
+} from "../api/workspaceFilesFinops.js";
+import { Button } from "../components/Button.js";
+import { Icon } from "../components/Icon.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import { SessionContext } from "../session/SessionContext.js";
+
+export const BOILERPLATE_ACTIVATION_SUMMARY =
+  "Project resource activation is pending; file actions are unavailable.";
+
+export function formatAttentionRowSummary(
+  row: Pick<AttentionRow, "source" | "summaryRef" | "targetWorkspaceId">,
+  t: ReturnType<typeof useI18n>["t"],
+  options?: {
+    readonly workspaceName?: string | undefined;
+    readonly isChildWorkspace?: boolean | undefined;
+  },
+): string {
+  if (
+    row.source === "WorkspaceResourceActivationPending" &&
+    row.summaryRef === BOILERPLATE_ACTIVATION_SUMMARY
+  ) {
+    if (options?.isChildWorkspace === true && options.workspaceName) {
+      return t("views.attentionPage.activationPendingSummaryChild", {
+        name: options.workspaceName,
+      });
+    }
+    return t("views.attentionPage.activationPendingSummaryRoot");
+  }
+  return row.summaryRef;
+}
+
+export function ChildWorkspaceActivationBar({
+  workspaceId,
+  workspaceName,
+  onRefresh,
+}: {
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly onRefresh: () => void;
+}) {
+  const { t } = useI18n();
+  const session = useContext(SessionContext);
+  const queryClient = useQueryClient();
+  const [statusInfo, setStatusInfo] =
+    useState<WorkspaceActivationStatusDto | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionFailed, setActionFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setActionFailed(false);
+    void fetchWorkspaceActivationStatus(
+      workspaceId,
+      session?.token,
+      controller.signal,
+    ).then((info) => {
+      if (!controller.signal.aborted && info !== null) {
+        setStatusInfo(info);
+      }
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [workspaceId, session?.token]);
+
+  const runActivation = async (createMissing: boolean): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setActionFailed(false);
+    const updated = await activateWorkspaceResourcesApi(
+      workspaceId,
+      createMissing,
+      session?.token,
+    );
+    setBusy(false);
+    if (updated !== null) {
+      setStatusInfo(updated);
+      if (createMissing && updated.status !== "Active") {
+        setActionFailed(true);
+      }
+    } else if (createMissing) {
+      setActionFailed(true);
+    }
+    onRefresh();
+    void queryClient.invalidateQueries({ queryKey: ["view"] });
+  };
+
+  const bannerText =
+    statusInfo?.displayPath != null && !statusInfo.existsOnDisk
+      ? t("views.attentionPage.childActivationMissingDirBanner", {
+          name: workspaceName,
+          path: statusInfo.displayPath,
+        })
+      : t("views.attentionPage.childActivationPendingBanner", {
+          name: workspaceName,
+        });
+
+  const canProvisionOrActivate =
+    statusInfo === null ||
+    statusInfo.existsOnDisk ||
+    statusInfo.canCreateMissingDirectory;
+
+  const primaryLabel = busy
+    ? t("views.attentionPage.activatingWorkspace")
+    : statusInfo?.existsOnDisk === true
+      ? t("views.attentionPage.activateWorkspaceNow")
+      : t("views.attentionPage.createDirAndActivate");
+
+  return (
+    <section
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-0 border-b border-solid border-border/65 bg-surface-subtle/75 px-ui-4 py-1 text-caption"
+      aria-label={t("views.attentionPage.title")}
+      data-testid="child-workspace-activation-bar"
+    >
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="inline-flex shrink-0 text-attention">
+          <Icon name="folder" size={13} />
+        </span>
+        <p className="m-0 text-caption text-foreground" role="status">
+          {bannerText}
+        </p>
+        {actionFailed ? (
+          <span className="text-caption text-danger">
+            {t("views.attentionPage.activationActionFailed")}
+          </span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {canProvisionOrActivate ? (
+          <Button
+            variant="primary"
+            disabled={busy}
+            className="min-h-6 h-6 px-2.5 py-0 text-caption"
+            onClick={() => {
+              void runActivation(statusInfo?.existsOnDisk !== true);
+            }}
+          >
+            {primaryLabel}
+          </Button>
+        ) : null}
+        <Button
+          variant="quiet"
+          disabled={busy}
+          className="min-h-6 h-6 px-2 py-0 text-caption"
+          onClick={() => {
+            void runActivation(false);
+          }}
+        >
+          {t("views.workbench.refreshStatus")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+export function InlineWorkspaceActivateButton({
+  workspaceId,
+  onActivated,
+}: {
+  readonly workspaceId: string;
+  readonly onActivated: () => void;
+}) {
+  const { t } = useI18n();
+  const session = useContext(SessionContext);
+  const [statusInfo, setStatusInfo] =
+    useState<WorkspaceActivationStatusDto | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchWorkspaceActivationStatus(
+      workspaceId,
+      session?.token,
+      controller.signal,
+    ).then((info) => {
+      if (!controller.signal.aborted && info !== null) {
+        setStatusInfo(info);
+      }
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [workspaceId, session?.token]);
+
+  const canAct =
+    statusInfo === null ||
+    statusInfo.existsOnDisk ||
+    statusInfo.canCreateMissingDirectory;
+  if (!canAct) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        variant="primary"
+        disabled={busy}
+        className="min-h-7 h-7 px-3 py-0 text-caption"
+        onClick={() => {
+          if (busy) return;
+          setBusy(true);
+          setFailed(false);
+          void activateWorkspaceResourcesApi(
+            workspaceId,
+            statusInfo?.existsOnDisk !== true,
+            session?.token,
+          ).then((updated) => {
+            setBusy(false);
+            if (updated !== null && updated.status === "Active") {
+              onActivated();
+            } else {
+              if (updated !== null) setStatusInfo(updated);
+              setFailed(true);
+              onActivated();
+            }
+          });
+        }}
+      >
+        {busy
+          ? t("views.attentionPage.activatingWorkspace")
+          : statusInfo?.existsOnDisk === true
+            ? t("views.attentionPage.activateWorkspaceNow")
+            : t("views.attentionPage.createDirAndActivate")}
+      </Button>
+      {failed ? (
+        <span className="text-caption text-danger">
+          {t("views.attentionPage.activationActionFailed")}
+        </span>
+      ) : null}
+    </div>
+  );
+}

@@ -78,7 +78,7 @@ describe("command submission safety state machine", () => {
     fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
 
     await waitFor(() =>
-      expect(screen.getByText("请求结果尚未确认，表单已锁定")).toBeTruthy(),
+      expect(screen.getByText("提交结果待确认，已暂锁表单")).toBeTruthy(),
     );
 
     // All inputs and primary submit button are locked while retry-locked
@@ -92,7 +92,9 @@ describe("command submission safety state machine", () => {
     // Clicking "放弃并解锁" triggers view refetch first, shows unconfirmed notice, and unlocks inputs
     fireEvent.click(screen.getByRole("button", { name: "放弃并解锁" }));
     expect(onAbandonRefetch).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/原请求在服务端的最终结果尚未确认/u)).toBeTruthy();
+    expect(
+      screen.getByText(/请核对最新状态以确认上次提交是否生效/u),
+    ).toBeTruthy();
     expect(decisionSelect.disabled).toBe(false);
     expect(reasonTextarea.disabled).toBe(false);
 

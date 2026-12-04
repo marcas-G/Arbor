@@ -105,7 +105,7 @@ export function StopExecutionForm({
         }}
       >
         <DialogPortal>
-          <DialogOverlay className="fixed inset-0 z-[1000] bg-foreground/30" />
+          <DialogOverlay className="arbor-scrim fixed inset-0 z-[1000] backdrop-blur-[2px]" />
           <DialogContent
             aria-describedby={undefined}
             className="fixed top-1/2 left-1/2 z-[1001] flex w-[min(28rem,calc(100vw-2rem))] -translate-1/2 flex-col gap-ui-3 rounded-lg border border-solid border-border bg-popover p-5 text-popover-foreground shadow-float"

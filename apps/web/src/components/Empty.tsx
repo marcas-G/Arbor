@@ -33,11 +33,11 @@ export function Empty({
 }) {
   return (
     <div
-      className="arbor-empty flex flex-col items-center gap-ui-2 rounded-sm border border-dashed border-border bg-surface-subtle/50 px-ui-4 py-ui-4"
+      className="arbor-empty flex flex-col items-center justify-center gap-ui-2 rounded-md bg-transparent px-ui-4 py-ui-6 text-center"
       role={action === undefined ? "status" : undefined}
       aria-live={action === undefined ? "polite" : undefined}
     >
-      <span className="arbor-empty-text text-subtle text-small not-italic">
+      <span className="arbor-empty-text text-muted-foreground text-small leading-relaxed not-italic">
         {children}
       </span>
       {action === undefined ? null : (

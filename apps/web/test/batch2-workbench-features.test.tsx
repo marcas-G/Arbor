@@ -39,13 +39,20 @@ describe("Batch 2 (Issue 213) Web UI: rich artifacts & inline diff comments", ()
     fireEvent.change(screen.getByLabelText("Line number"), {
       target: { value: "42" },
     });
-    fireEvent.change(screen.getByPlaceholderText(/Add line comment/), {
-      target: { value: "Handle empty array case" },
-    });
-    fireEvent.click(screen.getByText(/Add/));
+    fireEvent.change(
+      screen.getByPlaceholderText(/输入行级修改意见|Add line comment/),
+      {
+        target: { value: "Handle empty array case" },
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /添加批注|Add/ }));
     expect(screen.getByText(/src\/app\.ts:L42/)).toBeTruthy();
 
-    fireEvent.click(screen.getByText(/Export Review Guidance/));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /汇总为纠偏意见|Export Review Guidance/,
+      }),
+    );
     expect(onDispatch).toHaveBeenCalledWith(
       "- src/app.ts#L42: Handle empty array case",
     );

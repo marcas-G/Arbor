@@ -1,4 +1,7 @@
-import type { ConversationResponseStatus } from "@arbor/api-contracts";
+import type {
+  ConversationFailureDiagnostic,
+  ConversationResponseStatus,
+} from "@arbor/api-contracts";
 import {
   encodeExecutionEpisodeBinding,
   type ProjectId,
@@ -120,9 +123,202 @@ export const loadLatestDiagnosticsByMessage = (
     return diagnostics;
   });
 
+const parseFailureDiagnosticRow = (row: {
+  readonly settlement_json: string | null;
+  readonly model_ref: string | null;
+  readonly provider_error_kind: string | null;
+  readonly transport_metadata_json: string | null;
+  readonly provider_attempts: number | null;
+}): ConversationFailureDiagnostic | undefined => {
+  let settlementErrorKind: string | undefined;
+  let timeoutPhase: string | undefined;
+  if (
+    typeof row.settlement_json === "string" &&
+    row.settlement_json.length > 0
+  ) {
+    try {
+      const settlement = recordValue(JSON.parse(row.settlement_json));
+      const failure = recordValue(settlement?.failure);
+      const reason =
+        settlement?._tag === "Failed" && typeof failure?.reason === "string"
+          ? failure.reason
+          : undefined;
+      if (reason?.startsWith("ProviderFailure:")) {
+        settlementErrorKind = reason.slice("ProviderFailure:".length);
+      } else if (reason?.startsWith("ProviderExecutionTimedOut:")) {
+        timeoutPhase = reason.slice("ProviderExecutionTimedOut:".length);
+      }
+    } catch {
+      // Ignore malformed historical settlement payload in read-only diagnostic hint.
+    }
+  }
+
+  let safeDiagnostic: string | undefined;
+  let httpStatus: number | undefined;
+  if (
+    typeof row.transport_metadata_json === "string" &&
+    row.transport_metadata_json.length > 0
+  ) {
+    try {
+      const meta = recordValue(JSON.parse(row.transport_metadata_json));
+      if (
+        typeof meta?.safeDiagnostic === "string" &&
+        meta.safeDiagnostic.length > 0
+      ) {
+        safeDiagnostic = sanitizeSafeDiagnostic(meta.safeDiagnostic);
+      }
+      if (
+        typeof meta?.httpStatus === "number" &&
+        Number.isInteger(meta.httpStatus) &&
+        meta.httpStatus >= 100 &&
+        meta.httpStatus <= 599
+      ) {
+        httpStatus = meta.httpStatus;
+      }
+    } catch {
+      // Ignore malformed transport metadata JSON.
+    }
+  }
+  if (httpStatus === undefined && safeDiagnostic !== undefined) {
+    const httpMatch = /\bHTTP\s+(\d{3})\b|^http[-_\s:]?(\d{3})\b/iu.exec(
+      safeDiagnostic,
+    );
+    const parsed = Number(httpMatch?.[1] ?? httpMatch?.[2]);
+    if (Number.isInteger(parsed) && parsed >= 100 && parsed <= 599) {
+      httpStatus = parsed;
+    }
+  }
+
+  const providerErrorKind =
+    typeof row.provider_error_kind === "string" &&
+    row.provider_error_kind.length > 0
+      ? row.provider_error_kind
+      : settlementErrorKind;
+  const modelRef =
+    typeof row.model_ref === "string" && row.model_ref.length > 0
+      ? row.model_ref
+      : undefined;
+  const attemptsCount = Number(row.provider_attempts ?? 0);
+  const providerAttempts =
+    Number.isFinite(attemptsCount) && attemptsCount > 0
+      ? attemptsCount
+      : undefined;
+
+  if (
+    providerErrorKind === undefined &&
+    safeDiagnostic === undefined &&
+    httpStatus === undefined &&
+    timeoutPhase === undefined &&
+    modelRef === undefined &&
+    providerAttempts === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    ...(providerErrorKind === undefined ? {} : { providerErrorKind }),
+    ...(safeDiagnostic === undefined ? {} : { safeDiagnostic }),
+    ...(httpStatus === undefined ? {} : { httpStatus }),
+    ...(timeoutPhase === undefined ? {} : { timeoutPhase }),
+    ...(modelRef === undefined ? {} : { modelRef }),
+    ...(providerAttempts === undefined ? {} : { providerAttempts }),
+  };
+};
+
+export const loadConversationFailureDiagnostics = (
+  sql: Effect.Success<typeof SqlClient>,
+  rows: ReadonlyArray<Pick<ConversationJobViewRow, "message_id" | "job_state">>,
+) =>
+  Effect.gen(function* () {
+    const targetIds = [
+      ...new Set(
+        rows
+          .filter(
+            (row) =>
+              row.job_state === "NeedsAttention" ||
+              row.job_state === "RetryScheduled",
+          )
+          .map((row) => row.message_id),
+      ),
+    ];
+    if (targetIds.length === 0) {
+      return new Map<string, ConversationFailureDiagnostic>();
+    }
+    const diagRows = yield* sql.unsafe<{
+      readonly message_id: string;
+      readonly settlement_json: string | null;
+      readonly model_ref: string | null;
+      readonly provider_error_kind: string | null;
+      readonly transport_metadata_json: string | null;
+      readonly provider_attempts: number | null;
+    }>(
+      `WITH target_jobs AS (
+         SELECT
+           job.message_id,
+           COALESCE(
+             job.active_execution_id,
+             (
+               SELECT ca.execution_id
+               FROM conversation_attempts ca
+               WHERE ca.message_id = job.message_id
+               ORDER BY ca.attempt_no DESC
+               LIMIT 1
+             )
+           ) AS last_execution_id
+         FROM conversation_response_jobs job
+         WHERE job.message_id IN (${targetIds.map(() => "?").join(",")})
+       )
+       SELECT
+         tj.message_id,
+         e.settlement_json,
+         (
+           SELECT pt.model_ref
+           FROM provider_turns pt
+           WHERE pt.execution_id = tj.last_execution_id
+           ORDER BY pt.created_at DESC, pt.provider_turn_id DESC
+           LIMIT 1
+         ) AS model_ref,
+         (
+           SELECT pa.provider_error_kind
+           FROM provider_turns pt
+           JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+           WHERE pt.execution_id = tj.last_execution_id
+           ORDER BY pt.created_at DESC, pa.attempt_no DESC
+           LIMIT 1
+         ) AS provider_error_kind,
+         (
+           SELECT pa.transport_metadata_json
+           FROM provider_turns pt
+           JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+           WHERE pt.execution_id = tj.last_execution_id
+           ORDER BY pt.created_at DESC, pa.attempt_no DESC
+           LIMIT 1
+         ) AS transport_metadata_json,
+         (
+           SELECT COUNT(*)
+           FROM conversation_attempts ca
+           JOIN provider_turns pt ON pt.execution_id = ca.execution_id
+           JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+           WHERE ca.message_id = tj.message_id
+         ) AS provider_attempts
+       FROM target_jobs tj
+       LEFT JOIN executions e ON e.execution_id = tj.last_execution_id`,
+      targetIds,
+    );
+    const out = new Map<string, ConversationFailureDiagnostic>();
+    for (const row of diagRows) {
+      const parsed = parseFailureDiagnosticRow(row);
+      if (parsed !== undefined) {
+        out.set(row.message_id, parsed);
+      }
+    }
+    return out;
+  });
+
 export const responseStatusOf = (
   row: ConversationJobViewRow,
   safeDiagnostic?: string,
+  diagnostic?: ConversationFailureDiagnostic,
 ): ConversationResponseStatus | undefined => {
   const revision = Number(row.job_revision ?? 0);
   const sanitizedDiagnostic = sanitizeSafeDiagnostic(safeDiagnostic);
@@ -141,10 +337,15 @@ export const responseStatusOf = (
         state: "RetryScheduled",
         revision,
         nextEligibleAt: row.next_eligible_at ?? "",
-        safeReason: row.attention_reason ?? "Provider 暂时不可用",
+        safeReason:
+          row.attention_reason ??
+          diagnostic?.safeDiagnostic ??
+          diagnostic?.providerErrorKind ??
+          "Provider 暂时不可用",
         ...(sanitizedDiagnostic === undefined
           ? {}
           : { safeDiagnostic: sanitizedDiagnostic }),
+        ...(diagnostic === undefined ? {} : { diagnostic }),
       };
     case "NeedsAttention":
       return {
@@ -155,6 +356,7 @@ export const responseStatusOf = (
         ...(sanitizedDiagnostic === undefined
           ? {}
           : { safeDiagnostic: sanitizedDiagnostic }),
+        ...(diagnostic === undefined ? {} : { diagnostic }),
       };
     case "Answered":
       return {

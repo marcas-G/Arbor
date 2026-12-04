@@ -1,4 +1,7 @@
-import type { ConversationResponseStatus } from "@arbor/api-contracts";
+import type {
+  ConversationResponseStatus,
+  ConversationTurnTrace,
+} from "@arbor/api-contracts";
 import {
   type ExecutionSettlement,
   settlementFingerprint,
@@ -22,10 +25,12 @@ import {
   type WorkspaceDetailDeps,
 } from "@arbor/projection-runtime";
 import { Effect, Option } from "effect";
+import { loadConversationTurnTraces } from "./conversation-turn-trace.js";
 import type { buildIntegrityAndBaseReaders } from "./terminal-provider-integrity.js";
 import {
   approvedToolHashFromManifest,
   type ConversationJobViewRow,
+  loadConversationFailureDiagnostics,
   loadLatestDiagnosticsByMessage,
   type ProjectionQueryServices,
   responseStatusOf,
@@ -142,6 +147,18 @@ export const buildSecondaryViewDeps = (
             .map((row) => row.message_id);
           const diagnosticsByMessage =
             yield* loadMessageDiagnostics(diagnosticMessageIds);
+          const diagnostics = yield* loadConversationFailureDiagnostics(
+            sql,
+            rows,
+          );
+          const tracesByExecution = yield* loadConversationTurnTraces(
+            sql,
+            rows.flatMap((row) =>
+              row.job_state === "Answered" && row.response_execution_id !== null
+                ? [row.response_execution_id]
+                : [],
+            ),
+          );
           const turns: Array<{
             kind: "HumanConversationTurn" | "AssistantConversationTurn";
             messageId?: string;
@@ -149,11 +166,13 @@ export const buildSecondaryViewDeps = (
             body: string;
             occurredAt: string;
             responseStatus?: ConversationResponseStatus;
+            trace?: ConversationTurnTrace;
           }> = [];
           for (const row of rows) {
             const responseStatus = responseStatusOf(
               row,
               diagnosticsByMessage.get(row.message_id),
+              diagnostics.get(row.message_id),
             );
             turns.push({
               kind: "HumanConversationTurn",
@@ -167,12 +186,15 @@ export const buildSecondaryViewDeps = (
               row.response_updated_at !== null &&
               row.response_body !== null
             ) {
+              const executionId = row.response_execution_id ?? "";
+              const trace = tracesByExecution.get(executionId);
               turns.push({
                 kind: "AssistantConversationTurn",
-                executionId: row.response_execution_id ?? "",
+                executionId,
                 body: row.response_body,
                 occurredAt: row.response_updated_at,
                 messageId: row.message_id,
+                ...(trace === undefined ? {} : { trace }),
               });
             }
           }
@@ -274,11 +296,27 @@ export const buildSecondaryViewDeps = (
             .map((row) => row.message_id);
           const diagnosticsByMessage =
             yield* loadMessageDiagnostics(diagnosticMessageIds);
+          const diagnostics = yield* loadConversationFailureDiagnostics(
+            sql,
+            jobRows,
+          );
           const statusByMessage = new Map(
             jobRows.map((row) => [
               row.message_id,
-              responseStatusOf(row, diagnosticsByMessage.get(row.message_id)),
+              responseStatusOf(
+                row,
+                diagnosticsByMessage.get(row.message_id),
+                diagnostics.get(row.message_id),
+              ),
             ]),
+          );
+          const tracesByExecution = yield* loadConversationTurnTraces(
+            sql,
+            pageRows.flatMap((row) =>
+              row.turn_kind === "assistant" && row.execution_id !== null
+                ? [row.execution_id]
+                : [],
+            ),
           );
           const turns = pageRows.reverse().map((row) => {
             if (row.turn_kind === "human") {
@@ -291,12 +329,15 @@ export const buildSecondaryViewDeps = (
                 ...(responseStatus === undefined ? {} : { responseStatus }),
               };
             }
+            const executionId = row.execution_id ?? "";
+            const trace = tracesByExecution.get(executionId);
             return {
               kind: "AssistantConversationTurn" as const,
-              executionId: row.execution_id ?? "",
+              executionId,
               body: row.body,
               occurredAt: row.occurred_at,
               messageId: row.message_id,
+              ...(trace === undefined ? {} : { trace }),
             };
           });
           const oldestCursor: ConversationHistoryCursor | undefined =

@@ -1,0 +1,122 @@
+/* Arbor Studio V3.1 — Softened Architectural Craft motion & React Flow token bindings.
+ * Zero raw color or px font-size literals allowed outside tokens.css (EC-10). */
+
+.arbor-ui-ease {
+  transition:
+    background-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    color 150ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 150ms cubic-bezier(0.2, 0, 0, 1),
+    transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Theme-true modal & sheet backdrop scrim (prevents dark-mode light-ink whiteout) */
+.arbor-scrim {
+  background: color-mix(in srgb, var(--arbor-ink) 20%, transparent);
+}
+
+:root[data-theme="dark"] .arbor-scrim {
+  background: color-mix(in srgb, var(--arbor-rail-raised) 68%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .arbor-scrim {
+    background: color-mix(in srgb, var(--arbor-rail-raised) 68%, transparent);
+  }
+}
+
+.arbor-thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.arbor-thin-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--arbor-muted) 20%, transparent);
+  border-radius: 999px;
+}
+
+.arbor-thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--arbor-muted) 34%, transparent);
+}
+
+.arbor-thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes arborSoftBreathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes arborDepFlow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .arbor-breathe-dot {
+    animation: arborSoftBreathe 2.2s ease-in-out infinite;
+  }
+  .arbor-dep-flow path {
+    animation: arborDepFlow 1.2s linear infinite;
+  }
+}
+
+/* React Flow surface & edge harmonization with Warm Alabaster / Warm Inkstone */
+.arbor-studio-flow.react-flow {
+  --xy-background-color-default: var(--arbor-paper);
+  --xy-edge-stroke-default: color-mix(
+    in srgb,
+    var(--arbor-ink-soft) 38%,
+    var(--arbor-line)
+  );
+  --xy-edge-stroke-selected-default: var(--arbor-leaf-bright);
+  --xy-node-background-color-default: transparent;
+  --xy-node-border-default: none;
+  --xy-node-boxshadow-hover-default: none;
+  --xy-node-boxshadow-selected-default: none;
+  background-color: var(--arbor-paper);
+}
+
+.arbor-studio-flow .react-flow__node {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.arbor-studio-flow .react-flow__handle {
+  width: 6px;
+  height: 6px;
+  min-width: 6px;
+  min-height: 6px;
+  border: 1px solid var(--arbor-surface);
+  background: color-mix(in srgb, var(--arbor-ink-soft) 45%, var(--arbor-line));
+}
+
+.arbor-studio-flow .react-flow__attribution {
+  display: none;
+}
+
+/* Shiki TextMate CSS-variables theme mapped strictly to Arbor tokens */
+:root {
+  --shiki-foreground: var(--arbor-ink);
+  --shiki-background: transparent;
+  --shiki-token-constant: var(--arbor-attention);
+  --shiki-token-string: var(--arbor-branch);
+  --shiki-token-comment: var(--arbor-muted);
+  --shiki-token-keyword: var(--arbor-leaf-bright);
+  --shiki-token-parameter: var(--arbor-ink);
+  --shiki-token-function: var(--arbor-sky);
+  --shiki-token-string-expression: var(--arbor-branch);
+  --shiki-token-punctuation: var(--arbor-ink-soft);
+  --shiki-token-link: var(--arbor-sky);
+}

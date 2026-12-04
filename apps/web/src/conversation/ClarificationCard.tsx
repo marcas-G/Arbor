@@ -2,6 +2,8 @@ import type { ClarificationRequestDto } from "@arbor/api-contracts";
 import { useState } from "react";
 import { answerWorkspaceClarification } from "../api/workspaceInteractions.js";
 import { Button } from "../components/Button.js";
+import { Icon } from "../components/Icon.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 
 export function ClarificationCard({
   request,
@@ -12,6 +14,7 @@ export function ClarificationCard({
   readonly token?: string | null;
   readonly onAnswered: (updated: ClarificationRequestDto) => void;
 }) {
+  const { t } = useI18n();
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [otherText, setOtherText] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -61,15 +64,15 @@ export function ClarificationCard({
 
   return (
     <section
-      className="my-2 flex flex-col gap-3 rounded-md border border-solid border-primary/50 bg-card p-3.5 text-body"
-      aria-label="Clarification Questions"
+      className="my-2 flex flex-col gap-3 rounded-xl border border-solid border-primary/40 bg-card p-4 text-body shadow-card"
+      aria-label={t("studio.clarificationTitle")}
     >
       <header className="flex items-center justify-between gap-2">
-        <strong className="text-foreground">
-          需要确认以下细节 / Clarification Needed
+        <strong className="font-sans text-small font-semibold text-foreground">
+          {t("studio.clarificationTitle")}
         </strong>
-        <span className="font-mono text-caption text-subtle">
-          {request.questions.length} Q
+        <span className="font-mono text-caption text-subtle tabular-nums">
+          {request.questions.length}
         </span>
       </header>
       <div className="flex flex-col gap-3">
@@ -78,13 +81,13 @@ export function ClarificationCard({
           return (
             <div
               key={question.id}
-              className="flex flex-col gap-1.5 rounded border border-solid border-border/70 bg-surface-subtle/50 p-2.5"
+              className="flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-3"
             >
-              <p className="m-0 font-medium text-foreground">
+              <p className="m-0 text-small font-medium text-foreground">
                 {idx + 1}. {question.question}
                 {question.multiSelect ? (
-                  <span className="ml-1.5 font-mono text-caption text-subtle">
-                    (multi-select)
+                  <span className="ml-1.5 font-sans text-caption font-normal text-subtle">
+                    {t("studio.clarificationMultiSelect")}
                   </span>
                 ) : null}
               </p>
@@ -102,21 +105,27 @@ export function ClarificationCard({
                           question.multiSelect,
                         )
                       }
-                      className={`min-h-7 cursor-pointer rounded border border-solid px-2.5 py-1 text-left text-caption transition-colors ${
+                      className={`inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-solid px-2.5 py-1 text-left font-sans text-caption transition-colors ${
                         active
-                          ? "border-primary bg-primary/15 font-semibold text-foreground"
-                          : "border-border bg-card text-muted-foreground hover:border-primary/60"
+                          ? "border-primary bg-accent font-medium text-foreground"
+                          : "border-border/80 bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground"
                       }`}
                     >
-                      {option.recommended ? "★ " : ""}
-                      {option.label}
+                      {option.recommended ? (
+                        <Icon
+                          name="spark"
+                          size={12}
+                          className="shrink-0 text-primary"
+                        />
+                      ) : null}
+                      <span>{option.label}</span>
                     </button>
                   );
                 })}
               </div>
               <input
                 type="text"
-                placeholder="其他补充说明 / Other..."
+                placeholder={t("studio.clarificationOtherPlaceholder")}
                 value={otherText[question.id] ?? ""}
                 onChange={(e) =>
                   setOtherText((prev) => ({
@@ -124,7 +133,7 @@ export function ClarificationCard({
                     [question.id]: e.target.value,
                   }))
                 }
-                className="mt-1 rounded border border-solid border-border bg-card px-2 py-1 text-caption text-foreground"
+                className="mt-0.5 rounded-lg border border-solid border-border/80 bg-card px-2.5 py-1.5 font-sans text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               />
             </div>
           );
@@ -137,7 +146,9 @@ export function ClarificationCard({
           disabled={submitting}
           onClick={() => void handleSubmit()}
         >
-          {submitting ? "提交中…" : "提交回复 / Submit Answers"}
+          {submitting
+            ? t("studio.clarificationSubmitting")
+            : t("studio.clarificationSubmit")}
         </Button>
       </div>
     </section>

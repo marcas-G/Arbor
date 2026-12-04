@@ -287,7 +287,7 @@ describe("CreateProjectForm", () => {
     });
   });
 
-  it("requires an explicit ConversationOnly choice when no Profile is available", async () => {
+  it("retires ConversationOnly and keeps creation disabled when no directory Profile is available (v2.0 D2)", async () => {
     const onSubmitted = vi.fn();
     const fetchMock = stubFetch((url) =>
       Promise.resolve(
@@ -295,29 +295,21 @@ describe("CreateProjectForm", () => {
       ),
     );
     render(<CreateProjectForm actor="human:root" onSubmitted={onSubmitted} />);
-    const onlyConversation = await screen.findByRole("radio", {
-      name: "仅对话",
-    });
-    expect((onlyConversation as HTMLInputElement).checked).toBe(false);
-    expect(
-      screen.getByText(/不能使用文件工具，也不能完成需要文件证据的 Work/u),
-    ).toBeTruthy();
+    expect(await screen.findByText(/当前没有可用的项目目录/u)).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "仅对话" })).toBeNull();
+    expect(screen.queryByLabelText("暂不绑定文件夹")).toBeNull();
     const create = screen.getByRole("button", { name: "创建项目" });
     expect((create as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(onlyConversation);
-    expect((create as HTMLButtonElement).disabled).toBe(false);
     fireEvent.change(screen.getByLabelText("项目名称"), {
-      target: { value: "Conversation only project" },
+      target: { value: "No directory project" },
     });
-    fireEvent.click(create);
-    await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
-    const root = payloadOf(readCommandCall(fetchMock).envelope)
-      .rootWorkspace as Record<string, unknown>;
-    expect(root.resourceSelection).toEqual({ _tag: "ConversationOnly" });
-    expect(root).not.toHaveProperty("resourceBoundary");
+    expect((create as HTMLButtonElement).disabled).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => url === "/commands")).toBe(
+      false,
+    );
   });
 
-  it("keeps an unavailable Profile unselectable and does not convert it to ConversationOnly", async () => {
+  it("keeps an unavailable Profile unselectable with zero ConversationOnly fallback", async () => {
     const fetchMock = stubFetch((url) =>
       Promise.resolve(
         url === "/project-resources"
@@ -338,8 +330,7 @@ describe("CreateProjectForm", () => {
     });
     expect((unavailable as HTMLInputElement).disabled).toBe(true);
     expect((unavailable as HTMLInputElement).checked).toBe(false);
-    const onlyConversation = screen.getByRole("radio", { name: "仅对话" });
-    expect((onlyConversation as HTMLInputElement).checked).toBe(false);
+    expect(screen.queryByRole("radio", { name: "仅对话" })).toBeNull();
     expect(
       (screen.getByRole("button", { name: "创建项目" }) as HTMLButtonElement)
         .disabled,
@@ -408,7 +399,7 @@ describe("CreateProjectForm", () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => url === "/commands"),
     ).toHaveLength(1);
-    expect(screen.getByText(/transport\/unavailable/)).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "重试原请求" }));
     await waitFor(() =>
       expect(

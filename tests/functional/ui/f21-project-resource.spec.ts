@@ -57,7 +57,10 @@ test("a user selects different project paths, reopens existing directories, and 
       .getByLabel("消息")
       .fill(`请完成目标 ${localMarker}，读取 proof.txt 并独立验证。`);
     await page.getByRole("button", { name: "发送", exact: true }).click();
-    await page.getByRole("link", { name: /^待处理/u }).click();
+    await page
+      .getByRole("navigation", { name: "主导航" })
+      .getByRole("button", { name: /^待办/u })
+      .click();
     await expect(
       page.getByRole("button", { name: "批准并继续", exact: true }),
     ).toBeVisible({ timeout: 30_000 });
@@ -69,9 +72,7 @@ test("a user selects different project paths, reopens existing directories, and 
       "FUNCTIONAL_VERIFIED",
     );
 
-    await page
-      .getByRole("button", { name: "打开项目中心", exact: true })
-      .click();
+    await page.getByRole("button", { name: "切换项目", exact: true }).click();
     await expect(
       page.getByRole("dialog").getByText(existingPath, { exact: true }),
     ).toBeVisible();
@@ -79,14 +80,14 @@ test("a user selects different project paths, reopens existing directories, and 
     await page.getByLabel("项目目录", { exact: true }).fill(newPath);
     await page.getByLabel("新建此文件夹", { exact: true }).check();
     await page.getByLabel("项目名称", { exact: true }).fill("新建目录项目");
+    const beforeNewDirUrl = page.url();
     await page.getByRole("button", { name: "创建项目", exact: true }).click();
+    await expect(page).not.toHaveURL(beforeNewDirUrl);
     await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);
     expect(new URL(page.url()).pathname.split("/")[2]).not.toBe(firstProjectId);
     expect(statSync(newPath).isDirectory()).toBe(true);
 
-    await page
-      .getByRole("button", { name: "打开项目中心", exact: true })
-      .click();
+    await page.getByRole("button", { name: "切换项目", exact: true }).click();
     await page.getByRole("button", { name: "新建项目", exact: true }).click();
     await page.getByLabel("项目目录", { exact: true }).fill(existingPath);
     await page.getByRole("button", { name: "创建项目", exact: true }).click();
@@ -140,7 +141,10 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
     .getByLabel("消息")
     .fill(`请完成目标 ${marker}，读取 proof.txt 并独立验证。`);
   await page.getByRole("button", { name: "发送" }).click();
-  await page.getByRole("link", { name: /^待处理/u }).click();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: /^待办/u })
+    .click();
   await expect(page.getByRole("button", { name: "批准并继续" })).toBeVisible({
     timeout: 30_000,
   });
@@ -158,7 +162,7 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
 
   await page.getByRole("button", { name: "验收成果" }).click();
   await page.getByRole("button", { name: "记录验收" }).click();
-  await expect(page.getByText("没有等你处理的事项")).toBeVisible({
+  await expect(page.getByText("一切顺利，暂无待处理事项。")).toBeVisible({
     timeout: 30_000,
   });
 
@@ -169,7 +173,9 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
   await page.getByRole("button", { name: /当前项目/u }).click();
   await page.getByRole("button", { name: "新建项目" }).click();
   await page.getByLabel("项目名称").fill("F21 同 Profile 资源冲突");
+  const beforeConflictUrl = page.url();
   await page.getByRole("button", { name: "创建项目" }).click();
+  await expect(page).not.toHaveURL(beforeConflictUrl);
   await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);
   await expect(
     page.getByRole("status").filter({
@@ -209,7 +215,9 @@ test("F21 browser Profile selection reaches file evidence, Verification PASS, an
     const url = new URL(response.url());
     return url.pathname === "/views/attention" && response.status() === 503;
   });
+  const beforeUnavailableUrl = page.url();
   await page.getByRole("button", { name: "创建项目" }).click();
+  await expect(page).not.toHaveURL(beforeUnavailableUrl);
   await expect(page).toHaveURL(/\/p\/prj_[A-Za-z0-9-]+$/u);
   await attentionUnavailable;
   const unknownActivationNotice = page.getByRole("status").filter({

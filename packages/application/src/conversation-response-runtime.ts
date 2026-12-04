@@ -318,15 +318,22 @@ export const runConversationResponseTrigger = (
       return records;
     }
 
-    const rootWorkspaceId = project.value.rootWorkspaceId;
-    const active = yield* dependencies.tx.transact(
-      dependencies.executions.findActiveMainByWorkspace(rootWorkspaceId),
-    );
-    if (Option.isSome(active)) {
-      return [`queued:${eligible[0]?.messageId ?? ""}`];
+    let job: ConversationResponseJob | undefined;
+    for (const candidate of eligible) {
+      const candidateWorkspaceId =
+        candidate.rootWorkspaceId ?? project.value.rootWorkspaceId;
+      const active = yield* dependencies.tx.transact(
+        dependencies.executions.findActiveMainByWorkspace(candidateWorkspaceId),
+      );
+      if (Option.isNone(active)) {
+        job = candidate;
+        break;
+      }
+      records.push(`queued:${candidate.messageId}`);
     }
-    const job = eligible[0];
     if (job === undefined) return records;
+    const targetWorkspaceId =
+      job.rootWorkspaceId ?? project.value.rootWorkspaceId;
     const attemptNo = job.nextAttemptNo;
     const executionId = executionIdOf(job.messageId, attemptNo);
     const commandId = commandIdOf(job.messageId, attemptNo);
@@ -383,7 +390,7 @@ export const runConversationResponseTrigger = (
     const payload: AdmitWorkspaceMainPayload = {
       _tag: "WorkspaceMain",
       executionId,
-      workspaceId: rootWorkspaceId as never,
+      workspaceId: targetWorkspaceId as never,
       episode: {
         _tag: "ConversationResponseEpisode",
         messageId: job.messageId,
@@ -410,7 +417,7 @@ export const runConversationResponseTrigger = (
       }),
       projectId,
       commandKind: "AdmitExecution",
-      workspaceId: rootWorkspaceId,
+      workspaceId: targetWorkspaceId,
       bindingKind: "WorkspaceMain",
     };
     const issuedAt = yield* dependencies.clock.now();

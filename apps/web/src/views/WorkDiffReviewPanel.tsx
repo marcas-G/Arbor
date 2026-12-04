@@ -13,10 +13,10 @@ import type {
 } from "@arbor/api-contracts";
 import { useMemo, useState } from "react";
 import { Badge } from "../components/Badge.js";
-import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
 import { MonoText } from "../components/MonoText.js";
+import { SegmentedControl } from "../components/SegmentedControl.js";
 import {
   resolveEnumLabel,
   VERIFICATION_VERDICT_MAP,
@@ -73,12 +73,14 @@ const statusBadgeMeta = (
 
 function VerifierExecutionDetails({
   summary,
+  compact = false,
 }: {
   readonly summary: ProjectedVerifierSummary | null;
+  readonly compact?: boolean | undefined;
 }) {
   const { t } = useI18n();
   if (summary === null) {
-    return (
+    return compact ? null : (
       <p className="m-0 text-caption text-muted-foreground">
         {t("devtoolsOps.diffReview.noExecutedCommands")}
       </p>
@@ -90,6 +92,9 @@ function VerifierExecutionDetails({
       .map((cmd) => cmd.logExcerpt)
       .filter((item): item is string => typeof item === "string")
       .join("\n\n");
+  if (compact && summary.commands.length === 0 && combinedLog.trim() === "") {
+    return null;
+  }
 
   return (
     <div className="flex flex-col gap-ui-2 border-t border-solid border-border pt-ui-2">
@@ -147,7 +152,7 @@ function VerifierExecutionDetails({
       )}
       {combinedLog.trim().length > 0 ? (
         <details className="flex flex-col gap-ui-1">
-          <summary className="min-h-6 cursor-pointer py-1 font-sans text-small font-semibold text-primary">
+          <summary className="min-h-6 cursor-pointer rounded-xs py-1 font-sans text-small font-semibold text-primary focus-visible:outline-2 focus-visible:outline-ring">
             {t("devtoolsOps.diffReview.logExcerptSummary")}
           </summary>
           <pre className="m-0 max-h-64 overflow-auto rounded-sm border border-solid border-border bg-surface-subtle p-ui-2 font-mono text-caption text-foreground">
@@ -164,6 +169,7 @@ export interface WorkDiffReviewPanelProps {
   readonly verification?: VerificationRes | undefined;
   readonly verificationPending?: boolean | undefined;
   readonly verificationError?: Problem | null | undefined;
+  readonly onRetryVerification?: (() => void) | undefined;
   readonly diffFiles?: ReadonlyArray<ProjectedChangedFile> | undefined;
   readonly verifierSummary?: ProjectedVerifierSummary | undefined;
   readonly compact?: boolean | undefined;
@@ -174,6 +180,7 @@ export function WorkDiffReviewPanel({
   verification,
   verificationPending = false,
   verificationError = null,
+  onRetryVerification,
   diffFiles,
   verifierSummary,
   compact = false,
@@ -227,73 +234,108 @@ export function WorkDiffReviewPanel({
           ) : null}
         </div>
         {computedFiles.length > 0 ? (
-          <fieldset
-            aria-label={t("devtoolsOps.diffReview.modeGroupAria")}
-            className="m-0 inline-flex items-center gap-1 border-0 p-0"
-          >
-            <Button
-              variant={mode === "unified" ? "primary" : "quiet"}
-              aria-pressed={mode === "unified"}
-              onClick={() => setMode("unified")}
-            >
-              {t("devtoolsOps.diffReview.modeUnified")}
-            </Button>
-            <Button
-              variant={mode === "split" ? "primary" : "quiet"}
-              aria-pressed={mode === "split"}
-              onClick={() => setMode("split")}
-            >
-              {t("devtoolsOps.diffReview.modeSplit")}
-            </Button>
-          </fieldset>
+          <SegmentedControl
+            ariaLabel={t("devtoolsOps.diffReview.modeGroupAria")}
+            size="sm"
+            value={mode}
+            onChange={setMode}
+            options={[
+              {
+                value: "unified",
+                label: t("devtoolsOps.diffReview.modeUnified"),
+              },
+              {
+                value: "split",
+                label: t("devtoolsOps.diffReview.modeSplit"),
+              },
+            ]}
+          />
         ) : null}
       </div>
 
       {computedFiles.length === 0 ? (
         <Empty>{t("devtoolsOps.diffReview.noProjectedDiff")}</Empty>
       ) : (
-        <div className="grid grid-cols-[minmax(13rem,17rem)_minmax(0,1fr)] gap-ui-3 max-[64rem]:grid-cols-1">
-          <nav
-            aria-label={t("devtoolsOps.diffReview.changedFilesNavAria")}
-            className="flex flex-col gap-ui-1 rounded-md border border-solid border-border bg-surface-subtle p-ui-2"
-          >
-            <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {computedFiles.map((file) => {
-                const badge = statusBadgeMeta(file.status, t);
-                const isSelected = activeFile?.path === file.path;
-                return (
-                  <li key={file.path}>
-                    <button
-                      type="button"
-                      aria-current={isSelected ? "true" : undefined}
-                      onClick={() => setSelectedPath(file.path)}
-                      className={cn(
-                        "flex min-h-[var(--arbor-row-height)] w-full cursor-pointer flex-col gap-1 rounded-sm border border-solid px-ui-2 py-ui-1 text-left transition focus-visible:outline-2 focus-visible:outline-ring",
-                        isSelected
-                          ? "border-primary bg-accent text-foreground"
-                          : "border-transparent bg-transparent text-foreground hover:border-border hover:bg-card",
-                      )}
-                    >
-                      <span className="truncate font-mono text-caption font-medium">
-                        {file.path}
-                      </span>
-                      <span className="flex flex-wrap items-center justify-between gap-1">
-                        <Badge tone={badge.tone}>{badge.label}</Badge>
-                        <span className="inline-flex items-center gap-1.5 font-mono text-caption tabular-nums">
-                          <span className="text-accent-foreground">
-                            +{file.addedLines}
-                          </span>
-                          <span className="text-destructive">
-                            -{file.removedLines}
-                          </span>
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
+        <div
+          className={cn(
+            "grid gap-ui-3",
+            compact
+              ? "grid-cols-1"
+              : "grid-cols-[minmax(13rem,17rem)_minmax(0,1fr)] max-[64rem]:grid-cols-1",
+          )}
+        >
+          {compact && computedFiles.length <= 1 ? null : (
+            <nav
+              aria-label={t("devtoolsOps.diffReview.changedFilesNavAria")}
+              className={cn(
+                "flex flex-col gap-ui-1 rounded-md border border-solid border-border",
+                compact
+                  ? "bg-card p-1.5 shadow-card"
+                  : "bg-surface-subtle p-ui-2",
+              )}
+            >
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                {computedFiles.map((file) => {
+                  const badge = statusBadgeMeta(file.status, t);
+                  const isSelected = activeFile?.path === file.path;
+                  return (
+                    <li key={file.path}>
+                      <button
+                        type="button"
+                        aria-current={isSelected ? "true" : undefined}
+                        onClick={() => setSelectedPath(file.path)}
+                        className={cn(
+                          "w-full cursor-pointer rounded-sm border border-solid text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                          compact
+                            ? "flex min-h-8 items-center justify-between gap-2 px-2 py-1"
+                            : "flex min-h-[var(--arbor-row-height)] flex-col gap-1 px-ui-2 py-ui-1",
+                          isSelected
+                            ? "border-primary/45 bg-accent text-foreground"
+                            : "border-transparent bg-transparent text-foreground hover:border-border hover:bg-surface-subtle",
+                        )}
+                      >
+                        {compact ? (
+                          <>
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <Badge tone={badge.tone}>{badge.label}</Badge>
+                              <span className="truncate font-mono text-caption font-medium">
+                                {file.path}
+                              </span>
+                            </span>
+                            <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-caption tabular-nums">
+                              <span className="text-accent-foreground">
+                                +{file.addedLines}
+                              </span>
+                              <span className="text-destructive">
+                                -{file.removedLines}
+                              </span>
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="truncate font-mono text-caption font-medium">
+                              {file.path}
+                            </span>
+                            <span className="flex flex-wrap items-center justify-between gap-1">
+                              <Badge tone={badge.tone}>{badge.label}</Badge>
+                              <span className="inline-flex items-center gap-1.5 font-mono text-caption tabular-nums">
+                                <span className="text-accent-foreground">
+                                  +{file.addedLines}
+                                </span>
+                                <span className="text-destructive">
+                                  -{file.removedLines}
+                                </span>
+                              </span>
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          )}
 
           {activeFile === null ? null : (
             <DiffFileViewer file={activeFile} mode={mode} />
@@ -304,14 +346,24 @@ export function WorkDiffReviewPanel({
   );
 
   const verifierColumn = (
-    <div className="flex min-w-0 flex-col gap-ui-3 rounded-md border border-solid border-border bg-card p-ui-3">
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-ui-3",
+        compact
+          ? "border-0 border-t border-solid border-border/60 pt-3"
+          : "border-0 border-l border-solid border-border/60 pl-ui-4 max-[80rem]:border-t max-[80rem]:border-l-0 max-[80rem]:pt-ui-3 max-[80rem]:pl-0",
+      )}
+    >
       <strong className="font-sans text-small font-semibold text-foreground">
         {t("devtoolsOps.diffReview.verifierCardTitle")}
       </strong>
       {verificationPending ? (
         <Empty>{t("views.loading")}</Empty>
       ) : verificationError !== null && verificationError !== undefined ? (
-        <ProblemCard problem={verificationError} />
+        <ProblemCard
+          problem={verificationError}
+          onRetry={onRetryVerification}
+        />
       ) : verification === undefined ? (
         <Empty>{t("devtoolsOps.diffReview.verifierNoData")}</Empty>
       ) : compact ? (
@@ -337,7 +389,7 @@ export function WorkDiffReviewPanel({
               />
             )}
           </div>
-          <VerifierExecutionDetails summary={resolvedVerifierSummary} />
+          <VerifierExecutionDetails summary={resolvedVerifierSummary} compact />
         </div>
       ) : (
         <>
@@ -371,7 +423,7 @@ export function WorkDiffReviewPanel({
     return (
       <section
         aria-label={t("devtoolsOps.diffReview.sectionTitle")}
-        className="flex flex-col gap-ui-3 rounded-md border border-solid border-border bg-surface-subtle p-ui-3"
+        className="flex flex-col gap-ui-3"
       >
         {gridContent}
       </section>

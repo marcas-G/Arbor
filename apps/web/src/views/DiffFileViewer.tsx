@@ -1,13 +1,14 @@
 /**
- * F3.2 — Syntax-highlighted Unified / Split file diff viewer.
+ * F3.2 / Studio V3.1 — Shiki TextMate syntax-highlighted Unified / Split file diff viewer.
  *
- * Lazy-loads `prism-react-renderer@2.4.1` into a separate chunk and maps all
- * syntax token styles strictly to Arbor CSS custom properties (`var(--arbor-*)`)
- * so both Light and Deep Forest Dark themes satisfy WCAG 2.1 AA with zero
+ * Lazy-loads `shiki` with `createCssVariablesTheme` + `createJavaScriptRegexEngine`
+ * into an async chunk and maps all syntax token styles strictly to Arbor CSS
+ * custom properties (`var(--shiki-*)` -> `var(--arbor-*)` in `studio.css`) so
+ * both Warm Alabaster and Warm Inkstone themes satisfy WCAG 2.1 AA with zero
  * hardcoded color/font-size literals.
  */
-import type { PrismTheme } from "prism-react-renderer";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { MonoText } from "../components/MonoText.js";
 import { useI18n } from "../i18n/I18nProvider.js";
@@ -20,59 +21,153 @@ import type {
   WordSegment,
 } from "./diffModel.js";
 
-type PrismRendererModule = typeof import("prism-react-renderer");
+interface ShikiSpan {
+  readonly content: string;
+  readonly color?: string | undefined;
+  readonly italic?: boolean | undefined;
+  readonly bold?: boolean | undefined;
+}
 
-let cachedPrismModule: PrismRendererModule | null = null;
-let prismModulePromise: Promise<PrismRendererModule> | null = null;
+interface ArborShikiHighlighter {
+  tokenizeLine(code: string, lang: string): ReadonlyArray<ShikiSpan>;
+}
 
-const loadPrismRenderer = (): Promise<PrismRendererModule> => {
-  if (cachedPrismModule !== null) {
-    return Promise.resolve(cachedPrismModule);
+const SHIKI_LANGS = [
+  "typescript",
+  "tsx",
+  "javascript",
+  "jsx",
+  "json",
+  "css",
+  "html",
+  "markdown",
+  "shellscript",
+  "sql",
+  "yaml",
+  "python",
+] as const;
+
+type SupportedShikiLang = (typeof SHIKI_LANGS)[number];
+
+const SUPPORTED_SET = new Set<string>(SHIKI_LANGS);
+
+const normalizeShikiLang = (lang: string): SupportedShikiLang | null => {
+  const lower = lang.trim().toLowerCase();
+  if (SUPPORTED_SET.has(lower)) {
+    return lower as SupportedShikiLang;
   }
-  if (prismModulePromise === null) {
-    prismModulePromise = import("prism-react-renderer").then((mod) => {
-      cachedPrismModule = mod;
-      return mod;
-    });
-  }
-  return prismModulePromise;
+  if (lower === "ts" || lower === "mts" || lower === "cts") return "typescript";
+  if (lower === "js" || lower === "mjs" || lower === "cjs") return "javascript";
+  if (
+    lower === "markup" ||
+    lower === "htm" ||
+    lower === "xml" ||
+    lower === "svg"
+  )
+    return "html";
+  if (
+    lower === "sh" ||
+    lower === "bash" ||
+    lower === "shell" ||
+    lower === "zsh"
+  )
+    return "shellscript";
+  if (lower === "yml") return "yaml";
+  if (lower === "md" || lower === "mdx") return "markdown";
+  if (lower === "py") return "python";
+  return null;
 };
 
-const ARBOR_PRISM_THEME: PrismTheme = {
-  plain: {
-    color: "var(--arbor-ink)",
-    backgroundColor: "transparent",
-  },
-  styles: [
-    {
-      types: ["comment", "prolog", "doctype", "cdata"],
-      style: { color: "var(--arbor-muted)", fontStyle: "italic" },
-    },
-    {
-      types: ["punctuation", "operator"],
-      style: { color: "var(--arbor-ink-soft)" },
-    },
-    {
-      types: ["keyword", "tag", "boolean", "atrule", "selector"],
-      style: { color: "var(--arbor-leaf-bright)", fontWeight: "600" },
-    },
-    {
-      types: ["string", "char", "attr-value", "regex", "inserted"],
-      style: { color: "var(--arbor-branch)" },
-    },
-    {
-      types: ["function", "class-name", "method", "property", "attr-name"],
-      style: { color: "var(--arbor-sky)" },
-    },
-    {
-      types: ["number", "constant", "symbol", "builtin"],
-      style: { color: "var(--arbor-attention)" },
-    },
-    {
-      types: ["deleted", "important"],
-      style: { color: "var(--arbor-danger-ink)" },
-    },
-  ],
+export const MAX_SHIKI_LINE_LENGTH = 500;
+export const DIFF_ROW_CHUNK_SIZE = 400;
+const MAX_TOKEN_CACHE_ENTRIES = 4_000;
+
+let cachedHighlighter: ArborShikiHighlighter | null = null;
+let highlighterPromise: Promise<ArborShikiHighlighter | null> | null = null;
+
+const loadShikiHighlighter = (): Promise<ArborShikiHighlighter | null> => {
+  if (cachedHighlighter !== null) {
+    return Promise.resolve(cachedHighlighter);
+  }
+  if (highlighterPromise === null) {
+    highlighterPromise = Promise.all([
+      import("shiki/core"),
+      import("shiki/engine/javascript"),
+    ])
+      .then(async ([shikiCore, engine]) => {
+        const cssTheme = shikiCore.createCssVariablesTheme({
+          name: "arbor-studio",
+          variablePrefix: "--shiki-",
+        });
+        const langLoaders = [
+          import("shiki/langs/typescript.mjs"),
+          import("shiki/langs/tsx.mjs"),
+          import("shiki/langs/javascript.mjs"),
+          import("shiki/langs/jsx.mjs"),
+          import("shiki/langs/json.mjs"),
+          import("shiki/langs/css.mjs"),
+          import("shiki/langs/html.mjs"),
+          import("shiki/langs/markdown.mjs"),
+          import("shiki/langs/shellscript.mjs"),
+          import("shiki/langs/sql.mjs"),
+          import("shiki/langs/yaml.mjs"),
+          import("shiki/langs/python.mjs"),
+        ];
+        const availableSet = new Set<string>(SHIKI_LANGS);
+        const tokenCache = new Map<string, ReadonlyArray<ShikiSpan>>();
+        const instance = await shikiCore.createHighlighterCore({
+          themes: [cssTheme],
+          langs: langLoaders,
+          engine: engine.createJavaScriptRegexEngine({ forgiving: true }),
+        });
+        const wrapper: ArborShikiHighlighter = {
+          tokenizeLine(code: string, lang: string): ReadonlyArray<ShikiSpan> {
+            const resolved = normalizeShikiLang(lang);
+            if (
+              resolved === null ||
+              !availableSet.has(resolved) ||
+              code.length === 0 ||
+              code.length > MAX_SHIKI_LINE_LENGTH
+            ) {
+              return [{ content: code }];
+            }
+            const cacheKey = `${resolved}\u0000${code}`;
+            const cached = tokenCache.get(cacheKey);
+            if (cached !== undefined) {
+              return cached;
+            }
+            try {
+              const { tokens } = instance.codeToTokens(code, {
+                lang: resolved,
+                theme: "arbor-studio",
+              });
+              const first = tokens[0] ?? [];
+              const mapped: ReadonlyArray<ShikiSpan> = first.map((tok) => ({
+                content: tok.content,
+                color: tok.color,
+                italic:
+                  tok.fontStyle !== undefined && (tok.fontStyle & 1) !== 0,
+                bold: tok.fontStyle !== undefined && (tok.fontStyle & 2) !== 0,
+              }));
+              if (tokenCache.size >= MAX_TOKEN_CACHE_ENTRIES) {
+                tokenCache.clear();
+              }
+              tokenCache.set(cacheKey, mapped);
+              return mapped;
+            } catch {
+              return [{ content: code }];
+            }
+          },
+        };
+        cachedHighlighter = wrapper;
+        return wrapper;
+      })
+      .catch(() => {
+        highlighterPromise = null;
+        return null;
+      });
+  }
+  return highlighterPromise;
 };
 
 function CodeLineContent({
@@ -80,14 +175,22 @@ function CodeLineContent({
   language,
   kind,
   segments,
-  prismMod,
+  highlighter,
 }: {
   readonly code: string;
   readonly language: string;
   readonly kind: "context" | "add" | "del" | "empty";
   readonly segments?: ReadonlyArray<WordSegment> | undefined;
-  readonly prismMod: PrismRendererModule | null;
+  readonly highlighter: ArborShikiHighlighter | null;
 }) {
+  const spans = useMemo(
+    () =>
+      highlighter !== null && code.length > 0
+        ? highlighter.tokenizeLine(code, language)
+        : null,
+    [code, highlighter, language],
+  );
+
   if (kind === "empty") {
     return <span aria-hidden="true">&nbsp;</span>;
   }
@@ -120,33 +223,22 @@ function CodeLineContent({
     );
   }
 
-  if (prismMod === null || code.length === 0) {
+  if (spans === null || code.length === 0) {
     return <span className="whitespace-pre">{code || " "}</span>;
   }
 
-  const { Highlight } = prismMod;
   return (
-    <Highlight theme={ARBOR_PRISM_THEME} code={code} language={language}>
-      {({ tokens, getTokenProps }) => {
-        const firstLine = tokens[0] ?? [];
-        return (
-          <span className="whitespace-pre">
-            {firstLine.map((token, tokenIdx) => {
-              const tokenProps = getTokenProps({ token });
-              return (
-                <span
-                  key={`${String(tokenIdx)}-${token.types.join("-")}`}
-                  style={tokenProps.style}
-                  className={tokenProps.className}
-                >
-                  {tokenProps.children}
-                </span>
-              );
-            })}
-          </span>
-        );
-      }}
-    </Highlight>
+    <span className="whitespace-pre">
+      {spans.map((span, idx) => (
+        <span
+          key={`${String(idx)}-${span.content.slice(0, 8)}`}
+          style={span.color !== undefined ? { color: span.color } : undefined}
+          className={cn(span.italic && "italic", span.bold && "font-semibold")}
+        >
+          {span.content}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -177,17 +269,17 @@ const prefixSymbol = (kind: "context" | "add" | "del" | "empty"): string => {
 function SplitCell({
   side,
   language,
-  prismMod,
+  highlighter,
 }: {
   readonly side: SplitDiffSide;
   readonly language: string;
-  readonly prismMod: PrismRendererModule | null;
+  readonly highlighter: ArborShikiHighlighter | null;
 }) {
   return (
     <>
       <td
         className={cn(
-          "w-12 select-none border-r border-solid border-border px-ui-2 py-0.5 text-right text-caption tabular-nums text-muted-foreground align-top",
+          "w-11 select-none border-r border-solid border-border px-ui-2 py-0.5 text-right text-caption tabular-nums text-subtle align-top",
           rowToneClass(side.kind),
         )}
       >
@@ -199,7 +291,7 @@ function SplitCell({
           rowToneClass(side.kind),
         )}
       >
-        <span className="mr-ui-1 select-none text-muted-foreground">
+        <span className="mr-ui-1 select-none text-subtle">
           {prefixSymbol(side.kind)}
         </span>
         <CodeLineContent
@@ -207,7 +299,7 @@ function SplitCell({
           language={language}
           kind={side.kind}
           segments={side.segments}
-          prismMod={prismMod}
+          highlighter={highlighter}
         />
       </td>
     </>
@@ -223,33 +315,46 @@ export function DiffFileViewer({
 }) {
   const { t } = useI18n();
   const { resolvedTheme } = useTheme();
-  const [prismMod, setPrismMod] = useState<PrismRendererModule | null>(
-    () => cachedPrismModule,
+  const [highlighter, setHighlighter] = useState<ArborShikiHighlighter | null>(
+    () => cachedHighlighter,
   );
+  const windowKey = `${file.path}\u0000${mode}`;
+  const [rowWindow, setRowWindow] = useState<{
+    readonly key: string;
+    readonly limit: number;
+  }>({ key: windowKey, limit: DIFF_ROW_CHUNK_SIZE });
+  const visibleLimit =
+    rowWindow.key === windowKey ? rowWindow.limit : DIFF_ROW_CHUNK_SIZE;
+
+  const visibleUnifiedRows = file.unifiedRows.slice(0, visibleLimit);
+  const visibleSplitRows = file.splitRows.slice(0, visibleLimit);
+  const totalRows =
+    mode === "unified" ? file.unifiedRows.length : file.splitRows.length;
+  const remainingRows = Math.max(0, totalRows - visibleLimit);
 
   useEffect(() => {
     let active = true;
-    if (prismMod === null) {
-      void loadPrismRenderer().then((loaded) => {
-        if (active) {
-          setPrismMod(loaded);
+    if (highlighter === null) {
+      void loadShikiHighlighter().then((loaded) => {
+        if (active && loaded !== null) {
+          setHighlighter(loaded);
         }
       });
     }
     return () => {
       active = false;
     };
-  }, [prismMod]);
+  }, [highlighter]);
 
   return (
     <div
-      className="flex min-w-0 flex-col rounded-md border border-solid border-border bg-card overflow-hidden"
+      className="flex min-w-0 flex-col overflow-hidden rounded-md border border-solid border-border bg-card shadow-card"
       data-diff-mode={mode}
-      data-syntax-ready={prismMod !== null ? "true" : "false"}
+      data-syntax-ready={highlighter !== null ? "true" : "false"}
       data-theme-mode={resolvedTheme}
     >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-solid border-border bg-surface-subtle px-ui-3 py-ui-2">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-solid border-border bg-rail px-ui-3 py-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <MonoText>{file.path}</MonoText>
           {file.oldPath !== undefined && file.oldPath !== file.path ? (
             <span className="text-caption text-muted-foreground">
@@ -274,7 +379,7 @@ export function DiffFileViewer({
           <Empty>{t("devtoolsOps.diffReview.noLineChanges")}</Empty>
         </div>
       ) : (
-        <div className="w-full overflow-x-auto [overscroll-behavior-inline:contain]">
+        <div className="arbor-thin-scroll w-full overflow-x-auto [overscroll-behavior-inline:contain]">
           {mode === "unified" ? (
             <table className="w-full border-collapse font-mono text-caption">
               <thead className="sr-only">
@@ -285,11 +390,11 @@ export function DiffFileViewer({
                 </tr>
               </thead>
               <tbody>
-                {file.unifiedRows.map((row) =>
+                {visibleUnifiedRows.map((row) =>
                   row.kind === "hunk" ? (
                     <tr
                       key={row.key}
-                      className="border-y border-solid border-border bg-surface-subtle text-muted-foreground"
+                      className="border-y border-solid border-border bg-rail text-subtle"
                     >
                       <td
                         colSpan={3}
@@ -306,14 +411,14 @@ export function DiffFileViewer({
                         rowToneClass(row.kind),
                       )}
                     >
-                      <td className="w-12 select-none border-r border-solid border-border px-ui-2 py-0.5 text-right tabular-nums text-muted-foreground align-top">
+                      <td className="w-11 select-none whitespace-nowrap border-r border-solid border-border px-ui-2 py-0.5 text-right tabular-nums text-subtle align-top">
                         {row.oldLine ?? ""}
                       </td>
-                      <td className="w-12 select-none border-r border-solid border-border px-ui-2 py-0.5 text-right tabular-nums text-muted-foreground align-top">
+                      <td className="w-11 select-none whitespace-nowrap border-r border-solid border-border px-ui-2 py-0.5 text-right tabular-nums text-subtle align-top">
                         {row.newLine ?? ""}
                       </td>
                       <td className="px-ui-2 py-0.5 align-top">
-                        <span className="mr-ui-1 select-none text-muted-foreground">
+                        <span className="mr-ui-1 select-none text-subtle">
                           {prefixSymbol(row.kind)}
                         </span>
                         <CodeLineContent
@@ -321,7 +426,7 @@ export function DiffFileViewer({
                           language={file.language}
                           kind={row.kind}
                           segments={row.segments}
-                          prismMod={prismMod}
+                          highlighter={highlighter}
                         />
                       </td>
                     </tr>
@@ -340,11 +445,11 @@ export function DiffFileViewer({
                 </tr>
               </thead>
               <tbody>
-                {file.splitRows.map((row) =>
+                {visibleSplitRows.map((row) =>
                   row.kind === "hunk" ? (
                     <tr
                       key={row.key}
-                      className="border-y border-solid border-border bg-surface-subtle text-muted-foreground"
+                      className="border-y border-solid border-border bg-rail text-subtle"
                     >
                       <td
                         colSpan={4}
@@ -361,12 +466,12 @@ export function DiffFileViewer({
                       <SplitCell
                         side={row.left}
                         language={file.language}
-                        prismMod={prismMod}
+                        highlighter={highlighter}
                       />
                       <SplitCell
                         side={row.right}
                         language={file.language}
-                        prismMod={prismMod}
+                        highlighter={highlighter}
                       />
                     </tr>
                   ),
@@ -374,6 +479,25 @@ export function DiffFileViewer({
               </tbody>
             </table>
           )}
+          {remainingRows > 0 ? (
+            <div className="flex justify-center border-t border-solid border-border bg-rail/60 px-ui-3 py-2">
+              <Button
+                type="button"
+                variant="quiet"
+                className="min-h-7 h-7 px-3 py-0 text-caption"
+                onClick={() =>
+                  setRowWindow({
+                    key: windowKey,
+                    limit: visibleLimit + DIFF_ROW_CHUNK_SIZE,
+                  })
+                }
+              >
+                {t("devtoolsOps.diffReview.showMoreRows", {
+                  count: remainingRows,
+                })}
+              </Button>
+            </div>
+          ) : null}
         </div>
       )}
     </div>

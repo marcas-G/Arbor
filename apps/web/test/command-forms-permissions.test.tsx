@@ -356,7 +356,9 @@ describe("DecideSandboxPolicyForm", () => {
       expect(
         fetchMock.mock.calls.filter(([url]) => url === "/commands"),
       ).toHaveLength(1);
-      expect(screen.getByRole("status").textContent).toContain("正在重新读取");
+      expect(screen.getByRole("status").textContent).toContain(
+        "可用策略已更新，请重新选择。",
+      );
       expect(screen.getByRole("status").textContent).not.toContain(field);
     },
   );

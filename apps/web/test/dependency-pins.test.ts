@@ -13,12 +13,15 @@ const pkg = JSON.parse(readFileSync("package.json", { encoding: "utf8" })) as {
 
 const PINNED_RUNTIME = {
   "@arbor/api-contracts": "workspace:*",
+  "@dagrejs/dagre": "3.1.4",
   "@radix-ui/react-dialog": "1.3.1",
   "@radix-ui/react-dropdown-menu": "2.2.1",
   "@radix-ui/react-tabs": "1.2.1",
   "@tanstack/react-query": "5.103.2",
+  "@xyflow/react": "13.0.3",
   "class-variance-authority": "0.7.1",
   clsx: "2.1.1",
+  cmdk: "1.1.1",
   diff: "9.0.0",
   "lucide-react": "1.72.0",
   "prism-react-renderer": "2.4.1",
@@ -26,8 +29,10 @@ const PINNED_RUNTIME = {
   "react-dom": "19.3.0",
   "react-hook-form": "7.88.0",
   "react-markdown": "10.1.0",
+  "react-resizable-panels": "4.27.0",
   "react-virtuoso": "4.18.15",
   "remark-gfm": "4.0.1",
+  shiki: "4.6.0",
   "tailwind-merge": "3.7.0",
   zod: "4.6.6",
 } as const;

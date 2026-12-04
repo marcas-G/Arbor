@@ -49,7 +49,7 @@ export const viewsEnumsEn: ViewsEnumMessages = {
     TerminalProviderFailure: "Terminal Provider Failure",
     TerminalProviderFailureIntegrity: "Provider Failure Record Integrity Error",
     ConversationNeedsAttention: "Conversation Response Needs Attention",
-    VerifierOrphan: "Orphaned Verifier Retry Needed",
+    VerifierOrphan: "Verification Interrupted, Retry Needed",
     VacantProducer: "Vacant Producer Workspace",
   },
   providerFailure: {
@@ -170,7 +170,7 @@ export const viewsEnumsEn: ViewsEnumMessages = {
   inboxKind: {
     Message: "Message",
     WorkBlocked: "Work Blocked",
-    SpecialistSettled: "Specialist Settled",
+    SpecialistSettled: "Subagent Settled",
     HumanInput: "Human Input",
     Governance: "Decision Pending",
     HumanConversation: "New Message",

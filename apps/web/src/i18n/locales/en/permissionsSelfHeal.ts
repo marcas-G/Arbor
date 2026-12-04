@@ -5,32 +5,32 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
     groupAriaLabel: "Workspace permission mode",
     planLabel: "Plan",
     planShortDesc:
-      "Read-only planning: read and fetch only; file writes and shell commands are blocked",
+      "Explore code and plan changes without editing files or running commands",
     askLabel: "Ask",
     askShortDesc:
-      "Default mode: routine workspace edits and builds pass; outbound and sensitive actions prompt",
-    bypassLabel: "Bypass",
+      "Routine edits and builds run automatically; sensitive or outbound actions ask first",
+    bypassLabel: "Auto",
     bypassShortDesc:
-      "Sandbox-autonomous: auto-approve routine tools inside the Linux OS sandbox",
+      "Auto-approve routine tools and commands inside the workspace sandbox",
     ceilingLockedNote:
       "Child workspace cannot exceed parent workspace permission ceiling ({ceiling}).",
     ceilingLockedBadge: "Capped by parent ceiling",
     uninitializedNote:
       "Workspace sandbox authorization is not initialized yet; permission mode cannot be switched.",
-    bypassDialogTitle: "Enable Sandbox Autonomous Mode (Bypass)?",
+    bypassDialogTitle: "Enable Full Auto in Sandbox?",
     bypassDialogBody:
       "Routine tools and commands will be auto-approved inside this workspace's Linux OS sandbox; physical directory/network boundaries, independent verification, and final human acceptance remain enforced.",
-    bypassConfirmButton: "Confirm Enable Bypass",
+    bypassConfirmButton: "Enable Full Auto",
     bypassCancelButton: "Cancel",
   },
   rememberedRules: {
-    cardTitle: "Active Workspace Authorizations & Remembered Rules",
+    cardTitle: "Workspace Authorizations & Permission Rules",
     intro:
-      "Review active workspace sandbox authorizations and remembered permission grants across this project, with one-click revocation.",
-    loading: "Loading workspace authorization records…",
-    empty: "No active workspace authorizations or remembered permission rules.",
+      "Manage workspace sandbox authorizations and saved permission rules. Revoke anytime.",
+    loading: "Loading authorization records…",
+    empty: "No active authorizations or saved permission rules.",
     sandboxAuthSection: "Workspace Sandbox Authorizations",
-    rememberedGrantsSection: "Remembered Permission Rules",
+    rememberedGrantsSection: "Saved Permission Rules",
     profileReadWrite: "Workspace Read & Write",
     profileReadOnly: "Read-Only Planning",
     networkEnabled: "Controlled Outbound Network Enabled",
@@ -53,9 +53,9 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
     revokeRuleAria: "Revoke rule: {capability}",
   },
   inlineApproval: {
-    badgePending: "Awaiting Your Approval",
-    execHeading: "Sensitive or Outbound Action Requires Approval",
-    controlHeading: "Control Action Requires Approval",
+    badgePending: "Approval Needed",
+    execHeading: "Action Requires Approval",
+    controlHeading: "Work Action Requires Approval",
     commandLabel: "Command / Arguments",
     cwdLabel: "Working Directory",
     targetsLabel: "Targets & Outbound Scope",
@@ -63,16 +63,16 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
     sideEffectLabel: "Side-Effect Semantics",
     expiresAtLabel: "Expires At",
     secretMaskedNote:
-      "Detected credential patterns are masked automatically while commands and paths remain unredacted.",
+      "Detected secrets are masked automatically; commands and paths are shown as-is.",
     expiredNotice:
       "This approval request has expired and can no longer be approved or rejected.",
     approveOnce: "Approve Once",
     alwaysAllowWorkspace: "Always Allow in Workspace",
     rejectWithFeedback: "Reject with Feedback",
-    feedbackLabel: "Modification Feedback (guide Arbor on how to adjust)",
+    feedbackLabel: "Modification feedback (tell Arbor how to adjust)",
     feedbackPlaceholder:
       "e.g. Push to the staging branch first instead of main",
-    feedbackShortcutHint: "Ctrl / Cmd + Enter to submit rejection feedback",
+    feedbackShortcutHint: "Provide adjustment feedback and confirm below",
     confirmReject: "Confirm Reject & Send Feedback",
     cancelReject: "Cancel",
   },
@@ -125,14 +125,14 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
         "No qualified sandbox profile detected yet. Run the setup command above in your terminal and check again.",
     },
     outcomeUnknown: {
-      title: "Unresolved External Side Effect (OutcomeUnknown)",
+      title: "Unresolved External Side Effect",
       badge: "Reconciliation Required",
       description:
         "An action with potential external side effects was interrupted before confirmation. Arbor never replays unconfirmed side effects in the background. Choose how to reconcile:",
       actionSummaryLabel: "Interrupted Action",
       choiceLegend: "Reconciliation Decision",
       choiceConfirmedDone:
-        "Confirm Succeeded Externally — continue without re-running",
+        "Confirm Succeeded Externally (continue without re-running)",
       choiceConfirmedDoneDesc:
         "You verified the external change succeeded; instruct Arbor not to repeat it.",
       choiceConfirmedDoneGuidance:

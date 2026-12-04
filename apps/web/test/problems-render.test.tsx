@@ -26,9 +26,9 @@ describe("ProblemCard treatments", () => {
   it("handles every frozen D0 Problem fixture with its explicit treatment", () => {
     const headings = {
       unauthenticated: "连接已失效",
-      forbidden: "权限拒绝",
+      forbidden: "无操作权限",
       "not-found": "对象不存在",
-      "invalid-request": "请求错误",
+      "invalid-request": "输入有误",
       stale: "数据滞后",
       unavailable: "服务不可用",
     } as const satisfies Record<keyof typeof D0_PROBLEM_FIXTURES, string>;
@@ -57,8 +57,8 @@ describe("ProblemCard treatments", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("forbidden: denial panel keeps diagnostics behind details", () => {
-    render(
+  it("forbidden: denial panel stays human-readable without raw diagnostic expander", () => {
+    const { container } = render(
       <ProblemCard
         problem={problem({
           code: "authority/denied",
@@ -67,9 +67,9 @@ describe("ProblemCard treatments", () => {
         })}
       />,
     );
-    expect(screen.getByText("权限拒绝")).toBeTruthy();
-    expect(screen.getByText("当前连接没有执行此操作的权限。")).toBeTruthy();
-    expect(screen.getByText("错误代码：authority/denied")).toBeTruthy();
+    expect(screen.getByText("无操作权限")).toBeTruthy();
+    expect(screen.getByText("当前会话没有执行该操作的权限。")).toBeTruthy();
+    expect(container.querySelector("details.arbor-problem-details")).toBeNull();
   });
 
   it("not-found: empty state with optional back action", () => {
@@ -97,7 +97,7 @@ describe("ProblemCard treatments", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("invalid-request: error card with expandable code/safeDetails", () => {
+  it("invalid-request: error card stays concise without raw JSON diagnostic dump", () => {
     const { container } = render(
       <ProblemCard
         problem={problem({
@@ -111,14 +111,9 @@ describe("ProblemCard treatments", () => {
         })}
       />,
     );
-    expect(screen.getByText("请求错误")).toBeTruthy();
-    expect(
-      screen.getByText("错误代码：transport/invalid-request"),
-    ).toBeTruthy();
-    const details = container.querySelector("details.arbor-problem-details");
-    expect(details).not.toBeNull();
-    expect(container.textContent).toContain("跟踪编号：corr-123");
-    expect(container.textContent).toContain("must be a non-negative integer");
+    expect(screen.getByText("输入有误")).toBeTruthy();
+    expect(screen.getByText("请检查输入")).toBeTruthy();
+    expect(container.querySelector("details.arbor-problem-details")).toBeNull();
   });
 
   it("stale: lag card with retry when onRetry provided", () => {
@@ -180,12 +175,9 @@ describe("ProblemCard treatments", () => {
         })}
       />,
     );
-    expect(screen.getByText("沙箱策略权威来源不可用")).toBeTruthy();
-    expect(screen.getByText(/请先配置或恢复可信策略来源后重试/u)).toBeTruthy();
-    expect(
-      screen.getByText(/不会自动选择本机非隔离运行或绕过权限/u),
-    ).toBeTruthy();
-    expect(screen.getByText("错误代码：projection/unavailable")).toBeTruthy();
+    expect(screen.getByText("沙箱策略配置不可用")).toBeTruthy();
+    expect(screen.getByText(/请修复策略配置后重试/u)).toBeTruthy();
+    expect(screen.getByText(/不会自动降级为非隔离运行/u)).toBeTruthy();
   });
 
   it("unavailable non-retryable shows no retry button even with onRetry", () => {
@@ -244,7 +236,7 @@ describe("CommandInlineError (TerminalRejected)", () => {
     );
     expect(screen.getByText("版本冲突")).toBeTruthy();
     rerender(<CommandInlineError rejection="AuthorityDenied" />);
-    expect(screen.getByText("权限拒绝")).toBeTruthy();
+    expect(screen.getByText("权限不足")).toBeTruthy();
   });
 });
 
@@ -261,7 +253,7 @@ describe("ErrorBoundary", () => {
         <Crash />
       </ErrorBoundary>,
     );
-    expect(screen.getByText("页面暂时无法显示")).toBeTruthy();
+    expect(screen.getByText("页面出现异常")).toBeTruthy();
     const details = container.querySelector("details");
     expect(details?.open).toBe(false);
     expect(details?.textContent).toContain("private renderer detail");

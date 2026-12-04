@@ -19,7 +19,7 @@ export function DisconnectedBanner() {
     >
       <div className="flex min-w-0 items-center gap-ui-2">
         <span className="flex-none text-attention">
-          <Icon name="attention" size={18} />
+          <Icon name="attention" size={16} />
         </span>
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-ui-2 gap-y-0.5">
           <strong className="text-small font-semibold text-attention">
@@ -33,6 +33,7 @@ export function DisconnectedBanner() {
       <Button
         type="button"
         variant="quiet"
+        className="min-h-7 h-7 px-2.5 text-caption"
         loading={reconnecting}
         disabled={reconnecting}
         onClick={reconnect}

@@ -19,6 +19,7 @@ export const governanceEn: GovernanceMessages = {
     AuthorizeWorkspaceSandbox: "Authorize Workspace Sandbox",
     RevokeWorkspaceSandboxAuthorization:
       "Revoke Workspace Sandbox Authorization",
+    SetWorkspacePermissionMode: "Set Workspace Permission Mode",
     RevokePermission: "Revoke Permission",
     SubmitHumanMessage: "Send Message",
     ResumeConversationResponse: "Resume Conversation Response",
@@ -110,7 +111,7 @@ export const governanceEn: GovernanceMessages = {
     approvalReject: "Reject",
     approvalSubmit: "Approve & Continue",
     approvalRejectAction: "Reject Action",
-    approvalShortcutHint: "Tip: Press Ctrl+Enter or Cmd+Enter to submit",
+    approvalShortcutHint: "Review details and click below to submit",
     execTitle: "Executable Tool Approval",
     execApprove: "Approve this exact action",
     execExpired:
@@ -142,7 +143,7 @@ export const governanceEn: GovernanceMessages = {
     revokeSelect: "Select permission",
     revokeSubmit: "Revoke Permission",
     messageLabel: "Message",
-    messagePlaceholder: "Describe what you want Arbor to do",
+    messagePlaceholder: "Describe an objective or ask anything…",
     messageHint: "Enter to send · Shift + Enter for new line",
     messageSubmit: "Send",
     ...governanceFormsEn,

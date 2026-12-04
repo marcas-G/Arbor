@@ -8,7 +8,7 @@
 import type { Problem } from "@arbor/api-contracts";
 import {
   detectConfigurationRequiredReason,
-  notifyConfigurationRequired,
+  recordModelConfigStatus,
 } from "../api/modelConfigurationEvents.js";
 import { enMessages } from "../i18n/locales/en/index.js";
 import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
@@ -131,7 +131,7 @@ export async function submitCommand(
       parsed,
     );
     if (configReason !== null) {
-      notifyConfigurationRequired(configReason);
+      recordModelConfigStatus("unconfigured", configReason);
       return {
         ok: false,
         status: response.status,

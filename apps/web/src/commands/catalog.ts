@@ -19,6 +19,7 @@ export const HUMAN_ACTIONABLE_COMMANDS = [
   "DecideSandboxPolicy",
   "AuthorizeWorkspaceSandbox",
   "RevokeWorkspaceSandboxAuthorization",
+  "SetWorkspacePermissionMode",
   "RevokePermission",
   "SubmitHumanMessage",
   "ResumeConversationResponse",

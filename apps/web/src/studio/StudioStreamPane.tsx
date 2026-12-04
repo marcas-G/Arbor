@@ -1,0 +1,252 @@
+import type { TranscriptRes, ViewRequestMap } from "@arbor/api-contracts";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import {
+  fetchHostModelsConfig,
+  type HostModelsSnapshot,
+} from "../api/hostConfig.js";
+import { subscribeModelConfigured } from "../api/modelConfigurationEvents.js";
+import { fetchView, problemFromUnknown } from "../api/transport.js";
+import { useViewQuery } from "../api/useViewQuery.js";
+import { Button } from "../components/Button.js";
+import { Empty } from "../components/Empty.js";
+import { Icon } from "../components/Icon.js";
+import { PermissionModeSwitch } from "../components/PermissionModeSwitch.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import { presentResponsibilityTree } from "../pages/tree/treePresentation.js";
+import { ConversationTab } from "../pages/workspace/ConversationTab.js";
+import { ProblemCard } from "../problems/ProblemCard.js";
+import { useSession } from "../session/SessionContext.js";
+import { TranscriptView } from "../views/TranscriptView.js";
+import { StudioModelSwitcher } from "./StudioModelSwitcher.js";
+
+type ProjectId = ViewRequestMap["responsibility-tree"]["projectId"];
+
+export function StudioStreamPane({
+  projectId,
+  hiddenOnMobile,
+  streamWorkspaceId,
+  onExitChildStream,
+  onOpenModelSettings,
+  onOpenInspector,
+}: {
+  readonly projectId: string;
+  readonly hiddenOnMobile: boolean;
+  readonly streamWorkspaceId: string | null;
+  readonly onExitChildStream: () => void;
+  readonly onOpenModelSettings?: (() => void) | undefined;
+  readonly onOpenInspector?: (() => void) | undefined;
+}) {
+  const { t } = useI18n();
+  const { token, reportUnauthenticated } = useSession();
+  const [subMode, setSubMode] = useState<"chat" | "transcript">("chat");
+
+  const tree = useViewQuery("responsibility-tree", {
+    projectId: projectId as ProjectId,
+  });
+  const presented =
+    tree.data === undefined
+      ? undefined
+      : presentResponsibilityTree(tree.data.nodes);
+
+  const rootWorkspace = presented?.root;
+  const activeNode =
+    (streamWorkspaceId !== null
+      ? tree.data?.nodes.find((n) => n.workspaceId === streamWorkspaceId)
+      : undefined) ?? rootWorkspace;
+  const isChildStream =
+    activeNode !== undefined &&
+    rootWorkspace !== undefined &&
+    activeNode.workspaceId !== rootWorkspace.workspaceId;
+
+  const transcriptQuery = useInfiniteQuery({
+    queryKey: [
+      "view",
+      "transcript",
+      { workspaceId: activeNode?.workspaceId, conversationOnly: false },
+    ],
+    enabled:
+      subMode === "transcript" && activeNode !== undefined && token !== null,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }): Promise<TranscriptRes> => {
+      const outcome = await fetchView(
+        "transcript",
+        {
+          workspaceId: activeNode?.workspaceId as never,
+          conversationOnly: false,
+          limit: 30,
+          ...(pageParam === undefined ? {} : { cursor: pageParam }),
+        },
+        { token, signal, onUnauthenticated: reportUnauthenticated },
+      );
+      if (!outcome.ok) throw outcome.problem;
+      return outcome.dto;
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  });
+
+  const transcriptEntries =
+    transcriptQuery.data?.pages.flatMap((p) => p.entries) ?? [];
+
+  const hostModelsQuery = useQuery<HostModelsSnapshot>({
+    queryKey: ["host-config", "models", token],
+    queryFn: ({ signal }) =>
+      fetchHostModelsConfig({
+        token,
+        signal,
+        onUnauthenticated: reportUnauthenticated,
+      }),
+    enabled: token !== null && onOpenModelSettings !== undefined,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const cachedHostModels = hostModelsQuery.data;
+
+  useEffect(() => {
+    return subscribeModelConfigured(() => {
+      void hostModelsQuery.refetch();
+    });
+  }, [hostModelsQuery]);
+
+  const showContextualHeader =
+    (isChildStream && activeNode !== undefined) || subMode === "transcript";
+
+  return (
+    <section
+      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-background max-[64rem]:min-h-60 max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
+      aria-label={t("views.workbench.chatTitle")}
+    >
+      <h2 className="sr-only">{t("views.workbench.chatTitle")}</h2>
+      {showContextualHeader ? (
+        <header className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 bg-background px-ui-4 py-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {isChildStream && activeNode !== undefined ? (
+              <>
+                <span className="truncate font-sans text-caption font-medium text-foreground">
+                  {t("studio.streamViewingChild", { name: activeNode.name })}
+                </span>
+                <Button
+                  variant="quiet"
+                  className="min-h-6 h-6 px-2 py-0 text-caption"
+                  onClick={onExitChildStream}
+                >
+                  {t("studio.streamBackToRoot")}
+                </Button>
+              </>
+            ) : (
+              <span className="font-sans text-caption font-medium text-muted-foreground">
+                {t("studio.streamTranscript")}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {subMode === "transcript" ? (
+              <Button
+                variant="quiet"
+                className="min-h-6 h-6 px-2 py-0 text-caption"
+                onClick={() => setSubMode("chat")}
+              >
+                {t("studio.streamChat")}
+              </Button>
+            ) : isChildStream ? (
+              <Button
+                variant="quiet"
+                className="min-h-6 h-6 px-2 py-0 text-caption"
+                onClick={() => setSubMode("transcript")}
+              >
+                <Icon name="activity" size={12} />
+                <span>{t("studio.streamTranscript")}</span>
+              </Button>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
+
+      {tree.isPending ? (
+        <div className="p-ui-3">
+          <Empty>{t("views.workbench.preparingChat")}</Empty>
+        </div>
+      ) : tree.isError ? (
+        <div className="p-ui-3">
+          <ProblemCard
+            problem={problemFromUnknown(tree.error)}
+            onRetry={() => {
+              void tree.refetch();
+            }}
+          />
+        </div>
+      ) : presented === null ||
+        presented === undefined ||
+        activeNode === undefined ? (
+        <div className="p-ui-3">
+          <Empty>{t("views.workbench.chatUnavailable")}</Empty>
+        </div>
+      ) : subMode === "transcript" ? (
+        <div className="arbor-thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-ui-4 py-ui-3">
+          <div className="mx-auto flex w-full max-w-[46rem] flex-col gap-3">
+            {transcriptQuery.isPending ? (
+              <Empty>{t("views.loading")}</Empty>
+            ) : transcriptQuery.isError ? (
+              <ProblemCard
+                problem={problemFromUnknown(transcriptQuery.error)}
+                onRetry={() => void transcriptQuery.refetch()}
+              />
+            ) : (
+              <TranscriptView
+                res={{
+                  entries: transcriptEntries,
+                  ...(transcriptQuery.hasNextPage
+                    ? { nextCursor: "more" }
+                    : {}),
+                }}
+                isLoadingMore={transcriptQuery.isFetchingNextPage}
+                onLoadMore={() => {
+                  if (transcriptQuery.hasNextPage) {
+                    void transcriptQuery.fetchNextPage();
+                  }
+                }}
+              />
+            )}
+          </div>
+        </div>
+      ) : (
+        <ConversationTab
+          projectId={projectId}
+          workspaceId={activeNode.workspaceId}
+          flush
+          dockLeadingToolbar={
+            onOpenModelSettings !== undefined ? (
+              <StudioModelSwitcher
+                token={token}
+                hostModels={cachedHostModels}
+                loading={hostModelsQuery.isPending}
+                onUnauthenticated={reportUnauthenticated}
+                onOpenModelSettings={onOpenModelSettings}
+              />
+            ) : undefined
+          }
+          dockTrailingToolbar={
+            <PermissionModeSwitch
+              projectId={projectId}
+              workspaceId={activeNode.workspaceId}
+              variant="dropdown"
+            />
+          }
+          onOpenTranscript={() => setSubMode("transcript")}
+          childExtraControls={
+            <button
+              type="button"
+              onClick={() => setSubMode("transcript")}
+              title={t("studio.streamTranscript")}
+              className="arbor-ui-ease inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2.5 py-0.5 font-sans text-small text-subtle hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Icon name="activity" size={12} className="shrink-0" />
+              <span>{t("studio.streamTranscript")}</span>
+            </button>
+          }
+          onOpenInspector={onOpenInspector}
+        />
+      )}
+    </section>
+  );
+}

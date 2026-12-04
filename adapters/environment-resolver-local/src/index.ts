@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { isAbsolute, resolve as resolvePath } from "node:path";
 import type {
   CanonicalResourceRegion,
   ProjectId,
@@ -152,14 +152,25 @@ class UnsupportedResourceFamily extends Error {
   }
 }
 
+const resolveAddressPath = (
+  rawPath: string,
+  projectBasePath?: string,
+): string =>
+  isAbsolute(rawPath) || projectBasePath === undefined
+    ? resolvePath(rawPath)
+    : resolvePath(projectBasePath, rawPath);
+
 const probeAddress = (
   address: ResourceAddress,
+  projectBasePath?: string,
 ): Effect.Effect<SnapshotProbe, EnvironmentResolverError> => {
   switch (address._tag) {
     case "FileTree":
-      return probeFileTree(address.path);
+      return probeFileTree(resolveAddressPath(address.path, projectBasePath));
     case "GitWorktree":
-      return probeGitWorktree(address.path);
+      return probeGitWorktree(
+        resolveAddressPath(address.path, projectBasePath),
+      );
     default:
       return Effect.fail({
         _tag: "CanonicalizationFailed" as const,
@@ -174,7 +185,10 @@ const probeAddress = (
  * `normalizedRegion` (`{ kind, path }`). The canonical stringifier collapses
  * the two kinds onto one key, so cross-kind aliases dedup to the FileTree
  * region at the same path (P12 `09` §1/§5). */
-const canonicalRegion = (address: ResourceAddress): CanonicalResourceRegion => {
+const canonicalRegion = (
+  address: ResourceAddress,
+  projectBasePath?: string,
+): CanonicalResourceRegion => {
   switch (address._tag) {
     case "FileTree":
     case "GitWorktree":
@@ -182,7 +196,7 @@ const canonicalRegion = (address: ResourceAddress): CanonicalResourceRegion => {
         resourceSpaceId: "filesystem",
         normalizedRegion: {
           kind: address._tag,
-          path: resolvePath(address.path),
+          path: resolveAddressPath(address.path, projectBasePath),
         },
       };
     default:
@@ -212,12 +226,13 @@ const canonicalize = (
     readonly address: ResourceAddress;
     readonly probe: SnapshotProbe;
   }>,
+  projectBasePath?: string,
 ): ReadonlyArray<SnapshotRegionEntry> => {
   const byRegion = new Map<string, SnapshotRegionEntry>();
   for (const { address, probe } of probed) {
     const entry: SnapshotRegionEntry = {
       address,
-      resolved: canonicalRegion(address),
+      resolved: canonicalRegion(address, projectBasePath),
       probe,
     };
     const key = regionKey(entry);
@@ -255,9 +270,53 @@ export const EnvironmentResolverLocalLive: Layer.Layer<
         (rows) => rows[0]?.revision ?? "0",
       );
 
+    const projectRootBasePath = (projectId: ProjectId) =>
+      Effect.gen(function* () {
+        const tableRows = yield* Effect.mapError(
+          sql.unsafe<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'workspaces')",
+          ),
+          (cause): EnvironmentResolverError => ({ _tag: "ProbeFailed", cause }),
+        );
+        if (tableRows.length < 2) return undefined;
+        const rows = yield* Effect.mapError(
+          sql.unsafe<{ resource_boundary: string }>(
+            "SELECT w.resource_boundary FROM projects p JOIN workspaces w ON w.workspace_id = p.root_workspace_id WHERE p.project_id = ?",
+            [projectId],
+          ),
+          (cause): EnvironmentResolverError => ({ _tag: "ProbeFailed", cause }),
+        );
+        const raw = rows[0]?.resource_boundary;
+        if (typeof raw !== "string") return undefined;
+        try {
+          const parsed = JSON.parse(raw) as {
+            addresses?: ReadonlyArray<{ _tag?: string; path?: string }>;
+          };
+          const match = parsed.addresses?.find(
+            (entry) =>
+              (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
+              typeof entry.path === "string" &&
+              isAbsolute(entry.path),
+          );
+          return match?.path === undefined
+            ? undefined
+            : resolvePath(match.path);
+        } catch {
+          return undefined;
+        }
+      });
+
     return EnvironmentResolverPort.of({
       observe: (projectId, addresses) =>
         Effect.gen(function* () {
+          const hasRelativeFilesystemAddress = addresses.some(
+            (address) =>
+              (address._tag === "FileTree" || address._tag === "GitWorktree") &&
+              !isAbsolute(address.path),
+          );
+          const basePath = hasRelativeFilesystemAddress
+            ? yield* projectRootBasePath(projectId)
+            : undefined;
           const probed: Array<{
             address: ResourceAddress;
             probe: SnapshotProbe;
@@ -265,13 +324,13 @@ export const EnvironmentResolverLocalLive: Layer.Layer<
           for (const address of addresses) {
             probed.push({
               address,
-              probe: yield* probeAddress(address),
+              probe: yield* probeAddress(address, basePath),
             });
           }
 
           // Region canonicalization (C8) — typed, never silently empty.
           const entries = yield* Effect.try({
-            try: () => canonicalize(probed),
+            try: () => canonicalize(probed, basePath),
             catch: (cause): EnvironmentResolverError => ({
               _tag: "CanonicalizationFailed",
               cause,

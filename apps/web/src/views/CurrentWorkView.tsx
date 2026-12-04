@@ -31,34 +31,42 @@ export function CurrentWorkView({
     <Card title={t("views.currentWork.cardTitle")}>
       <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
         <span>{work.objective}</span>
-        <div className={cn("arbor-badge-row", "flex flex-wrap gap-ui-2")}>
-          <EnumBadge
-            label={lifecycle.label}
-            raw={lifecycle.raw}
-            known={lifecycle.known}
-            tone={lifecycle.known ? statusTone(lifecycle.raw) : "muted"}
-          />
-          <span className={cn("arbor-command-static", "text-subtle")}>
-            {t("views.currentWork.autoUpdateHint")}
-          </span>
-        </div>
-        {work.workId === undefined ||
-        projectId === undefined ||
-        workspaceId === undefined ? null : (
-          <Button
-            variant="quiet"
-            onClick={() => {
-              navigate({
-                name: "work",
-                projectId,
-                workspaceId,
-                workId: work.workId as string,
-              });
-            }}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className={cn(
+              "arbor-badge-row",
+              "flex flex-wrap items-center gap-ui-2",
+            )}
           >
-            {t("views.currentWork.viewDetail")}
-          </Button>
-        )}
+            <EnumBadge
+              label={lifecycle.label}
+              raw={lifecycle.raw}
+              known={lifecycle.known}
+              tone={lifecycle.known ? statusTone(lifecycle.raw) : "muted"}
+            />
+            <span className={cn("arbor-command-static", "text-subtle")}>
+              {t("views.currentWork.autoUpdateHint")}
+            </span>
+          </div>
+          {work.workId === undefined ||
+          projectId === undefined ||
+          workspaceId === undefined ? null : (
+            <Button
+              variant="secondary"
+              className="min-h-7 px-2.5 py-1 text-caption"
+              onClick={() => {
+                navigate({
+                  name: "work",
+                  projectId,
+                  workspaceId,
+                  workId: work.workId as string,
+                });
+              }}
+            >
+              {t("views.currentWork.viewDetail")}
+            </Button>
+          )}
+        </div>
         {work.activeExecution == null ? null : (
           <div className={cn("arbor-kv", "flex flex-col gap-ui-1")}>
             <span

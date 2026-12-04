@@ -101,27 +101,10 @@ function stubFetch(impl: FetchImpl): FetchFn {
   return fetchMock as unknown as FetchFn;
 }
 
-async function login(actor = "human:root", token = "tok_1"): Promise<void> {
-  // The app now opens pre-authenticated (local single-user form); the login
-  // card is reached via an explicit disconnect.
-  fireEvent.click(
-    await screen.findByRole("button", { name: /断开/ }, { timeout: 5000 }),
-  );
-  await waitFor(() => expect(screen.getByLabelText("访问凭据")).toBeTruthy());
-  fireEvent.change(screen.getByLabelText("访问凭据"), {
-    target: { value: token },
-  });
-  fireEvent.change(screen.getByLabelText("用户标识"), {
-    target: { value: actor },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "连接" }));
-  await waitFor(() => expect(screen.getByText("当前项目")).toBeTruthy());
-}
-
 /** W-02: pick a project via the rail ProjectSwitcher (URL is authority). */
 async function switchProject(projectId: string): Promise<void> {
   fireEvent.click(screen.getByText("选择项目"));
-  const panel = within(screen.getByRole("dialog", { name: "项目中心" }));
+  const panel = within(screen.getByRole("dialog", { name: "项目" }));
   fireEvent.click(
     await panel.findByRole("button", { name: "Demo" }, { timeout: 5000 }),
   );
@@ -232,10 +215,8 @@ describe("session unauthenticated gate (EC-4, Web v1 shell)", () => {
       return Promise.resolve(viewResponse(url));
     });
     render(<App />);
-    await login();
+    await waitFor(() => expect(screen.getByText("选择项目")).toBeTruthy());
     await switchProject("prj_demo");
-    const treeLinks = screen.getAllByRole("link", { name: /项目结构/ });
-    fireEvent.click(treeLinks[0] as HTMLElement);
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(
@@ -307,7 +288,7 @@ describe("session unauthenticated gate (EC-4, Web v1 shell)", () => {
     expect(url).toMatch(/^\/views\//);
     expect(init.method).toBe("POST");
     expect((init.headers as Record<string, string>).Authorization).toBe(
-      "Bearer tok_1",
+      "Bearer local",
     );
     fireEvent.click(screen.getByRole("button", { name: "重新登录" }));
     await waitFor(
@@ -319,7 +300,7 @@ describe("session unauthenticated gate (EC-4, Web v1 shell)", () => {
 });
 
 describe("Web v1 shell integration smoke (W-02)", () => {
-  it("offers project creation directly from the project switcher", async () => {
+  it("offers inline project creation directly inside Project Center without opening a separate page", async () => {
     stubFetch((url) =>
       Promise.resolve(
         url === "/projects"
@@ -336,11 +317,15 @@ describe("Web v1 shell integration smoke (W-02)", () => {
     await waitFor(() => expect(screen.getByText("选择项目")).toBeTruthy());
     fireEvent.click(screen.getByText("选择项目"));
     fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
-    const dialog = screen.getByRole("dialog", { name: "新建项目" });
+    const dialog = screen.getByRole("dialog", { name: "项目" });
     expect(within(dialog).getByLabelText("项目名称")).toBeTruthy();
     expect(
       within(dialog).getByRole("button", { name: "创建项目" }),
     ).toBeTruthy();
+    expect(
+      within(dialog).getByRole("region", { name: "项目列表" }),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText("← 返回项目列表")).toBeNull();
   });
 
   it("uses the same project center from the compact topbar", async () => {
@@ -360,16 +345,16 @@ describe("Web v1 shell integration smoke (W-02)", () => {
     fireEvent.click(
       await screen.findByRole(
         "button",
-        { name: "打开项目中心" },
+        { name: "切换项目" },
         { timeout: 5000 },
       ),
     );
     fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
-    const dialog = screen.getByRole("dialog", { name: "新建项目" });
+    const dialog = screen.getByRole("dialog", { name: "项目" });
     expect(within(dialog).getByLabelText("项目名称")).toBeTruthy();
   });
 
-  it("login → project switch routes to /p/:projectId → rail nav → disconnect returns to login", async () => {
+  it("project switch routes to /p/:projectId → V4 rail & topbar navigation → locale toggle", async () => {
     stubFetch((url) =>
       Promise.resolve(
         url === "/projects" ? directoryResponse() : viewResponse(url),
@@ -377,46 +362,18 @@ describe("Web v1 shell integration smoke (W-02)", () => {
     );
     history.replaceState(null, "", "/");
     render(<App />);
-    await login();
-    expect(screen.getByText("已连接")).toBeTruthy();
-    expect(screen.queryByText("human:root")).toBeNull();
+    await waitFor(() => expect(screen.getByText("选择项目")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /断开/ })).toBeNull();
     await switchProject("prj_demo");
-    await waitFor(
-      () =>
-        expect(screen.getByRole("heading", { name: "工作台" })).toBeTruthy(),
-      { timeout: 5000 },
-    );
-    expect(location.pathname).toBe("/p/prj_demo");
-    const treeLinks = screen.getAllByRole("link", { name: /项目结构/ });
-    expect((treeLinks[0] as HTMLAnchorElement).getAttribute("href")).toBe(
-      "/p/prj_demo/tree",
-    );
-    const ctrlClickEvent = new MouseEvent("click", {
-      bubbles: true,
-      cancelable: true,
-      ctrlKey: true,
+    await waitFor(() => expect(location.pathname).toBe("/p/prj_demo"), {
+      timeout: 5000,
     });
-    treeLinks[0]?.dispatchEvent(ctrlClickEvent);
-    expect(ctrlClickEvent.defaultPrevented).toBe(false);
-    expect(location.pathname).toBe("/p/prj_demo");
-
-    fireEvent.click(treeLinks[0] as HTMLElement);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { level: 1, name: "项目结构" }),
-      ).toBeTruthy(),
-    );
-    expect(location.pathname).toBe("/p/prj_demo/tree");
+    const nav = within(screen.getByRole("navigation", { name: "主导航" }));
+    fireEvent.click(nav.getByRole("button", { name: /待办/ }));
+    expect(await screen.findByTestId("studio-triage-inbox")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "切换语言" }));
     expect(document.documentElement.lang).toBe("en");
-    expect(
-      screen.getAllByRole("link", { name: /Structure/ }).length,
-    ).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
-    await waitFor(() =>
-      expect(screen.getByLabelText("Access Token")).toBeTruthy(),
-    );
+    expect(nav.getByRole("button", { name: /Tasks/ })).toBeTruthy();
   });
 });

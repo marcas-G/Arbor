@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useI18n } from "../i18n/I18nProvider.js";
+import { Icon } from "./Icon.js";
 
 interface ParsedMermaidEdge {
   readonly from: string;
@@ -63,6 +65,7 @@ export function RichArtifactPreview({
   readonly language: "mermaid" | "html" | "svg" | "math";
   readonly code: string;
 }) {
+  const { t } = useI18n();
   const [showSource, setShowSource] = useState(false);
   const mermaidGraph = useMemo(
     () => (language === "mermaid" ? parseSimpleMermaidFlow(code) : null),
@@ -70,15 +73,20 @@ export function RichArtifactPreview({
   );
 
   return (
-    <div className="my-2 overflow-hidden rounded-md border border-solid border-border bg-card">
-      <div className="flex items-center justify-between gap-2 border-0 border-b border-solid border-border bg-surface-subtle px-3 py-1.5 font-mono text-caption text-muted-foreground">
+    <div className="my-2 overflow-hidden rounded-lg border border-solid border-border/70 bg-card">
+      <div className="flex items-center justify-between gap-2 border-0 border-b border-solid border-border/65 bg-surface-subtle/70 px-3 py-1.5 font-mono text-caption text-muted-foreground">
         <span>Artifact · {language.toUpperCase()}</span>
         <button
           type="button"
           onClick={() => setShowSource((prev) => !prev)}
-          className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent"
+          className="arbor-ui-ease inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/70 bg-card px-2 py-0.5 font-sans text-caption text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
         >
-          {showSource ? "预览 / Preview" : "源码 / Source"}
+          <Icon name={showSource ? "eye" : "code"} size={12} />
+          <span>
+            {showSource
+              ? t("studio.artifactPreview")
+              : t("studio.artifactSource")}
+          </span>
         </button>
       </div>
       {showSource ? (
@@ -107,7 +115,7 @@ export function RichArtifactPreview({
               {mermaidGraph.nodes.map((node) => (
                 <span
                   key={node.id}
-                  className="rounded border border-solid border-primary/50 bg-surface-subtle px-2.5 py-1 text-caption font-medium text-foreground"
+                  className="rounded-md border border-solid border-primary/50 bg-surface-subtle px-2.5 py-1 text-caption font-medium text-foreground"
                 >
                   {node.label}
                 </span>

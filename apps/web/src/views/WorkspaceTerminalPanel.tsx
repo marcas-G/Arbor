@@ -10,14 +10,19 @@ import {
   stopBackgroundProcess,
 } from "../api/mcpHooksTerminal.js";
 import { Button } from "../components/Button.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import { cn } from "../lib/utils.js";
 
 export function WorkspaceTerminalPanel({
   workspaceId,
   token,
+  compact = false,
 }: {
   readonly workspaceId: string;
   readonly token?: string | null;
+  readonly compact?: boolean | undefined;
 }) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<
     "terminal" | "processes" | "symbols"
   >("terminal");
@@ -63,46 +68,65 @@ export function WorkspaceTerminalPanel({
 
   return (
     <div
-      className="flex flex-col gap-3 rounded-md border border-solid border-border bg-card p-3 text-caption"
+      className={
+        compact
+          ? "flex flex-col gap-3 text-caption"
+          : "flex flex-col gap-3 rounded-lg border border-solid border-border/60 bg-card p-3 text-caption"
+      }
       data-slot="workspace-terminal-panel"
     >
-      <div className="flex flex-wrap items-center gap-2 border-0 border-b border-solid border-border pb-2">
-        <Button
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-rail-raised/80 p-0.5">
+        <button
           type="button"
-          variant={activeTab === "terminal" ? "primary" : "secondary"}
           onClick={() => setActiveTab("terminal")}
+          className={cn(
+            "cursor-pointer rounded-md border-0 py-1.5 text-center font-sans text-caption transition-colors",
+            activeTab === "terminal"
+              ? "bg-card font-medium text-foreground shadow-card"
+              : "bg-transparent text-muted-foreground hover:text-foreground",
+          )}
         >
-          终端 / Terminal
-        </Button>
-        <Button
+          {t("studio.termTabSandbox")}
+        </button>
+        <button
           type="button"
-          variant={activeTab === "processes" ? "primary" : "secondary"}
           onClick={() => {
             setActiveTab("processes");
             void refreshProcesses();
           }}
+          className={cn(
+            "cursor-pointer rounded-md border-0 py-1.5 text-center font-sans text-caption transition-colors",
+            activeTab === "processes"
+              ? "bg-card font-medium text-foreground shadow-card"
+              : "bg-transparent text-muted-foreground hover:text-foreground",
+          )}
         >
-          后台进程 / Jobs ({processes.length})
-        </Button>
-        <Button
+          {t("studio.termTabProcesses", { count: processes.length })}
+        </button>
+        <button
           type="button"
-          variant={activeTab === "symbols" ? "primary" : "secondary"}
           onClick={() => {
             setActiveTab("symbols");
             void refreshSymbols();
           }}
+          className={cn(
+            "cursor-pointer rounded-md border-0 py-1.5 text-center font-sans text-caption transition-colors",
+            activeTab === "symbols"
+              ? "bg-card font-medium text-foreground shadow-card"
+              : "bg-transparent text-muted-foreground hover:text-foreground",
+          )}
         >
-          代码索引 / Repo Map
-        </Button>
+          {t("studio.termTabSymbols")}
+        </button>
       </div>
 
       {activeTab === "terminal" ? (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-center gap-1.5">
             <input
               type="text"
               aria-label="Terminal command"
-              placeholder="输入沙箱命令 (e.g. pnpm test)…"
+              placeholder={t("studio.termCommandPlaceholder")}
               value={command}
               onChange={(e) => setCommand(e.target.value)}
               onKeyDown={(e) => {
@@ -111,53 +135,56 @@ export function WorkspaceTerminalPanel({
                   void handleRun();
                 }
               }}
-              className="min-w-[200px] flex-1 rounded border border-solid border-border bg-surface-subtle px-2 py-1 font-mono text-foreground"
+              className="min-w-0 flex-1 rounded-lg border border-solid border-border/80 bg-card px-2.5 py-1.5 font-mono text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             />
-            <label className="flex items-center gap-1 text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={background}
-                onChange={(e) => setBackground(e.target.checked)}
-              />
-              后台运行
-            </label>
             <Button
               type="button"
               variant="primary"
               disabled={running}
               onClick={() => void handleRun()}
             >
-              {running ? "执行中…" : "运行"}
+              {running ? t("studio.termRunning") : t("studio.termRun")}
             </Button>
           </div>
-          <pre className="m-0 max-h-60 overflow-auto rounded bg-surface-subtle p-2 font-mono text-small text-foreground">
-            {outputLog || "Ready. Commands run inside workspace sandbox."}
+          <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-caption text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={background}
+              onChange={(e) => setBackground(e.target.checked)}
+            />
+            {t("studio.termRunBackground")}
+          </label>
+          <pre className="m-0 min-h-48 max-h-64 overflow-auto rounded-lg border border-solid border-border/75 bg-surface-subtle p-3 font-mono text-caption leading-relaxed text-foreground">
+            {outputLog || t("studio.termSandboxReadyHint")}
           </pre>
         </div>
       ) : null}
 
       {activeTab === "processes" ? (
         <div className="flex flex-col gap-2">
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">
+              {processes.length === 0
+                ? t("studio.termNoProcesses")
+                : t("studio.termProcessCount", { count: processes.length })}
+            </span>
             <Button
               type="button"
-              variant="secondary"
+              variant="quiet"
               onClick={() => void refreshProcesses()}
             >
-              刷新
+              {t("studio.termRefresh")}
             </Button>
           </div>
-          {processes.length === 0 ? (
-            <span className="text-muted-foreground">暂无托管进程记录。</span>
-          ) : (
-            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {processes.length > 0 ? (
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
               {processes.map((p) => (
                 <li
                   key={p.processId}
-                  className="flex items-center justify-between rounded border border-solid border-border bg-surface-subtle px-2 py-1"
+                  className="flex items-center justify-between rounded-lg border border-solid border-border/70 bg-card px-2.5 py-2"
                 >
-                  <span className="font-mono text-foreground">
-                    [{p.status}] {p.command} (exit={String(p.exitCode)})
+                  <span className="truncate font-mono text-foreground">
+                    [{p.status}] {p.command}
                   </span>
                   {p.status === "running" ? (
                     <Button
@@ -171,43 +198,46 @@ export function WorkspaceTerminalPanel({
                         ).then(setProcesses)
                       }
                     >
-                      停止
+                      {t("studio.termStop")}
                     </Button>
                   ) : null}
                 </li>
               ))}
             </ul>
-          )}
+          ) : null}
         </div>
       ) : null}
 
       {activeTab === "symbols" ? (
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <input
               type="text"
               aria-label="Filter symbols"
-              placeholder="按符号名或路径过滤…"
+              placeholder={t("studio.termFilterSymbolsPlaceholder")}
               value={symbolQuery}
               onChange={(e) => setSymbolQuery(e.target.value)}
-              className="flex-1 rounded border border-solid border-border bg-surface-subtle px-2 py-1 text-foreground"
+              className="min-w-0 flex-1 rounded-lg border border-solid border-border/80 bg-card px-2.5 py-1.5 text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             />
             <Button
               type="button"
               variant="secondary"
               onClick={() => void refreshSymbols()}
             >
-              扫描索引
+              {t("studio.termScan")}
             </Button>
           </div>
           {codeIntel !== null ? (
             <div className="flex flex-col gap-2">
               <span className="text-muted-foreground">
-                已索引 {codeIntel.fileCount} 文件 · {codeIntel.symbolCount} 符号
-                · {codeIntel.diagnostics.length} 静态诊断
+                {t("studio.termIndexedStats", {
+                  files: codeIntel.fileCount,
+                  symbols: codeIntel.symbolCount,
+                  diagnostics: codeIntel.diagnostics.length,
+                })}
               </span>
-              <pre className="m-0 max-h-60 overflow-auto rounded bg-surface-subtle p-2 font-mono text-small text-foreground">
-                {codeIntel.repoMapMarkdown || "(无匹配符号)"}
+              <pre className="m-0 max-h-60 overflow-auto rounded-lg bg-card p-3 font-mono text-caption text-foreground">
+                {codeIntel.repoMapMarkdown || t("studio.termNoMatchingSymbols")}
               </pre>
             </div>
           ) : null}

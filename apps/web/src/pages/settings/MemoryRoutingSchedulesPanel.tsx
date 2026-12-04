@@ -7,7 +7,7 @@ import type {
   OllamaModelInfoDto,
   ProjectMemoryEntryDto,
 } from "@arbor/api-contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   discoverLocalOllamaModels,
   fetchCronSchedules,
@@ -20,7 +20,8 @@ import {
   saveProjectMemory,
 } from "../../api/batch4Platform.js";
 import { Button } from "../../components/Button.js";
-import { Card } from "../../components/Card.js";
+import { Input } from "../../components/ui/input.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 
 const ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
   "Planning",
@@ -30,12 +31,33 @@ const ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
   "IndependentVerifier",
 ];
 
+const ROLE_LABELS_ZH: Readonly<Record<ModelRoutingRole, string>> = {
+  Planning: "方案规划",
+  Execution: "代码执行",
+  Subagent: "只读子代理",
+  Compaction: "上下文压缩",
+  IndependentVerifier: "独立验证",
+};
+
+const ROLE_LABELS_EN: Readonly<Record<ModelRoutingRole, string>> = {
+  Planning: "Planning",
+  Execution: "Execution",
+  Subagent: "Read-only subagent",
+  Compaction: "Context compaction",
+  IndependentVerifier: "Independent verifier",
+};
+
 export function MemoryRoutingSchedulesPanel({
   token,
+  defaultExpanded = false,
 }: {
   readonly token?: string | null;
+  readonly defaultExpanded?: boolean | undefined;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const { locale, t } = useI18n();
+  const isEn = locale === "en";
+  const idPrefix = useId();
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [memories, setMemories] = useState<
     ReadonlyArray<ProjectMemoryEntryDto>
   >([]);
@@ -48,6 +70,7 @@ export function MemoryRoutingSchedulesPanel({
     roleBindings: {},
     ollamaBaseUrl: "http://127.0.0.1:11434",
   });
+  const [routingSavedHint, setRoutingSavedHint] = useState(false);
   const [ollamaModels, setOllamaModels] = useState<
     ReadonlyArray<OllamaModelInfoDto>
   >([]);
@@ -83,7 +106,7 @@ export function MemoryRoutingSchedulesPanel({
     const next = await saveProjectMemory(
       {
         category: "convention",
-        title: memTitle.trim() || "Project Note",
+        title: memTitle.trim() || (isEn ? "Project Convention" : "项目约定"),
         content: memContent.trim(),
       },
       token,
@@ -98,9 +121,18 @@ export function MemoryRoutingSchedulesPanel({
     setOllamaModels(res.models);
     setOllamaStatus(
       res.reachable
-        ? `Ollama 已连接，发现 ${res.models.length} 个本地模型`
-        : "未检测到本地 Ollama (127.0.0.1:11434)",
+        ? isEn
+          ? `Connected to Ollama (${res.models.length} local models)`
+          : `已连接本地 Ollama，发现 ${res.models.length} 个模型`
+        : isEn
+          ? "Local Ollama not detected (127.0.0.1:11434)"
+          : "未检测到本地 Ollama 服务 (127.0.0.1:11434)",
     );
+  };
+
+  const persistRouting = async (next: ModelRoutingConfigDto): Promise<void> => {
+    await saveModelRouting(next, token);
+    setRoutingSavedHint(true);
   };
 
   const handleSaveSchedule = async (): Promise<void> => {
@@ -119,170 +151,210 @@ export function MemoryRoutingSchedulesPanel({
   };
 
   return (
-    <Card title="记忆库 (/learn)、按角色模型路由、定时任务与评测 / Memory, Routing, Cron & Evals">
+    <div className="flex flex-col gap-ui-3">
       {!expanded ? (
-        <div className="flex items-center justify-between gap-3 text-caption">
-          <span className="text-muted-foreground">
-            管理项目记忆与 .claude/.cursor/.codex 迁移、按角色模型路由与本地
-            Ollama 发现、Cron 定时任务及基准评测套件。
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-solid border-border/65 bg-card px-4 py-3.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-sans text-small font-medium text-foreground">
+              {t("studio.settingsNavAutomation")}
+            </span>
+            <span className="text-caption text-muted-foreground">
+              {t("studio.settingsAutomationDesc")}
+            </span>
+          </div>
           <Button
             type="button"
             variant="secondary"
             onClick={() => setExpanded(true)}
           >
-            展开平台能力 / Open Platform Ops
+            {isEn ? "Manage" : "展开平台能力"}
           </Button>
         </div>
       ) : (
-        <div className="flex flex-col gap-4 text-caption">
-          <div className="flex flex-col gap-2">
-            <h3 className="m-0 font-semibold text-foreground">
-              Project Memory (/learn) ({memories.length}) & Config Migration
-            </h3>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
+        <div className="flex flex-col divide-y divide-border/60 text-small">
+          <div className="flex flex-col gap-3 pb-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="m-0 font-sans text-small font-semibold text-foreground">
+                {isEn
+                  ? `Project Memory (${memories.length})`
+                  : `项目长期记忆 (${memories.length})`}
+              </h3>
+              <Button
+                type="button"
+                variant="quiet"
+                onClick={() =>
+                  void runExternalConfigMigration(token).then(setMigration)
+                }
+              >
+                {isEn
+                  ? "Import .claude / .cursor / .codex"
+                  : "导入 .claude / .cursor / .codex 规则"}
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_1fr_auto]">
+              <Input
                 type="text"
                 aria-label="Memory title"
-                placeholder="记忆标题"
+                placeholder={isEn ? "Title" : "记忆标题"}
                 value={memTitle}
                 onChange={(e) => setMemTitle(e.target.value)}
-                className="w-40 rounded border border-solid border-border bg-card px-2 py-1 text-foreground"
               />
-              <input
+              <Input
                 type="text"
                 aria-label="Memory content"
-                placeholder="输入需要持久化的仓库规范或经验…"
+                placeholder={
+                  isEn
+                    ? "Conventions or engineering notes to persist..."
+                    : "输入需跨会话保留的架构约定或工程经验..."
+                }
                 value={memContent}
                 onChange={(e) => setMemContent(e.target.value)}
-                className="min-w-[200px] flex-1 rounded border border-solid border-border bg-card px-2 py-1 text-foreground"
               />
               <Button
                 type="button"
                 variant="primary"
                 onClick={() => void handleSaveMemory()}
               >
-                保存记忆
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() =>
-                  void runExternalConfigMigration(token).then(setMigration)
-                }
-              >
-                迁移 .claude/.cursor/.codex
+                {isEn ? "Save" : "保存记忆"}
               </Button>
             </div>
             {migration !== null ? (
-              <span className="text-muted-foreground">
-                迁移结果：Rules {migration.rulesImported} · Skills{" "}
-                {migration.skillsImported} · Memory {migration.memoriesImported}
+              <span className="text-caption text-muted-foreground">
+                {isEn
+                  ? `Imported: Rules ${migration.rulesImported} · Skills ${migration.skillsImported} · Memory ${migration.memoriesImported}`
+                  : `导入完成：规则 ${migration.rulesImported} · 技能 ${migration.skillsImported} · 记忆 ${migration.memoriesImported}`}
               </span>
+            ) : null}
+            {memories.length > 0 ? (
+              <ul className="m-0 flex list-none flex-col divide-y divide-border/55 rounded-lg bg-surface-subtle/60 px-3 py-1">
+                {memories.map((m) => (
+                  <li key={m.id} className="py-2 text-caption text-foreground">
+                    <strong className="font-medium">{m.title}</strong>:{" "}
+                    {m.content}
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </div>
 
-          <div className="flex flex-col gap-2">
-            <h3 className="m-0 font-semibold text-foreground">
-              Role-Based Model Routing & Local Ollama Discovery
-            </h3>
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-              {ROUTING_ROLES.map((role) => (
-                <label
-                  key={role}
-                  className="flex items-center justify-between gap-2 text-foreground"
+          <div className="flex flex-col gap-3 py-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="m-0 font-sans text-small font-semibold text-foreground">
+                {isEn ? "Role Model Routing" : "分角色模型指派"}
+              </h3>
+              <div className="flex items-center gap-2">
+                {routingSavedHint ? (
+                  <span className="text-caption text-primary">
+                    {isEn ? "Auto-saved" : "已自动保存"}
+                  </span>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="quiet"
+                  onClick={() => void handleDiscoverOllama()}
                 >
-                  <span className="font-mono">{role}</span>
-                  <input
+                  {isEn ? "Scan local Ollama" : "扫描本地 Ollama 模型"}
+                </Button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {ROUTING_ROLES.map((role) => (
+                <div
+                  key={role}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-solid border-border/65 bg-surface-subtle/40 px-3 py-2 text-foreground"
+                >
+                  <label
+                    htmlFor={`${idPrefix}-role-${role}`}
+                    className="font-sans text-small text-foreground"
+                  >
+                    {isEn ? ROLE_LABELS_EN[role] : ROLE_LABELS_ZH[role]}
+                  </label>
+                  <Input
+                    id={`${idPrefix}-role-${role}`}
                     type="text"
                     aria-label={`Model for ${role}`}
-                    placeholder="默认模型"
+                    placeholder={isEn ? "Follow default" : "跟随默认模型"}
                     value={routing.roleBindings[role] ?? ""}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setRoutingSavedHint(false);
                       setRouting((prev) => ({
                         ...prev,
                         roleBindings: {
                           ...prev.roleBindings,
                           [role]: e.target.value,
                         },
-                      }))
-                    }
-                    className="w-48 rounded border border-solid border-border bg-card px-2 py-1 text-foreground"
+                      }));
+                    }}
+                    onBlur={() => void persistRouting(routing)}
+                    className="h-7 w-44 text-caption"
                   />
-                </label>
+                </div>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                onClick={() => void saveModelRouting(routing, token)}
-              >
-                保存路由配置
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => void handleDiscoverOllama()}
-              >
-                扫描本地 Ollama 模型
-              </Button>
-              {ollamaStatus !== null ? (
-                <span className="text-muted-foreground">{ollamaStatus}</span>
-              ) : null}
-            </div>
+            {ollamaStatus !== null ? (
+              <span className="text-caption text-muted-foreground">
+                {ollamaStatus}
+              </span>
+            ) : null}
             {ollamaModels.length > 0 ? (
-              <span className="font-mono text-muted-foreground">
+              <span className="font-mono text-caption text-muted-foreground">
                 {ollamaModels.map((m) => m.name).join(", ")}
               </span>
             ) : null}
           </div>
 
-          <div className="flex flex-col gap-2">
-            <h3 className="m-0 font-semibold text-foreground">
-              Cron Schedules ({schedules.length}) & Eval Harness
-            </h3>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                aria-label="Cron expression"
-                value={cronExpr}
-                onChange={(e) => setCronExpr(e.target.value)}
-                className="w-32 rounded border border-solid border-border bg-card px-2 py-1 font-mono text-foreground"
-              />
-              <input
-                type="text"
-                aria-label="Scheduled prompt"
-                placeholder="周期任务指令…"
-                value={cronPrompt}
-                onChange={(e) => setCronPrompt(e.target.value)}
-                className="min-w-[200px] flex-1 rounded border border-solid border-border bg-card px-2 py-1 text-foreground"
-              />
+          <div className="flex flex-col gap-3 pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="m-0 font-sans text-small font-semibold text-foreground">
+                {isEn
+                  ? `Scheduled Jobs (${schedules.length}) & Benchmarks`
+                  : `周期任务 (${schedules.length}) 与基准评测`}
+              </h3>
               <Button
                 type="button"
-                variant="primary"
-                onClick={() => void handleSaveSchedule()}
-              >
-                添加定时任务
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
+                variant="quiet"
                 onClick={() =>
                   void runEvalBenchmarksApi(token).then(setEvalScorecard)
                 }
               >
-                运行基准评测 / Run Evals
+                {isEn ? "Run benchmark" : "运行基准评测"}
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[9rem_1fr_auto]">
+              <Input
+                type="text"
+                aria-label="Cron expression"
+                value={cronExpr}
+                onChange={(e) => setCronExpr(e.target.value)}
+                className="font-mono"
+              />
+              <Input
+                type="text"
+                aria-label="Scheduled prompt"
+                placeholder={
+                  isEn
+                    ? "Recurring prompt to dispatch..."
+                    : "输入按周期自动投递的工作区指令..."
+                }
+                value={cronPrompt}
+                onChange={(e) => setCronPrompt(e.target.value)}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void handleSaveSchedule()}
+              >
+                {isEn ? "Add schedule" : "添加定时任务"}
               </Button>
             </div>
             {evalScorecard !== null ? (
-              <pre className="m-0 max-h-40 overflow-auto rounded bg-surface-subtle p-2 font-mono text-small text-foreground">
+              <pre className="m-0 max-h-40 overflow-auto rounded-lg bg-surface-subtle p-3 font-mono text-caption text-foreground">
                 {evalScorecard.markdownSummary}
               </pre>
             ) : null}
           </div>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

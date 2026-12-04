@@ -15,6 +15,7 @@ import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
 import { SessionContext } from "../session/SessionContext.js";
 import { Button } from "./Button.js";
+import { Icon } from "./Icon.js";
 import {
   Dialog,
   DialogClose,
@@ -23,6 +24,12 @@ import {
   DialogPortal,
   DialogTitle,
 } from "./ui/dialog.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu.js";
 
 export type PermissionMode = "Plan" | "Ask" | "Bypass";
 
@@ -111,12 +118,14 @@ export function PermissionModeSwitch({
   workspaceId,
   detail: providedDetail,
   ceilingMode,
+  variant = "segmented",
   onModeCommitted,
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
   readonly detail?: WorkspaceDetailRes | undefined;
   readonly ceilingMode?: PermissionMode | undefined;
+  readonly variant?: "segmented" | "dropdown" | undefined;
   readonly onModeCommitted?: ((mode: PermissionMode) => void) | undefined;
 }) {
   const { t } = useI18n();
@@ -133,10 +142,11 @@ export function PermissionModeSwitch({
   const detail = providedDetail ?? detailQuery.data;
 
   const [bypassDialogOpen, setBypassDialogOpen] = useState(false);
-  const [uninitializedWarning, setUninitializedWarning] = useState(false);
-  const [confirmedBypassKey, setConfirmedBypassKey] = useState<string | null>(
-    null,
-  );
+  const [committedOverride, setCommittedOverride] = useState<{
+    readonly workspaceId: string;
+    readonly mode: PermissionMode;
+    readonly baselineServerMode: PermissionMode;
+  } | null>(null);
   const pendingTargetRef = useRef<PermissionMode | null>(null);
   const buttonRefs = useRef<Record<PermissionMode, HTMLButtonElement | null>>({
     Plan: null,
@@ -146,23 +156,15 @@ export function PermissionModeSwitch({
 
   const effectiveCeiling = resolveProjectedCeiling(detail, ceilingMode);
   const baseMode = resolveWorkspacePermissionMode(detail);
-  const authRev =
-    detail?.workspaceSandboxAuthorization?.expectedAuthorizationRevision;
-  const hasExplicitServerMode =
-    detail != null &&
-    typeof detail === "object" &&
-    isPermissionMode(Reflect.get(detail, "permissionMode"));
-  const bypassBindingKey = `${workspaceId}:${String(authRev ?? "none")}`;
 
   const activeMode: PermissionMode = useMemo(() => {
-    const candidate: PermissionMode =
-      !hasExplicitServerMode &&
-      baseMode === "Ask" &&
-      confirmedBypassKey === bypassBindingKey &&
-      detail?.workspaceSandboxAuthorization?.current?.state === "Granted" &&
-      detail.workspaceSandboxAuthorization.current.profile === "WorkspaceWrite"
-        ? "Bypass"
-        : baseMode;
+    const useOverride =
+      committedOverride !== null &&
+      committedOverride.workspaceId === workspaceId &&
+      committedOverride.baselineServerMode === baseMode;
+    const candidate: PermissionMode = useOverride
+      ? committedOverride.mode
+      : baseMode;
     if (
       effectiveCeiling !== undefined &&
       MODE_RANK[candidate] > MODE_RANK[effectiveCeiling]
@@ -170,14 +172,7 @@ export function PermissionModeSwitch({
       return effectiveCeiling;
     }
     return candidate;
-  }, [
-    baseMode,
-    bypassBindingKey,
-    confirmedBypassKey,
-    detail,
-    effectiveCeiling,
-    hasExplicitServerMode,
-  ]);
+  }, [baseMode, committedOverride, effectiveCeiling, workspaceId]);
 
   const {
     state,
@@ -192,12 +187,12 @@ export function PermissionModeSwitch({
       const committedTarget = pendingTargetRef.current;
       pendingTargetRef.current = null;
       setBypassDialogOpen(false);
-      if (committedTarget === "Bypass") {
-        setConfirmedBypassKey(bypassBindingKey);
-      } else {
-        setConfirmedBypassKey(null);
-      }
       if (committedTarget !== null) {
+        setCommittedOverride({
+          workspaceId,
+          mode: committedTarget,
+          baselineServerMode: baseMode,
+        });
         onModeCommitted?.(committedTarget);
       }
       void queryClient?.invalidateQueries({ queryKey: ["view"] });
@@ -211,68 +206,12 @@ export function PermissionModeSwitch({
     effectiveCeiling !== undefined &&
     MODE_RANK[mode] > MODE_RANK[effectiveCeiling];
 
-  const buildAuthorizationPayload = (
-    targetMode: PermissionMode,
-  ): Record<string, unknown> | null => {
-    const auth = detail?.workspaceSandboxAuthorization;
-    if (auth === undefined || auth.current === null) {
-      return null;
-    }
-    const targetProfile: "ReadOnly" | "WorkspaceWrite" =
-      targetMode === "Plan" ? "ReadOnly" : "WorkspaceWrite";
-
-    if (auth.current.state === "Granted") {
-      return {
-        workspaceId,
-        expectedAuthorizationRevision: auth.expectedAuthorizationRevision,
-        expectedResourceBoundaryRevision: auth.resourceBoundaryRevision,
-        expectedWorkspacePolicyRevision: auth.workspacePolicyRevision,
-        profile: targetProfile,
-        providerId: auth.current.providerId,
-        networkPolicy: auth.current.networkPolicy,
-        expiresAt: auth.current.expiresAt,
-        source: { kind: "Human" },
-      };
-    }
-
-    const candidates = detail?.sandboxPolicyCandidateRead?.candidates ?? [];
-    const osCandidate =
-      candidates.find(
-        (c) => c.kind === "OsEnforced" && c.profile === targetProfile,
-      ) ?? candidates.find((c) => c.kind === "OsEnforced");
-    if (osCandidate === undefined || osCandidate.kind !== "OsEnforced") {
-      return null;
-    }
-    return {
-      workspaceId,
-      expectedAuthorizationRevision: auth.expectedAuthorizationRevision,
-      expectedResourceBoundaryRevision: auth.resourceBoundaryRevision,
-      expectedWorkspacePolicyRevision: auth.workspacePolicyRevision,
-      profile: targetProfile,
-      providerId: osCandidate.providerId,
-      networkPolicy: {
-        version: 1,
-        mode:
-          osCandidate.networkMode === "Restricted"
-            ? "Disabled"
-            : osCandidate.networkMode,
-        destinations: [],
-      },
-      expiresAt: null,
-      source: { kind: "Human" },
-    };
-  };
-
   const executeModeSubmit = (targetMode: PermissionMode): void => {
-    const payload = buildAuthorizationPayload(targetMode);
-    if (payload === null) {
-      setUninitializedWarning(true);
-      setBypassDialogOpen(false);
-      return;
-    }
-    setUninitializedWarning(false);
     pendingTargetRef.current = targetMode;
-    void submit("AuthorizeWorkspaceSandbox", projectId, payload);
+    void submit("SetWorkspacePermissionMode", projectId, {
+      workspaceId,
+      permissionMode: targetMode,
+    });
   };
 
   const requestModeSelect = (targetMode: PermissionMode): void => {
@@ -318,53 +257,136 @@ export function PermissionModeSwitch({
 
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <fieldset
-        aria-label={t(
-          "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
-        )}
-        className="arbor-segmented m-0 inline-flex flex-wrap items-center gap-0.5 rounded-sm border border-solid border-border bg-surface-subtle p-0.5"
-      >
-        {PERMISSION_MODES.map((mode) => {
-          const checked = activeMode === mode;
-          const ceilingLocked = isLockedByCeiling(mode);
-          const disabled = submissionLocked || ceilingLocked;
-          return (
-            <button
-              key={mode}
-              ref={(node) => {
-                buttonRefs.current[mode] = node;
-              }}
-              type="button"
-              aria-pressed={checked}
-              aria-disabled={disabled || undefined}
-              disabled={disabled}
-              tabIndex={checked ? 0 : -1}
-              title={
-                ceilingLocked && effectiveCeiling !== undefined
-                  ? t(
-                      "governance.permissionsSelfHeal.permissionMode.ceilingLockedNote",
-                      { ceiling: modeLabel(effectiveCeiling, t) },
-                    )
-                  : modeDescription(mode, t)
-              }
-              onClick={() => requestModeSelect(mode)}
-              onKeyDown={(event) => handleKeyDown(event, mode)}
-              className={cn(
-                "inline-flex min-h-6 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-sm border border-solid px-2.5 py-0.5 font-sans text-caption font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
-                checked
-                  ? mode === "Bypass"
-                    ? "border-attention bg-[color-mix(in_srgb,var(--arbor-attention)_16%,var(--arbor-surface))] text-attention"
-                    : "border-primary bg-primary text-primary-foreground"
-                  : "border-transparent bg-transparent text-muted-foreground hover:bg-card hover:text-foreground",
-              )}
+      {variant === "dropdown" ? (
+        <fieldset
+          aria-label={t(
+            "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
+          )}
+          className="m-0 border-0 p-0"
+        >
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                disabled={submissionLocked}
+                title={modeDescription(activeMode, t)}
+                className={cn(
+                  "arbor-ui-ease inline-flex h-[30px] min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border-0 px-2.5 py-0 font-sans text-small font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
+                  activeMode === "Bypass"
+                    ? "bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] text-attention"
+                    : "bg-surface-subtle text-foreground hover:bg-accent",
+                )}
+              >
+                <Icon
+                  name="shield"
+                  size={13}
+                  className={cn(
+                    "shrink-0",
+                    activeMode === "Bypass"
+                      ? "text-attention"
+                      : "text-muted-foreground",
+                  )}
+                />
+                <span>{modeLabel(activeMode, t)}</span>
+                <Icon
+                  name="chevron-down"
+                  size={12}
+                  className="shrink-0 opacity-70"
+                />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side="top"
+              align="end"
+              className="w-60 rounded-lg border-border/75 p-1.5 shadow-float"
             >
-              <span>{modeLabel(mode, t)}</span>
-            </button>
-          );
-        })}
-      </fieldset>
+              {PERMISSION_MODES.map((mode) => {
+                const checked = activeMode === mode;
+                const ceilingLocked = isLockedByCeiling(mode);
+                return (
+                  <DropdownMenuItem
+                    key={mode}
+                    disabled={submissionLocked || ceilingLocked}
+                    onSelect={() => requestModeSelect(mode)}
+                    className="flex flex-col items-start gap-0.5 py-2"
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="font-sans text-small font-medium text-foreground">
+                        {modeLabel(mode, t)}
+                      </span>
+                      {checked ? (
+                        <Icon
+                          name="check"
+                          size={13}
+                          className="shrink-0 text-primary"
+                        />
+                      ) : null}
+                    </div>
+                    <span className="font-sans text-caption text-muted-foreground">
+                      {ceilingLocked && effectiveCeiling !== undefined
+                        ? t(
+                            "governance.permissionsSelfHeal.permissionMode.ceilingLockedNote",
+                            { ceiling: modeLabel(effectiveCeiling, t) },
+                          )
+                        : modeDescription(mode, t)}
+                    </span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </fieldset>
+      ) : (
+        <fieldset
+          aria-label={t(
+            "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
+          )}
+          className="arbor-segmented m-0 inline-flex flex-wrap items-center gap-0.5 rounded-md border-0 bg-transparent p-0.5 transition-colors hover:bg-surface-subtle/60"
+        >
+          {PERMISSION_MODES.map((mode) => {
+            const checked = activeMode === mode;
+            const ceilingLocked = isLockedByCeiling(mode);
+            const disabled = submissionLocked || ceilingLocked;
+            return (
+              <button
+                key={mode}
+                ref={(node) => {
+                  buttonRefs.current[mode] = node;
+                }}
+                type="button"
+                aria-pressed={checked}
+                aria-disabled={disabled || undefined}
+                disabled={disabled}
+                tabIndex={checked ? 0 : -1}
+                title={
+                  ceilingLocked && effectiveCeiling !== undefined
+                    ? t(
+                        "governance.permissionsSelfHeal.permissionMode.ceilingLockedNote",
+                        { ceiling: modeLabel(effectiveCeiling, t) },
+                      )
+                    : modeDescription(mode, t)
+                }
+                onClick={() => requestModeSelect(mode)}
+                onKeyDown={(event) => handleKeyDown(event, mode)}
+                className={cn(
+                  "arbor-ui-ease inline-flex min-h-6 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-sm border border-solid px-2 py-0.5 font-sans text-caption transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40",
+                  checked
+                    ? mode === "Bypass"
+                      ? "border-attention/25 bg-[color-mix(in_srgb,var(--arbor-attention)_12%,transparent)] font-medium text-attention"
+                      : "border-transparent bg-surface-subtle font-medium text-foreground"
+                    : "border-transparent bg-transparent font-normal text-subtle hover:bg-surface-subtle/60 hover:text-foreground",
+                )}
+              >
+                <span>{modeLabel(mode, t)}</span>
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
 
-      {effectiveCeiling !== undefined && effectiveCeiling !== "Bypass" ? (
+      {variant !== "dropdown" &&
+      effectiveCeiling !== undefined &&
+      effectiveCeiling !== "Bypass" ? (
         <p className="m-0 text-caption text-muted-foreground" role="note">
           {t(
             "governance.permissionsSelfHeal.permissionMode.ceilingLockedNote",
@@ -372,12 +394,6 @@ export function PermissionModeSwitch({
               ceiling: modeLabel(effectiveCeiling, t),
             },
           )}
-        </p>
-      ) : null}
-
-      {uninitializedWarning ? (
-        <p className="m-0 text-caption text-attention" role="status">
-          {t("governance.permissionsSelfHeal.permissionMode.uninitializedNote")}
         </p>
       ) : null}
 
@@ -407,7 +423,7 @@ export function PermissionModeSwitch({
         }}
       >
         <DialogPortal>
-          <DialogOverlay className="fixed inset-0 z-[1000] bg-foreground/30" />
+          <DialogOverlay className="arbor-scrim fixed inset-0 z-[1000] backdrop-blur-[2px]" />
           <DialogContent
             aria-describedby="arbor-bypass-dialog-desc"
             className="fixed top-1/2 left-1/2 z-[1001] flex w-[min(30rem,calc(100%-2rem))] -translate-1/2 flex-col gap-4 rounded-md border border-solid border-border bg-popover p-4 text-popover-foreground shadow-float"

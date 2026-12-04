@@ -24,6 +24,7 @@ import type {
   PendingDomainEvent,
   ProjectRepositoryError,
   TransactionScope,
+  WorkspaceRepositoryError,
 } from "@arbor/ports";
 import { Effect } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
@@ -50,11 +51,23 @@ export interface SubmitHumanMessageDependencies {
   >;
   readonly responseJobs: Pick<ConversationResponseJobStoreService, "insert">;
   readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert">;
-  /** Composition-provided project root lookup (defense in depth beside the
-   * resolver's root-only authority rule). */
+  /** Composition-provided project root lookup. */
   readonly rootWorkspaceOf: (
     projectId: ProjectId,
   ) => Effect.Effect<WorkspaceId, ProjectRepositoryError, TransactionScope>;
+  /** Composition-provided active project workspace membership check (Root or
+   * Active Child in the same open Project). When omitted by minimal test
+   * harnesses, falls back to `targetWorkspaceId === rootWorkspaceOf(projectId)`. */
+  readonly isProjectActiveWorkspace?:
+    | ((
+        projectId: ProjectId,
+        workspaceId: WorkspaceId,
+      ) => Effect.Effect<
+        boolean,
+        ProjectRepositoryError | WorkspaceRepositoryError,
+        TransactionScope
+      >)
+    | undefined;
 }
 
 export const makeSubmitHumanMessageHandler = (
@@ -93,10 +106,6 @@ export const makeSubmitHumanMessageHandler = (
           reason: `bodyRef must be 1..${MAX_HUMAN_BODY_REF_LENGTH} chars (got ${payload.bodyRef.length})`,
         });
       }
-      // Root-only exact binding (P14 `01` §1): the authority layer already
-      // guarantees target === root; the handler asserts it again against
-      // the declared root source — defense in depth, zero UI trust.
-      // Fail closed: an unresolvable root can never authorize the command.
       const root = yield* Effect.match(
         dependencies.rootWorkspaceOf(envelope.projectId),
         { onFailure: () => null, onSuccess: (workspaceId) => workspaceId },
@@ -108,11 +117,22 @@ export const makeSubmitHumanMessageHandler = (
             "SubmitHumanMessage cannot resolve the project root workspace",
         });
       }
-      if (payload.targetWorkspaceId !== root) {
+      const targetWorkspaceId = payload.targetWorkspaceId;
+      const isAdmittedWorkspace =
+        dependencies.isProjectActiveWorkspace !== undefined
+          ? yield* Effect.match(
+              dependencies.isProjectActiveWorkspace(
+                envelope.projectId,
+                targetWorkspaceId,
+              ),
+              { onFailure: () => false, onSuccess: (ok) => ok },
+            )
+          : targetWorkspaceId === root;
+      if (!isAdmittedWorkspace) {
         return commandErr({
           _tag: "AuthorityDenied",
           reason:
-            "SubmitHumanMessage target must be the project root workspace",
+            "SubmitHumanMessage target must be an active workspace in the project",
         });
       }
       const humanPrincipal = humanPrincipalOf(context);
@@ -127,7 +147,7 @@ export const makeSubmitHumanMessageHandler = (
       const record: HumanMessageRecord = {
         messageId: payload.messageId,
         projectId: envelope.projectId,
-        rootWorkspaceId: root,
+        rootWorkspaceId: targetWorkspaceId,
         humanPrincipal,
         bodyRef: payload.bodyRef,
         commandId: envelope.commandId,
@@ -182,7 +202,7 @@ export const makeSubmitHumanMessageHandler = (
         .insert({
           messageId: payload.messageId as never,
           projectId: envelope.projectId,
-          rootWorkspaceId: root,
+          rootWorkspaceId: targetWorkspaceId,
           state: { _tag: "Queued" },
           nextAttemptNo: 0,
           policyVersion: "conversation-retry-v1",
@@ -200,9 +220,9 @@ export const makeSubmitHumanMessageHandler = (
           ),
         );
 
-      // Root Inbox admission — kind=HumanConversation (≠ HumanInput steer).
+      // Target Workspace Inbox admission — kind=HumanConversation (≠ HumanInput steer).
       yield* dependencies.inbox.admitUpsert({
-        recipientWorkspaceId: root,
+        recipientWorkspaceId: targetWorkspaceId,
         entryKey: `humanmsg:${payload.messageId}`,
         kind: "HumanConversation",
         summary: boundedSummary(payload.bodyRef),
@@ -220,7 +240,7 @@ export const makeSubmitHumanMessageHandler = (
           causedByCommandId: envelope.commandId,
           payload: {
             messageId: payload.messageId,
-            rootWorkspaceId: root,
+            rootWorkspaceId: targetWorkspaceId,
             humanPrincipal,
             bodyRef: payload.bodyRef,
           },

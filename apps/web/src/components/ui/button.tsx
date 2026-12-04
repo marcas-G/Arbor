@@ -5,16 +5,16 @@ import { cn } from "../../lib/utils.js";
 export type ButtonVariant = "primary" | "secondary" | "quiet" | "danger";
 
 const buttonVariants = cva(
-  "arbor-button inline-flex min-h-[var(--arbor-row-height)] cursor-pointer items-center justify-center gap-2 rounded-sm border border-solid px-3 py-1 font-sans text-small font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
+  "arbor-button arbor-ui-ease inline-flex min-h-[var(--arbor-row-height)] cursor-pointer items-center justify-center gap-2 rounded-sm border border-solid px-3 py-1 font-sans text-small font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
         primary:
           "arbor-button-primary border-primary bg-primary text-primary-foreground hover:border-primary-hover hover:bg-primary-hover",
         secondary:
-          "arbor-button-secondary border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle",
+          "arbor-button-secondary border-border/80 bg-card text-foreground hover:border-border-strong/75 hover:bg-surface-subtle",
         quiet:
-          "arbor-button-quiet border-transparent bg-transparent text-accent-foreground hover:border-border hover:bg-accent hover:text-accent-foreground",
+          "arbor-button-quiet border-transparent bg-transparent text-muted-foreground hover:border-border/80 hover:bg-surface-subtle hover:text-foreground",
         danger:
           "arbor-button-danger border-destructive-fill bg-destructive-fill text-primary-foreground hover:border-destructive-hover hover:bg-destructive-hover",
       },

@@ -2,7 +2,6 @@ import { resolveEnumLabel, WORKSPACE_STATUS_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { statusTone, type Tone } from "../tokens.js";
 import { Badge } from "./Badge.js";
-import { MonoText } from "./MonoText.js";
 
 /** W-01 StatusBadge: renders translated WorkspaceStatusLabel or explicit
  * displayLabel, while ALWAYS computing tone from the raw canonical `label`
@@ -33,16 +32,10 @@ export function StatusBadge({
     );
   }
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
-      <Badge tone={tone ?? "muted"}>{resolved.label}</Badge>
-      <details
-        className="text-caption text-muted-foreground [&_summary]:cursor-pointer"
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
-      >
-        <summary>{t("views.technicalDetails")}</summary>
-        <MonoText>{label}</MonoText>
-      </details>
+    <span className="inline-flex items-center">
+      <Badge tone={tone ?? "muted"} title={label}>
+        {resolved.label}
+      </Badge>
     </span>
   );
 }

@@ -70,7 +70,13 @@ export function AppRouter(): ReactNode {
   return (
     <AppShell
       pageFor={(route) => (
-        <Suspense fallback={<Empty>{t("shell.route.openingPage")}</Empty>}>
+        <Suspense
+          fallback={
+            <div role="status" aria-busy="true">
+              <Empty>{t("shell.route.openingPage")}</Empty>
+            </div>
+          }
+        >
           <ProjectPage route={route} />
         </Suspense>
       )}

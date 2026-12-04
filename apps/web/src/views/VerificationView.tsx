@@ -152,7 +152,7 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
           <Empty>{t("views.verification.noEvidence")}</Empty>
         ) : (
           <details className="flex flex-col gap-ui-1">
-            <summary className="min-h-6 cursor-pointer py-1 text-small text-foreground">
+            <summary className="min-h-6 cursor-pointer rounded-xs py-1 text-small text-foreground focus-visible:outline-2 focus-visible:outline-ring">
               {t("views.verification.evidenceCount", {
                 count: view.evidenceRefs.length,
               })}

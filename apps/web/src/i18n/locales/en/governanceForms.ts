@@ -5,42 +5,35 @@ export const governanceFormsEn: GovernanceExtraForms = {
   createDefaultName: "New Project",
   createNameOptional: "Project Name (optional)",
   createName: "Project Name",
-  createNamePlaceholderQuick: "Auto-filled from folder, or enter a custom name",
-  createNamePlaceholder: "Auto-filled from folder, or enter project name",
+  createNamePlaceholderQuick: "Defaults to folder name, or customize",
+  createNamePlaceholder: "Enter project name, e.g. Payment Gateway",
   createLocationLegend: "Project Location",
-  createUnboundNotice:
-    "No folder is bound to this project; file tools will be unavailable.",
-  createUnboundCheckbox: "Do not bind a folder",
   createDirFailedFallback: "Directory selection failed. Please retry.",
   createFilesLegend: "Project Files",
-  createLoadingProfiles: "Loading available file directories…",
+  createLoadingProfiles: "Loading available directories…",
   createProfilesErrorQuick:
     "Default project folder is temporarily unavailable. Please retry.",
   createProfilesError:
-    "Unable to read project directories. Project creation is paused until loaded.",
+    "Couldn't load project directories. Retry before creating a project.",
   createProfileAvailable: "Available",
   createProfileUnavailable: "Unavailable",
-  createConversationOnly: "Conversation Only",
   createNoProfilesHint:
-    'No file directories are available. Conversation-only projects cannot use file tools or complete Work requiring file evidence; select "Conversation Only" if you still want to create.',
-  createSelectProfileHint:
-    'Select an available file directory, or explicitly choose "Conversation Only".',
+    "No project directories available. Bind a local folder first.",
+  createSelectProfileHint: "Select an available project directory.",
   createStaleDirectory:
-    "Directory status changed or is used by another project. Reselect and submit; existing projects open directly.",
+    "This folder changed or already belongs to a project. Reselect to continue; existing projects open directly.",
   createStaleProfile:
-    'Selected directory is unavailable or configuration changed. Reload directories and select an available resource, or choose "Conversation Only" and resubmit.',
+    "The selected directory is no longer available. Reload and choose another.",
   createReloadCatalog: "Reload Directories",
   createSubmitQuick: "Get Started",
   createSubmit: "Create Project",
   folderReadFailed: "Unable to read directory.",
   folderLabel: "Project Directory",
-  folderPlaceholder: "Enter full path, or click Browse to select a folder",
+  folderPlaceholder: "Enter a path, or click Browse",
   folderBrowse: "Browse Folders",
   folderCreateCheckbox: "Create this folder",
-  folderHostHint:
-    "Path is on the machine running the Arbor service. Existing files are preserved.",
-  folderCreateHint:
-    "A new folder will be created at that path; its parent directory must already exist.",
+  folderHostHint: "Path on the machine running Arbor.",
+  folderCreateHint: "Creates a new folder here (parent directory must exist).",
   folderDialogLegend: "Select Folder",
   folderHome: "Home",
   folderParent: "Parent",
@@ -49,13 +42,13 @@ export const governanceFormsEn: GovernanceExtraForms = {
   folderUseCurrent: "Use This Folder",
   folderSelectEntry: "Select",
   folderFilterLabel: "Filter subdirectories",
-  folderFilterPlaceholder: "Filter subdirectories…",
-  folderEmpty: "No subfolders; you can use the current folder.",
+  folderFilterPlaceholder: "Filter folders…",
+  folderEmpty: "No subfolders here. You can use this folder directly.",
   folderTruncated:
-    "Too many folders to display all; enter a more specific path directly.",
+    "Showing partial results. Type a more specific path to jump directly.",
   sandboxCardTitle: "Choose Execution Sandbox Policy",
   sandboxIntro:
-    "Select a candidate. This only submits the policy decision without starting execution or probing providers.",
+    "Choose a sandbox policy for this workspace. This saves the policy without starting execution.",
   sandboxLegend: "Available Policies",
   sandboxProfileReadOnly: "Read-only isolation",
   sandboxProfileWorkspaceWrite: "Workspace-write isolation",
@@ -66,35 +59,31 @@ export const governanceFormsEn: GovernanceExtraForms = {
   sandboxTrustedLocalOption: "TrustedLocal: FullAccess without OS isolation",
   sandboxTrustedLocalConfirm:
     "I understand TrustedLocal provides no OS isolation, runs with FullAccess, and explicitly choose this high-risk policy",
-  sandboxDestinationsLabel:
-    "Restricted network destinations (one HTTPS origin per line)",
+  sandboxDestinationsLabel: "Allowed HTTPS origins (one per line)",
   sandboxEnabledNotice:
-    "This candidate enables network access, subject to the bound network boundary policy.",
+    "This policy enables network access within the configured boundary.",
   sandboxExpiresLabel: "Policy expiration (ISO 8601 with timezone)",
-  sandboxStaleNotice:
-    "Policy inputs changed; reloading candidates. Please reselect.",
+  sandboxStaleNotice: "Available policies updated. Please reselect.",
   sandboxSubmit: "Submit Selected Policy",
-  sandboxErrSelect: "Select a sandbox policy first",
+  sandboxErrSelect: "Please select a sandbox policy first",
   sandboxErrInvalid: "Invalid sandbox policy selection",
   sandboxErrTrustedLocal:
     "TrustedLocal has no OS isolation and requires explicit confirmation",
   sandboxErrDestinations:
-    "Restricted mode requires at least one destination; other modes accept none",
-  sandboxErrNotInRead:
-    "Candidate is no longer in the latest read; refresh and reselect",
+    "Restricted mode requires at least one origin; other modes take none",
+  sandboxErrNotInRead: "This policy is outdated. Refresh and select again.",
   authUninitializedTitle: "Workspace Execution Environment",
   authUninitializedDesc:
-    "No default Linux isolated execution environment has been initialized for this workspace. Install or repair the environment first; manual authorization cannot bypass qualification.",
+    "No isolated execution environment is ready for this workspace. Install or repair the environment first.",
   authCardTitle: "Workspace Execution Environment Authorization",
   authScopeDesc:
-    "Authorization applies only to this workspace's resource boundary and persists across tasks and restarts. Individual command approvals are handled separately.",
+    "Applies only to this workspace and persists across tasks and restarts. Sensitive commands still require approval.",
   authGrantedNote:
-    "Execution environment authorization is saved. You can revoke it; once revoked, Parent cannot re-grant and only you can restore it.",
-  authRevokedNote:
-    "You revoked execution environment authorization for this workspace. Only your re-authorization can restore it.",
+    "Execution environment is authorized. You can revoke it anytime; only you can restore it.",
+  authRevokedNote: "Authorization revoked. Re-authorize to restore access.",
   authNoneNote: "Execution environment permission has not been granted yet.",
   authNoCandidates:
-    "No qualified Linux sandbox candidates are currently available; complete installation or repair first.",
+    "No qualified sandbox environments available. Install or repair first.",
   authEnvLabel: "Sandbox Environment",
   authEnvPlaceholder: "Select sandbox environment",
   authProfileWrite: "Workspace writable",
@@ -105,24 +94,24 @@ export const governanceFormsEn: GovernanceExtraForms = {
   authDestinationsLabel: "Allowed HTTPS origins (one per line)",
   authDurationLabel: "Authorization Duration",
   authSubmit: "Authorize Workspace",
-  authRevoke: "Revoke Authorization",
+  authRevoke: "Revoke",
   authErrSelect: "Select an available sandbox environment first",
   authErrHttps:
     "Enter valid HTTPS origins (one per line, without paths or credentials)",
   filePermCommandTitle: "Allow Current Workspace to Run Project Commands",
   filePermWriteTitle: "Allow Current Workspace to Modify Project Files",
   filePermCommandDesc:
-    "Allows the current workspace handling this work to request running project commands. Actual execution still requires an installed sandbox, policy, and per-command approval; other workspaces and directories are not opened.",
+    "Allows this workspace to request running project commands inside its sandbox. Sensitive actions still require approval; other workspaces remain isolated.",
   filePermWriteDesc:
-    "Allows the current workspace handling this work to create and modify files within the existing project resource boundary. Other directories, workspaces, and command execution remain restricted.",
+    "Allows this workspace to create and edit files within the project folder. Other directories, workspaces, and commands remain restricted.",
   filePermPersistNote:
-    "Persistent grants apply to subsequent tasks in this workspace across restarts and can be revoked anytime; sensitive actions still require individual approval.",
+    "Persists across tasks and restarts, and can be revoked anytime. Sensitive actions still require approval.",
   filePermCommandDuration: "Command Permission Duration",
   filePermWriteDuration: "File Permission Duration",
   filePermCommandGranted: "Command permission granted.",
   filePermWriteGranted: "File permission granted.",
   filePermPostGrantHint:
-    'Click "Steer Work" to provide instructions to continue; granting permission does not automatically retry denied actions.',
+    'Use "Steer Work" to continue; granting permission doesn\'t auto-retry previously denied actions.',
   filePermCommandSubmit: "Grant Command Permission",
   filePermWriteSubmit: "Grant File Permission",
   duration1h: "1 hour",

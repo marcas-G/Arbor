@@ -18,15 +18,16 @@ export type CommandSafetyMode = "retry-locked" | "failed-editable";
 
 export function ProblemDetail({ problem }: { readonly problem: Problem }) {
   const { t } = useI18n();
+  const hasSafeDetails = Object.keys(problem.safeDetails ?? {}).length > 0;
   return (
     <details
       className={cn(
         "arbor-problem-details",
-        "p-ui-2 [border:1px_dashed_var(--arbor-line)] rounded-sm text-muted-foreground text-small [&_summary]:cursor-pointer [&_summary]:font-sans [&_summary]:text-caption",
+        "w-full border-0 border-t border-solid border-border/60 pt-2 text-muted-foreground text-small [&_summary]:cursor-pointer [&_summary]:font-sans [&_summary]:text-caption [&_summary]:focus-visible:outline-2 [&_summary]:focus-visible:outline-offset-1 [&_summary]:focus-visible:outline-ring",
       )}
     >
       <summary>{t("problems.detailsSummary")}</summary>
-      <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
+      <div className={cn("arbor-view-stack", "mt-2 flex flex-col gap-ui-2")}>
         <span>
           <Mono>{t("problems.codePrefix", { code: problem.code })}</Mono>
         </span>
@@ -37,14 +38,16 @@ export function ProblemDetail({ problem }: { readonly problem: Problem }) {
             </Mono>
           </span>
         )}
-        <pre
-          className={cn(
-            "arbor-problem-pre",
-            "m-0 p-ui-2 overflow-x-auto border border-solid border-border rounded-sm bg-background whitespace-pre-wrap",
-          )}
-        >
-          <Mono>{JSON.stringify(problem.safeDetails, null, 2) ?? "{}"}</Mono>
-        </pre>
+        {hasSafeDetails ? (
+          <pre
+            className={cn(
+              "arbor-problem-pre",
+              "m-0 p-ui-2 overflow-x-auto rounded-sm bg-surface-subtle/70 whitespace-pre-wrap",
+            )}
+          >
+            <Mono>{JSON.stringify(problem.safeDetails, null, 2)}</Mono>
+          </pre>
+        ) : null}
       </div>
     </details>
   );
@@ -95,10 +98,8 @@ function CommandSafetySection({
 }
 
 function UnauthenticatedTreatment({
-  problem,
   safetyFooter,
 }: {
-  readonly problem: Problem;
   readonly safetyFooter?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -106,17 +107,22 @@ function UnauthenticatedTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border/70 rounded-md bg-card",
       )}
       role="alert"
     >
-      <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        {t("problems.unauthenticated.title")}
-      </h2>
-      <Badge tone="danger">{t("problems.unauthenticated.badge")}</Badge>
-      <p>{t("problems.unauthenticated.description")}</p>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <h2
+          className={cn("arbor-problem-title", "m-0 text-title font-semibold")}
+        >
+          {t("problems.unauthenticated.title")}
+        </h2>
+        <Badge tone="danger">{t("problems.unauthenticated.badge")}</Badge>
+      </div>
+      <p className="m-0 text-small leading-relaxed text-muted-foreground">
+        {t("problems.unauthenticated.description")}
+      </p>
       {safetyFooter}
-      <ProblemDetail problem={problem} />
     </div>
   );
 }
@@ -136,31 +142,32 @@ function ForbiddenTreatment({
     <div
       className={cn(
         "arbor-problem arbor-problem-danger",
-        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-destructive rounded-sm bg-card [&_.arbor-problem-title]:text-destructive",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-destructive/80 rounded-md bg-card [&_.arbor-problem-title]:text-destructive",
       )}
       role="alert"
     >
-      <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        {t("problems.forbidden.title")}
-      </h2>
-      <Badge tone="danger">{t("problems.forbidden.badge")}</Badge>
-      <p>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <h2
+          className={cn("arbor-problem-title", "m-0 text-title font-semibold")}
+        >
+          {t("problems.forbidden.title")}
+        </h2>
+        <Badge tone="danger">{t("problems.forbidden.badge")}</Badge>
+      </div>
+      <p className="m-0 text-small leading-relaxed text-muted-foreground">
         {isLocalConfigRequired
           ? t("settings.modelServices.gate.localConfigurationRequired")
           : t("problems.forbidden.description")}
       </p>
       {safetyFooter}
-      <ProblemDetail problem={problem} />
     </div>
   );
 }
 
 function NotFoundTreatment({
-  problem,
   onBack,
   safetyFooter,
 }: {
-  readonly problem: Problem;
   readonly onBack?: (() => void) | undefined;
   readonly safetyFooter?: ReactNode;
 }) {
@@ -182,16 +189,13 @@ function NotFoundTreatment({
         {t("problems.notFound.description")}
       </Empty>
       {safetyFooter}
-      <ProblemDetail problem={problem} />
     </div>
   );
 }
 
 function InvalidRequestTreatment({
-  problem,
   safetyFooter,
 }: {
-  readonly problem: Problem;
   readonly safetyFooter?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -199,28 +203,31 @@ function InvalidRequestTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border/70 rounded-md bg-card",
       )}
       role="alert"
     >
-      <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        {t("problems.invalidRequest.title")}
-      </h2>
-      <Badge tone="attention">{t("problems.invalidRequest.badge")}</Badge>
-      <p>{t("problems.invalidRequest.description")}</p>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <h2
+          className={cn("arbor-problem-title", "m-0 text-title font-semibold")}
+        >
+          {t("problems.invalidRequest.title")}
+        </h2>
+        <Badge tone="attention">{t("problems.invalidRequest.badge")}</Badge>
+      </div>
+      <p className="m-0 text-small leading-relaxed text-muted-foreground">
+        {t("problems.invalidRequest.description")}
+      </p>
       {safetyFooter}
-      <ProblemDetail problem={problem} />
     </div>
   );
 }
 
 function StaleTreatment({
-  problem,
   onRetry,
   hideDefaultRetry = false,
   safetyFooter,
 }: {
-  readonly problem: Problem;
   readonly onRetry?: (() => void) | undefined;
   readonly hideDefaultRetry?: boolean | undefined;
   readonly safetyFooter?: ReactNode;
@@ -230,22 +237,27 @@ function StaleTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border/70 rounded-md bg-card",
       )}
       role="alert"
     >
-      <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        {t("problems.stale.title")}
-      </h2>
-      <Badge tone="attention">{t("problems.stale.badge")}</Badge>
-      <p>{t("problems.stale.description")}</p>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <h2
+          className={cn("arbor-problem-title", "m-0 text-title font-semibold")}
+        >
+          {t("problems.stale.title")}
+        </h2>
+        <Badge tone="attention">{t("problems.stale.badge")}</Badge>
+      </div>
+      <p className="m-0 text-small leading-relaxed text-muted-foreground">
+        {t("problems.stale.description")}
+      </p>
       {hideDefaultRetry || onRetry === undefined ? null : (
         <Button variant="quiet" onClick={onRetry}>
           {t("problems.stale.retry")}
         </Button>
       )}
       {safetyFooter}
-      <ProblemDetail problem={problem} />
     </div>
   );
 }
@@ -273,26 +285,34 @@ function UnavailableTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border/70 rounded-md bg-card",
       )}
       role="alert"
     >
-      <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        {sandboxPolicyAuthorityUnavailable
-          ? t("problems.unavailable.sandboxAuthorityTitle")
-          : t("problems.unavailable.title")}
-      </h2>
-      <Badge tone={retryable ? "attention" : "muted"}>
-        {retryable
-          ? t("problems.unavailable.retryableBadge")
-          : t("problems.unavailable.nonRetryableBadge")}
-      </Badge>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <h2
+          className={cn("arbor-problem-title", "m-0 text-title font-semibold")}
+        >
+          {sandboxPolicyAuthorityUnavailable
+            ? t("problems.unavailable.sandboxAuthorityTitle")
+            : t("problems.unavailable.title")}
+        </h2>
+        <Badge tone={retryable ? "attention" : "muted"}>
+          {retryable
+            ? t("problems.unavailable.retryableBadge")
+            : t("problems.unavailable.nonRetryableBadge")}
+        </Badge>
+      </div>
       {sandboxPolicyAuthorityUnavailable ? (
-        <p>{t("problems.unavailable.sandboxAuthorityDescription")}</p>
+        <p className="m-0 text-small leading-relaxed text-muted-foreground">
+          {t("problems.unavailable.sandboxAuthorityDescription")}
+        </p>
       ) : null}
       {modelConfigurationRequired ? (
         <>
-          <p>{t("settings.modelServices.gate.configurationRequiredBanner")}</p>
+          <p className="m-0 text-small leading-relaxed text-muted-foreground">
+            {t("settings.modelServices.gate.configurationRequiredBanner")}
+          </p>
           <Button
             variant="primary"
             onClick={() =>
@@ -303,7 +323,7 @@ function UnavailableTreatment({
           </Button>
         </>
       ) : null}
-      <p>
+      <p className="m-0 text-small leading-relaxed text-muted-foreground">
         {retryable
           ? t("problems.unavailable.retryableDescription")
           : t("problems.unavailable.nonRetryableDescription")}
@@ -314,16 +334,13 @@ function UnavailableTreatment({
         </Button>
       ) : null}
       {safetyFooter}
-      <ProblemDetail problem={problem} />
     </div>
   );
 }
 
 function UnknownTreatment({
-  problem,
   safetyFooter,
 }: {
-  readonly problem: Problem;
   readonly safetyFooter?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -331,16 +348,19 @@ function UnknownTreatment({
     <div
       className={cn(
         "arbor-problem",
-        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border rounded-sm bg-card",
+        "flex flex-col items-start gap-ui-2 p-ui-3 border border-solid border-border/70 rounded-md bg-card",
       )}
       role="alert"
     >
-      <h2 className={cn("arbor-problem-title", "m-0 text-title font-semibold")}>
-        {t("problems.unknown.title")}
-      </h2>
-      <Badge tone="muted">{t("problems.unknown.badge")}</Badge>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <h2
+          className={cn("arbor-problem-title", "m-0 text-title font-semibold")}
+        >
+          {t("problems.unknown.title")}
+        </h2>
+        <Badge tone="muted">{t("problems.unknown.badge")}</Badge>
+      </div>
       {safetyFooter}
-      <ProblemDetail problem={problem} />
     </div>
   );
 }
@@ -369,35 +389,18 @@ export function ProblemCard({
     ) : undefined;
   switch (problem.category) {
     case "unauthenticated":
-      return (
-        <UnauthenticatedTreatment
-          problem={problem}
-          safetyFooter={safetyFooter}
-        />
-      );
+      return <UnauthenticatedTreatment safetyFooter={safetyFooter} />;
     case "forbidden":
       return (
         <ForbiddenTreatment problem={problem} safetyFooter={safetyFooter} />
       );
     case "not-found":
-      return (
-        <NotFoundTreatment
-          problem={problem}
-          onBack={onBack}
-          safetyFooter={safetyFooter}
-        />
-      );
+      return <NotFoundTreatment onBack={onBack} safetyFooter={safetyFooter} />;
     case "invalid-request":
-      return (
-        <InvalidRequestTreatment
-          problem={problem}
-          safetyFooter={safetyFooter}
-        />
-      );
+      return <InvalidRequestTreatment safetyFooter={safetyFooter} />;
     case "stale":
       return (
         <StaleTreatment
-          problem={problem}
           onRetry={onRetry}
           hideDefaultRetry={hideDefaultRetry}
           safetyFooter={safetyFooter}
@@ -413,6 +416,6 @@ export function ProblemCard({
         />
       );
     default:
-      return <UnknownTreatment problem={problem} safetyFooter={safetyFooter} />;
+      return <UnknownTreatment safetyFooter={safetyFooter} />;
   }
 }

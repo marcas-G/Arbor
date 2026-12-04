@@ -2,7 +2,7 @@ import type {
   WorkspaceFileReadResponse,
   WorkspaceFileTreeEntry,
 } from "@arbor/api-contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   buildWorkspaceArchiveUrl,
   buildWorkspaceFileDownloadUrl,
@@ -12,15 +12,32 @@ import {
 } from "../api/workspaceFilesFinops.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
+import { Icon } from "../components/Icon.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import { cn } from "../lib/utils.js";
+
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${String(bytes)} B`;
+}
 
 export function WorkspaceFileBrowser({
   workspaceId,
   token,
+  compact = false,
 }: {
   readonly workspaceId: string;
   readonly token?: string | null;
+  readonly compact?: boolean | undefined;
 }) {
+  const { t } = useI18n();
   const [currentPath, setCurrentPath] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
   const [entries, setEntries] = useState<ReadonlyArray<WorkspaceFileTreeEntry>>(
     [],
   );
@@ -43,6 +60,18 @@ export function WorkspaceFileBrowser({
     return () => controller.abort();
   }, [workspaceId, currentPath, token]);
 
+  const visibleEntries = useMemo(() => {
+    const filtered = showHidden
+      ? entries
+      : entries.filter((entry) => !entry.name.startsWith("."));
+    return [...filtered].sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [entries, showHidden]);
+
+  const hiddenCount = entries.length - visibleEntries.length;
+
   const openFile = async (relPath: string): Promise<void> => {
     setStatusMessage(null);
     setEditing(false);
@@ -64,9 +93,9 @@ export function WorkspaceFileBrowser({
     if (ok) {
       setSelectedFile({ ...selectedFile, content: draft });
       setEditing(false);
-      setStatusMessage("文件已保存 / File saved.");
+      setStatusMessage(t("studio.filesSaved"));
     } else {
-      setStatusMessage("保存失败 / Save failed.");
+      setStatusMessage(t("studio.filesSaveFailed"));
     }
   };
 
@@ -74,37 +103,70 @@ export function WorkspaceFileBrowser({
     ? currentPath.slice(0, currentPath.lastIndexOf("/"))
     : "";
 
-  return (
-    <Card title="工作区文件浏览与下载 / Workspace Files">
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-caption">
-          <div className="flex items-center gap-2">
-            {currentPath.length > 0 ? (
-              <Button
-                type="button"
-                variant="quiet"
-                onClick={() => setCurrentPath(parentPath)}
-              >
-                ↑ 上一级
-              </Button>
-            ) : null}
-            <span className="text-muted-foreground">/{currentPath || "."}</span>
-          </div>
+  const displayPath =
+    currentPath.length === 0
+      ? t("studio.filesWorkspaceRoot")
+      : currentPath.split("/").join(" / ");
+
+  const content = (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 pb-2 text-caption">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {currentPath.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setCurrentPath(parentPath)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded border-0 bg-surface-subtle px-2 py-0.5 font-sans text-caption text-foreground hover:bg-accent"
+            >
+              <Icon name="arrow-up" size={12} />
+              <span>{t("studio.filesUp")}</span>
+            </button>
+          ) : null}
+          <span className="truncate font-mono text-muted-foreground">
+            {displayPath}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          {hiddenCount > 0 || showHidden ? (
+            <button
+              type="button"
+              onClick={() => setShowHidden((prev) => !prev)}
+              className="cursor-pointer border-0 bg-transparent p-0 font-sans text-caption text-muted-foreground hover:text-foreground"
+            >
+              {showHidden
+                ? t("studio.filesHideHidden")
+                : t("studio.filesShowHidden", { count: hiddenCount })}
+            </button>
+          ) : null}
           <a
             href={buildWorkspaceArchiveUrl(workspaceId, currentPath)}
             download
-            className="rounded border border-solid border-border bg-surface-subtle px-2.5 py-1 text-caption text-foreground no-underline hover:bg-accent"
+            className="inline-flex items-center gap-1 rounded border border-solid border-border/65 bg-card px-2 py-0.5 font-sans text-caption text-muted-foreground no-underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
-            打包下载 .tar.gz / Download Archive
+            <Icon name="download" size={11} />
+            <span>{t("studio.filesArchive")}</span>
           </a>
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[240px_1fr]">
-          <div className="max-h-80 overflow-y-auto rounded border border-solid border-border bg-surface-subtle/50 p-1.5">
-            {entries.length === 0 ? (
-              <p className="m-0 p-2 text-caption text-subtle">目录为空</p>
-            ) : (
-              entries.map((entry) => (
+      <div
+        className={
+          compact
+            ? "flex flex-col gap-3"
+            : "grid grid-cols-1 gap-3 md:grid-cols-[240px_1fr]"
+        }
+      >
+        <div className="arbor-thin-scroll flex max-h-72 flex-col gap-0.5 overflow-y-auto">
+          {visibleEntries.length === 0 ? (
+            <p className="m-0 py-3 text-caption text-subtle">
+              {entries.length > 0 && !showHidden
+                ? t("studio.filesOnlyHiddenHint")
+                : t("studio.filesEmptyDir")}
+            </p>
+          ) : (
+            visibleEntries.map((entry) => {
+              const isSelected = selectedFile?.path === entry.relativePath;
+              return (
                 <button
                   key={entry.relativePath}
                   type="button"
@@ -113,117 +175,144 @@ export function WorkspaceFileBrowser({
                       ? setCurrentPath(entry.relativePath)
                       : void openFile(entry.relativePath)
                   }
-                  className="flex w-full cursor-pointer items-center justify-between gap-1 rounded border-0 bg-transparent px-2 py-1 text-left font-mono text-caption text-foreground hover:bg-accent"
+                  className={cn(
+                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border-0 px-2.5 py-1.5 text-left font-sans text-small focus-visible:outline-2 focus-visible:outline-ring",
+                    isSelected
+                      ? "bg-card font-medium text-foreground shadow-card"
+                      : "bg-transparent text-foreground hover:bg-card/70",
+                  )}
                 >
-                  <span className="truncate">
-                    {entry.kind === "directory" ? "📁 " : "📄 "}
-                    {entry.name}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon
+                      name={entry.kind === "directory" ? "folder" : "file"}
+                      size={14}
+                      className="shrink-0 text-muted-foreground"
+                    />
+                    <span className="truncate font-mono text-caption">
+                      {entry.name}
+                    </span>
                   </span>
-                  {entry.byteSize !== undefined ? (
-                    <span className="shrink-0 text-subtle">
-                      {entry.byteSize}B
+                  {entry.byteSize !== undefined && entry.kind === "file" ? (
+                    <span className="shrink-0 font-mono text-caption text-subtle tabular-nums">
+                      {formatFileSize(entry.byteSize)}
                     </span>
                   ) : null}
                 </button>
-              ))
-            )}
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-2 rounded border border-solid border-border bg-card p-2.5">
-            {selectedFile === null ? (
-              <p className="m-0 text-caption text-muted-foreground">
-                选择左侧文件以预览、轻编辑或下载。
-              </p>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border pb-1.5 font-mono text-caption">
-                  <span className="truncate font-semibold text-foreground">
-                    {selectedFile.path}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {selectedFile.encoding === "utf8" ? (
-                      editing ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="primary"
-                            onClick={() => void saveDraft()}
-                          >
-                            保存 / Save
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="quiet"
-                            onClick={() => setEditing(false)}
-                          >
-                            取消
-                          </Button>
-                        </>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="quiet"
-                          onClick={() => setEditing(true)}
-                        >
-                          编辑 / Edit
-                        </Button>
-                      )
-                    ) : null}
-                    <a
-                      href={buildWorkspaceFileDownloadUrl(
-                        workspaceId,
-                        selectedFile.path,
-                      )}
-                      download
-                      className="rounded border border-solid border-border bg-surface-subtle px-2 py-0.5 text-caption text-foreground no-underline hover:bg-accent"
-                    >
-                      下载 / Download
-                    </a>
-                  </div>
-                </div>
-                {statusMessage !== null ? (
-                  <p className="m-0 text-caption text-primary">
-                    {statusMessage}
-                  </p>
-                ) : null}
-                {selectedFile.encoding === "base64" &&
-                (selectedFile.mediaType === "image/png" ||
-                  selectedFile.mediaType === "image/jpeg" ||
-                  selectedFile.mediaType === "image/webp" ||
-                  selectedFile.mediaType === "image/gif") &&
-                /^[A-Za-z0-9+/=\r\n]+$/u.test(selectedFile.content) ? (
-                  <img
-                    src={(() => {
-                      const mime =
-                        selectedFile.mediaType === "image/jpeg"
-                          ? "image/jpeg"
-                          : selectedFile.mediaType === "image/webp"
-                            ? "image/webp"
-                            : selectedFile.mediaType === "image/gif"
-                              ? "image/gif"
-                              : "image/png";
-                      return `data:${mime};base64,${selectedFile.content.replace(/[^A-Za-z0-9+/=]/gu, "")}`;
-                    })()}
-                    alt={selectedFile.path}
-                    className="max-h-72 max-w-full rounded object-contain"
-                  />
-                ) : editing ? (
-                  <textarea
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    rows={14}
-                    className="w-full rounded border border-solid border-border bg-surface-subtle p-2 font-mono text-caption text-foreground"
-                  />
-                ) : (
-                  <pre className="m-0 max-h-72 overflow-auto rounded bg-surface-subtle p-2.5 font-mono text-caption text-foreground">
-                    <code>{selectedFile.content}</code>
-                  </pre>
-                )}
-              </>
-            )}
-          </div>
+              );
+            })
+          )}
         </div>
+
+        {selectedFile !== null ? (
+          <div className="flex min-w-0 flex-col gap-2 border-0 border-t border-solid border-border/60 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
+              <span className="truncate font-mono font-medium text-foreground">
+                {selectedFile.path}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent("arbor:composer-prefill", {
+                        detail: {
+                          text: `@${selectedFile.path} `,
+                          append: true,
+                        },
+                      }),
+                    );
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-sans text-caption font-medium text-primary hover:underline"
+                >
+                  <Icon name="plus" size={12} />
+                  <span>{t("studio.filesInsertIntoChat")}</span>
+                </button>
+                {selectedFile.encoding === "utf8" ? (
+                  editing ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => void saveDraft()}
+                      >
+                        {t("studio.filesSave")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="quiet"
+                        onClick={() => setEditing(false)}
+                      >
+                        {t("studio.composerCancel")}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="quiet"
+                      onClick={() => setEditing(true)}
+                    >
+                      {t("studio.filesEdit")}
+                    </Button>
+                  )
+                ) : null}
+                <a
+                  href={buildWorkspaceFileDownloadUrl(
+                    workspaceId,
+                    selectedFile.path,
+                  )}
+                  download
+                  className="inline-flex items-center gap-1 rounded border border-solid border-border/60 bg-card px-2 py-0.5 text-caption text-foreground no-underline hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <Icon name="download" size={11} />
+                  <span>{t("studio.filesDownload")}</span>
+                </a>
+              </div>
+            </div>
+            {statusMessage !== null ? (
+              <p className="m-0 text-caption text-primary">{statusMessage}</p>
+            ) : null}
+            {selectedFile.encoding === "base64" &&
+            (selectedFile.mediaType === "image/png" ||
+              selectedFile.mediaType === "image/jpeg" ||
+              selectedFile.mediaType === "image/webp" ||
+              selectedFile.mediaType === "image/gif") &&
+            /^[A-Za-z0-9+/=\r\n]+$/u.test(selectedFile.content) ? (
+              <img
+                src={(() => {
+                  const mime =
+                    selectedFile.mediaType === "image/jpeg"
+                      ? "image/jpeg"
+                      : selectedFile.mediaType === "image/webp"
+                        ? "image/webp"
+                        : selectedFile.mediaType === "image/gif"
+                          ? "image/gif"
+                          : "image/png";
+                  return `data:${mime};base64,${selectedFile.content.replace(/[^A-Za-z0-9+/=]/gu, "")}`;
+                })()}
+                alt={selectedFile.path}
+                className="max-h-72 max-w-full rounded-md object-contain"
+              />
+            ) : editing ? (
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                rows={12}
+                className="w-full rounded-md border border-solid border-border/75 bg-card p-2.5 font-mono text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              />
+            ) : (
+              <pre className="m-0 max-h-64 overflow-auto rounded-lg bg-card p-3 font-mono text-caption text-foreground">
+                <code>{selectedFile.content}</code>
+              </pre>
+            )}
+          </div>
+        ) : null}
       </div>
-    </Card>
+    </div>
   );
+
+  if (compact) {
+    return content;
+  }
+
+  return <Card title={t("studio.filesCardTitle")}>{content}</Card>;
 }

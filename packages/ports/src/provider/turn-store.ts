@@ -68,13 +68,14 @@ export interface ProviderTurnManifestReceipt {
 export interface ProviderAttemptSettlement {
   readonly outcome: Exclude<ProviderAttemptOutcome["_tag"], "InProgress">;
   readonly providerErrorKind?: ProviderFailureKind;
+  readonly safeDiagnostic?: string;
+  readonly httpStatus?: number;
   readonly taxonomyVersion: ProviderFailureTaxonomyVersion;
   readonly observation: ProviderAttemptObservation;
   readonly continuationCheckpoint?: ProviderContinuationCheckpoint;
   readonly canonicalEventPrefixJson: string;
   readonly deliveredPosition: number;
   readonly retryDecision?: ProviderRetryDecisionRecord;
-  readonly safeDiagnostic?: string;
 }
 
 export type SettledProviderTurnResult =

@@ -4,6 +4,7 @@ import { governanceZhCN } from "./governance.js";
 import { problemsZhCN } from "./problems.js";
 import { settingsZhCN } from "./settings.js";
 import { shellZhCN } from "./shell.js";
+import { studioZhCN } from "./studio.js";
 import { viewsZhCN } from "./views.js";
 
 export const zhCNMessages: Messages = {
@@ -13,4 +14,5 @@ export const zhCNMessages: Messages = {
   problems: problemsZhCN,
   settings: settingsZhCN,
   devtoolsOps: devtoolsOpsZhCN,
+  studio: studioZhCN,
 };

@@ -1,5 +1,9 @@
 import type { Problem } from "@arbor/api-contracts";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  requestModelSetupDialog,
+  subscribeModelConfigured,
+} from "../../api/modelConfigurationEvents.js";
 import {
   browseProjectDirectories,
   ProjectDirectoryError,
@@ -50,7 +54,6 @@ export function ProjectFolderPicker({
   onPathChange,
   onCreateChange,
   onUnauthenticated,
-  trailingToggle,
 }: {
   readonly token: string;
   readonly path: string;
@@ -60,9 +63,8 @@ export function ProjectFolderPicker({
   readonly onPathChange: (path: string) => void;
   readonly onCreateChange: (create: boolean) => void;
   readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
-  readonly trailingToggle?: ReactNode | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const pathInputId = useId();
   const pathErrorId = `${pathInputId}-error`;
   const filterInputId = useId();
@@ -70,34 +72,61 @@ export function ProjectFolderPicker({
   const [browsing, setBrowsing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [subFilter, setSubFilter] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
   const generation = useRef(0);
+  const browsingRef = useRef(false);
+  browsingRef.current = browsing;
+  const lastTargetRef = useRef<string | undefined>(undefined);
 
-  const browse = async (target?: string): Promise<void> => {
-    const requestGeneration = ++generation.current;
-    setBrowsing(true);
-    setLoading(true);
-    setError(null);
-    setSubFilter("");
-    try {
-      const next = await browseProjectDirectories(token, target, {
-        onUnauthenticated,
-      });
-      if (requestGeneration !== generation.current) return;
-      setListing(next);
-    } catch (failure) {
-      if (requestGeneration !== generation.current) return;
-      setError(
-        failure instanceof ProjectDirectoryError
-          ? t(failure.messageKey)
-          : failure instanceof Error
-            ? failure.message
-            : t("governance.forms.folderReadFailed"),
-      );
-    } finally {
-      if (requestGeneration === generation.current) setLoading(false);
-    }
-  };
+  const browse = useCallback(
+    async (target?: string): Promise<void> => {
+      const requestGeneration = ++generation.current;
+      lastTargetRef.current = target;
+      setBrowsing(true);
+      setLoading(true);
+      setError(null);
+      setErrorCode(null);
+      setSubFilter("");
+      try {
+        const next = await browseProjectDirectories(token, target, {
+          onUnauthenticated,
+        });
+        if (requestGeneration !== generation.current) return;
+        setListing(next);
+      } catch (failure) {
+        if (requestGeneration !== generation.current) return;
+        const code =
+          failure instanceof ProjectDirectoryError
+            ? (failure.code ?? null)
+            : null;
+        setErrorCode(code);
+        setError(
+          code === "connect-failed"
+            ? t("shell.modelSetup.unavailable")
+            : failure instanceof ProjectDirectoryError
+              ? t(failure.messageKey)
+              : failure instanceof Error
+                ? failure.message
+                : t("governance.forms.folderReadFailed"),
+        );
+      } finally {
+        if (requestGeneration === generation.current) setLoading(false);
+      }
+    },
+    [onUnauthenticated, t, token],
+  );
+
+  useEffect(() => {
+    return subscribeModelConfigured(() => {
+      setError(null);
+      setErrorCode(null);
+      if (browsingRef.current) {
+        void browse(lastTargetRef.current);
+      }
+    });
+  }, [browse]);
 
   const selectPath = (targetPath: string): void => {
     onPathChange(targetPath);
@@ -105,12 +134,16 @@ export function ProjectFolderPicker({
     setBrowsing(false);
   };
 
+  const trimmedFilter = subFilter.trim().toLocaleLowerCase();
+  const revealHidden = showHidden || trimmedFilter.startsWith(".");
+  const hiddenCount =
+    listing?.entries.filter((entry) => entry.name.startsWith(".")).length ?? 0;
   const filteredEntries =
-    listing?.entries.filter((entry) =>
-      entry.name
-        .toLocaleLowerCase()
-        .includes(subFilter.trim().toLocaleLowerCase()),
-    ) ?? [];
+    listing?.entries.filter((entry) => {
+      if (!revealHidden && entry.name.startsWith(".")) return false;
+      if (trimmedFilter === "") return true;
+      return entry.name.toLocaleLowerCase().includes(trimmedFilter);
+    }) ?? [];
   const breadcrumbs = listing !== null ? parseBreadcrumbs(listing.path) : [];
 
   return (
@@ -118,34 +151,56 @@ export function ProjectFolderPicker({
       <div className="arbor-field grid gap-ui-1">
         <label
           htmlFor={pathInputId}
-          className="arbor-field-label text-caption font-semibold text-muted-foreground"
+          className="arbor-field-label text-caption font-medium text-muted-foreground"
         >
           {t("governance.forms.folderLabel")}
         </label>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-ui-2">
-          <Input
-            id={pathInputId}
-            value={path}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
+          <div className="relative min-w-0">
+            <Icon
+              name="folder"
+              size={14}
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-subtle"
+            />
+            <Input
+              id={pathInputId}
+              value={path}
+              disabled={disabled}
+              placeholder={t("governance.forms.folderPlaceholder")}
+              aria-invalid={pathError !== undefined}
+              aria-describedby={
+                pathError !== undefined ? pathErrorId : undefined
+              }
+              className="arbor-field-control pl-8 font-mono text-small"
+              onChange={(event) => onPathChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void browse(path.trim() || undefined);
+                }
+              }}
+            />
+          </div>
+          <Button
+            variant="quiet"
+            className="h-9 rounded-md border-border/70 bg-surface-subtle/60 px-3 text-small text-foreground hover:border-border-strong/70 hover:bg-surface-subtle hover:text-foreground"
             disabled={disabled}
-            placeholder={t("governance.forms.folderPlaceholder")}
-            aria-invalid={pathError !== undefined}
-            aria-describedby={pathError !== undefined ? pathErrorId : undefined}
-            className="arbor-field-control font-mono text-small"
-            onChange={(event) => onPathChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
+            onClick={() => {
+              if (browsing) {
+                generation.current += 1;
+                setBrowsing(false);
+                setLoading(false);
+              } else {
                 void browse(path.trim() || undefined);
               }
             }}
-          />
-          <Button
-            variant="quiet"
-            className="border-border bg-surface-subtle text-foreground hover:border-border-strong hover:bg-rail-raised hover:text-foreground"
-            disabled={disabled}
-            onClick={() => void browse(path.trim() || undefined)}
           >
-            {t("governance.forms.folderBrowse")}
+            <Icon name="folder-open" size={14} />
+            <span>
+              {browsing
+                ? t("governance.forms.folderCollapse")
+                : t("governance.forms.folderBrowse")}
+            </span>
           </Button>
         </div>
         {pathError === undefined ? null : (
@@ -159,37 +214,26 @@ export function ProjectFolderPicker({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-start gap-x-5 gap-y-ui-1">
-        <Checkbox
-          label={t("governance.forms.folderCreateCheckbox")}
-          checked={create}
-          disabled={disabled}
-          onCheckedChange={onCreateChange}
-        />
-        {trailingToggle}
-      </div>
-
-      {create ? (
-        <p className="m-0 text-caption text-muted-foreground">
-          {t("governance.forms.folderCreateHint")}
-        </p>
-      ) : (
-        <p className="m-0 text-caption text-muted-foreground">
-          {t("governance.forms.folderHostHint")}
-        </p>
-      )}
-
       {browsing ? (
         <section
           aria-label={t("governance.forms.folderDialogLegend")}
-          className="grid min-w-0 overflow-hidden rounded-sm border border-solid border-border bg-card"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              generation.current += 1;
+              setBrowsing(false);
+              setLoading(false);
+            }
+          }}
+          className="grid min-w-0 overflow-hidden rounded-lg border border-solid border-border/65 bg-card shadow-card"
         >
-          <div className="flex flex-wrap items-center justify-between gap-ui-2 border-b border-solid border-border bg-surface-subtle px-ui-2 py-ui-1">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 font-mono text-caption">
+          <div className="flex items-center justify-between gap-1.5 border-b border-solid border-border/55 bg-surface-subtle/50 px-3 py-2">
+            <div className="arbor-thin-scroll flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto font-mono text-caption">
               {breadcrumbs.map((crumb, idx) => (
                 <span
                   key={crumb.target}
-                  className="inline-flex items-center gap-0.5"
+                  className="inline-flex shrink-0 items-center gap-0.5"
                 >
                   {idx > 0 &&
                   crumb.label !== "/" &&
@@ -199,7 +243,7 @@ export function ProjectFolderPicker({
                   <button
                     type="button"
                     disabled={disabled || loading}
-                    className="cursor-pointer rounded-sm border-0 bg-transparent px-1 py-0.5 font-mono text-caption text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+                    className="arbor-ui-ease cursor-pointer rounded-sm border-0 bg-transparent px-1.5 py-0.5 font-mono text-caption text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
                     onClick={() => void browse(crumb.target)}
                   >
                     {crumb.label}
@@ -207,18 +251,21 @@ export function ProjectFolderPicker({
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-1">
-              <Button
-                variant="quiet"
-                className="min-h-7 h-7 px-2 py-0 text-caption text-muted-foreground"
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                aria-label={t("governance.forms.folderHome")}
+                title={t("governance.forms.folderHome")}
                 disabled={disabled || loading}
                 onClick={() => void browse()}
+                className="arbor-ui-ease grid h-6 w-6 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:cursor-default disabled:opacity-40"
               >
-                {t("governance.forms.folderHome")}
-              </Button>
-              <Button
-                variant="quiet"
-                className="min-h-7 h-7 px-2 py-0 text-caption text-muted-foreground"
+                <Icon name="home" size={13} />
+              </button>
+              <button
+                type="button"
+                aria-label={t("governance.forms.folderParent")}
+                title={t("governance.forms.folderParent")}
                 disabled={
                   disabled ||
                   loading ||
@@ -226,52 +273,48 @@ export function ProjectFolderPicker({
                   listing.parent === listing.path
                 }
                 onClick={() => void browse(listing?.parent)}
+                className="arbor-ui-ease grid h-6 w-6 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:cursor-default disabled:opacity-40"
               >
-                {t("governance.forms.folderParent")}
-              </Button>
-              <Button
-                variant="quiet"
-                className="min-h-7 h-7 px-2 py-0 text-caption text-muted-foreground"
-                disabled={disabled}
-                onClick={() => {
-                  generation.current += 1;
-                  setBrowsing(false);
-                  setLoading(false);
-                }}
-              >
-                {t("governance.forms.folderCollapse")}
-              </Button>
-              {listing !== null && !loading && error === null ? (
-                <Button
-                  variant="primary"
-                  className="min-h-7 h-7 px-2.5 py-0 text-caption"
-                  disabled={disabled}
-                  onClick={() => selectPath(listing.path)}
-                >
-                  {t("governance.forms.folderUseCurrent")}
-                </Button>
-              ) : null}
+                <Icon name="arrow-up" size={13} />
+              </button>
             </div>
           </div>
 
           {loading ? (
             <p
               role="status"
-              className="m-0 p-ui-3 text-small text-muted-foreground"
+              className="m-0 px-3 py-4 text-small text-muted-foreground"
             >
               {t("governance.forms.folderLoading")}
             </p>
           ) : null}
           {error ? (
-            <p role="alert" className="m-0 p-ui-3 text-small text-destructive">
-              {error}
-            </p>
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-ui-2 p-ui-3 text-small text-destructive"
+            >
+              <p className="m-0 min-w-0 flex-1">{error}</p>
+              {errorCode === "model/configuration-required" ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => requestModelSetupDialog("manual")}
+                >
+                  {t("settings.modelServices.gate.openModelSetupAction")}
+                </Button>
+              ) : null}
+            </div>
           ) : null}
 
           {listing !== null && !loading && error === null ? (
             <>
-              {listing.entries.length > 4 ? (
-                <div className="flex items-center justify-end border-b border-solid border-border px-ui-2 py-1">
+              {listing.entries.length > 0 ? (
+                <div className="relative flex items-center border-b border-solid border-border/55 bg-background/50 px-3 py-2 focus-within:bg-background focus-within:ring-1 focus-within:ring-ring/60 focus-within:ring-inset">
+                  <Icon
+                    name="command"
+                    size={13}
+                    className="pointer-events-none mr-1.5 shrink-0 text-subtle"
+                  />
                   <input
                     id={filterInputId}
                     type="search"
@@ -280,22 +323,22 @@ export function ProjectFolderPicker({
                     aria-label={t("governance.forms.folderFilterLabel")}
                     placeholder={t("governance.forms.folderFilterPlaceholder")}
                     onChange={(event) => setSubFilter(event.target.value)}
-                    className="h-6 w-52 rounded-sm border border-solid border-border bg-background px-2 font-sans text-caption text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-1 focus-visible:outline-ring"
+                    className="h-6 min-w-0 flex-1 border-0 bg-transparent font-sans text-caption text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
                   />
                 </div>
               ) : null}
 
               {filteredEntries.length > 0 ? (
-                <ul className="m-0 grid max-h-60 list-none divide-y divide-border overflow-y-auto p-0">
+                <ul className="arbor-thin-scroll m-0 grid max-h-52 list-none divide-y divide-border/40 overflow-y-auto p-0">
                   {filteredEntries.map((entry) => (
                     <li
                       key={entry.path}
-                      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 px-2 py-0.5 transition-colors hover:bg-surface-subtle"
+                      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 px-2.5 py-1 transition-colors hover:bg-surface-subtle/70"
                     >
                       <button
                         type="button"
                         disabled={disabled}
-                        className="flex min-h-8 w-full cursor-pointer items-center gap-2 wrap-anywhere border-0 bg-transparent px-1 py-1 text-left font-mono text-small text-foreground hover:text-accent-foreground"
+                        className="flex min-h-8 w-full cursor-pointer items-center gap-2 truncate border-0 bg-transparent px-1 py-1 text-left font-sans text-small text-foreground hover:text-accent-foreground"
                         onClick={() => void browse(entry.path)}
                       >
                         <Icon
@@ -303,15 +346,13 @@ export function ProjectFolderPicker({
                           size={14}
                           className="shrink-0 text-muted-foreground group-hover:text-primary"
                         />
-                        <span>
-                          {entry.name} <span className="text-subtle">/</span>
-                        </span>
+                        <span className="truncate">{entry.name}</span>
                       </button>
                       <Button
                         variant="quiet"
                         disabled={disabled}
                         aria-label={`${t("governance.forms.folderSelectEntry")} ${entry.name}`}
-                        className="min-h-6 h-6 px-2 py-0 text-caption"
+                        className="min-h-6 h-6 px-2 py-0 text-caption opacity-85 group-hover:opacity-100"
                         onClick={() => selectPath(entry.path)}
                       >
                         {t("governance.forms.folderSelectEntry")}
@@ -320,19 +361,61 @@ export function ProjectFolderPicker({
                   ))}
                 </ul>
               ) : (
-                <p className="m-0 p-ui-3 text-caption text-muted-foreground">
+                <p className="m-0 px-3 py-4 text-caption text-muted-foreground">
                   {t("governance.forms.folderEmpty")}
                 </p>
               )}
               {listing.truncated ? (
-                <p className="m-0 border-t border-solid border-border bg-surface-subtle px-ui-2 py-1 text-caption text-muted-foreground">
+                <p className="m-0 border-t border-solid border-border/55 bg-surface-subtle/50 px-3 py-1.5 text-caption text-muted-foreground">
                   {t("governance.forms.folderTruncated")}
                 </p>
               ) : null}
+              <div className="flex items-center justify-between gap-2 border-t border-solid border-border/55 bg-surface-subtle/50 px-3 py-2">
+                {hiddenCount > 0 ? (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setShowHidden((prev) => !prev)}
+                    className="cursor-pointer border-0 bg-transparent p-0 font-sans text-caption text-muted-foreground hover:text-foreground"
+                  >
+                    {revealHidden
+                      ? locale === "en"
+                        ? `Hide dotfiles (${hiddenCount})`
+                        : `隐藏点目录 (${hiddenCount})`
+                      : locale === "en"
+                        ? `Show hidden (${hiddenCount})`
+                        : `显示隐藏目录 (${hiddenCount})`}
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <Button
+                  variant="primary"
+                  className="min-h-7 h-7 px-2.5 py-0 text-caption"
+                  disabled={disabled}
+                  onClick={() => selectPath(listing.path)}
+                >
+                  {t("governance.forms.folderUseCurrent")}
+                </Button>
+              </div>
             </>
           ) : null}
         </section>
       ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <Checkbox
+          label={t("governance.forms.folderCreateCheckbox")}
+          checked={create}
+          disabled={disabled}
+          onCheckedChange={onCreateChange}
+        />
+        {create ? (
+          <span className="text-caption text-muted-foreground">
+            {t("governance.forms.folderCreateHint")}
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }

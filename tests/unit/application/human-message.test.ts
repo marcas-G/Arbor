@@ -120,6 +120,8 @@ const makeHarness = (): Harness => {
     responseJobs,
     inbox: inboxStore,
     rootWorkspaceOf: () => Effect.succeed(ROOT),
+    isProjectActiveWorkspace: (_projectId, workspaceId) =>
+      Effect.succeed(workspaceId === ROOT || workspaceId === CHILD),
   });
   return { handler, rows, jobs, inbox };
 };
@@ -166,18 +168,32 @@ describe("SubmitHumanMessage", () => {
   );
 
   it.effect(
-    "S2: rejects a non-root target (child direct-chat closed at handler level)",
+    "S2: accepts an authenticated human targeting an active child workspace and rejects foreign/retired workspaces",
     () =>
       Effect.gen(function* () {
-        const outcome = (yield* submit(harness, {
-          messageId: "msg_0002",
+        const childOk = (yield* submit(harness, {
+          messageId: "msg_0002_child",
           targetWorkspaceId: CHILD,
-          bodyRef: "child?",
+          bodyRef: "请检查 backend 子模块接口",
+        })) as never as {
+          ok: boolean;
+          value: { result: { state: string } };
+        };
+        expect(childOk.ok).toBe(true);
+        expect(harness.rows.get("msg_0002_child")?.rootWorkspaceId).toBe(CHILD);
+        expect(harness.jobs.get("msg_0002_child")?.rootWorkspaceId).toBe(CHILD);
+        expect(harness.inbox[0]?.recipientWorkspaceId).toBe(CHILD);
+
+        const foreign = parse(WorkspaceId)(
+          "ws_998f2b3c-4d5e-7abc-8def-0123456789ab",
+        );
+        const rejected = (yield* submit(harness, {
+          messageId: "msg_0002_foreign",
+          targetWorkspaceId: foreign,
+          bodyRef: "foreign?",
         })) as never as { ok: boolean; error: { _tag: string } };
-        expect(outcome.ok).toBe(false);
-        expect(outcome.error._tag).toBe("AuthorityDenied");
-        expect(harness.rows.size).toBe(0);
-        expect(harness.inbox).toHaveLength(0);
+        expect(rejected.ok).toBe(false);
+        expect(rejected.error._tag).toBe("AuthorityDenied");
       }),
   );
 
@@ -316,6 +332,12 @@ describe("SubmitHumanMessage", () => {
 const decisionInput = (
   principal: Principal,
   payload: Record<string, unknown>,
+  workspaceFact?: {
+    readonly workspaceId: WorkspaceId;
+    readonly projectId: ProjectId;
+    readonly parentWorkspaceId: WorkspaceId | null;
+    readonly lifecycle?: "Active" | "Retired";
+  },
 ): never =>
   ({
     principal,
@@ -332,10 +354,11 @@ const decisionInput = (
     canonicalFacts: {
       projectId: PROJECT,
       project: { rootWorkspaceId: ROOT },
-      workspace: {
+      workspace: workspaceFact ?? {
         workspaceId: ROOT,
         projectId: PROJECT,
         parentWorkspaceId: null,
+        lifecycle: "Active",
       },
     },
     grants: [],
@@ -351,12 +374,12 @@ const resolveError = (input: never): Effect.Effect<{ _tag: string }> =>
     Effect.provide(AuthorityResolverPortLive),
   ) as unknown as Effect.Effect<{ _tag: string }>;
 
-describe("resolver root-only exact binding (seam S2)", () => {
+describe("resolver active-workspace exact binding (seam S2)", () => {
   it.effect(
-    "user: principal + root target resolves to SubmitHumanMessageAuthority",
+    "user: principal + root or active child target resolves to SubmitHumanMessageAuthority",
     () =>
       Effect.gen(function* () {
-        const fact = yield* Effect.provide(
+        const rootFact = yield* Effect.provide(
           Effect.gen(function* () {
             const resolver = yield* AuthorityResolverPort;
             return yield* resolver.resolve(
@@ -373,22 +396,62 @@ describe("resolver root-only exact binding (seam S2)", () => {
           >,
           AuthorityResolverPortLive,
         );
-        expect(fact._tag).toBe("SubmitHumanMessageAuthority");
-        expect(fact.targetWorkspaceId).toBe(ROOT);
+        expect(rootFact._tag).toBe("SubmitHumanMessageAuthority");
+        expect(rootFact.targetWorkspaceId).toBe(ROOT);
+
+        const childFact = yield* Effect.provide(
+          Effect.gen(function* () {
+            const resolver = yield* AuthorityResolverPort;
+            return yield* resolver.resolve(
+              decisionInput(
+                HUMAN,
+                {
+                  messageId: "msg_resolve_child",
+                  targetWorkspaceId: CHILD,
+                  bodyRef: "hi child",
+                },
+                {
+                  workspaceId: CHILD,
+                  projectId: PROJECT,
+                  parentWorkspaceId: ROOT,
+                  lifecycle: "Active",
+                },
+              ),
+            );
+          }) as unknown as Effect.Effect<
+            { readonly _tag: string; readonly targetWorkspaceId: string },
+            never,
+            AuthorityResolverPort
+          >,
+          AuthorityResolverPortLive,
+        );
+        expect(childFact._tag).toBe("SubmitHumanMessageAuthority");
+        expect(childFact.targetWorkspaceId).toBe(CHILD);
       }),
   );
 
-  it.effect("child target is denied (root-only override rule)", () =>
-    Effect.gen(function* () {
-      const error = yield* resolveError(
-        decisionInput(HUMAN, {
-          messageId: "msg_resolve_2",
-          targetWorkspaceId: CHILD,
-          bodyRef: "hi child",
-        }),
-      );
-      expect(error._tag).toBe("GovernanceOverrideDenied");
-    }),
+  it.effect(
+    "retired or foreign workspace target is denied (active-workspace override rule)",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* resolveError(
+          decisionInput(
+            HUMAN,
+            {
+              messageId: "msg_resolve_2",
+              targetWorkspaceId: CHILD,
+              bodyRef: "hi retired child",
+            },
+            {
+              workspaceId: CHILD,
+              projectId: PROJECT,
+              parentWorkspaceId: ROOT,
+              lifecycle: "Retired",
+            },
+          ),
+        );
+        expect(error._tag).toBe("GovernanceOverrideDenied");
+      }),
   );
 
   it.effect("agent principal is denied (existing governance denial path)", () =>

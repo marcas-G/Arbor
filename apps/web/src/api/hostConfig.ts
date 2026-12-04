@@ -16,8 +16,47 @@ import {
 } from "./modelCatalog.js";
 import {
   detectConfigurationRequiredReason,
-  notifyConfigurationRequired,
+  notifyModelConfigured,
+  recordBootModelName,
+  recordModelConfigStatus,
 } from "./modelConfigurationEvents.js";
+
+const isSpaHtmlFallback = (response: Response): boolean =>
+  response.status === 404 ||
+  (response.headers.get("content-type") ?? "")
+    .toLowerCase()
+    .includes("text/html");
+
+const isUnsupportedDaemonRoute = (
+  response: Response,
+  parsed: unknown,
+): boolean => {
+  if (
+    response.status !== 400 ||
+    typeof parsed !== "object" ||
+    parsed === null
+  ) {
+    return false;
+  }
+  const record = parsed as Record<string, unknown>;
+  if (
+    record.ok !== false ||
+    typeof record.problem !== "object" ||
+    record.problem === null
+  ) {
+    return false;
+  }
+  const problem = record.problem as Record<string, unknown>;
+  const safeDetails =
+    typeof problem.safeDetails === "object" && problem.safeDetails !== null
+      ? (problem.safeDetails as Record<string, unknown>)
+      : null;
+  return (
+    problem.code === "transport/invalid-request" &&
+    typeof safeDetails?.detail === "string" &&
+    safeDetails.detail.startsWith("unsupported route ")
+  );
+};
 
 export interface HostModelDeployment {
   readonly deploymentId: string;
@@ -113,7 +152,7 @@ const escalateIfNeeded = (
 ): void => {
   const configReason = detectConfigurationRequiredReason(status, parsed);
   if (configReason !== null) {
-    notifyConfigurationRequired(configReason);
+    recordModelConfigStatus("unconfigured", configReason);
   }
   if (status === 401 && onUnauthenticated !== undefined) {
     onUnauthenticated({
@@ -214,6 +253,9 @@ const fetchLegacyModelSetup = async (
         : protocol !== null && endpoint !== null && activeModel !== null
           ? classifyModelQualification(protocol, endpoint, activeModel)
           : null;
+    if (activeModel !== null) {
+      recordBootModelName(activeModel);
+    }
     return {
       ok: true,
       mode: "legacy-single-model",
@@ -231,12 +273,33 @@ const fetchLegacyModelSetup = async (
   }
 };
 
+const fetchWithRestartRetry = async (
+  url: string,
+  init: RequestInit,
+): Promise<Response> => {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await fetch(url, init);
+    } catch (error) {
+      if (
+        (error instanceof DOMException && error.name === "AbortError") ||
+        init.signal?.aborted ||
+        attempt === 2
+      ) {
+        throw error;
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
+    }
+  }
+  throw new Error("unreachable");
+};
+
 export const fetchHostModelsConfig = async (
   options: HostConfigRequestOptions,
 ): Promise<HostModelsSnapshot> => {
   let response: Response;
   try {
-    response = await fetch("/host-config/models", {
+    response = await fetchWithRestartRetry("/host-config/models", {
       headers: authHeaders(options.token),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
@@ -247,7 +310,7 @@ export const fetchHostModelsConfig = async (
     return { ok: false, code: "host-config/fetch-failed" };
   }
 
-  if (response.status === 404) {
+  if (isSpaHtmlFallback(response)) {
     return fetchLegacyModelSetup(options);
   }
 
@@ -256,6 +319,10 @@ export const fetchHostModelsConfig = async (
     parsed = await response.json();
   } catch {
     return { ok: false, code: "host-config/non-json" };
+  }
+
+  if (isUnsupportedDaemonRoute(response, parsed)) {
+    return fetchLegacyModelSetup(options);
   }
 
   escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
@@ -331,6 +398,12 @@ export const mutateHostModelsConfig = async (
     if (typeof parsed === "object" && parsed !== null) {
       const record = parsed as Record<string, unknown>;
       if (response.ok !== false && record.ok === true) {
+        if (payload.action === "upsert" || payload.action === "set-default") {
+          if (payload.action === "upsert" && payload.setAsDefault) {
+            recordBootModelName(payload.model);
+          }
+          notifyModelConfigured();
+        }
         return {
           ok: true,
           hotSwitched: record.hotSwitched !== false,
@@ -357,7 +430,7 @@ export const fetchHostWebsearchConfig = async (
       headers: authHeaders(options.token),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
-    if (response.status === 404) {
+    if (isSpaHtmlFallback(response)) {
       return {
         ok: true,
         supported: false,
@@ -367,6 +440,15 @@ export const fetchHostWebsearchConfig = async (
       };
     }
     const parsed: unknown = await response.json().catch(() => null);
+    if (isUnsupportedDaemonRoute(response, parsed)) {
+      return {
+        ok: true,
+        supported: false,
+        configured: false,
+        provider: null,
+        endpoint: null,
+      };
+    }
     escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
     const body = unwrapBody(parsed);
     if (
@@ -459,10 +541,13 @@ export const fetchHostExternalServices = async (
       headers: authHeaders(options.token),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
-    if (response.status === 404) {
+    if (isSpaHtmlFallback(response)) {
       return { ok: true, gitHttpsDomains: [] };
     }
     const parsed: unknown = await response.json().catch(() => null);
+    if (isUnsupportedDaemonRoute(response, parsed)) {
+      return { ok: true, gitHttpsDomains: [] };
+    }
     escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
     const body = unwrapBody(parsed);
     if (response.ok === false || body === null) {

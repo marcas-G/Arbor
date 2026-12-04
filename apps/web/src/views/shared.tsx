@@ -40,16 +40,8 @@ export function EnumBadge({
   const { t } = useI18n();
   if (!known) {
     return (
-      <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span title={raw ?? label} className="inline-flex items-center">
         <Badge tone="muted">{t("views.unknownStatus")}</Badge>
-        <details
-          className="text-caption text-muted-foreground [&_summary]:cursor-pointer"
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <summary>{t("views.technicalDetails")}</summary>
-          <MonoText>{raw ?? label}</MonoText>
-        </details>
       </span>
     );
   }
@@ -99,7 +91,10 @@ export function SandboxPolicySummary({
 
   return (
     <dl
-      className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}
+      className={cn(
+        "arbor-view-stack",
+        "m-0 grid grid-cols-2 gap-x-4 gap-y-2 max-[32rem]:grid-cols-1 [&>div]:min-w-0 [&_dt]:font-sans [&_dt]:text-caption [&_dt]:text-subtle [&_dd]:m-0 [&_dd]:mt-0.5 [&_dd]:text-small [&_dd]:text-foreground",
+      )}
       aria-label={t("views.sandboxPolicy.ariaLabel")}
     >
       <div>

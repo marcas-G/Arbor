@@ -29,9 +29,9 @@ const SEAMS: ReadonlyArray<SeamEvidence> = [
   },
   {
     seam: "S2",
-    title: "root-only exact authority",
+    title: "active-workspace exact authority",
     file: "tests/unit/application/human-message.test.ts",
-    marker: "resolver root-only",
+    marker: "resolver active-workspace",
   },
   {
     seam: "S3",
@@ -77,7 +77,7 @@ const SEAMS: ReadonlyArray<SeamEvidence> = [
   },
   {
     seam: "S10",
-    title: "Child Workspace zero composer",
+    title: "Retired Workspace zero composer",
     file: "apps/web/test/conversation-tab.test.tsx",
     marker: "NO composer (S10)",
   },

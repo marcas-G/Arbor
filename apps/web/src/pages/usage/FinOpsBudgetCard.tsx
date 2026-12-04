@@ -1,16 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   fetchFinOpsBudgetSettings,
   saveFinOpsBudgetSettings,
 } from "../../api/workspaceFilesFinops.js";
 import { Button } from "../../components/Button.js";
-import { Card } from "../../components/Card.js";
+import { Input } from "../../components/ui/input.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 
 export function FinOpsBudgetCard({
   token,
 }: {
   readonly token?: string | null;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
+  const workCostId = useId();
+  const dailyCostId = useId();
+  const workTokensId = useId();
   const [expanded, setExpanded] = useState(false);
   const [maxWorkCostUsd, setMaxWorkCostUsd] = useState("");
   const [maxDailyCostUsd, setMaxDailyCostUsd] = useState("");
@@ -60,8 +66,12 @@ export function FinOpsBudgetCard({
       );
       setFeedback(
         saved !== null
-          ? "预算上限已保存 / FinOps budget caps saved."
-          : "保存失败 / Save failed.",
+          ? isEn
+            ? "Budget caps saved."
+            : "预算上限已保存。"
+          : isEn
+            ? "Save failed."
+            : "保存失败，请重试。",
       );
     } finally {
       setSaving(false);
@@ -69,57 +79,88 @@ export function FinOpsBudgetCard({
   };
 
   return (
-    <Card title="成本与 Token 预算治理 / FinOps Budget">
-      {!expanded ? (
-        <div className="flex items-center justify-between gap-3 text-caption">
-          <span className="text-muted-foreground">
-            配置单次 Work 与每日 USD / Token 预算限额及预警阈值。
-          </span>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setExpanded(true)}
-          >
-            配置预算规则 / Configure Budget
-          </Button>
+    <section className="rounded-lg border border-solid border-border/65 bg-card p-ui-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="m-0 text-small font-semibold text-foreground">
+            {isEn ? "Budget Limits" : "费用与用量预算"}
+          </h3>
+          <p className="m-0 mt-0.5 text-caption text-muted-foreground">
+            {isEn
+              ? "Set optional per-work and daily USD / token caps with warning thresholds."
+              : "配置单次任务与每日费用、Token 限额及预警阈值。"}
+          </p>
         </div>
-      ) : (
-        <>
+        <Button
+          type="button"
+          variant="quiet"
+          className="h-8 min-h-8 px-3 text-caption"
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded
+            ? isEn
+              ? "Collapse"
+              : "收起"
+            : isEn
+              ? "Configure"
+              : "配置"}
+        </Button>
+      </div>
+      {expanded ? (
+        <div className="mt-4 border-t border-solid border-border/55 pt-4">
           <div className="grid grid-cols-1 gap-3 text-caption md:grid-cols-3">
-            <label className="flex flex-col gap-1 text-foreground">
-              <span>单次 Work 限额 (USD)</span>
-              <input
+            <label
+              htmlFor={workCostId}
+              className="flex flex-col gap-1 text-foreground"
+            >
+              <span className="text-caption text-muted-foreground">
+                {isEn ? "Per-work cap (USD)" : "单次任务限额 (USD)"}
+              </span>
+              <Input
+                id={workCostId}
                 type="number"
                 step="0.5"
                 min="0"
-                placeholder="不限"
+                placeholder={isEn ? "Unlimited" : "不限"}
                 value={maxWorkCostUsd}
                 onChange={(e) => setMaxWorkCostUsd(e.target.value)}
-                className="rounded border border-solid border-border bg-card px-2 py-1 text-foreground"
+                className="h-8 min-h-8 text-small"
               />
             </label>
-            <label className="flex flex-col gap-1 text-foreground">
-              <span>每日总花费限额 (USD)</span>
-              <input
+            <label
+              htmlFor={dailyCostId}
+              className="flex flex-col gap-1 text-foreground"
+            >
+              <span className="text-caption text-muted-foreground">
+                {isEn ? "Daily cap (USD)" : "每日总花费限额 (USD)"}
+              </span>
+              <Input
+                id={dailyCostId}
                 type="number"
                 step="1"
                 min="0"
-                placeholder="不限"
+                placeholder={isEn ? "Unlimited" : "不限"}
                 value={maxDailyCostUsd}
                 onChange={(e) => setMaxDailyCostUsd(e.target.value)}
-                className="rounded border border-solid border-border bg-card px-2 py-1 text-foreground"
+                className="h-8 min-h-8 text-small"
               />
             </label>
-            <label className="flex flex-col gap-1 text-foreground">
-              <span>单次 Work Token 限额</span>
-              <input
+            <label
+              htmlFor={workTokensId}
+              className="flex flex-col gap-1 text-foreground"
+            >
+              <span className="text-caption text-muted-foreground">
+                {isEn ? "Per-work token cap" : "单次任务 Token 限额"}
+              </span>
+              <Input
+                id={workTokensId}
                 type="number"
                 step="10000"
                 min="0"
-                placeholder="不限"
+                placeholder={isEn ? "Unlimited" : "不限"}
                 value={maxWorkTokens}
                 onChange={(e) => setMaxWorkTokens(e.target.value)}
-                className="rounded border border-solid border-border bg-card px-2 py-1 text-foreground"
+                className="h-8 min-h-8 text-small"
               />
             </label>
           </div>
@@ -127,17 +168,26 @@ export function FinOpsBudgetCard({
             <Button
               type="button"
               variant="primary"
+              loading={saving}
               disabled={saving}
               onClick={() => void handleSave()}
             >
-              {saving ? "保存中…" : "保存预算规则 / Save Budget Caps"}
+              {saving
+                ? isEn
+                  ? "Saving…"
+                  : "保存中…"
+                : isEn
+                  ? "Save Caps"
+                  : "保存预算"}
             </Button>
             {feedback !== null ? (
-              <span className="text-muted-foreground">{feedback}</span>
+              <span role="status" className="text-muted-foreground">
+                {feedback}
+              </span>
             ) : null}
           </div>
-        </>
-      )}
-    </Card>
+        </div>
+      ) : null}
+    </section>
   );
 }

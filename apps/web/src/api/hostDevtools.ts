@@ -66,6 +66,43 @@ export interface HostVersionCheckDto {
   readonly upgradeCommand: string;
 }
 
+const isSpaHtmlResponse = (response: Response): boolean =>
+  response.status === 404 ||
+  (response.headers.get("content-type") ?? "")
+    .toLowerCase()
+    .includes("text/html");
+
+const isUnsupportedDaemonRoute = (
+  response: Response,
+  parsed: unknown,
+): boolean => {
+  if (
+    response.status !== 400 ||
+    typeof parsed !== "object" ||
+    parsed === null
+  ) {
+    return false;
+  }
+  const record = parsed as Record<string, unknown>;
+  if (
+    record.ok !== false ||
+    typeof record.problem !== "object" ||
+    record.problem === null
+  ) {
+    return false;
+  }
+  const problem = record.problem as Record<string, unknown>;
+  const safeDetails =
+    typeof problem.safeDetails === "object" && problem.safeDetails !== null
+      ? (problem.safeDetails as Record<string, unknown>)
+      : null;
+  return (
+    problem.code === "transport/invalid-request" &&
+    typeof safeDetails?.detail === "string" &&
+    safeDetails.detail.startsWith("unsupported route ")
+  );
+};
+
 const hostProblem = (
   code: string,
   category: Problem["category"] = "unavailable",
@@ -240,7 +277,7 @@ export const fetchHostPreviewStatus = async (
     }
     return { ok: false, problem: hostProblem("host-preview/fetch-failed") };
   }
-  if (response.status === 404) {
+  if (isSpaHtmlResponse(response)) {
     return {
       ok: true,
       dto: { endpointMounted: false, workspaceId, ports: [] },
@@ -251,6 +288,12 @@ export const fetchHostPreviewStatus = async (
     parsed = await response.json();
   } catch {
     return { ok: false, problem: hostProblem("host-preview/non-json-body") };
+  }
+  if (isUnsupportedDaemonRoute(response, parsed)) {
+    return {
+      ok: true,
+      dto: { endpointMounted: false, workspaceId, ports: [] },
+    };
   }
   const unwrapped = unwrapEnvelopeBody(
     parsed,
@@ -416,7 +459,7 @@ export const fetchHostBackups = async (
       problem: hostProblem("host-maintenance/backups-fetch-failed"),
     };
   }
-  if (response.status === 404) {
+  if (isSpaHtmlResponse(response)) {
     return {
       ok: true,
       dto: { endpointMounted: false, backups: [], missingBlobs: [] },
@@ -429,6 +472,12 @@ export const fetchHostBackups = async (
     return {
       ok: false,
       problem: hostProblem("host-maintenance/backups-non-json"),
+    };
+  }
+  if (isUnsupportedDaemonRoute(response, parsed)) {
+    return {
+      ok: true,
+      dto: { endpointMounted: false, backups: [], missingBlobs: [] },
     };
   }
   const unwrapped = unwrapEnvelopeBody(
@@ -637,7 +686,7 @@ export const fetchHostVersionCheck = async (
       problem: hostProblem("host-maintenance/version-check-failed"),
     };
   }
-  if (response.status === 404) {
+  if (isSpaHtmlResponse(response)) {
     return {
       ok: true,
       dto: {
@@ -654,6 +703,16 @@ export const fetchHostVersionCheck = async (
     return {
       ok: false,
       problem: hostProblem("host-maintenance/version-check-non-json"),
+    };
+  }
+  if (isUnsupportedDaemonRoute(response, parsed)) {
+    return {
+      ok: true,
+      dto: {
+        endpointMounted: false,
+        updateAvailable: false,
+        upgradeCommand: "arbor upgrade",
+      },
     };
   }
   const unwrapped = unwrapEnvelopeBody(

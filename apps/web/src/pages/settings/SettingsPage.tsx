@@ -53,9 +53,11 @@ function PermissionsSection({
             projectId={projectId}
             token={token}
           />
-          <details>
-            <summary>{t("settings.permissions.summary")}</summary>
-            <div className={styles.stack}>
+          <details className="rounded-md border border-solid border-border/70 bg-rail/45 p-3">
+            <summary className="cursor-pointer rounded-xs font-sans text-small font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">
+              {t("settings.permissions.summary")}
+            </summary>
+            <div className="mt-3 flex flex-col gap-ui-3">
               <GrantPermissionForm
                 actor={actor}
                 projectId={projectId}

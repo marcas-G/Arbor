@@ -114,13 +114,12 @@ describe("W-04 TreePage (read-only navigation)", () => {
     ).toBeTruthy();
   });
 
-  it("unknown status enum falls back to localized unknown label with muted badge and preserves raw value in technical details", async () => {
+  it("unknown status enum falls back to localized unknown label with muted badge and preserves raw value on title", async () => {
     vi.stubGlobal("fetch", makeFetch([okBody(treeUnknownEnum)]).fn);
     renderTree();
     const badge = await screen.findByText("未知状态");
     expect(badge.className).toContain("arbor-badge-muted");
-    const raw = screen.getByText("weird-state");
-    expect(raw.closest("details")).not.toBeNull();
+    expect(badge.getAttribute("title")).toBe("weird-state");
   });
 
   it("explicit null optionals leave blank slots and do not crash", async () => {
@@ -196,7 +195,7 @@ describe("W-04 TreePage (read-only navigation)", () => {
     );
     renderTree();
     expect(await screen.findByText("对象不存在")).toBeTruthy();
-    expect(screen.getByText("问题详情")).toBeTruthy();
+    expect(screen.queryByText("问题详情")).toBeNull();
   });
 
   it("pending query shows the 加载中 empty state", () => {

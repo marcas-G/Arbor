@@ -201,40 +201,43 @@ export function WorkPage({
         <ProblemCard problem={asProblem(workDetail.error)} />
       ) : (
         <>
-          <WorkDetailView
-            view={workDetail.data}
-            workBinding={
-              governance.steer === null
-                ? undefined
-                : {
-                    workId: governance.steer.workId,
-                    objective: governance.steer.objective,
-                    expectedWorkRevision: governance.steer.revision,
-                  }
-            }
-          />
           <InlineApprovalCard
             projectId={projectId}
             workspaceId={workspaceId}
             enabled={hasExactWorkDetail && workDetail.data.lifecycle === "Open"}
           />
-          <WorkProgressView
-            work={workDetail.data}
-            current={current}
-            verification={verification.data}
-            verifierOrphan={verifierOrphanRow}
-            retryVerification={{
-              projectId,
-              actor: session.actor ?? "",
-              token: session.token ?? undefined,
-              onSubmitted: (receipt) => {
-                if (receipt.resolution === "Committed") {
-                  invalidateVerificationViews();
-                }
-              },
-              onAbandonRefetch: invalidateVerificationViews,
-            }}
-          />
+          <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start gap-ui-4 max-[64rem]:grid-cols-1">
+            <WorkDetailView
+              view={workDetail.data}
+              hideObjective
+              workBinding={
+                governance.steer === null
+                  ? undefined
+                  : {
+                      workId: governance.steer.workId,
+                      objective: governance.steer.objective,
+                      expectedWorkRevision: governance.steer.revision,
+                    }
+              }
+            />
+            <WorkProgressView
+              work={workDetail.data}
+              current={current}
+              verification={verification.data}
+              verifierOrphan={verifierOrphanRow}
+              retryVerification={{
+                projectId,
+                actor: session.actor ?? "",
+                token: session.token ?? undefined,
+                onSubmitted: (receipt) => {
+                  if (receipt.resolution === "Committed") {
+                    invalidateVerificationViews();
+                  }
+                },
+                onAbandonRefetch: invalidateVerificationViews,
+              }}
+            />
+          </div>
           <WorkDiffReviewPanel
             work={workDetail.data}
             verification={verification.data}
@@ -242,6 +245,7 @@ export function WorkPage({
             verificationError={
               verification.isError ? asProblem(verification.error) : null
             }
+            onRetryVerification={() => void verification.refetch()}
           />
         </>
       )}

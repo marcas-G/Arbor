@@ -219,6 +219,69 @@ describe("-resolver real environment resolver (observation-only)", () => {
     );
   });
 
+  it("relative FileTree address resolves against seeded project root FileTree instead of process.cwd()", async () => {
+    const projectRootDir = join(root, "project-root");
+    const childSubdir = join(projectRootDir, "backend");
+    await mkdir(childSubdir, { recursive: true });
+    const PROJECT_REL =
+      "prj_018f2b3c-4d5e-7abc-8def-0123456789d9" as never as ProjectId;
+
+    await run(
+      Effect.gen(function* () {
+        yield* migrate;
+        const sql = yield* SqlClient;
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql.unsafe(
+              "INSERT INTO sessions (session_id, binding_kind, workspace_id, execution_id, context_epoch, created_at) VALUES ('ses_rel','WorkspacePrimary','ws_rel',NULL,0,'t')",
+            );
+            yield* sql.unsafe(
+              "INSERT INTO projects (project_id, name, root_workspace_id, project_policy, project_policy_revision, default_configuration, environment_ref, lifecycle, revision, created_at, updated_at) VALUES (?,'prel','ws_rel','{}',0,'{}','local','Open',0,'t','t')",
+              [PROJECT_REL],
+            );
+            yield* sql.unsafe(
+              "INSERT INTO workspaces (workspace_id, project_id, parent_workspace_id, name, responsibility_definition, responsibility_revision, resource_boundary, resource_boundary_revision, agent_binding, primary_session_id, workspace_policy, workspace_policy_revision, revision, lifecycle, created_at, updated_at) VALUES ('ws_rel',?,NULL,'root','{}',1,?,1,'{}','ses_rel','{}',0,0,'Active','t','t')",
+              [
+                PROJECT_REL,
+                JSON.stringify({
+                  basisResponsibilityRevision: 1,
+                  addresses: [{ _tag: "FileTree", path: projectRootDir }],
+                }),
+              ],
+            );
+          }),
+        );
+
+        const resolver = yield* EnvironmentResolverPort;
+        const present = yield* resolver.observe(PROJECT_REL, [
+          { _tag: "FileTree", path: "backend" },
+        ]);
+        expect(present.entries).toHaveLength(1);
+        expect(present.entries[0]?.address).toEqual({
+          _tag: "FileTree",
+          path: "backend",
+        });
+        expect(present.entries[0]?.probe.exists).toBe(true);
+        expect(present.entries[0]?.resolved).toEqual({
+          resourceSpaceId: "filesystem",
+          normalizedRegion: { kind: "FileTree", path: childSubdir },
+        });
+
+        const absent = yield* resolver.observe(PROJECT_REL, [
+          { _tag: "FileTree", path: "missing-service" },
+        ]);
+        expect(absent.entries[0]?.probe.exists).toBe(false);
+        expect(absent.entries[0]?.resolved).toEqual({
+          resourceSpaceId: "filesystem",
+          normalizedRegion: {
+            kind: "FileTree",
+            path: join(projectRootDir, "missing-service"),
+          },
+        });
+      }),
+    );
+  });
+
   it("semantic change moves the fingerprint (mtime change / HEAD change)", async () => {
     const dir = join(root, "tree");
     const wtHead = join(root, "worktree", ".git", "HEAD");

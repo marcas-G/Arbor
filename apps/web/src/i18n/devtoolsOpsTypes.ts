@@ -49,6 +49,7 @@ export interface DevtoolsOpsMessages {
     readonly durationMs: string;
     readonly workingDirLabel: string;
     readonly logExcerptSummary: string;
+    readonly showMoreRows: string;
   };
   readonly backup: {
     readonly sectionAriaLabel: string;

@@ -22,7 +22,7 @@ export function TabsList({
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "flex flex-wrap gap-ui-2 border-b border-solid border-border",
+        "arbor-segmented inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-solid border-border/55 bg-surface-subtle/80 p-0.5",
         className,
       )}
       {...props}
@@ -37,7 +37,7 @@ export function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "min-h-[var(--arbor-row-height)] cursor-pointer border-0 border-b-2 border-solid border-transparent bg-transparent px-ui-2 py-ui-2 -mb-px font-sans text-small text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=active]:border-b-primary data-[state=active]:text-primary",
+        "arbor-ui-ease inline-flex min-h-7 cursor-pointer items-center justify-center rounded-[calc(var(--arbor-radius-small)-1px)] border-0 bg-transparent px-3 py-1 font-sans text-caption text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[state=active]:bg-popover data-[state=active]:font-medium data-[state=active]:text-foreground data-[state=active]:shadow-card",
         className,
       )}
       {...props}

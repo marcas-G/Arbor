@@ -65,7 +65,7 @@ describe("Workspace execution environment authorization", () => {
     const requests = recordRequests();
     render(<WorkspaceSandboxAuthorizationForm {...props} />);
     expect(requests).toHaveLength(0);
-    expect(screen.getByText(/不能通过手工授权绕过环境资格检查/)).toBeTruthy();
+    expect(screen.getByText(/尚未就绪隔离执行环境/)).toBeTruthy();
     expect(screen.queryByLabelText("隔离环境")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "授权此工作区使用" }),
@@ -97,7 +97,7 @@ describe("Workspace execution environment authorization", () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "撤销执行环境授权" }));
+    fireEvent.click(screen.getByRole("button", { name: "撤销授权" }));
     await waitFor(() => expect(requests).toHaveLength(1));
     expect(requests[0]).toMatchObject({
       commandType: "RevokeWorkspaceSandboxAuthorization",

@@ -31,11 +31,11 @@ export function Sheet({
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogPortal>
-        <DialogOverlay className="fixed inset-0 z-[1000] bg-foreground/25" />
+        <DialogOverlay className="arbor-scrim fixed inset-0 z-[1000] backdrop-blur-[3px]" />
         <DialogContent
           aria-label={title}
           aria-describedby={undefined}
-          className="fixed inset-y-0 right-0 z-[1001] h-full w-[min(28rem,100%)] overflow-y-auto border-0 border-l border-solid border-border bg-popover text-popover-foreground shadow-float max-[48rem]:top-auto max-[48rem]:h-auto max-[48rem]:max-h-[75dvh] max-[48rem]:w-full max-[48rem]:rounded-t-md max-[48rem]:border-l-0 max-[48rem]:border-t max-[48rem]:data-[mobile-fullscreen=true]:top-0 max-[48rem]:data-[mobile-fullscreen=true]:h-full max-[48rem]:data-[mobile-fullscreen=true]:max-h-none max-[48rem]:data-[mobile-fullscreen=true]:rounded-none max-[48rem]:data-[mobile-fullscreen=true]:border-t-0"
+          className="arbor-thin-scroll fixed inset-y-0 right-0 z-[1001] h-full w-[min(32rem,100%)] overflow-y-auto border-0 border-l border-solid border-border/70 bg-popover text-popover-foreground shadow-float max-[48rem]:top-auto max-[48rem]:h-auto max-[48rem]:max-h-[75dvh] max-[48rem]:w-full max-[48rem]:rounded-t-lg max-[48rem]:border-l-0 max-[48rem]:border-t max-[48rem]:data-[mobile-fullscreen=true]:top-0 max-[48rem]:data-[mobile-fullscreen=true]:h-full max-[48rem]:data-[mobile-fullscreen=true]:max-h-none max-[48rem]:data-[mobile-fullscreen=true]:rounded-none max-[48rem]:data-[mobile-fullscreen=true]:border-t-0"
           onOpenAutoFocus={(event) => {
             const active = document.activeElement;
             openerRef.current = active instanceof HTMLElement ? active : null;
@@ -48,22 +48,22 @@ export function Sheet({
           }}
           data-mobile-fullscreen={mobileFullscreen ? "true" : undefined}
         >
-          <header className="flex items-center justify-between gap-3 border-0 border-b border-solid border-border bg-card px-ui-4 py-2">
-            <DialogTitle className="m-0 text-title font-semibold text-foreground">
+          <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-0 border-b border-solid border-border/65 bg-card/95 px-ui-5 py-3 backdrop-blur-sm">
+            <DialogTitle className="m-0 text-title font-semibold tracking-[-0.01em] text-foreground">
               {title}
             </DialogTitle>
             <DialogClose asChild>
               <button
                 ref={closeRef}
                 type="button"
-                className="grid h-8 w-8 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className="arbor-ui-ease grid h-8 w-8 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
                 aria-label={t("shell.sheet.close")}
               >
                 <Icon name="close" size={16} />
               </button>
             </DialogClose>
           </header>
-          <div className="p-ui-4">{children}</div>
+          <div className="p-ui-5">{children}</div>
         </DialogContent>
       </DialogPortal>
     </Dialog>

@@ -91,7 +91,7 @@ const MARKDOWN_COMPONENTS: Components = {
   h1: ({ children, ...props }) => (
     <h1
       {...props}
-      className="mt-4 mb-2 font-sans text-title font-bold leading-snug text-foreground first:mt-0"
+      className="mt-4 mb-2 font-sans text-title font-semibold leading-snug text-foreground first:mt-0"
     >
       {children}
     </h1>
@@ -99,7 +99,7 @@ const MARKDOWN_COMPONENTS: Components = {
   h2: ({ children, ...props }) => (
     <h2
       {...props}
-      className="mt-3.5 mb-1.5 font-sans text-body font-bold leading-snug text-foreground first:mt-0"
+      className="mt-3.5 mb-1.5 font-sans text-body font-semibold leading-snug text-foreground first:mt-0"
     >
       {children}
     </h2>
@@ -107,7 +107,7 @@ const MARKDOWN_COMPONENTS: Components = {
   h3: ({ children, ...props }) => (
     <h3
       {...props}
-      className="mt-3 mb-1 font-sans text-small font-bold leading-snug text-foreground first:mt-0"
+      className="mt-3 mb-1 font-sans text-small font-semibold leading-snug text-foreground first:mt-0"
     >
       {children}
     </h3>
@@ -173,23 +173,20 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
   table: ({ children, ...props }) => (
     <div className="my-2 max-w-full overflow-x-auto first:mt-0 last:mb-0">
-      <table
-        {...props}
-        className="w-full border-collapse border border-solid border-border text-small"
-      >
+      <table {...props} className="w-full border-collapse text-small">
         {children}
       </table>
     </div>
   ),
   thead: ({ children, ...props }) => (
-    <thead {...props} className="bg-surface-subtle">
+    <thead {...props} className="bg-surface-subtle/60">
       {children}
     </thead>
   ),
   th: ({ children, ...props }) => (
     <th
       {...props}
-      className="border border-solid border-border px-2.5 py-1.5 text-left font-semibold text-foreground"
+      className="border-0 border-b border-solid border-border/70 px-2.5 py-1.5 text-left font-semibold text-foreground"
     >
       {children}
     </th>
@@ -197,7 +194,7 @@ const MARKDOWN_COMPONENTS: Components = {
   td: ({ children, ...props }) => (
     <td
       {...props}
-      className="border border-solid border-border px-2.5 py-1.5 align-top"
+      className="border-0 border-b border-solid border-border/70 px-2.5 py-1.5 align-top"
     >
       {children}
     </td>

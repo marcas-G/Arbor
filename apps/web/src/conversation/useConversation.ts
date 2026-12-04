@@ -5,6 +5,7 @@
  */
 import type {
   ConversationResponseStatus,
+  ConversationTurnTrace,
   TranscriptEntry,
   TranscriptRes,
 } from "@arbor/api-contracts";
@@ -20,6 +21,7 @@ export interface ConversationMessage {
   readonly body: string;
   readonly occurredAt: string;
   readonly responseStatus?: ConversationResponseStatus;
+  readonly trace?: ConversationTurnTrace;
 }
 
 const toMessage = (
@@ -51,6 +53,7 @@ const toMessage = (
       ),
       role: "assistant",
       ...(entry.messageId === undefined ? {} : { messageId: entry.messageId }),
+      ...(entry.trace === undefined ? {} : { trace: entry.trace }),
       body: entry.body,
       occurredAt: entry.occurredAt,
     };

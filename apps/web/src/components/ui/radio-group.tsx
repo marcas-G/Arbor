@@ -32,7 +32,7 @@ export function RadioOption<Value extends string = string>({
     <label
       htmlFor={inputId}
       className={cn(
-        "inline-flex min-h-6 min-w-6 cursor-pointer items-start gap-ui-2 rounded-sm border border-solid border-border bg-card px-3 py-2 text-small text-foreground transition-colors select-none hover:border-primary has-[:checked]:border-primary has-[:checked]:bg-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
+        "arbor-ui-ease inline-flex min-h-6 min-w-6 cursor-pointer items-start gap-2.5 rounded-sm border border-solid border-border/85 bg-card px-3 py-2 text-small text-foreground select-none hover:border-border-strong has-[:checked]:border-primary/55 has-[:checked]:bg-accent/55 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50",
         className,
       )}
     >
@@ -47,12 +47,12 @@ export function RadioOption<Value extends string = string>({
           onChange={() => {
             onSelect(value);
           }}
-          className="h-5 w-5 cursor-pointer accent-[var(--arbor-leaf)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
+          className="h-4 w-4 cursor-pointer accent-[var(--arbor-leaf)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
           {...props}
         />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5 pt-0.5">
-        <span className="font-sans text-small font-semibold text-foreground">
+        <span className="font-sans text-small font-medium text-foreground">
           {label}
         </span>
         {description === undefined ? null : (

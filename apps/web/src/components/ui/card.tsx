@@ -6,7 +6,7 @@ export function Card({ className, ...props }: ComponentProps<"section">) {
     <section
       data-slot="card"
       className={cn(
-        "arbor-card overflow-hidden rounded-md border border-solid border-border bg-card text-card-foreground [&_section[data-slot='card']]:bg-surface-subtle",
+        "arbor-card overflow-hidden rounded-md border border-solid border-border/70 bg-card text-card-foreground [&_section[data-slot='card']]:bg-surface-subtle",
         className,
       )}
       {...props}
@@ -19,7 +19,7 @@ export function CardHeader({ className, ...props }: ComponentProps<"header">) {
     <header
       data-slot="card-header"
       className={cn(
-        "arbor-card-header flex items-center justify-between gap-3 border-0 border-b border-solid border-border bg-card px-ui-4 py-2.5",
+        "arbor-card-header flex items-center justify-between gap-3 border-0 border-b border-solid border-border/60 bg-rail/30 px-ui-4 py-3",
         className,
       )}
       {...props}

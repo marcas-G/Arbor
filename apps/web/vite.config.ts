@@ -1,7 +1,53 @@
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type ProxyOptions } from "vite";
+
+const DAEMON_HTTP_TARGET = "http://127.0.0.1:8787";
+const DAEMON_WS_TARGET = "ws://127.0.0.1:8787";
+
+const isLoopbackHostname = (hostname: string): boolean =>
+  hostname === "127.0.0.1" ||
+  hostname === "localhost" ||
+  hostname === "[::1]" ||
+  hostname === "::1";
+
+const rewriteLoopbackOrigin = (
+  proxyReq: { setHeader(name: string, value: string): void },
+  req: { readonly headers: { readonly origin?: string | undefined } },
+): void => {
+  const origin = req.headers.origin;
+  if (typeof origin !== "string") return;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname)) {
+      proxyReq.setHeader("origin", DAEMON_HTTP_TARGET);
+    }
+  } catch {
+    // Keep non-URL / opaque origins untouched so the daemon rejects them.
+  }
+};
+
+const daemonHttpProxy = (): ProxyOptions => ({
+  target: DAEMON_HTTP_TARGET,
+  changeOrigin: true,
+  configure: (proxy) => {
+    proxy.on("proxyReq", (proxyReq, req) => {
+      rewriteLoopbackOrigin(proxyReq, req);
+    });
+  },
+});
+
+const daemonWsProxy = (): ProxyOptions => ({
+  target: DAEMON_WS_TARGET,
+  changeOrigin: true,
+  ws: true,
+  configure: (proxy) => {
+    proxy.on("proxyReqWs", (proxyReq, req) => {
+      rewriteLoopbackOrigin(proxyReq, req);
+    });
+  },
+});
 
 /**
  * P13 `05` §1: dev proxy only — daemon HTTP/SSE endpoints and `/ws` (WS upgrade)
@@ -13,61 +59,43 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     proxy: {
-      "/views": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/commands": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/model-setup": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/projects": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/project-resources": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/project-directories": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/conversation-progress": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/runtime": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/host-config": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/host-workspace": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/host-preview": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/host-maintenance": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: false,
-      },
-      "/ws": {
-        target: "ws://127.0.0.1:8787",
-        ws: true,
-      },
+      "/api": daemonHttpProxy(),
+      "/views": daemonHttpProxy(),
+      "/commands": daemonHttpProxy(),
+      "/model-setup": daemonHttpProxy(),
+      "/projects": daemonHttpProxy(),
+      "/project-resources": daemonHttpProxy(),
+      "/project-directories": daemonHttpProxy(),
+      "/conversation-progress": daemonHttpProxy(),
+      "/runtime": daemonHttpProxy(),
+      "/host-config": daemonHttpProxy(),
+      "/host-workspace": daemonHttpProxy(),
+      "/host-preview": daemonHttpProxy(),
+      "/host-maintenance": daemonHttpProxy(),
+      "/ws": daemonWsProxy(),
     },
   },
   build: {
     outDir: "dist",
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test: /node_modules[\\/](react|react-dom|scheduler|@radix-ui|@tanstack)[\\/]/,
+            },
+            {
+              name: "vendor-flow",
+              test: /node_modules[\\/](@xyflow|@dagrejs|d3-[a-z-]+)[\\/]/,
+            },
+            {
+              name: "vendor-markdown",
+              test: /node_modules[\\/](react-markdown|remark-|rehype-|micromark|mdast-|unist-|vfile|hast-)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
   },
 });

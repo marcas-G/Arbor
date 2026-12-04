@@ -30,130 +30,132 @@ export const modelServicesEn: ModelServicesMessages = {
   },
   qualification: {
     verifiedBadge: "Verified",
-    verifiedDesc:
-      "Matches the official release L3 qualification matrix with full tool and recovery verification.",
+    verifiedDesc: "Verified for full tool use and recovery in this release.",
     experimentalBadge: "Experimental",
     experimentalDesc:
-      "This model or custom endpoint is outside the official L3 qualification matrix. Only live connectivity is checked; complex tool turns may vary.",
+      "Outside the verified list. Only live connectivity is checked, and complex tool turns may vary.",
     experimentalAckLabel:
-      "I understand this model is Experimental and confirm connecting and saving it",
+      "I understand this model is Experimental and confirm saving it",
     experimentalAckRequired:
-      "This model is marked Experimental. Please acknowledge above before saving.",
-    suggestedModelsLabel: "Suggested Verified models:",
+      "Please acknowledge Experimental support above before saving.",
+    suggestedModelsLabel: "Suggested models:",
   },
   gate: {
-    brandEyebrow: "Arbor First-Run Model Gate",
-    checkingConnection:
-      "Sending a live connectivity probe using the selected protocol…",
+    brandEyebrow: "Model Setup",
+    checkingConnection: "Testing connection…",
     failClosed404:
-      "Unable to verify host model configuration status (endpoint missing or invalid). Arbor stays blocked until a real model is verified.",
+      "Unable to read local model configuration. Confirm the Arbor service is running and retry.",
     configurationRequiredBanner:
-      "The daemon requires a verified real model configuration (model/configuration-required) before starting work.",
+      "Configure and verify a model before starting work.",
     localConfigurationRequired:
-      "Rejected by local host security policy (local-configuration-required): model configuration can only be modified on a local loopback listener without external auth override.",
+      "Blocked by local host policy (local-configuration-required): model settings can only be changed on localhost (127.0.0.1).",
     openModelSetupAction: "Configure Model",
     invalidProtocolResponse:
-      "The endpoint did not return a valid model reply for the selected protocol. Check protocol family, endpoint URL, and model name.",
+      "The endpoint did not return a valid reply for this protocol. Check protocol, URL, and model name.",
+    firstInstallGuideTitle: "First-Time Setup · Configure a Model",
+    firstInstallGuideDesc:
+      "Add a model provider to start chatting and working, or explore first and configure when you send a message.",
+    setupLaterAction: "Later",
+    inlineComposerPrompt:
+      "No model is configured yet. Add one to send this message.",
   },
   panel: {
     ariaLabel: "Models & External Services",
     title: "Models & External Services",
     intro:
-      "Manage multi-protocol model deployments, rotate API keys without echoing secrets, configure optional websearch credentials, and review outbound data scope.",
-    loadingStatus: "Reading host model and external service status…",
+      "Manage model deployments, rotate API keys, configure optional web search, and review outbound data boundaries.",
+    loadingStatus: "Loading model and service status…",
     unavailableNotice:
-      "Unable to read host model configuration from the daemon. Confirm the local service is running and retry.",
-    retryLoad: "Reload Status",
+      "Unable to reach the local service. Confirm Arbor is running and retry.",
+    retryLoad: "Reload",
     legacySingleModelBanner:
-      "The running daemon only exposes the single-model status endpoint (/model-setup); full hot-switch multi-model management activates when /host-config/models is available.",
-    unconfiguredNotice: "No verified model is currently configured.",
+      "This daemon currently supports single-model setup; multi-model management activates when host settings are available.",
+    unconfiguredNotice: "No model configured yet.",
     activeBadge: "Active Default",
-    keyConfiguredBadge: "Key Stored",
+    keyConfiguredBadge: "Key Saved",
     keyMissingBadge: "No Key",
     checkOkBadge: "Healthy",
     checkFailedBadge: "Check Failed",
-    addDeploymentButton: "Add Model Deployment",
-    editDeploymentButton: "Update Model & Credentials",
+    addDeploymentButton: "Add Model",
+    editDeploymentButton: "Edit",
     cancelEditButton: "Cancel",
     setDefaultButton: "Set Default",
     deleteDeploymentButton: "Remove",
-    checkConnectionButton: "Run Diagnostic",
-    checkingDiagnostic: "Running live connectivity and tool handshake check…",
-    checkSuccessBanner: "Connectivity diagnostic passed.",
+    checkConnectionButton: "Test Connection",
+    checkingDiagnostic: "Testing connection…",
+    checkSuccessBanner: "Connection test passed.",
     checkFailedBanner:
-      "Connectivity diagnostic failed. Check endpoint, model name, or rotate the API key.",
+      "Connection test failed. Check the endpoint, model name, or API key.",
     hotSwitchedBanner:
-      "Saved and hot-switched for next turn (takes effect on new turns/executions without restarting the daemon).",
+      "Saved and active for the next turn. No restart required.",
     deploymentRemovedBanner: "Model deployment removed.",
-    formAddTitle: "Add Model Deployment",
-    formEditTitle: "Edit Deployment & Rotate API Key",
-    labelField: "Display Label (optional)",
+    formAddTitle: "Add Model",
+    formEditTitle: "Edit Model & Rotate Key",
+    labelField: "Display Name (optional)",
     labelPlaceholder: "e.g. Primary Coding Model",
     apiKeyNewLabel: "API Key",
-    apiKeyRotateLabel: "Rotate API Key (leave blank to keep current key)",
+    apiKeyRotateLabel: "New API Key (leave blank to keep current)",
     apiKeyRotatePlaceholder:
-      "Enter a new key to rotate; existing key is never echoed",
+      "Enter a new key to replace; current key is never shown",
     apiKeyNeverEchoedHint:
-      "Existing API keys are never echoed in the browser or written to web storage; secrets remain in private local host files.",
-    setAsDefaultCheckbox:
-      "Set as active default model immediately (applies to next turn/execution)",
-    saveAndHotSwitchButton: "Verify & Hot-Save",
+      "Keys are stored only in private local files and never echoed in the browser.",
+    setAsDefaultCheckbox: "Set as default model",
+    saveAndHotSwitchButton: "Verify & Save",
     saveErrorFallback:
-      "Failed to save model configuration. Check connection parameters and local permissions.",
+      "Could not save model settings. Check your connection details and try again.",
   },
   websearch: {
-    cardTitle: "Web Search Credentials (websearch · Optional)",
+    cardTitle: "Web Search (Optional)",
     fetchOnlyNotice:
-      "No websearch API key configured: only public read-only fetch is enabled (private/host networks blocked), and websearch is hidden from the model.",
+      "Without a search key, only public read-only fetch is enabled and websearch stays hidden.",
     enabledNotice:
-      "websearch provider credentials configured: the model may issue search queries, and result URLs remain independently verified before fetching.",
+      "Web search is enabled. Result URLs are still verified before fetching.",
     legacyHostNotice:
-      "The running daemon does not expose /host-config/websearch yet; only built-in public read-only fetch is active.",
+      "This daemon does not support web search settings yet; only built-in public read-only fetch is active.",
     providerLabel: "Search Provider",
     providerTavily: "Tavily Search",
     providerBrave: "Brave Search",
-    providerCustom: "Custom HTTPS Search Endpoint",
+    providerCustom: "Custom HTTPS Endpoint",
     customEndpointLabel: "Custom HTTPS Endpoint URL",
     customEndpointPlaceholder: "https://websearch.example.com/v1",
     customEndpointError:
       "Custom search endpoint must use a valid https:// URL.",
     apiKeyLabel: "Search API Key",
-    apiKeyRotatePlaceholder: "Enter new API key (stored key is never echoed)",
-    apiKeyRequiredError: "Enter a search service API key before saving.",
+    apiKeyRotatePlaceholder: "Enter new API key (stored key is never shown)",
+    apiKeyRequiredError: "Enter a search API key before saving.",
     saveButton: "Save Search Key",
     clearButton: "Clear Search Key",
     savedBanner:
       "websearch credentials saved and hot-activated for the next turn.",
     clearedBanner:
-      "websearch credentials cleared. Reverted to public read-only fetch only.",
+      "Search key cleared. Reverted to public read-only fetch only.",
     errorFallback:
-      "Unable to update websearch credentials. Check local host service status.",
+      "Could not update search credentials. Check local service status.",
   },
   outbound: {
-    cardTitle: "External Services & Outbound Data Scope",
-    intro:
-      "Transparent summary of active external services and what data each receives. Read-only fetch/websearch access is strictly decoupled from outbound shell side effects.",
-    colService: "External Service",
-    colTarget: "Target Endpoint / Domain",
-    colScope: "Outbound Data Scope",
+    cardTitle: "External Services & Data Scope",
+    intro: "Review active external services and what data each receives.",
+    colService: "Service",
+    colTarget: "Endpoint / Domain",
+    colScope: "Data Scope",
     colStatus: "Status",
     statusEnabled: "Enabled",
     statusReadOnly: "Public Read-Only",
-    statusNotConfigured: "Disabled",
+    statusNotConfigured: "Off",
     modelServiceName: "Model Inference Provider",
     modelScopeDesc:
-      "Receives workspace conversation prompts, selected code context, and tool observations; host credentials are never forwarded.",
+      "Receives prompts, selected code context, and tool output; never host credentials.",
     fetchServiceName: "Public Web Read-Only Fetch (fetch)",
     fetchTargetDesc:
-      "Public HTTPS/HTTP targets verified per hop (blocks private & host networks)",
+      "Public URLs verified per hop (blocks private & host networks)",
     fetchScopeDesc:
-      "Sends unauthenticated read-only GET requests for public content without cookies or host credentials.",
-    websearchServiceName: "Web Keyword Search (websearch)",
-    websearchDisabledTarget: "Not configured (hidden from model)",
+      "Unauthenticated read-only GET requests only; no cookies or local credentials.",
+    websearchServiceName: "Web Search (websearch)",
+    websearchDisabledTarget: "Not configured",
     websearchScopeDesc:
-      "Sends search query strings only to the configured search provider; result URLs are verified independently.",
-    gitHttpsServiceName: "Scoped Project HTTPS Git Credentials",
+      "Receives search queries only; result links are verified before fetching.",
+    gitHttpsServiceName: "Scoped Git HTTPS Auth",
     gitHttpsScopeDesc:
-      "Injects scoped HTTPS auth only for bound Git domains; never exposes host $HOME or ~/.ssh.",
+      "Injects scoped auth only for bound Git hosts; never exposes $HOME or ~/.ssh.",
   },
 };

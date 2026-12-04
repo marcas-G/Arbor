@@ -2,17 +2,21 @@
  * P14 `04` §2 + Batch 1 (Issue 210): conversation composer with `/` slash command
  * palette (`/compact`, `/clear`, `/plan`, `/ask`, `/status`, `/context`,
  * `/init`, `/review`, skills, custom `.arbor/commands/*.md`), `@` workspace
- * context mention chips, and non-blocking queued follow-up messages.
+ * context mention chips, clipboard image/file paste, drag-and-drop upload,
+ * per-workspace draft preservation, `↑`/`↓` prompt history recall, and
+ * non-blocking queued follow-up messages.
  */
 import type {
-  UploadedAttachmentDto,
   WorkspaceContextMention,
   WorkspaceCustomizationsResponse,
   WorkspaceMentionCandidate,
 } from "@arbor/api-contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  type ClipboardEvent,
+  type DragEvent,
   type FormEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -20,16 +24,14 @@ import {
   useState,
 } from "react";
 import { type Resolver, useForm } from "react-hook-form";
+import { subscribeModelConfigured } from "../../api/modelConfigurationEvents.js";
 import {
   fetchWorkspaceCustomizations,
   fetchWorkspaceMentions,
   resolveWorkspaceMentionsApi,
   runWorkspaceSessionAction,
-  switchWorkspacePermissionModeApi,
 } from "../../api/workspaceInteractions.js";
-import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
-import { Icon } from "../../components/Icon.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { makeSubmitHumanMessageSchema, zodResolver } from "../schemas.js";
@@ -37,16 +39,53 @@ import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
 import { uuidv7 } from "../uuid7.js";
 import {
+  ComposerActionButtons,
+  ComposerContextBars,
+  ComposerFloatingPopups,
+  ComposerSubmissionDiagnostics,
+  handleComposerKeyNavigation,
+  resolveSlashCommandDispatch,
+} from "./ComposerFloatingAccessories.js";
+import {
+  ComposerAttachmentChips,
+  type ComposerAttachmentItem,
   ComposerMediaToolbar,
   type ReasoningEffortLevel,
+  uploadComposerAttachmentFile,
 } from "./ComposerMediaToolbar.js";
-import { FormFeedback } from "./FormFeedback.js";
-import {
-  buildComposerCommandCatalog,
-  parseComposerSlashInput,
-} from "./slashCommandParser.js";
+import { buildComposerCommandCatalog } from "./slashCommandParser.js";
 
 type MessageValues = { bodyRef: string };
+
+const MAX_PROMPT_HISTORY = 30;
+const draftByWorkspace = new Map<string, string>();
+const promptHistoryByWorkspace = new Map<string, ReadonlyArray<string>>();
+
+function pushWorkspacePromptHistory(workspaceId: string, text: string): void {
+  const clean = text.trim();
+  if (clean.length === 0) return;
+  const current = promptHistoryByWorkspace.get(workspaceId) ?? [];
+  if (current[current.length - 1] === clean) return;
+  const next = [...current, clean].slice(-MAX_PROMPT_HISTORY);
+  promptHistoryByWorkspace.set(workspaceId, next);
+}
+
+export interface ComposerStopAction {
+  readonly onStop: () => void;
+  readonly disabled?: boolean | undefined;
+  readonly busy?: boolean | undefined;
+  readonly label: string;
+  readonly title?: string | undefined;
+  readonly srLabel?: string | undefined;
+  readonly feedback?: ReactNode | undefined;
+}
+
+export interface ActiveWorkSteerTarget {
+  readonly workId: string;
+  readonly objective: string;
+  readonly expectedWorkRevision: number;
+  readonly activeExecutionPresent: boolean;
+}
 
 const extractMentionToken = (text: string): string | null => {
   const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
@@ -59,6 +98,14 @@ export function SubmitHumanMessageForm({
   projectId,
   targetWorkspaceId,
   isResponseRunning = false,
+  activeWorkSteerTarget,
+  onOpenInspector,
+  leadingToolbar,
+  trailingToolbar,
+  onOpenTranscript,
+  onExportMarkdown,
+  onOpenSearch,
+  stopAction,
   onSubmitted,
   onMessageSubmitted,
 }: {
@@ -67,12 +114,21 @@ export function SubmitHumanMessageForm({
   readonly projectId: string;
   readonly targetWorkspaceId: string;
   readonly isResponseRunning?: boolean | undefined;
+  readonly activeWorkSteerTarget?: ActiveWorkSteerTarget | undefined;
+  readonly onOpenInspector?: (() => void) | undefined;
+  readonly leadingToolbar?: ReactNode | undefined;
+  readonly trailingToolbar?: ReactNode | undefined;
+  readonly onOpenTranscript?: (() => void) | undefined;
+  readonly onExportMarkdown?: (() => void) | undefined;
+  readonly onOpenSearch?: (() => void) | undefined;
+  readonly stopAction?: ComposerStopAction | undefined;
   readonly onSubmitted?: ((receipt: CommandReceiptView) => void) | undefined;
   readonly onMessageSubmitted?:
     | ((messageId: string, body: string) => void)
     | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const formElRef = useRef<HTMLFormElement | null>(null);
   const schema = useMemo(() => makeSubmitHumanMessageSchema(t), [t]);
   const queryClient = useQueryClient();
   const idsRef = useRef<{
@@ -82,7 +138,9 @@ export function SubmitHumanMessageForm({
   const { handleSubmit, setValue, watch, reset, formState, clearErrors } =
     useForm<MessageValues>({
       resolver: zodResolver(schema) as Resolver<MessageValues>,
-      defaultValues: { bodyRef: "" },
+      defaultValues: {
+        bodyRef: draftByWorkspace.get(targetWorkspaceId) ?? "",
+      },
     });
   const bodyRef = watch("bodyRef");
 
@@ -94,28 +152,63 @@ export function SubmitHumanMessageForm({
   const [mentionCandidates, setMentionCandidates] = useState<
     ReadonlyArray<WorkspaceMentionCandidate>
   >([]);
+  const [slashDismissedFor, setSlashDismissedFor] = useState<string | null>(
+    null,
+  );
   const [commandBanner, setCommandBanner] = useState<string | null>(null);
   const [queuedMessages, setQueuedMessages] = useState<
     ReadonlyArray<{ readonly id: string; readonly text: string }>
   >([]);
   const [attachments, setAttachments] = useState<
-    ReadonlyArray<UploadedAttachmentDto>
+    ReadonlyArray<ComposerAttachmentItem>
   >([]);
   const [effort, setEffort] = useState<ReasoningEffortLevel>("medium");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [historyCursor, setHistoryCursor] = useState<number | null>(null);
+  const [urgentSteer, setUrgentSteer] = useState(false);
+  const lastSubmittedSteerSeverityRef = useRef<"Normal" | "Critical" | null>(
+    null,
+  );
+  const savedDraftBeforeHistoryRef = useRef<string>("");
+
+  // Restore saved draft when switching workspaces
+  const prevWorkspaceRef = useRef<string>(targetWorkspaceId);
+  useEffect(() => {
+    if (prevWorkspaceRef.current === targetWorkspaceId) return;
+    prevWorkspaceRef.current = targetWorkspaceId;
+    const saved = draftByWorkspace.get(targetWorkspaceId) ?? "";
+    reset({ bodyRef: saved });
+    setHistoryCursor(null);
+  }, [reset, targetWorkspaceId]);
+
+  const updateBodyText = useCallback(
+    (next: string, preserveHistoryCursor = false) => {
+      setValue("bodyRef", next);
+      if (next.length > 0) {
+        draftByWorkspace.set(targetWorkspaceId, next);
+      } else {
+        draftByWorkspace.delete(targetWorkspaceId);
+      }
+      if (!preserveHistoryCursor) {
+        setHistoryCursor(null);
+      }
+    },
+    [setValue, targetWorkspaceId],
+  );
 
   const slashQuery = useMemo(() => {
+    if (slashDismissedFor === bodyRef) return null;
     const trimmed = bodyRef.trimStart();
     if (!trimmed.startsWith("/") || /\s/u.test(trimmed)) return null;
     return trimmed.slice(1).toLowerCase();
-  }, [bodyRef]);
+  }, [bodyRef, slashDismissedFor]);
 
   const mentionQuery = useMemo(
     () => (slashQuery === null ? extractMentionToken(bodyRef) : null),
     [bodyRef, slashQuery],
   );
 
-  // Lazily fetch discovered skills/commands when user types `/` or runs inspect
   const ensureCustomizations =
     useCallback(async (): Promise<WorkspaceCustomizationsResponse | null> => {
       if (customizations !== null) return customizations;
@@ -162,6 +255,7 @@ export function SubmitHumanMessageForm({
     const catalog = buildComposerCommandCatalog(
       customizations?.skills ?? [],
       customizations?.customCommands ?? [],
+      locale,
     );
     return catalog.filter(
       (item) =>
@@ -169,7 +263,7 @@ export function SubmitHumanMessageForm({
         item.name.toLowerCase().includes(slashQuery) ||
         item.description.toLowerCase().includes(slashQuery),
     );
-  }, [slashQuery, customizations]);
+  }, [slashQuery, customizations, locale]);
 
   const {
     state,
@@ -178,6 +272,7 @@ export function SubmitHumanMessageForm({
     retryPending,
     abandonAndUnlock,
     clearCommitted,
+    reset: resetSubmission,
   } = useCommandSubmission({
     actor,
     token,
@@ -186,7 +281,19 @@ export function SubmitHumanMessageForm({
       if (submitted !== null) {
         onMessageSubmitted?.(submitted.messageId, submitted.bodyRef);
       }
+      const steerSev = lastSubmittedSteerSeverityRef.current;
+      lastSubmittedSteerSeverityRef.current = null;
+      if (steerSev !== null && receipt.resolution === "Committed") {
+        setCommandBanner(
+          steerSev === "Critical"
+            ? t("studio.composerSteerSentCritical")
+            : t("studio.composerSteerSentNormal"),
+        );
+        setUrgentSteer(false);
+      }
       idsRef.current = null;
+      draftByWorkspace.delete(targetWorkspaceId);
+      setHistoryCursor(null);
       reset({ bodyRef: "" });
       setSelectedMentions([]);
       setAttachments([]);
@@ -196,8 +303,128 @@ export function SubmitHumanMessageForm({
     },
     onReleasePending: () => {
       idsRef.current = null;
+      lastSubmittedSteerSeverityRef.current = null;
     },
   });
+
+  useEffect(() => {
+    return subscribeModelConfigured(() => {
+      resetSubmission();
+    });
+  }, [resetSubmission]);
+
+  useEffect(() => {
+    const onPrefill = (event: Event): void => {
+      const detail = (
+        event as CustomEvent<{
+          readonly workspaceId?: string;
+          readonly text?: string;
+          readonly append?: boolean;
+        }>
+      ).detail;
+      if (detail === undefined || typeof detail.text !== "string") return;
+      if (
+        detail.workspaceId !== undefined &&
+        detail.workspaceId !== targetWorkspaceId
+      ) {
+        return;
+      }
+      const nextValue =
+        detail.append && bodyRef.trim().length > 0
+          ? `${bodyRef}\n${detail.text}`
+          : detail.text;
+      updateBodyText(nextValue);
+      clearErrors("bodyRef");
+      queueMicrotask(() => {
+        const textarea = formElRef.current?.querySelector("textarea");
+        if (textarea) {
+          textarea.focus();
+          const len = textarea.value.length;
+          textarea.setSelectionRange(len, len);
+        }
+      });
+    };
+    window.addEventListener("arbor:composer-prefill", onPrefill);
+    return () =>
+      window.removeEventListener("arbor:composer-prefill", onPrefill);
+  }, [bodyRef, clearErrors, targetWorkspaceId, updateBodyText]);
+
+  const runDirectSessionAction = useCallback(
+    async (action: "compact" | "clear") => {
+      setCommandBanner(null);
+      const res = await runWorkspaceSessionAction(
+        targetWorkspaceId,
+        action,
+        undefined,
+        token,
+      );
+      setCommandBanner(
+        res?.summary ??
+          (action === "compact"
+            ? locale === "en"
+              ? "Context compaction failed."
+              : "上下文压缩请求失败。"
+            : locale === "en"
+              ? "Session reset failed."
+              : "会话重置请求失败。"),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["view"] });
+    },
+    [locale, queryClient, targetWorkspaceId, token],
+  );
+
+  const attachFilesFromList = useCallback(
+    async (files: ReadonlyArray<File>) => {
+      for (const file of files) {
+        const uploaded = await uploadComposerAttachmentFile(file, token);
+        if (uploaded !== null) {
+          setAttachments((prev) => [...prev, uploaded]);
+        }
+      }
+    },
+    [token],
+  );
+
+  const handlePaste = useCallback(
+    (event: ClipboardEvent<HTMLFormElement>) => {
+      const items = Array.from(event.clipboardData?.items ?? []);
+      const fileItems = items
+        .filter((item) => item.kind === "file")
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => file !== null);
+      if (fileItems.length === 0) return;
+      event.preventDefault();
+      void attachFilesFromList(fileItems);
+    },
+    [attachFilesFromList],
+  );
+
+  const handleDragOver = useCallback((event: DragEvent<HTMLFormElement>) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    setIsDragOver(true);
+  }, []);
+
+  const handleDragLeave = useCallback((event: DragEvent<HTMLFormElement>) => {
+    if (
+      event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget)
+    ) {
+      return;
+    }
+    setIsDragOver(false);
+  }, []);
+
+  const handleDrop = useCallback(
+    (event: DragEvent<HTMLFormElement>) => {
+      setIsDragOver(false);
+      const dropped = Array.from(event.dataTransfer?.files ?? []);
+      if (dropped.length === 0) return;
+      event.preventDefault();
+      void attachFilesFromList(dropped);
+    },
+    [attachFilesFromList],
+  );
 
   const submitFinalText = useCallback(
     async (rawText: string): Promise<void> => {
@@ -230,6 +457,24 @@ export function SubmitHumanMessageForm({
           // Proceed with user message even if mention resolution fails
         }
       }
+      if (activeWorkSteerTarget !== undefined) {
+        const severity: "Normal" | "Critical" = urgentSteer
+          ? "Critical"
+          : "Normal";
+        lastSubmittedSteerSeverityRef.current = severity;
+        void submit("SteerWork", projectId, {
+          workId: activeWorkSteerTarget.workId,
+          workspaceId: targetWorkspaceId,
+          steer: {
+            severity,
+            guidance: finalBody,
+          },
+          expectedWorkRevision: activeWorkSteerTarget.expectedWorkRevision,
+          provenance: { source: "HumanInput" },
+        });
+        return;
+      }
+      lastSubmittedSteerSeverityRef.current = null;
       const ids = idsRef.current ?? {
         messageId: `msg_${uuidv7()}`,
         bodyRef: finalBody,
@@ -242,12 +487,14 @@ export function SubmitHumanMessageForm({
       });
     },
     [
+      activeWorkSteerTarget,
       attachments,
       projectId,
       selectedMentions,
       submit,
       targetWorkspaceId,
       token,
+      urgentSteer,
     ],
   );
 
@@ -265,71 +512,36 @@ export function SubmitHumanMessageForm({
     void handleSubmit(async (values) => {
       setCommandBanner(null);
       const trimmed = values.bodyRef.trim();
+      pushWorkspacePromptHistory(targetWorkspaceId, values.bodyRef);
       if (trimmed.startsWith("/")) {
         const loaded = (await ensureCustomizations()) ?? customizations;
-        const intent = parseComposerSlashInput(
-          values.bodyRef,
-          loaded?.skills ?? [],
-          loaded?.customCommands ?? [],
-        );
-        if (intent.kind === "session-action") {
-          const res = await runWorkspaceSessionAction(
-            targetWorkspaceId,
-            intent.action,
-            intent.focusHint,
-            token,
-          );
+        const slashRes = await resolveSlashCommandDispatch({
+          rawText: values.bodyRef,
+          customizations: loaded,
+          targetWorkspaceId,
+          token,
+          locale,
+        });
+        if (slashRes.kind === "banner") {
+          draftByWorkspace.delete(targetWorkspaceId);
           reset({ bodyRef: "" });
-          setCommandBanner(
-            res?.summary ??
-              (intent.action === "compact"
-                ? "上下文压缩请求失败。"
-                : "会话重置请求失败。"),
-          );
-          void queryClient.invalidateQueries({ queryKey: ["view"] });
-          return;
-        }
-        if (intent.kind === "permission-mode") {
-          const ok = await switchWorkspacePermissionModeApi(
-            targetWorkspaceId,
-            intent.mode,
-            token,
-          );
-          reset({ bodyRef: "" });
-          setCommandBanner(
-            ok
-              ? `已切换工作区权限模式为 ${intent.mode}。`
-              : `切换为 ${intent.mode} 未生效，请检查权限上限或通过顶栏开关操作。`,
-          );
-          void queryClient.invalidateQueries({ queryKey: ["view"] });
-          return;
-        }
-        if (intent.kind === "inspect") {
-          const inst =
-            loaded?.projectInstructions.map((i) => i.relativePath).join(", ") ||
-            "无";
-          const sk =
-            loaded?.skills.map((s) => `/${s.skillId}`).join(", ") || "无";
-          const cmds =
-            loaded?.customCommands.map((c) => `/${c.name}`).join(", ") || "无";
-          reset({ bodyRef: "" });
-          setCommandBanner(
-            `[${intent.topic}] 项目规则: ${inst} · 可用技能: ${sk} · 自定义命令: ${cmds}`,
-          );
-          return;
-        }
-        if (intent.kind === "expanded") {
-          if (isResponseRunning) {
-            setQueuedMessages((prev) => [
-              ...prev,
-              { id: uuidv7(), text: intent.text },
-            ]);
-            reset({ bodyRef: "" });
-            return;
+          setCommandBanner(slashRes.message);
+          if (slashRes.invalidate) {
+            void queryClient.invalidateQueries({ queryKey: ["view"] });
           }
-          await submitFinalText(intent.text);
           return;
         }
+        if (isResponseRunning) {
+          setQueuedMessages((prev) => [
+            ...prev,
+            { id: uuidv7(), text: slashRes.text },
+          ]);
+          draftByWorkspace.delete(targetWorkspaceId);
+          reset({ bodyRef: "" });
+          return;
+        }
+        await submitFinalText(slashRes.text);
+        return;
       }
 
       if (isResponseRunning) {
@@ -337,6 +549,7 @@ export function SubmitHumanMessageForm({
           ...prev,
           { id: uuidv7(), text: values.bodyRef },
         ]);
+        draftByWorkspace.delete(targetWorkspaceId);
         reset({ bodyRef: "" });
         return;
       }
@@ -346,7 +559,7 @@ export function SubmitHumanMessageForm({
   };
 
   const applySlashSelection = (name: string): void => {
-    setValue("bodyRef", `/${name} `);
+    updateBodyText(`/${name} `);
     setActiveIndex(0);
   };
 
@@ -354,7 +567,7 @@ export function SubmitHumanMessageForm({
     candidate: WorkspaceMentionCandidate,
   ): void => {
     const cleaned = bodyRef.replace(/(?:^|\s)@([^\s@]*)$/u, " ").trimStart();
-    setValue("bodyRef", cleaned);
+    updateBodyText(cleaned);
     setSelectedMentions((prev) =>
       prev.some((m) => m.label === candidate.label)
         ? prev
@@ -371,156 +584,55 @@ export function SubmitHumanMessageForm({
     setActiveIndex(0);
   };
 
+  const canSendNow = bodyRef.trim().length > 0 || attachments.length > 0;
+
   return (
     <form
+      ref={formElRef}
       className={cn(
-        "arbor-command-form arbor-conversation-composer relative",
-        "flex flex-col gap-1.5 rounded-md border border-solid border-border bg-card p-2 transition-colors focus-within:border-primary/70 [&_.arbor-field-label]:sr-only [&_textarea]:min-h-[52px] [&_textarea]:resize-none [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-1.5 [&_textarea]:py-1 [&_textarea]:leading-[1.55] [&_textarea:focus-visible]:outline-none",
+        "arbor-command-form arbor-conversation-composer arbor-ui-ease relative",
+        "flex flex-col gap-2 rounded-2xl border border-solid bg-card px-4 pt-3.5 pb-2.5 shadow-card transition-[border-color,box-shadow,background-color] focus-within:border-primary/55 focus-within:shadow-float focus-within:ring-2 focus-within:ring-primary/10 [&_.arbor-field-label]:sr-only [&_textarea]:min-h-11 [&_textarea]:max-h-40 [&_textarea]:resize-none [&_textarea]:overflow-y-auto [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-0.5 [&_textarea]:py-0.5 [&_textarea]:leading-[1.6] [&_textarea]:[field-sizing:content] [&_textarea:focus-visible]:outline-none",
+        isDragOver ? "border-primary bg-accent/35" : "border-border/80",
       )}
       onSubmit={doSubmit}
+      onPaste={handlePaste}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
-      {slashItems.length > 0 ? (
-        <div
-          role="listbox"
-          aria-label="Slash Commands"
-          className="absolute right-0 bottom-full left-0 z-20 mb-1 max-h-56 overflow-y-auto rounded-md border border-solid border-border bg-card p-1 shadow-float"
-        >
-          {slashItems.map((item, idx) => (
-            <button
-              key={`${item.kind}-${item.name}`}
-              type="button"
-              role="option"
-              aria-selected={idx === activeIndex}
-              onClick={() => applySlashSelection(item.name)}
-              className={cn(
-                "flex w-full cursor-pointer items-center justify-between gap-2 rounded border-0 px-2.5 py-1.5 text-left text-caption",
-                idx === activeIndex
-                  ? "bg-accent text-foreground"
-                  : "bg-transparent text-muted-foreground hover:bg-surface-subtle",
-              )}
-            >
-              <span className="font-mono font-semibold text-foreground">
-                /{item.name}
-              </span>
-              <span className="truncate text-subtle">{item.description}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <ComposerFloatingPopups
+        isDragOver={isDragOver}
+        slashItems={slashItems}
+        mentionCandidates={mentionCandidates}
+        activeIndex={activeIndex}
+        onSelectSlash={applySlashSelection}
+        onSelectMention={applyMentionSelection}
+      />
 
-      {mentionCandidates.length > 0 ? (
-        <div
-          role="listbox"
-          aria-label="Workspace Mentions"
-          className="absolute right-0 bottom-full left-0 z-20 mb-1 max-h-56 overflow-y-auto rounded-md border border-solid border-border bg-card p-1 shadow-float"
-        >
-          {mentionCandidates.map((candidate, idx) => (
-            <button
-              key={candidate.label}
-              type="button"
-              role="option"
-              aria-selected={idx === activeIndex}
-              onClick={() => applyMentionSelection(candidate)}
-              className={cn(
-                "flex w-full cursor-pointer items-center justify-between gap-2 rounded border-0 px-2.5 py-1.5 text-left text-caption",
-                idx === activeIndex
-                  ? "bg-accent text-foreground"
-                  : "bg-transparent text-muted-foreground hover:bg-surface-subtle",
-              )}
-            >
-              <span className="font-mono text-foreground">
-                {candidate.label}
-              </span>
-              <span className="font-mono text-subtle">{candidate.kind}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <ComposerContextBars
+        selectedMentions={selectedMentions}
+        onRemoveMention={(label) =>
+          setSelectedMentions((prev) =>
+            prev.filter((item) => item.label !== label),
+          )
+        }
+        queuedMessages={queuedMessages}
+        onRemoveQueued={(id) =>
+          setQueuedMessages((prev) => prev.filter((item) => item.id !== id))
+        }
+        commandBanner={commandBanner}
+        onDismissBanner={() => setCommandBanner(null)}
+        activeWorkSteerTarget={activeWorkSteerTarget}
+        urgentSteer={urgentSteer}
+        onToggleUrgentSteer={() => setUrgentSteer((prev) => !prev)}
+        onOpenInspector={onOpenInspector}
+      />
 
-      {selectedMentions.length > 0 ? (
-        <div className="flex flex-wrap gap-1 px-1">
-          {selectedMentions.map((mention) => (
-            <span
-              key={mention.label}
-              className="inline-flex items-center gap-1 rounded border border-solid border-border bg-surface-subtle px-2 py-0.5 font-mono text-caption text-foreground"
-            >
-              {mention.label}
-              <button
-                type="button"
-                aria-label={`Remove ${mention.label}`}
-                onClick={() =>
-                  setSelectedMentions((prev) =>
-                    prev.filter((item) => item.label !== mention.label),
-                  )
-                }
-                className="cursor-pointer border-0 bg-transparent p-0 text-subtle hover:text-foreground"
-              >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      ) : null}
-
-      {queuedMessages.length > 0 ? (
-        <div className="flex flex-col gap-1 rounded border border-solid border-border/70 bg-surface-subtle/60 px-2.5 py-1.5 text-caption">
-          <span className="font-mono text-subtle">
-            已排队续发 / Queued ({queuedMessages.length})
-          </span>
-          {queuedMessages.map((msg) => (
-            <div
-              key={msg.id}
-              className="flex items-center justify-between gap-2 text-foreground"
-            >
-              <span className="truncate">{msg.text}</span>
-              <button
-                type="button"
-                onClick={() =>
-                  setQueuedMessages((prev) =>
-                    prev.filter((item) => item.id !== msg.id),
-                  )
-                }
-                className="cursor-pointer border-0 bg-transparent text-caption text-subtle hover:text-destructive"
-              >
-                取消
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {commandBanner !== null ? (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-2 rounded border border-solid border-primary/40 bg-surface-subtle px-2.5 py-1.5 text-caption text-foreground"
-        >
-          <span>{commandBanner}</span>
-          <button
-            type="button"
-            onClick={() => setCommandBanner(null)}
-            className="cursor-pointer border-0 bg-transparent text-subtle hover:text-foreground"
-          >
-            ×
-          </button>
-        </div>
-      ) : null}
-
-      <ComposerMediaToolbar
-        token={token}
+      <ComposerAttachmentChips
         attachments={attachments}
-        onAttach={(item) => setAttachments((prev) => [...prev, item])}
         onRemoveAttachment={(ref) =>
           setAttachments((prev) => prev.filter((item) => item.ref !== ref))
         }
-        effort={effort}
-        onEffortChange={setEffort}
-        onVoiceTranscript={(transcript) =>
-          setValue("bodyRef", bodyRef ? `${bodyRef} ${transcript}` : transcript)
-        }
-        contextPercent={Math.min(
-          100,
-          Math.round((bodyRef.length / 8192) * 100),
-        )}
       />
 
       <Field
@@ -528,61 +640,48 @@ export function SubmitHumanMessageForm({
         label={t("governance.forms.messageLabel")}
         disabled={isLocked}
         rows={2}
-        placeholder={t("governance.forms.messagePlaceholder")}
+        placeholder={
+          activeWorkSteerTarget !== undefined
+            ? t("studio.composerSteerPlaceholder")
+            : t("governance.forms.messagePlaceholder")
+        }
         error={formState.errors.bodyRef?.message}
         value={bodyRef}
         onChange={(next) => {
-          setValue("bodyRef", next);
+          updateBodyText(next);
           clearErrors("bodyRef");
           clearCommitted();
+          setSlashDismissedFor(null);
           setActiveIndex(0);
         }}
-        onKeyDown={(event) => {
-          const activeList =
-            slashItems.length > 0 ? slashItems : mentionCandidates;
-          if (activeList.length > 0) {
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              setActiveIndex((prev) => (prev + 1) % activeList.length);
-              return;
-            }
-            if (event.key === "ArrowUp") {
-              event.preventDefault();
-              setActiveIndex(
-                (prev) => (prev - 1 + activeList.length) % activeList.length,
-              );
-              return;
-            }
-            if (event.key === "Tab") {
-              event.preventDefault();
-              if (slashItems.length > 0) {
-                const chosen = slashItems[activeIndex];
-                if (chosen !== undefined) applySlashSelection(chosen.name);
-              } else {
-                const chosen = mentionCandidates[activeIndex];
-                if (chosen !== undefined) applyMentionSelection(chosen);
-              }
-              return;
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
+        onKeyDown={(event) =>
+          handleComposerKeyNavigation(event, {
+            bodyRef,
+            slashItems,
+            mentionCandidates,
+            activeIndex,
+            setActiveIndex,
+            applySlashSelection,
+            applyMentionSelection,
+            onDismissPopups: () => {
               setMentionCandidates([]);
-              return;
-            }
-          }
-          if (
-            !isLocked &&
-            event.key === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing &&
-            event.nativeEvent.keyCode !== 229
-          ) {
-            event.preventDefault();
-            doSubmit();
-          }
-        }}
+              setSlashDismissedFor(bodyRef);
+            },
+            history: promptHistoryByWorkspace.get(targetWorkspaceId) ?? [],
+            historyCursor,
+            setHistoryCursor,
+            getSavedDraft: () => savedDraftBeforeHistoryRef.current,
+            setSavedDraft: (val) => {
+              savedDraftBeforeHistoryRef.current = val;
+            },
+            updateBodyText,
+            canSubmitOnEnter:
+              !isLocked && !(stopAction !== undefined && !canSendNow),
+            doSubmit,
+          })
+        }
       />
-      <FormFeedback
+      <ComposerSubmissionDiagnostics
         state={state}
         onRetry={() => void retryPending()}
         onAbandon={() =>
@@ -593,30 +692,40 @@ export function SubmitHumanMessageForm({
           })
         }
       />
+      {stopAction?.feedback}
       <div
         className={cn(
           "arbor-composer-footer",
-          "flex items-center justify-between gap-ui-2 border-0 border-t border-solid border-border/60 px-1.5 pt-1.5",
+          "flex flex-wrap items-center justify-between gap-2 pt-1",
         )}
       >
-        <span
-          className={cn(
-            "arbor-composer-hint",
-            "font-mono text-caption text-subtle",
+        <ComposerMediaToolbar
+          token={token}
+          onAttach={(item) => setAttachments((prev) => [...prev, item])}
+          effort={effort}
+          onEffortChange={setEffort}
+          onVoiceTranscript={(transcript) =>
+            updateBodyText(bodyRef ? `${bodyRef} ${transcript}` : transcript)
+          }
+          modelSlot={leadingToolbar}
+          onOpenTranscript={onOpenTranscript}
+          onExportMarkdown={onExportMarkdown}
+          onOpenSearch={onOpenSearch}
+          onCompactContext={() => void runDirectSessionAction("compact")}
+          onClearSession={() => void runDirectSessionAction("clear")}
+          contextPercent={Math.min(
+            100,
+            Math.round((bodyRef.length / 8192) * 100),
           )}
-        >
-          {t("governance.forms.messageHint")} · / 命令 · @ 引用
-        </span>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={isLocked || bodyRef.trim().length === 0}
-        >
-          <Icon name="send" size={14} />
-          {isResponseRunning
-            ? "排队发送 / Queue"
-            : t("governance.forms.messageSubmit")}
-        </Button>
+        />
+        <ComposerActionButtons
+          trailingToolbar={trailingToolbar}
+          stopAction={stopAction}
+          canSendNow={canSendNow}
+          isLocked={isLocked}
+          isSubmitting={state.phase === "submitting"}
+          isResponseRunning={isResponseRunning}
+        />
       </div>
     </form>
   );

@@ -15,6 +15,10 @@ import {
 } from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import {
+  requestModelSetupDialog,
+  subscribeModelConfigured,
+} from "../../api/modelConfigurationEvents.js";
+import {
   ProjectDirectoryError,
   prepareProjectDirectory,
 } from "../../api/projectDirectories.js";
@@ -27,7 +31,6 @@ import { fetchProjectResources } from "../../api/transport.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
-import { Checkbox } from "../../components/ui/checkbox.js";
 import { RadioOption } from "../../components/ui/radio-group.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
@@ -41,13 +44,11 @@ import { ProjectFolderPicker } from "./ProjectFolderPicker.js";
 
 type CreateValues = { name: string };
 
-type ResourceSelection =
-  | {
-      readonly _tag: "Profile";
-      readonly resourceProfileRef: string;
-      readonly version: string;
-    }
-  | { readonly _tag: "ConversationOnly" };
+type ResourceSelection = {
+  readonly _tag: "Profile";
+  readonly resourceProfileRef: string;
+  readonly version: string;
+};
 
 const profileSelectionOf = (
   profile: ProjectResourceProfileEntry,
@@ -61,20 +62,15 @@ const isSameSelection = (
   left: ResourceSelection | null,
   right: ResourceSelection,
 ): boolean =>
-  left?._tag === right._tag &&
-  (right._tag === "ConversationOnly" ||
-    (left?._tag === "Profile" &&
-      left.resourceProfileRef === right.resourceProfileRef &&
-      left.version === right.version));
+  left !== null &&
+  left.resourceProfileRef === right.resourceProfileRef &&
+  left.version === right.version;
 
 const isSelectionAvailable = (
   catalog: ProjectResourceCatalog | null,
   selection: ResourceSelection | null,
 ): boolean => {
   if (catalog === null || selection === null) return false;
-  if (selection._tag === "ConversationOnly") {
-    return catalog.conversationOnlySupported;
-  }
   return catalog.profiles.some(
     (profile) =>
       profile.available &&
@@ -105,7 +101,7 @@ export function CreateProjectForm({
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onAbandonRefetch?: (() => void) | undefined;
   readonly embedded?: boolean | undefined;
-  /** Homepage mode uses quick-start submit copy and auto-fills fallback name when unbound. */
+  /** Homepage mode uses quick-start submit copy for zero-project onboarding. */
   readonly quickStart?: boolean | undefined;
   readonly onProjectOpened?: ((projectId: string) => void) | undefined;
 }) {
@@ -113,7 +109,6 @@ export function CreateProjectForm({
   const session = useContext(SessionContext);
   const reportUnauthenticated = session?.reportUnauthenticated;
   const schema = useMemo(() => makeCreateProjectSchema(t), [t]);
-  const defaultQuickStartName = t("governance.forms.createDefaultName");
   const idsRef = useRef<{
     readonly projectId: string;
     readonly rootWorkspaceId: string;
@@ -121,34 +116,44 @@ export function CreateProjectForm({
   } | null>(null);
   const nameEditedRef = useRef(false);
   const preparedSelection = useRef<ResourceSelection | null>(null);
-  const { state, isLocked, submit, retryPending, abandonAndUnlock } =
-    useCommandSubmission({
-      actor,
-      token,
-      onSubmitted: (receipt) => {
-        idsRef.current = null;
-        preparedSelection.current = null;
-        onSubmitted(receipt);
-      },
-      onAbandonRefetch,
-      onReleasePending: () => {
-        idsRef.current = null;
-        preparedSelection.current = null;
-      },
-    });
-  const { handleSubmit, setValue, watch, formState } = useForm<CreateValues>({
-    resolver: zodResolver(schema) as Resolver<CreateValues>,
-    defaultValues: { name: "" },
+  const {
+    state,
+    isLocked,
+    submit,
+    retryPending,
+    abandonAndUnlock,
+    reset: resetSubmission,
+  } = useCommandSubmission({
+    actor,
+    token,
+    onSubmitted: (receipt) => {
+      idsRef.current = null;
+      preparedSelection.current = null;
+      onSubmitted(receipt);
+    },
+    onAbandonRefetch,
+    onReleasePending: () => {
+      idsRef.current = null;
+      preparedSelection.current = null;
+    },
   });
+  const { handleSubmit, setValue, watch, formState, clearErrors } =
+    useForm<CreateValues>({
+      resolver: zodResolver(schema) as Resolver<CreateValues>,
+      defaultValues: { name: "" },
+    });
   const [catalog, setCatalog] = useState<ProjectResourceCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState(false);
+  const [catalogErrorCode, setCatalogErrorCode] = useState<string | null>(null);
   const [resourceSelection, setResourceSelection] =
     useState<ResourceSelection | null>(null);
   const [directoryPath, setDirectoryPath] = useState("");
   const [createDirectory, setCreateDirectory] = useState(false);
-  const [conversationOnly, setConversationOnly] = useState(false);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [directoryErrorCode, setDirectoryErrorCode] = useState<string | null>(
+    null,
+  );
   const [preparing, setPreparing] = useState(false);
   const preparingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -173,14 +178,17 @@ export function CreateProjectForm({
           return;
         setCatalogLoading(false);
         setCatalogError(true);
+        setCatalogErrorCode("project-resources/fetch-failed");
         return;
       }
       setCatalogLoading(false);
       if (!outcome.ok) {
         setCatalogError(true);
+        setCatalogErrorCode(outcome.problem.code);
         return;
       }
       setCatalogError(false);
+      setCatalogErrorCode(null);
       setCatalog(outcome.dto);
       setResourceSelection((current) => {
         if (current !== null && isSelectionAvailable(outcome.dto, current)) {
@@ -203,35 +211,50 @@ export function CreateProjectForm({
     return () => controller.abort();
   }, [loadCatalog]);
 
+  useEffect(() => {
+    return subscribeModelConfigured(() => {
+      setDirectoryError(null);
+      setDirectoryErrorCode(null);
+      resetSubmission();
+      void loadCatalog();
+    });
+  }, [loadCatalog, resetSubmission]);
+
   const name = watch("name");
-  const supportsDirectories = catalog?.directorySelectionSupported === true;
+  const deferredDirectoryFallback =
+    (quickStart && catalogError) ||
+    catalogErrorCode === "model/configuration-required";
+  const supportsDirectories =
+    catalog !== null
+      ? catalog.directorySelectionSupported === true
+      : deferredDirectoryFallback;
   const resourceChoiceLocked = preparing || isLocked;
   const canCreate =
     !catalogLoading &&
-    !catalogError &&
     (supportsDirectories
-      ? conversationOnly || directoryPath.trim().length > 0
-      : isSelectionAvailable(catalog, resourceSelection));
-
-  const handleToggleConversationOnly = (checked: boolean): void => {
-    setConversationOnly(checked);
-    if (checked) setDirectoryError(null);
-    if (!nameEditedRef.current) {
-      if (checked) {
-        setValue("name", quickStart ? defaultQuickStartName : "");
-      } else {
-        setValue("name", deriveFolderBasename(directoryPath));
-      }
-    }
-  };
+      ? directoryPath.trim().length > 0 &&
+        (!catalogError || deferredDirectoryFallback)
+      : !catalogError && isSelectionAvailable(catalog, resourceSelection));
 
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
+    if (
+      supportsDirectories &&
+      name.trim() === "" &&
+      directoryPath.trim() !== ""
+    ) {
+      const derivedName = deriveFolderBasename(directoryPath);
+      if (derivedName !== "") {
+        nameEditedRef.current = false;
+        setValue("name", derivedName);
+        clearErrors("name");
+      }
+    }
     void handleSubmit(async (values) => {
       if (preparingRef.current) return;
       let selection = resourceSelection;
       let projectName = values.name;
-      if (supportsDirectories && !conversationOnly) {
+      if (supportsDirectories) {
         if (
           state.phase === "retry-locked" &&
           preparedSelection.current !== null
@@ -241,6 +264,7 @@ export function CreateProjectForm({
           preparingRef.current = true;
           setPreparing(true);
           setDirectoryError(null);
+          setDirectoryErrorCode(null);
           try {
             const prepared = await prepareProjectDirectory(
               token ?? "local",
@@ -250,6 +274,7 @@ export function CreateProjectForm({
             );
             if (!mountedRef.current) return;
             if (prepared.existingProject !== null) {
+              session?.setProjectId(prepared.existingProject.projectId);
               if (onProjectOpened !== undefined)
                 onProjectOpened(prepared.existingProject.projectId);
               else
@@ -264,12 +289,19 @@ export function CreateProjectForm({
             setDirectoryPath(prepared.path);
             if (!nameEditedRef.current) projectName = prepared.name;
           } catch (failure) {
-            setDirectoryError(
+            const errCode =
               failure instanceof ProjectDirectoryError
-                ? t(failure.messageKey)
-                : failure instanceof Error
-                  ? failure.message
-                  : t("governance.forms.createDirFailedFallback"),
+                ? (failure.code ?? null)
+                : null;
+            setDirectoryErrorCode(errCode);
+            setDirectoryError(
+              errCode === "connect-failed"
+                ? t("shell.modelSetup.unavailable")
+                : failure instanceof ProjectDirectoryError
+                  ? t(failure.messageKey)
+                  : failure instanceof Error
+                    ? failure.message
+                    : t("governance.forms.createDirFailedFallback"),
             );
             return;
           } finally {
@@ -277,13 +309,11 @@ export function CreateProjectForm({
             setPreparing(false);
           }
         }
-      } else if (supportsDirectories) {
-        selection = { _tag: "ConversationOnly" };
       }
       if (
         selection === null ||
-        (!supportsDirectories && !isSelectionAvailable(catalog, selection)) ||
-        catalogError
+        (!supportsDirectories &&
+          (!isSelectionAvailable(catalog, selection) || catalogError))
       ) {
         return;
       }
@@ -329,50 +359,45 @@ export function CreateProjectForm({
     })();
   };
 
-  const unboundCheckbox = (
-    <Checkbox
-      label={t("governance.forms.createUnboundCheckbox")}
-      checked={conversationOnly}
-      disabled={resourceChoiceLocked}
-      onCheckedChange={handleToggleConversationOnly}
-    />
-  );
-
   const form = (
-    <form className="flex flex-col gap-ui-3" onSubmit={doSubmit}>
+    <form className="flex flex-col gap-ui-4" onSubmit={doSubmit}>
       {supportsDirectories ? (
-        <div className="flex flex-col gap-ui-2">
-          {!conversationOnly ? (
-            <ProjectFolderPicker
-              token={token ?? "local"}
-              path={directoryPath}
-              create={createDirectory}
-              disabled={resourceChoiceLocked}
-              error={directoryError ?? undefined}
-              onUnauthenticated={reportUnauthenticated}
-              trailingToggle={unboundCheckbox}
-              onPathChange={(next) => {
-                setDirectoryPath(next);
-                setDirectoryError(null);
-                if (!nameEditedRef.current) {
-                  setValue("name", deriveFolderBasename(next));
-                }
-              }}
-              onCreateChange={setCreateDirectory}
-            />
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-ui-2 rounded-sm border border-solid border-border bg-surface-subtle px-ui-3 py-ui-2 text-small text-muted-foreground">
-              <span>{t("governance.forms.createUnboundNotice")}</span>
-              {unboundCheckbox}
+        <>
+          <ProjectFolderPicker
+            token={token ?? "local"}
+            path={directoryPath}
+            create={createDirectory}
+            disabled={resourceChoiceLocked}
+            error={directoryError ?? undefined}
+            onUnauthenticated={reportUnauthenticated}
+            onPathChange={(next) => {
+              setDirectoryPath(next);
+              setDirectoryError(null);
+              setDirectoryErrorCode(null);
+              if (!nameEditedRef.current) {
+                setValue("name", deriveFolderBasename(next));
+              }
+            }}
+            onCreateChange={setCreateDirectory}
+          />
+          {directoryErrorCode === "model/configuration-required" ? (
+            <div>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => requestModelSetupDialog("manual")}
+              >
+                {t("settings.modelServices.gate.openModelSetupAction")}
+              </Button>
             </div>
-          )}
-        </div>
+          ) : null}
+        </>
       ) : (
         <fieldset
-          className="m-0 flex flex-col gap-ui-2 rounded-sm border border-solid border-border bg-surface-subtle p-ui-3 text-small text-muted-foreground"
+          className="m-0 flex flex-col gap-2 border-0 p-0 text-small text-muted-foreground"
           disabled={resourceChoiceLocked}
         >
-          <legend className="px-1 text-caption font-semibold text-muted-foreground">
+          <legend className="mb-1.5 font-sans text-caption font-medium text-muted-foreground">
             {t("governance.forms.createFilesLegend")}
           </legend>
           {catalogLoading ? (
@@ -416,25 +441,6 @@ export function CreateProjectForm({
                   />
                 );
               })}
-              {catalog.conversationOnlySupported ? (
-                <RadioOption
-                  name="project-resource-selection"
-                  value="__conversation_only__"
-                  checked={resourceSelection?._tag === "ConversationOnly"}
-                  disabled={resourceChoiceLocked}
-                  label={t("governance.forms.createConversationOnly")}
-                  onSelect={() => {
-                    setResourceSelection({ _tag: "ConversationOnly" });
-                    if (
-                      quickStart &&
-                      !nameEditedRef.current &&
-                      name.trim() === ""
-                    ) {
-                      setValue("name", defaultQuickStartName);
-                    }
-                  }}
-                />
-              ) : null}
               {catalog.profiles.every((profile) => !profile.available) ? (
                 <p className="m-0 text-caption">
                   {t("governance.forms.createNoProfilesHint")}
@@ -450,28 +456,39 @@ export function CreateProjectForm({
         </fieldset>
       )}
 
-      <Field
-        control="input"
-        label={t("governance.forms.createName")}
-        disabled={resourceChoiceLocked}
-        placeholder={
-          quickStart
-            ? t("governance.forms.createNamePlaceholderQuick")
-            : t("governance.forms.createNamePlaceholder")
+      <div
+        className={
+          supportsDirectories
+            ? "rounded-md bg-surface-subtle/40 px-3 py-2.5 [&_input]:h-8 [&_input]:bg-background/80 [&_input]:text-small"
+            : undefined
         }
-        error={formState.errors.name?.message}
-        value={name}
-        onChange={(next) => {
-          nameEditedRef.current = next.trim().length > 0;
-          setValue("name", next, { shouldDirty: true });
-        }}
-      />
+      >
+        <Field
+          control="input"
+          label={t("governance.forms.createName")}
+          disabled={resourceChoiceLocked}
+          placeholder={
+            supportsDirectories
+              ? t("governance.forms.createNamePlaceholderQuick")
+              : t("governance.forms.createNamePlaceholder")
+          }
+          error={formState.errors.name?.message}
+          value={name}
+          onChange={(next) => {
+            nameEditedRef.current = next.trim().length > 0;
+            setValue("name", next, { shouldDirty: true });
+            if (next.trim().length > 0) {
+              clearErrors("name");
+            }
+          }}
+        />
+      </div>
 
       {state.rejection === "ProjectResourceUnavailable" ? (
         <div
           role="alert"
           className={cn(
-            "m-0 flex flex-col items-start gap-ui-2 text-small text-destructive",
+            "m-0 flex flex-col items-start gap-ui-2 rounded-sm border border-solid border-destructive/30 bg-destructive/5 px-3 py-2 text-small text-destructive",
           )}
         >
           <p className="m-0">
@@ -495,6 +512,7 @@ export function CreateProjectForm({
           variant="primary"
           type="submit"
           className="px-5"
+          loading={preparing || state.phase === "submitting"}
           disabled={resourceChoiceLocked || !canCreate}
         >
           {quickStart

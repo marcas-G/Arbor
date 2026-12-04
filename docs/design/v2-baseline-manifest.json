@@ -1,8 +1,8 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
   "version": "2.0",
-  "decisionRecord": "docs/decisions/2026-12-03-w2w-v1-inter-workspace-protocol.md",
-  "decisionSha256": "0ca1c05c90190ceb0606f982918647258abebe591ad877211f5b91d26b9afa5b",
+  "decisionRecord": "docs/decisions/2026-12-04-unified-workspace-conversation-and-steer.md",
+  "decisionSha256": "0d3a1a7f40cb42e3366d3a911c9a108c465acb99cb114898e65f3918adce843c",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "18babe0982cf38eb5b1de5df180d36ee9cd282bcd5b2a2543725f27e1e42afe5"
+      "sha256": "227c25087643a2b4418d8004c6a8c2879bfefd72326147639f47021083f87891"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -42,7 +42,7 @@
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
-      "sha256": "78eba6eb206d44c8b98edf8adc9d051100535584ffa7158d0aa677dd5a0879d4"
+      "sha256": "9d576a95d234e01605e865013c633dabf1f55b593807ea40447d457359097a74"
     },
     {
       "path": "docs/design/implementation/domains/05-tools-and-providers.md",

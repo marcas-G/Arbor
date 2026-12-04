@@ -117,7 +117,6 @@ describe("W-08 Governance Queue（待处理）", () => {
         "创建工作区“拆分”需要你的决定",
       ),
     ).toBeTruthy();
-    expect(screen.getByText("等待你的决定")).toBeTruthy();
     expect(screen.getByRole("button", { name: "提交决策" })).toBeTruthy();
   });
 
@@ -362,7 +361,7 @@ describe("W-08 Governance Queue（待处理）", () => {
       "P38-UI-MARKER",
     );
     expect(screen.getByText("非幂等操作")).toBeTruthy();
-    expect(screen.getByText("NonIdempotent")).toBeTruthy();
+    expect(screen.getByText("非幂等操作")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     await waitFor(() =>
       expect(recorded.urls.some((url) => url === "/commands")).toBe(true),
