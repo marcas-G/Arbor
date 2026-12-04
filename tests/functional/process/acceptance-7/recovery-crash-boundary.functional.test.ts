@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 import { durableSnapshot } from "../../support/ah-durable-snapshot.js";
+import { expireExecutionLeaseAfterOwnerExitForQualification } from "../../support/lease-qualification.js";
 import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
@@ -28,6 +29,26 @@ const runAh7RecoveryCrashBoundary = async (
     String(reconciliationMode) === "NotOccurred"
       ? "AH7BeforeReconciliationFactCommit"
       : "AH7AfterReconciliationFactCommit";
+  const expireTargetLeaseIfPresent = async () => {
+    const leases = durableSnapshot(fixture.databaseFile).leases;
+    if (
+      leases.some(
+        (lease) =>
+          (lease as { execution_id?: string }).execution_id ===
+          targetExecutionId,
+      )
+    ) {
+      await expireExecutionLeaseAfterOwnerExitForQualification({
+        databaseFile: fixture.databaseFile,
+        executionId: targetExecutionId,
+        daemon: {
+          crash: fixture.crash,
+          snapshot: fixture.daemonProcessSnapshot,
+        },
+      });
+    }
+  };
+  await expireTargetLeaseIfPresent();
   await fixture.restart({
     entry: reconciliationChild,
     daemonEnvironment: {
@@ -57,6 +78,7 @@ const runAh7RecoveryCrashBoundary = async (
     });
   }
   await fixture.crash();
+  await expireTargetLeaseIfPresent();
   await fixture.restart({
     entry: reconciliationChild,
     daemonEnvironment: {
@@ -216,6 +238,7 @@ const runAh7RecoveryCrashBoundary = async (
       ).toHaveLength(0);
     }
     await fixture.crash();
+    await expireTargetLeaseIfPresent();
     await fixture.restart({
       entry: reconciliationChild,
       daemonEnvironment: {

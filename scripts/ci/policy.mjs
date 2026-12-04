@@ -555,7 +555,7 @@ export const POLICY = {
   ],
   functionalSuites: {
     smoke: ["smoke"],
-    "smoke+risk-selected": ["smoke", "crashSentinels"],
+    "smoke+risk-selected": ["smoke", "prCrashSentinels"],
   },
   escalations: [
     {

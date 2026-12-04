@@ -5,6 +5,7 @@ import {
   type AhProbeHit,
   recordAhProbeLine,
 } from "../support/ah-probe-line.js";
+import { expireExecutionLeaseAfterOwnerExitForQualification } from "../support/lease-qualification.js";
 import {
   type ProductionFixture,
   startProductionFixture,
@@ -73,6 +74,20 @@ describe("–AH3 Provider success handoff process crash", () => {
     ]);
     expect(crashed.outputs).toEqual([]);
 
+    for (const lease of crashed.leases) {
+      const leaseExecutionId = (lease as { execution_id?: string })
+        .execution_id;
+      if (typeof leaseExecutionId === "string") {
+        await expireExecutionLeaseAfterOwnerExitForQualification({
+          databaseFile: fixture.databaseFile,
+          executionId: leaseExecutionId,
+          daemon: {
+            crash: fixture.crash,
+            snapshot: fixture.daemonProcessSnapshot,
+          },
+        });
+      }
+    }
     await fixture.restart();
     const recovered = await waitForPublic(
       async () => durableSnapshot(fixture.databaseFile),
@@ -179,6 +194,20 @@ describe("–AH3 Provider success handoff process crash", () => {
           model_output_session_sequence: null,
         }),
       ]);
+      for (const lease of crashed.leases) {
+        const leaseExecutionId = (lease as { execution_id?: string })
+          .execution_id;
+        if (typeof leaseExecutionId === "string") {
+          await expireExecutionLeaseAfterOwnerExitForQualification({
+            databaseFile: fixture.databaseFile,
+            executionId: leaseExecutionId,
+            daemon: {
+              crash: fixture.crash,
+              snapshot: fixture.daemonProcessSnapshot,
+            },
+          });
+        }
+      }
       try {
         await fixture.restart();
       } catch (error) {

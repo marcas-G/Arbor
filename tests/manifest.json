@@ -28,6 +28,16 @@
       "tests/functional/process/recovery-verdicts.functional.test.ts",
       "tests/functional/process/production-fixture-port-handshake.functional.test.ts"
     ],
+    "prCrashSentinels": [
+      "tests/functional/process/agent-action-store-process-crash.functional.test.ts",
+      "tests/functional/process/agent-action-pending-intent.functional.test.ts",
+      "tests/functional/process/agent-loop-settlement-command-crash.functional.test.ts",
+      "tests/functional/process/agent-loop-direct-control-effects.functional.test.ts",
+      "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts",
+      "tests/functional/process/live-lease-acquisition.functional.test.ts",
+      "tests/functional/process/provider-success-lifecycle.functional.test.ts",
+      "tests/functional/process/provider-failure-recovery.functional.test.ts"
+    ],
     "crashSentinels": [
       "tests/functional/process/agent-action-store-process-crash.functional.test.ts",
       "tests/functional/process/agent-action-pending-intent.functional.test.ts",
