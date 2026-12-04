@@ -39,23 +39,21 @@ env:
 
 jobs:
   plan:
-    # Generate the auditable impact plan consumed by every test lane.
+    # Generate the auditable L0/L1/L2 impact plan consumed by every test lane.
+    # Runs on bare ubuntu-24.04 (built-in Node, zero Docker container pull tax).
     # Push to master, merge_group, workflow_dispatch, or PRs carrying the
     # `full-ci` label force full regression mode; ordinary PRs use active
     # impact selection. Planner failures degrade conservatively to full.
-    runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      npm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       mode: ${{ steps.plan_outputs.outputs.mode }}
       classification: ${{ steps.plan_outputs.outputs.classification }}
       base_sha: ${{ steps.plan_outputs.outputs.base_sha }}
+      static_profile: ${{ steps.plan_outputs.outputs.static_profile }}
+      workflows_changed: ${{ steps.plan_outputs.outputs.workflows_changed }}
+      run_audit: ${{ steps.plan_outputs.outputs.run_audit }}
+      run_health: ${{ steps.plan_outputs.outputs.run_health }}
       run_build: ${{ steps.plan_outputs.outputs.run_build }}
       build_web: ${{ steps.plan_outputs.outputs.build_web }}
       run_unit: ${{ steps.plan_outputs.outputs.run_unit }}
@@ -67,6 +65,7 @@ jobs:
       run_web: ${{ steps.plan_outputs.outputs.run_web }}
       run_functional: ${{ steps.plan_outputs.outputs.run_functional }}
       functional_scope: ${{ steps.plan_outputs.outputs.functional_scope }}
+      functional_shard_total: ${{ steps.plan_outputs.outputs.functional_shard_total }}
       required_shards_json: ${{ steps.plan_outputs.outputs.required_shards_json }}
       run_functional_ui: ${{ steps.plan_outputs.outputs.run_functional_ui }}
     steps:
@@ -75,9 +74,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Mark checkout safe for container user
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Resolve comparison base
         id: comparison_base
@@ -105,16 +101,6 @@ jobs:
         continue-on-error: true
         run: node scripts/ci/plan.mjs --report ci-plan.json >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Cache CI plan on local runner volume
-        if: ${{ !(github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') }}
-        run: |
-          set -euo pipefail
-          cache_dir="/pnpm-store/.arbor-ci-cache"
-          mkdir -p "$cache_dir"
-          cp ci-plan.json "$cache_dir/plan-${GITHUB_SHA}.json.tmp.$$"
-          mv "$cache_dir/plan-${GITHUB_SHA}.json.tmp.$$" "$cache_dir/plan-${GITHUB_SHA}.json"
-          find "$cache_dir" -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
-
       - name: Upload CI plan
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -123,120 +109,9 @@ jobs:
           path: ci-plan.json
           overwrite: true
 
-  static:
-    # Fast lane: runs in parallel with plan — workflow actionlint, lint, types,
-    # architecture boundaries, manifests, planner/gate/coverage tests, naming
-    # and source-size gates.
-    runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      npm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 20
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup Arbor environment
-        uses: ./.github/actions/setup-arbor
-        with:
-          is-hosted: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'true' || 'false' }}
-          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
-          enable_task_cache: "true"
-
-      - name: Resolve comparison base
-        id: comparison_base
-        env:
-          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
-        run: |
-          base="$EVENT_BASE_SHA"
-          if [[ "$base" =~ ^0+$ ]]; then
-            base="$GITHUB_SHA"
-          fi
-          git cat-file -e "${base}^{commit}"
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
-
-      - name: Workflow lint (actionlint)
-        run: |
-          set -euo pipefail
-          al_version="1.7.12"
-          al_sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
-          al_bin="${ARBOR_TASK_CACHE_DIR}/actionlint-${al_version}"
-          if [ ! -x "$al_bin" ]; then
-            al_tar="$TMPDIR/actionlint_${al_version}_linux_amd64.tar.gz"
-            curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${al_version}/actionlint_${al_version}_linux_amd64.tar.gz" -o "$al_tar"
-            echo "${al_sha256}  ${al_tar}" | sha256sum -c -
-            tar -xzf "$al_tar" -C "$TMPDIR" actionlint
-            mv "$TMPDIR/actionlint" "$al_bin"
-            chmod +x "$al_bin"
-          fi
-          "$al_bin"
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Restore TS build task cache
-        run: node scripts/ci/task-cache.mjs restore --scope ts
-
-      - name: Typecheck
-        run: |
-          set -euo pipefail
-          pnpm exec tsc -b
-          mkdir -p .cache
-          pnpm exec tsc -p tsconfig.test.json --incremental --tsBuildInfoFile .cache/tsconfig.test.tsbuildinfo
-
-      - name: Save TS build task cache
-        run: node scripts/ci/task-cache.mjs save --scope ts
-
-      - name: Architecture
-        run: pnpm architecture
-
-      - name: Manifest and CI planner checks
-        run: pnpm test:manifest
-
-      - name: CI and health script unit tests
-        run: node --test scripts/ci/*.test.mjs
-
-      - name: Governance script unit tests
-        run: node --test scripts/governance/*.test.mjs
-
-      - name: Release script unit tests
-        run: node --test scripts/release/*.test.mjs
-
-      - name: Testing and runtime script unit tests
-        run: node --test scripts/testing/*.test.mjs
-
-      - name: CLI script unit tests
-        run: node --test scripts/cli/*.test.mjs
-
-      - name: Design-chain integrity check
-        run: node scripts/governance/check-design-chain.mjs
-
-      - name: Documentation relative-link integrity check
-        run: node scripts/governance/check-doc-links.mjs
-
-      - name: Production import audit
-        run: node scripts/governance/audit-imports.mjs
-
-      - name: Semantic-naming transition gate
-        env:
-          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
-        run: node scripts/governance/check-semantic-naming.mjs --baseline "$BASE_SHA"
-
-      - name: Source-size transition gate
-        env:
-          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
-        run: node scripts/governance/check-source-lines.mjs --baseline "$BASE_SHA"
-
   build:
-    # Build once and share dist outputs with unit, functional, functional-ui,
-    # and web lanes instead of recompiling 8+ times across jobs.
+    # Build once and share dist outputs with static, unit, functional,
+    # functional-ui, and web lanes instead of recompiling across jobs.
     needs: [plan]
     if: ${{ needs.plan.outputs.run_build == 'true' }}
     runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
@@ -310,12 +185,178 @@ jobs:
           retention-days: 1
           overwrite: true
 
+  static:
+    # Required branch-protection check:
+    # - L0 (`static_profile == 'docs'`): runs immediately after `plan` (build
+    #   skipped) and executes only doc-links, design-chain, planning-archive,
+    #   lint, and actionlint (if workflows changed).
+    # - L1/L2 (`static_profile == 'full'`): reuses prebuilt `dist/` from `build`
+    #   (zero duplicate `tsc -b`!) to run test typecheck, architecture,
+    #   manifests, script tests, governance gates, and optional `pnpm audit`.
+    needs: [plan, build]
+    if: ${{ !cancelled() }}
+    runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
+    env:
+      npm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+    container:
+      image: node:24.21.0-bookworm
+      options: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
+      volumes:
+        - arbor-pnpm-store:/pnpm-store
+    timeout-minutes: 20
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download build outputs (hosted)
+        if: ${{ needs.plan.outputs.run_build == 'true' && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arbor-dist-${{ github.sha }}
+
+      - name: Load build outputs (local volume)
+        if: ${{ needs.plan.outputs.run_build == 'true' && needs.build.result == 'success' && !(github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') }}
+        run: |
+          set -euo pipefail
+          cp "/pnpm-store/.arbor-ci-cache/dist-${GITHUB_SHA}.tar.gz" arbor-dist.tar.gz
+
+      - name: Unpack build outputs
+        if: ${{ needs.plan.outputs.run_build == 'true' && needs.build.result == 'success' }}
+        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
+
+      - name: Setup Arbor environment
+        uses: ./.github/actions/setup-arbor
+        with:
+          is-hosted: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'true' || 'false' }}
+          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
+          enable_task_cache: ${{ needs.plan.outputs.static_profile != 'docs' && needs.plan.outputs.run_build != 'true' && 'true' || 'false' }}
+          verify-storage: ${{ needs.plan.outputs.static_profile != 'docs' && 'true' || 'false' }}
+
+      - name: Resolve comparison base
+        id: comparison_base
+        env:
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
+        run: |
+          base="$EVENT_BASE_SHA"
+          if [[ "$base" =~ ^0+$ ]]; then
+            base="$GITHUB_SHA"
+          fi
+          git cat-file -e "${base}^{commit}"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Workflow lint (actionlint)
+        if: ${{ needs.plan.outputs.static_profile != 'docs' || needs.plan.outputs.workflows_changed == 'true' }}
+        run: |
+          set -euo pipefail
+          al_version="1.7.12"
+          al_sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          al_bin="${ARBOR_TASK_CACHE_DIR}/actionlint-${al_version}"
+          if [ ! -x "$al_bin" ]; then
+            al_tar="$TMPDIR/actionlint_${al_version}_linux_amd64.tar.gz"
+            curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${al_version}/actionlint_${al_version}_linux_amd64.tar.gz" -o "$al_tar"
+            echo "${al_sha256}  ${al_tar}" | sha256sum -c -
+            tar -xzf "$al_tar" -C "$TMPDIR" actionlint
+            mv "$TMPDIR/actionlint" "$al_bin"
+            chmod +x "$al_bin"
+          fi
+          "$al_bin"
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Dependency audit (package/lockfile change)
+        if: ${{ needs.plan.outputs.run_audit == 'true' }}
+        run: pnpm audit --prod --audit-level high
+
+      - name: Restore TS build task cache
+        if: ${{ needs.plan.outputs.static_profile != 'docs' && needs.plan.outputs.run_build != 'true' }}
+        run: node scripts/ci/task-cache.mjs restore --scope ts
+
+      - name: Typecheck
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        env:
+          RUN_BUILD: ${{ needs.plan.outputs.run_build }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          if [ "$RUN_BUILD" = "true" ]; then
+            if [ "$BUILD_RESULT" != "success" ]; then
+              echo "build job ended with ${BUILD_RESULT}; skipping duplicate tsc -b and failing static typecheck." >&2
+              exit 1
+            fi
+            pnpm exec tsc -p tsconfig.test.json --noEmit
+          else
+            pnpm exec tsc -b
+            mkdir -p .cache
+            pnpm exec tsc -p tsconfig.test.json --incremental --tsBuildInfoFile .cache/tsconfig.test.tsbuildinfo
+          fi
+
+      - name: Save TS build task cache
+        if: ${{ needs.plan.outputs.static_profile != 'docs' && needs.plan.outputs.run_build != 'true' }}
+        run: node scripts/ci/task-cache.mjs save --scope ts
+
+      - name: Architecture
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: pnpm architecture
+
+      - name: Manifest and CI planner checks
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: pnpm test:manifest
+
+      - name: CI and health script unit tests
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: node --test scripts/ci/*.test.mjs
+
+      - name: Governance script unit tests
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: node --test scripts/governance/*.test.mjs
+
+      - name: Release script unit tests
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: node --test scripts/release/*.test.mjs
+
+      - name: Testing and runtime script unit tests
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: node --test scripts/testing/*.test.mjs
+
+      - name: CLI script unit tests
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: node --test scripts/cli/*.test.mjs
+
+      - name: Design-chain integrity check
+        run: node scripts/governance/check-design-chain.mjs
+
+      - name: Documentation relative-link integrity check
+        run: node scripts/governance/check-doc-links.mjs
+
+      - name: Planning archive integrity check
+        run: node scripts/governance/check-planning-archive.mjs
+
+      - name: Production import audit
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: node scripts/governance/audit-imports.mjs
+
+      - name: Semantic-naming transition gate
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        env:
+          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
+        run: node scripts/governance/check-semantic-naming.mjs --baseline "$BASE_SHA"
+
+      - name: Source-size transition gate
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        env:
+          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
+        run: node scripts/governance/check-source-lines.mjs --baseline "$BASE_SHA"
+
   unit:
     # Run the selected core inventory using prebuilt dist artifacts.
-    # Full unit runs shard 4-way across isolated containers (~2 min wall-clock
-    # instead of ~9 min); focused selected runs use 1 shard. Full regression
-    # mode (push to master / merge_group / full-ci) emits per-shard JSON
-    # coverage merged in the `health` job.
+    # Full unit runs shard 4-way across isolated containers; L1 impacted
+    # selections dynamically size to 1-3 shards without V8 coverage overhead.
+    # Full regression mode (push to master / merge_group / full-ci) emits
+    # per-shard JSON coverage merged in the `health` job.
     needs: [plan, build]
     if: ${{ needs.plan.outputs.run_unit == 'true' }}
     runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
@@ -339,8 +380,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download CI plan (hosted)
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local' }}
+      - name: Download CI plan
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arbor-ci-plan-${{ github.sha }}
@@ -351,11 +391,10 @@ jobs:
         with:
           name: arbor-dist-${{ github.sha }}
 
-      - name: Load CI plan and build outputs (local volume)
+      - name: Load build outputs (local volume)
         if: ${{ !(github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') }}
         run: |
           set -euo pipefail
-          cp "/pnpm-store/.arbor-ci-cache/plan-${GITHUB_SHA}.json" ci-plan.json
           cp "/pnpm-store/.arbor-ci-cache/dist-${GITHUB_SHA}.tar.gz" arbor-dist.tar.gz
 
       - name: Unpack build outputs
@@ -392,15 +431,13 @@ jobs:
               --outputFile=".test-results/timings-unit-shard-${UNIT_SHARD}.json" \
               --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
           else
-            files_output="$(node -e '
-              const plan = require("./ci-plan.json");
-              for (const file of plan.selection?.core?.files ?? []) console.log(file);
-            ')"
+            files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane core --shard "${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" --files-only)"
             mapfile -t FILES <<< "$files_output"
             if [ "${#FILES[@]}" -eq 0 ] || [ -z "${FILES[0]}" ]; then
-              echo "Required selected unit lane resolved zero files; failing closed." >&2
+              echo "Required selected unit shard ${UNIT_SHARD}/${UNIT_SHARD_TOTAL} resolved zero files; failing closed." >&2
               exit 1
             fi
+            echo "running ${#FILES[@]} selected core unit files"
             pnpm exec vitest run "${FILES[@]}" --config vitest.config.ts \
               --reporter=verbose --reporter=json \
               --outputFile=".test-results/timings-unit-shard-${UNIT_SHARD}.json" \
@@ -442,9 +479,9 @@ jobs:
           overwrite: true
 
   functional:
-    # Daemon-boot functional journey, LPT timing-balanced across up to 10 shards.
-    # Non-required runs skip at job level; partial selections (e.g. 5-file smoke)
-    # only materialize the shards that actually have assigned files.
+    # Daemon-boot functional journey, dynamically sized & LPT timing-balanced
+    # across 1..10 shards based on selected suite timings (smoke -> 1 shard,
+    # smoke+risk-selected -> 4 shards, full -> 10 shards).
     needs: [plan, build]
     if: ${{ needs.plan.outputs.run_functional == 'true' }}
     runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
@@ -461,15 +498,14 @@ jobs:
       max-parallel: 10
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.required_shards_json) }}
-    name: functional (${{ matrix.shard }}/10)
+    name: functional (${{ matrix.shard }}/${{ needs.plan.outputs.functional_shard_total }})
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Download CI plan (hosted)
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local' }}
+      - name: Download CI plan
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arbor-ci-plan-${{ github.sha }}
@@ -480,11 +516,10 @@ jobs:
         with:
           name: arbor-dist-${{ github.sha }}
 
-      - name: Load CI plan and build outputs (local volume)
+      - name: Load build outputs (local volume)
         if: ${{ !(github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') }}
         run: |
           set -euo pipefail
-          cp "/pnpm-store/.arbor-ci-cache/plan-${GITHUB_SHA}.json" ci-plan.json
           cp "/pnpm-store/.arbor-ci-cache/dist-${GITHUB_SHA}.tar.gz" arbor-dist.tar.gz
 
       - name: Unpack build outputs
@@ -497,16 +532,17 @@ jobs:
           pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
           tmp-subdir: shard-${{ matrix.shard }}
 
-      - name: Functional journey (shard ${{ matrix.shard }}/10)
+      - name: Functional journey (shard ${{ matrix.shard }}/${{ needs.plan.outputs.functional_shard_total }})
         env:
           FUNCTIONAL_SHARD: ${{ matrix.shard }}
+          FUNCTIONAL_SHARD_TOTAL: ${{ needs.plan.outputs.functional_shard_total }}
           ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
         run: |
           set -euo pipefail
-          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${FUNCTIONAL_SHARD}/10" --files-only)"
+          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${FUNCTIONAL_SHARD}/${FUNCTIONAL_SHARD_TOTAL}" --files-only)"
           mapfile -t FILES <<< "$files_output"
           if [ "${#FILES[@]}" -eq 0 ] || [ -z "${FILES[0]}" ]; then
-            echo "Required functional shard ${FUNCTIONAL_SHARD}/10 resolved zero files; failing closed." >&2
+            echo "Required functional shard ${FUNCTIONAL_SHARD}/${FUNCTIONAL_SHARD_TOTAL} resolved zero files; failing closed." >&2
             exit 1
           fi
           echo "running ${#FILES[@]} files"
@@ -613,12 +649,13 @@ jobs:
         run: pnpm --filter @arbor/web test
 
   health:
-    # Health snapshot & dependency audit: runs as soon as static + unit settle
-    # (no longer blocked on functional shards). Uses the real comparison base
-    # SHA so P0 defect delta and whitespace gates actually fire, and is enforced
-    # by Arbor Merge Gate.
+    # Full health snapshot (coverage merge, jscpd duplication, AST complexity,
+    # dependency audit): runs on L2 full runs (master, merge_group, full-ci,
+    # lockfile/config/migration/CI-core changes) and Nightly; skipped on L0/L1
+    # PRs where `static` enforces doc/lint/naming/source-lines/planning-archive
+    # (and `pnpm audit` when package manifests change).
     needs: [plan, static, unit]
-    if: always()
+    if: ${{ !cancelled() && needs.plan.outputs.run_health == 'true' }}
     runs-on: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && 'ubuntu-24.04' || 'arbor-ci' }}
     env:
       npm_config_store_dir: ${{ (github.event_name != 'workflow_dispatch' || inputs.runner_pool != 'local') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
@@ -700,8 +737,8 @@ jobs:
 
   merge-gate:
     # Single authoritative merge-blocking check: verifies every job outcome
-    # (including `health`) against `plan` so an unexpected skip or health gate
-    # failure can never masquerade as a pass.
+    # (including `health` whenever `run_health == 'true'`) against `plan` so
+    # an unexpected skip or gate failure can never masquerade as a pass.
     name: Arbor Merge Gate
     needs: [plan, static, build, unit, functional, functional-ui, web, health]
     if: always()
@@ -722,6 +759,7 @@ jobs:
           PLAN_RUN_WEB: ${{ needs.plan.outputs.run_web }}
           PLAN_RUN_FUNCTIONAL: ${{ needs.plan.outputs.run_functional }}
           PLAN_RUN_FUNCTIONAL_UI: ${{ needs.plan.outputs.run_functional_ui }}
+          PLAN_RUN_HEALTH: ${{ needs.plan.outputs.run_health }}
           RESULT_PLAN: ${{ needs.plan.result }}
           RESULT_STATIC: ${{ needs.static.result }}
           RESULT_BUILD: ${{ needs.build.result }}
