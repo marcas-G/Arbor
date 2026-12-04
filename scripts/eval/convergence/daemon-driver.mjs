@@ -1,14 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import {
-  chmodSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-} from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { chmodSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
@@ -48,7 +39,15 @@ import {
   TransactionPort,
 } from "../../../packages/ports/dist/index.js";
 import { resolveEvalProviderConfig } from "../provider-config.mjs";
+import {
+  diffRepoHashes,
+  newId,
+  snapshotRepoHashes,
+  withTimeout,
+} from "./daemon-driver-helpers.mjs";
 import { collectConvergenceTelemetry } from "./metrics.mjs";
+
+export { diffRepoHashes, newId, snapshotRepoHashes };
 
 const hostSandboxAuthoritySource = defaultSandboxAuthoritySource();
 const evalHuman = parse(Principal)("user:arbor-eval");
@@ -56,68 +55,6 @@ const repoRootDir = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../..",
 );
-
-export const newId = (prefix) => {
-  const chars = randomUUID().replaceAll("-", "").split("");
-  chars[12] = "7";
-  return `${prefix}_${chars.slice(0, 8).join("")}-${chars.slice(8, 12).join("")}-${chars.slice(12, 16).join("")}-${chars.slice(16, 20).join("")}-${chars.slice(20).join("")}`;
-};
-
-const withTimeout = (promise, timeoutMs, label) => {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`Timeout after ${timeoutMs}ms (${label})`)),
-      timeoutMs,
-    );
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-};
-
-export const snapshotRepoHashes = (rootDir) => {
-  const result = {};
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (
-        entry.name === ".git" ||
-        entry.name === "__pycache__" ||
-        entry.name === ".pytest_cache"
-      ) {
-        continue;
-      }
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile() && statSync(full).isFile()) {
-        const rel = relative(rootDir, full).replaceAll("\\", "/");
-        result[rel] = createHash("sha256")
-          .update(readFileSync(full))
-          .digest("hex");
-      }
-    }
-  };
-  walk(rootDir);
-  return result;
-};
-
-export const diffRepoHashes = (before, after) => {
-  const added = [];
-  const modified = [];
-  const deleted = [];
-  for (const [path, digest] of Object.entries(after)) {
-    if (!(path in before)) added.push(path);
-    else if (before[path] !== digest) modified.push(path);
-  }
-  for (const path of Object.keys(before)) {
-    if (!(path in after)) deleted.push(path);
-  }
-  return {
-    added: added.sort(),
-    modified: modified.sort(),
-    deleted: deleted.sort(),
-    allChanged: [...new Set([...added, ...modified, ...deleted])].sort(),
-  };
-};
 
 export const executeCommand = (input) =>
   Effect.gen(function* () {
