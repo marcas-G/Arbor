@@ -575,4 +575,103 @@ describe("W-06 关注事项页（只读）", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(screen.getByText("服务不可用")).toBeTruthy();
   });
+
+  it("renders ConversationNeedsAttention with safeDiagnostic and submits ResumeConversationResponse on Resume click", async () => {
+    const user = userEvent.setup();
+    const submittedBodies: Array<{
+      readonly url: string;
+      readonly body: unknown;
+    }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit): Promise<Response> => {
+        const url = String(input);
+        if (url === "/views/responsibility-tree") {
+          return new Response(okBody(treeWsFixture), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (url === "/commands") {
+          submittedBodies.push({
+            url,
+            body:
+              typeof init?.body === "string"
+                ? JSON.parse(init.body)
+                : undefined,
+          });
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                commandId: "cmd_resume_1",
+                status: "Committed",
+                result: { messageId: "msg_conv_1", revision: 5 },
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(
+          okBody({
+            rows: [
+              {
+                source: "ConversationNeedsAttention",
+                severity: "ActionRequired",
+                targetWorkspaceId: "ws_root",
+                dedupKey: "conversation-needs-attention:msg_conv_1",
+                summaryRef:
+                  "Conversation response requires attention (RetryBudgetExhausted).",
+                occurredAt: "2026-12-04T00:02:00.000Z",
+                failureCode: "RetryBudgetExhausted",
+                safeDiagnostic: "HTTP 503 · ProviderUnavailable · overloaded",
+                conversationAttention: {
+                  messageId: "msg_conv_1",
+                  jobRevision: 4,
+                  attentionReason: "RetryBudgetExhausted",
+                  canResume: true,
+                  canCancel: true,
+                  safeDiagnostic: "HTTP 503 · ProviderUnavailable · overloaded",
+                },
+                availableActions: [
+                  "ResumeConversationResponse",
+                  "CancelConversationResponse",
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    renderAttention();
+
+    const inspection = await screen.findByLabelText("关注事项检查面板");
+    expect(
+      within(inspection).getByText(
+        "HTTP 503 · ProviderUnavailable · overloaded",
+      ),
+    ).toBeTruthy();
+
+    const resumeButton = within(inspection).getByRole("button", {
+      name: "继续回复",
+    });
+    expect(
+      within(inspection).getByRole("button", { name: "取消回复" }),
+    ).toBeTruthy();
+    await user.click(resumeButton);
+
+    await waitFor(() => expect(submittedBodies).toHaveLength(1));
+    expect(submittedBodies[0]?.url).toBe("/commands");
+    expect(submittedBodies[0]?.body).toMatchObject({
+      commandType: "ResumeConversationResponse",
+      projectId: "prj_1",
+      payload: {
+        messageId: "msg_conv_1",
+        expectedJobRevision: 4,
+      },
+    });
+  });
 });

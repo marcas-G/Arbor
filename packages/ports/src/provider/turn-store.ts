@@ -74,6 +74,7 @@ export interface ProviderAttemptSettlement {
   readonly canonicalEventPrefixJson: string;
   readonly deliveredPosition: number;
   readonly retryDecision?: ProviderRetryDecisionRecord;
+  readonly safeDiagnostic?: string;
 }
 
 export type SettledProviderTurnResult =

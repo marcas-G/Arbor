@@ -1,6 +1,14 @@
-import { InputPromotionService } from "@arbor/application";
+import {
+  classifyWorkspaceRun,
+  InputPromotionService,
+  isWorkInitiationToolName,
+} from "@arbor/application";
 import type { AgentExecutionState, Execution, WakeReason } from "@arbor/domain";
-import { executionEpisode, resolveInboxEnvelopeKind } from "@arbor/domain";
+import {
+  executionEpisode,
+  resolveInboxEnvelopeKind,
+  turnBudgetHandoffSettlement,
+} from "@arbor/domain";
 import {
   type AgentLoopStepFence,
   AgentLoopStepStore,
@@ -64,6 +72,8 @@ export interface AgentLoopDriverOptions {
     readonly invocationRefs: ReadonlyArray<string>;
   }) => Effect.Effect<void, ReconciliationEscalationRecorderError>;
   readonly qualificationProbe?: AgentLoopQualificationProbe;
+  /** Optional turn budget override (defaults to `MAX_TURNS`). */
+  readonly maxTurns?: number;
 }
 export const AgentLoopDriverLive = (
   options: AgentLoopDriverOptions = {},
@@ -261,9 +271,12 @@ export const AgentLoopDriverLive = (
           });
           const currentControlBasis = boundModelDecision.currentControlBasis;
 
+          const maxTurns = options.maxTurns ?? MAX_TURNS;
+          let promotedOpenWork = false;
+
           for (
             let turn = firstLogicalStepNo, repairAttempt = firstRepairAttempt;
-            turn < MAX_TURNS;
+            turn < maxTurns;
             turn += 1, repairAttempt = 0
           ) {
             // Only WorkspaceExecution sessions (WorkspacePrimary) own Workspace
@@ -401,13 +414,23 @@ export const AgentLoopDriverLive = (
               progressedSinceBoundary || actionProgression.durableProgress;
             mutatedSinceBoundary =
               mutatedSinceBoundary || actionProgression.mutatingProgress;
+            if (
+              actionProgression.durableProgress &&
+              decodedOutput.toolInvocations.some((invocation) =>
+                isWorkInitiationToolName(invocation.toolName),
+              )
+            ) {
+              promotedOpenWork = true;
+            }
             const observations = actionProgression.observations;
             const finalization = yield* completeAgentLoopStep({
               input,
               decodedOutput,
               observations,
               conversation: modelDecision.conversation === true,
+              ...(promotedOpenWork ? { hasActiveOpenWork: true } : {}),
               turn,
+              maxTurns,
               ...(currentLoopStep === undefined ? {} : { currentLoopStep }),
               ...(loopSteps === undefined ? {} : { loopSteps }),
               ...(loopStepFence === undefined ? {} : { loopStepFence }),
@@ -421,6 +444,14 @@ export const AgentLoopDriverLive = (
             if (finalization._tag === "Settle") {
               return commitSettlementProposal(finalization.settlement);
             }
+          }
+          if (
+            classifyWorkspaceRun({
+              execution: input.execution,
+              ...(promotedOpenWork ? { hasActiveOpenWork: true } : {}),
+            }).handoffOnTurnBudgetExhausted
+          ) {
+            return commitSettlementProposal(turnBudgetHandoffSettlement());
           }
           return {
             _tag: "Failed",

@@ -129,8 +129,12 @@ export const makeProviderAttemptStore = (
       Effect.gen(function* () {
         yield* TransactionScope;
         const rows = yield* run(
-          sql.unsafe<{ observation_json: string; outcome: string }>(
-            "SELECT observation_json, outcome FROM provider_attempts WHERE provider_turn_id = ? AND attempt_no = ?",
+          sql.unsafe<{
+            observation_json: string;
+            outcome: string;
+            transport_metadata_json: string | null;
+          }>(
+            "SELECT observation_json, outcome, transport_metadata_json FROM provider_attempts WHERE provider_turn_id = ? AND attempt_no = ?",
             [providerTurnId, attemptNo],
           ),
         );
@@ -155,9 +159,19 @@ export const makeProviderAttemptStore = (
             safeDiagnostic: "provider-settlement-observation-not-monotonic",
           });
         }
+        const transportMetadataJson =
+          settlement.safeDiagnostic === undefined
+            ? row.transport_metadata_json
+            : JSON.stringify({
+                ...decodeJson<Record<string, unknown>>(
+                  row.transport_metadata_json ?? "{}",
+                  {},
+                ),
+                safeDiagnostic: settlement.safeDiagnostic,
+              });
         yield* run(
           sql.unsafe(
-            "UPDATE provider_attempts SET settled_at = ?, outcome = ?, provider_error_kind = ?, failure_taxonomy_version = ?, observation_json = ?, canonical_event_prefix_json = ?, delivered_position = ?, continuation_checkpoint_json = ?, retry_safety = ?, retry_decision = ?, retry_strategy = ?, retry_reason = ? WHERE provider_turn_id = ? AND attempt_no = ? AND outcome = 'InProgress'",
+            "UPDATE provider_attempts SET settled_at = ?, outcome = ?, provider_error_kind = ?, failure_taxonomy_version = ?, observation_json = ?, canonical_event_prefix_json = ?, delivered_position = ?, continuation_checkpoint_json = ?, retry_safety = ?, retry_decision = ?, retry_strategy = ?, retry_reason = ?, transport_metadata_json = ? WHERE provider_turn_id = ? AND attempt_no = ? AND outcome = 'InProgress'",
             [
               settledAt,
               settlement.outcome,
@@ -173,6 +187,7 @@ export const makeProviderAttemptStore = (
               settlement.retryDecision?.decision ?? null,
               settlement.retryDecision?.strategy ?? null,
               settlement.retryDecision?.reason ?? null,
+              transportMetadataJson,
               providerTurnId,
               attemptNo,
             ],

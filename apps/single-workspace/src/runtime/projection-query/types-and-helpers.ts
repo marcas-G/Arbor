@@ -48,6 +48,7 @@ import {
   type ProjectionIntegrityFailure,
   projectionReadError,
 } from "@arbor/projection-runtime";
+import { sanitizeSafeDiagnostic } from "@arbor/provider-runtime";
 import { Effect, type Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 
@@ -67,10 +68,64 @@ export const recordValue = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
+export const extractSafeDiagnosticFromAttempt = (
+  transportMetadataJson: string | null,
+  providerErrorKind: string | null,
+): string | undefined => {
+  if (transportMetadataJson !== null && transportMetadataJson.length > 0) {
+    try {
+      const parsed = recordValue(JSON.parse(transportMetadataJson));
+      if (parsed !== null && typeof parsed.safeDiagnostic === "string") {
+        const sanitized = sanitizeSafeDiagnostic(parsed.safeDiagnostic);
+        if (sanitized !== undefined) return sanitized;
+      }
+    } catch {
+      // Ignore malformed transport metadata and fall back to error kind.
+    }
+  }
+  return sanitizeSafeDiagnostic(providerErrorKind);
+};
+
+export const loadLatestDiagnosticsByMessage = (
+  sql: Effect.Success<typeof SqlClient>,
+  messageIds: ReadonlyArray<string>,
+) =>
+  Effect.gen(function* () {
+    const diagnostics = new Map<string, string>();
+    if (messageIds.length === 0) return diagnostics;
+    const attemptRows = yield* sql.unsafe<{
+      message_id: string;
+      provider_error_kind: string | null;
+      transport_metadata_json: string | null;
+    }>(
+      `SELECT ca.message_id, pa.provider_error_kind, pa.transport_metadata_json
+       FROM conversation_attempts ca
+       JOIN provider_turns pt ON pt.execution_id = ca.execution_id
+       JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+       WHERE ca.message_id IN (${messageIds.map(() => "?").join(",")})
+         AND pa.outcome IN ('TerminalFailure', 'RetryableFailure', 'TimedOut')
+       ORDER BY ca.attempt_no DESC, pt.created_at DESC, pa.attempt_no DESC`,
+      messageIds,
+    );
+    for (const attemptRow of attemptRows) {
+      if (diagnostics.has(attemptRow.message_id)) continue;
+      const diagnostic = extractSafeDiagnosticFromAttempt(
+        attemptRow.transport_metadata_json,
+        attemptRow.provider_error_kind,
+      );
+      if (diagnostic !== undefined) {
+        diagnostics.set(attemptRow.message_id, diagnostic);
+      }
+    }
+    return diagnostics;
+  });
+
 export const responseStatusOf = (
   row: ConversationJobViewRow,
+  safeDiagnostic?: string,
 ): ConversationResponseStatus | undefined => {
   const revision = Number(row.job_revision ?? 0);
+  const sanitizedDiagnostic = sanitizeSafeDiagnostic(safeDiagnostic);
   switch (row.job_state) {
     case "Queued":
       return { state: "Queued", revision };
@@ -87,6 +142,9 @@ export const responseStatusOf = (
         revision,
         nextEligibleAt: row.next_eligible_at ?? "",
         safeReason: row.attention_reason ?? "Provider 暂时不可用",
+        ...(sanitizedDiagnostic === undefined
+          ? {}
+          : { safeDiagnostic: sanitizedDiagnostic }),
       };
     case "NeedsAttention":
       return {
@@ -94,6 +152,9 @@ export const responseStatusOf = (
         revision,
         reason: row.attention_reason ?? "UnknownFailure",
         canResume: true,
+        ...(sanitizedDiagnostic === undefined
+          ? {}
+          : { safeDiagnostic: sanitizedDiagnostic }),
       };
     case "Answered":
       return {

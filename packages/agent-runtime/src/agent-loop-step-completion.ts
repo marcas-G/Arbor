@@ -1,12 +1,15 @@
+import { classifyWorkspaceRun } from "@arbor/application";
 import type {
   CommandSubmissionContext,
   Execution,
   ExecutionSettlement,
+  WorkId,
 } from "@arbor/domain";
 import {
   conversationResponseEpisode,
   executionEpisode,
   providerTurnInferenceId,
+  turnBudgetHandoffSettlement,
   workEpisode,
 } from "@arbor/domain";
 import type { ModelOutput } from "@arbor/model-context";
@@ -35,7 +38,10 @@ export interface AgentLoopStepCompletionDependencies {
     readonly observation: BoundedObservation;
   }>;
   readonly conversation: boolean;
+  readonly initiatedOpenWorkId?: WorkId;
+  readonly hasActiveOpenWork?: boolean;
   readonly turn: number;
+  readonly maxTurns?: number;
   readonly currentLoopStep?: AgentLoopStepRecord;
   readonly loopSteps?: AgentLoopStepStoreService;
   readonly loopStepFence?: AgentLoopStepFence;
@@ -44,6 +50,16 @@ export interface AgentLoopStepCompletionDependencies {
   readonly now: () => Effect.Effect<string>;
   readonly qualificationProbe?: AgentLoopQualificationProbe;
 }
+
+export const WORK_CONTINUATION_NUDGE_KIND = "work_continuation_nudge" as const;
+
+export const WORK_CONTINUATION_NUDGE_OBSERVATION: BoundedObservation = {
+  text:
+    "Work is still Open; text-only output does not settle a Work. " +
+    "Continue executing tools to make concrete progress, run verification, " +
+    "or explicitly call claim_completion, block_work, or wait_* if the Work is complete or blocked.",
+  truncated: false,
+};
 
 export type AgentLoopStepCompletion =
   | { readonly _tag: "Continue" }
@@ -146,9 +162,23 @@ export const completeAgentLoopStep = (
       }
     }
 
-    // A claimed human message settles on its first text-only answer: one
-    // provider call per response episode (P14/WAVE1 S04).
+    const runPolicy = classifyWorkspaceRun({
+      execution: input.execution,
+      conversation,
+      ...(dependencies.initiatedOpenWorkId === undefined
+        ? {}
+        : { initiatedOpenWorkId: dependencies.initiatedOpenWorkId }),
+      ...(dependencies.hasActiveOpenWork === undefined
+        ? {}
+        : { hasActiveOpenWork: dependencies.hasActiveOpenWork }),
+    });
+
+    // A claimed human message always settles on its first text-only answer
+    // (even if it initiated an Open Work earlier in the turn) so the human
+    // receives their reply and ExecutionScheduler admits the WorkEpisode.
     if (
+      runPolicy.mode === "Conversational" &&
+      runPolicy.settleOnTextOnly &&
       conversation &&
       decodedOutput.toolInvocations.length === 0 &&
       decodedOutput.text.trim().length > 0
@@ -202,6 +232,8 @@ export const completeAgentLoopStep = (
 
     const episode = executionEpisode(input.execution);
     if (
+      runPolicy.mode === "Conversational" &&
+      runPolicy.settleOnTextOnly &&
       episode?._tag === "InboxEpisode" &&
       decodedOutput.toolInvocations.length === 0 &&
       decodedOutput.text.trim().length > 0
@@ -241,7 +273,65 @@ export const completeAgentLoopStep = (
     }
 
     if (
-      turn + 1 < MAX_TURNS &&
+      runPolicy.mode === "GoalDirected" &&
+      runPolicy.nudgeOnTextOnly &&
+      decodedOutput.toolInvocations.length === 0
+    ) {
+      yield* tx.transact(
+        sessions.appendEntry(
+          input.execution.sessionId,
+          {
+            entryKind: "Observation",
+            payload: {
+              source: "Runtime",
+              kind: WORK_CONTINUATION_NUDGE_KIND,
+              observation: WORK_CONTINUATION_NUDGE_OBSERVATION,
+            },
+          },
+          input.context._tag === "ExecutionOrigin"
+            ? sessionFence(input.execution.executionId, input.context)
+            : undefined,
+          causalBinding,
+        ),
+      );
+    }
+
+    const effectiveMaxTurns = dependencies.maxTurns ?? MAX_TURNS;
+    if (
+      runPolicy.mode === "GoalDirected" &&
+      runPolicy.handoffOnTurnBudgetExhausted &&
+      turn + 1 >= effectiveMaxTurns
+    ) {
+      const settlement = turnBudgetHandoffSettlement();
+      if (
+        currentLoopStep !== undefined &&
+        loopSteps !== undefined &&
+        loopStepFence !== undefined &&
+        currentLoopStep.state === "StepEffectsCommitted"
+      ) {
+        yield* tx.transact(
+          loopSteps.transition(
+            {
+              identity: currentLoopStep.identity,
+              expectedRevision: currentLoopStep.revision,
+              expectedState: "StepEffectsCommitted",
+              next: {
+                ...currentLoopStep,
+                state: "SettlementProposed",
+                settlement,
+                revision: currentLoopStep.revision + 1,
+                updatedAt: yield* now(),
+              },
+            },
+            loopStepFence,
+          ),
+        );
+      }
+      return { _tag: "Settle", settlement };
+    }
+
+    if (
+      turn + 1 < effectiveMaxTurns &&
       currentLoopStep !== undefined &&
       loopSteps !== undefined &&
       loopStepFence !== undefined &&

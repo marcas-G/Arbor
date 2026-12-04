@@ -6,4 +6,6 @@ export * from "./recovery-drive.js";
 export * from "./runtime-safety.js";
 export * from "./scheduler.js";
 export * from "./submitted-decision-binding-failure.js";
+export * from "./v2-crash-recovery.js";
 export * from "./wake-consumer.js";
+export * from "./workspace-run-policy.js";

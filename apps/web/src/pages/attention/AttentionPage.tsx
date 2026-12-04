@@ -33,6 +33,7 @@ import { useSession } from "../../session/SessionContext.js";
 import { statusTone } from "../../tokens.js";
 import { EnumBadge, TimeText } from "../../views/shared.js";
 import styles from "./attention.styles.js";
+import { ConversationAttentionActions } from "./ConversationAttentionActions.js";
 
 const SEVERITY_ORDER: ReadonlyArray<string> = ["ActionRequired", "Attention"];
 
@@ -98,6 +99,16 @@ function AttentionInspection({
           row.terminalProviderFailure.failureCode,
           t,
         );
+  const conversationReasonResolved =
+    row.conversationAttention === undefined
+      ? null
+      : resolveEnumLabel(
+          PROVIDER_FAILURE_CODE_MAP,
+          row.conversationAttention.attentionReason,
+          t,
+        );
+  const safeDiagnostic =
+    row.safeDiagnostic ?? row.conversationAttention?.safeDiagnostic;
   const targetWorkspaceName =
     workspaceNames.get(row.targetWorkspaceId) ??
     t("views.workspace.titleFallback");
@@ -203,6 +214,49 @@ function AttentionInspection({
             </div>
           </>
         )}
+        {row.conversationAttention === undefined ||
+        conversationReasonResolved === null ? null : (
+          <>
+            <div>
+              <dt>{t("views.attentionPage.fields.conversationReason")}</dt>
+              <dd>
+                <EnumBadge
+                  label={conversationReasonResolved.label}
+                  raw={conversationReasonResolved.raw}
+                  known={conversationReasonResolved.known}
+                  tone={
+                    conversationReasonResolved.known
+                      ? statusTone(conversationReasonResolved.raw)
+                      : "muted"
+                  }
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>{t("views.attentionPage.fields.messageId")}</dt>
+              <dd>
+                <TechnicalIdChip
+                  id={row.conversationAttention.messageId}
+                  label={t("views.attentionPage.fields.messageId")}
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>{t("views.attentionPage.fields.jobRevision")}</dt>
+              <dd>{row.conversationAttention.jobRevision}</dd>
+            </div>
+          </>
+        )}
+        {safeDiagnostic === undefined || safeDiagnostic.length === 0 ? null : (
+          <div>
+            <dt>{t("views.attentionPage.fields.diagnostic")}</dt>
+            <dd>
+              <code className="block break-all rounded-xs border border-solid border-border/70 bg-surface-subtle/60 px-2 py-1 font-mono text-caption text-foreground">
+                {safeDiagnostic}
+              </code>
+            </dd>
+          </div>
+        )}
         {row.source === "VerifierOrphan" &&
         row.workId !== undefined &&
         row.verificationId !== undefined &&
@@ -243,12 +297,25 @@ function AttentionInspection({
             name: "workspace",
             projectId,
             workspaceId: row.targetWorkspaceId,
-            tab: "overview",
+            tab:
+              row.source === "ConversationNeedsAttention"
+                ? "conversation"
+                : "overview",
           });
         }}
       >
         {t("views.attentionPage.openTargetWorkspace")}
       </Button>
+      {row.source === "ConversationNeedsAttention" &&
+      row.conversationAttention !== undefined ? (
+        <ConversationAttentionActions
+          conversationAttention={row.conversationAttention}
+          projectId={projectId}
+          actor={actor}
+          token={token}
+          onSubmitted={onSubmitted}
+        />
+      ) : null}
       {(() => {
         const selfHealScenario = deriveAttentionSelfHealingScenario(row);
         return selfHealScenario === null ? null : (

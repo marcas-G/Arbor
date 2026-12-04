@@ -354,11 +354,12 @@ describe("@arbor/api-contracts effect/Schema runtime contracts", () => {
     }
   });
 
-  it("exposes 20 canonical attention codes/sources without F18 prefix while keeping deprecated ATTENTION_SOURCES UI-compatible", () => {
-    expect(CANONICAL_ATTENTION_CODES).toHaveLength(20);
+  it("exposes 21 canonical attention codes/sources without F18 prefix while keeping deprecated ATTENTION_SOURCES UI-compatible", () => {
+    expect(CANONICAL_ATTENTION_CODES).toHaveLength(21);
     expect([...CANONICAL_ATTENTION_SOURCES]).toEqual([
       ...CANONICAL_ATTENTION_CODES,
     ]);
+    expect(CANONICAL_ATTENTION_CODES).toContain("ConversationNeedsAttention");
     expect(CANONICAL_ATTENTION_CODES).toContain(
       "VerificationSignalReconciliation",
     );

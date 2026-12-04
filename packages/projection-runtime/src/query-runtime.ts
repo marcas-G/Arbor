@@ -227,6 +227,15 @@ const planView = (
                 ...(row.failureCode === undefined
                   ? {}
                   : { failureCode: row.failureCode }),
+                ...(row.diagnosticSummary === undefined
+                  ? {}
+                  : { safeDiagnostic: row.diagnosticSummary }),
+                ...(row.conversationAttention === undefined
+                  ? {}
+                  : { conversationAttention: row.conversationAttention }),
+                ...(row.availableActions === undefined
+                  ? {}
+                  : { availableActions: row.availableActions }),
                 ...(row.workId === undefined ? {} : { workId: row.workId }),
                 ...(row.verificationId === undefined
                   ? {}

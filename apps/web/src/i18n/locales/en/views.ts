@@ -309,6 +309,8 @@ export const viewsEn: ViewsMessages = {
     readOnlyNote:
       "Attention items are read-only; opening the target workspace does not modify this item.",
     openTargetWorkspace: "Open target workspace",
+    resumeConversation: "Resume response",
+    cancelConversation: "Cancel response",
     unprovable: "Unprovable",
     fields: {
       source: "Source",
@@ -318,6 +320,10 @@ export const viewsEn: ViewsMessages = {
       targetWorkspace: "Target workspace",
       dedupKey: "Deduplication key",
       providerFailure: "Provider failure",
+      diagnostic: "Safe diagnostic",
+      conversationReason: "Failure reason",
+      messageId: "Message",
+      jobRevision: "Job revision",
       workRevision: "Work revision",
       work: "Work",
       verification: "Verification",

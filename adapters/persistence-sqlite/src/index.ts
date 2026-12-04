@@ -59,6 +59,8 @@ export * from "./tool-observation-evidence.js";
 export * from "./tool-observation-replay-attention-facts.js";
 export * from "./tool-reconciliation-store.js";
 export * from "./transaction.js";
+export * from "./v2-migrator.js";
+export * from "./v2-run-store.js";
 export * from "./verification-evidence-snapshot-migration.js";
 export * from "./verification-signal-reconciliation-store.js";
 export * from "./verification-store.js";

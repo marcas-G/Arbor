@@ -26,6 +26,7 @@ import type { buildIntegrityAndBaseReaders } from "./terminal-provider-integrity
 import {
   approvedToolHashFromManifest,
   type ConversationJobViewRow,
+  loadLatestDiagnosticsByMessage,
   type ProjectionQueryServices,
   responseStatusOf,
 } from "./types-and-helpers.js";
@@ -93,6 +94,9 @@ export const buildSecondaryViewDeps = (
       ),
   };
 
+  const loadMessageDiagnostics = (messageIds: ReadonlyArray<string>) =>
+    loadLatestDiagnosticsByMessage(sql, messageIds);
+
   const transcript: TranscriptDeps = {
     listSessionsByWorkspace: (workspaceId) =>
       inTx(
@@ -129,6 +133,15 @@ export const buildSecondaryViewDeps = (
              ORDER BY hm.created_at ASC, hm.message_id ASC`,
             [workspaceId],
           );
+          const diagnosticMessageIds = rows
+            .filter(
+              (row) =>
+                row.job_state === "NeedsAttention" ||
+                row.job_state === "RetryScheduled",
+            )
+            .map((row) => row.message_id);
+          const diagnosticsByMessage =
+            yield* loadMessageDiagnostics(diagnosticMessageIds);
           const turns: Array<{
             kind: "HumanConversationTurn" | "AssistantConversationTurn";
             messageId?: string;
@@ -138,7 +151,10 @@ export const buildSecondaryViewDeps = (
             responseStatus?: ConversationResponseStatus;
           }> = [];
           for (const row of rows) {
-            const responseStatus = responseStatusOf(row);
+            const responseStatus = responseStatusOf(
+              row,
+              diagnosticsByMessage.get(row.message_id),
+            );
             turns.push({
               kind: "HumanConversationTurn",
               messageId: row.message_id,
@@ -249,8 +265,20 @@ export const buildSecondaryViewDeps = (
                    WHERE message_id IN (${messageIds.map(() => "?").join(",")})`,
                   messageIds,
                 );
+          const diagnosticMessageIds = jobRows
+            .filter(
+              (row) =>
+                row.job_state === "NeedsAttention" ||
+                row.job_state === "RetryScheduled",
+            )
+            .map((row) => row.message_id);
+          const diagnosticsByMessage =
+            yield* loadMessageDiagnostics(diagnosticMessageIds);
           const statusByMessage = new Map(
-            jobRows.map((row) => [row.message_id, responseStatusOf(row)]),
+            jobRows.map((row) => [
+              row.message_id,
+              responseStatusOf(row, diagnosticsByMessage.get(row.message_id)),
+            ]),
           );
           const turns = pageRows.reverse().map((row) => {
             if (row.turn_kind === "human") {

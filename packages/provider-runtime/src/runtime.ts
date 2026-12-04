@@ -39,7 +39,11 @@ import {
   parseManifestIdentity,
   semanticOutputVisible,
 } from "./runtime/continuation-evidence.js";
-import { timeoutFailure, unknownFailure } from "./runtime/failures.js";
+import {
+  buildFailedAttemptSettlement,
+  timeoutFailure,
+  unknownFailure,
+} from "./runtime/failures.js";
 import { discoverProviderRecovery } from "./runtime/recovery.js";
 
 export type { ProviderRuntimeConfig } from "./runtime/config.js";
@@ -517,20 +521,12 @@ export const ProviderRuntimeLive = (
                       yield* store.settleAttempt(
                         input.providerTurnId,
                         attemptNo,
-                        {
+                        buildFailedAttemptSettlement({
                           outcome: "TerminalFailure",
-                          providerErrorKind:
-                            failure._tag === "ProviderFailure"
-                              ? failure.kind
-                              : "UnknownProviderFailure",
-                          taxonomyVersion: "phase1-v2",
+                          failure,
                           observation: activeObservation,
-                          ...(activeCheckpoint === null
-                            ? {}
-                            : { continuationCheckpoint: activeCheckpoint }),
-                          canonicalEventPrefixJson:
-                            JSON.stringify(activeEvents),
-                          deliveredPosition: 0,
+                          continuationCheckpoint: activeCheckpoint,
+                          events: activeEvents,
                           retryDecision: {
                             safety: "UnsafeReplay",
                             decision: "Stop",
@@ -538,7 +534,7 @@ export const ProviderRuntimeLive = (
                             reason:
                               "attempt persistence or stream processing failed; fail closed",
                           },
-                        },
+                        }),
                         settledAt,
                       );
                       yield* store.failTurn(input.providerTurnId, settledAt);
@@ -668,18 +664,14 @@ export const ProviderRuntimeLive = (
                 : decision.decision === "Retry"
                   ? "RetryableFailure"
                   : "TerminalFailure";
-              const terminalAttemptSettlement = {
+              const terminalAttemptSettlement = buildFailedAttemptSettlement({
                 outcome,
-                providerErrorKind: attempt.failure.kind,
-                taxonomyVersion: "phase1-v2",
+                failure: attempt.failure,
                 observation: activeObservation,
-                ...(activeCheckpoint === null
-                  ? {}
-                  : { continuationCheckpoint: activeCheckpoint }),
-                canonicalEventPrefixJson: JSON.stringify(activeEvents),
-                deliveredPosition: 0,
+                continuationCheckpoint: activeCheckpoint,
+                events: activeEvents,
                 retryDecision: decision,
-              } as const;
+              });
               if (outcome === "TerminalFailure") {
                 yield* emitProbe({
                   boundary: "RAI-DG02BeforeFinalAttemptSettlementCommit",

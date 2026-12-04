@@ -19,6 +19,7 @@ export const CANONICAL_ATTENTION_CODES = [
   "SubmittedDecisionBindingFailure",
   "TerminalProviderFailure",
   "TerminalProviderFailureIntegrity",
+  "ConversationNeedsAttention",
   "WorkEpisodeBlocked",
   "VerifierOrphan",
   "VacantProducer",
