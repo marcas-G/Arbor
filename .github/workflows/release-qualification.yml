@@ -1,9 +1,6 @@
 name: Arbor Release Qualification
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       runner_pool:

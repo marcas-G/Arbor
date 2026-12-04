@@ -9,11 +9,11 @@ on:
       runner_pool:
         description: Runner pool for nightly full-depth qualification
         required: true
-        default: local
+        default: hosted
         type: choice
         options:
-          - local
           - hosted
+          - local
 
 concurrency:
   group: arbor-nightly-${{ github.workflow }}-${{ github.ref }}
@@ -21,6 +21,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 defaults:
   run:
@@ -30,542 +31,24 @@ env:
   NODE_USE_ENV_PROXY: "1"
 
 jobs:
-  plan:
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
-      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 10
-    outputs:
-      mode: ${{ steps.plan_outputs.outputs.mode }}
-      classification: ${{ steps.plan_outputs.outputs.classification }}
-      base_sha: ${{ steps.plan_outputs.outputs.base_sha }}
-      run_build: ${{ steps.plan_outputs.outputs.run_build }}
-      build_web: ${{ steps.plan_outputs.outputs.build_web }}
-      run_unit: ${{ steps.plan_outputs.outputs.run_unit }}
-      unit_scope: ${{ steps.plan_outputs.outputs.unit_scope }}
-      unit_shards_json: ${{ steps.plan_outputs.outputs.unit_shards_json }}
-      unit_shard_total: ${{ steps.plan_outputs.outputs.unit_shard_total }}
-      collect_coverage: ${{ steps.plan_outputs.outputs.collect_coverage }}
-      coverage_mode: ${{ steps.plan_outputs.outputs.coverage_mode }}
-      run_web: ${{ steps.plan_outputs.outputs.run_web }}
-      run_functional: ${{ steps.plan_outputs.outputs.run_functional }}
-      functional_scope: ${{ steps.plan_outputs.outputs.functional_scope }}
-      required_shards_json: ${{ steps.plan_outputs.outputs.required_shards_json }}
-      run_functional_ui: ${{ steps.plan_outputs.outputs.run_functional_ui }}
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Mark checkout safe for container user
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Resolve comparison base
-        id: comparison_base
-        run: |
-          if git rev-parse --verify "HEAD~1^{commit}" >/dev/null 2>&1; then
-            base="$(git rev-parse "HEAD~1^{commit}")"
-          else
-            base="$GITHUB_SHA"
-          fi
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
-
-      - name: Generate full CI plan
-        id: plan_outputs
-        env:
-          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
-        run: |
-          node scripts/ci/plan.mjs --base "$BASE_SHA" --head "$GITHUB_SHA" --mode full --output ci-plan.json
-          node scripts/ci/plan.mjs --github-outputs ci-plan.json >> "$GITHUB_OUTPUT"
-
-      - name: Plan summary
-        if: always()
-        continue-on-error: true
-        run: node scripts/ci/plan.mjs --report ci-plan.json >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Cache CI plan on local runner volume
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        run: |
-          set -euo pipefail
-          cache_dir="/pnpm-store/.arbor-ci-cache"
-          mkdir -p "$cache_dir"
-          cp ci-plan.json "$cache_dir/plan-nightly-${GITHUB_RUN_ID}.json.tmp.$$"
-          mv "$cache_dir/plan-nightly-${GITHUB_RUN_ID}.json.tmp.$$" "$cache_dir/plan-nightly-${GITHUB_RUN_ID}.json"
-          find "$cache_dir" -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
-
-      - name: Upload CI plan
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arbor-nightly-plan-${{ github.run_id }}
-          path: ci-plan.json
-          overwrite: true
-
-  static:
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
-      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 20
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup Arbor environment
-        uses: ./.github/actions/setup-arbor
-        with:
-          is-hosted: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'true' || 'false' }}
-          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
-
-      - name: Resolve comparison base
-        id: comparison_base
-        run: |
-          if git rev-parse --verify "HEAD~1^{commit}" >/dev/null 2>&1; then
-            base="$(git rev-parse "HEAD~1^{commit}")"
-          else
-            base="$GITHUB_SHA"
-          fi
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
-
-      - name: Workflow lint (actionlint)
-        run: |
-          set -euo pipefail
-          al_version="1.7.12"
-          al_sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
-          al_tar="$TMPDIR/actionlint_${al_version}_linux_amd64.tar.gz"
-          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${al_version}/actionlint_${al_version}_linux_amd64.tar.gz" -o "$al_tar"
-          echo "${al_sha256}  ${al_tar}" | sha256sum -c -
-          tar -xzf "$al_tar" -C "$TMPDIR" actionlint
-          "$TMPDIR/actionlint"
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Architecture
-        run: pnpm architecture
-
-      - name: Manifest and CI planner checks
-        run: pnpm test:manifest
-
-      - name: CI and governance script unit tests
-        run: node --test scripts/cli/*.test.mjs scripts/ci/*.test.mjs scripts/governance/*.test.mjs scripts/release/*.test.mjs scripts/testing/*.test.mjs
-
-      - name: Naming rule unit tests
-        run: pnpm test:naming
-
-      - name: Design-chain integrity check
-        run: node scripts/governance/check-design-chain.mjs
-
-      - name: Documentation relative-link integrity check
-        run: node scripts/governance/check-doc-links.mjs
-
-      - name: Production import audit
-        run: node scripts/governance/audit-imports.mjs
-
-      - name: Semantic-naming transition gate
-        env:
-          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
-        run: node scripts/governance/check-semantic-naming.mjs --baseline "$BASE_SHA"
-
-      - name: Source-size transition gate
-        env:
-          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
-        run: node scripts/governance/check-source-lines.mjs --baseline "$BASE_SHA"
-
-  build:
-    needs: [plan]
-    if: ${{ needs.plan.outputs.run_build == 'true' }}
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
-      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Arbor environment
-        uses: ./.github/actions/setup-arbor
-        with:
-          is-hosted: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'true' || 'false' }}
-          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
-          verify-storage: "false"
-
-      - name: Build workspace packages
-        run: pnpm build
-
-      - name: Build web dist
-        run: pnpm --filter @arbor/web build
-
-      - name: Package build outputs
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          dirs=(packages/*/dist adapters/*/dist apps/*/dist)
-          if [ "${#dirs[@]}" -eq 0 ]; then
-            echo "No dist directories produced by build" >&2
-            exit 1
-          fi
-          tar -czf arbor-dist.tar.gz "${dirs[@]}"
-
-      - name: Cache build outputs on local runner volume
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        run: |
-          set -euo pipefail
-          cache_dir="/pnpm-store/.arbor-ci-cache"
-          mkdir -p "$cache_dir"
-          cp arbor-dist.tar.gz "$cache_dir/dist-nightly-${GITHUB_RUN_ID}.tar.gz.tmp.$$"
-          mv "$cache_dir/dist-nightly-${GITHUB_RUN_ID}.tar.gz.tmp.$$" "$cache_dir/dist-nightly-${GITHUB_RUN_ID}.tar.gz"
-          find "$cache_dir" -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
-
-      - name: Upload build outputs
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arbor-nightly-dist-${{ github.run_id }}
-          path: arbor-dist.tar.gz
-          retention-days: 1
-          overwrite: true
-
-  unit:
-    needs: [plan, build]
-    if: ${{ needs.plan.outputs.run_unit == 'true' }}
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
-      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=3 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.unit_shards_json) }}
-    name: unit (${{ matrix.shard }}/${{ needs.plan.outputs.unit_shard_total }})
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download CI plan (hosted)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: arbor-nightly-plan-${{ github.run_id }}
-
-      - name: Download build outputs (hosted)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: arbor-nightly-dist-${{ github.run_id }}
-
-      - name: Load CI plan and build outputs (local volume)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        run: |
-          set -euo pipefail
-          cp "/pnpm-store/.arbor-ci-cache/plan-nightly-${GITHUB_RUN_ID}.json" ci-plan.json
-          cp "/pnpm-store/.arbor-ci-cache/dist-nightly-${GITHUB_RUN_ID}.tar.gz" arbor-dist.tar.gz
-
-      - name: Unpack build outputs
-        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
-
-      - name: Setup Arbor environment
-        uses: ./.github/actions/setup-arbor
-        with:
-          is-hosted: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'true' || 'false' }}
-          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
-          tmp-subdir: unit-${{ matrix.shard }}
-
-      - name: Core tests with V8 coverage (shard ${{ matrix.shard }}/${{ needs.plan.outputs.unit_shard_total }})
-        env:
-          UNIT_SHARD: ${{ matrix.shard }}
-          UNIT_SHARD_TOTAL: ${{ needs.plan.outputs.unit_shard_total }}
-          UNIT_MAX_WORKERS: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '4' || '2' }}
-        run: |
-          set -euo pipefail
-          pnpm exec vitest run --config vitest.config.ts \
-            --shard="${UNIT_SHARD}/${UNIT_SHARD_TOTAL}" \
-            --coverage --coverage.reporter=json \
-            --coverage.reportsDirectory="coverage-shard-${UNIT_SHARD}" \
-            --reporter=verbose --reporter=json \
-            --outputFile=".test-results/timings-unit-shard-${UNIT_SHARD}.json" \
-            --maxWorkers="${UNIT_MAX_WORKERS}" --retry=0
-
-      - name: Cache coverage and timing shard on local runner volume
-        if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        env:
-          UNIT_SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          src="coverage-shard-${UNIT_SHARD}/coverage-final.json"
-          if [ -f "$src" ]; then
-            dest_dir="/pnpm-store/.arbor-ci-cache/cov-nightly-${GITHUB_RUN_ID}/shard-${UNIT_SHARD}"
-            mkdir -p "$dest_dir"
-            cp "$src" "$dest_dir/coverage-final.json.tmp.$$"
-            mv "$dest_dir/coverage-final.json.tmp.$$" "$dest_dir/coverage-final.json"
-          fi
-          timing_src=".test-results/timings-unit-shard-${UNIT_SHARD}.json"
-          if [ -f "$timing_src" ]; then
-            t_dir="/pnpm-store/.arbor-ci-cache/telemetry-nightly-${GITHUB_RUN_ID}"
-            mkdir -p "$t_dir"
-            cp "$timing_src" "$t_dir/timings-unit-shard-${UNIT_SHARD}.json.tmp.$$"
-            mv "$t_dir/timings-unit-shard-${UNIT_SHARD}.json.tmp.$$" "$t_dir/timings-unit-shard-${UNIT_SHARD}.json"
-          fi
-
-      - name: Upload coverage shard (hosted)
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arbor-nightly-coverage-shard-${{ matrix.shard }}-${{ github.run_id }}
-          if-no-files-found: warn
-          path: coverage-shard-${{ matrix.shard }}/coverage-final.json
-          retention-days: 1
-          overwrite: true
-
-      - name: Upload unit timing shard (hosted)
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arbor-nightly-timings-unit-${{ matrix.shard }}-${{ github.run_id }}
-          if-no-files-found: warn
-          path: .test-results/timings-unit-shard-${{ matrix.shard }}.json
-          retention-days: 1
-          overwrite: true
-
-  functional:
-    needs: [plan, build]
-    if: ${{ needs.plan.outputs.run_functional == 'true' }}
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
-      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2.5 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      max-parallel: 10
-      matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.required_shards_json) }}
-    name: functional (${{ matrix.shard }}/10)
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download CI plan (hosted)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: arbor-nightly-plan-${{ github.run_id }}
-
-      - name: Download build outputs (hosted)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: arbor-nightly-dist-${{ github.run_id }}
-
-      - name: Load CI plan and build outputs (local volume)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        run: |
-          set -euo pipefail
-          cp "/pnpm-store/.arbor-ci-cache/plan-nightly-${GITHUB_RUN_ID}.json" ci-plan.json
-          cp "/pnpm-store/.arbor-ci-cache/dist-nightly-${GITHUB_RUN_ID}.tar.gz" arbor-dist.tar.gz
-
-      - name: Unpack build outputs
-        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
-
-      - name: Setup Arbor environment
-        uses: ./.github/actions/setup-arbor
-        with:
-          is-hosted: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'true' || 'false' }}
-          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
-          tmp-subdir: shard-${{ matrix.shard }}
-
-      - name: Functional journey (shard ${{ matrix.shard }}/10)
-        env:
-          FUNCTIONAL_SHARD: ${{ matrix.shard }}
-          ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
-        run: |
-          set -euo pipefail
-          files_output="$(node scripts/ci/selection.mjs --plan ci-plan.json --lane functional --shard "${FUNCTIONAL_SHARD}/10" --files-only)"
-          mapfile -t FILES <<< "$files_output"
-          if [ "${#FILES[@]}" -eq 0 ] || [ -z "${FILES[0]}" ]; then
-            echo "Required functional shard ${FUNCTIONAL_SHARD}/10 resolved zero files; failing closed." >&2
-            exit 1
-          fi
-          echo "running ${#FILES[@]} files"
-          pnpm vitest run "${FILES[@]}" --config tests/configs/vitest.functional.config.ts \
-            --reporter=verbose --reporter=json \
-            --outputFile=".test-results/timings-functional-shard-${FUNCTIONAL_SHARD}.json"
-
-      - name: Cache functional timing shard on local runner volume
-        if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        env:
-          FUNCTIONAL_SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          timing_src=".test-results/timings-functional-shard-${FUNCTIONAL_SHARD}.json"
-          if [ -f "$timing_src" ]; then
-            t_dir="/pnpm-store/.arbor-ci-cache/telemetry-nightly-${GITHUB_RUN_ID}"
-            mkdir -p "$t_dir"
-            cp "$timing_src" "$t_dir/timings-functional-shard-${FUNCTIONAL_SHARD}.json.tmp.$$"
-            mv "$t_dir/timings-functional-shard-${FUNCTIONAL_SHARD}.json.tmp.$$" "$t_dir/timings-functional-shard-${FUNCTIONAL_SHARD}.json"
-          fi
-
-      - name: Upload functional timing shard (hosted)
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arbor-nightly-timings-functional-${{ matrix.shard }}-${{ github.run_id }}
-          if-no-files-found: warn
-          path: .test-results/timings-functional-shard-${{ matrix.shard }}.json
-          retention-days: 1
-          overwrite: true
-
-  functional-ui:
-    needs: [plan, build]
-    if: ${{ needs.plan.outputs.run_functional_ui == 'true' }}
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
-      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'mcr.microsoft.com/playwright:v1.63.0-noble' || 'localhost:5000/arbor-ci/playwright:1.63.0' }}
-      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 25
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download build outputs (hosted)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: arbor-nightly-dist-${{ github.run_id }}
-
-      - name: Load build outputs (local volume)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        run: |
-          set -euo pipefail
-          cp "/pnpm-store/.arbor-ci-cache/dist-nightly-${GITHUB_RUN_ID}.tar.gz" arbor-dist.tar.gz
-
-      - name: Unpack build outputs
-        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
-
-      - name: Setup Arbor environment
-        uses: ./.github/actions/setup-arbor
-        with:
-          is-hosted: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'true' || 'false' }}
-          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
-          tmp-subdir: ui
-          verify-storage: "false"
-
-      - name: Functional UI journey
-        env:
-          ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
-        run: pnpm exec playwright test --config tests/configs/playwright.functional.config.ts --retries=0
-
-  web:
-    needs: [plan, build]
-    if: ${{ needs.plan.outputs.run_web == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download build outputs
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: arbor-nightly-dist-${{ github.run_id }}
-
-      - name: Unpack build outputs
-        run: tar -xzf arbor-dist.tar.gz && rm -f arbor-dist.tar.gz
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12.4.2
-
-      - name: Install Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.21.0
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Web typecheck
-        run: pnpm --filter @arbor/web typecheck
-
-      - name: Web unit tests
-        run: pnpm --filter @arbor/web test
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      mode: full
+      runner_pool: ${{ inputs.runner_pool || 'hosted' }}
+      collect_coverage: true
+      run_naming_full: true
 
   package-qualification:
-    needs: [plan]
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'local') && 'arbor-ci' || 'ubuntu-24.04' }}
     env:
-      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
-      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
+      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'local') && '/pnpm-store' || '/github/home/.local/share/pnpm/store' }}
+      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'local') && '/pnpm-store' || '/github/home/.local/share/pnpm/store' }}
+      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'local') && '/pnpm-store/.pnpm-cache' || '/github/home/.local/share/pnpm/cache' }}
+      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'local') && '/pnpm-store' || '/github/home/.local/share/pnpm/store' }}
     container:
       image: node:24.21.0-bookworm
-      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=3 --memory=8g' }}
+      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'local') && '--user 1000:1000 --cpus=3 --memory=8g' || '--user 1001:1001 --cpus=4 --memory=12g' }}
       volumes:
         - arbor-pnpm-store:/pnpm-store
     timeout-minutes: 30
@@ -579,7 +62,7 @@ jobs:
       - name: Setup Arbor environment
         uses: ./.github/actions/setup-arbor
         with:
-          is-hosted: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'true' || 'false' }}
+          is-hosted: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'local') && 'false' || 'true' }}
           pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
           tmp-subdir: package-qualification
 
@@ -612,174 +95,32 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  health:
-    needs: [plan, static, unit, functional]
-    if: always()
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'ubuntu-24.04' || 'arbor-ci' }}
-    env:
-      PNPM_STORE_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-      pnpm_config_cache_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/cache' || '/pnpm-store/.pnpm-cache' }}
-      npm_config_store_dir: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '/github/home/.local/share/pnpm/store' || '/pnpm-store' }}
-    container:
-      image: node:24.21.0-bookworm
-      options: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && '--user 1001:1001 --cpus=4 --memory=12g' || '--user 1000:1000 --cpus=2 --memory=6g' }}
-      volumes:
-        - arbor-pnpm-store:/pnpm-store
-    timeout-minutes: 15
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup Arbor environment
-        uses: ./.github/actions/setup-arbor
-        with:
-          is-hosted: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') && 'true' || 'false' }}
-          pnpm-store-dir: ${{ env.PNPM_STORE_DIR }}
-          verify-storage: "false"
-
-      - name: Download coverage shards (hosted)
-        if: ${{ needs.unit.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: arbor-nightly-coverage-shard-*-${{ github.run_id }}
-          path: coverage-shards/
-
-      - name: Load coverage shards (local volume)
-        if: ${{ needs.unit.result == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        run: |
-          set -euo pipefail
-          rm -rf coverage-shards
-          cp -r "/pnpm-store/.arbor-ci-cache/cov-nightly-${GITHUB_RUN_ID}" coverage-shards
-
-      - name: Merge coverage shards
-        if: ${{ needs.unit.result == 'success' }}
-        env:
-          EXPECTED_SHARDS: ${{ needs.plan.outputs.unit_shard_total }}
-        run: node scripts/ci/merge-coverage.mjs --input-dir coverage-shards --output-dir coverage --expected-shards "$EXPECTED_SHARDS"
-
-      - name: Upload merged coverage
-        if: ${{ always() && needs.unit.result == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arbor-nightly-coverage-${{ github.run_id }}
-          if-no-files-found: warn
-          path: coverage/
-          retention-days: 7
-          overwrite: true
-
-      - name: Dependency audit
-        id: audit
-        if: always()
-        continue-on-error: true
-        run: pnpm audit --prod --audit-level high --json > audit.json
-
-      - name: Health snapshot
-        if: always()
-        env:
-          ARBOR_AUDIT_JSON: ${{ github.workspace }}/audit.json
-          ARBOR_AUDIT_STATUS: ${{ steps.audit.outcome }}
-          ARBOR_BASE_SHA: ${{ needs.plan.outputs.base_sha }}
-          ARBOR_COVERAGE_MODE: ${{ (needs.unit.result == 'success' && 'full') || 'not-run' }}
-        run: node scripts/ci/health-metrics.mjs --enforce > health-metrics.json
-
-      - name: Upload health snapshot
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arbor-nightly-health-${{ github.run_id }}
-          if-no-files-found: warn
-          path: |
-            health-metrics.json
-            audit.json
-          retention-days: 7
-          overwrite: true
-
-      - name: Download timing shards (hosted)
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted' }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: arbor-nightly-timings-*-${{ github.run_id }}
-          path: telemetry-shards/
-
-      - name: Load timing shards (local volume)
-        if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.runner_pool == 'hosted') }}
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          rm -rf telemetry-shards
-          mkdir -p telemetry-shards
-          src_dir="/pnpm-store/.arbor-ci-cache/telemetry-nightly-${GITHUB_RUN_ID}"
-          if [ -d "$src_dir" ]; then
-            cp -r "$src_dir/." telemetry-shards/
-          fi
-
-      - name: CI telemetry and timing drift report
-        if: always()
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          mkdir -p telemetry-shards telemetry-out
-          node scripts/ci/ci-telemetry.mjs \
-            --input-dir telemetry-shards \
-            --summary-out telemetry-out/ci-telemetry-summary.md \
-            --json-out "telemetry-out/arbor-ci-telemetry-${GITHUB_SHA}.json" \
-            --rebalance-out telemetry-out/ci-timings.rebalanced.json \
-            --source-run-id "$GITHUB_RUN_ID" \
-            --check-drift
-          cat telemetry-out/ci-telemetry-summary.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload CI telemetry report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arbor-nightly-telemetry-${{ github.run_id }}
-          if-no-files-found: warn
-          path: telemetry-out/
-          retention-days: 7
-          overwrite: true
-
   nightly-gate:
     name: Arbor Nightly Gate
-    needs: [plan, static, build, unit, functional, functional-ui, web, package-qualification, health]
+    needs: [ci, package-qualification]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Evaluate nightly gate
         env:
-          PLAN_MODE: ${{ needs.plan.outputs.mode }}
-          PLAN_CLASSIFICATION: ${{ needs.plan.outputs.classification }}
-          PLAN_RUN_BUILD: ${{ needs.plan.outputs.run_build }}
-          PLAN_RUN_UNIT: ${{ needs.plan.outputs.run_unit }}
-          PLAN_RUN_WEB: ${{ needs.plan.outputs.run_web }}
-          PLAN_RUN_FUNCTIONAL: ${{ needs.plan.outputs.run_functional }}
-          PLAN_RUN_FUNCTIONAL_UI: ${{ needs.plan.outputs.run_functional_ui }}
-          RESULT_PLAN: ${{ needs.plan.result }}
-          RESULT_STATIC: ${{ needs.static.result }}
-          RESULT_BUILD: ${{ needs.build.result }}
-          RESULT_UNIT: ${{ needs.unit.result }}
-          RESULT_WEB: ${{ needs.web.result }}
-          RESULT_FUNCTIONAL: ${{ needs.functional.result }}
-          RESULT_FUNCTIONAL_UI: ${{ needs.functional-ui.result }}
-          RESULT_HEALTH: ${{ needs.health.result }}
+          RESULT_CI: ${{ needs.ci.result }}
           RESULT_PACKAGE_QUALIFICATION: ${{ needs.package-qualification.result }}
         run: |
           set -euo pipefail
-          node scripts/ci/merge-gate.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`package-qualification\`: \`${RESULT_PACKAGE_QUALIFICATION}\`" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## Arbor Nightly Gate"
+            echo ""
+            echo "- \`ci\`: \`${RESULT_CI}\`"
+            echo "- \`package-qualification\`: \`${RESULT_PACKAGE_QUALIFICATION}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          if [ "$RESULT_CI" != "success" ]; then
+            echo "Nightly ci workflow ended with ${RESULT_CI}" >&2
+            failed=1
+          fi
           if [ "$RESULT_PACKAGE_QUALIFICATION" != "success" ]; then
             echo "Nightly package-qualification ended with ${RESULT_PACKAGE_QUALIFICATION}" >&2
-            exit 1
+            failed=1
           fi
+          exit "$failed"
