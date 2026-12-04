@@ -151,6 +151,8 @@ export const ATTENTION_SOURCE_MAP = {
   TerminalProviderFailure: "views.attentionSource.TerminalProviderFailure",
   TerminalProviderFailureIntegrity:
     "views.attentionSource.TerminalProviderFailureIntegrity",
+  ConversationNeedsAttention:
+    "views.attentionSource.ConversationNeedsAttention",
   VerifierOrphan: "views.attentionSource.VerifierOrphan",
   VacantProducer: "views.attentionSource.VacantProducer",
 } as const satisfies Record<AttentionSource, MessageKey>;

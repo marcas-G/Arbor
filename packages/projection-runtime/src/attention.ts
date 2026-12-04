@@ -9,6 +9,7 @@ import type {
   ReadmissionGateIntegrityFailure,
   TerminalProviderFailureKind,
 } from "@arbor/ports";
+import type { ConversationAttentionProjection } from "./attention-loader/types.js";
 
 // --- P10 `02` §1 frozen vocabulary ---
 
@@ -37,6 +38,7 @@ export type AttentionSource =
   | "VerificationSignalReconciliation"
   | "TerminalProviderFailure"
   | "TerminalProviderFailureIntegrity"
+  | "ConversationNeedsAttention"
   | "WorkEpisodeBlocked"
   | "VerifierOrphan"
   | "WaitingOnVacantProducer";
@@ -75,11 +77,18 @@ export interface AttentionRow {
    * (vacant producer) have no event timestamp and render null. */
   readonly occurredAt: string | null;
   readonly failureCode?: string;
+  readonly diagnosticSummary?: string;
   /** Present only for VerifierOrphan; preserves the exact Work/Verification
    * target for a possible human retry command. */
   readonly workId?: WorkId;
   readonly verificationId?: string;
   readonly targetWorkRevision?: number;
+  readonly conversationAttention?: ConversationAttentionProjection;
+  readonly availableActions?: ReadonlyArray<
+    | "RetryVerification"
+    | "ResumeConversationResponse"
+    | "CancelConversationResponse"
+  >;
   readonly terminalProviderFailure?:
     | {
         readonly kind: "TerminalProviderFailure";

@@ -11,6 +11,7 @@ import { loadAttentionFacts } from "./load-facts.js";
 import { activeWorkBoundExecutions } from "./source-bindings.js";
 import type {
   AttentionReadDeps,
+  ConversationNeedsAttentionReadFact,
   TerminalProviderFailureReadFact,
 } from "./types.js";
 
@@ -286,6 +287,45 @@ const applyRuntimeAndSandboxProjectedRows = (
     return rows;
   });
 
+const mapConversationNeedsAttentionRow = (
+  fact: ConversationNeedsAttentionReadFact,
+): AttentionRow => ({
+  source: "ConversationNeedsAttention" as const,
+  severity: "ActionRequired" as const,
+  targetWorkspaceId: fact.workspaceId,
+  dedupKey: `conversation-needs-attention:${fact.messageId}`,
+  summary: `Conversation response requires attention (${fact.attentionReason}). Review the diagnostic, then resume or cancel the response.`,
+  occurredAt: fact.occurredAt,
+  failureCode: fact.attentionReason,
+  ...(fact.safeDiagnostic === undefined
+    ? {}
+    : { diagnosticSummary: fact.safeDiagnostic }),
+  conversationAttention: {
+    messageId: fact.messageId,
+    jobRevision: fact.jobRevision,
+    attentionReason: fact.attentionReason,
+    canResume: true,
+    canCancel: true,
+    ...(fact.safeDiagnostic === undefined
+      ? {}
+      : { safeDiagnostic: fact.safeDiagnostic }),
+  },
+  availableActions: [
+    "ResumeConversationResponse",
+    "CancelConversationResponse",
+  ] as const,
+});
+
+const compareConversationAttentionFacts = (
+  left: ConversationNeedsAttentionReadFact,
+  right: ConversationNeedsAttentionReadFact,
+): number => {
+  if (left.occurredAt !== right.occurredAt) {
+    return left.occurredAt > right.occurredAt ? -1 : 1;
+  }
+  return left.messageId.localeCompare(right.messageId);
+};
+
 /** Attention view entry: pure function of canonical state + journal —
  * load facts, derive deduplicated rows (P10 `02` §3). Zero canonical
  * mutation; disposition of any row is a human/parent governance command. */
@@ -328,6 +368,15 @@ export const deriveProjectAttention = (
             row.source !== "TerminalProviderFailureIntegrity",
         ),
         ...failures.map(mapTerminalProviderFailureRow),
+      ];
+    }
+    if (deps.listConversationNeedsAttention !== undefined) {
+      const conversationRows = [
+        ...(yield* deps.listConversationNeedsAttention(projectId)),
+      ].sort(compareConversationAttentionFacts);
+      rows = [
+        ...rows.filter((row) => row.source !== "ConversationNeedsAttention"),
+        ...conversationRows.map(mapConversationNeedsAttentionRow),
       ];
     }
     return rows;

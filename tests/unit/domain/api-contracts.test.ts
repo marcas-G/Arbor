@@ -335,7 +335,7 @@ describe("Problem DTO vocabulary (DID 10.5)", () => {
 });
 
 describe("per-view DTO cores (05 §1 frozen shapes)", () => {
-  it("attention fact sources preserve legacy ATTENTION_SOURCES UI compatibility while exporting 20 canonical sources", () => {
+  it("attention fact sources preserve legacy ATTENTION_SOURCES UI compatibility while exporting 21 canonical sources", () => {
     expect([...ATTENTION_SOURCES]).toEqual([
       "DependencyUnfulfillable",
       "Deadlock",
@@ -352,6 +352,7 @@ describe("per-view DTO cores (05 §1 frozen shapes)", () => {
       "F18VerificationSignalReconciliation",
       "TerminalProviderFailure",
       "TerminalProviderFailureIntegrity",
+      "ConversationNeedsAttention",
       "VerifierOrphan",
       "VacantProducer",
     ]);
@@ -362,7 +363,7 @@ describe("per-view DTO cores (05 §1 frozen shapes)", () => {
     expect(legacyActivation).toBe("WorkspaceResourceActivationPending");
     expect(legacyReconciliation).toBe("F18VerificationSignalReconciliation");
 
-    expect(CANONICAL_ATTENTION_SOURCES).toHaveLength(20);
+    expect(CANONICAL_ATTENTION_SOURCES).toHaveLength(21);
     expect([...CANONICAL_ATTENTION_SOURCES]).toEqual([
       ...CANONICAL_ATTENTION_CODES,
     ]);
@@ -384,6 +385,7 @@ describe("per-view DTO cores (05 §1 frozen shapes)", () => {
       "SubmittedDecisionBindingFailure",
       "TerminalProviderFailure",
       "TerminalProviderFailureIntegrity",
+      "ConversationNeedsAttention",
       "WorkEpisodeBlocked",
       "VerifierOrphan",
       "VacantProducer",

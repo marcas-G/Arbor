@@ -1,4 +1,8 @@
-import { InputPromotionService } from "@arbor/application";
+import {
+  classifyWorkspaceRun,
+  InputPromotionService,
+  isWorkInitiationToolName,
+} from "@arbor/application";
 import type { AgentExecutionState, Execution, WakeReason } from "@arbor/domain";
 import { executionEpisode, turnBudgetHandoffSettlement } from "@arbor/domain";
 import {
@@ -261,6 +265,7 @@ export const AgentLoopDriverLive = (
           const currentControlBasis = boundModelDecision.currentControlBasis;
 
           const maxTurns = options.maxTurns ?? MAX_TURNS;
+          let promotedOpenWork = false;
 
           for (
             let turn = firstLogicalStepNo, repairAttempt = firstRepairAttempt;
@@ -393,12 +398,21 @@ export const AgentLoopDriverLive = (
             currentLoopStep = actionProgression.loopStep;
             progressedSinceBoundary =
               progressedSinceBoundary || actionProgression.durableProgress;
+            if (
+              actionProgression.durableProgress &&
+              decodedOutput.toolInvocations.some((invocation) =>
+                isWorkInitiationToolName(invocation.toolName),
+              )
+            ) {
+              promotedOpenWork = true;
+            }
             const observations = actionProgression.observations;
             const finalization = yield* completeAgentLoopStep({
               input,
               decodedOutput,
               observations,
               conversation: modelDecision.conversation === true,
+              ...(promotedOpenWork ? { hasActiveOpenWork: true } : {}),
               turn,
               maxTurns,
               ...(currentLoopStep === undefined ? {} : { currentLoopStep }),
@@ -415,7 +429,12 @@ export const AgentLoopDriverLive = (
               return commitSettlementProposal(finalization.settlement);
             }
           }
-          if (executionEpisode(input.execution)?._tag === "WorkEpisode") {
+          if (
+            classifyWorkspaceRun({
+              execution: input.execution,
+              ...(promotedOpenWork ? { hasActiveOpenWork: true } : {}),
+            }).handoffOnTurnBudgetExhausted
+          ) {
             return commitSettlementProposal(turnBudgetHandoffSettlement());
           }
           return {

@@ -127,6 +127,25 @@ export type TerminalProviderFailureReadFact =
   | TerminalProviderFailureAttentionFact
   | TerminalProviderFailureIntegrityAttentionFact;
 
+export interface ConversationNeedsAttentionReadFact {
+  readonly projectId: ProjectId;
+  readonly workspaceId: WorkspaceId;
+  readonly messageId: string;
+  readonly jobRevision: number;
+  readonly attentionReason: string;
+  readonly safeDiagnostic?: string;
+  readonly occurredAt: string;
+}
+
+export interface ConversationAttentionProjection {
+  readonly messageId: string;
+  readonly jobRevision: number;
+  readonly attentionReason: string;
+  readonly canResume: boolean;
+  readonly canCancel: boolean;
+  readonly safeDiagnostic?: string;
+}
+
 /** Read faces the Attention read-model derives from (read-only over
  * canonical tables + journal; injected — the package itself owns no
  * storage and never writes). */
@@ -276,6 +295,12 @@ export interface AttentionReadDeps {
     projectId: ProjectId,
   ) => Effect.Effect<
     ReadonlyArray<SandboxPolicyDecisionRequiredProjectionRow>,
+    ProjectionReadError
+  >;
+  readonly listConversationNeedsAttention?: (
+    projectId: ProjectId,
+  ) => Effect.Effect<
+    ReadonlyArray<ConversationNeedsAttentionReadFact>,
     ProjectionReadError
   >;
 }
