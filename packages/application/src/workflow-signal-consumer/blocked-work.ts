@@ -506,11 +506,16 @@ export const applyBlockedWorkEpisodeAtomically = (
     const parentWorkspaceId = owner.value.parentWorkspaceId;
     let parentSequence: number | null = null;
     if (parentWorkspaceId !== null) {
+      const firstDenial = result.failedActionRefs[0]?.terminalDenial;
+      const cognitiveDetail =
+        firstDenial?._tag === "CognitiveEscalation"
+          ? ` (${firstDenial.category}) — Tried: ${firstDenial.triedSummary}`
+          : "";
       yield* deps.inbox.admitUpsertSequenced({
         recipientWorkspaceId: parentWorkspaceId,
         entryKey: executionId,
         kind: "WorkBlocked",
-        summary: `Child Work ${result.workId} is blocked: ${result.request}`,
+        summary: `Child Work ${result.workId} is blocked${cognitiveDetail}: ${result.request}`,
         correlationId: result.blockerId,
         admittedAt: event.occurredAt,
       });

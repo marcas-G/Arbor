@@ -18,7 +18,20 @@ export const WAIT_SCHEMA = JSON.stringify({
       minLength: 1,
       maxLength: 2000,
       description:
-        "Required when disposition is Blocked. Explain the specific change or evidence needed; the Runtime binds the exact denied actions and wake conditions.",
+        "Required when disposition is Blocked. Explain the specific change, decision, or permission needed.",
+    },
+    blockerCategory: {
+      type: "string",
+      enum: ["AuthorityBlocked", "ContractConflict", "TrialExhausted"],
+      description:
+        "Optional when disposition is Blocked. Use AuthorityBlocked (default) after a tool permission/sandbox denial, ContractConflict when requirements/interfaces conflict, or TrialExhausted after multiple distinct local approaches failed.",
+    },
+    triedSummary: {
+      type: "string",
+      minLength: 1,
+      maxLength: 2000,
+      description:
+        "Required when blockerCategory is ContractConflict or TrialExhausted: summarize the conflicting evidence or the distinct approaches already tried and falsified.",
     },
     waitSpec: {
       type: "object",
@@ -206,6 +219,11 @@ export const ACCEPT_RESULT_SCHEMA = JSON.stringify({
   required: ["resultRef"],
   properties: {
     resultRef: { type: "string", pattern: "^rref_" },
+    allowOutOfScopeIntegration: {
+      type: "boolean",
+      description:
+        "Set true only after explicit review when integrating Child changes outside its assigned ResponsibilityScope (bounded by Parent's own scope ceiling).",
+    },
   },
 });
 

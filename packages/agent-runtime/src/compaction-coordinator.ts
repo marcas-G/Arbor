@@ -176,7 +176,7 @@ export const runSummaryCompaction = (
         {
           slotId: "compaction",
           authorityRole: "A0",
-          text: "Produce a compact continuation summary preserving objective, constraints, decisions, progress, blockers, next actions, and relevant references.",
+          text: "Produce a compact continuation summary preserving objective, constraints, decisions, falsified hypotheses/failed trial approaches and why they failed (so rejected dead ends are not retried), progress, blockers, next actions, and relevant references.",
         },
         ...(input.pinnedInstructions ?? []),
       ],

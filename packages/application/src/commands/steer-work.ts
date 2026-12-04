@@ -7,6 +7,7 @@ import {
   type WorkspaceId,
 } from "@arbor/domain";
 import type {
+  ExecutionRepositoryService,
   InboxProjectionStoreService,
   PendingDomainEvent,
   WorkBlockerStoreService,
@@ -22,6 +23,11 @@ import {
   isHumanOriginatedPrincipal,
 } from "../human-intervention.js";
 import { invalidVerificationMissionReason } from "../verification-mission-validation.js";
+import type { ChildWorkspaceBaselineSynchronizer } from "./assign-work.js";
+import {
+  authorizeParentWorkspaceOrigin,
+  syncChildBaselineFromParent,
+} from "./assign-work-helpers.js";
 
 /** P6 `04` §2. Human steer payload; the guidance ContentRef enters the
  * target Workspace Inbox (bounded view), never a Session write. The base
@@ -77,6 +83,7 @@ export interface SteerWorkDependencies {
   >;
   /** Optional WorkspaceRepository used to verify ParentWorkspace steer authority. */
   readonly workspaces?: Pick<WorkspaceRepositoryService, "findById">;
+  readonly executions?: Pick<ExecutionRepositoryService, "findById">;
   /** Omitted only by legacy P6 test fixtures; production composition wires the P52-backed store. */
   readonly revisions?: Pick<WorkContractRevisionRepositoryService, "append">;
   readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert"> &
@@ -85,6 +92,7 @@ export interface SteerWorkDependencies {
     WorkBlockerStoreService,
     "listByWorkRevision" | "supersede"
   >;
+  readonly isolationSynchronizer?: ChildWorkspaceBaselineSynchronizer;
 }
 
 export const makeSteerWorkHandler = (
@@ -121,40 +129,20 @@ export const makeSteerWorkHandler = (
       }
       const isHumanPrincipal = isHumanOriginatedPrincipal(context.principal);
       if (payload.provenance.source === "ParentWorkspace") {
-        const parentId = payload.provenance.parentWorkspaceId;
-        if (parentId === payload.workspaceId) {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason:
-              "SteerWork ParentWorkspace provenance cannot target the same workspace",
-          });
-        }
-        const expectedParentPrincipal = `workspace:${parentId}`;
-        if (
-          !isHumanPrincipal &&
-          context.principal !== expectedParentPrincipal
-        ) {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason:
-              "SteerWork ParentWorkspace requires parent workspace or human principal",
-          });
-        }
-        if (dependencies.workspaces !== undefined) {
-          const targetWs = yield* dependencies.workspaces.findById(
-            payload.workspaceId,
-          );
-          if (
-            Option.isNone(targetWs) ||
-            targetWs.value.parentWorkspaceId !== parentId
-          ) {
-            return commandErr({
-              _tag: "AuthorityDenied",
-              reason:
-                "SteerWork ParentWorkspace provenance must match the target workspace's direct parent",
-            });
-          }
-        }
+        const authErr = yield* authorizeParentWorkspaceOrigin({
+          commandLabel: "SteerWork",
+          projectId: envelope.projectId,
+          targetWorkspaceId: payload.workspaceId,
+          parentId: payload.provenance.parentWorkspaceId,
+          context,
+          ...(dependencies.workspaces === undefined
+            ? {}
+            : { workspaces: dependencies.workspaces }),
+          ...(dependencies.executions === undefined
+            ? {}
+            : { executions: dependencies.executions }),
+        });
+        if (authErr !== null) return authErr;
       } else if (!isHumanPrincipal) {
         return commandErr({
           _tag: "AuthorityDenied",
@@ -311,10 +299,13 @@ export const makeSteerWorkHandler = (
         );
       }
 
-      // BE-P1-04: Non-invalidating DirectionGuidance preserves WorkRevision and
-      // does not supersede open blockers. Only revision-advancing steers
-      // (ContractAmendment and legacy v1 guidance) supersede prior blockers.
-      if (revisionAdvanced && dependencies.blockers !== undefined) {
+      // BE-P1-04: Non-invalidating Human DirectionGuidance preserves WorkRevision
+      // and does not supersede open blockers. Revision-advancing steers and
+      // direct ParentWorkspace guidance resolve/supersede open child blockers.
+      if (
+        dependencies.blockers !== undefined &&
+        (revisionAdvanced || payload.provenance.source === "ParentWorkspace")
+      ) {
         const currentBlockers = yield* dependencies.blockers.listByWorkRevision(
           payload.workId,
           work.revision,
@@ -341,6 +332,22 @@ export const makeSteerWorkHandler = (
         }
       }
 
+      if (
+        dependencies.workspaces !== undefined &&
+        dependencies.isolationSynchronizer !== undefined
+      ) {
+        const targetWorkspace = yield* dependencies.workspaces.findById(
+          payload.workspaceId,
+        );
+        if (Option.isSome(targetWorkspace)) {
+          yield* syncChildBaselineFromParent(
+            dependencies.workspaces,
+            dependencies.isolationSynchronizer,
+            targetWorkspace.value,
+          );
+        }
+      }
+
       // P6 `04` §3: admission goes to the target Workspace Inbox only —
       // never a Session write. Promotion semantics belong to the next task.
       const inboxEntry = {
@@ -350,18 +357,26 @@ export const makeSteerWorkHandler = (
           : `steer:${payload.workId}:${next.revision}:${envelope.commandId}`,
         kind:
           payload.provenance.source === "ParentWorkspace"
-            ? "Message"
-            : "HumanInput",
+            ? ("Message" as const)
+            : ("HumanInput" as const),
+        ...(payload.provenance.source === "ParentWorkspace"
+          ? {
+              envelopeKind:
+                operation.kind === "ContractAmendment"
+                  ? ("Review" as const)
+                  : ("Guide" as const),
+            }
+          : {}),
         summary:
           operation.kind === "DirectionGuidance"
             ? `${effectiveSeverity} steer: ${operation.guidance}`
-            : `${effectiveSeverity} contract amendment: ${operation.amendment.objective}`,
+            : payload.provenance.source === "ParentWorkspace" &&
+                operation.amendment.constraints.length > 0
+              ? `${effectiveSeverity} parent rework: ${operation.amendment.constraints[operation.amendment.constraints.length - 1]}`
+              : `${effectiveSeverity} contract amendment: ${operation.amendment.objective}`,
         admittedAt: envelope.issuedAt,
-      } as const;
-      if (
-        dependencies.blockers !== undefined &&
-        dependencies.inbox.admitUpsertSequenced !== undefined
-      ) {
+      };
+      if (dependencies.inbox.admitUpsertSequenced !== undefined) {
         yield* dependencies.inbox.admitUpsertSequenced(inboxEntry);
       } else {
         yield* dependencies.inbox.admitUpsert(inboxEntry);

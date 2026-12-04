@@ -103,7 +103,10 @@ export const makeControlToolRegistry = (
   handlers: ReadonlyArray<AgentActionHandler> = [],
 ): ControlToolRegistryService => {
   const blockedWorkEpisodeEnabled = handlers.some(
-    (handler) => handler.action === "ResolveWorkBlocker",
+    (handler) =>
+      handler.action === "ResolveWorkBlocker" ||
+      handler.action === "GuideChild" ||
+      handler.action === "Escalate",
   );
   const defaultWaitHandler: AgentActionHandler = {
     action: "Wait",
@@ -137,6 +140,12 @@ export const makeControlToolRegistry = (
         return Effect.succeed({
           _tag: "BlockedWorkEpisodeRequest",
           request: action.request,
+          ...(action.blockerCategory === undefined
+            ? {}
+            : { blockerCategory: action.blockerCategory }),
+          ...(action.triedSummary === undefined
+            ? {}
+            : { triedSummary: action.triedSummary }),
         });
       }
       return Effect.succeed({
@@ -158,9 +167,42 @@ export const makeControlToolRegistry = (
   // without injecting repositories or product semantics into this package.
   const waitHandler =
     handlers.find((handler) => handler.action === "Wait") ?? defaultWaitHandler;
+  const defaultEscalateHandler: AgentActionHandler = {
+    action: "Escalate",
+    handle: ({ action, execution }) => {
+      if (action._tag !== "Escalate") {
+        return Effect.fail({
+          _tag: "AgentActionOperationalFailure",
+          operation: "ControlRegistry.EscalateDispatch",
+          cause: "Escalate handler received a different AgentAction",
+        });
+      }
+      if (workEpisode(execution) === null) {
+        return Effect.fail({
+          _tag: "AgentActionRejected",
+          code: "action/not-applicable",
+          safeMessage:
+            "escalate requires an active child WorkEpisode to register a durable escalation blocker",
+          correction: "ChooseAlternative",
+        });
+      }
+      return Effect.succeed({
+        _tag: "BlockedWorkEpisodeRequest",
+        request: `[W2W Escalate:${action.category}] ${action.summary}`,
+        blockerCategory: action.category,
+        triedSummary: action.triedSummary,
+      });
+    },
+  };
+  const escalateHandler =
+    handlers.find((handler) => handler.action === "Escalate") ??
+    defaultEscalateHandler;
   const allHandlers = [
     waitHandler,
-    ...handlers.filter((handler) => handler.action !== "Wait"),
+    escalateHandler,
+    ...handlers.filter(
+      (handler) => handler.action !== "Wait" && handler.action !== "Escalate",
+    ),
   ];
   const handlerMap = new Map(
     allHandlers.map((handler) => [handler.action, handler] as const),
@@ -185,6 +227,10 @@ export const makeControlToolRegistry = (
     "core.control.deliver": "Deliver",
     "core.control.record-verification-evidence": "RecordVerificationEvidence",
     "core.control.conclude-verification": "ConcludeVerification",
+    "core.control.guide-child": "GuideChild",
+    "core.control.review-delivery": "ReviewDelivery",
+    "core.control.cancel-child-work": "CancelChildWork",
+    "core.control.escalate": "Escalate",
   };
   const registered = allDefinitions.filter((tool) => {
     const action = definitionAction[tool.stableId];

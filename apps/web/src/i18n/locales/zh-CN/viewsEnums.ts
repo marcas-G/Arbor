@@ -171,6 +171,12 @@ export const viewsEnumsZhCN: ViewsEnumMessages = {
     ProcessExecutionDisabled: "进程执行已禁用",
     NativeOsTupleUnavailable: "原生系统沙箱不可用",
     HandlerRejected: "处理器拒绝执行",
+    CognitiveEscalation: "认知与方案上报",
+    NeedClarification: "需要澄清需求",
+    NeedDecision: "需要上级决策",
+    NeedAuthority: "需要授权/权限",
+    ContractConflict: "契约或接口冲突",
+    TrialExhausted: "局部试错方案已穷尽",
   },
   sideEffect: {
     ReadOnly: "只读操作",

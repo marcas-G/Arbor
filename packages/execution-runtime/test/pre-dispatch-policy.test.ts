@@ -2,6 +2,7 @@ import {
   CommandId,
   type Execution,
   ExecutionId,
+  type InboxEntry,
   ProjectId,
   parse,
   SessionId,
@@ -13,9 +14,12 @@ import {
 import {
   type ClockService,
   type CurrentSandboxAuthoritySnapshotPortService,
+  ExecutionScheduler,
+  InboxProjectionStore,
   type SandboxPolicyDecisionStoreService,
   type SandboxProviderUnavailableStoreService,
   type TransactionPortService,
+  TransactionScope,
   WorkspaceSandboxPolicyBindingPort,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
@@ -272,5 +276,97 @@ describe("checkExecutionPolicyBeforeDispatch (BE-P0-09)", () => {
 
     expect(result).toBeUndefined();
     expect(ensureForExecution).toHaveBeenCalledOnce();
+  });
+
+  it("emits deduplicated sequenced W2W Alert and wakes Parent when child execution hits RecoveryBlocked", async () => {
+    const parentId = parse(WorkspaceId)(
+      "ws_018f2b3c-4d5e-7abc-8def-0123456789b1",
+    );
+    const tx: TransactionPortService = {
+      transact: (eff) =>
+        eff.pipe(
+          Effect.provideService(TransactionScope, { session: {} as never }),
+        ),
+    };
+    const clock: ClockService = {
+      now: () => Effect.succeed(now),
+    };
+    const admitted: Array<InboxEntry> = [];
+    const seenKeys = new Set<string>();
+    const reevaluated: Array<{
+      readonly workspaceId: WorkspaceId;
+      readonly reason: unknown;
+    }> = [];
+
+    const runCheck = () =>
+      checkExecutionPolicyBeforeDispatch(
+        execution,
+        executionId,
+        tx,
+        clock,
+        Option.some({
+          findPendingByExecution: () =>
+            Effect.succeed(
+              Option.some({
+                _tag: "SandboxPolicyRequirementV1" as const,
+              }),
+            ),
+        } as never),
+        Option.none(),
+        Option.none(),
+        Option.none(),
+        Option.some({
+          findById: () =>
+            Effect.succeed(
+              Option.some({
+                workspaceId,
+                parentWorkspaceId: parentId,
+                name: "child-ws",
+              } as never),
+            ),
+        } as never),
+        Option.none(),
+        Option.none(),
+        Option.none(),
+      ).pipe(
+        Effect.provideService(InboxProjectionStore, {
+          findByKey: (_ws: WorkspaceId, key: string) =>
+            Effect.succeed(
+              seenKeys.has(key)
+                ? Option.some({ entryKey: key } as never)
+                : Option.none(),
+            ),
+          admitUpsert: () =>
+            Effect.die(new Error("expected admitUpsertSequenced")),
+          admitUpsertSequenced: (entry: InboxEntry) =>
+            Effect.sync(() => {
+              seenKeys.add(entry.entryKey);
+              admitted.push(entry);
+              return admitted.length;
+            }),
+        } as never),
+        Effect.provideService(ExecutionScheduler, {
+          reevaluate: (ws: WorkspaceId, reason: unknown) =>
+            Effect.sync(() => {
+              reevaluated.push({ workspaceId: ws, reason });
+            }).pipe(Effect.as({ _tag: "Idle" as const })),
+        } as never),
+      );
+
+    const first = await Effect.runPromise(runCheck());
+    const second = await Effect.runPromise(runCheck());
+
+    expect(first).toEqual({ _tag: "RecoveryBlocked" });
+    expect(second).toEqual({ _tag: "RecoveryBlocked" });
+    expect(admitted).toHaveLength(1);
+    expect(admitted[0]).toMatchObject({
+      recipientWorkspaceId: parentId,
+      entryKey: `w2w-alert:policy:${executionId}`,
+      kind: "WorkBlocked",
+      envelopeKind: "Alert",
+    });
+    expect(reevaluated).toEqual([
+      { workspaceId: parentId, reason: { _tag: "InputArrived" } },
+    ]);
   });
 });

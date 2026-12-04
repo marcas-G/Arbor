@@ -106,6 +106,12 @@ export const verificationWaitEligibilityHandler = (
         return {
           _tag: "BlockedWorkEpisodeRequest" as const,
           request: action.request,
+          ...(action.blockerCategory === undefined
+            ? {}
+            : { blockerCategory: action.blockerCategory }),
+          ...(action.triedSummary === undefined
+            ? {}
+            : { triedSummary: action.triedSummary }),
         };
       }
 

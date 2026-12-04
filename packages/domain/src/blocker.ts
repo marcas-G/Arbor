@@ -39,6 +39,13 @@ export type TerminalNoEffectDenialCode = Exclude<
   "ApprovalRequired"
 >;
 
+export type CognitiveBlockerCategory =
+  | "NeedClarification"
+  | "NeedDecision"
+  | "NeedAuthority"
+  | "ContractConflict"
+  | "TrialExhausted";
+
 /** Closed evidence category that can support an exact WorkEpisode Blocked
  * result. Native errors, free-form interruption reasons and Plan text are not
  * denial evidence. */
@@ -50,6 +57,11 @@ export type TerminalActionDenial =
   | {
       readonly _tag: "HandlerRejected";
       readonly routeKind: "Executable";
+    }
+  | {
+      readonly _tag: "CognitiveEscalation";
+      readonly category: CognitiveBlockerCategory;
+      readonly triedSummary: string;
     };
 
 /** P9 AgentLoopStep identity used to prove a terminal denied action without

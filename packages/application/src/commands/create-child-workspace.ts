@@ -217,8 +217,41 @@ export const makeCreateChildWorkspaceHandler = (
           }
         }
       }
+      const deriveScopeFromIncludes = (
+        includes: ReadonlyArray<string>,
+      ): ResponsibilityScope | undefined => {
+        const globs: string[] = [];
+        for (const raw of includes) {
+          const trimmed = raw
+            .trim()
+            .replaceAll("\\", "/")
+            .replace(/^\.?\//u, "")
+            .replace(/\/+$/u, "");
+          if (
+            trimmed.length === 0 ||
+            trimmed === "." ||
+            trimmed.includes("..")
+          ) {
+            continue;
+          }
+          if (trimmed.includes("*")) {
+            globs.push(trimmed);
+          } else {
+            globs.push(trimmed);
+            const lastSegment = trimmed.split("/").at(-1) ?? "";
+            if (!lastSegment.includes(".")) {
+              globs.push(`${trimmed}/**`);
+            }
+          }
+        }
+        return globs.length > 0
+          ? { allowedWriteGlobs: [...new Set(globs)] }
+          : undefined;
+      };
       const resolvedScope =
-        payload.responsibilityScope ?? DEFAULT_RESPONSIBILITY_SCOPE;
+        payload.responsibilityScope ??
+        deriveScopeFromIncludes(payload.responsibilityDefinition.includes) ??
+        DEFAULT_RESPONSIBILITY_SCOPE;
       const delegation = payload.ownershipDelegationApproval;
       if (delegation !== undefined) {
         const identity = (address: unknown): string | null => {
@@ -404,6 +437,19 @@ export const makeCreateChildWorkspaceHandler = (
           delegation: {
             ...delegation,
           },
+        });
+      } else if (
+        isolationTreePath !== undefined &&
+        dependencies.activations !== undefined
+      ) {
+        yield* dependencies.activations.insertPending({
+          projectId: envelope.projectId,
+          workspaceId: payload.workspaceId,
+          resourceBoundaryRevision: payload.resourceBoundaryRevision,
+          status: "Pending",
+          createdAt: envelope.issuedAt,
+          updatedAt: envelope.issuedAt,
+          activatedAt: null,
         });
       }
 

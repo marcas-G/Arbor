@@ -112,38 +112,41 @@ const decisionControls = new Set(["core.control.select-current-work"]);
 const workControls = new Set([
   "core.control.allocate-workspace-sandbox",
   "core.control.assign-work",
-  "core.control.accept-result",
+  "core.control.guide-child",
+  "core.control.review-delivery",
+  "core.control.cancel-child-work",
+  "core.control.escalate",
   "core.control.list-workspaces",
   "core.control.read-workspace",
-  "core.control.send-message",
   "core.control.wait",
-  "core.control.resolve-work-blocker",
   "core.control.update-plan",
   "core.control.claim-completion",
   "core.control.propose-workspace",
-  "core.control.declare-dependency",
-  "core.control.produce-deliverable",
-  "core.control.deliver",
   "core.control.ask-question",
 ]);
 
-/** Cross-Workspace Inbox cognition reopens only with the complete MAC-P3
- * declare/produce/deliver/satisfy/wake path. */
+/** W2W v1 2B surface: WorkspaceInput (InboxEpisode) exposes consistent
+ * parent downward actions, child escalation, and read-only inspection. */
 const inputControls = new Set([
   "core.control.allocate-workspace-sandbox",
-  "core.control.accept-result",
-  "core.control.send-message",
+  "core.control.assign-work",
+  "core.control.guide-child",
+  "core.control.review-delivery",
+  "core.control.cancel-child-work",
+  "core.control.escalate",
   "core.control.list-workspaces",
   "core.control.read-workspace",
 ]);
 
-/** MAC-P1: RootConversation can turn one bounded human goal into Work in the
- * current root Workspace. Formation and cross-Workspace placement reopen in
- * MAC-P2; executable tools remain WorkEpisode-only. */
+/** W2W v1 2B surface: RootConversation owns goal placement, parent downward
+ * W2W controls (assign_work, guide_child, review_delivery, cancel_child_work),
+ * formation proposals, sandbox ceiling allocation, and clarification. */
 const conversationControls = new Set([
   "core.control.allocate-workspace-sandbox",
   "core.control.assign-work",
-  "core.control.accept-result",
+  "core.control.guide-child",
+  "core.control.review-delivery",
+  "core.control.cancel-child-work",
   "core.control.list-workspaces",
   "core.control.read-workspace",
   "core.control.propose-workspace",

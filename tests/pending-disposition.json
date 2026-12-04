@@ -34,6 +34,65 @@
       "issueNumber": 81,
       "promotionCandidate": false,
       "rationale": "Multi-principal and foreign-principal sensitive read authentication matrix retained in pending/ until multi-principal project visibility and transport read-auth contracts (KP-004 / #81) are accepted and landed."
+    },
+    {
+      "path": "tests/functional/pending/cross-work-delivery.functional.test.ts",
+      "disposition": "Superseded",
+      "owner": "area/application",
+      "replacementPaths": [
+        "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts",
+        "tests/functional/process/organization.functional.test.ts"
+      ],
+      "rationale": "Legacy F19 declare_dependency/produce_deliverable/deliver TurnProfile path was intentionally retired under W2W v1 2B convergence (docs/decisions/2026-12-03-w2w-v1-inter-workspace-protocol.md & docs/design/implementation/domains/08-inter-workspace-protocol.md); replaced by W2W Deliver/review_delivery/guide_child tree protocol tests."
+    },
+    {
+      "path": "tests/functional/pending/cross-work-wake.functional.test.ts",
+      "disposition": "Superseded",
+      "owner": "area/application",
+      "replacementPaths": [
+        "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts"
+      ],
+      "rationale": "Legacy cross-work declare_dependency/deliver wake path was intentionally retired under W2W v1 2B convergence (docs/decisions/2026-12-03-w2w-v1-inter-workspace-protocol.md & docs/design/implementation/domains/08-inter-workspace-protocol.md); replaced by W2W v1 sequenced EnvelopeArrived wake tests."
+    },
+    {
+      "path": "tests/functional/pending/s3-any-producer-wait-recovery.functional.test.ts",
+      "disposition": "Superseded",
+      "owner": "area/application",
+      "replacementPaths": [
+        "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts"
+      ],
+      "rationale": "Legacy AnyProducer declare_dependency/deliver wait recovery was intentionally retired under strict W2W v1 tree topology (docs/decisions/2026-12-03-w2w-v1-inter-workspace-protocol.md & docs/design/implementation/domains/08-inter-workspace-protocol.md); replaced by W2W v1 direct-child escalation and guidance recovery."
+    },
+    {
+      "path": "tests/functional/pending/delivermessage-process-crash.functional.test.ts",
+      "disposition": "Superseded",
+      "owner": "area/application",
+      "replacementPaths": [
+        "tests/functional/process/gen/agent-loop-generation-takeover.functional.test.ts",
+        "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts"
+      ],
+      "rationale": "Legacy manual produce_deliverable/deliver tool exposure was intentionally retired under W2W v1 2B convergence (docs/decisions/2026-12-03-w2w-v1-inter-workspace-protocol.md); runtime generation takeover and W2W delivery review are qualified by agent-loop-generation-takeover and w2w-v1-tree-protocol."
+    },
+    {
+      "path": "tests/functional/pending/agent-loop-send-message-takeover.functional.test.ts",
+      "disposition": "Superseded",
+      "owner": "area/application",
+      "replacementPaths": [
+        "tests/functional/process/gen/agent-loop-generation-takeover.functional.test.ts",
+        "tests/functional/process/inbox-input-promotion-crash.functional.test.ts",
+        "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts"
+      ],
+      "rationale": "Legacy direct send_message tool exposure was intentionally retired under W2W v1 2B convergence (docs/decisions/2026-12-03-w2w-v1-inter-workspace-protocol.md); AH10 generation takeover and inbox crash promotion are qualified against review_delivery and escalate."
+    },
+    {
+      "path": "tests/functional/pending/rai-readmission-hold.functional.test.ts",
+      "disposition": "Superseded",
+      "owner": "area/application",
+      "replacementPaths": [
+        "tests/functional/process/gen/agent-loop-generation-takeover.functional.test.ts",
+        "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts"
+      ],
+      "rationale": "Legacy manual produce_deliverable/deliver TurnProfile fixture (deliver-process-fixture) was intentionally retired under W2W v1 2B convergence (docs/decisions/2026-12-03-w2w-v1-inter-workspace-protocol.md); RuntimeSafetyStop readmission hold is covered in unit/runtime suites and process takeover/W2W delivery in agent-loop-generation-takeover and w2w-v1-tree-protocol."
     }
   ]
 }

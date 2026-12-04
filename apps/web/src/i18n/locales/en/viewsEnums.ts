@@ -153,6 +153,12 @@ export const viewsEnumsEn: ViewsEnumMessages = {
     ProcessExecutionDisabled: "Process Execution Disabled",
     NativeOsTupleUnavailable: "Native OS Sandbox Unavailable",
     HandlerRejected: "Handler Rejected",
+    CognitiveEscalation: "Cognitive / Strategy Escalation",
+    NeedClarification: "Clarification Needed",
+    NeedDecision: "Decision Needed",
+    NeedAuthority: "Authority / Permission Needed",
+    ContractConflict: "Contract or Interface Conflict",
+    TrialExhausted: "Local Trial Remedies Exhausted",
   },
   sideEffect: {
     ReadOnly: "Read-Only",

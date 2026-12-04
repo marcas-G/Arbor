@@ -759,17 +759,19 @@ describe("production conversation model context", () => {
           .map((tool) => tool.name ?? tool.function?.name)
           .sort();
         expect(toolNames).toEqual([
-          "accept_result",
           "allocate_workspace_sandbox",
           "assign_work",
+          "cancel_child_work",
           "glob",
           "grep",
+          "guide_child",
           "list",
           "list_workspaces",
           "load_skill",
           "propose_workspace",
           "read",
           "read_workspace",
+          "review_delivery",
         ]);
         expect(result.message).toEqual({
           state: "Answered",

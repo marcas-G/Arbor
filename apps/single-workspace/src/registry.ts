@@ -1,4 +1,5 @@
 import {
+  type ChildWorkspaceBaselineSynchronizer,
   type CommandHandler,
   CommandHandlerRegistry,
   type DecideSandboxPolicyPreparation,
@@ -6,6 +7,7 @@ import {
   makeAcceptWorkOutcomeHandler,
   makeBindWorkspaceSandboxPolicyHandler,
   makeCancelConversationResponseHandler,
+  makeCancelWorkHandler,
   makeCompleteWorkHandler,
   makeConcludeVerificationHandler,
   makeCriticalSteerCommandHandler,
@@ -102,6 +104,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
+import { makeProductionChangesetMergePort } from "./sandbox/workspace-isolation-materializer.js";
 
 const executableApprovalStoreUnavailable: ExecutableApprovalStoreService = {
   findByActionKey: () => Effect.succeed(Option.none()),
@@ -156,6 +159,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
   workspaceIsolation?: {
     readonly dataDir: string;
     readonly isolationMaterializer: WorkspaceIsolationMaterializer;
+    readonly isolationSynchronizer?: ChildWorkspaceBaselineSynchronizer;
   },
 ): Layer.Layer<
   CommandHandlerRegistry,
@@ -350,9 +354,19 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
       }
       const steerHandler = makeSteerWorkHandler({
         works,
+        workspaces,
+        executions,
         revisions: workContractRevisions,
-        inbox: inbox as Pick<InboxProjectionStoreService, "admitUpsert">,
+        inbox: inbox as Pick<
+          InboxProjectionStoreService,
+          "admitUpsert" | "admitUpsertSequenced"
+        >,
         ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),
+        ...(workspaceIsolation?.isolationSynchronizer === undefined
+          ? {}
+          : {
+              isolationSynchronizer: workspaceIsolation.isolationSynchronizer,
+            }),
       });
       const criticalSteerHandler = makeCriticalSteerCommandHandler({
         steerHandler,
@@ -421,6 +435,9 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           ...(Option.isSome(workspaceAuthorizations)
             ? { workspaceAuthorizations: workspaceAuthorizations.value }
             : {}),
+          ...(Option.isSome(activations)
+            ? { activations: activations.value }
+            : {}),
           ...(workspaceIsolation === undefined ? {} : workspaceIsolation),
         }),
         ...makeProjectGovernanceCommandHandlers({
@@ -455,7 +472,10 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             MessageStoreService,
             "append" | "closeCorrelation" | "isCorrelationClosed"
           >,
-          inbox: inbox as Pick<InboxProjectionStoreService, "admitUpsert">,
+          inbox: inbox as Pick<
+            InboxProjectionStoreService,
+            "admitUpsert" | "admitUpsertSequenced"
+          >,
         }) as unknown as CommandHandler<unknown, unknown>,
         makeDeclareDependencyHandler({
           works,
@@ -518,6 +538,13 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             : {}),
         }) as unknown as CommandHandler<unknown, unknown>,
         criticalSteerHandler,
+        makeCancelWorkHandler({
+          works,
+          workspaces,
+          executions,
+          waits: workWaits,
+          ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),
+        }) as unknown as CommandHandler<unknown, unknown>,
         makeAcceptWorkOutcomeHandler({
           works,
           workspaces,
@@ -529,6 +556,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             AcceptanceRepositoryService,
             "insert" | "findByWorkRevision"
           >,
+          changesetMerge: makeProductionChangesetMergePort({ workspaces }),
         }) as unknown as CommandHandler<unknown, unknown>,
         makeCompleteWorkHandler({
           works,

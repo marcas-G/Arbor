@@ -1,8 +1,8 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
   "version": "2.0",
-  "decisionRecord": "docs/decisions/2026-12-03-batch4-tui-memory-routing-ops-contracts.md",
-  "decisionSha256": "f89b51dc343b6d01b8c19b82547471e9685e1e01b50213cb87de50b83520fedf",
+  "decisionRecord": "docs/decisions/2026-12-03-w2w-v1-inter-workspace-protocol.md",
+  "decisionSha256": "0ca1c05c90190ceb0606f982918647258abebe591ad877211f5b91d26b9afa5b",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "d1ba0fe39a40b34be5f7475084537ffc25bc42ef76acfc29096346293b8f9346"
+      "sha256": "18babe0982cf38eb5b1de5df180d36ee9cd282bcd5b2a2543725f27e1e42afe5"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -26,7 +26,7 @@
     },
     {
       "path": "docs/design/implementation/README.md",
-      "sha256": "2e191fb5d5ec0f22427ff0026a87f7f9bf8c811d90ba7a42ec51790d3ca94d84"
+      "sha256": "40bd2c9ea1b9bc24996c9eb934b65e17f82327155f47b9c9905307e385a23816"
     },
     {
       "path": "docs/design/implementation/domains/01-workspace-and-isolation.md",
@@ -55,6 +55,10 @@
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
       "sha256": "e2c10997edc51dc5a146faba90b756686a3ffe23449cbe6acd3db9997d39474f"
+    },
+    {
+      "path": "docs/design/implementation/domains/08-inter-workspace-protocol.md",
+      "sha256": "460cbe2db463bcb57ad656b21541a7107adf084b5a15b776756ce018bbc0648b"
     }
   ]
 }

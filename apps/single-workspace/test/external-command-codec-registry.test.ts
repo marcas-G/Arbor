@@ -5,6 +5,7 @@ import {
   type DecideSandboxPolicyPreparation,
   makeAcceptWorkOutcomeHandler,
   makeCancelConversationResponseHandler,
+  makeCancelWorkHandler,
   makeCommandInputContractRegistry,
   makeCompleteWorkHandler,
   makeConcludeVerificationHandler,
@@ -87,6 +88,7 @@ describe("external command codec registry parity", () => {
       "ResolveControlApproval",
       "ResolveExecutableApproval",
       "SteerWork",
+      "CancelWork",
       "AcceptWorkOutcome",
       "CompleteWork",
       "StartVerification",
@@ -124,6 +126,7 @@ describe("external command codec registry parity", () => {
     const factories = {
       makeAcceptWorkOutcomeHandler,
       makeCancelConversationResponseHandler,
+      makeCancelWorkHandler,
       makeCompleteWorkHandler,
       makeConcludeVerificationHandler,
       makeDeclareDependencyHandler,
@@ -204,8 +207,8 @@ describe("external command codec registry parity", () => {
     }
 
     const registry = makeCommandInputContractRegistry(productionHandlerTypes);
-    expect(registry.commandTypes).toHaveLength(35);
-    expect(new Set(registry.commandTypes).size).toBe(35);
+    expect(registry.commandTypes).toHaveLength(36);
+    expect(new Set(registry.commandTypes).size).toBe(36);
     expect(
       registry.commandTypes
         .filter(
@@ -314,10 +317,10 @@ describe("external command codec registry parity", () => {
     const fullRegistry = makeCommandInputContractRegistry(withApproval);
     const reducedRegistry = makeCommandInputContractRegistry(withoutApproval);
 
-    expect(withApproval).toHaveLength(35);
-    expect(fullRegistry.commandTypes).toHaveLength(35);
-    expect(withoutApproval).toHaveLength(34);
-    expect(reducedRegistry.commandTypes).toHaveLength(34);
+    expect(withApproval).toHaveLength(36);
+    expect(fullRegistry.commandTypes).toHaveLength(36);
+    expect(withoutApproval).toHaveLength(35);
+    expect(reducedRegistry.commandTypes).toHaveLength(35);
     expect(reducedRegistry.lookup("ResolveControlApproval")).toBeUndefined();
     expect(withApproval.toSorted()).toEqual(
       CommandInputContractRegistry.commandTypes

@@ -1,9 +1,10 @@
-import type { WaitSpec } from "@arbor/domain";
+import type { W2WEscalationCategory, WaitSpec } from "@arbor/domain";
 import {
   DecisionId,
   DependencyId,
   parse,
   Revision,
+  W2W_ESCALATION_CATEGORIES,
   WorkId,
   WorkspaceId,
 } from "@arbor/domain";
@@ -247,15 +248,39 @@ export const decodeWaitControl = (
   Effect.gen(function* () {
     const disposition = object.disposition;
     if (disposition === "Blocked") {
+      const allowedFields = [
+        "disposition",
+        "request",
+        "blockerCategory",
+        "triedSummary",
+      ];
+      const keys = Object.keys(object);
+      const isCognitive =
+        typeof object.blockerCategory === "string" &&
+        (W2W_ESCALATION_CATEGORIES as ReadonlyArray<string>).includes(
+          object.blockerCategory,
+        );
+      const validCategory =
+        object.blockerCategory === undefined ||
+        object.blockerCategory === "AuthorityBlocked" ||
+        isCognitive;
+      const validTriedSummary =
+        object.triedSummary === undefined
+          ? !isCognitive
+          : typeof object.triedSummary === "string" &&
+            object.triedSummary.trim().length > 0 &&
+            object.triedSummary.length <= 2000;
       if (
-        !hasOnlyControlFields(object, ["disposition", "request"]) ||
+        keys.some((key) => !allowedFields.includes(key)) ||
         typeof object.request !== "string" ||
         object.request.trim().length === 0 ||
-        object.request.length > 2000
+        object.request.length > 2000 ||
+        !validCategory ||
+        !validTriedSummary
       ) {
         return yield* invalidControlArguments(
           invocation.toolName,
-          "Blocked Wait requires a bounded non-empty request and no model-authored wake condition",
+          "Blocked Wait requires a bounded non-empty request (and non-empty triedSummary for cognitive escalation categories) and no model-authored wake condition",
         );
       }
       return {
@@ -264,6 +289,16 @@ export const decodeWaitControl = (
           _tag: "Wait",
           disposition: "Blocked",
           request: object.request,
+          ...(object.blockerCategory === undefined
+            ? {}
+            : {
+                blockerCategory: object.blockerCategory as
+                  | "AuthorityBlocked"
+                  | W2WEscalationCategory,
+              }),
+          ...(typeof object.triedSummary === "string"
+            ? { triedSummary: object.triedSummary }
+            : {}),
         },
       };
     }

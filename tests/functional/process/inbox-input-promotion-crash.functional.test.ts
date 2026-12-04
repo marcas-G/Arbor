@@ -28,19 +28,20 @@ const readPromotionSnapshot = (
   const db = new DatabaseSync(databaseFile, { readOnly: true });
   try {
     db.exec("BEGIN DEFERRED");
-    const messages = db
+    const blockers = db
       .prepare(
-        "SELECT message_id, sender_workspace_id, recipient_workspace_id, kind FROM messages ORDER BY message_id",
+        "SELECT blocker_id, workspace_id, work_id, open_cycle_id, state FROM work_blockers WHERE open_cycle_id = ? ORDER BY blocker_id",
       )
-      .all() as Array<{
-      message_id: string;
-      sender_workspace_id: string;
-      recipient_workspace_id: string;
-      kind: string;
+      .all(entryKey) as Array<{
+      blocker_id: string;
+      workspace_id: string;
+      work_id: string;
+      open_cycle_id: string | null;
+      state: string;
     }>;
     const inbox = db
       .prepare(
-        "SELECT workspace_id, entry_key, kind, summary, consumed_at FROM inbox_entries WHERE workspace_id = ? AND kind = 'Message' ORDER BY entry_key",
+        "SELECT workspace_id, entry_key, kind, summary, consumed_at FROM inbox_entries WHERE workspace_id = ? AND kind = 'WorkBlocked' ORDER BY entry_key",
       )
       .all(workspaceId) as Array<{
       workspace_id: string;
@@ -112,26 +113,17 @@ const readPromotionSnapshot = (
       source_ref: string;
       payload_json: string;
     }>;
-    const messageEvents = db
+    const settledEvents = db
       .prepare(
-        "SELECT aggregate_ref, event_type FROM domain_events WHERE event_type = 'MessageSent' ORDER BY sequence",
+        "SELECT aggregate_ref, event_type FROM domain_events WHERE event_type = 'ExecutionSettled' AND aggregate_ref = ? ORDER BY sequence",
       )
-      .all() as Array<{ aggregate_ref: string; event_type: string }>;
+      .all(entryKey) as Array<{ aggregate_ref: string; event_type: string }>;
     const targetInbox = inbox.filter((entry) => entry.entry_key === entryKey);
-    const targetMessageIds = new Set(
-      targetInbox.flatMap((entry) =>
-        entry.entry_key.startsWith("msg:")
-          ? [entry.entry_key.slice("msg:".length)]
-          : [],
-      ),
-    );
     const targetEntryKeys = new Set(
       targetInbox.map((entry) => entry.entry_key),
     );
     const result = {
-      messages: messages.filter((message) =>
-        targetMessageIds.has(message.message_id),
-      ),
+      blockers,
       inbox: targetInbox,
       episode,
       providerTurns,
@@ -139,9 +131,7 @@ const readPromotionSnapshot = (
       sessionInputs: sessionInputs.filter((item) =>
         targetEntryKeys.has(item.source_ref),
       ),
-      messageEvents: messageEvents.filter((event) =>
-        targetMessageIds.has(event.aggregate_ref),
-      ),
+      settledEvents,
     };
     db.exec("ROLLBACK");
     return result;
@@ -186,7 +176,6 @@ describe("Inbox input promotion process crash", () => {
       let childDecisionRequests = 0;
       let childInitialDecisionRequests = 0;
       let childActionIssued = false;
-      let parentWorkspaceId = "";
       let senderWorkspaceId = "";
       const daemonOutput: string[] = [];
       // The child's send_message decision is held here until the test has
@@ -220,7 +209,7 @@ describe("Inbox input promotion process crash", () => {
           const isChildSendDecision =
             !childSendDecisionHeld &&
             context.includes(childMarker) &&
-            available.has("send_message") &&
+            available.has("escalate") &&
             !call.messages.some((message) => message.role === "tool");
           if (!isChildSendDecision) return Promise.resolve(undefined);
           childSendDecisionHeld = true;
@@ -286,31 +275,31 @@ describe("Inbox input promotion process crash", () => {
           }
           if (
             context.includes(childMarker) &&
-            available.has("send_message") &&
+            available.has("escalate") &&
             !call.messages.some((message) => message.role === "tool")
           ) {
             childInitialDecisionRequests += 1;
           }
           if (
             context.includes(childMarker) &&
-            available.has("send_message") &&
+            available.has("escalate") &&
             !childActionIssued
           ) {
             childDecisionRequests += 1;
             childActionIssued = true;
             return {
               _tag: "ToolCall",
-              name: "send_message",
+              name: "escalate",
               arguments: {
-                kind: "Query",
-                body: `Please receive ${messageMarker}.`,
-                recipientWorkspaceId: parentWorkspaceId,
+                category: "NeedClarification",
+                summary: `Please clarify ${messageMarker}.`,
+                triedSummary: `Checked local workspace for ${messageMarker}.`,
               },
             };
           }
           if (
             senderWorkspaceId.length > 0 &&
-            context.includes(`Query from ${senderWorkspaceId}`)
+            context.includes("W2W Escalate:NeedClarification")
           ) {
             return {
               _tag: "Text",
@@ -335,7 +324,6 @@ describe("Inbox input promotion process crash", () => {
         `AH15 inbox promotion ${messageMarker}`,
         { resourceSelection: "Profile" },
       );
-      parentWorkspaceId = project.rootWorkspaceId;
       const child = await proposeAndApproveChildWithInitialWork(
         client,
         project,
@@ -378,7 +366,7 @@ describe("Inbox input promotion process crash", () => {
         );
       }
       expect(hit.executionId).toMatch(/^exe_/u);
-      expect(hit.entryKey).toMatch(/^msg:/u);
+      expect(hit.entryKey).toMatch(/^exe_/u);
       if (hit.entryKey === undefined) throw new Error("AH15 entry key absent");
       const entryKey = hit.entryKey;
       const beforeKill = readPromotionSnapshot(
@@ -386,26 +374,25 @@ describe("Inbox input promotion process crash", () => {
         project.rootWorkspaceId,
         entryKey,
       );
-      expect(beforeKill.messages).toHaveLength(1);
-      expect(beforeKill.messageEvents).toEqual([
+      expect(beforeKill.blockers).toHaveLength(1);
+      expect(beforeKill.settledEvents).toEqual([
         {
-          aggregate_ref: beforeKill.messages[0]?.message_id,
-          event_type: "MessageSent",
+          aggregate_ref: entryKey,
+          event_type: "ExecutionSettled",
         },
       ]);
-      const messageId = beforeKill.messages[0]?.message_id;
-      if (messageId === undefined) throw new Error("AH15 MessageId is absent");
-      expect(entryKey).toBe(`msg:${messageId}`);
-      expect(beforeKill.messages[0]).toMatchObject({
-        sender_workspace_id: childWorkspaceId,
-        recipient_workspace_id: project.rootWorkspaceId,
-        kind: "Query",
+      const blockerId = beforeKill.blockers[0]?.blocker_id;
+      if (blockerId === undefined) throw new Error("AH15 BlockerId is absent");
+      expect(beforeKill.blockers[0]).toMatchObject({
+        workspace_id: childWorkspaceId,
+        open_cycle_id: entryKey,
+        state: "Open",
       });
       expect(beforeKill.inbox).toEqual([
         expect.objectContaining({
           workspace_id: project.rootWorkspaceId,
           entry_key: entryKey,
-          kind: "Message",
+          kind: "WorkBlocked",
         }),
       ]);
       expect(beforeKill.episode).toEqual([
@@ -443,7 +430,7 @@ describe("Inbox input promotion process crash", () => {
         project.rootWorkspaceId,
         entryKey,
       );
-      expect(afterKill.messages).toHaveLength(1);
+      expect(afterKill.blockers).toHaveLength(1);
       expect(afterKill.providerTurns).toEqual([]);
       expect(afterKill.providerAttempts).toEqual([]);
       if (boundary === "AH15BeforeInboxPromotionCommit") {
@@ -518,7 +505,7 @@ describe("Inbox input promotion process crash", () => {
           snapshot.providerAttempts[0]?.outcome === "Success" &&
           fixture.providerCalls.some((call) =>
             JSON.stringify(call.messages).includes(
-              `Query from ${childWorkspaceId}`,
+              "W2W Escalate:NeedClarification",
             ),
           ),
         45_000,
@@ -532,10 +519,10 @@ describe("Inbox input promotion process crash", () => {
         project.rootWorkspaceId,
         entryKey,
       );
-      expect(recovered.messages).toHaveLength(1);
-      expect(recovered.messages[0]?.message_id).toBe(messageId);
-      expect(recovered.messageEvents).toEqual([
-        { aggregate_ref: messageId, event_type: "MessageSent" },
+      expect(recovered.blockers).toHaveLength(1);
+      expect(recovered.blockers[0]?.blocker_id).toBe(blockerId);
+      expect(recovered.settledEvents).toEqual([
+        { aggregate_ref: entryKey, event_type: "ExecutionSettled" },
       ]);
       expect(recovered.inbox).toEqual([
         expect.objectContaining({
@@ -577,7 +564,7 @@ describe("Inbox input promotion process crash", () => {
       expect(
         fixture.providerCalls.filter((call) =>
           JSON.stringify(call.messages).includes(
-            `Query from ${childWorkspaceId}`,
+            "W2W Escalate:NeedClarification",
           ),
         ),
       ).toHaveLength(1);

@@ -15,6 +15,12 @@ import {
   decodeConcludeVerificationControl,
   decodeRecordVerificationEvidenceControl,
 } from "./control-decode-verification.js";
+import {
+  decodeCancelChildWorkControl,
+  decodeEscalateControl,
+  decodeGuideChildControl,
+  decodeReviewDeliveryControl,
+} from "./control-decode-w2w.js";
 import { decodeWaitControl } from "./control-decode-wait.js";
 import {
   decodeAssignWorkControl,
@@ -51,6 +57,10 @@ const CONTROL_TOOL_NAMES = new Map<string, string>([
   ["deliver", "deliver"],
   ["record_verification_evidence", "record_verification_evidence"],
   ["conclude_verification", "conclude_verification"],
+  ["guide_child", "guide_child"],
+  ["review_delivery", "review_delivery"],
+  ["cancel_child_work", "cancel_child_work"],
+  ["escalate", "escalate"],
   // Existing manifests bind these aliases by version/hash. They are accepted
   // only for replay and are never included in a new model tool surface.
   ["arbor_wait", "wait"],
@@ -116,6 +126,14 @@ export const decodeControlInvocation = (
         );
       case "conclude_verification":
         return yield* decodeConcludeVerificationControl(invocation, object);
+      case "guide_child":
+        return yield* decodeGuideChildControl(invocation, object);
+      case "review_delivery":
+        return yield* decodeReviewDeliveryControl(invocation, object);
+      case "cancel_child_work":
+        return yield* decodeCancelChildWorkControl(invocation, object);
+      case "escalate":
+        return yield* decodeEscalateControl(invocation, object);
       default:
         return yield* Effect.fail<ControlToolDecodeError>({
           _tag: "UnknownControlTool",

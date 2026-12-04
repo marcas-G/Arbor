@@ -25,10 +25,10 @@ export interface VerifiedBlockedAction {
     readonly version: string;
     readonly hash: string;
   };
-  readonly routeKind: "Executable";
+  readonly routeKind: "Executable" | "Control";
   readonly actionKind: string;
   readonly inputHash: string;
-  readonly resultStatus: "Denied";
+  readonly resultStatus: "Denied" | "CognitiveEscalation";
 }
 
 export interface BlockedEvidenceDependencies {
@@ -120,26 +120,40 @@ export const verifyBlockedActionRefs = (
         byStep.set(key, actions);
       }
       const action = findAction(actions, ref);
-      if (
-        action === undefined ||
-        action.state !== "TerminalRejected" ||
-        action.routeKind !== "Executable" ||
-        action.resultRef !== ref.resultRef ||
-        action.settlementRef !== ref.settlementRef ||
-        action.observationSourceRef !== ref.observationSourceRef
-      ) {
-        return yield* invalid(
-          "ref does not match an exact TerminalRejected executable action",
-        );
-      }
-      const disposition = recordOf(action.disposition);
-      if (
-        disposition?.status !== "Denied" ||
-        !sameDenial(ref.terminalDenial, disposition.terminalDenial)
-      ) {
-        return yield* invalid(
-          "TerminalRejected action lacks the paired typed Denied ToolResult",
-        );
+      const isCognitiveEscalation =
+        ref.terminalDenial._tag === "CognitiveEscalation";
+      if (isCognitiveEscalation) {
+        if (
+          action === undefined ||
+          action.routeKind !== "Control" ||
+          (action.actionKind !== "wait" && action.actionKind !== "escalate")
+        ) {
+          return yield* invalid(
+            "CognitiveEscalation ref does not match an exact Control wait or escalate action",
+          );
+        }
+      } else {
+        if (
+          action === undefined ||
+          action.state !== "TerminalRejected" ||
+          action.routeKind !== "Executable" ||
+          action.resultRef !== ref.resultRef ||
+          action.settlementRef !== ref.settlementRef ||
+          action.observationSourceRef !== ref.observationSourceRef
+        ) {
+          return yield* invalid(
+            "ref does not match an exact TerminalRejected executable action",
+          );
+        }
+        const disposition = recordOf(action.disposition);
+        if (
+          disposition?.status !== "Denied" ||
+          !sameDenial(ref.terminalDenial, disposition.terminalDenial)
+        ) {
+          return yield* invalid(
+            "TerminalRejected action lacks the paired typed Denied ToolResult",
+          );
+        }
       }
       const manifest = yield* deps.providerTurns.findManifestByTurn(
         ref.providerTurnId,
@@ -173,12 +187,15 @@ export const verifyBlockedActionRefs = (
           "pinned manifest identity does not match action ref",
         );
       }
+      const expectedRouteKind = isCognitiveEscalation
+        ? "Control"
+        : "Executable";
       const route = routes
         .map(recordOf)
         .find(
           (candidate) =>
             candidate?.name === action.actionKind &&
-            candidate.route === "Executable",
+            candidate.route === expectedRouteKind,
         );
       if (
         route === undefined ||
@@ -188,7 +205,7 @@ export const verifyBlockedActionRefs = (
         typeof route.hash !== "string"
       ) {
         return yield* invalid(
-          "manifest has no exact executable action definition",
+          `manifest has no exact ${expectedRouteKind} action definition`,
         );
       }
       verified.push({
@@ -198,10 +215,10 @@ export const verifyBlockedActionRefs = (
           version: route.version,
           hash: route.hash,
         },
-        routeKind: "Executable",
+        routeKind: expectedRouteKind,
         actionKind: action.actionKind,
         inputHash: action.inputHash,
-        resultStatus: "Denied",
+        resultStatus: isCognitiveEscalation ? "CognitiveEscalation" : "Denied",
       });
     }
     return verified;

@@ -323,6 +323,12 @@ export interface RuntimeSafetyObservation {
   readonly retryCount?: number;
   /** D4: durable progress since the previous turn boundary. */
   readonly durableProgress?: boolean;
+  /**
+   * D2: whether successful state-mutating progress occurred since the previous
+   * boundary. Read-only inspections satisfy D4 turn progress (`durableProgress`)
+   * without erasing D2 repeated-failure fingerprints (`mutatingProgress = false`).
+   */
+  readonly mutatingProgress?: boolean;
   /** D3: tool recursion / chaining depth. */
   readonly chainDepth?: number;
   /** D5: lease-scoped in-flight gauge. */

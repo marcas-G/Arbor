@@ -1,14 +1,24 @@
-import type { CommandSubmissionContext, Work, Workspace } from "@arbor/domain";
+import {
+  type CommandSubmissionContext,
+  executionEpisode,
+  type ProjectId,
+  type Work,
+  type Workspace,
+  type WorkspaceId,
+} from "@arbor/domain";
 import type {
   AssignWorkApprovalCommandEvidence,
   AssignWorkCommandEvidence,
+  AssignWorkInboxChildEvidence,
   AssignWorkTargetBinding,
   ControlApprovalStoreService,
+  ExecutionRepositoryService,
 } from "@arbor/ports";
 import { sha256Hex } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr } from "../command-result.js";
 import type { GatewayEnvelope } from "../gateway.js";
+import { isHumanOriginatedPrincipal } from "../human-intervention.js";
 import type {
   AssignWorkDependencies,
   AssignWorkPayload,
@@ -114,10 +124,15 @@ export const verifyCurrentWorkspaceApprovalEvidence = (
     };
   });
 
+type ParentChildAuthorityEvidenceScope = Pick<
+  AssignWorkCommandEvidence,
+  "parentWorkspaceId" | "targetWorkspaceRef" | "executionId"
+>;
+
 const verifyPermissionGrantAuthority = (
   dependencies: AssignWorkDependencies,
   envelope: GatewayEnvelope<AssignWorkPayload>,
-  evidence: AssignWorkCommandEvidence,
+  evidence: ParentChildAuthorityEvidenceScope,
   authority: Extract<
     AssignWorkCommandEvidence["authority"],
     { readonly _tag: "PermissionGrant" }
@@ -174,7 +189,7 @@ const verifyPermissionGrantAuthority = (
 const verifyActionApprovalAuthority = (
   dependencies: AssignWorkDependencies,
   envelope: GatewayEnvelope<AssignWorkPayload>,
-  evidence: AssignWorkCommandEvidence,
+  evidence: ParentChildAuthorityEvidenceScope,
   authority: ActionApprovalAuthority,
 ) =>
   Effect.gen(function* () {
@@ -371,6 +386,121 @@ export const verifyParentAssignWorkEvidence = (
     return { ok: true as const, binding };
   });
 
+export const verifyInboxChildAssignWorkEvidence = (
+  dependencies: AssignWorkDependencies,
+  envelope: GatewayEnvelope<AssignWorkPayload>,
+  context: CommandSubmissionContext,
+  currentWorkspace: Workspace,
+  evidence: AssignWorkInboxChildEvidence,
+) =>
+  Effect.gen(function* () {
+    const payload = envelope.payload;
+    if (
+      context._tag !== "ExecutionOrigin" ||
+      dependencies.executions === undefined ||
+      dependencies.grants === undefined ||
+      dependencies.approvals === undefined ||
+      dependencies.clock === undefined ||
+      evidence.commandId !== envelope.commandId ||
+      evidence.projectId !== envelope.projectId ||
+      evidence.executionId !== context.executionId ||
+      evidence.target.targetWorkspaceId !== payload.workspaceId ||
+      evidence.action._tag !== "AssignWork" ||
+      evidence.action.targetWorkspaceRef !== evidence.targetWorkspaceRef ||
+      evidence.action.objective !== payload.objective ||
+      evidence.action.why !== payload.why ||
+      JSON.stringify(evidence.action.constraints) !==
+        JSON.stringify(payload.constraints) ||
+      evidence.action.completionExpectation !== payload.completionExpectation ||
+      JSON.stringify(evidence.action.verificationMission) !==
+        JSON.stringify(payload.verificationMission) ||
+      evidence.action.reason !== payload.provenance.reason ||
+      payload.provenance.predecessorWorkId !== null
+    ) {
+      return {
+        ok: false as const,
+        error: denied(
+          "Parent non-Work direct-child AssignWork evidence is incomplete or mismatched",
+        ),
+      };
+    }
+    const targetResolution = evidence.target;
+    const execution = yield* dependencies.executions.findById(
+      evidence.executionId,
+    );
+    const parentResult = yield* dependencies.workspaces.findById(
+      evidence.parentWorkspaceId,
+    );
+    const episode = Option.isSome(execution)
+      ? executionEpisode(execution.value)
+      : undefined;
+    const episodeKeyMatches =
+      (episode?._tag === "InboxEpisode" &&
+        episode.entryKey === evidence.inboxEntryKey) ||
+      (episode?._tag === "ConversationResponseEpisode" &&
+        `conv:${episode.messageId}` === evidence.inboxEntryKey);
+    if (
+      Option.isNone(parentResult) ||
+      Option.isNone(execution) ||
+      execution.value.projectId !== envelope.projectId ||
+      execution.value.workspaceId !== evidence.parentWorkspaceId ||
+      execution.value.state.status !== "Active" ||
+      !episodeKeyMatches ||
+      parentResult.value.lifecycle !== "Active" ||
+      parentResult.value.projectId !== envelope.projectId ||
+      payload.workspaceId !== targetResolution.targetWorkspaceId ||
+      currentWorkspace.parentWorkspaceId !== evidence.parentWorkspaceId ||
+      targetResolution.projectId !== envelope.projectId ||
+      targetResolution.refEncodingVersion !== 1 ||
+      targetResolution.targetWorkspaceRevision !==
+        payload.expectedWorkspaceRevision
+    ) {
+      return {
+        ok: false as const,
+        error: denied(
+          "Parent non-Work direct-child AssignWork target or execution no longer matches",
+        ),
+      };
+    }
+    const authority = evidence.authority;
+    if (
+      authority.actionDigest !==
+      sha256Hex(
+        JSON.stringify({
+          stableActionId: "core.control.assign-work",
+          action: evidence.action,
+        }),
+      )
+    ) {
+      return {
+        ok: false as const,
+        error: denied(
+          "AssignWork action digest does not match its trusted payload",
+        ),
+      };
+    }
+    const authResult =
+      authority._tag === "PermissionGrant"
+        ? yield* verifyPermissionGrantAuthority(
+            dependencies,
+            envelope,
+            evidence,
+            authority,
+          )
+        : yield* verifyActionApprovalAuthority(
+            dependencies,
+            envelope,
+            evidence,
+            authority,
+          );
+    if (!authResult.ok) return authResult;
+    return {
+      ok: true as const,
+      authority,
+      authorityCheckedAt: authResult.authorityCheckedAt,
+    };
+  });
+
 export const consumeAssignWorkApproval = (
   approvals: Pick<ControlApprovalStoreService, "consumeApproved"> | undefined,
   authority: ActionApprovalAuthority,
@@ -395,4 +525,132 @@ export const consumeAssignWorkApproval = (
       return { ok: false as const, error: denied(notConsumableReason) };
     }
     return { ok: true as const };
+  });
+
+const resolveWorkspaceIsolationTreePath = (ws: Workspace): string | null => {
+  if (ws.isolationRoot?._tag === "ProjectRootDirect") {
+    return ws.isolationRoot.hostRealPath;
+  }
+  if (ws.isolationRoot?._tag === "IsolatedGitWorktree") {
+    return ws.isolationRoot.worktreePath;
+  }
+  if (ws.isolationRoot?._tag === "IsolatedSnapshotCopy") {
+    return ws.isolationRoot.copyPath;
+  }
+  const addresses = Array.isArray(ws.resourceBoundary?.addresses)
+    ? ws.resourceBoundary.addresses
+    : [];
+  const addr = addresses.find(
+    (entry) => entry._tag === "FileTree" || entry._tag === "GitWorktree",
+  );
+  return addr?.path ?? null;
+};
+
+/** Synchronize an isolated Child Workspace's baseline/tree with its direct
+ * Parent Workspace so upstream integrations are visible before child Work or
+ * Parent Guidance resumes. */
+export const syncChildBaselineFromParent = (
+  workspaces: Pick<AssignWorkDependencies["workspaces"], "findById">,
+  isolationSynchronizer:
+    | {
+        readonly syncFromParent: (input: {
+          readonly workspaceId: Workspace["workspaceId"];
+          readonly parentRootPath: string;
+          readonly childTreePath: string;
+        }) => Effect.Effect<void>;
+      }
+    | undefined,
+  childWorkspace: Workspace,
+) =>
+  Effect.gen(function* () {
+    if (
+      isolationSynchronizer === undefined ||
+      childWorkspace.parentWorkspaceId === null
+    ) {
+      return;
+    }
+    const parentOpt = yield* workspaces.findById(
+      childWorkspace.parentWorkspaceId,
+    );
+    if (Option.isNone(parentOpt)) return;
+    const parentRootPath = resolveWorkspaceIsolationTreePath(parentOpt.value);
+    const childTreePath = resolveWorkspaceIsolationTreePath(childWorkspace);
+    if (parentRootPath !== null && childTreePath !== null) {
+      yield* isolationSynchronizer.syncFromParent({
+        workspaceId: childWorkspace.workspaceId,
+        parentRootPath,
+        childTreePath,
+      });
+    }
+  });
+
+/** Authorize a ParentWorkspace-provenance command (`SteerWork`, `CancelWork`),
+ * supporting Human principals, explicit `workspace:<parentId>` principals, and
+ * fenced `ExecutionOrigin` submissions whose active execution owns `parentId`. */
+export const authorizeParentWorkspaceOrigin = (input: {
+  readonly commandLabel: string;
+  readonly projectId: ProjectId;
+  readonly targetWorkspaceId: WorkspaceId;
+  readonly parentId: WorkspaceId;
+  readonly context: CommandSubmissionContext;
+  readonly targetWorkspace?: Workspace;
+  readonly workspaces?: Pick<AssignWorkDependencies["workspaces"], "findById">;
+  readonly executions?: Pick<ExecutionRepositoryService, "findById">;
+}) =>
+  Effect.gen(function* () {
+    if (input.parentId === input.targetWorkspaceId) {
+      return denied(
+        `${input.commandLabel} ParentWorkspace cannot target the same workspace`,
+      );
+    }
+    if (input.context._tag === "ExecutionOrigin") {
+      if (input.executions !== undefined) {
+        const execOpt = yield* input.executions.findById(
+          input.context.executionId,
+        );
+        if (
+          Option.isNone(execOpt) ||
+          execOpt.value.projectId !== input.projectId ||
+          execOpt.value.workspaceId !== input.parentId ||
+          execOpt.value.state.status !== "Active"
+        ) {
+          return denied(
+            `${input.commandLabel} ParentWorkspace ExecutionOrigin does not own parent workspace`,
+          );
+        }
+      }
+    } else {
+      const isHumanPrincipal = isHumanOriginatedPrincipal(
+        input.context.principal,
+      );
+      const expectedParentPrincipal = `workspace:${input.parentId}`;
+      if (
+        !isHumanPrincipal &&
+        input.context.principal !== expectedParentPrincipal
+      ) {
+        return denied(
+          `${input.commandLabel} ParentWorkspace requires parent workspace or human principal`,
+        );
+      }
+    }
+    if (input.targetWorkspace !== undefined) {
+      if (input.targetWorkspace.parentWorkspaceId !== input.parentId) {
+        return denied(
+          `${input.commandLabel} ParentWorkspace must match the target workspace's direct parent`,
+        );
+      }
+    } else if (input.workspaces !== undefined) {
+      const targetWs = yield* input.workspaces.findById(
+        input.targetWorkspaceId,
+      );
+      if (
+        Option.isNone(targetWs) ||
+        targetWs.value.parentWorkspaceId !== input.parentId
+      ) {
+        return denied(
+          `${input.commandLabel} ParentWorkspace must match the target workspace's direct parent`,
+        );
+      }
+    }
+    return null;
   });
