@@ -12,7 +12,11 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { CURRENT_MIGRATIONS, runMigrations } from "../composition.js";
 import { evaluateAndSelect } from "../loop.js";
-import { ProductionDaemonService, TransportBoundary } from "../production.js";
+import {
+  ProductionDaemonService,
+  type ProductionDaemonServices,
+  TransportBoundary,
+} from "../production.js";
 import { RuntimeIdentity } from "../runtime/runtime-info.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { probeV1DeploymentConnection } from "../settings/provider-adapters-v1.js";
@@ -195,6 +199,7 @@ export const runProductionDaemon = (
     if (config.webTransport !== undefined && webTransportSql !== undefined) {
       const boundary = yield* TransportBoundary;
       const sql = webTransportSql;
+      const daemonContext = yield* Effect.context<ProductionDaemonServices>();
       const projectDirectory = yield* ProjectDirectory;
       const projectResourceProfiles = yield* ProjectResourceProfilePort;
       const runtimeInfo = yield* RuntimeIdentity;
@@ -249,6 +254,14 @@ export const runProductionDaemon = (
           projectDirectory,
           projectResourceProfiles,
           projectDirectories: config.projectDirectories,
+          runRecoverySweep: async () => {
+            await Effect.runPromise(
+              Effect.provide(deployment.daemon.recoveryTick, daemonContext),
+            );
+            if (webTransportHandle !== undefined) {
+              await webTransportHandle.pollNow();
+            }
+          },
           databaseFile:
             config.databaseFile ?? resolvedRuntimePaths.databaseFile,
           blobRoot: config.blobRoot ?? resolvedRuntimePaths.blobRoot,

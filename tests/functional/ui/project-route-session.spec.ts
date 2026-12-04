@@ -171,7 +171,7 @@ test("direct load, refresh, project picker and history keep WS scoped to the URL
   );
   expect(refreshedFirst.firstViewProjectIds[0]).toBe(firstProjectId);
 
-  await page.getByRole("button", { name: "打开项目中心" }).click();
+  await page.getByRole("button", { name: "切换项目" }).click();
   await page
     .getByLabel("项目列表")
     .getByRole("button", { name: "Route session beta" })

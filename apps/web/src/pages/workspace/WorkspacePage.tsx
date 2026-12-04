@@ -31,7 +31,6 @@ import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
-import { MonoText } from "../../components/MonoText.js";
 import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { Sheet } from "../../components/Sheet.js";
 import { Tabs } from "../../components/Tabs.js";
@@ -139,7 +138,7 @@ function WorkspaceHeader({
   readonly onOpenSteer: () => void;
   readonly onOpenAuth?: (() => void) | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const detail = useViewQuery("workspace-detail", { workspaceId });
   const tree = useViewQuery("responsibility-tree", { projectId });
   const treeNode = Array.isArray(tree.data?.nodes)
@@ -151,22 +150,13 @@ function WorkspaceHeader({
     workStatus === undefined
       ? null
       : resolveEnumLabel(WORK_LIFECYCLE_MAP, workStatus, t);
-  const unknownAddresses =
-    detail.data?.boundary.addresses.filter(
-      (address) =>
-        !resolveEnumLabel(RESOURCE_ADDRESS_TAG_MAP, address._tag, t).known,
-    ) ?? [];
   return (
     <header className={styles.header}>
       <div className={styles.headerMain}>
         <div className={styles.idLine}>
-          <h1 className="m-0 font-sans text-title font-bold text-foreground">
+          <h1 className="m-0 font-sans text-title font-semibold tracking-[-0.02em] text-foreground">
             {treeNode?.name ?? t("views.workspace.titleFallback")}
           </h1>
-          <TechnicalIdChip
-            id={workspaceId}
-            label={t("views.technicalId.workspace")}
-          />
           {attention === undefined ? null : (
             <span className={styles.attentionRow}>
               {attention.attention > 0 ? (
@@ -212,6 +202,10 @@ function WorkspaceHeader({
                 workspaceId={workspaceId}
                 detail={detail.data}
               />
+              <TechnicalIdChip
+                id={workspaceId}
+                label={t("views.technicalId.workspace")}
+              />
             </div>
             <p className={styles.purpose}>
               {detail.data.responsibility.purpose}
@@ -223,16 +217,6 @@ function WorkspaceHeader({
               )}
             >
               <span>{boundaryBrief(detail.data.boundary, t)}</span>
-              {unknownAddresses.length > 0 ? (
-                <details className="text-caption text-muted-foreground [&_summary]:cursor-pointer">
-                  <summary>{t("views.technicalDetails")}</summary>
-                  <MonoText>
-                    {unknownAddresses
-                      .map((address) => JSON.stringify(address))
-                      .join(locale === "zh-CN" ? "；" : "; ")}
-                  </MonoText>
-                </details>
-              ) : null}
             </div>
           </>
         )}
@@ -628,11 +612,7 @@ export function WorkspacePage({
           ) : tab === "transcript" ? (
             <TranscriptTab workspaceId={workspaceIdTyped} />
           ) : tab === "conversation" ? (
-            <ConversationTab
-              projectId={projectId}
-              workspaceId={workspaceId}
-              onOpenSteer={canSteer ? () => setSheetMode("steer") : undefined}
-            />
+            <ConversationTab projectId={projectId} workspaceId={workspaceId} />
           ) : (
             <InboxTab workspaceId={workspaceIdTyped} />
           )}

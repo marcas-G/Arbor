@@ -19,11 +19,14 @@ import {
   SIDE_EFFECT_SEMANTICS_MAP,
 } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
+import { CommandInlineError } from "../problems/CommandInlineError.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
 import {
   type ControlApprovalTarget,
+  type GovernanceTarget,
   parseControlApprovalEntryKey,
   parseExecutableApprovalEntry,
+  parseGovernanceEntryKey,
 } from "../queue/governance-target.js";
 import { SessionContext } from "../session/SessionContext.js";
 import { EnumBadge, TimeText } from "../views/shared.js";
@@ -146,7 +149,143 @@ type PendingApprovalItem =
       readonly entryKey: string;
       readonly summary: string;
       readonly target: ControlApprovalTarget;
+    }
+  | {
+      readonly kind: "decision";
+      readonly entryKey: string;
+      readonly summary: string;
+      readonly target: GovernanceTarget;
     };
+
+function formatProposalSummary(
+  summary: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  const match =
+    /^formation proposal "(.+)" revision \d+ awaiting human decision$/.exec(
+      summary,
+    );
+  return match?.[1] === undefined
+    ? summary
+    : t("views.queuePage.decisionSummaryFormat", { name: match[1] });
+}
+
+function ProposalDecisionItemCard({
+  item,
+  projectId,
+  actor,
+  token,
+  onSettled,
+}: {
+  readonly item: Extract<PendingApprovalItem, { readonly kind: "decision" }>;
+  readonly projectId: string;
+  readonly actor: string;
+  readonly token?: string | undefined;
+  readonly onSettled: () => void;
+}) {
+  const { t } = useI18n();
+  const [submitting, setSubmitting] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [rejectionCode, setRejectionCode] = useState<string | null>(null);
+  const pendingStepRef = useRef<{
+    readonly outcome: "Approve" | "Reject";
+    readonly commandId: string;
+  } | null>(null);
+
+  const runDecision = async (outcome: "Approve" | "Reject"): Promise<void> => {
+    if (submitting) return;
+    const existing =
+      pendingStepRef.current?.outcome === outcome
+        ? pendingStepRef.current
+        : null;
+    const step = existing ?? { outcome, commandId: newCommandId() };
+    pendingStepRef.current = step;
+    setSubmitting(true);
+    setProblem(null);
+    setRejectionCode(null);
+
+    const res = await submitCommand(
+      buildEnvelope({
+        commandType: "RecordDecision",
+        commandId: step.commandId,
+        projectId,
+        actor,
+        payload: {
+          proposalId: item.target.proposalId,
+          expectedProposalRevision: item.target.proposalRevision,
+          outcome: { _tag: outcome },
+        },
+      }),
+      token,
+    );
+    setSubmitting(false);
+    if (!res.ok) {
+      setProblem(res.problem);
+      return;
+    }
+    if (res.body.resolution !== "Committed") {
+      pendingStepRef.current = null;
+      setRejectionCode(res.body.rejection ?? "TerminalRejected");
+      return;
+    }
+    pendingStepRef.current = null;
+    onSettled();
+  };
+
+  return (
+    <section
+      className="my-2 flex flex-col gap-2.5 rounded-lg border border-solid border-attention/40 bg-card px-3.5 py-3 shadow-card"
+      data-testid="inline-proposal-decision-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Badge tone="attention">{t("studio.inlineProposalBadge")}</Badge>
+          <span className="font-sans text-small font-medium text-foreground">
+            {formatProposalSummary(item.summary, t)}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant="primary"
+            disabled={submitting}
+            className="min-h-7 h-7 px-3 py-0 text-caption"
+            onClick={() => {
+              void runDecision("Approve");
+            }}
+          >
+            {t("studio.inlineProposalApprove")}
+          </Button>
+          <Button
+            type="button"
+            variant="quiet"
+            disabled={submitting}
+            className="min-h-7 h-7 px-2.5 py-0 text-caption text-danger"
+            onClick={() => {
+              void runDecision("Reject");
+            }}
+          >
+            {t("studio.inlineProposalReject")}
+          </Button>
+        </div>
+      </div>
+      {rejectionCode === null ? null : (
+        <CommandInlineError rejection={rejectionCode} />
+      )}
+      {problem === null ? null : (
+        <ProblemCard
+          problem={problem}
+          onRetry={() => {
+            const pending = pendingStepRef.current;
+            if (pending !== null) {
+              void runDecision(pending.outcome);
+            }
+          }}
+        />
+      )}
+    </section>
+  );
+}
 
 function ApprovalItemCard({
   item,
@@ -156,7 +295,7 @@ function ApprovalItemCard({
   token,
   onSettled,
 }: {
-  readonly item: PendingApprovalItem;
+  readonly item: Exclude<PendingApprovalItem, { readonly kind: "decision" }>;
   readonly projectId: string;
   readonly workspaceId: string;
   readonly actor: string;
@@ -319,14 +458,14 @@ function ApprovalItemCard({
           ? t("governance.permissionsSelfHeal.inlineApproval.execHeading")
           : t("governance.permissionsSelfHeal.inlineApproval.controlHeading")
       }
-      className="my-2 flex flex-col gap-2.5 rounded-sm border border-solid border-border border-l-2 border-l-attention bg-surface-subtle p-ui-3"
+      className="my-2 flex flex-col gap-2.5 rounded-lg border border-solid border-attention/35 bg-card p-3.5 shadow-card"
     >
-      <header className="flex flex-wrap items-center justify-between gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="attention">
             {t("governance.permissionsSelfHeal.inlineApproval.badgePending")}
           </Badge>
-          <strong className="font-sans text-small font-bold text-foreground">
+          <strong className="font-sans text-small font-semibold text-foreground">
             {item.kind === "executable"
               ? `${t("governance.permissionsSelfHeal.inlineApproval.execHeading")} · ${item.target.toolName}`
               : approvalTitle(item.summary, t)}
@@ -482,6 +621,11 @@ function ApprovalItemCard({
                 }
               }}
               onKeyDown={(event) => {
+                if (event.key === "Escape" && !locked) {
+                  event.preventDefault();
+                  setRejectOpen(false);
+                  return;
+                }
                 if (
                   event.key === "Enter" &&
                   (event.ctrlKey || event.metaKey) &&
@@ -534,9 +678,7 @@ function ApprovalItemCard({
       )}
 
       {rejectionCode === null ? null : (
-        <p className="m-0 text-small text-destructive" role="alert">
-          {rejectionCode}
-        </p>
+        <CommandInlineError rejection={rejectionCode} />
       )}
 
       {problem === null ? null : (
@@ -603,6 +745,19 @@ export function InlineApprovalCard({
           summary: entry.summary,
           target: ctrlTarget,
         });
+        continue;
+      }
+      const decisionTarget = parseGovernanceEntryKey(
+        entry.entryKey,
+        entry.kind,
+      );
+      if (decisionTarget !== null) {
+        out.push({
+          kind: "decision",
+          entryKey: entry.entryKey,
+          summary: entry.summary,
+          target: decisionTarget,
+        });
       }
     }
     return out;
@@ -614,19 +769,32 @@ export function InlineApprovalCard({
 
   return (
     <div className="flex flex-col gap-3">
-      {pendingItems.map((item) => (
-        <ApprovalItemCard
-          key={item.entryKey}
-          item={item}
-          projectId={projectId}
-          workspaceId={workspaceId}
-          actor={session?.actor ?? "user:local"}
-          token={session?.token ?? undefined}
-          onSettled={() => {
-            void queryClient?.invalidateQueries({ queryKey: ["view"] });
-          }}
-        />
-      ))}
+      {pendingItems.map((item) =>
+        item.kind === "decision" ? (
+          <ProposalDecisionItemCard
+            key={item.entryKey}
+            item={item}
+            projectId={projectId}
+            actor={session?.actor ?? "user:local"}
+            token={session?.token ?? undefined}
+            onSettled={() => {
+              void queryClient?.invalidateQueries({ queryKey: ["view"] });
+            }}
+          />
+        ) : (
+          <ApprovalItemCard
+            key={item.entryKey}
+            item={item}
+            projectId={projectId}
+            workspaceId={workspaceId}
+            actor={session?.actor ?? "user:local"}
+            token={session?.token ?? undefined}
+            onSettled={() => {
+              void queryClient?.invalidateQueries({ queryKey: ["view"] });
+            }}
+          />
+        ),
+      )}
     </div>
   );
 }

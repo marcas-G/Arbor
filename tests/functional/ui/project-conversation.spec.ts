@@ -10,6 +10,7 @@ let fixture: ProductionFixture;
 
 test.beforeAll(async () => {
   fixture = await startProductionFixture({
+    admitWorkspaceDirectory: true,
     reply: (call) => {
       const messages = JSON.stringify(call.messages);
       const marker = /UI-FUNCTIONAL-[A-Z0-9-]+/u.exec(messages)?.[0];
@@ -29,8 +30,10 @@ test("a user creates a project, chats, and sees the answer after restart", async
   await page.goto(fixture.baseUrl);
 
   await expect(
-    page.getByRole("heading", { name: "把复杂目标，变成持续推进的工作" }),
+    page.getByRole("heading", { name: "选择一个目录，开始推进你的工程" }),
   ).toBeVisible();
+  await expect(page.getByRole("radio", { name: "仅对话" })).toHaveCount(0);
+  await expect(page.getByLabel("暂不绑定文件夹")).toHaveCount(0);
   const profileChoice = page.getByRole("radio", {
     name: /Project files.*可用/u,
   });
@@ -43,35 +46,16 @@ test("a user creates a project, chats, and sees the answer after restart", async
   await expect(page.getByRole("heading", { name: "对话" })).toBeVisible();
   await expect(page.getByLabel("消息")).toBeEditable();
 
-  const buttonStyle = await page
+  const sendBox = await page
     .getByRole("button", { name: "发送", exact: true })
-    .evaluate((element) => {
-      const view = element.ownerDocument.defaultView;
-      const style = view.getComputedStyle(element);
-      const tokens = view.getComputedStyle(
-        element.ownerDocument.documentElement,
-      );
-      return {
-        font: style.fontSize,
-        expectedFont: tokens.getPropertyValue("--arbor-text-small").trim(),
-      };
-    });
-  expect(buttonStyle.font).toBe(buttonStyle.expectedFont);
+    .boundingBox();
+  expect(sendBox).not.toBeNull();
+  expect(sendBox?.width ?? 0).toBeGreaterThanOrEqual(28);
 
-  // Verify rendered utilities at real breakpoints; jsdom cannot measure layout.
-  const layout = page.getByTestId("workbench-layout");
-  const separator = page.getByRole("separator", {
-    name: "调整工作区与对话比例",
-  });
+  // Verify Studio v3 responsive shell across desktop, tablet, and mobile viewports.
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect(page.getByLabel("消息")).toBeVisible();
-    const grid = await layout.evaluate(
-      (element) =>
-        element.ownerDocument.defaultView?.getComputedStyle(element)
-          .gridTemplateColumns,
-    );
-    expect(grid.split(" ")).toHaveLength(width > 1024 ? 3 : 1);
     await expect(
       page.getByRole("navigation", { name: "主导航", exact: true }),
     ).toBeVisible({ visible: width >= 768 });
@@ -81,33 +65,21 @@ test("a user creates a project, chats, and sees the answer after restart", async
     expect(
       await page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
     ).toBe(true);
-    if (width < 768) {
-      const tabs = page.getByRole("group", { name: "工作台面板" });
-      await tabs.getByRole("button", { name: "工作区", exact: true }).click();
-      await expect(page.getByLabel("消息")).toBeHidden();
-      await expect(
-        page.getByRole("heading", { name: "工作区", exact: true }),
-      ).toBeVisible();
-      await tabs.getByRole("button", { name: "对话", exact: true }).click();
-      await expect(page.getByLabel("消息")).toBeVisible();
-    }
+
     const opener = page.getByRole("button", {
-      name: "打开项目中心",
+      name: "切换项目",
       exact: true,
     });
     await opener.click();
-    const dialog = page.getByRole("dialog", { name: "项目中心", exact: true });
+    const dialog = page.getByRole("dialog", { name: "项目", exact: true });
     await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByRole("button", { name: "关闭", exact: true }),
-    ).toBeFocused();
     const dialogBox = await dialog.boundingBox();
     expect(dialogBox).not.toBeNull();
     expect(dialogBox?.x).toBeGreaterThanOrEqual(0);
     expect((dialogBox?.x ?? 0) + (dialogBox?.width ?? 0)).toBeLessThanOrEqual(
       width + 1,
     );
-    for (let index = 0; index < 10; index += 1) {
+    for (let index = 0; index < 8; index += 1) {
       await page.keyboard.press("Tab");
       expect(
         await dialog.evaluate((element) =>
@@ -119,35 +91,17 @@ test("a user creates a project, chats, and sees the answer after restart", async
     await expect(dialog).toHaveCount(0);
     await expect(opener).toBeFocused();
   }
+
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(separator).toBeVisible();
-  const beforeResize = await layout.evaluate(
-    (element) =>
-      element.ownerDocument.defaultView?.getComputedStyle(element)
-        .gridTemplateColumns,
-  );
-  await separator.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect
-    .poll(() =>
-      layout.evaluate(
-        (element) =>
-          element.ownerDocument.defaultView?.getComputedStyle(element)
-            .gridTemplateColumns,
-      ),
-    )
-    .not.toBe(beforeResize);
-  const beforeSwap = await layout
-    .locator(":scope > section")
-    .first()
-    .getAttribute("aria-labelledby");
-  await page
-    .getByRole("button", { name: "交换工作区与对话位置", exact: true })
-    .click();
-  await expect(layout.locator(":scope > section").first()).not.toHaveAttribute(
-    "aria-labelledby",
-    beforeSwap ?? "",
-  );
+  // Verify Topbar symmetric 3-way Studio mode switch (对话 / 拓扑 / 待办)
+  const modeGroup = page.getByRole("group", { name: "工作台视图模式" });
+  await expect(modeGroup).toBeVisible();
+  await modeGroup.getByRole("button", { name: /^待办/u }).click();
+  await expect(
+    page.getByRole("heading", { name: "待办", exact: true }),
+  ).toBeVisible();
+  await modeGroup.getByRole("button", { name: "对话", exact: true }).click();
+  await expect(page.getByLabel("消息")).toBeVisible();
 
   await page.getByLabel("消息").fill(`你好 ${marker}`);
   await page.getByRole("button", { name: "发送" }).click();
@@ -239,28 +193,22 @@ test("a user creates a project, chats, and sees the answer after restart", async
       await page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
     ).toBe(true);
     if (width < 768) {
-      const trigger = page.getByRole("button", { name: "更多", exact: true });
-      await trigger.focus();
-      await page.keyboard.press("Enter");
-      const menu = page.getByRole("menu", { name: "更多", exact: true });
-      await expect(menu).toBeVisible();
-      await page.keyboard.press("End");
+      const mobileNav = page.getByRole("navigation", {
+        name: "移动导航",
+        exact: true,
+      });
       await expect(
-        page.getByRole("menuitem", { name: "断开连接", exact: true }),
-      ).toBeFocused();
-      await page.keyboard.press("Escape");
-      await expect(menu).toHaveCount(0);
-      await expect(trigger).toBeFocused();
-      await trigger.click();
-      await page.getByRole("menuitem", { name: "用量", exact: true }).click();
-      await expect(page).toHaveURL(`${projectUrl}/usage`);
+        mobileNav.getByRole("button", { name: /^待办/u }),
+      ).toBeVisible();
+      await mobileNav.getByRole("button", { name: /^待办/u }).click();
+      await expect(page).toHaveURL(projectUrl);
       await expect(
-        page.getByRole("heading", { name: "用量", exact: true }),
+        page.getByRole("heading", { name: "待办", exact: true }),
       ).toBeVisible();
     }
   }
 
-  // Verify PR-2 Workspace header / VerificationTab / theme & locale switching across breakpoints
+  // Verify Workspace header / VerificationTab / theme & locale switching across breakpoints
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${projectUrl}/tree`);
   await page
@@ -278,7 +226,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
   await expect(
     page
       .getByRole("navigation", { name: "主导航", exact: true })
-      .getByRole("link", { name: /^设置/u }),
+      .getByRole("button", { name: /^设置/u }),
   ).toBeVisible();
 
   await page.goto(`${projectUrl}/settings`);
@@ -301,7 +249,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
   await expect(
     page
       .getByRole("navigation", { name: "Mobile navigation", exact: true })
-      .getByRole("link", { name: /^Queue/u }),
+      .getByRole("button", { name: /^Tasks/u }),
   ).toBeVisible();
   await page.getByRole("radio", { name: /简体中文/u }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");

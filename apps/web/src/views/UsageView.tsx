@@ -4,8 +4,8 @@
  * cost Unknown renders non-zero unavailable text, never 0 (P12 `04` TR-5).
  */
 import type { UsageReq, UsageRes } from "@arbor/api-contracts";
-import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
+import { SegmentedControl } from "../components/SegmentedControl.js";
 import { useCompactLayout } from "../components/useCompactLayout.js";
 import { resolveEnumLabel, USAGE_GROUP_BY_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
@@ -45,23 +45,16 @@ export function UsageView({
   const compact = useCompactLayout();
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
-      <fieldset
-        className={cn(
-          "arbor-segmented",
-          "flex flex-wrap items-center gap-ui-2 border-0 p-0 m-0",
-        )}
-        aria-label={t("views.usage.scopeAriaLabel")}
-      >
-        {GROUP_BY_OPTIONS.map((option) => (
-          <Button
-            key={option}
-            variant={option === groupBy ? "primary" : "quiet"}
-            aria-pressed={option === groupBy}
-            onClick={() => onGroupByChange?.(option)}
-          >
-            {t(USAGE_GROUP_BY_MAP[option])}
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <SegmentedControl<UsageReq["groupBy"]>
+          ariaLabel={t("views.usage.scopeAriaLabel")}
+          value={groupBy}
+          onChange={(next) => onGroupByChange?.(next)}
+          options={GROUP_BY_OPTIONS.map((option) => ({
+            value: option,
+            label: t(USAGE_GROUP_BY_MAP[option]),
+          }))}
+        />
         {knownGroup ? null : (
           <EnumBadge
             label={resolveEnumLabel(USAGE_GROUP_BY_MAP, groupBy, t).label}
@@ -70,7 +63,7 @@ export function UsageView({
             tone="muted"
           />
         )}
-      </fieldset>
+      </div>
       {res.rows.length === 0 ? (
         <Empty>{t("views.usage.empty")}</Empty>
       ) : compact ? (

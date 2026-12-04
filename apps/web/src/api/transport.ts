@@ -15,7 +15,7 @@ import type {
 } from "@arbor/api-contracts";
 import {
   detectConfigurationRequiredReason,
-  notifyConfigurationRequired,
+  recordModelConfigStatus,
 } from "./modelConfigurationEvents.js";
 
 export type ViewOutcome<Res> =
@@ -171,7 +171,7 @@ export interface ProjectResourceProfileEntry {
 
 export interface ProjectResourceCatalog {
   readonly profiles: ReadonlyArray<ProjectResourceProfileEntry>;
-  readonly conversationOnlySupported: true;
+  readonly conversationOnlySupported?: boolean;
   readonly directorySelectionSupported?: boolean;
 }
 
@@ -219,7 +219,7 @@ export const fetchProjectResources = async (
     envelope,
   );
   if (configReason !== null) {
-    notifyConfigurationRequired(configReason);
+    recordModelConfigStatus("unconfigured", configReason);
     return {
       ok: false,
       problem: localProblem(configReason),
@@ -235,7 +235,7 @@ export const fetchProjectResources = async (
     };
   }
   const dto = body as Record<string, unknown>;
-  if (dto.conversationOnlySupported !== true || !Array.isArray(dto.profiles)) {
+  if (!Array.isArray(dto.profiles)) {
     return {
       ok: false,
       problem: localProblem("project-resources/invalid-response"),
@@ -272,7 +272,9 @@ export const fetchProjectResources = async (
     ok: true,
     dto: {
       profiles,
-      conversationOnlySupported: true,
+      ...(typeof dto.conversationOnlySupported === "boolean"
+        ? { conversationOnlySupported: dto.conversationOnlySupported }
+        : {}),
       ...(dto.directorySelectionSupported === true
         ? { directorySelectionSupported: true }
         : {}),
@@ -318,7 +320,7 @@ export const fetchProjectDirectory = async (
     parsed,
   );
   if (configReason !== null) {
-    notifyConfigurationRequired(configReason);
+    recordModelConfigStatus("unconfigured", configReason);
     return { ok: false, problem: localProblem(configReason) };
   }
   if (typeof parsed === "object" && parsed !== null) {
@@ -380,7 +382,7 @@ export const fetchView = async <View extends keyof ViewRequestMap & string>(
       parsed,
     );
     if (configReason !== null) {
-      notifyConfigurationRequired(configReason);
+      recordModelConfigStatus("unconfigured", configReason);
       return { ok: false, problem: localProblem(configReason) };
     }
     const record = parsed as Record<string, unknown>;

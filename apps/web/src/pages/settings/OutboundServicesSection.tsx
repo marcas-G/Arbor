@@ -8,7 +8,6 @@ import type {
 } from "../../api/hostConfig.js";
 import { mutateHostWebsearchConfig } from "../../api/hostConfig.js";
 import { Badge } from "../../components/Badge.js";
-import { Card } from "../../components/Card.js";
 import { MonoText } from "../../components/MonoText.js";
 import { Button } from "../../components/ui/button.js";
 import { Input } from "../../components/ui/input.js";
@@ -49,8 +48,9 @@ export function OutboundServicesSection({
   readonly requestOptions: HostConfigRequestOptions;
   readonly onMutated: () => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const formId = useId();
+  const [editing, setEditing] = useState(false);
   const [provider, setProvider] = useState<WebsearchProviderId>("tavily");
   const [customEndpoint, setCustomEndpoint] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -97,6 +97,7 @@ export function OutboundServicesSection({
         return;
       }
       setApiKey("");
+      setEditing(false);
       setBanner(t("settings.modelServices.websearch.savedBanner"));
       onMutated();
     } finally {
@@ -162,145 +163,195 @@ export function OutboundServicesSection({
     },
   ];
 
+  const websearchUnsupported = websearch?.ok === true && !websearch.supported;
+  const activeProviderLabel =
+    websearch?.ok === true && websearch.provider !== null
+      ? (providerOptions.find((item) => item.value === websearch.provider)
+          ?.label ?? websearch.provider)
+      : null;
+
   return (
-    <div className="flex flex-col gap-ui-4">
-      <Card title={t("settings.modelServices.websearch.cardTitle")}>
-        <div className="flex flex-col gap-ui-3">
-          <div className="rounded-sm border border-solid border-border bg-surface-subtle p-ui-3 text-small text-muted-foreground">
-            {websearch?.ok === true && !websearch.supported
-              ? t("settings.modelServices.websearch.legacyHostNotice")
-              : websearchConfigured
-                ? t("settings.modelServices.websearch.enabledNotice")
-                : t("settings.modelServices.websearch.fetchOnlyNotice")}
+    <div className="flex flex-col gap-ui-3">
+      <div className="rounded-lg border border-solid border-border/65 bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-sans text-small font-medium text-foreground">
+              {t("settings.modelServices.websearch.cardTitle")}
+            </span>
+            <span className="text-caption text-muted-foreground">
+              {websearchUnsupported
+                ? t("settings.modelServices.websearch.legacyHostNotice")
+                : websearchConfigured
+                  ? `${t("settings.modelServices.outbound.statusEnabled")}${activeProviderLabel !== null ? ` · ${activeProviderLabel}` : ""}`
+                  : t("settings.modelServices.websearch.fetchOnlyNotice")}
+            </span>
           </div>
 
-          {websearch?.ok === true && !websearch.supported ? null : (
-            <form
-              onSubmit={(event) => {
-                void handleSaveWebsearch(event);
-              }}
-              className="flex flex-col gap-ui-3"
-            >
-              <div className="grid gap-ui-1">
-                <label
-                  htmlFor={`${formId}-ws-provider`}
-                  className="font-sans text-caption font-semibold text-muted-foreground"
-                >
-                  {t("settings.modelServices.websearch.providerLabel")}
-                </label>
-                <Select
-                  id={`${formId}-ws-provider`}
-                  value={provider}
-                  options={providerOptions}
+          {!websearchUnsupported && !editing ? (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                variant="quiet"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setBanner(null);
+                  setEditing(true);
+                }}
+              >
+                {websearchConfigured
+                  ? locale === "en"
+                    ? "Edit"
+                    : "修改"
+                  : locale === "en"
+                    ? "Configure"
+                    : "配置"}
+              </Button>
+              {websearchConfigured ? (
+                <Button
+                  variant="quiet"
                   disabled={busy}
-                  onValueChange={(value) => {
-                    if (
-                      value === "tavily" ||
-                      value === "brave" ||
-                      value === "custom"
-                    ) {
-                      setProvider(value);
-                      setError(null);
-                    }
+                  onClick={() => {
+                    void handleClearWebsearch();
                   }}
-                />
-              </div>
-
-              {provider === "custom" ? (
-                <div className="grid gap-ui-1">
-                  <label
-                    htmlFor={`${formId}-ws-endpoint`}
-                    className="font-sans text-caption font-semibold text-muted-foreground"
-                  >
-                    {t("settings.modelServices.websearch.customEndpointLabel")}
-                  </label>
-                  <Input
-                    id={`${formId}-ws-endpoint`}
-                    type="url"
-                    value={customEndpoint}
-                    disabled={busy}
-                    placeholder={t(
-                      "settings.modelServices.websearch.customEndpointPlaceholder",
-                    )}
-                    onChange={(event) => {
-                      setCustomEndpoint(event.target.value);
-                      setError(null);
-                    }}
-                  />
-                </div>
+                >
+                  {t("settings.modelServices.websearch.clearButton")}
+                </Button>
               ) : null}
+            </div>
+          ) : null}
+        </div>
 
+        {banner !== null && !editing ? (
+          <div className="border-t border-solid border-border/55 px-4 py-2.5">
+            <p role="status" className="m-0 text-small text-accent-foreground">
+              {banner}
+            </p>
+          </div>
+        ) : null}
+
+        {!websearchUnsupported && editing ? (
+          <form
+            onSubmit={(event) => {
+              void handleSaveWebsearch(event);
+            }}
+            className="flex flex-col gap-ui-3 border-t border-solid border-border/55 px-4 py-3.5"
+          >
+            <div className="grid gap-ui-1">
+              <label
+                htmlFor={`${formId}-ws-provider`}
+                className="font-sans text-caption font-semibold text-muted-foreground"
+              >
+                {t("settings.modelServices.websearch.providerLabel")}
+              </label>
+              <Select
+                id={`${formId}-ws-provider`}
+                value={provider}
+                options={providerOptions}
+                disabled={busy}
+                onValueChange={(value) => {
+                  if (
+                    value === "tavily" ||
+                    value === "brave" ||
+                    value === "custom"
+                  ) {
+                    setProvider(value);
+                    setError(null);
+                  }
+                }}
+              />
+            </div>
+
+            {provider === "custom" ? (
               <div className="grid gap-ui-1">
                 <label
-                  htmlFor={`${formId}-ws-key`}
+                  htmlFor={`${formId}-ws-endpoint`}
                   className="font-sans text-caption font-semibold text-muted-foreground"
                 >
-                  {t("settings.modelServices.websearch.apiKeyLabel")}
+                  {t("settings.modelServices.websearch.customEndpointLabel")}
                 </label>
                 <Input
-                  id={`${formId}-ws-key`}
-                  type="password"
-                  autoComplete="off"
-                  value={apiKey}
+                  id={`${formId}-ws-endpoint`}
+                  type="url"
+                  value={customEndpoint}
                   disabled={busy}
                   placeholder={t(
-                    "settings.modelServices.websearch.apiKeyRotatePlaceholder",
+                    "settings.modelServices.websearch.customEndpointPlaceholder",
                   )}
                   onChange={(event) => {
-                    setApiKey(event.target.value);
+                    setCustomEndpoint(event.target.value);
                     setError(null);
                   }}
                 />
               </div>
+            ) : null}
 
-              {banner !== null ? (
-                <p
-                  role="status"
-                  className="m-0 rounded-sm border border-solid border-primary bg-accent p-ui-2 text-small text-accent-foreground"
-                >
-                  {banner}
-                </p>
-              ) : null}
+            <div className="grid gap-ui-1">
+              <label
+                htmlFor={`${formId}-ws-key`}
+                className="font-sans text-caption font-semibold text-muted-foreground"
+              >
+                {t("settings.modelServices.websearch.apiKeyLabel")}
+              </label>
+              <Input
+                id={`${formId}-ws-key`}
+                type="password"
+                autoComplete="off"
+                value={apiKey}
+                disabled={busy}
+                placeholder={t(
+                  "settings.modelServices.websearch.apiKeyRotatePlaceholder",
+                )}
+                onChange={(event) => {
+                  setApiKey(event.target.value);
+                  setError(null);
+                }}
+              />
+            </div>
 
-              {error !== null ? (
-                <p
-                  role="alert"
-                  className="m-0 rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-2 text-small text-destructive"
-                >
-                  {error}
-                </p>
-              ) : null}
+            {error !== null ? (
+              <p
+                role="alert"
+                className="m-0 rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-2 text-small text-destructive"
+              >
+                {error}
+              </p>
+            ) : null}
 
-              <div className="flex flex-wrap items-center gap-ui-2">
-                <Button type="submit" variant="secondary" loading={busy}>
-                  {t("settings.modelServices.websearch.saveButton")}
-                </Button>
-                {websearchConfigured ? (
-                  <Button
-                    variant="quiet"
-                    disabled={busy}
-                    onClick={() => {
-                      void handleClearWebsearch();
-                    }}
-                  >
-                    {t("settings.modelServices.websearch.clearButton")}
-                  </Button>
-                ) : null}
-              </div>
-            </form>
-          )}
-        </div>
-      </Card>
+            <div className="flex flex-wrap items-center gap-ui-2">
+              <Button type="submit" variant="primary" loading={busy}>
+                {t("settings.modelServices.websearch.saveButton")}
+              </Button>
+              <Button
+                variant="quiet"
+                disabled={busy}
+                onClick={() => {
+                  setEditing(false);
+                  setApiKey("");
+                  setError(null);
+                }}
+              >
+                {t("settings.modelServices.panel.cancelEditButton")}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
 
-      <Card title={t("settings.modelServices.outbound.cardTitle")}>
-        <div className="flex flex-col gap-ui-3">
+      <details className="group rounded-md border border-solid border-border/70 bg-card">
+        <summary className="arbor-ui-ease flex cursor-pointer list-none items-center justify-between gap-3 px-ui-4 py-3 font-sans text-small font-semibold text-foreground hover:bg-rail/30 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          <span>{t("settings.modelServices.outbound.cardTitle")}</span>
+          <span className="text-caption font-normal text-muted-foreground">
+            {t("settings.modelServices.outbound.colScope")}
+          </span>
+        </summary>
+        <div className="flex flex-col gap-ui-3 border-0 border-t border-solid border-border/60 p-ui-4">
           <p className="m-0 text-small text-muted-foreground">
             {t("settings.modelServices.outbound.intro")}
           </p>
           <div className="w-full overflow-x-auto">
             <table className="w-full border-collapse text-left text-small">
               <thead>
-                <tr className="border-b border-solid border-border text-caption text-muted-foreground">
+                <tr className="border-b border-solid border-border/70 text-caption text-muted-foreground">
                   <th className="whitespace-nowrap py-2 pr-ui-3 font-semibold">
                     {t("settings.modelServices.outbound.colService")}
                   </th>
@@ -315,7 +366,7 @@ export function OutboundServicesSection({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/60">
                 <tr>
                   <td className="py-2.5 pr-ui-3 font-medium text-foreground">
                     {t("settings.modelServices.outbound.modelServiceName")}
@@ -415,7 +466,7 @@ export function OutboundServicesSection({
             </table>
           </div>
         </div>
-      </Card>
+      </details>
     </div>
   );
 }

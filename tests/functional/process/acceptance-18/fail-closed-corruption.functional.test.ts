@@ -79,8 +79,8 @@ describe("linked overflow compaction recovery", () => {
       (state) => state.errors.length > 0 || state.providerRequests > 1,
       15_000,
     );
-    expectFailClosedEvidence(fixture, restartError);
     const failedRestart = await waitForFailedRestartExit(fixture);
+    expectFailClosedEvidence(fixture, restartError);
     expect(failedRestart.alive).toBe(false);
     expect(
       failedRestart.exitCode !== null || failedRestart.signalCode !== null,
@@ -189,8 +189,8 @@ describe("linked overflow compaction recovery", () => {
         (state) => state.errors.length > 0 || state.providerRequests > 1,
         15_000,
       );
-      expectFailClosedEvidence(fixture, restartError);
       const failedRestart = await waitForFailedRestartExit(fixture);
+      expectFailClosedEvidence(fixture, restartError);
       expect(failedRestart.alive).toBe(false);
       expect(
         failedRestart.exitCode !== null || failedRestart.signalCode !== null,

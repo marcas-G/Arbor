@@ -204,7 +204,7 @@ describe("W-07 UsagePage (frozen §2.9)", () => {
     );
     renderUsage();
     expect(await screen.findByText("服务不可用")).toBeTruthy();
-    expect(screen.getByText("问题详情")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
   });
 
   it("DTO 无 ceilings 字段 → 不渲染任何对照条（不发明）", async () => {

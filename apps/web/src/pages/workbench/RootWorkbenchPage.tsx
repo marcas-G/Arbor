@@ -6,21 +6,29 @@ import {
   useRef,
   useState,
 } from "react";
+import { Group, Panel, Separator } from "react-resizable-panels";
 import type { Route } from "../../api/router.js";
 import { navigate } from "../../api/router.js";
 import { problemFromUnknown } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
-import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
-import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
-import { StatusBadge } from "../../components/StatusBadge.js";
+import { Sheet } from "../../components/Sheet.js";
+import { useCompactLayout } from "../../components/useCompactLayout.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
-import { LocalPreviewCard } from "../../views/LocalPreviewCard.js";
+import { useStudio } from "../../studio/StudioContext.js";
+import { StudioInspector } from "../../studio/StudioInspector.js";
+import { StudioStreamPane } from "../../studio/StudioStreamPane.js";
+import { StudioTopologyCanvas } from "../../studio/StudioTopologyCanvas.js";
+import { StudioTriageInbox } from "../../studio/StudioTriageInbox.js";
+import { StudioWorkspacePane } from "../../studio/StudioWorkspacePane.js";
+import {
+  BOILERPLATE_ACTIVATION_SUMMARY,
+  ChildWorkspaceActivationBar,
+} from "../../studio/WorkspaceActivationActionBar.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
-import { ConversationTab } from "../workspace/ConversationTab.js";
 import {
   clampWorkbenchTreeBasis,
   DEFAULT_WORKBENCH_LAYOUT,
@@ -40,249 +48,26 @@ export {
   type WorkbenchPaneOrder,
 } from "./layoutPreference.js";
 
-function TreePane({
-  projectId,
-  hiddenOnMobile,
-}: {
-  readonly projectId: string;
-  readonly hiddenOnMobile: boolean;
-}) {
-  const { t } = useI18n();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const tree = useViewQuery("responsibility-tree", {
-    projectId: projectId as ProjectId,
-  });
-  const presented =
-    tree.data === undefined
-      ? undefined
-      : presentResponsibilityTree(tree.data.nodes);
-  const selected = tree.data?.nodes.find(
-    (node) => node.workspaceId === selectedId,
-  );
-  return (
-    <section
-      className={`flex min-h-[30rem] min-w-0 flex-col bg-background max-[64rem]:min-h-60 max-[64rem]:border-0 max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
-      aria-labelledby="workbench-tree-title"
-    >
-      <header className="flex min-h-8 items-center justify-between gap-2 border-0 border-b border-solid border-border/70 px-ui-3 py-1 [&_h2]:m-0 [&_h2]:text-caption [&_h2]:font-semibold [&_h2]:text-muted-foreground [&_.arbor-button]:min-h-6 [&_.arbor-button]:h-6 [&_.arbor-button]:px-2 [&_.arbor-button]:py-0 [&_.arbor-button]:text-caption">
-        <h2 id="workbench-tree-title">{t("views.workbench.treeTitle")}</h2>
-        <Button
-          variant="quiet"
-          onClick={() => {
-            navigate({ name: "tree", projectId });
-          }}
-        >
-          {t("views.workbench.viewFullTree")}
-        </Button>
-      </header>
-      {tree.isPending ? (
-        <div className="p-ui-3">
-          <Empty>{t("views.workbench.loadingWorkspaces")}</Empty>
-        </div>
-      ) : tree.isError ? (
-        <div className="p-ui-3">
-          <ProblemCard
-            problem={problemFromUnknown(tree.error)}
-            onRetry={() => {
-              void tree.refetch();
-            }}
-          />
-        </div>
-      ) : presented === null || presented === undefined ? (
-        <div className="p-ui-3">
-          <Empty>{t("views.workbench.treeUnavailable")}</Empty>
-        </div>
-      ) : (
-        <>
-          <ul
-            className="m-0 flex list-none flex-col divide-y divide-border p-0"
-            aria-label={t("views.workbench.treeTitle")}
-          >
-            {tree.data.nodes.map((node) => {
-              const depth =
-                presented.depths.get(node.workspaceId as string) ?? 0;
-              return (
-                <li key={node.workspaceId}>
-                  <button
-                    type="button"
-                    className="relative flex w-full cursor-pointer flex-col gap-1 border-0 border-l-2 border-solid border-l-transparent bg-transparent py-2 pr-ui-3 pl-[calc(var(--arbor-space-3)+(var(--workbench-tree-depth,0)*var(--arbor-space-4)))] text-left font-sans text-foreground transition-colors hover:bg-surface-subtle aria-pressed:border-l-primary aria-pressed:bg-accent"
-                    aria-pressed={node.workspaceId === selectedId}
-                    style={
-                      {
-                        "--workbench-tree-depth": String(depth),
-                      } as CSSProperties
-                    }
-                    onClick={() => {
-                      setSelectedId(node.workspaceId);
-                    }}
-                  >
-                    <span className="flex flex-wrap items-center justify-between gap-1 text-small">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
-                        <Icon
-                          name={
-                            node.workspaceId === selectedId
-                              ? "folder-open"
-                              : "folder"
-                          }
-                          size={14}
-                          className="shrink-0 text-muted-foreground"
-                        />
-                        <span className="truncate">{node.name}</span>
-                      </span>
-                      <StatusBadge label={node.status} />
-                    </span>
-                    {node.currentWork === undefined ? null : (
-                      <span className="line-clamp-2 text-caption leading-[1.45] text-muted-foreground">
-                        {node.currentWork.objective}
-                      </span>
-                    )}
-                    {node.subtreeAttention.attention === 0 &&
-                    node.subtreeAttention.actionRequired === 0 ? null : (
-                      <span className="flex flex-wrap items-center gap-1">
-                        {node.subtreeAttention.attention === 0 ? null : (
-                          <Badge tone="attention">
-                            {t("views.workspace.attentionBadge", {
-                              count: node.subtreeAttention.attention,
-                            })}
-                          </Badge>
-                        )}
-                        {node.subtreeAttention.actionRequired === 0 ? null : (
-                          <Badge tone="danger">
-                            {t("views.workspace.actionRequiredBadge", {
-                              count: node.subtreeAttention.actionRequired,
-                            })}
-                          </Badge>
-                        )}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {selected === undefined ? (
-            <p className="m-0 mt-auto border-0 border-t border-solid border-border bg-surface-subtle px-ui-3 py-2.5 text-caption text-muted-foreground">
-              {t("views.workbench.selectWorkspaceHint")}
-            </p>
-          ) : (
-            <div className="mt-auto flex flex-col gap-1.5 border-0 border-t border-solid border-border bg-card px-ui-3 py-2.5 text-small text-muted-foreground">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="font-semibold text-foreground">
-                  {selected.name}
-                </strong>
-                <Button
-                  variant="quiet"
-                  onClick={() => {
-                    navigate({
-                      name: "workspace",
-                      projectId,
-                      workspaceId: selected.workspaceId,
-                      tab: "overview",
-                    });
-                  }}
-                >
-                  {t("views.workbench.viewWork")}
-                </Button>
-              </div>
-              <span className="text-caption">
-                {selected.currentWork?.objective ??
-                  t("views.workbench.noCurrentWork")}
-              </span>
-              <LocalPreviewCard
-                projectId={projectId}
-                workspaceId={selected.workspaceId}
-                workspaceName={selected.name}
-                activeExecutionPresent={
-                  selected.currentWork?.activeExecution != null
-                }
-                projectedSource={selected}
-                compact
-              />
-            </div>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-function ConversationPane({
-  projectId,
-  hiddenOnMobile,
-}: {
-  readonly projectId: string;
-  readonly hiddenOnMobile: boolean;
-}) {
-  const { t } = useI18n();
-  const tree = useViewQuery("responsibility-tree", {
-    projectId: projectId as ProjectId,
-  });
-  const presented =
-    tree.data === undefined
-      ? undefined
-      : presentResponsibilityTree(tree.data.nodes);
-  return (
-    <section
-      className={`flex min-h-[30rem] min-w-0 flex-col bg-card max-[64rem]:min-h-60 max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
-      aria-labelledby="workbench-conversation-title"
-    >
-      <header className="flex min-h-8 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/70 px-ui-4 py-1 [&_h2]:m-0 [&_h2]:text-caption [&_h2]:font-semibold [&_h2]:text-muted-foreground">
-        <h2 id="workbench-conversation-title">
-          {t("views.workbench.chatTitle")}
-        </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {presented === null || presented === undefined ? null : (
-            <PermissionModeSwitch
-              projectId={projectId}
-              workspaceId={presented.root.workspaceId}
-            />
-          )}
-        </div>
-      </header>
-      {tree.isPending ? (
-        <div className="p-ui-3">
-          <Empty>{t("views.workbench.preparingChat")}</Empty>
-        </div>
-      ) : tree.isError ? (
-        <div className="p-ui-3">
-          <ProblemCard
-            problem={problemFromUnknown(tree.error)}
-            onRetry={() => {
-              void tree.refetch();
-            }}
-          />
-        </div>
-      ) : presented === null || presented === undefined ? (
-        <div className="p-ui-3">
-          <Empty>{t("views.workbench.chatUnavailable")}</Empty>
-        </div>
-      ) : (
-        <ConversationTab
-          projectId={projectId}
-          workspaceId={presented.root.workspaceId}
-          flush
-        />
-      )}
-    </section>
-  );
-}
-
-/**
- * D6 product landing: tree and conversation are server views; layout remains
- * a local presentation preference only.
- */
 export function RootWorkbenchPage({
   route,
 }: {
   readonly route: Extract<Route, { readonly name: "workbench" }>;
 }) {
   const { t } = useI18n();
+  const studio = useStudio();
+  const compact = useCompactLayout();
+  const mobileViewport = useCompactLayout(768);
   const [layout, setLayout] = useWorkbenchLayoutPreference();
   const [mobilePane, setMobilePane] = useState<"tree" | "conversation">(
     "conversation",
   );
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
+  const [localStreamId, setLocalStreamId] = useState<string | null>(null);
+  const [localInspectorOpen, setLocalInspectorOpen] = useState(false);
+
   const layoutRef = useRef<HTMLDivElement>(null);
   const stopResizeRef = useRef<(() => void) | null>(null);
+
   const projectTree = useViewQuery("responsibility-tree", {
     projectId: route.projectId as ProjectId,
   });
@@ -299,6 +84,65 @@ export function RootWorkbenchPage({
     projectTree.data === undefined
       ? undefined
       : presentResponsibilityTree(projectTree.data.nodes);
+
+  const selectedWorkspaceId = studio.hasProvider
+    ? studio.inspectedWorkspaceId
+    : localSelectedId;
+  const activeStreamWorkspaceId = studio.hasProvider
+    ? studio.streamWorkspaceId
+    : localStreamId;
+  const effectiveInspectorOpen = studio.hasProvider
+    ? studio.inspectorOpen
+    : localInspectorOpen;
+  const effectiveStudioMode = !studio.hasProvider
+    ? "split"
+    : mobileViewport && studio.studioMode === "split"
+      ? "stream"
+      : studio.studioMode;
+
+  const selectWorkspace = (id: string): void => {
+    if (studio.hasProvider) {
+      studio.setInspectedWorkspaceId(id);
+    } else {
+      setLocalSelectedId(id);
+    }
+  };
+
+  const diveWorkspace = (id: string): void => {
+    if (studio.hasProvider) {
+      studio.setInspectedWorkspaceId(id);
+      studio.setStreamWorkspaceId(id);
+      if (studio.studioMode !== "stream" && studio.studioMode !== "split") {
+        studio.setStudioMode("stream");
+      }
+    } else {
+      setLocalSelectedId(id);
+      setLocalStreamId(id);
+    }
+    setMobilePane("conversation");
+  };
+
+  const openInspector = (): void => {
+    if (studio.hasProvider) {
+      studio.setInspectorOpen(true);
+    } else {
+      setLocalInspectorOpen(true);
+    }
+  };
+
+  const closeInspector = (): void => {
+    if (studio.hasProvider) {
+      studio.setInspectorOpen(false);
+    } else {
+      setLocalInspectorOpen(false);
+    }
+  };
+
+  const inspectedNode =
+    projectTree.data?.nodes.find(
+      (n) => n.workspaceId === selectedWorkspaceId,
+    ) ?? projectTreePresented?.root;
+
   const projectOverview =
     projectTree.data === undefined ||
     projectTreePresented === undefined ||
@@ -369,123 +213,248 @@ export function RootWorkbenchPage({
     setTreeBasis(DEFAULT_WORKBENCH_LAYOUT.treeBasis);
   };
 
+  const workspacePane = (
+    <StudioWorkspacePane
+      key="tree"
+      projectId={route.projectId}
+      hiddenOnMobile={mobilePane !== "tree"}
+      selectedId={selectedWorkspaceId}
+      onSelectWorkspace={selectWorkspace}
+      onDiveWorkspace={diveWorkspace}
+      onOpenInspector={openInspector}
+    />
+  );
+
+  const streamPane = (
+    <StudioStreamPane
+      key="conversation"
+      projectId={route.projectId}
+      hiddenOnMobile={mobilePane !== "conversation"}
+      streamWorkspaceId={activeStreamWorkspaceId}
+      onExitChildStream={() => {
+        if (studio.hasProvider) {
+          studio.setStreamWorkspaceId(null);
+        } else {
+          setLocalStreamId(null);
+        }
+      }}
+      onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
+      onOpenInspector={openInspector}
+    />
+  );
+
   const panes =
     layout.order === "tree-first"
-      ? [
-          <TreePane
-            key="tree"
-            projectId={route.projectId}
-            hiddenOnMobile={mobilePane !== "tree"}
-          />,
-          <ConversationPane
-            key="conversation"
-            projectId={route.projectId}
-            hiddenOnMobile={mobilePane !== "conversation"}
-          />,
-        ]
-      : [
-          <ConversationPane
-            key="conversation"
-            projectId={route.projectId}
-            hiddenOnMobile={mobilePane !== "conversation"}
-          />,
-          <TreePane
-            key="tree"
-            projectId={route.projectId}
-            hiddenOnMobile={mobilePane !== "tree"}
-          />,
-        ];
+      ? [workspacePane, streamPane]
+      : [streamPane, workspacePane];
+
   const layoutStyle = {
     "--workbench-tree-basis": `${String(layout.treeBasis)}%`,
   } as CSSProperties;
 
+  const splitGrid = (
+    <div
+      ref={layoutRef}
+      className="group/workbench grid min-h-0 flex-1 grid-cols-[minmax(0,var(--workbench-tree-basis))_1px_minmax(0,1fr)] items-stretch overflow-hidden bg-background data-[order=conversation-first]:grid-cols-[minmax(0,1fr)_1px_minmax(0,var(--workbench-tree-basis))] max-[64rem]:grid-cols-1 max-[64rem]:overflow-visible max-[64rem]:data-[order=conversation-first]:grid-cols-1"
+      style={layoutStyle}
+      data-testid="workbench-layout"
+      data-order={layout.order}
+      data-tree-basis={layout.treeBasis}
+      data-mobile-pane={mobilePane}
+    >
+      {panes[0]}
+      <hr
+        aria-orientation="vertical"
+        aria-label={t("views.workbench.resizeAriaLabel")}
+        aria-valuemin={MIN_TREE_BASIS}
+        aria-valuemax={MAX_TREE_BASIS}
+        aria-valuenow={layout.treeBasis}
+        tabIndex={0}
+        className="relative z-10 m-0 w-full cursor-col-resize touch-none border-0 bg-border transition-colors before:absolute before:inset-y-0 before:-right-1.5 before:-left-1.5 before:content-[''] hover:bg-primary focus-visible:bg-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring max-[64rem]:hidden"
+        onPointerDown={startResize}
+        onDoubleClick={resetTreeBasis}
+        onKeyDown={(event) => {
+          const delta = layout.order === "tree-first" ? 2 : -2;
+          if (event.key === "ArrowLeft") {
+            event.preventDefault();
+            setTreeBasis(layout.treeBasis - delta);
+          } else if (event.key === "ArrowRight") {
+            event.preventDefault();
+            setTreeBasis(layout.treeBasis + delta);
+          } else if (event.key === "Home") {
+            event.preventDefault();
+            setTreeBasis(MIN_TREE_BASIS);
+          } else if (event.key === "End") {
+            event.preventDefault();
+            setTreeBasis(MAX_TREE_BASIS);
+          }
+        }}
+      />
+      {panes[1]}
+    </div>
+  );
+
+  const showStandaloneHeader = !studio.hasProvider;
+  const pendingTargetNode =
+    pendingActivationRow === undefined
+      ? undefined
+      : projectTree.data?.nodes.find(
+          (n) => n.workspaceId === pendingActivationRow.targetWorkspaceId,
+        );
+  const isChildPendingActivation =
+    pendingActivationRow !== undefined &&
+    pendingTargetNode !== undefined &&
+    pendingTargetNode.parentWorkspaceId != null;
+  const activationActionRequiredCount = attentionRows.filter(
+    (row) =>
+      row.source === "WorkspaceResourceActivationPending" &&
+      row.severity === "ActionRequired",
+  ).length;
+  const activationAttentionCount = attentionRows.filter(
+    (row) =>
+      row.source === "WorkspaceResourceActivationPending" &&
+      row.severity === "Attention",
+  ).length;
+  const stripActionRequired = Math.max(
+    0,
+    (projectOverview?.actionRequired ?? 0) -
+      (pendingActivationRow !== undefined ? activationActionRequiredCount : 0),
+  );
+  const stripAttention = Math.max(
+    0,
+    (projectOverview?.attention ?? 0) -
+      (pendingActivationRow !== undefined ? activationAttentionCount : 0),
+  );
+  const showStudioAlertStrip =
+    studio.hasProvider &&
+    projectOverview !== undefined &&
+    (stripAttention > 0 || stripActionRequired > 0);
+
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
-      <header className="flex min-h-[32px] flex-wrap items-center justify-between gap-x-ui-4 gap-y-1 border-0 border-b border-solid border-border bg-surface-subtle/60 px-ui-3 py-1 [&_h1]:m-0 [&_h1]:text-small [&_h1]:font-semibold [&_h1]:tracking-tight">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-ui-3 gap-y-1">
-          <h1>{t("views.workbench.title")}</h1>
-          {projectOverview === undefined ? null : (
-            <section
-              className="flex min-w-0 flex-wrap items-center gap-x-ui-3 gap-y-1"
-              aria-label={t("views.workbench.overviewAriaLabel")}
-            >
-              <span className="inline-flex min-w-0 items-center gap-1.5 border-0 border-l border-solid border-border pl-ui-3 text-caption text-muted-foreground">
-                <span
-                  className="size-1.5 shrink-0 rounded-full bg-accent-foreground"
-                  aria-hidden="true"
-                />
-                <strong className="truncate font-semibold text-foreground">
-                  {t("views.workbench.mainWorkspace", {
-                    name: projectOverview.rootName,
-                  })}
-                </strong>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {showStandaloneHeader ? (
+        <header className="flex min-h-[28px] flex-wrap items-center justify-between gap-x-ui-4 gap-y-1 border-0 border-b border-solid border-border/55 bg-rail/45 px-ui-3 py-0.5 [&_h1]:m-0 [&_h1]:text-caption [&_h1]:font-medium [&_h1]:text-subtle">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-ui-2 gap-y-1">
+            <h1>{t("views.workbench.title")}</h1>
+            {projectOverview === undefined ? null : (
+              <section
+                className="flex min-w-0 flex-wrap items-center gap-x-ui-2 gap-y-1"
+                aria-label={t("views.workbench.overviewAriaLabel")}
+              >
+                <span className="inline-flex min-w-0 items-center gap-1.5 border-0 border-l border-solid border-border/80 pl-ui-2 text-caption text-subtle">
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-accent-foreground"
+                    aria-hidden="true"
+                  />
+                  <strong className="truncate font-medium text-foreground">
+                    {t("views.workbench.mainWorkspace", {
+                      name: projectOverview.rootName,
+                    })}
+                  </strong>
+                </span>
+                <dl className="m-0 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-0 border-l border-solid border-border/80 pl-ui-2 font-mono text-caption tabular-nums [&>div]:inline-flex [&>div]:items-baseline [&>div]:gap-1 [&_dt]:font-sans [&_dt]:text-caption [&_dt]:text-subtle [&_dd]:m-0 [&_dd]:font-medium [&_dd]:text-muted-foreground">
+                  <div>
+                    <dt>{t("views.workbench.workspaceCount")}</dt>
+                    <dd>{projectOverview.workspaceCount}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("views.workbench.runningCount")}</dt>
+                    <dd>{projectOverview.runningCount}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("views.workbench.attentionCount")}</dt>
+                    <dd>
+                      <button
+                        type="button"
+                        className="cursor-pointer border-0 bg-transparent p-0 font-mono text-caption font-medium text-muted-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        aria-label={`${t("views.workbench.attentionCount")} ${String(projectOverview.attention)}`}
+                        onClick={() => {
+                          navigate({
+                            name: "attention",
+                            projectId: route.projectId,
+                          });
+                        }}
+                      >
+                        {projectOverview.attention}
+                      </button>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("views.workbench.actionRequiredCount")}</dt>
+                    <dd>
+                      <button
+                        type="button"
+                        className="cursor-pointer border-0 bg-transparent p-0 font-mono text-caption font-medium text-muted-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        aria-label={`${t("views.workbench.actionRequiredCount")} ${String(projectOverview.actionRequired)}`}
+                        onClick={() => {
+                          navigate({
+                            name: "queue",
+                            projectId: route.projectId,
+                          });
+                        }}
+                      >
+                        {projectOverview.actionRequired}
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            )}
+          </div>
+
+          {effectiveStudioMode === "split" ? (
+            <div className="flex items-center gap-0.5 max-[48rem]:hidden [&_.arbor-button]:min-h-6 [&_.arbor-button]:h-6 [&_.arbor-button]:w-6 [&_.arbor-button]:px-0 [&_.arbor-button]:py-0 [&_.arbor-button]:text-subtle hover:[&_.arbor-button]:text-foreground">
+              <span className="sr-only">
+                {t("views.workbench.layoutLabel")}
               </span>
-              <dl className="m-0 flex flex-wrap items-center gap-x-ui-3 gap-y-1 border-0 border-l border-solid border-border pl-ui-3 font-mono text-caption tabular-nums [&>div]:inline-flex [&>div]:items-baseline [&>div]:gap-1 [&_dt]:font-sans [&_dt]:text-caption [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:font-semibold [&_dd]:text-foreground">
-                <div>
-                  <dt>{t("views.workbench.workspaceCount")}</dt>
-                  <dd>{projectOverview.workspaceCount}</dd>
-                </div>
-                <div>
-                  <dt>{t("views.workbench.runningCount")}</dt>
-                  <dd>{projectOverview.runningCount}</dd>
-                </div>
-                <div>
-                  <dt>{t("views.workbench.attentionCount")}</dt>
-                  <dd>
-                    <button
-                      type="button"
-                      className="cursor-pointer border-0 bg-transparent p-0 font-mono text-caption font-semibold text-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      aria-label={`${t("views.workbench.attentionCount")} ${String(projectOverview.attention)}`}
-                      onClick={() => {
-                        navigate({
-                          name: "attention",
-                          projectId: route.projectId,
-                        });
-                      }}
-                    >
-                      {projectOverview.attention}
-                    </button>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t("views.workbench.actionRequiredCount")}</dt>
-                  <dd>
-                    <button
-                      type="button"
-                      className="cursor-pointer border-0 bg-transparent p-0 font-mono text-caption font-semibold text-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      aria-label={`${t("views.workbench.actionRequiredCount")} ${String(projectOverview.actionRequired)}`}
-                      onClick={() => {
-                        navigate({ name: "queue", projectId: route.projectId });
-                      }}
-                    >
-                      {projectOverview.actionRequired}
-                    </button>
-                  </dd>
-                </div>
-              </dl>
-            </section>
-          )}
+              <Button
+                variant="quiet"
+                aria-label={t("views.workbench.swapPanes")}
+                title={t("views.workbench.swapPanes")}
+                onClick={swapPanes}
+              >
+                <Icon name="swap" size={13} />
+              </Button>
+              <Button
+                variant="quiet"
+                aria-label={t("views.workbench.resetSplit")}
+                title={t("views.workbench.resetSplit")}
+                onClick={resetTreeBasis}
+              >
+                <Icon name="reset" size={13} />
+              </Button>
+            </div>
+          ) : null}
+        </header>
+      ) : showStudioAlertStrip ? (
+        <div
+          className="flex min-h-7 flex-wrap items-center gap-3 border-0 border-b border-solid border-border/60 bg-[color-mix(in_srgb,var(--arbor-attention)_7%,var(--arbor-paper))] px-ui-4 py-1 text-caption"
+          role="status"
+        >
+          {stripActionRequired > 0 ? (
+            <button
+              type="button"
+              onClick={() => studio.setStudioMode("inbox")}
+              className="cursor-pointer border-0 bg-transparent p-0 font-sans text-caption font-medium text-attention underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {t("views.workspace.actionRequiredBadge", {
+                count: stripActionRequired,
+              })}
+            </button>
+          ) : null}
+          {stripAttention > 0 ? (
+            <button
+              type="button"
+              onClick={() => studio.setStudioMode("inbox")}
+              className="cursor-pointer border-0 bg-transparent p-0 font-sans text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {t("views.workspace.attentionBadge", {
+                count: stripAttention,
+              })}
+            </button>
+          ) : null}
         </div>
-        <div className="flex items-center gap-0.5 max-[48rem]:hidden [&_.arbor-button]:min-h-6 [&_.arbor-button]:h-6 [&_.arbor-button]:w-6 [&_.arbor-button]:px-0 [&_.arbor-button]:py-0 [&_.arbor-button]:text-muted-foreground hover:[&_.arbor-button]:text-foreground">
-          <span className="sr-only">{t("views.workbench.layoutLabel")}</span>
-          <Button
-            variant="quiet"
-            aria-label={t("views.workbench.swapPanes")}
-            title={t("views.workbench.swapPanes")}
-            onClick={swapPanes}
-          >
-            <Icon name="swap" size={13} />
-          </Button>
-          <Button
-            variant="quiet"
-            aria-label={t("views.workbench.resetSplit")}
-            title={t("views.workbench.resetSplit")}
-            onClick={resetTreeBasis}
-          >
-            <Icon name="reset" size={13} />
-          </Button>
-        </div>
-      </header>
+      ) : null}
 
       {attention.isError ? (
         <section
@@ -520,107 +489,251 @@ export function RootWorkbenchPage({
             }}
           />
         </section>
-      ) : pendingActivationRow !== undefined ? (
-        <section
-          className="flex flex-col gap-1.5 border-0 border-b border-l-2 border-solid border-border border-l-attention bg-surface-subtle px-ui-4 py-ui-2"
-          aria-label={t("views.attentionPage.title")}
-        >
-          <p className="m-0 text-small text-foreground" role="status">
-            {t("views.attentionPage.activationPendingBanner")}
-          </p>
-          <p className="m-0 text-caption text-muted-foreground">
-            {pendingActivationRow.summaryRef}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="quiet"
-              onClick={() => {
-                navigate({ name: "attention", projectId: route.projectId });
-              }}
-            >
-              {t("views.workbench.openAttention")}
-            </Button>
-            <Button
-              variant="quiet"
-              onClick={() => {
-                void attention.refetch();
-              }}
-            >
-              {t("views.workbench.refreshStatus")}
-            </Button>
-          </div>
-        </section>
+      ) : pendingActivationRow !== undefined &&
+        effectiveStudioMode !== "inbox" ? (
+        isChildPendingActivation && pendingTargetNode !== undefined ? (
+          <ChildWorkspaceActivationBar
+            workspaceId={pendingActivationRow.targetWorkspaceId}
+            workspaceName={pendingTargetNode.name}
+            onRefresh={() => {
+              void attention.refetch();
+              void projectTree.refetch();
+            }}
+          />
+        ) : (
+          <section
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-0 border-b border-solid border-border/65 bg-surface-subtle/75 px-ui-4 py-1 text-caption"
+            aria-label={t("views.attentionPage.title")}
+          >
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <p
+                className="m-0 text-caption text-muted-foreground"
+                role="status"
+              >
+                {t("views.attentionPage.activationPendingBanner")}
+              </p>
+              {pendingActivationRow.summaryRef !==
+              BOILERPLATE_ACTIVATION_SUMMARY ? (
+                <details className="text-caption text-subtle">
+                  <summary className="cursor-pointer select-none hover:text-muted-foreground">
+                    {t("studio.responseDetailsToggle")}
+                  </summary>
+                  <span className="mt-0.5 block font-mono text-caption text-muted-foreground">
+                    {pendingActivationRow.summaryRef}
+                  </span>
+                </details>
+              ) : (
+                <span className="sr-only">
+                  {pendingActivationRow.summaryRef}
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                variant="quiet"
+                className="min-h-6 h-6 px-2 py-0 text-caption"
+                onClick={() => {
+                  navigate({ name: "attention", projectId: route.projectId });
+                }}
+              >
+                {t("views.workbench.openAttention")}
+              </Button>
+              <Button
+                variant="quiet"
+                className="min-h-6 h-6 px-2 py-0 text-caption"
+                onClick={() => {
+                  void attention.refetch();
+                }}
+              >
+                {t("views.workbench.refreshStatus")}
+              </Button>
+            </div>
+          </section>
+        )
       ) : null}
 
-      <fieldset
-        className="m-0 hidden min-w-0 gap-1.5 border-0 border-b border-solid border-border bg-background px-ui-3 py-1.5 max-[48rem]:flex"
-        aria-label={t("views.workbench.mobilePaneAriaLabel")}
-      >
-        <button
-          type="button"
-          aria-pressed={mobilePane === "tree"}
-          className={
-            mobilePane === "tree"
-              ? "min-h-8 flex-1 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-primary"
-              : "min-h-8 flex-1 rounded-sm border border-solid border-border bg-card font-sans text-caption font-medium text-muted-foreground"
-          }
-          onClick={() => setMobilePane("tree")}
+      {effectiveStudioMode === "split" ? (
+        <fieldset
+          className="m-0 hidden min-w-0 gap-1 border-0 border-b border-solid border-border bg-rail-raised p-1.5 max-[48rem]:flex"
+          aria-label={t("views.workbench.mobilePaneAriaLabel")}
         >
-          {t("views.workbench.treeTitle")}
-        </button>
-        <button
-          type="button"
-          aria-pressed={mobilePane === "conversation"}
-          className={
-            mobilePane === "conversation"
-              ? "min-h-8 flex-1 rounded-sm border border-solid border-primary bg-accent font-sans text-caption font-semibold text-primary"
-              : "min-h-8 flex-1 rounded-sm border border-solid border-border bg-card font-sans text-caption font-medium text-muted-foreground"
-          }
-          onClick={() => setMobilePane("conversation")}
-        >
-          {t("views.workbench.chatTitle")}
-        </button>
-      </fieldset>
-
-      <div
-        ref={layoutRef}
-        className="group/workbench grid min-h-0 flex-1 grid-cols-[minmax(0,var(--workbench-tree-basis))_1px_minmax(0,1fr)] items-stretch overflow-hidden bg-card data-[order=conversation-first]:grid-cols-[minmax(0,1fr)_1px_minmax(0,var(--workbench-tree-basis))] max-[64rem]:grid-cols-1 max-[64rem]:overflow-visible max-[64rem]:data-[order=conversation-first]:grid-cols-1"
-        style={layoutStyle}
-        data-testid="workbench-layout"
-        data-order={layout.order}
-        data-tree-basis={layout.treeBasis}
-        data-mobile-pane={mobilePane}
-      >
-        {panes[0]}
-        <hr
-          aria-orientation="vertical"
-          aria-label={t("views.workbench.resizeAriaLabel")}
-          aria-valuemin={MIN_TREE_BASIS}
-          aria-valuemax={MAX_TREE_BASIS}
-          aria-valuenow={layout.treeBasis}
-          tabIndex={0}
-          className="relative z-10 m-0 w-full cursor-col-resize touch-none border-0 bg-border transition-colors before:absolute before:inset-y-0 before:-right-1.5 before:-left-1.5 before:content-[''] hover:bg-primary focus-visible:bg-primary focus-visible:outline-none max-[64rem]:hidden"
-          onPointerDown={startResize}
-          onDoubleClick={resetTreeBasis}
-          onKeyDown={(event) => {
-            const delta = layout.order === "tree-first" ? 2 : -2;
-            if (event.key === "ArrowLeft") {
-              event.preventDefault();
-              setTreeBasis(layout.treeBasis - delta);
-            } else if (event.key === "ArrowRight") {
-              event.preventDefault();
-              setTreeBasis(layout.treeBasis + delta);
-            } else if (event.key === "Home") {
-              event.preventDefault();
-              setTreeBasis(MIN_TREE_BASIS);
-            } else if (event.key === "End") {
-              event.preventDefault();
-              setTreeBasis(MAX_TREE_BASIS);
+          <button
+            type="button"
+            aria-pressed={mobilePane === "tree"}
+            className={
+              mobilePane === "tree"
+                ? "arbor-ui-ease min-h-8 flex-1 rounded-sm border-0 bg-popover font-sans text-caption font-medium text-foreground shadow-card"
+                : "arbor-ui-ease min-h-8 flex-1 rounded-sm border-0 bg-transparent font-sans text-caption text-subtle"
             }
-          }}
+            onClick={() => setMobilePane("tree")}
+          >
+            {t("views.workbench.treeTitle")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={mobilePane === "conversation"}
+            className={
+              mobilePane === "conversation"
+                ? "arbor-ui-ease min-h-8 flex-1 rounded-sm border-0 bg-popover font-sans text-caption font-medium text-foreground shadow-card"
+                : "arbor-ui-ease min-h-8 flex-1 rounded-sm border-0 bg-transparent font-sans text-caption text-subtle"
+            }
+            onClick={() => setMobilePane("conversation")}
+          >
+            {t("views.workbench.chatTitle")}
+          </button>
+        </fieldset>
+      ) : null}
+
+      {effectiveStudioMode === "graph" ? (
+        projectTree.isPending ? (
+          <div className="p-ui-4">
+            <Empty>{t("views.workbench.loadingWorkspaces")}</Empty>
+          </div>
+        ) : projectTree.isError ? (
+          <div className="p-ui-4">
+            <ProblemCard
+              problem={problemFromUnknown(projectTree.error)}
+              onRetry={() => void projectTree.refetch()}
+            />
+          </div>
+        ) : (
+          <Group orientation="horizontal" className="min-h-0 flex-1">
+            <Panel
+              id="studio-graph-canvas"
+              defaultSize={effectiveInspectorOpen && !compact ? "64%" : "100%"}
+              minSize={320}
+            >
+              <StudioTopologyCanvas
+                nodes={projectTree.data.nodes}
+                selectedWorkspaceId={
+                  selectedWorkspaceId ??
+                  projectTreePresented?.root.workspaceId ??
+                  null
+                }
+                onSelectWorkspace={(wsId) => {
+                  selectWorkspace(wsId);
+                  openInspector();
+                }}
+                onDiveWorkspace={diveWorkspace}
+                className="h-full"
+              />
+            </Panel>
+            {effectiveInspectorOpen && !compact ? (
+              <>
+                <Separator className="w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/30 focus-visible:bg-primary focus-visible:outline-none" />
+                <Panel
+                  id="studio-graph-inspector"
+                  defaultSize="36%"
+                  minSize={300}
+                  maxSize={520}
+                >
+                  <StudioInspector
+                    projectId={route.projectId}
+                    node={inspectedNode}
+                    onClose={closeInspector}
+                  />
+                </Panel>
+              </>
+            ) : null}
+          </Group>
+        )
+      ) : effectiveStudioMode === "inbox" ? (
+        <StudioTriageInbox
+          projectId={route.projectId}
+          workspaces={projectTree.data?.nodes ?? []}
+          onDiveWorkspace={diveWorkspace}
+          onBackToStream={
+            studio.hasProvider
+              ? () => studio.setStudioMode("stream")
+              : undefined
+          }
         />
-        {panes[1]}
-      </div>
+      ) : effectiveStudioMode === "stream" ? (
+        <Group orientation="horizontal" className="min-h-0 flex-1">
+          <Panel
+            id="studio-stream-main"
+            defaultSize={effectiveInspectorOpen && !compact ? "68%" : "100%"}
+            minSize={360}
+            className="flex min-h-0 flex-col"
+          >
+            <StudioStreamPane
+              projectId={route.projectId}
+              hiddenOnMobile={false}
+              streamWorkspaceId={activeStreamWorkspaceId}
+              onExitChildStream={() => {
+                if (studio.hasProvider) {
+                  studio.setStreamWorkspaceId(null);
+                } else {
+                  setLocalStreamId(null);
+                }
+              }}
+              onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
+              onOpenInspector={openInspector}
+            />
+          </Panel>
+          {effectiveInspectorOpen && !compact ? (
+            <>
+              <Separator className="w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/30 focus-visible:bg-primary focus-visible:outline-none" />
+              <Panel
+                id="studio-stream-inspector"
+                defaultSize="32%"
+                minSize={300}
+                maxSize={520}
+              >
+                <StudioInspector
+                  projectId={route.projectId}
+                  node={inspectedNode}
+                  onClose={closeInspector}
+                />
+              </Panel>
+            </>
+          ) : null}
+        </Group>
+      ) : (
+        <Group orientation="horizontal" className="min-h-0 flex-1">
+          <Panel
+            id="studio-split-main"
+            defaultSize={effectiveInspectorOpen && !compact ? "68%" : "100%"}
+            minSize={420}
+            className="flex min-h-0 flex-col"
+          >
+            {splitGrid}
+          </Panel>
+          {effectiveInspectorOpen && !compact ? (
+            <>
+              <Separator className="w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/30 focus-visible:bg-primary focus-visible:outline-none" />
+              <Panel
+                id="studio-split-inspector"
+                defaultSize="32%"
+                minSize={300}
+                maxSize={520}
+              >
+                <StudioInspector
+                  projectId={route.projectId}
+                  node={inspectedNode}
+                  onClose={closeInspector}
+                />
+              </Panel>
+            </>
+          ) : null}
+        </Group>
+      )}
+
+      {compact ? (
+        <Sheet
+          open={effectiveInspectorOpen}
+          title={t("studio.inspectorLabel")}
+          mobileFullscreen
+          onClose={closeInspector}
+        >
+          <StudioInspector
+            projectId={route.projectId}
+            node={inspectedNode}
+            onClose={closeInspector}
+            inSheet
+          />
+        </Sheet>
+      ) : null}
     </div>
   );
 }

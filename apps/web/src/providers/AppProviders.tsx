@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { subscribeModelConfigured } from "../api/modelConfigurationEvents.js";
 import { parseRoute } from "../api/router.js";
 import {
   fetchProjectDirectory,
@@ -90,6 +91,7 @@ function WSInvalidationProvider({
     pendingGeneration: null as number | null,
     validatedGeneration: null as number | null,
   });
+  const [modelConfigEpoch, setModelConfigEpoch] = useState(0);
   const [freshnessState, setFreshnessState] = useState<{
     readonly state: FreshnessState;
     readonly lastWatermark: number | null;
@@ -101,6 +103,19 @@ function WSInvalidationProvider({
     disconnected: false,
     reconnecting: false,
   });
+
+  useEffect(() => {
+    return subscribeModelConfigured(() => {
+      routeSelection.current = {
+        ...routeSelection.current,
+        pendingGeneration: null,
+        validatedGeneration: null,
+      };
+      setModelConfigEpoch((epoch) => epoch + 1);
+      channelRef.current?.reconnect();
+      void client.invalidateQueries();
+    });
+  }, [client]);
 
   useEffect(() => {
     const prev = sessionIdentity.current;
@@ -122,6 +137,7 @@ function WSInvalidationProvider({
   // Session's recent-project memory so the invalidation socket follows direct
   // links, refreshes, and popstate navigation. Each distinct path receives a
   // generation so an old A request cannot win after A → B → A.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: modelConfigEpoch re-runs route validation after in-place model setup
   useEffect(() => {
     if (
       routeSelection.current.path !== path ||
@@ -227,6 +243,7 @@ function WSInvalidationProvider({
     session.reportUnauthenticated,
     session.setProjectId,
     session.token,
+    modelConfigEpoch,
   ]);
 
   useEffect(() => {

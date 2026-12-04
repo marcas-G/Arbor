@@ -411,6 +411,8 @@ export const COMMAND_CAPABILITY_MAP = {
   CancelConversationResponse:
     "governance.capabilities.CancelConversationResponse",
   RetryVerification: "governance.capabilities.RetryVerification",
+  SetWorkspacePermissionMode:
+    "governance.capabilities.SetWorkspacePermissionMode",
 } as const satisfies Record<HumanActionableCommand, MessageKey>;
 
 export const WORKSPACE_TAB_MAP = {

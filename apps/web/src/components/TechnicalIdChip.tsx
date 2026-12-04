@@ -3,7 +3,6 @@ import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { Button } from "./Button.js";
 import { Icon } from "./Icon.js";
-import { MonoText } from "./MonoText.js";
 
 export interface TechnicalDetailItem {
   readonly label: string;
@@ -20,7 +19,6 @@ function abbreviateId(id: string): string {
 export function TechnicalIdChip({
   id,
   label,
-  details,
   compact = true,
   className,
 }: {
@@ -46,9 +44,6 @@ export function TechnicalIdChip({
   );
 
   const displayId = compact ? abbreviateId(id) : id;
-  const hasDetails =
-    (details !== undefined && details.length > 0) ||
-    (compact && id.length > 14);
 
   const handleCopy = async (): Promise<void> => {
     try {
@@ -72,7 +67,7 @@ export function TechnicalIdChip({
     <span
       className={cn("inline-flex flex-wrap items-center gap-1.5", className)}
     >
-      <span className="inline-flex items-center gap-1 rounded-sm border border-solid border-border bg-surface-subtle px-2 py-0.5 text-caption text-muted-foreground">
+      <span className="inline-flex items-center gap-1 rounded-sm border border-solid border-border/55 bg-surface-subtle/65 px-2 py-0.5 text-caption text-muted-foreground">
         {label !== undefined ? (
           <span className="font-sans text-caption text-muted-foreground">
             {label}
@@ -100,29 +95,6 @@ export function TechnicalIdChip({
             ? t("views.copyIdFailed")
             : ""}
       </span>
-      {hasDetails ? (
-        <details className="text-caption text-muted-foreground [&_summary]:min-h-6 [&_summary]:cursor-pointer [&_summary]:py-0.5">
-          <summary>{t("views.technicalDetails")}</summary>
-          <dl className="mt-1 mb-0 grid gap-1 rounded-sm border border-dashed border-border bg-background p-2">
-            <div className="flex flex-wrap gap-2">
-              <dt className="text-muted-foreground">
-                {label ?? t("views.technicalId.workspace")}
-              </dt>
-              <dd className="m-0">
-                <MonoText>{id}</MonoText>
-              </dd>
-            </div>
-            {details?.map((item) => (
-              <div className="flex flex-wrap gap-2" key={item.label}>
-                <dt className="text-muted-foreground">{item.label}</dt>
-                <dd className="m-0">
-                  <MonoText>{String(item.value)}</MonoText>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      ) : null}
     </span>
   );
 }

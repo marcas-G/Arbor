@@ -9,7 +9,7 @@ export const viewsEn: ViewsMessages = {
   queuePage: viewsQueueEn,
   loading: "Loading",
   unknownStatus: "Unknown Status",
-  technicalDetails: "Technical Details",
+  technicalDetails: "Details",
   revisionLabel: "Revision {revision}",
   copyId: "Copy ID",
   copiedId: "Copied",
@@ -38,7 +38,7 @@ export const viewsEn: ViewsMessages = {
   currentWork: {
     cardTitle: "Current Work",
     empty: "No active work",
-    autoUpdateHint: "Status updates automatically as work progresses",
+    autoUpdateHint: "Updates automatically",
     viewDetail: "View work details",
     running: "Running",
     sincePrefix: "Since",
@@ -51,9 +51,9 @@ export const viewsEn: ViewsMessages = {
     completionExpectation: "Completion Criteria",
     completionExpectationEmpty: "No completion criteria provided",
     providerFailureLabel: "Model provider failure",
-    providerFailureHeading: "Model provider rejected this revision",
+    providerFailureHeading: "Model provider request blocked",
     providerFailureHint:
-      "The work remains open and will not retry automatically. Check provider configuration or request compatibility, then explicitly steer the work to advance a new revision.",
+      "The work remains open and will not retry automatically. Check provider configuration or request compatibility, then explicitly resume the work.",
     blockedLabel: "Work blocked",
     blockedHeading: "Current execution is blocked",
     blockedHint:
@@ -175,7 +175,7 @@ export const viewsEn: ViewsMessages = {
     empty: "No transcript entries",
     you: "You",
     arbor: "Arbor",
-    roleHuman: "Human",
+    roleHuman: "User",
     roleAssistant: "Arbor",
     badgeToolCall: "Tool call",
     badgeToolResult: "Tool result",
@@ -183,13 +183,13 @@ export const viewsEn: ViewsMessages = {
     badgeObservation: "Observation",
     historicalEntry: "Historical session entry",
     loadMore: "Load more entries",
-    loadingMore: "Loading...",
+    loadingMore: "Loading…",
     summaryLabel: "Summary",
     entryCount: "{count} entries",
     events: {
       Message: "Message",
       HumanInput: "Human Input",
-      SpecialistSettled: "Specialist Settled",
+      SpecialistSettled: "Subagent Settled",
       ToolCall: "Tool Call",
       ToolResult: "Tool Result",
       ControlResult: "Control Action",
@@ -200,7 +200,7 @@ export const viewsEn: ViewsMessages = {
     eyebrow: "Project Home",
     title: "Workbench",
     subtitle:
-      "Start with a conversation and let project workspaces drive continuous progress.",
+      "Start with a conversation and let workspaces carry the work forward.",
     overviewAriaLabel: "Project overview",
     mainWorkspace: "Main workspace: {name}",
     workspaceCount: "Workspaces",
@@ -210,15 +210,15 @@ export const viewsEn: ViewsMessages = {
     treeEyebrow: "Project Structure",
     treeTitle: "Workspaces",
     viewFullTree: "View full tree",
-    loadingWorkspaces: "Loading workspaces",
+    loadingWorkspaces: "Loading workspaces…",
     treeUnavailable: "Workspace tree unavailable. Please refresh and retry.",
-    selectWorkspaceHint: "Select a workspace to inspect its current work.",
+    selectWorkspaceHint: "Select a workspace to inspect its work.",
     noCurrentWork: "No active work",
     viewWork: "View work",
     chatEyebrow: "Project Chat",
     chatTitle: "Conversation",
     mainConversation: "Main Conversation",
-    preparingChat: "Preparing project conversation",
+    preparingChat: "Preparing conversation…",
     chatUnavailable:
       "Workspace tree unavailable; unable to open project conversation.",
     mobilePaneAriaLabel: "Workbench panes",
@@ -286,11 +286,24 @@ export const viewsEn: ViewsMessages = {
   attentionPage: {
     eyebrow: "Read-only monitoring",
     title: "Attention",
-    caption: "Diagnostic surface · Read-only",
+    caption: "Read-only diagnostics",
     loadActivationWarning:
       "Unable to confirm resource activation status. Do not recreate the project; refresh Attention to verify.",
     activationPendingBanner:
-      "Project created, but resources are not yet active and file tools are unavailable. The creation command is committed—do not resubmit; this updates automatically.",
+      "Project created, but resources are not yet active and file tools are unavailable. The creation command is committed; do not resubmit, and this updates automatically.",
+    childActivationPendingBanner:
+      "Child workspace {name} directory is not active yet; file tools are paused.",
+    childActivationMissingDirBanner:
+      "Child workspace {name} folder {path} has not been created yet; file tools are paused.",
+    activationPendingSummaryRoot:
+      "Workspace resource activation is pending; file actions are unavailable.",
+    activationPendingSummaryChild:
+      "Child workspace {name} resource activation is pending; file actions are unavailable.",
+    createDirAndActivate: "Create folder & activate",
+    activateWorkspaceNow: "Activate now",
+    activatingWorkspace: "Activating…",
+    activationActionFailed:
+      "Could not create or activate the workspace folder. Check directory permissions and try again.",
     loading: "Loading attention items",
     refreshFailedBanner:
       "Refresh failed; showing data from the last successful load.",
@@ -304,10 +317,10 @@ export const viewsEn: ViewsMessages = {
     targetWorkspacePreview: "Target workspace",
     panelAriaLabel: "Attention inspection panel",
     mobileSheetTitle: "Attention Inspection",
-    selectPrompt: "Select an attention item to inspect frozen diagnostics.",
+    selectPrompt: "Select an item to inspect diagnostics.",
     inspectionEyebrow: "Read-only inspection",
     readOnlyNote:
-      "Attention items are read-only; opening the target workspace does not modify this item.",
+      "Read-only view. Opening the workspace will not modify this item.",
     openTargetWorkspace: "Open target workspace",
     resumeConversation: "Resume response",
     cancelConversation: "Cancel response",

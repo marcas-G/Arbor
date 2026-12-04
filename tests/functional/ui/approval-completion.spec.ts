@@ -44,9 +44,12 @@ test("F14/F15 user approves without IDs and accepts a verified Work", async ({
     .fill(`请创建并完成目标 ${marker}，完成前必须独立验证。`);
   await page.getByRole("button", { name: "发送" }).click();
 
-  await page.getByRole("link", { name: /^待处理/u }).click();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: /^待办/u })
+    .click();
   await expect(
-    page.getByRole("heading", { name: "待处理", exact: true }),
+    page.getByRole("heading", { name: "待办", exact: true }),
   ).toBeVisible();
   try {
     await expect(page.getByText(marker).first()).toBeVisible({
@@ -104,7 +107,7 @@ test("F14/F15 user approves without IDs and accepts a verified Work", async ({
   await expect(page.getByRole("button", { name: "记录验收" })).toBeVisible();
   await page.getByRole("button", { name: "记录验收" }).click();
 
-  await expect(page.getByText("没有等你处理的事项")).toBeVisible({
+  await expect(page.getByText("一切顺利，暂无待处理事项。")).toBeVisible({
     timeout: 30_000,
   });
   expect(fixture.daemonErrors).toEqual([]);

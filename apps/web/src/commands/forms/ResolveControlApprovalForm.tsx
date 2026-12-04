@@ -237,9 +237,6 @@ export function ResolveControlApprovalForm({
             }
           }}
         />
-        <p className="m-0 text-caption text-muted-foreground">
-          {t("governance.forms.approvalShortcutHint")}
-        </p>
         <FormFeedback
           state={state}
           onRetry={() => void retryPending()}

@@ -75,10 +75,11 @@ describe("current-work", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("unknown status falls back to localized unknown label with muted badge and preserves raw value in technical details", () => {
+  it("unknown status falls back to localized unknown label with muted badge and title", () => {
     render(<CurrentWorkView work={currentWorkUnknownEnum} />);
     expectMutedBadge("未知状态");
-    expect(screen.getByText("weird-state")).toBeTruthy();
+    expect(screen.getByTitle("weird-state")).toBeTruthy();
+    expect(screen.queryByText("技术详情")).toBeNull();
   });
 });
 
@@ -100,10 +101,11 @@ describe("verification", () => {
     expect(screen.getByText("尚未记录依据")).toBeTruthy();
   });
 
-  it("unknown verdict falls back to localized unknown label with muted badge and preserves raw value in technical details", () => {
+  it("unknown verdict falls back to localized unknown label with muted badge and title", () => {
     render(<VerificationView view={verificationUnknownEnum} />);
     expectMutedBadge("未知状态");
-    expect(screen.getByText("Banana")).toBeTruthy();
+    expect(screen.getByTitle("Banana")).toBeTruthy();
+    expect(screen.queryByText("技术详情")).toBeNull();
   });
 
   it("does not present unpersisted criterion verdicts as an aggregate unknown result", () => {
@@ -163,7 +165,7 @@ describe("work-detail", () => {
     expect(screen.getByText("这项工作尚未验收")).toBeTruthy();
     rerender(<WorkDetailView view={workDetailUnknownEnum} />);
     expectMutedBadge("未知状态");
-    expect(screen.getByText("Paused")).toBeTruthy();
+    expect(screen.getByTitle("Paused")).toBeTruthy();
   });
 
   it("renders a safe blocked explanation without presenting it as Complete or Accepted", () => {
@@ -220,10 +222,7 @@ describe("work-detail", () => {
       </I18nProvider>,
     );
     expect(screen.getByText("未知状态：未知状态")).toBeTruthy();
-    const actionKindRaw = screen.getByText("MysteryActionKind");
-    const denialRaw = screen.getByText("MysteryDenial");
-    expect(actionKindRaw.closest("details")).not.toBeNull();
-    expect(denialRaw.closest("details")).not.toBeNull();
+    expect(screen.queryByText("技术详情")).toBeNull();
 
     cleanup();
     localStorage.setItem(LOCALE_STORAGE_KEY, "en");
@@ -234,10 +233,7 @@ describe("work-detail", () => {
     );
     expect(screen.getByText("Unknown Status: Unknown Status")).toBeTruthy();
     expect(screen.queryByText(/：/)).toBeNull();
-    expect(
-      screen.getByText("MysteryActionKind").closest("details"),
-    ).not.toBeNull();
-    expect(screen.getByText("MysteryDenial").closest("details")).not.toBeNull();
+    expect(screen.queryByText("Technical Details")).toBeNull();
   });
 });
 
@@ -260,11 +256,8 @@ describe("sandbox-policy-summary", () => {
     for (const badge of screen.getAllByText("未知状态")) {
       expect(badge.className).toContain("arbor-badge-muted");
     }
-    expect(
-      screen
-        .getAllByText("NonStandardMode")
-        .every((el) => el.closest("details") !== null),
-    ).toBe(true);
+    expect(screen.getAllByTitle("NonStandardMode").length).toBeGreaterThan(0);
+    expect(screen.queryByText("技术详情")).toBeNull();
 
     cleanup();
     localStorage.setItem(LOCALE_STORAGE_KEY, "en");
@@ -277,11 +270,8 @@ describe("sandbox-policy-summary", () => {
     expect(screen.getAllByText("Unknown Status").length).toBeGreaterThanOrEqual(
       3,
     );
-    expect(
-      screen
-        .getAllByText("NonStandardMode")
-        .every((el) => el.closest("details") !== null),
-    ).toBe(true);
+    expect(screen.getAllByTitle("NonStandardMode").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Technical Details")).toBeNull();
   });
 });
 
@@ -301,13 +291,14 @@ describe("dependency-view", () => {
     expect(screen.getByText("无依赖")).toBeTruthy();
   });
 
-  it("unknown state falls back cleanly with muted badge and technical details", () => {
+  it("unknown state falls back cleanly with muted badge and title", () => {
     render(<DependencyView res={dependencyUnknownEnum} />);
     expectMutedBadge("未知状态");
-    expect(screen.getByText("Teleported")).toBeTruthy();
+    expect(screen.getByTitle("Teleported")).toBeTruthy();
+    expect(screen.queryByText("技术详情")).toBeNull();
   });
 
-  it("unknown binding._tag hides raw JSON inside EnumBadge technical details and formatBinding returns localized unknown status", () => {
+  it("unknown binding._tag falls back to localized unknown status without leaking raw JSON", () => {
     const unknownBinding = {
       _tag: "FutureBinding",
       secretId: "x",
@@ -329,8 +320,10 @@ describe("dependency-view", () => {
     expect(targetCell).toBeTruthy();
     const badge = screen.getByText("未知状态");
     expect(badge.className).toContain("arbor-badge-muted");
-    const rawJson = screen.getByText('{"_tag":"FutureBinding","secretId":"x"}');
-    expect(rawJson.closest("details")).not.toBeNull();
+    expect(
+      screen.getByTitle('{"_tag":"FutureBinding","secretId":"x"}'),
+    ).toBeTruthy();
+    expect(screen.queryByText("技术详情")).toBeNull();
 
     cleanup();
     localStorage.setItem(LOCALE_STORAGE_KEY, "en");
@@ -343,10 +336,9 @@ describe("dependency-view", () => {
       "arbor-badge-muted",
     );
     expect(
-      screen
-        .getByText('{"_tag":"FutureBinding","secretId":"x"}')
-        .closest("details"),
-    ).not.toBeNull();
+      screen.getByTitle('{"_tag":"FutureBinding","secretId":"x"}'),
+    ).toBeTruthy();
+    expect(screen.queryByText("Technical Details")).toBeNull();
   });
 
   it("distinguishes withdrawn and unfulfillable dependencies from waiting", () => {
@@ -400,10 +392,11 @@ describe("transcript", () => {
     expect(screen.queryByRole("button", { name: "更早" })).toBeNull();
   });
 
-  it("unknown kind falls back cleanly with muted badge and technical details", () => {
+  it("unknown kind falls back cleanly with muted badge and title", () => {
     render(<TranscriptView res={transcriptUnknownEnum} />);
     expectMutedBadge("未知状态");
-    expect(screen.getByText("CosmicRay")).toBeTruthy();
+    expect(screen.getByTitle("CosmicRay")).toBeTruthy();
+    expect(screen.queryByText("技术详情")).toBeNull();
   });
 
   it("hides internal ModelOutput entries while keeping conversation and other events", () => {
@@ -493,7 +486,7 @@ describe("usage", () => {
       <UsageView res={usageUnknownEnum} groupBy={usageUnknownGroupBy} />,
     );
     expectMutedBadge("未知状态");
-    expect(screen.getByText("galaxy")).toBeTruthy();
+    expect(screen.getByTitle("galaxy")).toBeTruthy();
     expect(container.querySelector("button.arbor-button-primary")).toBeNull();
   });
 });
@@ -513,9 +506,10 @@ describe("inbox-view", () => {
     expect(screen.getByText("暂无待处理消息")).toBeTruthy();
   });
 
-  it("unknown kind falls back cleanly with muted badge and technical details", () => {
+  it("unknown kind falls back cleanly with muted badge and title", () => {
     render(<InboxView res={inboxUnknownEnum} />);
     expectMutedBadge("未知状态");
-    expect(screen.getByText("MysteryKind")).toBeTruthy();
+    expect(screen.getByTitle("MysteryKind")).toBeTruthy();
+    expect(screen.queryByText("技术详情")).toBeNull();
   });
 });

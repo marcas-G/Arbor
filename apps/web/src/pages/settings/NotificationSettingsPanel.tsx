@@ -1,17 +1,22 @@
 import type { NotificationSettingsDto } from "@arbor/api-contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   fetchNotificationSettings,
   saveNotificationSettings,
 } from "../../api/workspaceInteractions.js";
 import { Button } from "../../components/Button.js";
-import { Card } from "../../components/Card.js";
+import { Checkbox } from "../../components/ui/checkbox.js";
+import { Input } from "../../components/ui/input.js";
+import { useI18n } from "../../i18n/I18nProvider.js";
 
 export function NotificationSettingsPanel({
   token,
 }: {
   readonly token?: string | null;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
+  const webhookId = useId();
   const [settings, setSettings] = useState<NotificationSettingsDto | null>(
     null,
   );
@@ -35,6 +40,44 @@ export function NotificationSettingsPanel({
     return () => controller.abort();
   }, [token]);
 
+  const persistSettings = async (next: {
+    readonly browserNotificationsEnabled: boolean;
+    readonly tabBadgeEnabled: boolean;
+    readonly soundEnabled: boolean;
+    readonly webhookUrl: string;
+  }): Promise<void> => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const saved = await saveNotificationSettings(
+        {
+          browserNotificationsEnabled: next.browserNotificationsEnabled,
+          tabBadgeEnabled: next.tabBadgeEnabled,
+          soundEnabled: next.soundEnabled,
+          webhookUrl:
+            next.webhookUrl.trim().length > 0 ? next.webhookUrl.trim() : null,
+          webhookEvents: settings?.webhookEvents ?? [
+            "ActionRequired",
+            "VerificationReady",
+          ],
+        },
+        token,
+      );
+      if (saved !== null) {
+        setSettings(saved);
+        setFeedback(isEn ? "Saved" : "已保存");
+      } else {
+        setFeedback(
+          isEn
+            ? "Check Webhook URL (https:// or localhost)."
+            : "请检查 Webhook 地址（需 https:// 或 localhost）。",
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const requestPermissionAndToggle = async (
     checked: boolean,
   ): Promise<void> => {
@@ -51,94 +94,101 @@ export function NotificationSettingsPanel({
       }
     }
     setBrowserEnabled(checked);
-  };
-
-  const handleSave = async (): Promise<void> => {
-    setSaving(true);
-    setFeedback(null);
-    try {
-      const saved = await saveNotificationSettings(
-        {
-          browserNotificationsEnabled: browserEnabled,
-          tabBadgeEnabled,
-          soundEnabled,
-          webhookUrl: webhookUrl.trim().length > 0 ? webhookUrl.trim() : null,
-          webhookEvents: settings?.webhookEvents ?? [
-            "ActionRequired",
-            "VerificationReady",
-          ],
-        },
-        token,
-      );
-      if (saved !== null) {
-        setSettings(saved);
-        setFeedback("通知偏好已保存 / Notification settings saved.");
-      } else {
-        setFeedback(
-          "保存失败，请检查 Webhook URL（需 https:// 或 localhost）。",
-        );
-      }
-    } finally {
-      setSaving(false);
-    }
+    void persistSettings({
+      browserNotificationsEnabled: checked,
+      tabBadgeEnabled,
+      soundEnabled,
+      webhookUrl,
+    });
   };
 
   return (
-    <Card title="通知与阻塞提醒 / Notifications & Alerts">
-      <div className="flex flex-col gap-2.5 text-caption">
-        <label className="flex min-h-6 cursor-pointer items-center gap-2 text-foreground">
-          <input
-            type="checkbox"
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between px-0.5">
+        <h3 className="m-0 font-sans text-caption font-semibold text-muted-foreground">
+          {isEn ? "Notifications & Alerts" : "通知与提醒"}
+        </h3>
+        {feedback !== null ? (
+          <span role="status" className="text-caption text-muted-foreground">
+            {feedback}
+          </span>
+        ) : null}
+      </div>
+      <div className="divide-y divide-border/55 rounded-lg border border-solid border-border/65 bg-card">
+        <div className="flex flex-col gap-2 px-4 py-3.5">
+          <Checkbox
             checked={tabBadgeEnabled}
-            onChange={(e) => setTabBadgeEnabled(e.target.checked)}
+            onCheckedChange={(checked) => {
+              setTabBadgeEnabled(checked);
+              void persistSettings({
+                browserNotificationsEnabled: browserEnabled,
+                tabBadgeEnabled: checked,
+                soundEnabled,
+                webhookUrl,
+              });
+            }}
+            label={isEn ? "Tab title unread badge" : "标签页标题未读角标"}
           />
-          <span>标签页标题未读角标 / Tab title unread badge</span>
-        </label>
-        <label className="flex min-h-6 cursor-pointer items-center gap-2 text-foreground">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={browserEnabled}
-            onChange={(e) => void requestPermissionAndToggle(e.target.checked)}
+            onCheckedChange={(checked) =>
+              void requestPermissionAndToggle(checked)
+            }
+            label={
+              isEn
+                ? "Browser desktop notifications (on approvals & verification)"
+                : "浏览器桌面通知（审批阻塞或验证完成时提醒）"
+            }
           />
-          <span>
-            浏览器桌面通知（阻塞审批或验证完成时提醒）/ Browser desktop
-            notifications
-          </span>
-        </label>
-        <label className="flex min-h-6 cursor-pointer items-center gap-2 text-foreground">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={soundEnabled}
-            onChange={(e) => setSoundEnabled(e.target.checked)}
+            onCheckedChange={(checked) => {
+              setSoundEnabled(checked);
+              void persistSettings({
+                browserNotificationsEnabled: browserEnabled,
+                tabBadgeEnabled,
+                soundEnabled: checked,
+                webhookUrl,
+              });
+            }}
+            label={isEn ? "Sound alert" : "提示音"}
           />
-          <span>提示音 / Sound alert</span>
-        </label>
-        <label className="flex flex-col gap-1 text-foreground">
-          <span>
-            可选外部 Webhook URL（默认关闭、零后台遥测）/ Optional Webhook URL
-          </span>
-          <input
-            type="url"
-            placeholder="https://hooks.example.com/..."
-            value={webhookUrl}
-            onChange={(e) => setWebhookUrl(e.target.value)}
-            className="rounded border border-solid border-border bg-card px-2.5 py-1.5 text-caption text-foreground"
-          />
-        </label>
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            variant="primary"
-            disabled={saving}
-            onClick={() => void handleSave()}
+        </div>
+
+        <div className="flex flex-col gap-1.5 px-4 py-3.5">
+          <label
+            htmlFor={webhookId}
+            className="font-sans text-caption font-medium text-muted-foreground"
           >
-            {saving ? "保存中…" : "保存通知设置 / Save"}
-          </Button>
-          {feedback !== null ? (
-            <span className="text-muted-foreground">{feedback}</span>
-          ) : null}
+            {isEn ? "Optional Webhook URL" : "外部 Webhook 地址（选填）"}
+          </label>
+          <div className="flex items-center gap-2">
+            <Input
+              id={webhookId}
+              type="url"
+              placeholder="https://hooks.example.com/..."
+              value={webhookUrl}
+              onChange={(e) => setWebhookUrl(e.target.value)}
+              className="flex-1"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              loading={saving}
+              onClick={() =>
+                void persistSettings({
+                  browserNotificationsEnabled: browserEnabled,
+                  tabBadgeEnabled,
+                  soundEnabled,
+                  webhookUrl,
+                })
+              }
+            >
+              {isEn ? "Save" : "保存"}
+            </Button>
+          </div>
         </div>
       </div>
-    </Card>
+    </div>
   );
 }

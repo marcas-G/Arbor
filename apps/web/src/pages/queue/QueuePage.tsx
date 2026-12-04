@@ -400,9 +400,7 @@ export function QueuePage({
     return (
       <div className={styles.page}>
         <QueueHeader />
-        <Card title={t("views.queuePage.title")}>
-          <Empty>{t("views.queuePage.loadingWorkspaces")}</Empty>
-        </Card>
+        <Empty>{t("views.queuePage.loadingWorkspaces")}</Empty>
       </div>
     );
   }
@@ -481,15 +479,13 @@ export function QueuePage({
         </section>
       ))}
       {items.length === 0 ? (
-        <Card title={t("views.queuePage.pendingCardTitle")}>
-          {anyPending ? (
-            <Empty>{t("views.queuePage.checkingBindable")}</Empty>
-          ) : inboxProblems.length > 0 || verificationProblems.length > 0 ? (
-            <Empty>{t("views.queuePage.partialUnavailable")}</Empty>
-          ) : (
-            <Empty>{t("views.queuePage.empty")}</Empty>
-          )}
-        </Card>
+        anyPending ? (
+          <Empty>{t("views.queuePage.checkingBindable")}</Empty>
+        ) : inboxProblems.length > 0 || verificationProblems.length > 0 ? (
+          <Empty>{t("views.queuePage.partialUnavailable")}</Empty>
+        ) : (
+          <Empty>{t("views.queuePage.empty")}</Empty>
+        )
       ) : (
         <div className={styles.masterDetail}>
           <section
@@ -555,30 +551,14 @@ export function QueuePage({
                               ? `${resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t).label} · ${item.row.summaryRef}`
                               : item.summary}
                     </span>
-                    {item.type === "decision" ? (
-                      <span className={styles.itemTarget}>
-                        {t("views.queuePage.targetDecision")}
-                      </span>
-                    ) : item.type === "control-approval" ? (
-                      <span className={styles.itemTarget}>
-                        {t("views.queuePage.targetControlApproval")}
-                      </span>
-                    ) : item.type === "executable-approval" ? (
+                    {item.type === "executable-approval" ? (
                       <span className={styles.itemTarget}>
                         {t("views.queuePage.targetExecutable", {
                           toolName: item.target.toolName,
                           revision: item.target.revision,
                         })}
                       </span>
-                    ) : item.type === "attention-action" ? (
-                      <span className={styles.itemTarget}>
-                        {t("views.queuePage.targetAttentionAction")}
-                      </span>
-                    ) : (
-                      <span className={styles.itemTarget}>
-                        {t("views.queuePage.targetAcceptance")}
-                      </span>
-                    )}
+                    ) : null}
                   </button>
                 </li>
               ))}

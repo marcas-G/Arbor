@@ -83,6 +83,7 @@ export interface V1TransportConfig {
   readonly blobRoot?: string | undefined;
   readonly sql?: SqlClient | undefined;
   readonly projectDirectories?: HostProjectDirectories | undefined;
+  readonly runRecoverySweep?: (() => Promise<void>) | undefined;
 }
 
 const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;

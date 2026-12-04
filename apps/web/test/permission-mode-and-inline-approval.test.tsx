@@ -154,9 +154,9 @@ describe("PR-4B PermissionModeSwitch (Plan / Ask / Bypass)", () => {
     );
 
     const group = screen.getByRole("group", { name: /权限档位/ });
-    const planBtn = within(group).getByRole("button", { name: /规划/ });
-    const askBtn = within(group).getByRole("button", { name: /询问/ });
-    const bypassBtn = within(group).getByRole("button", { name: /自治/ });
+    const planBtn = within(group).getByRole("button", { name: /仅规划/ });
+    const askBtn = within(group).getByRole("button", { name: /需确认/ });
+    const bypassBtn = within(group).getByRole("button", { name: /自动执行/ });
 
     expect(askBtn.getAttribute("aria-pressed")).toBe("true");
     expect(planBtn.getAttribute("aria-pressed")).toBe("false");
@@ -165,14 +165,13 @@ describe("PR-4B PermissionModeSwitch (Plan / Ask / Bypass)", () => {
     fireEvent.keyDown(askBtn, { key: "ArrowLeft" });
     await waitFor(() => expect(commandCalls).toHaveLength(1));
     expect(commandCalls[0]).toMatchObject({
-      commandType: "AuthorizeWorkspaceSandbox",
+      commandType: "SetWorkspacePermissionMode",
       payload: {
         workspaceId: "ws_1",
-        expectedAuthorizationRevision: 3,
-        profile: "ReadOnly",
-        providerId: "linux-bwrap",
+        permissionMode: "Plan",
       },
     });
+    expect(screen.queryByText(/尚未完成沙箱授权初始化/)).toBeNull();
   });
 
   it("opens Radix confirmation Dialog with exact boundary notice before switching to Bypass, and supports zh-CN/en + dark theme", async () => {
@@ -208,7 +207,7 @@ describe("PR-4B PermissionModeSwitch (Plan / Ask / Bypass)", () => {
     );
 
     expect(document.documentElement.dataset.theme).toBe("dark");
-    fireEvent.click(screen.getByRole("button", { name: /自治/ }));
+    fireEvent.click(screen.getByRole("button", { name: /自动执行/ }));
 
     const dialog = await screen.findByRole("dialog");
     expect(
@@ -221,13 +220,19 @@ describe("PR-4B PermissionModeSwitch (Plan / Ask / Bypass)", () => {
     expect(commandCalls).toHaveLength(0);
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /自治/ }));
+    fireEvent.click(screen.getByRole("button", { name: /自动执行/ }));
     const confirmDialog = await screen.findByRole("dialog");
     fireEvent.click(
-      within(confirmDialog).getByRole("button", { name: /确认开启自治/ }),
+      within(confirmDialog).getByRole("button", { name: /开启全自动/ }),
     );
     await waitFor(() => expect(commandCalls).toHaveLength(1));
-    expect(commandCalls[0]?.commandType).toBe("AuthorizeWorkspaceSandbox");
+    expect(commandCalls[0]).toMatchObject({
+      commandType: "SetWorkspacePermissionMode",
+      payload: {
+        workspaceId: "ws_1",
+        permissionMode: "Bypass",
+      },
+    });
     unmount();
 
     localStorage.setItem(LOCALE_STORAGE_KEY, "en");
@@ -244,7 +249,7 @@ describe("PR-4B PermissionModeSwitch (Plan / Ask / Bypass)", () => {
     );
     expect(
       screen
-        .getByRole("button", { name: /Bypass/ })
+        .getByRole("button", { name: /^Auto$/ })
         .getAttribute("aria-pressed"),
     ).toBe("true");
   });
@@ -270,9 +275,9 @@ describe("PR-4B PermissionModeSwitch (Plan / Ask / Bypass)", () => {
       ),
     );
 
-    const planBtn = screen.getByRole("button", { name: /规划/ });
-    const askBtn = screen.getByRole("button", { name: /询问/ });
-    const bypassBtn = screen.getByRole("button", { name: /自治/ });
+    const planBtn = screen.getByRole("button", { name: /仅规划/ });
+    const askBtn = screen.getByRole("button", { name: /需确认/ });
+    const bypassBtn = screen.getByRole("button", { name: /自动执行/ });
 
     expect(planBtn).toHaveProperty("disabled", false);
     expect(askBtn).toHaveProperty("disabled", true);

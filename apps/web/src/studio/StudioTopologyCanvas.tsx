@@ -1,0 +1,542 @@
+import type {
+  DependencyRes,
+  Problem,
+  TreeViewNode,
+} from "@arbor/api-contracts";
+import { layout as dagreLayout, graphlib } from "@dagrejs/dagre";
+import { useQueries } from "@tanstack/react-query";
+import {
+  Background,
+  BackgroundVariant,
+  type Edge,
+  Handle,
+  type Node,
+  type NodeProps,
+  type NodeTypes,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  useViewport,
+} from "@xyflow/react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { fetchView } from "../api/transport.js";
+import { Icon } from "../components/Icon.js";
+import {
+  resolveEnumLabel,
+  WORK_LIFECYCLE_MAP,
+  WORKSPACE_STATUS_MAP,
+} from "../i18n/enumMaps.js";
+import { useI18n } from "../i18n/I18nProvider.js";
+import { cn } from "../lib/utils.js";
+import { useSession } from "../session/SessionContext.js";
+import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
+
+const FULL_NODE_WIDTH = 252;
+const FULL_NODE_HEIGHT = 108;
+const COMPACT_NODE_WIDTH = 220;
+const COMPACT_NODE_HEIGHT = 98;
+
+export interface WorkspaceNodeData extends Record<string, unknown> {
+  readonly node: TreeViewNode;
+  readonly isRoot: boolean;
+  readonly selected: boolean;
+  readonly rankdir: "LR" | "TB";
+  readonly nodeWidth: number;
+  readonly nodeHeight: number;
+  readonly onSelect: (workspaceId: string) => void;
+  readonly onDive?: ((workspaceId: string) => void) | undefined;
+}
+
+type WorkspaceFlowNode = Node<WorkspaceNodeData, "workspaceNode">;
+
+export function computeTopologyLayout(input: {
+  readonly nodes: ReadonlyArray<TreeViewNode>;
+  readonly dependenciesByWorkspace: ReadonlyMap<
+    string,
+    ReadonlyArray<DependencyRes["rows"][number]>
+  >;
+  readonly selectedWorkspaceId: string | null;
+  readonly showDependencies: boolean;
+  readonly rankdir?: "LR" | "TB" | undefined;
+  readonly compact?: boolean | undefined;
+  readonly onSelect: (workspaceId: string) => void;
+  readonly onDive?: ((workspaceId: string) => void) | undefined;
+}): {
+  readonly flowNodes: WorkspaceFlowNode[];
+  readonly flowEdges: Edge[];
+  readonly dependencyEdgeCount: number;
+} {
+  const rankdir = input.rankdir ?? "LR";
+  const compact = input.compact ?? false;
+  const nodeWidth = compact ? COMPACT_NODE_WIDTH : FULL_NODE_WIDTH;
+  const nodeHeight = compact ? COMPACT_NODE_HEIGHT : FULL_NODE_HEIGHT;
+  const g = new graphlib.Graph();
+  g.setGraph({
+    rankdir,
+    nodesep: compact ? 16 : 22,
+    ranksep: compact ? 48 : 76,
+    marginx: compact ? 18 : 24,
+    marginy: compact ? 18 : 24,
+  });
+  g.setDefaultEdgeLabel(() => ({}));
+
+  const nodeById = new Map<string, TreeViewNode>();
+  const workToWorkspace = new Map<string, string>();
+  for (const node of input.nodes) {
+    nodeById.set(node.workspaceId, node);
+    if (node.currentWork?.workId !== undefined) {
+      workToWorkspace.set(node.currentWork.workId, node.workspaceId);
+    }
+    g.setNode(node.workspaceId, { width: nodeWidth, height: nodeHeight });
+  }
+
+  const flowEdges: Edge[] = [];
+  for (const node of input.nodes) {
+    if (
+      node.parentWorkspaceId !== null &&
+      nodeById.has(node.parentWorkspaceId)
+    ) {
+      g.setEdge(node.parentWorkspaceId, node.workspaceId);
+      flowEdges.push({
+        id: `tree:${node.parentWorkspaceId}->${node.workspaceId}`,
+        source: node.parentWorkspaceId,
+        target: node.workspaceId,
+        type: "default",
+        style: {
+          stroke:
+            "color-mix(in srgb, var(--arbor-ink-soft) 36%, var(--arbor-line))",
+          strokeWidth: 1.4,
+        },
+      });
+    }
+  }
+
+  let dependencyEdgeCount = 0;
+  const seenDeps = new Set<string>();
+  for (const [consumerWorkspaceId, rows] of input.dependenciesByWorkspace) {
+    for (const row of rows) {
+      const producerWorkspaceId =
+        row.binding._tag === "WorkspaceBound"
+          ? row.binding.workspaceId
+          : row.binding._tag === "WorkBound"
+            ? workToWorkspace.get(row.binding.workId)
+            : undefined;
+      if (
+        producerWorkspaceId === undefined ||
+        producerWorkspaceId === consumerWorkspaceId ||
+        !nodeById.has(producerWorkspaceId) ||
+        !nodeById.has(consumerWorkspaceId)
+      ) {
+        continue;
+      }
+      const key = `${producerWorkspaceId}=>${consumerWorkspaceId}`;
+      if (seenDeps.has(key)) continue;
+      seenDeps.add(key);
+      dependencyEdgeCount += 1;
+      if (input.showDependencies) {
+        const satisfied = row.satisfiedBy != null || row.state === "Satisfied";
+        flowEdges.push({
+          id: `dep:${row.dependencyId}`,
+          source: producerWorkspaceId,
+          target: consumerWorkspaceId,
+          type: "default",
+          ...(satisfied ? {} : { className: "arbor-dep-flow" }),
+          style: {
+            stroke: satisfied
+              ? "var(--arbor-leaf-bright)"
+              : "var(--arbor-attention)",
+            strokeWidth: 1.25,
+            strokeDasharray: "4 3.5",
+            opacity: 0.8,
+          },
+        });
+      }
+    }
+  }
+
+  dagreLayout(g);
+
+  const flowNodes: WorkspaceFlowNode[] = input.nodes.map((node, index) => {
+    const pos = g.node(node.workspaceId);
+    const x =
+      pos !== undefined && Number.isFinite(pos.x) ? pos.x - nodeWidth / 2 : 28;
+    const y =
+      pos !== undefined && Number.isFinite(pos.y)
+        ? pos.y - nodeHeight / 2
+        : 28 + index * (nodeHeight + 20);
+    return {
+      id: node.workspaceId,
+      type: "workspaceNode",
+      position: { x, y },
+      width: nodeWidth,
+      height: nodeHeight,
+      data: {
+        node,
+        isRoot: node.parentWorkspaceId === null,
+        selected: node.workspaceId === input.selectedWorkspaceId,
+        rankdir,
+        nodeWidth,
+        nodeHeight,
+        onSelect: input.onSelect,
+        onDive: input.onDive,
+      },
+    };
+  });
+
+  return { flowNodes, flowEdges, dependencyEdgeCount };
+}
+
+function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
+  const { t } = useI18n();
+  const {
+    node,
+    isRoot,
+    selected,
+    rankdir,
+    nodeWidth,
+    nodeHeight,
+    onSelect,
+    onDive,
+  } = data;
+  const dotState = deriveWorkspaceDotState({
+    status: node.status,
+    currentWorkStatus: node.currentWork?.status,
+    activeExecutionPresent: node.currentWork?.activeExecution != null,
+    actionRequired: node.subtreeAttention.actionRequired,
+    attention: node.subtreeAttention.attention,
+  });
+  const statusResolved =
+    node.currentWork?.status === "Completed"
+      ? resolveEnumLabel(WORK_LIFECYCLE_MAP, "Completed", t)
+      : resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t);
+  const needsAction = node.subtreeAttention.actionRequired > 0;
+  const hasAttention = node.subtreeAttention.attention > 0;
+  const targetPos = rankdir === "TB" ? Position.Top : Position.Left;
+  const sourcePos = rankdir === "TB" ? Position.Bottom : Position.Right;
+
+  return (
+    <div
+      style={{ width: nodeWidth, height: nodeHeight }}
+      className={cn(
+        "arbor-ui-ease relative flex flex-col justify-between rounded-lg border border-solid bg-card px-3.5 py-2.5 text-left shadow-card hover:-translate-y-[1px]",
+        selected
+          ? "border-primary/70 ring-1 ring-primary/25 before:pointer-events-none before:absolute before:inset-y-2.5 before:left-0 before:w-[2.5px] before:rounded-r-xs before:bg-primary"
+          : needsAction
+            ? "border-attention/45"
+            : "border-border/70 hover:border-border-strong",
+      )}
+    >
+      <Handle
+        type="target"
+        position={targetPos}
+        className={cn(isRoot && "pointer-events-none opacity-0")}
+      />
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={() => onSelect(node.workspaceId)}
+        onDoubleClick={(event) => {
+          if (onDive !== undefined) {
+            event.stopPropagation();
+            onDive(node.workspaceId);
+          }
+        }}
+        className="nodrag nopan flex min-w-0 flex-1 cursor-pointer flex-col justify-between border-0 bg-transparent p-0 text-left font-sans text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <span className="flex w-full items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <StudioStatusDot state={dotState} />
+            <span className="truncate text-small font-semibold text-foreground">
+              {node.name}
+            </span>
+          </span>
+          {isRoot ? (
+            <span className="shrink-0 rounded-xs bg-surface-subtle px-1.5 py-0.5 font-sans text-caption font-medium text-subtle">
+              {t("studio.graphRootBadge")}
+            </span>
+          ) : null}
+        </span>
+
+        <span className="line-clamp-2 text-caption leading-[1.38] text-muted-foreground">
+          {node.currentWork?.objective ?? t("studio.graphNoObjective")}
+        </span>
+      </button>
+
+      <div className="mt-1.5 flex items-center justify-between gap-2 border-0 border-t border-solid border-border/55 pt-1.5 text-caption">
+        <div className="flex min-w-0 items-center gap-1.5 font-mono text-caption tabular-nums">
+          {needsAction ? (
+            <span className="font-medium text-attention">
+              {t("views.workspace.actionRequiredBadge", {
+                count: node.subtreeAttention.actionRequired,
+              })}
+            </span>
+          ) : hasAttention ? (
+            <span className="font-medium text-attention">
+              {t("views.workspace.attentionBadge", {
+                count: node.subtreeAttention.attention,
+              })}
+            </span>
+          ) : (
+            <span
+              className={cn(
+                dotState === "running" || dotState === "completed"
+                  ? "text-accent-foreground"
+                  : "text-subtle",
+              )}
+            >
+              {statusResolved.label}
+            </span>
+          )}
+        </div>
+        {onDive !== undefined ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onDive(node.workspaceId);
+            }}
+            className="nodrag nopan arbor-ui-ease cursor-pointer rounded-xs border-0 bg-transparent px-1.5 py-0.5 font-sans text-caption font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {t("studio.graphEnterStream")}
+          </button>
+        ) : null}
+      </div>
+      <Handle type="source" position={sourcePos} />
+    </div>
+  );
+}
+
+const NODE_TYPES: NodeTypes = {
+  workspaceNode: WorkspaceTopologyNode,
+};
+
+function FloatingZoomBar({
+  nodeCount,
+  containerRef,
+}: {
+  readonly nodeCount: number;
+  readonly containerRef: RefObject<HTMLDivElement | null>;
+}) {
+  const { t } = useI18n();
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const viewport = useViewport();
+
+  useEffect(() => {
+    if (nodeCount > 0) {
+      const id = window.requestAnimationFrame(() => {
+        void fitView({ padding: 0.16, maxZoom: 1.0, duration: 0 });
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+    return undefined;
+  }, [fitView, nodeCount]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (el === null || typeof ResizeObserver === "undefined" || nodeCount === 0)
+      return undefined;
+    let frame = 0;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect === undefined || rect.width <= 0 || rect.height <= 0) return;
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        void fitView({ padding: 0.16, maxZoom: 1.0, duration: 0 });
+      });
+    });
+    observer.observe(el);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [containerRef, fitView, nodeCount]);
+
+  const motionDuration = (ms: number): number =>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : ms;
+
+  const zoomPercent = Math.round((viewport.zoom || 1) * 100);
+  return (
+    <div className="absolute bottom-3 left-3 z-10 inline-flex items-center gap-0.5 rounded-md border border-solid border-border/65 bg-card/90 p-0.5 font-mono text-caption shadow-card backdrop-blur-xs">
+      <button
+        type="button"
+        aria-label={t("studio.graphZoomOut")}
+        title={t("studio.graphZoomOut")}
+        onClick={() => void zoomOut({ duration: motionDuration(140) })}
+        className="arbor-ui-ease grid size-6 cursor-pointer place-items-center rounded-[calc(var(--arbor-radius-small)-1.5px)] border-0 bg-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        −
+      </button>
+      <span className="px-1.5 text-caption text-muted-foreground tabular-nums">
+        {zoomPercent}%
+      </span>
+      <button
+        type="button"
+        aria-label={t("studio.graphZoomIn")}
+        title={t("studio.graphZoomIn")}
+        onClick={() => void zoomIn({ duration: motionDuration(140) })}
+        className="arbor-ui-ease grid size-6 cursor-pointer place-items-center rounded-[calc(var(--arbor-radius-small)-1.5px)] border-0 bg-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        +
+      </button>
+      <button
+        type="button"
+        aria-label={t("studio.graphFitView")}
+        title={t("studio.graphFitView")}
+        onClick={() =>
+          void fitView({
+            padding: 0.16,
+            maxZoom: 1.0,
+            duration: motionDuration(160),
+          })
+        }
+        className="arbor-ui-ease grid size-6 cursor-pointer place-items-center rounded-[calc(var(--arbor-radius-small)-1.5px)] border-0 bg-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <Icon name="fit" size={12} />
+      </button>
+    </div>
+  );
+}
+
+const fetchWorkspaceDependencies = async (
+  workspaceId: TreeViewNode["workspaceId"],
+  token: string | null,
+  signal: AbortSignal,
+  onUnauthenticated: (problem: Problem) => void,
+): Promise<DependencyRes> => {
+  const outcome = await fetchView(
+    "dependency-view",
+    { workspaceId },
+    { token, signal, onUnauthenticated },
+  );
+  if (!outcome.ok) {
+    throw outcome.problem;
+  }
+  return outcome.dto;
+};
+
+export function StudioTopologyCanvas({
+  nodes,
+  selectedWorkspaceId,
+  onSelectWorkspace,
+  onDiveWorkspace,
+  compactToolbar = false,
+  className,
+}: {
+  readonly nodes: ReadonlyArray<TreeViewNode>;
+  readonly selectedWorkspaceId: string | null;
+  readonly onSelectWorkspace: (workspaceId: string) => void;
+  readonly onDiveWorkspace?: ((workspaceId: string) => void) | undefined;
+  readonly compactToolbar?: boolean | undefined;
+  readonly className?: string | undefined;
+}) {
+  const { t } = useI18n();
+  const session = useSession();
+  const [showDeps, setShowDeps] = useState(false);
+  const canvasContainerRef = useRef<HTMLDivElement>(null);
+
+  const depQueries = useQueries({
+    queries: nodes.map((node) => ({
+      queryKey: ["view", "dependency-view", { workspaceId: node.workspaceId }],
+      enabled: showDeps && session.token !== null && nodes.length > 1,
+      queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+        fetchWorkspaceDependencies(
+          node.workspaceId,
+          session.token,
+          signal,
+          session.reportUnauthenticated,
+        ),
+    })),
+  });
+
+  const dependenciesByWorkspace = useMemo(() => {
+    const map = new Map<string, ReadonlyArray<DependencyRes["rows"][number]>>();
+    nodes.forEach((node, idx) => {
+      const rows = depQueries[idx]?.data?.rows;
+      if (rows !== undefined && rows.length > 0) {
+        map.set(node.workspaceId, rows);
+      }
+    });
+    return map;
+  }, [depQueries, nodes]);
+
+  const { flowNodes, flowEdges } = useMemo(
+    () =>
+      computeTopologyLayout({
+        nodes,
+        dependenciesByWorkspace,
+        selectedWorkspaceId,
+        showDependencies: showDeps,
+        rankdir: "LR",
+        compact: compactToolbar,
+        onSelect: onSelectWorkspace,
+        onDive: onDiveWorkspace,
+      }),
+    [
+      compactToolbar,
+      dependenciesByWorkspace,
+      nodes,
+      onDiveWorkspace,
+      onSelectWorkspace,
+      selectedWorkspaceId,
+      showDeps,
+    ],
+  );
+
+  return (
+    <div
+      className={cn(
+        "flex min-h-[20rem] min-w-0 flex-1 flex-col overflow-hidden bg-background",
+        className,
+      )}
+      data-testid="studio-topology-canvas"
+    >
+      <div ref={canvasContainerRef} className="relative min-h-[18rem] flex-1">
+        {nodes.length > 1 ? (
+          <label className="pointer-events-auto absolute top-3 left-3 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 text-caption text-muted-foreground shadow-card backdrop-blur-xs hover:text-foreground focus-within:ring-2 focus-within:ring-ring/30">
+            <input
+              type="checkbox"
+              checked={showDeps}
+              onChange={(event) => setShowDeps(event.target.checked)}
+              className="accent-[var(--arbor-leaf)]"
+            />
+            <span>{t("studio.graphShowDeps")}</span>
+          </label>
+        ) : null}
+        <ReactFlowProvider>
+          <ReactFlow
+            nodes={flowNodes}
+            edges={flowEdges}
+            nodeTypes={NODE_TYPES}
+            onNodeClick={(_, clicked) => onSelectWorkspace(clicked.id)}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            elementsSelectable={false}
+            onlyRenderVisibleElements={false}
+            fitView
+            fitViewOptions={{ padding: 0.16, maxZoom: 1.0 }}
+            minZoom={0.2}
+            maxZoom={1.5}
+            proOptions={{ hideAttribution: true }}
+            className="arbor-studio-flow"
+          >
+            <Background
+              variant={BackgroundVariant.Dots}
+              gap={18}
+              size={1.1}
+              color="color-mix(in srgb, var(--arbor-ink) 12%, transparent)"
+            />
+            <FloatingZoomBar
+              nodeCount={flowNodes.length}
+              containerRef={canvasContainerRef}
+            />
+          </ReactFlow>
+        </ReactFlowProvider>
+      </div>
+    </div>
+  );
+}

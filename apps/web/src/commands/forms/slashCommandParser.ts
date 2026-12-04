@@ -63,11 +63,58 @@ export type ComposerCommandIntent =
   | { readonly kind: "inspect"; readonly topic: "status" | "context" }
   | { readonly kind: "expanded"; readonly text: string };
 
+export const COMPOSER_BUILTIN_COMMANDS_EN: ReadonlyArray<ComposerCommandItem> =
+  [
+    {
+      name: "compact",
+      kind: "builtin",
+      description: "Compact current context and create a checkpoint",
+    },
+    {
+      name: "clear",
+      kind: "builtin",
+      description: "Start a fresh root conversation epoch",
+    },
+    {
+      name: "plan",
+      kind: "builtin",
+      description: "Switch workspace permission mode to Plan (read-only)",
+    },
+    {
+      name: "ask",
+      kind: "builtin",
+      description: "Switch workspace permission mode to Ask (confirm writes)",
+    },
+    {
+      name: "status",
+      kind: "builtin",
+      description: "Show loaded workspace rules, skills, and commands",
+    },
+    {
+      name: "context",
+      kind: "builtin",
+      description: "Inspect active AGENTS.md, rules, and skills",
+    },
+    {
+      name: "init",
+      kind: "builtin",
+      description: "Scan repository structure and draft AGENTS.md",
+    },
+    {
+      name: "review",
+      kind: "builtin",
+      description: "Run a structured read-only code review on current changes",
+    },
+  ];
+
 export const buildComposerCommandCatalog = (
   skills: ReadonlyArray<WorkspaceSkillSummaryDto>,
   customCommands: ReadonlyArray<WorkspaceCustomCommandDto>,
+  locale: "zh-CN" | "en" = "zh-CN",
 ): ReadonlyArray<ComposerCommandItem> => [
-  ...COMPOSER_BUILTIN_COMMANDS,
+  ...(locale === "en"
+    ? COMPOSER_BUILTIN_COMMANDS_EN
+    : COMPOSER_BUILTIN_COMMANDS),
   ...skills.map((skill) => ({
     name: skill.skillId,
     kind: "skill" as const,

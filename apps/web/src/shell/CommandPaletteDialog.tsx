@@ -2,6 +2,7 @@ import type { GlobalSearchHitDto } from "@arbor/api-contracts";
 import { useEffect, useState } from "react";
 import { queryGlobalSearchApi } from "../api/batch4Platform.js";
 import { navigate } from "../api/router.js";
+import { Icon } from "../components/Icon.js";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +10,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from "../components/ui/dialog.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 
 export function CommandPaletteDialog({
   projectId,
@@ -17,6 +19,7 @@ export function CommandPaletteDialog({
   readonly projectId: string | null;
   readonly token: string | null;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<ReadonlyArray<GlobalSearchHitDto>>([]);
@@ -84,54 +87,70 @@ export function CommandPaletteDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogPortal>
-        <DialogOverlay className="fixed inset-0 z-50 bg-overlay/50" />
-        <DialogContent className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-xl -translate-x-1/2 rounded-md border border-solid border-border bg-card p-4 shadow-lg">
+        <DialogOverlay className="arbor-scrim fixed inset-0 z-50 backdrop-blur-xs" />
+        <DialogContent
+          aria-describedby={undefined}
+          className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-xl -translate-x-1/2 rounded-xl border border-solid border-border/75 bg-popover p-4 shadow-float"
+        >
           <DialogTitle className="m-0 mb-3 text-title font-semibold text-foreground">
-            命令面板与全局搜索 / Command Palette (Ctrl/Cmd + K)
+            {t("studio.cmdSearchTitle")}
           </DialogTitle>
           <div className="flex flex-col gap-3 text-caption">
-            <input
-              type="text"
-              aria-label="Global command search"
-              placeholder="搜索项目、工作区、Work、消息，或快速跳转…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="w-full rounded border border-solid border-border bg-surface-subtle px-3 py-2 text-foreground"
-            />
+            <div className="flex items-center gap-2 rounded-lg border border-solid border-border/80 bg-surface-subtle px-3 py-2">
+              <Icon
+                name="command"
+                size={14}
+                className="shrink-0 text-muted-foreground"
+              />
+              <input
+                type="text"
+                aria-label="Global command search"
+                placeholder={t("studio.cmdSearchPlaceholder")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="min-w-0 flex-1 border-0 bg-transparent text-small text-foreground focus-visible:outline-none"
+              />
+            </div>
             {projectId !== null ? (
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => jumpTo("workbench")}
-                  className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-1 text-foreground hover:bg-accent"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/75 bg-card px-2.5 py-1 text-foreground hover:bg-accent"
                 >
-                  工作台 / Workbench
+                  <Icon name="workbench" size={12} />
+                  <span>{t("shell.nav.workbench")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => jumpTo("tree")}
-                  className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-1 text-foreground hover:bg-accent"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/75 bg-card px-2.5 py-1 text-foreground hover:bg-accent"
                 >
-                  组织树 / Tree
+                  <Icon name="tree" size={12} />
+                  <span>{t("shell.nav.tree")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => jumpTo("usage")}
-                  className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-1 text-foreground hover:bg-accent"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/75 bg-card px-2.5 py-1 text-foreground hover:bg-accent"
                 >
-                  用量 / Usage
+                  <Icon name="usage" size={12} />
+                  <span>{t("shell.nav.usage")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => jumpTo("settings")}
-                  className="cursor-pointer rounded border border-solid border-border bg-card px-2 py-1 text-foreground hover:bg-accent"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/75 bg-card px-2.5 py-1 text-foreground hover:bg-accent"
                 >
-                  设置 / Settings
+                  <Icon name="settings" size={12} />
+                  <span>{t("shell.nav.settings")}</span>
                 </button>
               </div>
             ) : null}
             {searching ? (
-              <span className="text-muted-foreground">搜索中…</span>
+              <span className="text-muted-foreground">
+                {t("studio.cmdSearching")}
+              </span>
             ) : hits.length > 0 ? (
               <ul className="m-0 flex max-h-60 list-none flex-col gap-1 overflow-auto p-0">
                 {hits.map((hit) => (
@@ -139,7 +158,7 @@ export function CommandPaletteDialog({
                     <button
                       type="button"
                       onClick={() => openHit(hit)}
-                      className="flex w-full cursor-pointer flex-col items-start rounded border border-solid border-border bg-surface-subtle px-2.5 py-1.5 text-left text-foreground hover:bg-accent"
+                      className="flex w-full cursor-pointer flex-col items-start rounded-lg border border-solid border-border/70 bg-surface-subtle px-3 py-2 text-left text-foreground hover:bg-accent"
                     >
                       <span className="font-semibold">
                         [{hit.kind}] {hit.title}
@@ -152,7 +171,9 @@ export function CommandPaletteDialog({
                 ))}
               </ul>
             ) : query.trim().length > 0 ? (
-              <span className="text-muted-foreground">未找到匹配结果。</span>
+              <span className="text-muted-foreground">
+                {t("studio.cmdNoResults")}
+              </span>
             ) : null}
           </div>
         </DialogContent>

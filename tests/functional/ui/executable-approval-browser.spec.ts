@@ -357,8 +357,13 @@ test("browser approval resumes the same action under explicitly configured Trust
   expect(approvalEntry.summary).toBe("Executable approval requires review");
 
   await page.goto(`${fixture.baseUrl}/p/${project.projectId}`);
-  await page.getByRole("link", { name: /^待处理/u }).click();
-  await expect(page.locator("h1", { hasText: "待处理" })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: /^待办/u })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "待办", exact: true }),
+  ).toBeVisible();
   const approvalDetails = page.getByLabel("待处理详情");
   // Inline secret canary is masked while real command stays visible.
   await expect(
@@ -503,7 +508,10 @@ test("Queue Reject resumes the same action without an effect", async ({
     fixture = next;
   });
   await page.goto(`${fixture?.baseUrl}/p/${run.project.projectId}`);
-  await page.getByRole("link", { name: /^待处理/u }).click();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: /^待办/u })
+    .click();
   const approvalDetails = page.getByLabel("待处理详情");
   await expect(approvalDetails).toContainText(run.target.executionId);
   const decision = page.getByLabel("审批决定");
@@ -667,7 +675,10 @@ test("Queue renders an expired approval and recovers without an effect", async (
   );
 
   await page.goto(`${fixture?.baseUrl}/p/${run.project.projectId}`);
-  await page.getByRole("link", { name: /^待处理/u }).click();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: /^待办/u })
+    .click();
   const approvalDetails = page.getByLabel("待处理详情");
   await expect(approvalDetails).toContainText(run.target.executionId);
   await expect(approvalDetails).toContainText(

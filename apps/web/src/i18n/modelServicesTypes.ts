@@ -41,6 +41,10 @@ export interface ModelServicesMessages {
     readonly localConfigurationRequired: string;
     readonly openModelSetupAction: string;
     readonly invalidProtocolResponse: string;
+    readonly firstInstallGuideTitle: string;
+    readonly firstInstallGuideDesc: string;
+    readonly setupLaterAction: string;
+    readonly inlineComposerPrompt: string;
   };
   readonly panel: {
     readonly ariaLabel: string;

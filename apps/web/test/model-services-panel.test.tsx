@@ -194,28 +194,55 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
     });
   });
 
-  it("falls back gracefully to GET /model-setup with zero fake rows when /host-config/* returns 404", async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/model-setup") {
-        return Promise.resolve(
-          json({ configured: true, model: "claude-sonnet-4-20250514" }),
-        );
-      }
-      return Promise.resolve(new Response("", { status: 404 }));
-    });
-    vi.stubGlobal("fetch", fetchMock);
+  it.each([
+    {
+      label: "404 empty response",
+      responder: () => new Response("", { status: 404 }),
+    },
+    {
+      label: "400 unsupported route JSON from headless daemon",
+      responder: (url: string) =>
+        json(
+          {
+            ok: false,
+            status: 400,
+            problem: {
+              code: "transport/invalid-request",
+              category: "invalid-request",
+              message: "transport/invalid-request",
+              correlationId: null,
+              retryDisposition: "non-retryable",
+              safeDetails: { detail: `unsupported route GET ${url}` },
+            },
+          },
+          400,
+        ),
+    },
+  ])(
+    "falls back gracefully to GET /model-setup with zero fake rows on $label",
+    async ({ responder }) => {
+      const fetchMock = vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/model-setup") {
+          return Promise.resolve(
+            json({ configured: true, model: "claude-sonnet-4-20250514" }),
+          );
+        }
+        return Promise.resolve(responder(url));
+      });
+      vi.stubGlobal("fetch", fetchMock);
 
-    renderPanel("zh-CN");
-    const matches = await screen.findAllByText(
-      "claude-sonnet-4-20250514",
-      {},
-      { timeout: 5000 },
-    );
-    expect(matches.length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/首启单模型状态接口/)).toBeTruthy();
-    expect(await screen.findByText(/仅启用内置公开只读 fetch/)).toBeTruthy();
-  });
+      renderPanel("zh-CN");
+      const matches = await screen.findAllByText(
+        "claude-sonnet-4-20250514",
+        {},
+        { timeout: 5000 },
+      );
+      expect(matches.length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText("默认生效")).toBeTruthy();
+      expect(await screen.findByText(/仅启用内置公开只读 fetch/)).toBeTruthy();
+    },
+  );
 
   it("configures and clears optional websearch credentials (Q-011) and renders outbound scope table (Q-015) in English", async () => {
     const websearchPayloads: Array<Record<string, unknown>> = [];
@@ -287,7 +314,8 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
       screen.getByText(/only public read-only fetch is enabled/i),
     ).toBeTruthy();
 
-    // Select Custom HTTPS provider -> test http:// validation rejection first
+    // Expand collapsible websearch row -> Select Custom HTTPS provider -> test http:// validation rejection first
+    fireEvent.click(screen.getByRole("button", { name: "Configure" }));
     fireEvent.change(screen.getByLabelText("Search Provider"), {
       target: { value: "custom" },
     });
@@ -322,7 +350,8 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
       apiKey: "tvly-secret-999",
     });
 
-    // Verify Q-015 Outbound Data Scope table lists Model Provider, Public fetch, websearch, and Git HTTPS domain
+    // Verify Q-015 Outbound Data Scope disclosure expands to show Model Provider, Public fetch, websearch, and Git HTTPS domain
+    fireEvent.click(screen.getByText("External Services & Data Scope"));
     const table = screen.getByRole("table");
     expect(within(table).getByText("Model Inference Provider")).toBeTruthy();
     expect(

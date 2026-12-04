@@ -127,7 +127,7 @@ describe("existing project directory", () => {
     expect(setProjectId).toHaveBeenCalledWith("prj_first");
   });
 
-  it("opens management for the selected project without submitting a mutation", async () => {
+  it("opens the selected project directly without legacy management button or mutation", async () => {
     const fetchMock = installFetch();
     renderDirectory();
 
@@ -138,9 +138,10 @@ describe("existing project directory", () => {
         { timeout: 5000 },
       ),
     );
-    fireEvent.click(project.getByRole("button", { name: "项目管理" }));
+    expect(project.queryByRole("button", { name: "项目管理" })).toBeNull();
+    fireEvent.click(project.getByRole("button", { name: "已有工程" }));
 
-    expect(location.pathname).toBe("/p/prj_first/settings");
+    expect(location.pathname).toBe("/p/prj_first");
     expect(setProjectId).toHaveBeenCalledWith("prj_first");
     expect(fetchMock.mock.calls.every(([url]) => url !== "/commands")).toBe(
       true,

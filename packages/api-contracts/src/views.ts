@@ -452,6 +452,15 @@ export interface TranscriptReq {
   readonly conversationOnly?: boolean | undefined;
 }
 
+export interface ConversationFailureDiagnostic {
+  readonly providerErrorKind?: string;
+  readonly safeDiagnostic?: string;
+  readonly httpStatus?: number;
+  readonly timeoutPhase?: string;
+  readonly modelRef?: string;
+  readonly providerAttempts?: number;
+}
+
 export type ConversationResponseStatus =
   | { readonly state: "Queued"; readonly revision: number }
   | {
@@ -466,6 +475,7 @@ export type ConversationResponseStatus =
       readonly nextEligibleAt: string;
       readonly safeReason: string;
       readonly safeDiagnostic?: string | undefined;
+      readonly diagnostic?: ConversationFailureDiagnostic;
     }
   | {
       readonly state: "NeedsAttention";
@@ -473,6 +483,7 @@ export type ConversationResponseStatus =
       readonly reason: string;
       readonly canResume: true;
       readonly safeDiagnostic?: string | undefined;
+      readonly diagnostic?: ConversationFailureDiagnostic;
     }
   | {
       readonly state: "Answered";
@@ -484,6 +495,23 @@ export type ConversationResponseStatus =
       readonly revision: number;
       readonly reason: string;
     };
+
+export interface ConversationToolCallTrace {
+  readonly callId: string;
+  readonly toolName: string;
+  readonly status: "running" | "done" | "error";
+  readonly summary?: string;
+  readonly argumentsPreview?: string;
+  readonly durationMs?: number;
+}
+
+export interface ConversationTurnTrace {
+  readonly hasReasoning: boolean;
+  readonly reasoningText?: string;
+  readonly reasoningDurationMs?: number;
+  readonly reasoningTokens?: number;
+  readonly toolCalls: ReadonlyArray<ConversationToolCallTrace>;
+}
 
 /** P14 `03` §1 (DID v1.16 G-C): conversation turns + the legacy session-entry
  * arm. Bounded bodies; the browser reads this shape only (no streaming). */
@@ -503,6 +531,7 @@ export type TranscriptEntry =
       /** The human message this answer settles (additive; lets streaming
        * previews correlate with the authoritative turn). */
       readonly messageId?: string;
+      readonly trace?: ConversationTurnTrace;
     }
   | {
       readonly kind: string;

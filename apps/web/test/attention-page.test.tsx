@@ -17,7 +17,6 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Route } from "../src/api/router.js";
-import { ATTENTION_SOURCES_LIST } from "../src/i18n/enumMaps.js";
 import { I18nProvider } from "../src/i18n/I18nProvider.js";
 import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { AttentionPage } from "../src/pages/attention/AttentionPage.js";
@@ -174,7 +173,7 @@ describe("W-06 关注事项页（只读）", () => {
       screen.getAllByText(
         "Required sandbox capabilities are unavailable; execution did not start.",
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
     fireEvent.click(
       screen.getByRole("button", {
         name: /Sandbox recovery binding evidence is missing or invalid/,
@@ -246,9 +245,7 @@ describe("W-06 关注事项页（只读）", () => {
       timeout: 5000,
     });
     const filterGroup = screen.getByRole("group", { name: "按来源筛选" });
-    expect(within(filterGroup).getAllByRole("button").length).toBe(
-      1 + ATTENTION_SOURCES_LIST.length + 1,
-    );
+    expect(within(filterGroup).getAllByRole("button").length).toBe(5);
     expect(within(filterGroup).queryByText("MysterySource")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "依赖死锁" }));
     expect(
@@ -259,9 +256,6 @@ describe("W-06 关注事项页（只读）", () => {
     expect(screen.queryByText("mystery#1")).toBeNull();
 
     const unknownChip = screen.getByRole("button", { name: "未知来源" });
-    expect(within(unknownChip).getByText("未知来源").className).toContain(
-      "arbor-badge-muted",
-    );
     fireEvent.click(unknownChip);
     expect(
       within(screen.getByLabelText("关注事项分组")).getByText("mystery#1"),
@@ -295,9 +289,7 @@ describe("W-06 关注事项页（只读）", () => {
       { name: "Unknown Source" },
       { timeout: 5000 },
     );
-    expect(
-      within(enUnknownChip).getByText("Unknown Source").className,
-    ).toContain("arbor-badge-muted");
+    expect(enUnknownChip).toBeTruthy();
     const enFilterGroup = screen.getByRole("group", {
       name: "Filter by source",
     });
@@ -482,7 +474,7 @@ describe("W-06 关注事项页（只读）", () => {
     expect(urls.every((url) => url.startsWith("/views/"))).toBe(true);
   });
 
-  it("toggling EnumBadge technical details on an unknown-source row does not change desktop aria-pressed or open the mobile inspection sheet", async () => {
+  it("renders unknown-source rows cleanly without a 技术详情 expander and opens mobile sheet on click", async () => {
     const user = userEvent.setup();
     installAttention();
     renderAttention();
@@ -495,28 +487,8 @@ describe("W-06 关注事项页（只读）", () => {
     const mysteryRow = screen.getByRole("button", { name: /mystery#1/ });
     expect(firstRow.getAttribute("aria-pressed")).toBe("true");
     expect(mysteryRow.getAttribute("aria-pressed")).toBe("false");
-
-    const desktopDetails = mysteryRow.querySelector("details");
-    expect(desktopDetails).not.toBeNull();
-    if (desktopDetails === null) throw new Error("expected <details>");
-    const desktopSummary = within(desktopDetails).getByText("技术详情");
-    expect(desktopDetails.open).toBe(false);
-
-    await user.click(desktopSummary);
-    expect(desktopDetails.open).toBe(true);
-    expect(mysteryRow.getAttribute("aria-pressed")).toBe("false");
-    expect(firstRow.getAttribute("aria-pressed")).toBe("true");
-
-    await user.click(desktopSummary);
-    expect(desktopDetails.open).toBe(false);
-    expect(mysteryRow.getAttribute("aria-pressed")).toBe("false");
-    expect(firstRow.getAttribute("aria-pressed")).toBe("true");
-
-    desktopSummary.focus();
-    await user.keyboard("{Enter}");
-    await user.keyboard(" ");
-    expect(mysteryRow.getAttribute("aria-pressed")).toBe("false");
-    expect(firstRow.getAttribute("aria-pressed")).toBe("true");
+    expect(mysteryRow.querySelector("details")).toBeNull();
+    expect(screen.queryByText("技术详情")).toBeNull();
 
     cleanup();
     Object.defineProperty(window, "innerWidth", {
@@ -532,28 +504,7 @@ describe("W-06 关注事项页（只读）", () => {
       { timeout: 5000 },
     );
     expect(mobileMysteryRow.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
-
-    const mobileDetails = mobileMysteryRow.querySelector("details");
-    expect(mobileDetails).not.toBeNull();
-    if (mobileDetails === null) throw new Error("expected <details>");
-    const mobileSummary = within(mobileDetails).getByText("技术详情");
-    expect(mobileDetails.open).toBe(false);
-
-    await user.click(mobileSummary);
-    expect(mobileDetails.open).toBe(true);
-    expect(mobileMysteryRow.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
-
-    await user.click(mobileSummary);
-    expect(mobileDetails.open).toBe(false);
-    expect(mobileMysteryRow.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
-
-    mobileSummary.focus();
-    await user.keyboard("{Enter}");
-    await user.keyboard(" ");
-    expect(mobileMysteryRow.getAttribute("aria-pressed")).toBe("false");
+    expect(mobileMysteryRow.querySelector("details")).toBeNull();
     expect(screen.queryByRole("dialog", { name: "关注事项检查" })).toBeNull();
 
     await user.click(within(mobileMysteryRow).getByText("mystery#1"));

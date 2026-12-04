@@ -10,7 +10,6 @@ import { useMemo, useState } from "react";
 import type { Route } from "../../api/router.js";
 import { problemFromUnknown } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
-import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
@@ -46,7 +45,10 @@ export function UsagePage({
   return (
     <div className={styles.page}>
       <h1 className={styles.title}>{t("views.usagePage.title")}</h1>
-      <Card title={t("views.usagePage.detailTitle")}>
+      <section
+        className={styles.panel}
+        aria-label={t("views.usagePage.detailTitle")}
+      >
         {query.isPending ? (
           <Empty>{t("views.loading")}</Empty>
         ) : query.isError ? (
@@ -64,7 +66,7 @@ export function UsagePage({
             workspaceNames={workspaceNames}
           />
         )}
-      </Card>
+      </section>
       <FinOpsBudgetCard token={token} />
     </div>
   );

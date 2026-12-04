@@ -76,10 +76,8 @@ describe("AppShell SideRail passive cache observer", () => {
     const nav = within(screen.getByRole("navigation", { name: "主导航" }));
     await waitFor(
       () => {
-        const attentionLink = nav.getByRole("link", { name: /关注事项/ });
-        const queueLink = nav.getByRole("link", { name: /待处理/ });
-        expect(attentionLink.textContent).toContain("2");
-        expect(queueLink.textContent).toContain("1");
+        const inboxButton = nav.getByRole("button", { name: /待办/ });
+        expect(inboxButton.textContent).toContain("3");
       },
       { timeout: 5000 },
     );

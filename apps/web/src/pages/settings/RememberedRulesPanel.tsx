@@ -10,12 +10,8 @@ import { useViewQuery } from "../../api/useViewQuery.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { capabilityLabel } from "../../commands/forms/GrantPermissionForm.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
-import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
-import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
-import { MonoText } from "../../components/MonoText.js";
-import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import type { TranslateFn } from "../../i18n/types.js";
 import { useSession } from "../../session/SessionContext.js";
@@ -259,12 +255,20 @@ export function RememberedRulesPanel({
     (workspaces.length > 0 && detailQueries.some((q) => q.isPending));
 
   return (
-    <Card title={t("governance.permissionsSelfHeal.rememberedRules.cardTitle")}>
-      <div className="flex flex-col gap-3">
-        <p className="m-0 text-small text-muted-foreground">
+    <section
+      aria-label={t("governance.permissionsSelfHeal.rememberedRules.cardTitle")}
+      className="flex flex-col gap-ui-4"
+    >
+      <div>
+        <h2 className="m-0 font-sans text-title font-semibold text-foreground">
+          {t("governance.permissionsSelfHeal.rememberedRules.cardTitle")}
+        </h2>
+        <p className="m-[var(--arbor-space-1)_0_0] text-small text-muted-foreground">
           {t("governance.permissionsSelfHeal.rememberedRules.intro")}
         </p>
+      </div>
 
+      <div className="flex flex-col gap-3 rounded-lg border border-solid border-border/65 bg-card p-4">
         {isLoading &&
         activeSandboxRules.length === 0 &&
         allGrants.length === 0 ? (
@@ -284,23 +288,23 @@ export function RememberedRulesPanel({
                 )}
                 className="flex flex-col gap-2"
               >
-                <h3 className="m-0 font-sans text-caption font-bold text-muted-foreground">
+                <h3 className="m-0 font-sans text-caption font-semibold text-muted-foreground">
                   {t(
                     "governance.permissionsSelfHeal.rememberedRules.sandboxAuthSection",
                   )}
                 </h3>
-                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                <ul className="m-0 flex list-none flex-col divide-y divide-border/60 p-0">
                   {activeSandboxRules.map((rule) => (
                     <li
                       key={`sbx:${rule.workspaceId}`}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-solid border-border bg-surface-subtle p-3"
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                     >
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <strong className="text-small text-foreground">
+                          <strong className="text-small font-medium text-foreground">
                             {rule.workspaceName}
                           </strong>
-                          <Badge tone="leaf">
+                          <span className="text-caption font-medium text-accent-foreground">
                             {rule.profile === "WorkspaceWrite"
                               ? t(
                                   "governance.permissionsSelfHeal.rememberedRules.profileReadWrite",
@@ -308,8 +312,14 @@ export function RememberedRulesPanel({
                               : t(
                                   "governance.permissionsSelfHeal.rememberedRules.profileReadOnly",
                                 )}
-                          </Badge>
-                          <Badge tone="muted">
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="text-caption text-muted-foreground"
+                          >
+                            ·
+                          </span>
+                          <span className="text-caption text-muted-foreground">
                             {rule.networkMode === "Enabled"
                               ? t(
                                   "governance.permissionsSelfHeal.rememberedRules.networkEnabled",
@@ -321,10 +331,9 @@ export function RememberedRulesPanel({
                                 : t(
                                     "governance.permissionsSelfHeal.rememberedRules.networkDisabled",
                                   )}
-                          </Badge>
-                          <MonoText>{rule.providerId}</MonoText>
+                          </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
                           <span>
                             {rule.originKind === "Human"
                               ? t(
@@ -338,7 +347,7 @@ export function RememberedRulesPanel({
                                     "governance.permissionsSelfHeal.rememberedRules.originSystem",
                                   )}
                           </span>
-                          <span>·</span>
+                          <span aria-hidden="true">·</span>
                           {rule.expiresAt === null ? (
                             <span>
                               {t(
@@ -353,10 +362,13 @@ export function RememberedRulesPanel({
                               <TimeText at={rule.expiresAt} />
                             </span>
                           )}
-                          <TechnicalIdChip
-                            id={rule.workspaceId}
-                            label={t("views.technicalId.workspace")}
-                          />
+                          <span aria-hidden="true">·</span>
+                          <code
+                            className="font-mono text-caption text-subtle"
+                            title={rule.workspaceId}
+                          >
+                            {rule.providerId}
+                          </code>
                         </div>
                       </div>
                       <Button
@@ -392,12 +404,12 @@ export function RememberedRulesPanel({
                 )}
                 className="flex flex-col gap-2"
               >
-                <h3 className="m-0 font-sans text-caption font-bold text-muted-foreground">
+                <h3 className="m-0 font-sans text-caption font-semibold text-muted-foreground">
                   {t(
                     "governance.permissionsSelfHeal.rememberedRules.rememberedGrantsSection",
                   )}
                 </h3>
-                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                <ul className="m-0 flex list-none flex-col divide-y divide-border/60 p-0">
                   {allGrants.map((grant) => {
                     const capText = readableCapability(grant.capability, t);
                     const wsLabel =
@@ -407,18 +419,28 @@ export function RememberedRulesPanel({
                     return (
                       <li
                         key={grant.permissionGrantId}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-solid border-border bg-surface-subtle p-3"
+                        className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                       >
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <strong className="text-small text-foreground">
+                            <strong className="text-small font-medium text-foreground">
                               {capText}
                             </strong>
                             {wsLabel === undefined ? null : (
-                              <Badge tone="leaf">{wsLabel}</Badge>
+                              <>
+                                <span
+                                  aria-hidden="true"
+                                  className="text-caption text-muted-foreground"
+                                >
+                                  ·
+                                </span>
+                                <span className="text-caption font-medium text-accent-foreground">
+                                  {wsLabel}
+                                </span>
+                              </>
                             )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
                             <span>
                               {grant.subjectKind === "WorkspaceAgent"
                                 ? t(
@@ -432,7 +454,7 @@ export function RememberedRulesPanel({
                                       "governance.permissionsSelfHeal.rememberedRules.subjectUser",
                                     )}
                             </span>
-                            <span>·</span>
+                            <span aria-hidden="true">·</span>
                             {grant.expiresAt == null ? (
                               <span>
                                 {t(
@@ -447,10 +469,6 @@ export function RememberedRulesPanel({
                                 <TimeText at={grant.expiresAt} />
                               </span>
                             )}
-                            <TechnicalIdChip
-                              id={grant.permissionGrantId}
-                              label={t("governance.forms.revokeTitle")}
-                            />
                           </div>
                         </div>
                         <Button
@@ -492,6 +510,6 @@ export function RememberedRulesPanel({
           }}
         />
       </div>
-    </Card>
+    </section>
   );
 }

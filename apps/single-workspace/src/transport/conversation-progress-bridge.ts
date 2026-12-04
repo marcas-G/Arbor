@@ -1,6 +1,11 @@
 import type { ConversationStreamEvent } from "@arbor/api-contracts";
 import type { ProviderRuntimeProgress } from "@arbor/ports";
 import {
+  extractReadableReasoningChunk,
+  formatToolArgumentsPreview,
+  summarizeToolArguments,
+} from "../runtime/projection-query/conversation-turn-trace.js";
+import {
   type ConversationProgressHub,
   defaultConversationProgressHub,
 } from "./conversation-progress.js";
@@ -72,16 +77,32 @@ const translate = (
         ];
       }
       if (event.event._tag === "ReasoningDelta") {
-        return [
-          {
-            type: "thinking",
-            executionId,
-            providerTurnId: String(event.providerTurnId),
-            attemptNo: event.attemptNo,
-          },
-        ];
+        const providerTurnId = String(event.providerTurnId);
+        const extracted = extractReadableReasoningChunk(event.event.text);
+        const base: ConversationStreamEvent = {
+          type: "thinking",
+          executionId,
+          providerTurnId,
+          attemptNo: event.attemptNo,
+        };
+        return extracted.text.length > 0
+          ? [
+              base,
+              {
+                type: "reasoning-summary",
+                executionId,
+                providerTurnId,
+                attemptNo: event.attemptNo,
+                summary: extracted.text,
+              },
+            ]
+          : [base];
       }
       if (event.event._tag === "ToolCallProposed") {
+        const summary = summarizeToolArguments(event.event.argumentsJson);
+        const argumentsPreview = formatToolArgumentsPreview(
+          event.event.argumentsJson,
+        );
         return [
           {
             type: "tool-started",
@@ -89,6 +110,8 @@ const translate = (
             providerTurnId: String(event.providerTurnId),
             attemptNo: event.attemptNo,
             toolName: event.event.toolName,
+            ...(summary === undefined ? {} : { summary }),
+            ...(argumentsPreview === undefined ? {} : { argumentsPreview }),
           },
         ];
       }

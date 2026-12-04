@@ -159,16 +159,27 @@ export const makeProviderAttemptStore = (
             safeDiagnostic: "provider-settlement-observation-not-monotonic",
           });
         }
-        const transportMetadataJson =
-          settlement.safeDiagnostic === undefined
-            ? row.transport_metadata_json
-            : JSON.stringify({
-                ...decodeJson<Record<string, unknown>>(
-                  row.transport_metadata_json ?? "{}",
-                  {},
-                ),
-                safeDiagnostic: settlement.safeDiagnostic,
-              });
+        const existingTransportMeta =
+          row.transport_metadata_json === null
+            ? {}
+            : decodeJson<Record<string, unknown>>(
+                row.transport_metadata_json,
+                {},
+              );
+        const hasExtraTransportMeta =
+          settlement.safeDiagnostic !== undefined ||
+          settlement.httpStatus !== undefined;
+        const nextTransportMetadataJson = hasExtraTransportMeta
+          ? JSON.stringify({
+              ...existingTransportMeta,
+              ...(settlement.safeDiagnostic === undefined
+                ? {}
+                : { safeDiagnostic: settlement.safeDiagnostic }),
+              ...(settlement.httpStatus === undefined
+                ? {}
+                : { httpStatus: settlement.httpStatus }),
+            })
+          : row.transport_metadata_json;
         yield* run(
           sql.unsafe(
             "UPDATE provider_attempts SET settled_at = ?, outcome = ?, provider_error_kind = ?, failure_taxonomy_version = ?, observation_json = ?, canonical_event_prefix_json = ?, delivered_position = ?, continuation_checkpoint_json = ?, retry_safety = ?, retry_decision = ?, retry_strategy = ?, retry_reason = ?, transport_metadata_json = ? WHERE provider_turn_id = ? AND attempt_no = ? AND outcome = 'InProgress'",
@@ -187,7 +198,7 @@ export const makeProviderAttemptStore = (
               settlement.retryDecision?.decision ?? null,
               settlement.retryDecision?.strategy ?? null,
               settlement.retryDecision?.reason ?? null,
-              transportMetadataJson,
+              nextTransportMetadataJson,
               providerTurnId,
               attemptNo,
             ],

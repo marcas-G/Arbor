@@ -208,7 +208,7 @@ describe("W-05 Workspace page", () => {
     await waitFor(() => expect(screen.getByText("bwrap")).toBeTruthy());
     expect(screen.getByText("不可用")).toBeTruthy();
     expect(screen.getByText("工作区可写")).toBeTruthy();
-    expect(screen.getByText("操作系统强制隔离")).toBeTruthy();
+    expect(screen.getByText("系统级沙箱隔离")).toBeTruthy();
     expect(screen.getByText("受限联网")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
     expect(
@@ -240,7 +240,7 @@ describe("W-05 Workspace page", () => {
     });
     renderWorkspace();
     await waitFor(() => expect(screen.getByText("待决定")).toBeTruthy());
-    expect(screen.getByText("本机可信运行（无 OS 隔离）")).toBeTruthy();
+    expect(screen.getByText("本机可信运行（无系统隔离）")).toBeTruthy();
     expect(screen.queryByText("网络模式")).toBeNull();
     expect(screen.queryByText("os-sandbox")).toBeNull();
   });
@@ -531,10 +531,10 @@ describe("W-05 Workspace page", () => {
     renderWorkspace("transcript");
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(screen.getByText("服务不可用")).toBeTruthy();
-    expect(screen.getByText(/view\/transcript-unavailable/)).toBeTruthy();
+    expect(screen.queryByText(/view\/transcript-unavailable/)).toBeNull();
   });
 
-  it("hides unknown boundary address JSON inside technical details without leaking raw JSON in header summary", async () => {
+  it("renders localized unknown boundary address label without leaking raw JSON or technical details", async () => {
     const detailUnknownAddress = {
       ...detailNoCurrentWork,
       boundary: {
@@ -554,10 +554,10 @@ describe("W-05 Workspace page", () => {
       { timeout: 5000 },
     );
     expect(unknownLabel.closest("details")).toBeNull();
-    const rawJson = screen.getByText(
-      '{"_tag":"QuantumStorage","bucket":"secret-bkt"}',
-    );
-    expect(rawJson.closest("details")).not.toBeNull();
+    expect(
+      screen.queryByText('{"_tag":"QuantumStorage","bucket":"secret-bkt"}'),
+    ).toBeNull();
+    expect(screen.queryByText("技术详情")).toBeNull();
     expect(screen.getAllByText("无当前工作").length).toBeGreaterThan(0);
   });
 

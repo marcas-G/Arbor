@@ -1,5 +1,6 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useRef, useState } from "react";
+import { requestModelSetupDialog } from "../api/modelConfigurationEvents.js";
 import { navigate } from "../api/router.js";
 import { fetchProjectResources } from "../api/transport.js";
 import { CreateProjectForm } from "../commands/forms/CreateProjectForm.js";
@@ -130,16 +131,14 @@ export function SelfHealingBlockCard({
         title={t(
           "governance.permissionsSelfHeal.selfHeal.sandboxMissing.title",
         )}
+        actions={
+          <Badge tone="danger">
+            {t("governance.permissionsSelfHeal.selfHeal.sandboxMissing.badge")}
+          </Badge>
+        }
       >
         <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="danger">
-              {t(
-                "governance.permissionsSelfHeal.selfHeal.sandboxMissing.badge",
-              )}
-            </Badge>
-          </div>
-          <p className="m-0 text-small text-foreground">
+          <p className="m-0 text-small leading-relaxed text-muted-foreground">
             {t(
               "governance.permissionsSelfHeal.selfHeal.sandboxMissing.description",
             )}
@@ -161,7 +160,7 @@ export function SelfHealingBlockCard({
               )}
             </li>
           </ul>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-solid border-border bg-surface-subtle px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-surface-subtle/60 px-3 py-2">
             <div className="flex flex-col gap-0.5">
               <span className="text-caption font-semibold text-muted-foreground">
                 {t(
@@ -295,28 +294,28 @@ export function SelfHealingBlockCard({
         title={t(
           "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.title",
         )}
+        actions={
+          <Badge tone="danger">
+            {t("governance.permissionsSelfHeal.selfHeal.outcomeUnknown.badge")}
+          </Badge>
+        }
       >
         <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="danger">
-              {t(
-                "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.badge",
-              )}
-            </Badge>
-            {scenario.executionId === undefined ? null : (
+          {scenario.executionId === undefined ? null : (
+            <div className="flex flex-wrap items-center gap-2">
               <TechnicalIdChip
                 id={scenario.executionId}
                 label={t("views.technicalId.execution")}
               />
-            )}
-          </div>
-          <p className="m-0 text-small text-foreground">
+            </div>
+          )}
+          <p className="m-0 text-small leading-relaxed text-muted-foreground">
             {t(
               "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.description",
             )}
           </p>
           {scenario.actionSummary === undefined ? null : (
-            <div className="flex flex-col gap-1 rounded-md border border-solid border-border bg-surface-subtle p-3">
+            <div className="flex flex-col gap-1 rounded-sm bg-surface-subtle/60 px-3 py-2.5">
               <span className="text-caption font-semibold text-muted-foreground">
                 {t(
                   "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.actionSummaryLabel",
@@ -408,31 +407,34 @@ export function SelfHealingBlockCard({
         title={t(
           "governance.permissionsSelfHeal.selfHeal.providerBlocked.title",
         )}
+        actions={
+          <Badge tone="danger">
+            {t("governance.permissionsSelfHeal.selfHeal.providerBlocked.badge")}
+          </Badge>
+        }
       >
         <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="danger">
-              {t(
-                "governance.permissionsSelfHeal.selfHeal.providerBlocked.badge",
+          {resolvedFailure !== null ||
+          (showFailureBadge && scenario.occurredAt !== undefined) ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {resolvedFailure === null ? null : (
+                <EnumBadge
+                  label={resolvedFailure.label}
+                  raw={resolvedFailure.raw}
+                  known={resolvedFailure.known}
+                  tone={
+                    resolvedFailure.known
+                      ? statusTone(resolvedFailure.raw)
+                      : "muted"
+                  }
+                />
               )}
-            </Badge>
-            {resolvedFailure === null ? null : (
-              <EnumBadge
-                label={resolvedFailure.label}
-                raw={resolvedFailure.raw}
-                known={resolvedFailure.known}
-                tone={
-                  resolvedFailure.known
-                    ? statusTone(resolvedFailure.raw)
-                    : "muted"
-                }
-              />
-            )}
-            {!showFailureBadge || scenario.occurredAt === undefined ? null : (
-              <TimeText at={scenario.occurredAt} />
-            )}
-          </div>
-          <p className="m-0 text-small text-foreground">
+              {!showFailureBadge || scenario.occurredAt === undefined ? null : (
+                <TimeText at={scenario.occurredAt} />
+              )}
+            </div>
+          ) : null}
+          <p className="m-0 text-small leading-relaxed text-muted-foreground">
             {t(
               "governance.permissionsSelfHeal.selfHeal.providerBlocked.description",
             )}
@@ -441,7 +443,7 @@ export function SelfHealingBlockCard({
             <Button
               type="button"
               variant="primary"
-              onClick={() => navigate({ name: "settings", projectId })}
+              onClick={() => requestModelSetupDialog("manual")}
             >
               {t(
                 "governance.permissionsSelfHeal.selfHeal.providerBlocked.openModelSettings",
@@ -532,14 +534,14 @@ export function SelfHealingBlockCard({
               "governance.permissionsSelfHeal.selfHeal.sealedReadOnly.projectTitle",
             )
       }
+      actions={
+        <Badge tone="muted">
+          {t("governance.permissionsSelfHeal.selfHeal.sealedReadOnly.badge")}
+        </Badge>
+      }
     >
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="muted">
-            {t("governance.permissionsSelfHeal.selfHeal.sealedReadOnly.badge")}
-          </Badge>
-        </div>
-        <p className="m-0 text-small text-foreground">
+        <p className="m-0 text-small leading-relaxed text-muted-foreground">
           {isWorkSealed
             ? t(
                 "governance.permissionsSelfHeal.selfHeal.sealedReadOnly.workDescription",
@@ -549,7 +551,7 @@ export function SelfHealingBlockCard({
               )}
         </p>
         {isWorkSealed && scenario.objective !== undefined ? (
-          <div className="flex flex-col gap-1 rounded-md border border-solid border-border bg-surface-subtle p-3">
+          <div className="flex flex-col gap-1 rounded-sm bg-surface-subtle/60 px-3 py-2.5">
             <span className="text-caption font-semibold text-muted-foreground">
               {t(
                 "governance.permissionsSelfHeal.selfHeal.sealedReadOnly.originalObjectiveLabel",
@@ -610,11 +612,24 @@ export function SelfHealingBlockCard({
               embedded
               actor={session?.actor ?? "user:local"}
               token={session?.token ?? undefined}
-              onSubmitted={() => {
+              onProjectOpened={(openedProjectId) => {
+                session?.setProjectId(openedProjectId);
+                setRebindFolderSheetOpen(false);
+                navigate({ name: "workbench", projectId: openedProjectId });
+              }}
+              onSubmitted={(receipt) => {
+                if (receipt.resolution !== "Committed") return;
                 setRebindFolderSheetOpen(false);
                 void queryClient?.invalidateQueries({
                   queryKey: ["project-directory"],
                 });
+                const createdProjectId = (
+                  receipt.result as { readonly projectId?: string } | undefined
+                )?.projectId;
+                if (createdProjectId !== undefined) {
+                  session?.setProjectId(createdProjectId);
+                  navigate({ name: "workbench", projectId: createdProjectId });
+                }
               }}
             />
           </Sheet>

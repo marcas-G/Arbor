@@ -13,6 +13,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { subscribeConfigurationRequired } from "../src/api/modelConfigurationEvents.js";
 import { I18nProvider } from "../src/i18n/I18nProvider.js";
 import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { AttentionPage } from "../src/pages/attention/AttentionPage.js";
@@ -169,10 +170,9 @@ describe("PR-4B WorkProgressView server-authoritative stage & non-contradiction"
         />
       </I18nProvider>,
     );
-    expect(screen.getByText("Unknown Status").className).toContain(
-      "arbor-badge-muted",
-    );
-    expect(screen.getByText("QuantumSuspendedStage")).toBeTruthy();
+    const unknownBadge = screen.getByText("Unknown Status");
+    expect(unknownBadge.className).toContain("arbor-badge-muted");
+    expect(screen.getByTitle("QuantumSuspendedStage")).toBeTruthy();
   });
 });
 
@@ -294,8 +294,12 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
     });
   });
 
-  it("(c) Provider blocked: navigates to SettingsPage and opens SteerWork resume Sheet drawer", async () => {
+  it("(c) Provider blocked: requests in-place model setup dialog and opens SteerWork resume Sheet drawer", async () => {
     localStorage.setItem("arbor.theme.v1", "dark");
+    const setupRequests: string[] = [];
+    const unsubscribe = subscribeConfigurationRequired((reason) => {
+      setupRequests.push(reason);
+    });
     render(
       wrapProviders(
         <SelfHealingBlockCard
@@ -316,7 +320,8 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /前往模型与服务设置/ }));
-    expect(window.location.pathname).toBe("/p/prj_1/settings");
+    expect(setupRequests).toEqual(["manual"]);
+    unsubscribe();
 
     fireEvent.click(screen.getByRole("button", { name: /纠偏并恢复推进/ }));
     const sheet = await screen.findByRole("dialog", {

@@ -3,6 +3,10 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { TransportResponse } from "./contracts.js";
+import {
+  handleHostConfigRequest,
+  isHostConfigPath,
+} from "./host-config-routes.js";
 import type { HttpTransportRequest } from "./http.js";
 import {
   type InvalidationFrame,
@@ -93,6 +97,11 @@ export const startWebTransport = async (
 
       if (path === "/model-setup") {
         await handleModelSetupRoute(request, response, method, config);
+        return;
+      }
+
+      if (isHostConfigPath(path)) {
+        await handleHostConfigRequest(request, response, path, method, config);
         return;
       }
 

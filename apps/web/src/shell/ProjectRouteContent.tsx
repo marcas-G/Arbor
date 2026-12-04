@@ -72,7 +72,11 @@ export function ProjectRouteContent({
     directory.isPending ||
     (directory.isFetching && directory.data === undefined)
   ) {
-    return <Empty>{t("shell.route.confirmingProject")}</Empty>;
+    return (
+      <div role="status" aria-busy="true">
+        <Empty>{t("shell.route.confirmingProject")}</Empty>
+      </div>
+    );
   }
   if (directory.isError && directory.data === undefined) {
     return <ProblemCard problem={problemFromUnknown(directory.error)} />;
@@ -85,13 +89,21 @@ export function ProjectRouteContent({
   }
   if (workspaceId !== null) {
     if (tree.isPending || (tree.isFetching && tree.data === undefined)) {
-      return <Empty>{t("shell.route.confirmingWorkspace")}</Empty>;
+      return (
+        <div role="status" aria-busy="true">
+          <Empty>{t("shell.route.confirmingWorkspace")}</Empty>
+        </div>
+      );
     }
     if (tree.isError && tree.data === undefined) {
       return <ProblemCard problem={problemFromUnknown(tree.error)} />;
     }
     if (tree.data === undefined) {
-      return <Empty>{t("shell.route.confirmingWorkspace")}</Empty>;
+      return (
+        <div role="status" aria-busy="true">
+          <Empty>{t("shell.route.confirmingWorkspace")}</Empty>
+        </div>
+      );
     }
     if (!tree.data.nodes.some((node) => node.workspaceId === workspaceId)) {
       return <Empty>{t("shell.route.objectNotFound")}</Empty>;

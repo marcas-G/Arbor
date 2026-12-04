@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { navigate, type Route } from "../api/router.js";
 import { CreateProjectForm } from "../commands/forms/CreateProjectForm.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
+import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
 import { ProjectDirectoryList } from "../components/ProjectDirectoryList.js";
@@ -25,9 +26,16 @@ export function ProjectPanel({
   const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"directory" | "create">("directory");
+  const [createExpanded, setCreateExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setCreateExpanded(false);
+    }
+  }, [open]);
+
   const close = (): void => {
-    setMode("directory");
+    setCreateExpanded(false);
     onClose();
   };
   const projectCreated = (receipt: CommandReceiptView): void => {
@@ -40,59 +48,75 @@ export function ProjectPanel({
   return (
     <Sheet
       open={open}
-      title={
-        mode === "directory"
-          ? t("shell.projectSwitcher.projectCenter")
-          : t("shell.projectSwitcher.newProject")
-      }
+      title={t("shell.projectSwitcher.projectCenter")}
       onClose={close}
       mobileFullscreen
     >
-      {mode === "create" ? (
-        <div className={styles.projectPanelCreate}>
-          <button
-            type="button"
-            className={styles.projectPanelBack}
-            onClick={() => setMode("directory")}
+      <div className={styles.projectPanel}>
+        {createExpanded ? (
+          <section
+            aria-label={t("shell.projectSwitcher.newProject")}
+            className="flex flex-col gap-ui-3 border-b border-solid border-border/60 pb-ui-4"
           >
-            {t("shell.projectSwitcher.backToList")}
-          </button>
-          {session.actor !== null && session.token !== null ? (
-            <CreateProjectForm
-              actor={session.actor}
-              token={session.token}
-              onSubmitted={projectCreated}
-              onProjectOpened={(projectId) => {
-                session.setProjectId(projectId);
-                close();
-                navigate({ name: "workbench", projectId });
-              }}
-              embedded
-            />
-          ) : (
-            <Empty>{t("shell.projectSwitcher.sessionUnavailable")}</Empty>
-          )}
-        </div>
-      ) : (
-        <div className={styles.projectPanel}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-sans text-small font-semibold text-foreground">
+                <Icon
+                  name="folder-open"
+                  size={14}
+                  className="text-accent-foreground"
+                />
+                {t("shell.projectSwitcher.newProject")}
+              </span>
+              <Button
+                type="button"
+                variant="quiet"
+                className="min-h-6 h-6 px-2 py-0 text-caption"
+                onClick={() => setCreateExpanded(false)}
+              >
+                {t("shell.projectSwitcher.collapseNewProject")}
+              </Button>
+            </div>
+            {session.actor !== null && session.token !== null ? (
+              <CreateProjectForm
+                actor={session.actor}
+                token={session.token}
+                onSubmitted={projectCreated}
+                onProjectOpened={(projectId) => {
+                  session.setProjectId(projectId);
+                  close();
+                  navigate({ name: "workbench", projectId });
+                }}
+                embedded
+              />
+            ) : (
+              <Empty>{t("shell.projectSwitcher.sessionUnavailable")}</Empty>
+            )}
+          </section>
+        ) : (
           <button
             type="button"
             className={styles.projectPanelCreateButton}
             aria-label={t("shell.projectSwitcher.newProject")}
-            onClick={() => setMode("create")}
+            aria-expanded={false}
+            onClick={() => setCreateExpanded(true)}
           >
-            <Icon name="spark" size={17} />
             <span>
+              <Icon
+                name="folder-open"
+                size={15}
+                className="text-accent-foreground"
+              />
               <strong>{t("shell.projectSwitcher.newProject")}</strong>
               <small>{t("shell.projectSwitcher.newProjectSubtitle")}</small>
             </span>
+            <Icon name="chevron" size={14} className="text-muted-foreground" />
           </button>
-          <ProjectDirectoryList
-            currentProjectId={route?.projectId}
-            onNavigate={close}
-          />
-        </div>
-      )}
+        )}
+        <ProjectDirectoryList
+          currentProjectId={route?.projectId}
+          onNavigate={close}
+        />
+      </div>
     </Sheet>
   );
 }

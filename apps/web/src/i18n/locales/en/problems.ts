@@ -1,12 +1,11 @@
 import type { ProblemsMessages } from "../../types.js";
 
 export const problemsEn: ProblemsMessages = {
-  detailsSummary: "Problem Details",
+  detailsSummary: "Details",
   codePrefix: "Error code: {code}",
   correlationPrefix: "Correlation ID: {id}",
-  unavailableMessage: "Command submission channel unavailable",
-  forbiddenCommand:
-    "Command type is not in the human-actionable set: {commandType}",
+  unavailableMessage: "Action channel is temporarily unavailable",
+  forbiddenCommand: "This action isn't supported here: {commandType}",
   categories: {
     unauthenticated: "Unauthenticated",
     forbidden: "Forbidden",
@@ -31,10 +30,9 @@ export const problemsEn: ProblemsMessages = {
     back: "Back",
   },
   invalidRequest: {
-    title: "Invalid Request",
+    title: "Invalid Input",
     badge: "Check Input",
-    description:
-      "The submitted request could not be processed. Please review and retry.",
+    description: "Please review your input and try again.",
   },
   stale: {
     title: "Data Stale",
@@ -44,9 +42,9 @@ export const problemsEn: ProblemsMessages = {
   },
   unavailable: {
     title: "Service Unavailable",
-    sandboxAuthorityTitle: "Sandbox Policy Authority Unavailable",
+    sandboxAuthorityTitle: "Sandbox Policy Unavailable",
     sandboxAuthorityDescription:
-      "Unable to verify sandbox policy candidates. Configure or restore a trusted policy source and retry; the system will not auto-select unconfined execution or bypass permissions.",
+      "Couldn't verify available sandbox policies. Restore policy configuration and retry. Arbor won't fall back to unconfined execution.",
     retryableBadge: "Retryable",
     nonRetryableBadge: "Temporarily Unrecoverable",
     retryableDescription: "Connection temporarily interrupted. Please retry.",
@@ -65,8 +63,7 @@ export const problemsEn: ProblemsMessages = {
     guidance: "Check the current details or permissions, edit, and resubmit.",
   },
   directoryErrors: {
-    invalidPath:
-      "Enter a full directory path on the machine running the Arbor service.",
+    invalidPath: "Enter a full directory path on the host machine.",
     notFound:
       "Directory does not exist. Check 'Create this folder' if you want to create it.",
     notDirectory: "That path points to a file. Please select a folder.",
@@ -85,14 +82,14 @@ export const problemsEn: ProblemsMessages = {
       "Arbor returned incomplete directory details. Please retry.",
   },
   commandSafety: {
-    retryLockedTitle: "Request outcome unconfirmed — form locked",
+    retryLockedTitle: "Outcome unconfirmed: form locked",
     retryLockedHint:
-      "Retry the exact request, or abandon and refresh the latest state before editing.",
+      "Retry the original request, or unlock and refresh before editing.",
     failedEditableHint:
       "Request was not applied. Edit the fields and submit again.",
     retryOriginal: "Retry original request",
     abandonAndUnlock: "Abandon & unlock",
     abandonedNotice:
-      "Form unlocked. The original request's server outcome is unconfirmed—verify the latest state.",
+      "Form unlocked. Check the latest state to confirm whether the previous request applied.",
   },
 };

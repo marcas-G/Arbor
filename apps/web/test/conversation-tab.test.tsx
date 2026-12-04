@@ -283,9 +283,15 @@ describe("conversation tab", () => {
     expect(harness.commandCalls[0]?.actor).toBe("user:remote");
   });
 
-  it("child workspace renders read-only transcript with NO composer (S10)", async () => {
+  it("retired workspace renders read-only transcript with NO composer (S10)", async () => {
+    const retiredTree = {
+      nodes: [
+        node("ws_root", null, "平台根工作区", "idle"),
+        node("ws_1", "ws_root", "已归档子工作区", "retired"),
+      ],
+    } as never;
     installFetch({
-      tree: childTree,
+      tree: retiredTree,
       transcriptResponses: [() => okValue(conversationTypical)],
     });
     const rendered = renderConversation();
@@ -296,6 +302,63 @@ describe("conversation tab", () => {
     expect(screen.queryByRole("button", { name: "发送" })).toBeNull();
     expect(rendered.container.querySelectorAll("textarea")).toHaveLength(0);
     expect(rendered.container.querySelectorAll("input")).toHaveLength(0);
+  });
+
+  it("active child workspace renders the unified composer for direct SubmitHumanMessage and seamlessly routes to SteerWork when Open Work is active", async () => {
+    const idleChildHarness = installFetch({
+      tree: childTree,
+      transcriptResponses: [() => okValue(conversationTypical)],
+    });
+    const firstRender = renderConversation();
+    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy());
+    typeAndSend("请梳理 backend 子工作区接口");
+    await waitFor(() => expect(idleChildHarness.commandCalls).toHaveLength(1));
+    expect(idleChildHarness.commandCalls[0]?.commandType).toBe(
+      "SubmitHumanMessage",
+    );
+    expect(
+      (idleChildHarness.commandCalls[0]?.payload as Record<string, unknown>)
+        ?.targetWorkspaceId,
+    ).toBe("ws_1");
+    firstRender.unmount();
+
+    const activeWorkChildTree = {
+      nodes: [
+        node("ws_root", null, "平台根工作区", "idle"),
+        {
+          ...node("ws_1", "ws_root", "子工作区", "executing"),
+          currentWork: {
+            workId: id("wrk_child_open"),
+            objective: "实现后端健康检查接口",
+            status: "Open",
+            revision: 3 as never,
+          },
+        },
+      ],
+    } as never;
+    const steerHarness = installFetch({
+      tree: activeWorkChildTree,
+      transcriptResponses: [() => okValue(conversationTypical)],
+    });
+    renderConversation();
+    await waitFor(() =>
+      expect(screen.getByText("实现后端健康检查接口")).toBeTruthy(),
+    );
+    typeAndSend("优先使用标准库 net/http，不引入额外框架");
+    await waitFor(() => expect(steerHarness.commandCalls).toHaveLength(1));
+    expect(steerHarness.commandCalls[0]).toMatchObject({
+      commandType: "SteerWork",
+      payload: {
+        workId: "wrk_child_open",
+        workspaceId: "ws_1",
+        steer: {
+          severity: "Normal",
+          guidance: "优先使用标准库 net/http，不引入额外框架",
+        },
+        expectedWorkRevision: 3,
+        provenance: { source: "HumanInput" },
+      },
+    });
   });
 
   it("follows a three-page cursor chain without requesting the second page twice", async () => {
@@ -538,197 +601,9 @@ describe("conversation tab", () => {
     });
     renderConversation();
     await waitFor(() => expect(screen.getByText("请执行长任务")).toBeTruthy());
-    expect(screen.getByText("正在处理（第 1 次尝试）")).toBeTruthy();
+    expect(screen.queryByText(/第 1 次尝试/)).toBeNull();
+    expect(screen.queryByText(/正在分析请求/)).toBeNull();
+    expect(screen.getByRole("status")).toBeTruthy();
     expect(screen.getByText("紧急停止执行")).toBeTruthy();
-  });
-
-  it("submits an explicit resume command for NeedsAttention", async () => {
-    const harness = installFetch({
-      tree: rootTree,
-      transcriptResponses: [
-        () =>
-          okValue({
-            entries: [
-              {
-                kind: "HumanConversationTurn",
-                messageId: "msg_attention_1",
-                body: "请继续",
-                occurredAt: "2026-09-23T10:00:00.000Z",
-                responseStatus: {
-                  state: "NeedsAttention",
-                  revision: 4,
-                  reason: "DeterministicModelFailure",
-                  canResume: true,
-                },
-              },
-            ],
-          } satisfies TranscriptRes),
-      ],
-    });
-    renderConversation();
-    await waitFor(() =>
-      expect(screen.getByText("模型没有返回可用回复")).toBeTruthy(),
-    );
-    fireEvent.click(screen.getByText("再次尝试"));
-    await waitFor(() => expect(harness.commandCalls).toHaveLength(1));
-    const envelope = harness.commandCalls[0] as {
-      commandType?: string;
-      payload?: { messageId?: string; expectedJobRevision?: number };
-    };
-    expect(envelope).toMatchObject({
-      commandType: "ResumeConversationResponse",
-      payload: {
-        messageId: "msg_attention_1",
-        expectedJobRevision: 4,
-      },
-    });
-  });
-
-  it("presents retry timing and cancellation reasons without raw status values", async () => {
-    installFetch({
-      tree: rootTree,
-      transcriptResponses: [
-        () =>
-          okValue({
-            entries: [
-              {
-                kind: "HumanConversationTurn",
-                messageId: "msg_retry_scheduled",
-                body: "请稍后继续",
-                occurredAt: "2026-09-23T10:00:00.000Z",
-                responseStatus: {
-                  state: "RetryScheduled",
-                  revision: 2,
-                  nextEligibleAt: "2026-09-23T10:05:00.000Z",
-                  safeReason: "模型服务暂时繁忙",
-                },
-              },
-              {
-                kind: "HumanConversationTurn",
-                messageId: "msg_cancelled",
-                body: "停止这次回复",
-                occurredAt: "2026-09-23T10:01:00.000Z",
-                responseStatus: {
-                  state: "Cancelled",
-                  revision: 3,
-                  reason: "HumanCancelled",
-                },
-              },
-            ],
-          } satisfies TranscriptRes),
-      ],
-    });
-    renderConversation();
-    expect(await screen.findByText("等待自动重试")).toBeTruthy();
-    expect(screen.getByTitle("2026-09-23T10:05:00.000Z")).toBeTruthy();
-    expect(screen.getByText("已按你的要求停止")).toBeTruthy();
-    expect(screen.queryByText("HumanCancelled")).toBeNull();
-  });
-
-  it("retries the same interrupted resume request after a network failure", async () => {
-    const harness = installFetch({
-      tree: rootTree,
-      transcriptResponses: [
-        () =>
-          okValue({
-            entries: [
-              {
-                kind: "HumanConversationTurn",
-                messageId: "msg_retry",
-                body: "继续",
-                occurredAt: "2026-09-23T10:00:00.000Z",
-                responseStatus: {
-                  state: "NeedsAttention",
-                  revision: 4,
-                  reason: "DeterministicModelFailure",
-                  canResume: true,
-                },
-              },
-            ],
-          } satisfies TranscriptRes),
-      ],
-      commandResponses: [() => Promise.reject(new Error("offline")), committed],
-    });
-    renderConversation();
-    fireEvent.click(
-      await screen.findByRole(
-        "button",
-        { name: "再次尝试" },
-        { timeout: 5000 },
-      ),
-    );
-    const retry = await screen.findByRole(
-      "button",
-      { name: "重试原请求" },
-      { timeout: 5000 },
-    );
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "停止本次回复",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
-    fireEvent.click(retry);
-    await waitFor(() => expect(harness.commandCalls).toHaveLength(2));
-    expect(harness.commandCalls[1]?.commandId).toBe(
-      harness.commandCalls[0]?.commandId,
-    );
-    expect(harness.commandCalls[1]?.payload).toEqual(
-      harness.commandCalls[0]?.payload,
-    );
-    expect(harness.commandCalls[1]?.commandType).toBe(
-      "ResumeConversationResponse",
-    );
-  });
-
-  it("renders safeDiagnostic inline for NeedsAttention and RetryScheduled turns", async () => {
-    installFetch({
-      tree: rootTree,
-      transcriptResponses: [
-        () =>
-          okValue({
-            entries: [
-              {
-                kind: "HumanConversationTurn",
-                messageId: "msg_diag_attention",
-                body: "诊断测试 1",
-                occurredAt: "2026-09-23T10:00:00.000Z",
-                responseStatus: {
-                  state: "NeedsAttention",
-                  revision: 2,
-                  reason: "AuthenticationFailed",
-                  canResume: true,
-                  safeDiagnostic:
-                    "HTTP 401 · AuthenticationFailed · upstream_authentication_required",
-                },
-              },
-              {
-                kind: "HumanConversationTurn",
-                messageId: "msg_diag_retry",
-                body: "诊断测试 2",
-                occurredAt: "2026-09-23T10:01:00.000Z",
-                responseStatus: {
-                  state: "RetryScheduled",
-                  revision: 1,
-                  nextEligibleAt: "2026-09-23T10:02:00.000Z",
-                  safeReason: "Provider 暂时不可用",
-                  safeDiagnostic: "HTTP 503 · ProviderUnavailable",
-                },
-              },
-            ],
-          } satisfies TranscriptRes),
-      ],
-    });
-    renderConversation();
-    const diagnostics = await screen.findAllByTestId(
-      "conversation-safe-diagnostic",
-      {},
-      { timeout: 5000 },
-    );
-    expect(diagnostics.map((el) => el.textContent)).toEqual([
-      "HTTP 401 · AuthenticationFailed · upstream_authentication_required",
-      "HTTP 503 · ProviderUnavailable",
-    ]);
   });
 });

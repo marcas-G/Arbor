@@ -31,6 +31,8 @@ export type ConversationStreamEvent =
       readonly providerTurnId: string;
       readonly attemptNo: number;
       readonly toolName: string;
+      readonly summary?: string;
+      readonly argumentsPreview?: string;
     }
   | {
       readonly type: "tool-finished";

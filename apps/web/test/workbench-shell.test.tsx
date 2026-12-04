@@ -105,7 +105,7 @@ describe("D3 Root Workbench shell", () => {
     renderWorkbench();
     expect(screen.getByRole("heading", { name: "工作台" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "工作区" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "对话" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "对话" })).toBeTruthy();
     expect(
       await screen.findByText("平台根工作区", {}, { timeout: 5000 }),
     ).toBeTruthy();
@@ -171,7 +171,14 @@ describe("D3 Root Workbench shell", () => {
   });
 
   it("keeps the composer bound to the unique root when tree inspection changes", async () => {
-    const commandCalls = installTree();
+    const root = treeTypical.nodes[0];
+    if (root === undefined) throw new Error("missing root fixture");
+    const commandCalls = installTree({
+      nodes: [
+        { ...root, currentWork: undefined },
+        ...treeTypical.nodes.slice(1),
+      ],
+    });
     renderWorkbench();
     await screen.findByText("turn#12 请求评审", {}, { timeout: 5000 });
     fireEvent.click(screen.getByText("前端渲染"));
@@ -181,9 +188,28 @@ describe("D3 Root Workbench shell", () => {
     fireEvent.keyDown(screen.getByLabelText("消息"), { key: "Enter" });
     await waitFor(() => expect(commandCalls).toHaveLength(1));
     const payload = commandCalls[0]?.payload as Record<string, unknown>;
+    expect(commandCalls[0]?.commandType).toBe("SubmitHumanMessage");
     expect(payload.targetWorkspaceId).toBe(
       "ws_018f6a2e-0000-7000-8000-000000000001",
     );
+  });
+
+  it("keeps inline composer steering bound to the unique root open work when tree inspection changes", async () => {
+    const root = treeTypical.nodes[0];
+    if (root?.currentWork === undefined)
+      throw new Error("missing root open work fixture");
+    const commandCalls = installTree();
+    renderWorkbench();
+    await screen.findByText("turn#12 请求评审", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByText("前端渲染"));
+    fireEvent.change(screen.getByLabelText("消息"), {
+      target: { value: "顺带补充根工作区约束" },
+    });
+    fireEvent.keyDown(screen.getByLabelText("消息"), { key: "Enter" });
+    await waitFor(() => expect(commandCalls).toHaveLength(1));
+    const payload = commandCalls[0]?.payload as Record<string, unknown>;
+    expect(commandCalls[0]?.commandType).toBe("SteerWork");
+    expect(payload.workId).toBe(root.currentWork.workId);
   });
 
   it("swaps panes, drags the local divider, and resets it on double click", () => {
@@ -418,5 +444,112 @@ describe("D3 Root Workbench shell", () => {
     expect(within(alert).getByText("连接暂时中断，请重试。")).toBeTruthy();
     fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
     await waitFor(() => expect(attentionCalls).toBeGreaterThanOrEqual(2));
+  });
+
+  it("renders child-workspace activation bar without false project-created copy or raw English boilerplate, and triggers 1-click directory creation", async () => {
+    let activateBody: unknown = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/views/attention") {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                value: {
+                  rows: [
+                    {
+                      source: "WorkspaceResourceActivationPending",
+                      severity: "ActionRequired",
+                      summaryRef:
+                        "Project resource activation is pending; file actions are unavailable.",
+                      occurredAt: "2026-12-03T16:00:17.241Z",
+                      targetWorkspaceId:
+                        "ws_018f6a2e-0000-7000-8000-000000000002",
+                      dedupKey:
+                        "resource-activation:prj_workbench:ws_018f6a2e-0000-7000-8000-000000000002:1",
+                    },
+                  ],
+                },
+                watermark: 1,
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.startsWith("/host-workspace/resources/activation-status")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                workspaceId: "ws_018f6a2e-0000-7000-8000-000000000002",
+                workspaceName: "前端渲染",
+                isChildWorkspace: true,
+                status: "Pending",
+                displayPath: "backend",
+                existsOnDisk: false,
+                canCreateMissingDirectory: true,
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === "/host-workspace/resources/activate") {
+          activateBody = init?.body ? JSON.parse(String(init.body)) : undefined;
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                workspaceId: "ws_018f6a2e-0000-7000-8000-000000000002",
+                workspaceName: "前端渲染",
+                isChildWorkspace: true,
+                status: "Active",
+                displayPath: "backend",
+                existsOnDisk: true,
+                canCreateMissingDirectory: false,
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        const value = url.includes("/transcript")
+          ? transcriptTypical
+          : treeTypical;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            status: 200,
+            body: { value, watermark: 1 },
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    renderWorkbench();
+    const banner = await screen.findByText(
+      "子工作区 前端渲染 的目录 backend 尚未创建，文件工具暂未启用。",
+      {},
+      { timeout: 5000 },
+    );
+    expect(banner.getAttribute("role")).toBe("status");
+    expect(screen.queryByText(/项目已创建，但资源尚未激活/)).toBeNull();
+    expect(
+      screen.queryByText(
+        "Project resource activation is pending; file actions are unavailable.",
+      ),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "创建目录并激活" }));
+    await waitFor(() =>
+      expect(activateBody).toEqual({
+        workspaceId: "ws_018f6a2e-0000-7000-8000-000000000002",
+        createMissingDirectories: true,
+      }),
+    );
   });
 });

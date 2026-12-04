@@ -12,8 +12,9 @@
    - `RootConversation` (`ConversationResponseEpisode` on `Root Workspace`) exposes both bounded organizational control tools (`assign_work`, `propose_workspace`, `accept_result`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`) **and** the Workspace's admitted **read-only executable tools** (`read@2`, `list@2`, `glob@1`, `grep@1`, plus `fetch@1` and configured `websearch@1` when Workspace network is `Enabled`).
    - Multi-step read-only codebase inspection, architecture Q&A, and plan refinement execute directly inside the `ConversationResponseEpisode` without forcing a `Work` + `Verifier` + `Acceptance` ceremony.
    - Any intent requiring file mutation (`write`/`edit`/`patch`/`delete`/`move`) or command execution (`shell@3`) transitions cleanly into `assign_work` (`WorkEpisode`).
-2. **Child Workspace Conversation Surface**:
-   - Direct human chat input remains rooted at `Root Workspace`; Child Workspaces expose clear read-only transcript/conversation visibility alongside the dedicated natural-language **Steer (`纠偏`)** drawer.
+2. **Active Workspace Conversation & Unified Composer Steering**:
+   - Direct human chat input (`SubmitHumanMessage`) is supported on **any `Active` Workspace (`Root` or `Child`) within an open `Project`** (`Retired` or foreign workspaces fail closed with `GovernanceOverrideDenied` / `AuthorityDenied`). Each Workspace's `ConversationResponseEpisode` operates strictly within its own isolated filesystem root and dual-axis permission ceiling.
+   - Active Workspaces present one unified conversational composer: when no `Open Work` is active, submitting dispatches `SubmitHumanMessage`; when an `Open Work` is active, submitting from the same composer dispatches natural-language `SteerWork` (`DirectionGuidance`, `Normal` or `Critical`), while `Retired` Workspaces render read-only history with zero composer.
 
 ---
 

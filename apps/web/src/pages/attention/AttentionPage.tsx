@@ -10,7 +10,6 @@ import { navigate } from "../../api/router.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { RetryVerificationForm } from "../../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
-import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Sheet } from "../../components/Sheet.js";
@@ -30,6 +29,10 @@ import {
   SelfHealingBlockCard,
 } from "../../problems/SelfHealingBlockCard.js";
 import { useSession } from "../../session/SessionContext.js";
+import {
+  BOILERPLATE_ACTIVATION_SUMMARY,
+  formatAttentionRowSummary,
+} from "../../studio/WorkspaceActivationActionBar.js";
 import { statusTone } from "../../tokens.js";
 import { EnumBadge, TimeText } from "../../views/shared.js";
 import styles from "./attention.styles.js";
@@ -69,6 +72,7 @@ function groupRows(
 function AttentionInspection({
   row,
   workspaceNames,
+  childWorkspaceIds,
   projectId,
   actor,
   token,
@@ -76,6 +80,7 @@ function AttentionInspection({
 }: {
   readonly row: AttentionRow | null;
   readonly workspaceNames: ReadonlyMap<string, string>;
+  readonly childWorkspaceIds: ReadonlySet<string>;
   readonly projectId: string;
   readonly actor: string;
   readonly token?: string | undefined;
@@ -112,11 +117,15 @@ function AttentionInspection({
   const targetWorkspaceName =
     workspaceNames.get(row.targetWorkspaceId) ??
     t("views.workspace.titleFallback");
+  const displaySummary = formatAttentionRowSummary(row, t, {
+    workspaceName: targetWorkspaceName,
+    isChildWorkspace: childWorkspaceIds.has(row.targetWorkspaceId),
+  });
   return (
     <div className={styles.inspection}>
       <div className={styles.inspectionHeading}>
         <div>
-          <h2>{row.summaryRef}</h2>
+          <h2>{displaySummary}</h2>
         </div>
         <EnumBadge
           label={severityResolved.label}
@@ -131,35 +140,16 @@ function AttentionInspection({
         <div>
           <dt>{t("views.attentionPage.fields.source")}</dt>
           <dd>
-            <EnumBadge
-              label={sourceResolved.label}
-              raw={sourceResolved.raw}
-              known={sourceResolved.known}
-              tone={
-                sourceResolved.known ? statusTone(sourceResolved.raw) : "muted"
-              }
-            />
-          </dd>
-        </div>
-        <div>
-          <dt>{t("views.attentionPage.fields.severity")}</dt>
-          <dd>
-            <EnumBadge
-              label={severityResolved.label}
-              raw={severityResolved.raw}
-              known={severityResolved.known}
-              tone={
-                severityResolved.known
-                  ? statusTone(severityResolved.raw)
-                  : "muted"
-              }
-            />
-          </dd>
-        </div>
-        <div>
-          <dt>{t("views.attentionPage.fields.summaryRef")}</dt>
-          <dd>
-            <span>{row.summaryRef}</span>
+            {sourceResolved.known ? (
+              <span>{sourceResolved.label}</span>
+            ) : (
+              <EnumBadge
+                label={sourceResolved.label}
+                raw={sourceResolved.raw}
+                known={sourceResolved.known}
+                tone="muted"
+              />
+            )}
           </dd>
         </div>
         <div>
@@ -170,21 +160,8 @@ function AttentionInspection({
         </div>
         <div>
           <dt>{t("views.attentionPage.fields.targetWorkspace")}</dt>
-          <dd className="flex flex-col gap-1">
-            <span>{targetWorkspaceName}</span>
-            <TechnicalIdChip
-              id={row.targetWorkspaceId}
-              label={t("views.technicalId.workspace")}
-            />
-          </dd>
-        </div>
-        <div>
-          <dt>{t("views.attentionPage.fields.dedupKey")}</dt>
           <dd>
-            <TechnicalIdChip
-              id={row.dedupKey}
-              label={t("views.technicalId.dedupKey")}
-            />
+            <span>{targetWorkspaceName}</span>
           </dd>
         </div>
         {row.terminalProviderFailure === undefined ||
@@ -258,35 +235,37 @@ function AttentionInspection({
           </div>
         )}
         {row.source === "VerifierOrphan" &&
-        row.workId !== undefined &&
-        row.verificationId !== undefined &&
         row.targetWorkRevision !== undefined ? (
-          <>
-            <div>
-              <dt>{t("views.attentionPage.fields.work")}</dt>
-              <dd>
-                <TechnicalIdChip
-                  id={row.workId}
-                  label={t("views.technicalId.work")}
-                />
-              </dd>
-            </div>
-            <div>
-              <dt>{t("views.attentionPage.fields.verification")}</dt>
-              <dd>
-                <TechnicalIdChip
-                  id={row.verificationId}
-                  label={t("views.technicalId.verification")}
-                />
-              </dd>
-            </div>
-            <div>
-              <dt>{t("views.attentionPage.fields.targetWorkRevision")}</dt>
-              <dd>{row.targetWorkRevision}</dd>
-            </div>
-          </>
+          <div>
+            <dt>{t("views.attentionPage.fields.targetWorkRevision")}</dt>
+            <dd>{row.targetWorkRevision}</dd>
+          </div>
         ) : null}
       </dl>
+      <div className="flex w-full flex-wrap items-center gap-1.5">
+        <TechnicalIdChip
+          id={row.targetWorkspaceId}
+          label={t("views.technicalId.workspace")}
+        />
+        <TechnicalIdChip
+          id={row.dedupKey}
+          label={t("views.technicalId.dedupKey")}
+        />
+        {row.source === "VerifierOrphan" &&
+        row.workId !== undefined &&
+        row.verificationId !== undefined ? (
+          <>
+            <TechnicalIdChip
+              id={row.workId}
+              label={t("views.technicalId.work")}
+            />
+            <TechnicalIdChip
+              id={row.verificationId}
+              label={t("views.technicalId.verification")}
+            />
+          </>
+        ) : null}
+      </div>
       <p className={styles.readOnlyNote}>
         {t("views.attentionPage.readOnlyNote")}
       </p>
@@ -376,6 +355,17 @@ export function AttentionPage({
       ),
     [tree.data],
   );
+  const childWorkspaceIds = useMemo(
+    () =>
+      new Set(
+        Array.isArray(tree.data?.nodes)
+          ? tree.data.nodes
+              .filter((node) => node.parentWorkspaceId != null)
+              .map((node) => node.workspaceId)
+          : [],
+      ),
+    [tree.data],
+  );
   const onSubmitted = (receipt: CommandReceiptView): void => {
     if (receipt.resolution !== "Committed") return;
     void queryClient.invalidateQueries({ queryKey: ["view", "attention"] });
@@ -383,13 +373,35 @@ export function AttentionPage({
     void queryClient.invalidateQueries({ queryKey: ["view", "work-detail"] });
   };
   const rows = query.data?.rows ?? [];
-  const resourceActivationPending = rows.some(
+  const pendingActivationRows = rows.filter(
     (row) => row.source === "WorkspaceResourceActivationPending",
   );
-  const knownSources: ReadonlyArray<string> = ATTENTION_SOURCES_LIST;
-  const hasUnknownSources = rows.some(
-    (row) => !Object.hasOwn(ATTENTION_SOURCE_MAP, row.source),
+  const resourceActivationPending = pendingActivationRows.length > 0;
+  const firstChildActivationRow = pendingActivationRows.find((row) =>
+    childWorkspaceIds.has(row.targetWorkspaceId),
   );
+  const onlyChildActivationPending =
+    resourceActivationPending &&
+    pendingActivationRows.every((row) =>
+      childWorkspaceIds.has(row.targetWorkspaceId),
+    );
+  const sourceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    let unknownCount = 0;
+    for (const row of rows) {
+      if (Object.hasOwn(ATTENTION_SOURCE_MAP, row.source)) {
+        counts.set(row.source, (counts.get(row.source) ?? 0) + 1);
+      } else {
+        unknownCount += 1;
+      }
+    }
+    return { counts, unknownCount };
+  }, [rows]);
+  const presentKnownSources: ReadonlyArray<string> =
+    ATTENTION_SOURCES_LIST.filter(
+      (source) => (sourceCounts.counts.get(source) ?? 0) > 0,
+    );
+  const hasUnknownSources = sourceCounts.unknownCount > 0;
   const filtered =
     sourceFilter.kind === "all"
       ? rows
@@ -427,30 +439,38 @@ export function AttentionPage({
           {t("views.attentionPage.caption")}
         </span>
       </header>
-      {query.isError ? (
+      {!query.isError && resourceActivationPending ? (
         <div className={styles.staleProblem} role="status">
-          {t("views.attentionPage.loadActivationWarning")}
-        </div>
-      ) : resourceActivationPending ? (
-        <div className={styles.staleProblem} role="status">
-          {t("views.attentionPage.activationPendingBanner")}
+          {onlyChildActivationPending &&
+          firstChildActivationRow !== undefined &&
+          firstChildActivationRow.summaryRef === BOILERPLATE_ACTIVATION_SUMMARY
+            ? t("views.attentionPage.childActivationPendingBanner", {
+                name:
+                  workspaceNames.get(
+                    firstChildActivationRow.targetWorkspaceId,
+                  ) ?? t("views.workspace.titleFallback"),
+              })
+            : t("views.attentionPage.activationPendingBanner")}
         </div>
       ) : null}
       {query.isPending ? (
         <Empty>{t("views.attentionPage.loading")}</Empty>
       ) : query.isError && query.data === undefined ? (
-        <ProblemCard
-          problem={query.error as unknown as Problem}
-          onRetry={() => {
-            void query.refetch();
-          }}
-        />
+        <div className={styles.staleProblem}>
+          <p role="status">{t("views.attentionPage.loadActivationWarning")}</p>
+          <ProblemCard
+            problem={query.error as unknown as Problem}
+            onRetry={() => {
+              void query.refetch();
+            }}
+          />
+        </div>
       ) : (
         <>
           {query.isError ? (
             <div className={styles.staleProblem}>
               <p role="status">
-                {t("views.attentionPage.refreshFailedBanner")}
+                {t("views.attentionPage.loadActivationWarning")}
               </p>
               <ProblemCard problem={query.error as unknown as Problem} />
             </div>
@@ -470,35 +490,44 @@ export function AttentionPage({
                 <button
                   type="button"
                   className={styles.chip}
+                  aria-label={t("views.attentionPage.filterAll")}
                   aria-pressed={sourceFilter.kind === "all"}
                   onClick={() => selectSource({ kind: "all" })}
                 >
-                  {t("views.attentionPage.filterAll")}
+                  <span>{t("views.attentionPage.filterAll")}</span>
+                  <span
+                    aria-hidden="true"
+                    className="font-mono text-caption text-subtle tabular-nums"
+                  >
+                    {rows.length}
+                  </span>
                 </button>
-                {knownSources.map((source) => {
+                {presentKnownSources.map((source) => {
                   const sourceResolved = resolveEnumLabel(
                     ATTENTION_SOURCE_MAP,
                     source,
                     t,
                   );
+                  const count = sourceCounts.counts.get(source) ?? 0;
                   return (
                     <button
                       key={source}
                       type="button"
                       className={styles.chip}
+                      aria-label={sourceResolved.label}
                       aria-pressed={
                         sourceFilter.kind === "known" &&
                         sourceFilter.source === source
                       }
                       onClick={() => selectSource({ kind: "known", source })}
                     >
-                      <Badge
-                        tone={
-                          sourceResolved.known ? statusTone(source) : "muted"
-                        }
+                      <span>{sourceResolved.label}</span>
+                      <span
+                        aria-hidden="true"
+                        className="font-mono text-caption text-subtle tabular-nums"
                       >
-                        {sourceResolved.label}
-                      </Badge>
+                        {count}
+                      </span>
                     </button>
                   );
                 })}
@@ -506,12 +535,17 @@ export function AttentionPage({
                   <button
                     type="button"
                     className={styles.chip}
+                    aria-label={t("views.attentionPage.unknownSource")}
                     aria-pressed={sourceFilter.kind === "unknown"}
                     onClick={() => selectSource({ kind: "unknown" })}
                   >
-                    <Badge tone="muted">
-                      {t("views.attentionPage.unknownSource")}
-                    </Badge>
+                    <span>{t("views.attentionPage.unknownSource")}</span>
+                    <span
+                      aria-hidden="true"
+                      className="font-mono text-caption text-subtle tabular-nums"
+                    >
+                      {sourceCounts.unknownCount}
+                    </span>
                   </button>
                 ) : null}
               </fieldset>
@@ -555,14 +589,16 @@ export function AttentionPage({
                                 row.source,
                                 t,
                               );
-                              const rowSeverityResolved = resolveEnumLabel(
-                                ATTENTION_SEVERITY_MAP,
-                                row.severity,
-                                t,
-                              );
                               const rowWorkspaceName =
                                 workspaceNames.get(row.targetWorkspaceId) ??
                                 t("views.workspace.titleFallback");
+                              const rowDisplaySummary =
+                                formatAttentionRowSummary(row, t, {
+                                  workspaceName: rowWorkspaceName,
+                                  isChildWorkspace: childWorkspaceIds.has(
+                                    row.targetWorkspaceId,
+                                  ),
+                                });
                               return (
                                 <li key={rowId(row)}>
                                   <button
@@ -571,37 +607,36 @@ export function AttentionPage({
                                     aria-pressed={rowId(row) === activeRowId}
                                     onClick={() => setSelectedId(rowId(row))}
                                   >
-                                    <span className={styles.rowMeta}>
-                                      <EnumBadge
-                                        label={rowSourceResolved.label}
-                                        raw={rowSourceResolved.raw}
-                                        known={rowSourceResolved.known}
-                                        tone={
-                                          rowSourceResolved.known
-                                            ? statusTone(rowSourceResolved.raw)
-                                            : "muted"
-                                        }
-                                      />
-                                      <EnumBadge
-                                        label={rowSeverityResolved.label}
-                                        raw={rowSeverityResolved.raw}
-                                        known={rowSeverityResolved.known}
-                                        tone={
-                                          rowSeverityResolved.known
-                                            ? statusTone(
-                                                rowSeverityResolved.raw,
-                                              )
-                                            : "muted"
-                                        }
-                                      />
+                                    <span className="flex w-full items-baseline justify-between gap-2">
+                                      <span className="min-w-0 font-medium text-small text-foreground wrap-anywhere">
+                                        {rowDisplaySummary}
+                                      </span>
+                                      <span className="shrink-0 text-caption text-subtle">
+                                        <TimeText at={row.occurredAt} />
+                                      </span>
                                     </span>
-                                    <span>{row.summaryRef}</span>
-                                    <TimeText at={row.occurredAt} />
-                                    <span className={styles.targetPreview}>
-                                      {t(
-                                        "views.attentionPage.targetWorkspacePreview",
-                                      )}{" "}
-                                      · {rowWorkspaceName}
+                                    <span className={styles.rowMeta}>
+                                      {rowSourceResolved.known ? (
+                                        <span className="text-caption text-muted-foreground">
+                                          {rowSourceResolved.label}
+                                        </span>
+                                      ) : (
+                                        <EnumBadge
+                                          label={rowSourceResolved.label}
+                                          raw={rowSourceResolved.raw}
+                                          known={rowSourceResolved.known}
+                                          tone="muted"
+                                        />
+                                      )}
+                                      <span
+                                        aria-hidden="true"
+                                        className="text-border-strong"
+                                      >
+                                        ·
+                                      </span>
+                                      <span className={styles.targetPreview}>
+                                        {rowWorkspaceName}
+                                      </span>
                                     </span>
                                   </button>
                                 </li>
@@ -620,6 +655,7 @@ export function AttentionPage({
                       <AttentionInspection
                         row={selected}
                         workspaceNames={workspaceNames}
+                        childWorkspaceIds={childWorkspaceIds}
                         projectId={route.projectId}
                         actor={session.actor ?? ""}
                         token={session.token ?? undefined}
@@ -635,6 +671,7 @@ export function AttentionPage({
                     <AttentionInspection
                       row={selected}
                       workspaceNames={workspaceNames}
+                      childWorkspaceIds={childWorkspaceIds}
                       projectId={route.projectId}
                       actor={session.actor ?? ""}
                       token={session.token ?? undefined}

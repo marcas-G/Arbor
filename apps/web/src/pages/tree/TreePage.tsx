@@ -6,7 +6,7 @@
  * 硬约束：本页 0 个 command 发起——只有 view 查询与本地导航状态。
  */
 import type { TreeViewNode } from "@arbor/api-contracts";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useId, useState } from "react";
 import type { Route } from "../../api/router.js";
 import { navigate } from "../../api/router.js";
 import { problemFromUnknown } from "../../api/transport.js";
@@ -17,10 +17,20 @@ import { Card } from "../../components/Card.js";
 import { cx } from "../../components/cx.js";
 import { Empty } from "../../components/Empty.js";
 import { KeyValue, type KeyValuePair } from "../../components/KeyValue.js";
+import { SegmentedControl } from "../../components/SegmentedControl.js";
+import { Sheet } from "../../components/Sheet.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
+import { Select } from "../../components/ui/select.js";
+import { useCompactLayout } from "../../components/useCompactLayout.js";
+import { resolveEnumLabel, WORKSPACE_STATUS_MAP } from "../../i18n/enumMaps.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import type { TranslateFn } from "../../i18n/types.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import {
+  deriveWorkspaceDotState,
+  StudioStatusDot,
+} from "../../studio/StudioStatusDot.js";
+import { StudioTopologyCanvas } from "../../studio/StudioTopologyCanvas.js";
 import { formatCost } from "../../views/shared.js";
 import styles from "./tree.styles.js";
 import { presentResponsibilityTree } from "./treePresentation.js";
@@ -62,6 +72,14 @@ function TreeNodeCard({
   readonly onActivate: (node: TreeViewNode) => void;
 }) {
   const { t } = useI18n();
+  const statusResolved = resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t);
+  const dotState = deriveWorkspaceDotState({
+    status: node.status,
+    currentWorkStatus: node.currentWork?.status,
+    activeExecutionPresent: node.currentWork?.activeExecution != null,
+    actionRequired: node.subtreeAttention.actionRequired,
+    attention: node.subtreeAttention.attention,
+  });
   return (
     <li>
       <button
@@ -74,8 +92,17 @@ function TreeNodeCard({
         }}
       >
         <span className={styles.nodeHead}>
-          <span className={styles.nodeName}>{node.name}</span>
-          <StatusBadge label={node.status} />
+          <span className="inline-flex items-center gap-2">
+            <StudioStatusDot state={dotState} />
+            <span className={styles.nodeName}>{node.name}</span>
+          </span>
+          {statusResolved.known ? (
+            <span className="text-caption text-muted-foreground">
+              {statusResolved.label}
+            </span>
+          ) : (
+            <StatusBadge label={node.status} />
+          )}
           {node.subtreeAttention.attention > 0 ? (
             <Badge tone="attention">
               {t("views.workspace.attentionBadge", {
@@ -160,8 +187,11 @@ export function TreePage({
   readonly route: Extract<Route, { name: "tree" }>;
 }) {
   const { t } = useI18n();
+  const compact = useCompactLayout();
+  const depthSelectId = useId();
   const [depth, setDepth] = useState<number>(DEFAULT_DEPTH);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mode, setMode] = useState<"list" | "graph">("list");
   const query = useViewQuery("responsibility-tree", {
     projectId: route.projectId as never,
     depth,
@@ -171,6 +201,10 @@ export function TreePage({
     nodes.find((node) => node.workspaceId === selectedId) ?? null;
   const presented =
     query.data === undefined ? undefined : presentResponsibilityTree(nodes);
+  const depthOptions = DEPTH_OPTIONS.map((option) => ({
+    value: String(option),
+    label: String(option),
+  }));
 
   return (
     <div className={styles.page}>
@@ -179,23 +213,32 @@ export function TreePage({
         <h1 className={styles.title} aria-label={t("views.tree.title")}>
           {t("views.tree.title")}
         </h1>
-        <label className={styles.depthLabel}>
-          {t("views.tree.depthLabel")}
-          <select
-            className={styles.depthSelect}
-            aria-label={t("views.tree.depthLabel")}
-            value={depth}
-            onChange={(event) => {
-              setDepth(Number(event.target.value));
-            }}
-          >
-            {DEPTH_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {String(option)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedControl
+            ariaLabel={t("views.tree.title")}
+            size="sm"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "list", label: t("studio.graphViewList") },
+              { value: "graph", label: t("studio.graphViewCanvas") },
+            ]}
+          />
+          <div className={styles.depthLabel}>
+            <label htmlFor={depthSelectId}>{t("views.tree.depthLabel")}</label>
+            <div className="w-18">
+              <Select
+                id={depthSelectId}
+                className={styles.depthSelect}
+                value={String(depth)}
+                options={depthOptions}
+                onValueChange={(next) => {
+                  setDepth(Number(next));
+                }}
+              />
+            </div>
+          </div>
+        </div>
       </header>
       <div className={styles.layout}>
         <section
@@ -213,6 +256,15 @@ export function TreePage({
             />
           ) : presented === null || presented === undefined ? (
             <Empty>{t("views.tree.unavailable")}</Empty>
+          ) : mode === "graph" ? (
+            <div className="h-[min(68vh,40rem)] min-h-[24rem] w-full">
+              <StudioTopologyCanvas
+                nodes={nodes}
+                selectedWorkspaceId={selectedId}
+                onSelectWorkspace={(wsId) => setSelectedId(wsId)}
+                onDiveWorkspace={(wsId) => openWorkspace(route.projectId, wsId)}
+              />
+            </div>
           ) : (
             <ul className={styles.list}>
               {nodes.map((node) => (
@@ -229,18 +281,29 @@ export function TreePage({
             </ul>
           )}
         </section>
-        <aside
-          className={styles.detail}
-          aria-label={t("views.tree.detailAriaLabel")}
+        {!compact ? (
+          <aside
+            className={styles.detail}
+            aria-label={t("views.tree.detailAriaLabel")}
+          >
+            {selected === null ? (
+              <Card title={t("views.tree.detailTitle")}>
+                <Empty>{t("views.tree.selectHint")}</Empty>
+              </Card>
+            ) : (
+              <MiniDetail node={selected} projectId={route.projectId} />
+            )}
+          </aside>
+        ) : null}
+        <Sheet
+          open={compact && selected !== null}
+          title={t("views.tree.detailTitle")}
+          onClose={() => setSelectedId(null)}
         >
-          {selected === null ? (
-            <Card title={t("views.tree.detailTitle")}>
-              <Empty>{t("views.tree.selectHint")}</Empty>
-            </Card>
-          ) : (
+          {selected !== null ? (
             <MiniDetail node={selected} projectId={route.projectId} />
-          )}
-        </aside>
+          ) : null}
+        </Sheet>
       </div>
     </div>
   );

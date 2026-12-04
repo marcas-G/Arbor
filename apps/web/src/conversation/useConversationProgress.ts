@@ -13,6 +13,7 @@ export interface ConversationProgressState {
     | "retrying"
     | "done"
     | "error";
+  readonly hasReasoning: boolean;
   readonly toolNames: ReadonlyArray<string>;
   readonly toolEvents: ReadonlyArray<InlineToolEventSummary>;
   readonly reasoningSummaries: ReadonlyArray<string>;
@@ -22,11 +23,21 @@ export interface ConversationProgressState {
 const initialState = (): ConversationProgressState => ({
   text: "",
   stage: "connecting",
+  hasReasoning: false,
   toolNames: [],
   toolEvents: [],
   reasoningSummaries: [],
   attemptNo: null,
 });
+
+const markRunningToolsDone = (
+  events: ReadonlyArray<InlineToolEventSummary>,
+): ReadonlyArray<InlineToolEventSummary> =>
+  events.some((item) => item.status === "running")
+    ? events.map((item) =>
+        item.status === "running" ? { ...item, status: "done" as const } : item,
+      )
+    : events;
 
 const isStreamEvent = (value: unknown): value is ConversationStreamEvent =>
   typeof value === "object" &&
@@ -112,11 +123,13 @@ export function useConversationProgress(
                   ...current,
                   stage: "thinking",
                   attemptNo: event.attemptNo,
+                  toolEvents: markRunningToolsDone(current.toolEvents),
                 };
               case "thinking":
                 return {
                   ...current,
                   stage: "thinking",
+                  hasReasoning: true,
                   attemptNo: event.attemptNo,
                 };
               case "delta":
@@ -125,6 +138,7 @@ export function useConversationProgress(
                   stage: "answering",
                   attemptNo: event.attemptNo,
                   text: current.text + event.text,
+                  toolEvents: markRunningToolsDone(current.toolEvents),
                 };
               case "tool-started":
                 return {
@@ -136,7 +150,16 @@ export function useConversationProgress(
                     : [...current.toolNames, event.toolName],
                   toolEvents: [
                     ...current.toolEvents,
-                    { toolName: event.toolName, status: "running" },
+                    {
+                      toolName: event.toolName,
+                      status: "running",
+                      ...(event.summary === undefined
+                        ? {}
+                        : { summary: event.summary }),
+                      ...(event.argumentsPreview === undefined
+                        ? {}
+                        : { argumentsPreview: event.argumentsPreview }),
+                    },
                   ],
                 };
               case "tool-finished": {
@@ -145,7 +168,7 @@ export function useConversationProgress(
                   item.toolName === event.toolName &&
                   item.status === "running"
                     ? {
-                        toolName: event.toolName,
+                        ...item,
                         status: event.ok
                           ? ("done" as const)
                           : ("error" as const),
@@ -164,16 +187,23 @@ export function useConversationProgress(
                   toolEvents: updatedEvents,
                 };
               }
-              case "reasoning-summary":
+              case "reasoning-summary": {
+                const prevSummaries = current.reasoningSummaries;
+                const nextSummaries =
+                  prevSummaries.length === 0
+                    ? [event.summary]
+                    : [
+                        ...prevSummaries.slice(0, -1),
+                        `${prevSummaries[prevSummaries.length - 1] ?? ""}${event.summary}`,
+                      ];
                 return {
                   ...current,
                   stage: "thinking",
+                  hasReasoning: true,
                   attemptNo: event.attemptNo,
-                  reasoningSummaries: [
-                    ...current.reasoningSummaries,
-                    event.summary,
-                  ],
+                  reasoningSummaries: nextSummaries,
                 };
+              }
               case "retrying":
                 return {
                   ...current,
@@ -182,13 +212,18 @@ export function useConversationProgress(
                 };
               case "ready":
               case "settled":
-                return { ...current, stage: "done" };
+                return {
+                  ...current,
+                  stage: "done",
+                  toolEvents: markRunningToolsDone(current.toolEvents),
+                };
               case "interrupted":
                 return { ...current, stage: "error" };
               case "reset":
                 return {
                   ...current,
                   text: "",
+                  hasReasoning: false,
                   toolNames: [],
                   toolEvents: [],
                   reasoningSummaries: [],

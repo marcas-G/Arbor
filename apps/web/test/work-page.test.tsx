@@ -278,7 +278,8 @@ describe("W-06 Work Detail 页", () => {
       timeout: 5000,
     });
     expect(screen.getByText("服务不可用")).toBeTruthy();
-    expect(screen.getByText(/view\/verification-unavailable/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
+    expect(screen.queryByText(/技术详情/)).toBeNull();
   });
 
   it("Completed Work shows accepted result and has no governance commands", async () => {

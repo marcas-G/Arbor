@@ -470,6 +470,14 @@ export interface ViewsMessages {
     readonly caption: string;
     readonly loadActivationWarning: string;
     readonly activationPendingBanner: string;
+    readonly childActivationPendingBanner: string;
+    readonly childActivationMissingDirBanner: string;
+    readonly activationPendingSummaryRoot: string;
+    readonly activationPendingSummaryChild: string;
+    readonly createDirAndActivate: string;
+    readonly activateWorkspaceNow: string;
+    readonly activatingWorkspace: string;
+    readonly activationActionFailed: string;
     readonly loading: string;
     readonly refreshFailedBanner: string;
     readonly refreshing: string;

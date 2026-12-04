@@ -41,11 +41,19 @@ export function useAttentionNotifications(options: {
       return;
     }
     try {
-      new window.Notification("Arbor 需要处理 / Action Required", {
-        body:
-          options.latestSummary ??
-          `当前有 ${options.pendingCount} 项待审批或待验收事项。`,
-      });
+      const isEn =
+        typeof document !== "undefined" &&
+        document.documentElement.lang.startsWith("en");
+      new window.Notification(
+        isEn ? "Arbor Action Required" : "Arbor 待处理提醒",
+        {
+          body:
+            options.latestSummary ??
+            (isEn
+              ? `${options.pendingCount} item(s) waiting for approval or acceptance.`
+              : `当前有 ${options.pendingCount} 项待审批或待验收事项。`),
+        },
+      );
     } catch {
       // Ignore Notification constructor errors in restricted browser contexts
     }

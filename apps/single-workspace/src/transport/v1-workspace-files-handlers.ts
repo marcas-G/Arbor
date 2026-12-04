@@ -32,8 +32,12 @@ import {
   type WorkspaceFileTreeEntry,
   type WorkspaceFileTreeResponse,
 } from "@arbor/api-contracts";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { readJsonBody, sendJson, type V1TransportConfig } from "./v1-routes.js";
+import {
+  handleWorkspaceActivationSubRoute,
+  resolveWorkspaceHostRoot,
+} from "./v1-workspace-activation-handlers.js";
 
 const IGNORED_TREE_DIRS = new Set([".git", "node_modules", ".cache"]);
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
@@ -90,35 +94,6 @@ const blobDirOf = (config: V1TransportConfig): string =>
   config.blobRoot !== undefined
     ? resolve(config.blobRoot)
     : join(dataDirOf(config), ".blobs");
-
-const resolveWorkspaceHostRoot = async (
-  config: V1TransportConfig,
-  workspaceId: string,
-): Promise<string | undefined> => {
-  if (config.sql === undefined) return undefined;
-  const rows = await Effect.runPromise(
-    config.sql.unsafe<{ resource_boundary: string }>(
-      "SELECT resource_boundary FROM workspaces WHERE workspace_id = ?",
-      [workspaceId],
-    ),
-  );
-  const raw = rows[0]?.resource_boundary;
-  if (typeof raw !== "string") return undefined;
-  try {
-    const parsed = JSON.parse(raw) as {
-      addresses?: ReadonlyArray<{ _tag?: string; path?: string }>;
-    };
-    const match = parsed.addresses?.find(
-      (entry) =>
-        (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
-        typeof entry.path === "string" &&
-        entry.path.length > 0,
-    );
-    return match?.path;
-  } catch {
-    return undefined;
-  }
-};
 
 /** Pure-JS POSIX ustar tar builder + gzip compression (zero child_process). */
 export const createTarGzBuffer = (
@@ -381,7 +356,9 @@ export const isWorkspaceFilesFinOpsRoute = (path: string): boolean =>
   path === "/host-workspace/files/write" ||
   path === "/host-workspace/files/download" ||
   path === "/host-workspace/files/archive" ||
-  /^\/api\/v1\/workspaces\/[^/]+\/(?:attachments\/upload|files\/(?:tree|read|write|download|archive))$/u.test(
+  path === "/host-workspace/resources/activation-status" ||
+  path === "/host-workspace/resources/activate" ||
+  /^\/api\/v1\/workspaces\/[^/]+\/(?:attachments\/upload|resources\/(?:activation-status|activate)|files\/(?:tree|read|write|download|archive))$/u.test(
     path,
   );
 
@@ -434,6 +411,19 @@ export const handleWorkspaceFilesFinOpsRoute = async (
     v1Match !== null
       ? (v1Match[2] ?? "")
       : path.replace(/^\/host-workspace\//u, "");
+
+  if (
+    await handleWorkspaceActivationSubRoute(
+      request,
+      response,
+      subRoute,
+      method,
+      workspaceId,
+      config,
+    )
+  ) {
+    return true;
+  }
 
   if (subRoute === "attachments/upload" && method === "POST") {
     const body = (await readJsonBody(request, 12 * 1024 * 1024)) as {

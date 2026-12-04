@@ -56,7 +56,10 @@ test("F22 a completed Work remains visible from its original page", async ({
     .getByLabel("消息")
     .fill(`请完成目标 ${marker}，读取 proof.txt 并独立验证。`);
   await page.getByRole("button", { name: "发送" }).click();
-  await page.getByRole("link", { name: /^待处理/u }).click();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: /^待办/u })
+    .click();
   await expect(page.getByRole("button", { name: "批准并继续" })).toBeVisible({
     timeout: 30_000,
   });
@@ -72,10 +75,13 @@ test("F22 a completed Work remains visible from its original page", async ({
     page.getByRole("heading", { level: 1, name: `Complete ${marker}.` }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: /^待处理/u }).click();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: /^待办/u })
+    .click();
   await page.getByRole("button", { name: "验收成果" }).click();
   await page.getByRole("button", { name: "记录验收" }).click();
-  await expect(page.getByText("没有等你处理的事项")).toBeVisible({
+  await expect(page.getByText("一切顺利，暂无待处理事项。")).toBeVisible({
     timeout: 30_000,
   });
 

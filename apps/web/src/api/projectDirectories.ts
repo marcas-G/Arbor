@@ -3,6 +3,7 @@ import { z } from "zod";
 import { formatMessage } from "../i18n/I18nProvider.js";
 import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
 import type { MessageKey } from "../i18n/types.js";
+import { recordModelConfigStatus } from "./modelConfigurationEvents.js";
 
 const listing = z.object({
   path: z.string(),
@@ -45,10 +46,12 @@ const messageKeys: Readonly<Record<string, MessageKey>> = {
 
 export class ProjectDirectoryError extends Error {
   readonly messageKey: MessageKey;
-  constructor(messageKey: MessageKey) {
+  readonly code?: string | undefined;
+  constructor(messageKey: MessageKey, code?: string) {
     super(formatMessage(zhCNMessages, messageKey));
     this.name = "ProjectDirectoryError";
     this.messageKey = messageKey;
+    this.code = code;
   }
 }
 
@@ -83,7 +86,10 @@ const request = async <Value>(
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
-    throw new ProjectDirectoryError("problems.directoryErrors.connectFailed");
+    throw new ProjectDirectoryError(
+      "problems.directoryErrors.connectFailed",
+      "connect-failed",
+    );
   }
   const envelope = z
     .object({
@@ -112,10 +118,35 @@ const request = async <Value>(
       options?.onUnauthenticated?.(problem);
       throw new ProjectDirectoryError(
         "problems.directoryErrors.unauthenticated",
+        "unauthenticated",
+      );
+    }
+    if (serverProblem?.code === "model/configuration-required") {
+      recordModelConfigStatus("unconfigured", "model/configuration-required");
+      throw new ProjectDirectoryError(
+        "settings.modelServices.gate.configurationRequiredBanner",
+        "model/configuration-required",
+      );
+    }
+    if (
+      serverProblem?.code === "local-configuration-required" ||
+      serverProblem?.code === "model-setup/local-configuration-required"
+    ) {
+      recordModelConfigStatus("unconfigured", "local-configuration-required");
+      throw new ProjectDirectoryError(
+        "settings.modelServices.gate.localConfigurationRequired",
+        "local-configuration-required",
+      );
+    }
+    if (!envelope.success && response.status >= 500) {
+      throw new ProjectDirectoryError(
+        "problems.directoryErrors.connectFailed",
+        "connect-failed",
       );
     }
     throw new ProjectDirectoryError(
       messageKeys[code] ?? "problems.directoryErrors.genericFailed",
+      serverProblem?.code,
     );
   }
   const value = schema.safeParse(envelope.data.body);

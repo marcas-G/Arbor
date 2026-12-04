@@ -418,9 +418,9 @@ export const governanceCommandFact = (
       });
     }
     case "SubmitHumanMessage": {
-      // Root-only exact binding at the authority layer. The human principal
-      // comes from the authenticated External context (already authenticated
-      // by the caller of resolve); the payload never declares a sender.
+      // Active-project-workspace exact binding at the authority layer. The
+      // human principal comes from the authenticated External context (already
+      // authenticated by the caller of resolve); the payload never declares a sender.
       const targetWorkspaceId = payloadString(
         payload,
         "targetWorkspaceId",
@@ -428,6 +428,7 @@ export const governanceCommandFact = (
       const messageId = payloadString(payload, "messageId");
       const rootWorkspaceId =
         input.canonicalFacts.project?.rootWorkspaceId ?? null;
+      const workspaceFact = input.canonicalFacts.workspace;
       const error = guarded("SubmitHumanMessage", targetWorkspaceId);
       if (error !== null) {
         return Effect.fail(error);
@@ -435,10 +436,14 @@ export const governanceCommandFact = (
       if (targetWorkspaceId === null || messageId === null) {
         return Effect.fail(denyCommand(input, "SubmitHumanMessage", "Denied"));
       }
-      // Root-only exact binding — a non-root target means the human governance
-      // override does not apply to that target (the external plane maps every
-      // resolver denial to 403 authority/denied).
-      if (rootWorkspaceId === null || targetWorkspaceId !== rootWorkspaceId) {
+      const isAdmittedProjectWorkspace =
+        workspaceFact !== undefined
+          ? workspaceFact.workspaceId === targetWorkspaceId &&
+            workspaceFact.projectId === projectId &&
+            (workspaceFact.lifecycle === undefined ||
+              workspaceFact.lifecycle === "Active")
+          : rootWorkspaceId !== null && targetWorkspaceId === rootWorkspaceId;
+      if (rootWorkspaceId === null || !isAdmittedProjectWorkspace) {
         return Effect.fail({
           _tag: "GovernanceOverrideDenied",
           principal: input.principal,

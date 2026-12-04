@@ -198,11 +198,12 @@ describe("W-01 design system", () => {
     expect(offline.className).toContain("arbor-badge-muted");
   });
 
-  it("StatusBadge 未知词映射 muted 且保留原始字面量于技术详情", () => {
+  it("StatusBadge 未知词映射 muted 且保留原始字面量于 title 提示", () => {
     render(<StatusBadge label="some-future-label" />);
     const el = screen.getByText("未知状态");
     expect(el.className).toContain("arbor-badge-muted");
-    expect(screen.getByText("some-future-label")).toBeTruthy();
+    expect(el.getAttribute("title")).toBe("some-future-label");
+    expect(screen.queryByText("技术详情")).toBeNull();
 
     cleanup();
     localStorage.setItem(LOCALE_STORAGE_KEY, "en");
@@ -211,11 +212,10 @@ describe("W-01 design system", () => {
         <StatusBadge label="some-future-label" />
       </I18nProvider>,
     );
-    expect(screen.getByText("Unknown Status").className).toContain(
-      "arbor-badge-muted",
-    );
-    expect(screen.getByText("Technical Details")).toBeTruthy();
-    expect(screen.getByText("some-future-label")).toBeTruthy();
+    const enEl = screen.getByText("Unknown Status");
+    expect(enEl.className).toContain("arbor-badge-muted");
+    expect(enEl.getAttribute("title")).toBe("some-future-label");
+    expect(screen.queryByText("Technical Details")).toBeNull();
   });
 
   it("StatusBadge 已知词映射对应 tone", () => {

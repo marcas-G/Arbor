@@ -123,3 +123,42 @@ export const saveFinOpsBudgetSettings = async (
   });
   return unwrap<FinOpsBudgetSettingsDto>(response);
 };
+
+export interface WorkspaceActivationStatusDto {
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly isChildWorkspace: boolean;
+  readonly status: string;
+  readonly displayPath: string | null;
+  readonly existsOnDisk: boolean;
+  readonly canCreateMissingDirectory: boolean;
+}
+
+export const fetchWorkspaceActivationStatus = async (
+  workspaceId: string,
+  token?: string | null,
+  signal?: AbortSignal,
+): Promise<WorkspaceActivationStatusDto | null> => {
+  const qs = new URLSearchParams({ workspaceId });
+  const response = await fetch(
+    `/host-workspace/resources/activation-status?${qs.toString()}`,
+    {
+      headers: headersOf(token),
+      ...(signal !== undefined ? { signal } : {}),
+    },
+  );
+  return unwrap<WorkspaceActivationStatusDto>(response);
+};
+
+export const activateWorkspaceResourcesApi = async (
+  workspaceId: string,
+  createMissingDirectories: boolean,
+  token?: string | null,
+): Promise<WorkspaceActivationStatusDto | null> => {
+  const response = await fetch("/host-workspace/resources/activate", {
+    method: "POST",
+    headers: headersOf(token, true),
+    body: JSON.stringify({ workspaceId, createMissingDirectories }),
+  });
+  return unwrap<WorkspaceActivationStatusDto>(response);
+};

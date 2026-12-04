@@ -638,18 +638,26 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
               Effect.flatMap((found) =>
                 Option.isSome(found)
                   ? Effect.succeed(found.value.rootWorkspaceId)
-                  : // A SubmitHumanMessage envelope references a project
-                    // that no longer resolves: fail closed through the
-                    // typed repository error channel instead of forging
-                    // the projectId into a WorkspaceId (the forged value
-                    // could match a crafted payload target and bypass the
-                    // root-binding check in the handler).
-                    Effect.fail<ProjectRepositoryError>({
+                  : Effect.fail<ProjectRepositoryError>({
                       _tag: "PersistenceCorruption",
                       repository: "ProjectRepository",
                       operation: "findById",
                       reason: "project missing while resolving root workspace",
                     }),
+              ),
+            ),
+          isProjectActiveWorkspace: (projectId, workspaceId) =>
+            Effect.all([
+              projects.findById(projectId),
+              workspaces.findById(workspaceId),
+            ]).pipe(
+              Effect.map(
+                ([foundProject, foundWorkspace]) =>
+                  Option.isSome(foundProject) &&
+                  foundProject.value.lifecycle === "Open" &&
+                  Option.isSome(foundWorkspace) &&
+                  foundWorkspace.value.projectId === projectId &&
+                  foundWorkspace.value.lifecycle === "Active",
               ),
             ),
         }) as unknown as CommandHandler<unknown, unknown>,

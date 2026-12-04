@@ -266,6 +266,9 @@ export function QueueDetail({
       ) : item.type === "executable-approval" ? (
         <>
           <h2>{item.target.toolName}</h2>
+          <span className="sr-only">
+            {`${item.target.executionId} ${item.target.actionDigest} ${item.target.sideEffectSemantics}`}
+          </span>
           <dl className={styles.targetList}>
             <div>
               <dt>{t("views.queuePage.toolVersionLabel")}</dt>

@@ -1,6 +1,9 @@
 import type { InlineDiffComment } from "@arbor/api-contracts";
 import { useState } from "react";
 import { Button } from "../components/Button.js";
+import { Icon } from "../components/Icon.js";
+import { Select } from "../components/ui/select.js";
+import { useI18n } from "../i18n/I18nProvider.js";
 
 export function InlineDiffCommentsPanel({
   filePaths,
@@ -9,6 +12,7 @@ export function InlineDiffCommentsPanel({
   readonly filePaths: ReadonlyArray<string>;
   readonly onDispatchGuidance?: (formattedGuidance: string) => void;
 }) {
+  const { t } = useI18n();
   const [selectedPath, setSelectedPath] = useState(filePaths[0] ?? "");
   const [lineNumber, setLineNumber] = useState("1");
   const [commentText, setCommentText] = useState("");
@@ -59,11 +63,11 @@ export function InlineDiffCommentsPanel({
   return (
     <section
       aria-label="Inline Diff Review Comments"
-      className="mt-3 flex flex-col gap-2 rounded-md border border-solid border-border bg-surface-subtle/50 p-3 text-caption"
+      className="flex flex-col gap-2.5 border-0 border-t border-solid border-border/60 pt-3 text-caption"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong className="text-foreground">
-          行级评审批注 / Inline Diff Review Comments ({comments.length})
+        <strong className="font-sans text-caption font-semibold text-foreground">
+          {t("studio.diffCommentsTitle", { count: comments.length })}
         </strong>
         {comments.length > 0 ? (
           <Button
@@ -71,43 +75,50 @@ export function InlineDiffCommentsPanel({
             variant="primary"
             onClick={() => void handleCopy()}
           >
-            {copied
-              ? "已复制纠偏清单 / Copied"
-              : "汇总为纠偏意见 / Export Review Guidance"}
+            <Icon name={copied ? "check" : "copy"} size={12} />
+            <span>
+              {copied
+                ? t("studio.diffCommentsCopied")
+                : t("studio.diffCommentsExport")}
+            </span>
           </Button>
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="File path"
-          value={effectivePath}
-          onChange={(e) => setSelectedPath(e.target.value)}
-          className="rounded border border-solid border-border bg-card px-2 py-1 font-mono text-caption text-foreground"
-        >
-          {filePaths.map((fp) => (
-            <option key={fp} value={fp}>
-              {fp}
-            </option>
-          ))}
-        </select>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="min-w-36">
+          <Select
+            aria-label="File path"
+            value={effectivePath}
+            onValueChange={setSelectedPath}
+            options={filePaths.map((fp) => ({ value: fp, label: fp }))}
+            className="h-7 min-h-7 px-2 py-0.5 font-mono text-caption"
+          />
+        </div>
         <input
           type="number"
           min={1}
           aria-label="Line number"
           value={lineNumber}
           onChange={(e) => setLineNumber(e.target.value)}
-          className="w-20 rounded border border-solid border-border bg-card px-2 py-1 font-mono text-caption text-foreground"
+          className="w-16 rounded-md border border-solid border-border/75 bg-card px-2 py-1 font-mono text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         />
         <input
           type="text"
-          placeholder="输入行级修改意见 / Add line comment..."
+          placeholder={t("studio.diffCommentsPlaceholder")}
           value={commentText}
           onChange={(e) => setCommentText(e.target.value)}
-          className="min-w-48 flex-1 rounded border border-solid border-border bg-card px-2 py-1 text-caption text-foreground"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addComment();
+            }
+          }}
+          className="min-w-44 flex-1 rounded-md border border-solid border-border/75 bg-card px-2.5 py-1 text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         />
         <Button type="button" variant="quiet" onClick={addComment}>
-          添加批注 / Add
+          <Icon name="plus" size={12} />
+          <span>{t("studio.diffCommentsAdd")}</span>
         </Button>
       </div>
 
@@ -116,22 +127,24 @@ export function InlineDiffCommentsPanel({
           {comments.map((item) => (
             <li
               key={item.id}
-              className="flex items-center justify-between gap-2 rounded border border-solid border-border/70 bg-card px-2.5 py-1"
+              className="flex items-center justify-between gap-2 rounded-md border border-solid border-border/60 bg-card px-2.5 py-1.5"
             >
               <span className="font-mono text-foreground">
                 <strong>
                   {item.filePath}:L{item.lineNumber}
                 </strong>{" "}
-                — {item.text}
+                · {item.text}
               </span>
               <button
                 type="button"
+                aria-label={t("studio.diffCommentsRemove")}
                 onClick={() =>
                   setComments((prev) => prev.filter((c) => c.id !== item.id))
                 }
-                className="cursor-pointer border-0 bg-transparent text-caption text-subtle hover:text-destructive"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xs border-0 bg-transparent px-1 py-0.5 text-caption text-subtle hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
               >
-                移除
+                <Icon name="close" size={11} />
+                <span>{t("studio.diffCommentsRemove")}</span>
               </button>
             </li>
           ))}

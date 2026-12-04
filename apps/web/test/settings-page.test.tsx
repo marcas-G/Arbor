@@ -297,7 +297,12 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
       await waitFor(() =>
         expect(submittedAction).toHaveProperty("disabled", false),
       );
-      expect(within(project).getByRole("alert").textContent).toContain(reason);
+      expect(within(project).getByRole("alert").textContent).toContain(
+        "没有操作权限",
+      );
+      expect(within(project).getByRole("alert").textContent).not.toContain(
+        reason,
+      );
     },
   );
 

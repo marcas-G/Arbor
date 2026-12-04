@@ -99,7 +99,9 @@ describe("Batch 1 (#210/#211) Web UI: slash commands, clarification & tool cards
       />,
     );
     fireEvent.click(screen.getByText(/Option A/));
-    fireEvent.click(screen.getByText(/Submit Answers/));
+    fireEvent.click(
+      screen.getByRole("button", { name: /提交回复|Submit Answers/ }),
+    );
     await vi.waitFor(() => expect(onAnswered).toHaveBeenCalledTimes(1));
     fetchSpy.mockRestore();
   });
