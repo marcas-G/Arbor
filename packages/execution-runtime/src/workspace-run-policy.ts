@@ -50,9 +50,8 @@ export interface WorkspaceWakeContinuationDecision {
 
 /**
  * Unified bounded auto-continuation decision for `consumeWorkspaceWake`.
- * Only `GoalDirected` runs (WorkEpisode or mid-run promoted conversational
- * turns) that settle with `TurnBudgetHandoff` may auto-continue, and always
- * within the finite `maxAutoContinuations` budget.
+ * Only `GoalDirected` `WorkEpisode` runs that settle with `TurnBudgetHandoff`
+ * may auto-continue, and always within the finite `maxAutoContinuations` budget.
  */
 export const decideWorkspaceWakeContinuation = (
   input: WorkspaceWakeContinuationInput,

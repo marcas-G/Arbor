@@ -47,18 +47,18 @@ describe("Unified WorkspaceRunPolicy & failure classification", () => {
     });
   });
 
-  it("promotes Conversational execution mid-run to GoalDirected when an Open Work is initiated", () => {
+  it("keeps Conversational settlement intact when an Open Work is initiated while marking promotedWorkId for GoalDirected WorkEpisode scheduling", () => {
     const policy = classifyWorkspaceRun({
       episode: conversationEpisode,
       conversation: true,
       initiatedOpenWorkId: workIdA,
     });
     expect(policy).toEqual({
-      mode: "GoalDirected",
-      settleOnTextOnly: false,
-      nudgeOnTextOnly: true,
-      handoffOnTurnBudgetExhausted: true,
-      allowAutoContinuation: true,
+      mode: "Conversational",
+      settleOnTextOnly: true,
+      nudgeOnTextOnly: false,
+      handoffOnTurnBudgetExhausted: false,
+      allowAutoContinuation: false,
       promotedFromConversational: true,
       promotedWorkId: workIdA,
     });

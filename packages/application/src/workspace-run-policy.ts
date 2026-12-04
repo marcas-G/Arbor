@@ -15,10 +15,13 @@ import type {
  * Canonical Workspace execution run mode.
  *
  * - `Conversational`: Settles on first text-only response (e.g., RootConversation
- *   or InboxEpisode when no Open Work has been initiated).
+ *   or InboxEpisode). Even if a conversational turn initiates an Open Work, it
+ *   still settles its reply cleanly so the human receives the answer and
+ *   ExecutionScheduler immediately admits the newly created Work as a
+ *   `GoalDirected` `WorkEpisode`.
  * - `GoalDirected`: Continues across turns with anti-stall nudges on text-only
- *   output and bounded MAX_TURNS auto-continuation handoffs (WorkEpisode, or a
- *   Conversational turn promoted mid-run after initiating an Open Work).
+ *   output and bounded MAX_TURNS auto-continuation handoffs (strictly for
+ *   `WorkEpisode`).
  */
 export type WorkspaceRunMode = "Conversational" | "GoalDirected";
 
@@ -51,8 +54,12 @@ export const isWorkInitiationToolName = (toolName: string): boolean =>
 
 /**
  * Classifies a Workspace execution into `Conversational` vs `GoalDirected`
- * policy, including seamless mid-run promotion when a conversational turn
- * initiates an `Open` `Work`.
+ * policy. `GoalDirected` behavior (anti-stall nudges and bounded `MAX_TURNS`
+ * auto-continuation) is strictly reserved for `WorkEpisode`. When a
+ * conversational turn initiates an `Open` `Work`, it records
+ * `promotedFromConversational: true` (and `promotedWorkId` when known) to
+ * signal that a `Work` is ready for `GoalDirected` scheduling without
+ * suppressing `ConversationResponseProduced` settlement.
  */
 export const classifyWorkspaceRun = (
   input: ClassifyWorkspaceRunInput,
@@ -75,26 +82,16 @@ export const classifyWorkspaceRun = (
   }
   const hasInitiatedOpenWork =
     input.initiatedOpenWorkId !== undefined || input.hasActiveOpenWork === true;
-  if (hasInitiatedOpenWork) {
-    return {
-      mode: "GoalDirected",
-      settleOnTextOnly: false,
-      nudgeOnTextOnly: true,
-      handoffOnTurnBudgetExhausted: true,
-      allowAutoContinuation: true,
-      promotedFromConversational: true,
-      ...(input.initiatedOpenWorkId === undefined
-        ? {}
-        : { promotedWorkId: input.initiatedOpenWorkId }),
-    };
-  }
   return {
     mode: "Conversational",
     settleOnTextOnly: true,
     nudgeOnTextOnly: false,
     handoffOnTurnBudgetExhausted: false,
     allowAutoContinuation: false,
-    promotedFromConversational: false,
+    promotedFromConversational: hasInitiatedOpenWork,
+    ...(hasInitiatedOpenWork && input.initiatedOpenWorkId !== undefined
+      ? { promotedWorkId: input.initiatedOpenWorkId }
+      : {}),
   };
 };
 

@@ -173,8 +173,9 @@ export const completeAgentLoopStep = (
         : { hasActiveOpenWork: dependencies.hasActiveOpenWork }),
     });
 
-    // A claimed human message settles on its first text-only answer only while
-    // operating in Conversational mode (not promoted to GoalDirected).
+    // A claimed human message always settles on its first text-only answer
+    // (even if it initiated an Open Work earlier in the turn) so the human
+    // receives their reply and ExecutionScheduler admits the WorkEpisode.
     if (
       runPolicy.mode === "Conversational" &&
       runPolicy.settleOnTextOnly &&

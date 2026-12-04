@@ -129,9 +129,9 @@ describe("WorkspaceRunMode & Conversational -> GoalDirected mid-run promotion", 
     expect(appended).toHaveLength(0);
   });
 
-  it("promotes Conversational turn to GoalDirected when an Open Work is initiated mid-run instead of settling prematurely", async () => {
+  it("settles Conversational execution with ConversationResponseProduced even after initiating an Open Work, while nudging WorkEpisode on text-only output", async () => {
     const { appended, tx, sessions } = makeSessionHarness();
-    const result = await Effect.runPromise(
+    const convResult = await Effect.runPromise(
       completeAgentLoopStep({
         input: {
           execution: makeConversationExecution(),
@@ -142,7 +142,7 @@ describe("WorkspaceRunMode & Conversational -> GoalDirected mid-run promotion", 
           },
         },
         decodedOutput: {
-          text: "I created the Work and will now describe my plan.",
+          text: "I created the Work and it will now run asynchronously.",
           toolInvocations: [],
           finishReason: "Stop",
         },
@@ -157,7 +157,44 @@ describe("WorkspaceRunMode & Conversational -> GoalDirected mid-run promotion", 
       }),
     );
 
-    expect(result).toEqual({ _tag: "Continue" });
+    expect(convResult).toEqual({
+      _tag: "Settle",
+      settlement: {
+        _tag: "Completed",
+        result: {
+          _tag: "ConversationResponseProduced",
+          messageId,
+        },
+      },
+    });
+    expect(appended).toHaveLength(0);
+
+    const workResult = await Effect.runPromise(
+      completeAgentLoopStep({
+        input: {
+          execution: makeWorkExecution(),
+          context: {
+            _tag: "System",
+            principal: systemPrincipal,
+            causationRef: "test",
+          },
+        },
+        decodedOutput: {
+          text: "I will now describe my plan without calling a tool.",
+          toolInvocations: [],
+          finishReason: "Stop",
+        },
+        observations: [],
+        conversation: false,
+        turn: 1,
+        maxTurns: 4,
+        tx,
+        sessions,
+        now: () => Effect.succeed("2026-12-04T00:00:00.000Z"),
+      }),
+    );
+
+    expect(workResult).toEqual({ _tag: "Continue" });
     expect(appended).toHaveLength(1);
     expect(appended[0]?.payload).toMatchObject({
       source: "Runtime",
@@ -165,9 +202,9 @@ describe("WorkspaceRunMode & Conversational -> GoalDirected mid-run promotion", 
     });
   });
 
-  it("hands off via TurnBudgetHandoff at maxTurns for both WorkEpisode and promoted Conversational runs", async () => {
+  it("hands off via TurnBudgetHandoff at maxTurns strictly for WorkEpisode while ConversationResponse settles on text-only reply", async () => {
     const { tx, sessions } = makeSessionHarness();
-    const promotedHandoff = await Effect.runPromise(
+    const convSettlement = await Effect.runPromise(
       completeAgentLoopStep({
         input: {
           execution: makeConversationExecution(),
@@ -178,7 +215,7 @@ describe("WorkspaceRunMode & Conversational -> GoalDirected mid-run promotion", 
           },
         },
         decodedOutput: {
-          text: "Still working on the initiated Work.",
+          text: "Work created; tracking it asynchronously.",
           toolInvocations: [],
           finishReason: "Stop",
         },
@@ -192,13 +229,13 @@ describe("WorkspaceRunMode & Conversational -> GoalDirected mid-run promotion", 
         now: () => Effect.succeed("2026-12-04T00:00:00.000Z"),
       }),
     );
-    expect(promotedHandoff).toEqual({
+    expect(convSettlement).toEqual({
       _tag: "Settle",
       settlement: {
-        _tag: "Interrupted",
+        _tag: "Completed",
         result: {
-          _tag: "ControlledInterruption",
-          reason: "turn_budget_handoff",
+          _tag: "ConversationResponseProduced",
+          messageId,
         },
       },
     });
@@ -227,6 +264,15 @@ describe("WorkspaceRunMode & Conversational -> GoalDirected mid-run promotion", 
         now: () => Effect.succeed("2026-12-04T00:00:00.000Z"),
       }),
     );
-    expect(workHandoff).toEqual(promotedHandoff);
+    expect(workHandoff).toEqual({
+      _tag: "Settle",
+      settlement: {
+        _tag: "Interrupted",
+        result: {
+          _tag: "ControlledInterruption",
+          reason: "turn_budget_handoff",
+        },
+      },
+    });
   });
 });
