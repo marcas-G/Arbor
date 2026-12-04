@@ -14,6 +14,7 @@ import {
 import type {
   ConversationAttemptStoreService,
   ConversationResponseJobStoreService,
+  DecisionReadmissionHeld,
   ExecutionRepositoryService,
   PendingDomainEvent,
   ProjectRepositoryService,
@@ -76,7 +77,8 @@ type AdmitExecutionHandlerFailure =
   | ReadmissionTargetMismatch
   | ReadmissionGateIntegrityFailure
   | ReadmissionGateStoreError
-  | WorkReadmissionHeld;
+  | WorkReadmissionHeld
+  | DecisionReadmissionHeld;
 
 export const makeAdmitExecutionHandler = (
   dependencies: AdmitExecutionDependencies,
@@ -139,6 +141,25 @@ export const makeAdmitExecutionHandler = (
         if (Option.isSome(hold)) {
           return yield* Effect.fail<AdmitExecutionHandlerFailure>({
             _tag: "WorkReadmissionHeld",
+            source: hold.value,
+          });
+        }
+      }
+      if (
+        payload._tag === "WorkspaceMain" &&
+        payload.episode?._tag === "DecisionEpisode" &&
+        dependencies.readmissionGate.hasDecisionBlockingSource !== undefined
+      ) {
+        const hold =
+          yield* dependencies.readmissionGate.hasDecisionBlockingSource({
+            projectId: envelope.projectId,
+            workspaceId: payload.workspaceId,
+            decisionId: payload.episode.decisionId,
+            requestRevision: payload.episode.requestRevision,
+          });
+        if (Option.isSome(hold)) {
+          return yield* Effect.fail<AdmitExecutionHandlerFailure>({
+            _tag: "DecisionReadmissionHeld",
             source: hold.value,
           });
         }

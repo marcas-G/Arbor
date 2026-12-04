@@ -20,12 +20,13 @@ import type {
   SessionEntryRecord,
   SessionRepositoryService,
 } from "@arbor/ports";
-import { sha256Hex } from "@arbor/ports";
+import { sessionCausalBindingForWork, sha256Hex } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { safetyStop } from "../../agent-loop-policy.js";
 import {
   belongsToConversationExecution,
   belongsToDecisionExecution,
+  filterEntriesForInboxEpisode,
 } from "../../checkpoint/conversation/evidence.js";
 import {
   nativeCheckpointOwnerExecutionId,
@@ -110,8 +111,9 @@ export const loadDecisionSessionContext = (
     const recentTimeline = yield* tx.transact(readExecutionTimeline());
     const typedTimeline = yield* tx.transact(sessions.supportsTypedTimeline());
     const workBinding = workEpisode(input.execution);
-    const decisionExecution =
-      executionEpisode(input.execution)?._tag === "DecisionEpisode";
+    const episode = executionEpisode(input.execution);
+    const decisionExecution = episode?._tag === "DecisionEpisode";
+    const inboxEpisode = episode?._tag === "InboxEpisode" ? episode : null;
     const selectEpisodeTimeline = (
       entries: ReadonlyArray<SessionEntryRecord>,
     ) =>
@@ -129,12 +131,17 @@ export const loadDecisionSessionContext = (
           ? entries.filter((entry) =>
               belongsToDecisionExecution(entry, input.execution.executionId),
             )
-          : workBinding !== null && typedTimeline
-            ? filterEntriesForWork(entries, {
+          : inboxEpisode !== null && typedTimeline
+            ? filterEntriesForInboxEpisode(entries, {
                 executionId: input.execution.executionId,
-                workId: workBinding.workId,
+                entryKey: inboxEpisode.entryKey,
               })
-            : entries;
+            : workBinding !== null && typedTimeline
+              ? filterEntriesForWork(entries, {
+                  executionId: input.execution.executionId,
+                  workId: workBinding.workId,
+                })
+              : entries;
     let recentSessionEntries = selectEpisodeTimeline(recentTimeline);
     let reasoningAttachmentBlobs =
       yield* loadReasoningAttachmentBlobs(recentSessionEntries);
@@ -246,6 +253,17 @@ export const loadDecisionSessionContext = (
                   ref: `session-frontier-repair:v1:${input.execution.executionId}:${invocation.originatingProviderTurnId}:${repairIdentity}`,
                 },
                 contentHash: sha256Hex(JSON.stringify(item)),
+                ...(workBinding === null
+                  ? {}
+                  : {
+                      causalBinding: sessionCausalBindingForWork({
+                        projectId: input.execution.projectId,
+                        workspaceId: input.execution.workspaceId,
+                        workId: workBinding.workId,
+                        executionId: input.execution.executionId,
+                        causedByRef: `session-frontier-repair:${invocation.originatingProviderTurnId}:${invocation.callRef}`,
+                      }),
+                    }),
               },
               loopStepFence,
             ),

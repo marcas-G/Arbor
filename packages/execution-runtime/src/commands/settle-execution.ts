@@ -21,6 +21,8 @@ import type {
   InboxProjectionStoreService,
   PendingDomainEvent,
   ProviderTurnStoreService,
+  SchedulerTimerStoreError,
+  SchedulerTimerStoreService,
   TransactionScope,
   WorkBlockerStoreError,
   WorkBlockerStoreService,
@@ -46,6 +48,7 @@ export interface SettleExecutionResult {
 export interface SettleExecutionDependencies {
   readonly executions: ExecutionRepositoryService;
   readonly workWaits: WorkWaitStoreService;
+  readonly schedulerTimers?: Pick<SchedulerTimerStoreService, "schedule">;
   readonly blockers?: WorkBlockerStoreService;
   readonly works?: Pick<WorkRepositoryService, "findById">;
   readonly inbox?: Pick<InboxProjectionStoreService, "currentSequence">;
@@ -123,6 +126,7 @@ const registerBlockedWork = (
   | InboxProjectionStoreError
   | import("@arbor/ports").AgentLoopStepStoreError
   | import("@arbor/ports").ProviderFailure
+  | SchedulerTimerStoreError
   | WorkWaitStoreError,
   TransactionScope
 > =>
@@ -350,6 +354,24 @@ export const makeSettleExecutionHandler = (
             updatedAt: envelope.issuedAt,
           };
           yield* dependencies.workWaits.upsert(wait);
+          if (dependencies.schedulerTimers !== undefined) {
+            for (const [
+              index,
+              condition,
+            ] of wait.waitSpec.conditions.entries()) {
+              if (condition._tag !== "TimeReached") continue;
+              const parsedMs = Date.parse(condition.instant);
+              if (!Number.isFinite(parsedMs)) continue;
+              yield* dependencies.schedulerTimers.schedule({
+                timerId: `tmr_work_${workId}_${index}`,
+                workspaceId: current.workspaceId,
+                workId,
+                kind: "TimeReached",
+                fireAt: new Date(parsedMs).toISOString(),
+                createdAt: envelope.issuedAt,
+              });
+            }
+          }
         }
       }
       if (

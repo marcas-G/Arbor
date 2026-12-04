@@ -13,6 +13,7 @@ import {
   EvidenceId,
   parse,
   ToolInvocationId,
+  type WaitSpec,
   workEpisode,
 } from "@arbor/domain";
 import {
@@ -20,6 +21,7 @@ import {
   type BlobStorePortService,
   type ClockService,
   type CommandStoreService,
+  type InboxProjectionStoreService,
   type SessionRepositoryService,
   sha256Hex,
   type ToolInvocationStoreService,
@@ -41,6 +43,9 @@ export interface VerificationWaitEligibilityDependencies {
   readonly works: Pick<WorkRepositoryService, "findById">;
   readonly workspaces: Pick<WorkspaceRepositoryService, "findById">;
   readonly verifications: Pick<VerificationRepositoryService, "listByWork">;
+  readonly inbox?: Partial<
+    Pick<InboxProjectionStoreService, "currentSequence">
+  >;
   readonly tx: TransactionPortService;
   readonly blockedWaitEnabled: boolean;
 }
@@ -204,6 +209,44 @@ export const verificationWaitEligibilityHandler = (
         }
       }
 
+      const canonicalConditions: Array<WaitSpec["conditions"][number]> = [];
+      for (const condition of action.waitSpec.conditions) {
+        if (
+          condition._tag === "InboxAdvanced" &&
+          condition.observedSequence === undefined
+        ) {
+          if (condition.workspaceId !== execution.workspaceId) {
+            return yield* Effect.fail(
+              actionError(
+                "InboxAdvanced without observedSequence can only bind the current Workspace",
+                "action/precondition",
+                "RetryWithChangedInput",
+              ),
+            );
+          }
+          const currentSequence = dependencies.inbox?.currentSequence;
+          if (currentSequence === undefined) {
+            return yield* Effect.fail(
+              actionError(
+                "Inbox sequence lookup is unavailable for InboxAdvanced wait without observedSequence",
+                "action/not-applicable",
+                "ChooseAlternative",
+              ),
+            );
+          }
+          const observedSequence = yield* dependencies.tx.transact(
+            currentSequence(execution.workspaceId),
+          );
+          canonicalConditions.push({
+            _tag: "InboxAdvanced",
+            workspaceId: condition.workspaceId,
+            observedSequence,
+          });
+          continue;
+        }
+        canonicalConditions.push(condition as WaitSpec["conditions"][number]);
+      }
+
       return {
         _tag: "Settle" as const,
         settlement: {
@@ -211,7 +254,10 @@ export const verificationWaitEligibilityHandler = (
           result: {
             _tag: "Yielded" as const,
             reason: action.reason,
-            waitSpec: action.waitSpec,
+            waitSpec: {
+              mode: action.waitSpec.mode,
+              conditions: canonicalConditions,
+            },
           },
         },
       };

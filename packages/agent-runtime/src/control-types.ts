@@ -28,6 +28,19 @@ import type {
 import { Context, type Effect } from "effect";
 import type { AgentLoopQualificationProbe } from "./qualification-probe.js";
 
+export type ModelWakeCondition =
+  | Exclude<WaitSpec["conditions"][number], { readonly _tag: "InboxAdvanced" }>
+  | {
+      readonly _tag: "InboxAdvanced";
+      readonly workspaceId: WorkspaceId;
+      readonly observedSequence?: number;
+    };
+
+export interface ModelWaitSpec {
+  readonly mode: "Any";
+  readonly conditions: ReadonlyArray<ModelWakeCondition>;
+}
+
 export type AgentAction =
   | { readonly _tag: "SelectCurrentWork"; readonly workId: WorkId }
   | {
@@ -115,7 +128,7 @@ export type AgentAction =
       readonly _tag: "Wait";
       readonly disposition: "Yielded";
       readonly reason: string;
-      readonly waitSpec: WaitSpec;
+      readonly waitSpec: ModelWaitSpec;
     }
   | {
       readonly _tag: "Wait";

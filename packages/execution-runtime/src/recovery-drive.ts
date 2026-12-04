@@ -6,17 +6,27 @@ import {
   type SchedulerTimer,
   SchedulerTimerStore,
   TransactionPort,
+  WorkRepository,
+  type WorkWait,
+  WorkWaitStore,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import type { SubmittedDecisionRecoveryQualificationProbe } from "./recovery.js";
 import { runRecovery } from "./recovery.js";
 
-/** P9 `03` §3 (B-9) / P2 `05` §6: fire due timers — clear the timer row in
- * the SAME transaction as the fire decision, then drive `reevaluate` for
- * each owning Workspace (existing TimeReached condition semantics, DID
- * §8.16). Wake delivery is at-least-once; re-delivery re-runs reevaluate,
- * idempotent given current canonical state. No Worker in-memory timer is
- * authoritative. */
+const hasSatisfiedTimeReached = (wait: WorkWait, nowMs: number): boolean =>
+  wait.waitSpec.conditions.some((condition) => {
+    if (condition._tag !== "TimeReached") return false;
+    const instantMs = Date.parse(condition.instant);
+    return Number.isFinite(instantMs) && instantMs <= nowMs;
+  });
+
+/** P9 `03` §3 (B-9) / P2 `05` §6: fire due timers — clear the timer row and
+ * any satisfied TimeReached `work_waits` row in the SAME transaction as the
+ * fire decision, then drive `reevaluate` for each owning Workspace (existing
+ * TimeReached condition semantics, DID §8.16). Wake delivery is at-least-once;
+ * re-delivery re-runs reevaluate, idempotent given current canonical state. No
+ * Worker in-memory timer is authoritative. */
 export const fireDueTimers: Effect.Effect<
   ReadonlyArray<SchedulerTimer>,
   unknown,
@@ -24,28 +34,43 @@ export const fireDueTimers: Effect.Effect<
 > = Effect.gen(function* () {
   const tx = yield* TransactionPort;
   const timers = yield* SchedulerTimerStore;
+  const waits = yield* Effect.serviceOption(WorkWaitStore);
+  const works = yield* Effect.serviceOption(WorkRepository);
   const clock = yield* Clock;
   const now = yield* clock.now();
-  const due = yield* tx.transact(
+  const nowMs = Date.parse(now);
+  const { due, wokenWorkspaces } = yield* tx.transact(
     Effect.gen(function* () {
       const due = yield* timers.due(now);
+      const workspaces = new Set<WorkspaceId>();
       for (const timer of due) {
         yield* timers.cancel(timer.timerId);
+        workspaces.add(timer.workspaceId);
       }
-      return due;
+      if (Option.isSome(waits) && Number.isFinite(nowMs)) {
+        const activeWaits = yield* waits.value.listActive();
+        for (const wait of activeWaits) {
+          if (!hasSatisfiedTimeReached(wait, nowMs)) {
+            continue;
+          }
+          yield* waits.value.clear(wait.workId);
+          if (Option.isSome(works)) {
+            const work = yield* works.value.findById(wait.workId);
+            if (Option.isSome(work)) {
+              workspaces.add(work.value.workspaceId);
+            }
+          }
+        }
+      }
+      return { due, wokenWorkspaces: [...workspaces] };
     }),
   );
-  if (due.length > 0) {
-    // Point-of-use resolution: a pass with no due timers touches no
+  if (wokenWorkspaces.length > 0) {
+    // Point-of-use resolution: a pass with no due timers/waits touches no
     // scheduler — the wake drive runs only when something fired.
     const scheduler = yield* ExecutionScheduler;
-    const woken: WorkspaceId[] = [];
-    for (const timer of due) {
-      if (woken.includes(timer.workspaceId)) {
-        continue;
-      }
-      woken.push(timer.workspaceId);
-      yield* scheduler.reevaluate(timer.workspaceId, { _tag: "Recovery" });
+    for (const workspaceId of wokenWorkspaces) {
+      yield* scheduler.reevaluate(workspaceId, { _tag: "Recovery" });
     }
   }
   return due;

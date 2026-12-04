@@ -69,7 +69,12 @@ export const WAIT_SCHEMA = JSON.stringify({
                 description:
                   "Integer revision for DependencyChanged/DecisionChanged, or string revision for EnvironmentChanged.",
               },
-              observedSequence: { type: "integer", minimum: 0 },
+              observedSequence: {
+                type: "integer",
+                minimum: 0,
+                description:
+                  "Optional for InboxAdvanced; when omitted, Runtime binds the Workspace's current inbox sequence automatically.",
+              },
               environmentRef: { type: "string", minLength: 1 },
               instant: { type: "string", format: "date-time" },
             },

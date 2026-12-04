@@ -12,6 +12,7 @@ import { Effect, Layer, Option } from "effect";
 export const NoHoldWorkReadmissionGateStoreService: WorkReadmissionGateStoreService =
   {
     hasBlockingSource: () => Effect.succeed(Option.none()),
+    hasDecisionBlockingSource: () => Effect.succeed(Option.none()),
   } as const;
 
 /** Test-only layer. Production missing-service behavior remains fail-closed. */

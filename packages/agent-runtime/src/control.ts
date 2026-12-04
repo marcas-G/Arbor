@@ -1,4 +1,4 @@
-import { workEpisode } from "@arbor/domain";
+import { type WaitSpec, workEpisode } from "@arbor/domain";
 import { ControlToolCatalogPort } from "@arbor/ports";
 import { Effect, Layer } from "effect";
 
@@ -15,6 +15,8 @@ export {
   type ExecutableInvocationHandler,
   type ExecutableInvocationInput,
   type ExecutableInvocationOutcome,
+  type ModelWaitSpec,
+  type ModelWakeCondition,
 } from "./control-types.js";
 
 import {
@@ -148,6 +150,22 @@ export const makeControlToolRegistry = (
             : { triedSummary: action.triedSummary }),
         });
       }
+      const canonicalConditions: Array<WaitSpec["conditions"][number]> = [];
+      for (const condition of action.waitSpec.conditions) {
+        if (
+          condition._tag === "InboxAdvanced" &&
+          condition.observedSequence === undefined
+        ) {
+          return Effect.fail({
+            _tag: "AgentActionRejected",
+            code: "action/precondition",
+            safeMessage:
+              "InboxAdvanced requires an observedSequence when no Workspace Inbox store is bound",
+            correction: "RetryWithChangedInput",
+          });
+        }
+        canonicalConditions.push(condition as WaitSpec["conditions"][number]);
+      }
       return Effect.succeed({
         _tag: "Settle",
         settlement: {
@@ -155,7 +173,10 @@ export const makeControlToolRegistry = (
           result: {
             _tag: "Yielded",
             reason: action.reason,
-            waitSpec: action.waitSpec,
+            waitSpec: {
+              mode: action.waitSpec.mode,
+              conditions: canonicalConditions,
+            },
           },
         },
       });
