@@ -681,4 +681,54 @@ describe("conversation tab", () => {
       "ResumeConversationResponse",
     );
   });
+
+  it("renders safeDiagnostic inline for NeedsAttention and RetryScheduled turns", async () => {
+    installFetch({
+      tree: rootTree,
+      transcriptResponses: [
+        () =>
+          okValue({
+            entries: [
+              {
+                kind: "HumanConversationTurn",
+                messageId: "msg_diag_attention",
+                body: "诊断测试 1",
+                occurredAt: "2026-09-23T10:00:00.000Z",
+                responseStatus: {
+                  state: "NeedsAttention",
+                  revision: 2,
+                  reason: "AuthenticationFailed",
+                  canResume: true,
+                  safeDiagnostic:
+                    "HTTP 401 · AuthenticationFailed · upstream_authentication_required",
+                },
+              },
+              {
+                kind: "HumanConversationTurn",
+                messageId: "msg_diag_retry",
+                body: "诊断测试 2",
+                occurredAt: "2026-09-23T10:01:00.000Z",
+                responseStatus: {
+                  state: "RetryScheduled",
+                  revision: 1,
+                  nextEligibleAt: "2026-09-23T10:02:00.000Z",
+                  safeReason: "Provider 暂时不可用",
+                  safeDiagnostic: "HTTP 503 · ProviderUnavailable",
+                },
+              },
+            ],
+          } satisfies TranscriptRes),
+      ],
+    });
+    renderConversation();
+    const diagnostics = await screen.findAllByTestId(
+      "conversation-safe-diagnostic",
+      {},
+      { timeout: 5000 },
+    );
+    expect(diagnostics.map((el) => el.textContent)).toEqual([
+      "HTTP 401 · AuthenticationFailed · upstream_authentication_required",
+      "HTTP 503 · ProviderUnavailable",
+    ]);
+  });
 });

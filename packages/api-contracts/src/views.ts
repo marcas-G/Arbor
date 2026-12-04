@@ -439,12 +439,14 @@ export type ConversationResponseStatus =
       readonly revision: number;
       readonly nextEligibleAt: string;
       readonly safeReason: string;
+      readonly safeDiagnostic?: string | undefined;
     }
   | {
       readonly state: "NeedsAttention";
       readonly revision: number;
       readonly reason: string;
       readonly canResume: true;
+      readonly safeDiagnostic?: string | undefined;
     }
   | {
       readonly state: "Answered";

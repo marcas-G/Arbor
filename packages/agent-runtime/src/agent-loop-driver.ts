@@ -1,6 +1,6 @@
 import { InputPromotionService } from "@arbor/application";
 import type { AgentExecutionState, Execution, WakeReason } from "@arbor/domain";
-import { executionEpisode } from "@arbor/domain";
+import { executionEpisode, turnBudgetHandoffSettlement } from "@arbor/domain";
 import {
   type AgentLoopStepFence,
   AgentLoopStepStore,
@@ -64,6 +64,8 @@ export interface AgentLoopDriverOptions {
     readonly invocationRefs: ReadonlyArray<string>;
   }) => Effect.Effect<void, ReconciliationEscalationRecorderError>;
   readonly qualificationProbe?: AgentLoopQualificationProbe;
+  /** Optional turn budget override (defaults to `MAX_TURNS`). */
+  readonly maxTurns?: number;
 }
 export const AgentLoopDriverLive = (
   options: AgentLoopDriverOptions = {},
@@ -258,9 +260,11 @@ export const AgentLoopDriverLive = (
           });
           const currentControlBasis = boundModelDecision.currentControlBasis;
 
+          const maxTurns = options.maxTurns ?? MAX_TURNS;
+
           for (
             let turn = firstLogicalStepNo, repairAttempt = firstRepairAttempt;
-            turn < MAX_TURNS;
+            turn < maxTurns;
             turn += 1, repairAttempt = 0
           ) {
             if (loopStepFence !== undefined) {
@@ -396,6 +400,7 @@ export const AgentLoopDriverLive = (
               observations,
               conversation: modelDecision.conversation === true,
               turn,
+              maxTurns,
               ...(currentLoopStep === undefined ? {} : { currentLoopStep }),
               ...(loopSteps === undefined ? {} : { loopSteps }),
               ...(loopStepFence === undefined ? {} : { loopStepFence }),
@@ -409,6 +414,9 @@ export const AgentLoopDriverLive = (
             if (finalization._tag === "Settle") {
               return commitSettlementProposal(finalization.settlement);
             }
+          }
+          if (executionEpisode(input.execution)?._tag === "WorkEpisode") {
+            return commitSettlementProposal(turnBudgetHandoffSettlement());
           }
           return {
             _tag: "Failed",

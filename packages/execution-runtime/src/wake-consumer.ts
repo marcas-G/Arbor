@@ -8,12 +8,20 @@ import {
 } from "@arbor/application";
 import type {
   CommandSubmissionContext,
+  ExecutionSettlement,
   InboxEntry,
   Principal,
   WakeReason,
+  WorkId,
   WorkspaceId,
 } from "@arbor/domain";
-import { CommandId, DecisionId, ExecutionId, parse } from "@arbor/domain";
+import {
+  CommandId,
+  DecisionId,
+  ExecutionId,
+  isTurnBudgetHandoffSettlement,
+  parse,
+} from "@arbor/domain";
 import type { LeaseFencingRejected } from "@arbor/ports";
 import {
   Clock,
@@ -67,6 +75,35 @@ export const containFencingRejection = <A, E, R>(
 /** @deprecated Use containFencingRejection for both lease failure shapes. */
 export const containLeaseFencingRejected = containFencingRejection;
 
+/** Default finite auto-continuation budget for healthy MAX_TURNS handoffs. */
+export const DEFAULT_MAX_AUTO_CONTINUATIONS = 5;
+
+/** Hard upper bound ensuring auto-continuation can never be configured as unlimited. */
+export const MAX_AUTO_CONTINUATIONS_CEILING = 50;
+
+export interface ConsumeWorkspaceWakeOptions {
+  readonly maxAutoContinuations?: number;
+}
+
+export const normalizeMaxAutoContinuations = (
+  value: number | undefined,
+): number => {
+  if (value === undefined) return DEFAULT_MAX_AUTO_CONTINUATIONS;
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return Math.min(Math.floor(value), MAX_AUTO_CONTINUATIONS_CEILING);
+};
+
+const isExecutionSettlement = (
+  outcome: unknown,
+): outcome is ExecutionSettlement =>
+  typeof outcome === "object" &&
+  outcome !== null &&
+  "_tag" in outcome &&
+  (outcome._tag === "Completed" ||
+    outcome._tag === "Interrupted" ||
+    outcome._tag === "Failed" ||
+    outcome._tag === "OutcomeUnknown");
+
 /**
  * P2 production wake consumer. The scheduler remains the only decision
  * authority; this function applies its canonical Work selection, admits the
@@ -82,6 +119,7 @@ export const consumeWorkspaceWake = (
   principal: Principal,
   qualificationProbe?: ExecutionSettlementQualificationProbe,
   leaseQualificationProbe?: ExecutionLeaseQualificationProbe,
+  options?: ConsumeWorkspaceWakeOptions,
 ) =>
   Effect.gen(function* () {
     const scheduler = yield* ExecutionScheduler;
@@ -93,6 +131,11 @@ export const consumeWorkspaceWake = (
     const works = yield* WorkRepository;
     const decisions = yield* DecisionRequestStore;
     const inbox = yield* InboxProjectionStore;
+    const maxAutoContinuations = normalizeMaxAutoContinuations(
+      options?.maxAutoContinuations,
+    );
+    let lastContinuedWorkId: WorkId | undefined;
+    let consecutiveAutoContinuations = 0;
 
     while (true) {
       const decision = yield* scheduler.reevaluate(workspaceId, wakeReason);
@@ -266,7 +309,7 @@ export const consumeWorkspaceWake = (
         return;
       }
 
-      yield* containFencingRejection(
+      const outcome = yield* containFencingRejection(
         runExecution(
           executionId,
           wakeReason,
@@ -276,6 +319,21 @@ export const consumeWorkspaceWake = (
           leaseQualificationProbe,
         ),
       );
+      if (
+        decision._tag === "AdmitWork" &&
+        outcome !== undefined &&
+        isExecutionSettlement(outcome) &&
+        isTurnBudgetHandoffSettlement(outcome)
+      ) {
+        if (lastContinuedWorkId !== decision.workId) {
+          lastContinuedWorkId = decision.workId;
+          consecutiveAutoContinuations = 0;
+        }
+        if (consecutiveAutoContinuations < maxAutoContinuations) {
+          consecutiveAutoContinuations += 1;
+          continue;
+        }
+      }
       return;
     }
   });

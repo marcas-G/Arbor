@@ -4,6 +4,7 @@ import {
   parse,
   providerTurnInferenceId,
   SessionId,
+  TURN_BUDGET_HANDOFF_REASON,
   WorkId,
   WorkspaceId,
 } from "@arbor/domain";
@@ -221,6 +222,10 @@ const loopStep = (turn: number): AgentLoopStepRecord => ({
 const runPlainStopWorkStep = async (turn: number) => {
   const transitions: AgentLoopStepRecord[] = [];
   const successors: AgentLoopStepRecord[] = [];
+  const sessionEntries: Array<{
+    readonly entryKind: string;
+    readonly payload: unknown;
+  }> = [];
   const loopSteps = {
     transition: (input: { readonly next: AgentLoopStepRecord }) => {
       transitions.push(input.next);
@@ -236,6 +241,21 @@ const runPlainStopWorkStep = async (turn: number) => {
   } as never;
   const tx = {
     transact: (body: Effect.Effect<unknown, unknown, never>) => body,
+  } as never;
+  const sessions = {
+    appendEntry: (
+      _sessionId: SessionId,
+      entry: { readonly entryKind: string; readonly payload: unknown },
+    ) => {
+      sessionEntries.push(entry);
+      return Effect.succeed({
+        sessionId,
+        sequence: sessionEntries.length,
+        entryKind: entry.entryKind,
+        payload: entry.payload,
+        createdAt: "2026-10-24T00:00:02.000Z",
+      });
+    },
   } as never;
 
   const result = await Effect.runPromise(
@@ -261,12 +281,12 @@ const runPlainStopWorkStep = async (turn: number) => {
         fencingGeneration: 1,
       } as never,
       tx,
-      sessions: {} as never,
+      sessions,
       now: () => Effect.succeed("2026-10-24T00:00:02.000Z"),
     }),
   );
 
-  return { result, transitions, successors };
+  return { result, transitions, successors, sessionEntries };
 };
 
 describe("S4-CONTEXT-DG-01: WorkspaceWork text-only Stop continuity", () => {
@@ -398,12 +418,22 @@ describe("S4-CONTEXT-DG-01: WorkspaceWork text-only Stop continuity", () => {
     );
   });
 
-  it("documents that the no-action path is finite, but ends at the hard turn limit", async () => {
+  it("documents that the no-action path is finite and settles as turn_budget_handoff at the turn limit", async () => {
     expect(MAX_TURNS).toBe(48);
     const finalTurn = await runPlainStopWorkStep(MAX_TURNS - 1);
-    expect(finalTurn.result).toEqual({ _tag: "Continue" });
+    expect(finalTurn.result).toEqual({
+      _tag: "Settle",
+      settlement: {
+        _tag: "Interrupted",
+        result: {
+          _tag: "ControlledInterruption",
+          reason: TURN_BUDGET_HANDOFF_REASON,
+        },
+      },
+    });
     expect(finalTurn.transitions.map((step) => step.state)).toEqual([
       "StepEffectsCommitted",
+      "SettlementProposed",
     ]);
     expect(finalTurn.successors).toEqual([]);
   });

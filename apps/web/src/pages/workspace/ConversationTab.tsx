@@ -291,6 +291,15 @@ function ResponseStatusPanel({
       {attentionCopy === undefined ? null : (
         <>
           <span>{attentionCopy.description}</span>
+          {status.state === "NeedsAttention" &&
+          status.safeDiagnostic !== undefined ? (
+            <code
+              className="block rounded-xs bg-surface-subtle/80 px-2 py-1 font-mono text-caption text-foreground break-words"
+              data-testid="conversation-safe-diagnostic"
+            >
+              {status.safeDiagnostic}
+            </code>
+          ) : null}
           <details className="text-muted-foreground [&_summary]:cursor-pointer [&_code]:mt-1 [&_code]:block [&_code]:font-mono">
             <summary>{t("views.technicalDetails")}</summary>
             <code>{attentionReason}</code>
@@ -298,7 +307,17 @@ function ResponseStatusPanel({
         </>
       )}
       {status.state === "RetryScheduled" ? (
-        <span>{status.safeReason}</span>
+        <>
+          <span>{status.safeReason}</span>
+          {status.safeDiagnostic !== undefined ? (
+            <code
+              className="block rounded-xs bg-surface-subtle/80 px-2 py-1 font-mono text-caption text-foreground break-words"
+              data-testid="conversation-safe-diagnostic"
+            >
+              {status.safeDiagnostic}
+            </code>
+          ) : null}
+        </>
       ) : null}
       {cancelledCopy === null ? null : (
         <>
