@@ -26,6 +26,7 @@ import type { buildIntegrityAndBaseReaders } from "./terminal-provider-integrity
 import {
   approvedToolHashFromManifest,
   type ConversationJobViewRow,
+  extractSafeDiagnosticFromAttempt,
   type ProjectionQueryServices,
   responseStatusOf,
 } from "./types-and-helpers.js";
@@ -93,6 +94,37 @@ export const buildSecondaryViewDeps = (
       ),
   };
 
+  const loadLatestDiagnosticsByMessage = (messageIds: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const diagnostics = new Map<string, string>();
+      if (messageIds.length === 0) return diagnostics;
+      const attemptRows = yield* sql.unsafe<{
+        message_id: string;
+        provider_error_kind: string | null;
+        transport_metadata_json: string | null;
+      }>(
+        `SELECT ca.message_id, pa.provider_error_kind, pa.transport_metadata_json
+         FROM conversation_attempts ca
+         JOIN provider_turns pt ON pt.execution_id = ca.execution_id
+         JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+         WHERE ca.message_id IN (${messageIds.map(() => "?").join(",")})
+           AND pa.outcome IN ('TerminalFailure', 'RetryableFailure', 'TimedOut')
+         ORDER BY ca.attempt_no DESC, pt.created_at DESC, pa.attempt_no DESC`,
+        messageIds,
+      );
+      for (const attemptRow of attemptRows) {
+        if (diagnostics.has(attemptRow.message_id)) continue;
+        const diagnostic = extractSafeDiagnosticFromAttempt(
+          attemptRow.transport_metadata_json,
+          attemptRow.provider_error_kind,
+        );
+        if (diagnostic !== undefined) {
+          diagnostics.set(attemptRow.message_id, diagnostic);
+        }
+      }
+      return diagnostics;
+    });
+
   const transcript: TranscriptDeps = {
     listSessionsByWorkspace: (workspaceId) =>
       inTx(
@@ -129,6 +161,15 @@ export const buildSecondaryViewDeps = (
              ORDER BY hm.created_at ASC, hm.message_id ASC`,
             [workspaceId],
           );
+          const diagnosticMessageIds = rows
+            .filter(
+              (row) =>
+                row.job_state === "NeedsAttention" ||
+                row.job_state === "RetryScheduled",
+            )
+            .map((row) => row.message_id);
+          const diagnosticsByMessage =
+            yield* loadLatestDiagnosticsByMessage(diagnosticMessageIds);
           const turns: Array<{
             kind: "HumanConversationTurn" | "AssistantConversationTurn";
             messageId?: string;
@@ -138,7 +179,10 @@ export const buildSecondaryViewDeps = (
             responseStatus?: ConversationResponseStatus;
           }> = [];
           for (const row of rows) {
-            const responseStatus = responseStatusOf(row);
+            const responseStatus = responseStatusOf(
+              row,
+              diagnosticsByMessage.get(row.message_id),
+            );
             turns.push({
               kind: "HumanConversationTurn",
               messageId: row.message_id,
@@ -249,8 +293,20 @@ export const buildSecondaryViewDeps = (
                    WHERE message_id IN (${messageIds.map(() => "?").join(",")})`,
                   messageIds,
                 );
+          const diagnosticMessageIds = jobRows
+            .filter(
+              (row) =>
+                row.job_state === "NeedsAttention" ||
+                row.job_state === "RetryScheduled",
+            )
+            .map((row) => row.message_id);
+          const diagnosticsByMessage =
+            yield* loadLatestDiagnosticsByMessage(diagnosticMessageIds);
           const statusByMessage = new Map(
-            jobRows.map((row) => [row.message_id, responseStatusOf(row)]),
+            jobRows.map((row) => [
+              row.message_id,
+              responseStatusOf(row, diagnosticsByMessage.get(row.message_id)),
+            ]),
           );
           const turns = pageRows.reverse().map((row) => {
             if (row.turn_kind === "human") {

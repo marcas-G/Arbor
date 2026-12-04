@@ -7,6 +7,7 @@ import {
   conversationResponseEpisode,
   executionEpisode,
   providerTurnInferenceId,
+  turnBudgetHandoffSettlement,
   workEpisode,
 } from "@arbor/domain";
 import type { ModelOutput } from "@arbor/model-context";
@@ -36,6 +37,7 @@ export interface AgentLoopStepCompletionDependencies {
   }>;
   readonly conversation: boolean;
   readonly turn: number;
+  readonly maxTurns?: number;
   readonly currentLoopStep?: AgentLoopStepRecord;
   readonly loopSteps?: AgentLoopStepStoreService;
   readonly loopStepFence?: AgentLoopStepFence;
@@ -44,6 +46,16 @@ export interface AgentLoopStepCompletionDependencies {
   readonly now: () => Effect.Effect<string>;
   readonly qualificationProbe?: AgentLoopQualificationProbe;
 }
+
+export const WORK_CONTINUATION_NUDGE_KIND = "work_continuation_nudge" as const;
+
+export const WORK_CONTINUATION_NUDGE_OBSERVATION: BoundedObservation = {
+  text:
+    "Work is still Open; text-only output does not settle a Work. " +
+    "Continue executing tools to make concrete progress, run verification, " +
+    "or explicitly call claim_completion, block_work, or wait_* if the Work is complete or blocked.",
+  truncated: false,
+};
 
 export type AgentLoopStepCompletion =
   | { readonly _tag: "Continue" }
@@ -241,7 +253,65 @@ export const completeAgentLoopStep = (
     }
 
     if (
-      turn + 1 < MAX_TURNS &&
+      !conversation &&
+      episode?._tag === "WorkEpisode" &&
+      decodedOutput.toolInvocations.length === 0
+    ) {
+      yield* tx.transact(
+        sessions.appendEntry(
+          input.execution.sessionId,
+          {
+            entryKind: "Observation",
+            payload: {
+              source: "Runtime",
+              kind: WORK_CONTINUATION_NUDGE_KIND,
+              observation: WORK_CONTINUATION_NUDGE_OBSERVATION,
+            },
+          },
+          input.context._tag === "ExecutionOrigin"
+            ? sessionFence(input.execution.executionId, input.context)
+            : undefined,
+          causalBinding,
+        ),
+      );
+    }
+
+    const effectiveMaxTurns = dependencies.maxTurns ?? MAX_TURNS;
+    if (
+      !conversation &&
+      episode?._tag === "WorkEpisode" &&
+      turn + 1 >= effectiveMaxTurns
+    ) {
+      const settlement = turnBudgetHandoffSettlement();
+      if (
+        currentLoopStep !== undefined &&
+        loopSteps !== undefined &&
+        loopStepFence !== undefined &&
+        currentLoopStep.state === "StepEffectsCommitted"
+      ) {
+        yield* tx.transact(
+          loopSteps.transition(
+            {
+              identity: currentLoopStep.identity,
+              expectedRevision: currentLoopStep.revision,
+              expectedState: "StepEffectsCommitted",
+              next: {
+                ...currentLoopStep,
+                state: "SettlementProposed",
+                settlement,
+                revision: currentLoopStep.revision + 1,
+                updatedAt: yield* now(),
+              },
+            },
+            loopStepFence,
+          ),
+        );
+      }
+      return { _tag: "Settle", settlement };
+    }
+
+    if (
+      turn + 1 < effectiveMaxTurns &&
       currentLoopStep !== undefined &&
       loopSteps !== undefined &&
       loopStepFence !== undefined &&

@@ -174,9 +174,28 @@ export type CompletedResult =
       readonly verdict: VerificationVerdict;
     };
 
+export const TURN_BUDGET_HANDOFF_REASON = "turn_budget_handoff" as const;
+
 export type InterruptedResult =
   | { readonly _tag: "StopRequested" }
   | { readonly _tag: "ControlledInterruption"; readonly reason: string };
+
+export const turnBudgetHandoffSettlement = (): ExecutionSettlement => ({
+  _tag: "Interrupted",
+  result: {
+    _tag: "ControlledInterruption",
+    reason: TURN_BUDGET_HANDOFF_REASON,
+  },
+});
+
+export const isTurnBudgetHandoffSettlement = (
+  settlement: ExecutionSettlement | null | undefined,
+): boolean =>
+  settlement !== null &&
+  settlement !== undefined &&
+  settlement._tag === "Interrupted" &&
+  settlement.result._tag === "ControlledInterruption" &&
+  settlement.result.reason === TURN_BUDGET_HANDOFF_REASON;
 
 export interface ExecutionFailure {
   readonly _tag: "ExecutionFailure";

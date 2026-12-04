@@ -48,6 +48,7 @@ import {
   type ProjectionIntegrityFailure,
   projectionReadError,
 } from "@arbor/projection-runtime";
+import { sanitizeSafeDiagnostic } from "@arbor/provider-runtime";
 import { Effect, type Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 
@@ -67,10 +68,30 @@ export const recordValue = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
+export const extractSafeDiagnosticFromAttempt = (
+  transportMetadataJson: string | null,
+  providerErrorKind: string | null,
+): string | undefined => {
+  if (transportMetadataJson !== null && transportMetadataJson.length > 0) {
+    try {
+      const parsed = recordValue(JSON.parse(transportMetadataJson));
+      if (parsed !== null && typeof parsed.safeDiagnostic === "string") {
+        const sanitized = sanitizeSafeDiagnostic(parsed.safeDiagnostic);
+        if (sanitized !== undefined) return sanitized;
+      }
+    } catch {
+      // Ignore malformed transport metadata and fall back to error kind.
+    }
+  }
+  return sanitizeSafeDiagnostic(providerErrorKind);
+};
+
 export const responseStatusOf = (
   row: ConversationJobViewRow,
+  safeDiagnostic?: string,
 ): ConversationResponseStatus | undefined => {
   const revision = Number(row.job_revision ?? 0);
+  const sanitizedDiagnostic = sanitizeSafeDiagnostic(safeDiagnostic);
   switch (row.job_state) {
     case "Queued":
       return { state: "Queued", revision };
@@ -87,6 +108,9 @@ export const responseStatusOf = (
         revision,
         nextEligibleAt: row.next_eligible_at ?? "",
         safeReason: row.attention_reason ?? "Provider 暂时不可用",
+        ...(sanitizedDiagnostic === undefined
+          ? {}
+          : { safeDiagnostic: sanitizedDiagnostic }),
       };
     case "NeedsAttention":
       return {
@@ -94,6 +118,9 @@ export const responseStatusOf = (
         revision,
         reason: row.attention_reason ?? "UnknownFailure",
         canResume: true,
+        ...(sanitizedDiagnostic === undefined
+          ? {}
+          : { safeDiagnostic: sanitizedDiagnostic }),
       };
     case "Answered":
       return {
