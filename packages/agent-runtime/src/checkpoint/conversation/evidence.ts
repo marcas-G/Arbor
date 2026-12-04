@@ -87,6 +87,56 @@ export const belongsToDecisionExecution = (
     includeCompactionTurn: false,
   });
 
+const EXECUTION_OWNED_SOURCE_KINDS = new Set([
+  "ProviderTurn",
+  "ProviderTurnCall",
+  "ProviderTurnReasoning",
+  "AgentLoopAction",
+  "CompactionTurn",
+]);
+
+const isExecutionOwnedSource = (
+  source: NonNullable<SessionEntryRecord["source"]>,
+): boolean => EXECUTION_OWNED_SOURCE_KINDS.has(source.kind);
+
+/**
+ * InboxEpisode shares the Workspace primary Session with Work, Conversation,
+ * Decision, and earlier Inbox episodes. Isolate it to its own execution's
+ * turns/observations/repairs plus the target InboxEntry and any new unbound
+ * InboxEntry items promoted after the most recent prior execution turn.
+ */
+export const filterEntriesForInboxEpisode = (
+  entries: ReadonlyArray<SessionEntryRecord>,
+  target: { readonly executionId: string; readonly entryKey: string },
+): ReadonlyArray<SessionEntryRecord> => {
+  let lastPriorExecutionSequence = -1;
+  for (const entry of entries) {
+    if (
+      entry.source !== undefined &&
+      isExecutionOwnedSource(entry.source) &&
+      !matchesExecutionTimeline(entry, target.executionId, {
+        includeReasoning: true,
+        includeCompactionTurn: true,
+      }) &&
+      entry.sequence > lastPriorExecutionSequence
+    ) {
+      lastPriorExecutionSequence = entry.sequence;
+    }
+  }
+  return entries.filter(
+    (entry) =>
+      belongsToDecisionExecution(entry, target.executionId) ||
+      (entry.source?.kind === "SessionFrontierRepair" &&
+        entry.source.ref.startsWith(
+          `session-frontier-repair:v1:${target.executionId}:`,
+        )) ||
+      (entry.source?.kind === "InboxEntry" &&
+        (entry.source.ref === target.entryKey ||
+          (entry.causalBinding === undefined &&
+            entry.sequence > lastPriorExecutionSequence))),
+  );
+};
+
 export const validateConversationCheckpointReceipt = (input: {
   readonly owner: ConversationCheckpointOwner;
   readonly execution: Execution;

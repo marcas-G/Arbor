@@ -17,6 +17,10 @@ export interface ExecutionCommandDependencies {
    * without it must fail at layer construction, not at admission time. */
   readonly readmissionGate: import("@arbor/ports").WorkReadmissionGateStoreService;
   readonly workWaits: import("@arbor/ports").WorkWaitStoreService;
+  readonly schedulerTimers?: Pick<
+    import("@arbor/ports").SchedulerTimerStoreService,
+    "schedule"
+  >;
   readonly blockers?: import("@arbor/ports").WorkBlockerStoreService;
   readonly works?: Pick<
     import("@arbor/ports").WorkRepositoryService,

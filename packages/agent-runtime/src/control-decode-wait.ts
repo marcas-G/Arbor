@@ -1,4 +1,4 @@
-import type { W2WEscalationCategory, WaitSpec } from "@arbor/domain";
+import type { W2WEscalationCategory } from "@arbor/domain";
 import {
   DecisionId,
   DependencyId,
@@ -19,12 +19,14 @@ import {
 import type {
   ControlToolDecodeError,
   ControlToolInvocation,
+  ModelWaitSpec,
+  ModelWakeCondition,
 } from "./control-types.js";
 
 const decodeWaitSpec = (
   invocation: ToolInvocation,
   value: unknown,
-): Effect.Effect<WaitSpec, ControlToolDecodeError> => {
+): Effect.Effect<ModelWaitSpec, ControlToolDecodeError> => {
   if (
     typeof value !== "object" ||
     value === null ||
@@ -50,7 +52,7 @@ const decodeWaitSpec = (
       "waitSpec requires mode Any and at least one condition",
     );
   }
-  const conditions: WaitSpec["conditions"][number][] = [];
+  const conditions: ModelWakeCondition[] = [];
   for (const candidate of spec.conditions) {
     if (
       typeof candidate !== "object" ||
@@ -166,6 +168,7 @@ const decodeWaitSpec = (
           parse(WorkspaceId),
           condition.workspaceId,
         );
+        const hasObservedSequence = condition.observedSequence !== undefined;
         if (
           !hasOnlyControlFields(condition, [
             "_tag",
@@ -173,8 +176,9 @@ const decodeWaitSpec = (
             "observedSequence",
           ]) ||
           workspaceId === null ||
-          !Number.isInteger(condition.observedSequence) ||
-          (condition.observedSequence as number) < 0
+          (hasObservedSequence &&
+            (!Number.isInteger(condition.observedSequence) ||
+              (condition.observedSequence as number) < 0))
         ) {
           return invalidControlArguments(
             invocation.toolName,
@@ -184,7 +188,9 @@ const decodeWaitSpec = (
         conditions.push({
           _tag: "InboxAdvanced",
           workspaceId,
-          observedSequence: condition.observedSequence as number,
+          ...(hasObservedSequence
+            ? { observedSequence: condition.observedSequence as number }
+            : {}),
         });
         break;
       }

@@ -8,6 +8,7 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
 import { repositoryFailure } from "./repository-error.js";
+import { findDecisionBlockingSource } from "./work-readmission-gate/decision-candidates.js";
 import {
   findFactOrEventBlockingSource,
   findSandboxUnavailableBlockingSource,
@@ -129,6 +130,17 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
           );
         });
 
-    return WorkReadmissionGateStore.of({ hasBlockingSource });
+    const hasDecisionBlockingSource: NonNullable<
+      WorkReadmissionGateStore["Service"]["hasDecisionBlockingSource"]
+    > = (input) =>
+      Effect.gen(function* () {
+        yield* TransactionScope;
+        return yield* findDecisionBlockingSource(sql, run, input);
+      });
+
+    return WorkReadmissionGateStore.of({
+      hasBlockingSource,
+      hasDecisionBlockingSource,
+    });
   }),
 );

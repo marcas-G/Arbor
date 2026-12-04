@@ -235,6 +235,18 @@ export const makeSingleWorkspaceControlActionHandlers = (
         works: dependencies.works,
         workspaces: dependencies.workspaces,
         verifications: dependencies.waitVerifications,
+        ...(dependencies.w2wInbox !== undefined
+          ? { inbox: dependencies.w2wInbox }
+          : "currentSequence" in dependencies.inbox
+            ? {
+                inbox: dependencies.inbox as Partial<
+                  Pick<
+                    import("@arbor/ports").InboxProjectionStoreService,
+                    "currentSequence"
+                  >
+                >,
+              }
+            : {}),
         tx: dependencies.tx,
         blockedWaitEnabled: handlers.some(
           (handler) =>

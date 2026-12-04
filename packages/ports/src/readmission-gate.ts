@@ -1,4 +1,5 @@
 import type {
+  DecisionId,
   ExecutionId,
   ProjectId,
   ProviderTurnId,
@@ -120,6 +121,24 @@ export interface WorkReadmissionHeld {
   readonly source: ReadmissionBlockingSource;
 }
 
+export type DecisionReadmissionBlockingSource =
+  | {
+      readonly sourceKind: "DecisionTerminalProviderFailure";
+      readonly executionId: ExecutionId;
+      readonly failureKind: TerminalProviderFailureKind;
+    }
+  | {
+      readonly sourceKind:
+        | "RuntimeSafetyStopSettlement"
+        | "OutcomeUnknownSettlement";
+      readonly executionId: ExecutionId;
+    };
+
+export interface DecisionReadmissionHeld {
+  readonly _tag: "DecisionReadmissionHeld";
+  readonly source: DecisionReadmissionBlockingSource;
+}
+
 export type WorkAdmissionBlock =
   | WorkReadmissionHeld
   | ReadmissionTargetMismatch
@@ -136,6 +155,16 @@ export interface WorkReadmissionGateStoreService {
     | ReadmissionTargetMismatch
     | ReadmissionGateIntegrityFailure
     | ReadmissionGateStoreError,
+    TransactionScope
+  >;
+  readonly hasDecisionBlockingSource?: (input: {
+    readonly projectId: ProjectId;
+    readonly workspaceId: WorkspaceId;
+    readonly decisionId: DecisionId;
+    readonly requestRevision: number;
+  }) => Effect.Effect<
+    Option.Option<DecisionReadmissionBlockingSource>,
+    ReadmissionGateStoreError,
     TransactionScope
   >;
 }

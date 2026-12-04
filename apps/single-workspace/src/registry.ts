@@ -86,6 +86,7 @@ import {
   ResourceOwnershipRepository,
   RetryVerificationOriginRepository,
   SandboxPolicyDecisionStore,
+  SchedulerTimerStore,
   SessionRepository,
   ToolDefinitionStore,
   VerificationRepository,
@@ -214,6 +215,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         () => executableApprovalStoreUnavailable,
       );
       const workWaits = yield* WorkWaitStore;
+      const schedulerTimers = yield* Effect.serviceOption(SchedulerTimerStore);
       // E06: the durable environment-blocking fact source is required for
       // Work-bound admission recheck, not an optional lookup.
       const readmissionGate = yield* WorkReadmissionGateStore;
@@ -324,6 +326,9 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         sessions,
         executions,
         workWaits,
+        ...(Option.isSome(schedulerTimers)
+          ? { schedulerTimers: schedulerTimers.value }
+          : {}),
         works,
         inbox,
         ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),

@@ -1,3 +1,4 @@
+import type { WaitSpec } from "@arbor/domain";
 import type { ToolInvocation } from "@arbor/model-context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -242,7 +243,7 @@ describe("I0 ControlToolRegistry", () => {
               result: {
                 _tag: "Yielded",
                 reason: action.reason,
-                waitSpec: action.waitSpec,
+                waitSpec: action.waitSpec as WaitSpec,
               },
             },
           });

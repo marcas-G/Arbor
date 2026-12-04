@@ -24,6 +24,7 @@ import {
   IdGenerator,
   InboxProjectionStore,
   TransactionPort,
+  WorkReadmissionGateStore,
   WorkRepository,
   WorkspaceRepository,
 } from "@arbor/ports";
@@ -129,6 +130,9 @@ export const consumeWorkspaceWake = (
     const works = yield* WorkRepository;
     const decisions = yield* DecisionRequestStore;
     const inbox = yield* InboxProjectionStore;
+    const readmissionGate = yield* Effect.serviceOption(
+      WorkReadmissionGateStore,
+    );
     const maxAutoContinuations = normalizeMaxAutoContinuations(
       options?.maxAutoContinuations,
     );
@@ -225,6 +229,23 @@ export const consumeWorkspaceWake = (
               updatedAt: now,
             }
           : undefined;
+      if (
+        decisionRequest !== undefined &&
+        Option.isSome(readmissionGate) &&
+        readmissionGate.value.hasDecisionBlockingSource !== undefined
+      ) {
+        const decisionHold = yield* tx.transact(
+          readmissionGate.value.hasDecisionBlockingSource({
+            projectId: current.projectId,
+            workspaceId,
+            decisionId: decisionRequest.decisionId,
+            requestRevision: decisionRequest.revision,
+          }),
+        );
+        if (Option.isSome(decisionHold)) {
+          return;
+        }
+      }
       if (decisionRequest !== undefined) {
         yield* tx.transact(decisions.upsertPending(decisionRequest));
       }

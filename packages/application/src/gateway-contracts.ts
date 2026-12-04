@@ -19,6 +19,7 @@ import type {
   ConversationAttemptStoreError,
   ConversationJobConflict,
   ConversationJobStoreError,
+  DecisionReadmissionHeld,
   DeliverableRepositoryError,
   DependencyRepositoryError,
   DomainEventJournalError,
@@ -218,7 +219,8 @@ export type CommandHandlerError =
   | ReadmissionTargetMismatch
   | ReadmissionGateIntegrityFailure
   | ReadmissionGateStoreError
-  | WorkReadmissionHeld;
+  | WorkReadmissionHeld
+  | DecisionReadmissionHeld;
 
 export interface CommandHandler<C, R> {
   readonly commandType: string;

@@ -4,21 +4,33 @@ import { describe, expect, it } from "vitest";
 import {
   V17_MIGRATIONS,
   V19_MIGRATIONS,
+  V24_MIGRATIONS,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import type { AgentActionHandler } from "../../../packages/agent-runtime/src/index.js";
+import {
+  ExecutionId,
+  parse,
+  WorkId,
+  WorkRevision,
+  workspaceEpisodeExecution,
+} from "../../../packages/domain/dist/index.js";
 import { decideSessionProjection } from "../../../packages/model-context/src/index.js";
 import {
   type RuntimeSafetyGateService,
   SessionRepository,
+  sessionCausalBindingForWork,
   TransactionPort,
 } from "../../../packages/ports/src/index.js";
 
 import {
   allowGate,
+  context,
   drive,
   driveAndCount,
+  execution,
   executionId,
   makeApp,
+  projectId,
   readToolTurn,
   run,
   runMigrations,
@@ -499,15 +511,40 @@ describe("agent driver", () => {
   });
   it("repairs a dangling call from an ended execution before the next Provider turn", async () => {
     const app = makeApp([sendMessageTurn("frontier repaired")]);
-    const originatingProviderTurnId =
-      "ptn_exe_018f2b3c-4d5e-7abc-8def-0123456789a9_0";
+    const priorExecutionId = parse(ExecutionId)(
+      "exe_018f2b3c-4d5e-7abc-8def-0123456789a9",
+    );
+    const workId = parse(WorkId)("wrk_018f2b3c-4d5e-7abc-8def-0123456789a1");
+    const workExecution = {
+      ...execution,
+      binding: workspaceEpisodeExecution(workspaceId, {
+        _tag: "WorkEpisode",
+        workId,
+        targetWorkRevision: parse(WorkRevision)(0),
+      }),
+    };
+    const originatingProviderTurnId = `ptn_${priorExecutionId}_0`;
     const result = await run(
       Effect.gen(function* () {
-        yield* runMigrations(V19_MIGRATIONS);
+        yield* runMigrations(V24_MIGRATIONS);
         yield* seed;
         const sql = yield* SqlClient;
         yield* sql.unsafe(
-          "INSERT INTO session_entries (session_id, sequence, entry_kind, item_type, schema_version, context_epoch, payload_json, created_at, source_kind, source_ref, content_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO works (work_id, project_id, workspace_id, objective, why, constraints, completion_expectation, verification_mission, provenance, lifecycle, revision, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,'Open',0,'t','t')",
+          [
+            workId,
+            projectId,
+            workspaceId,
+            "repair frontier",
+            "seed",
+            "[]",
+            "done",
+            '{"goal":"g","criteria":[],"riskRequirements":[]}',
+            '{"predecessorWorkId":null,"reason":"seed"}',
+          ],
+        );
+        yield* sql.unsafe(
+          "INSERT INTO session_entries (session_id, sequence, entry_kind, item_type, schema_version, context_epoch, payload_json, created_at, source_kind, source_ref, content_hash, causal_binding_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
           [
             sessionId,
             0,
@@ -527,9 +564,17 @@ describe("agent driver", () => {
             "ProviderTurnCall",
             `${originatingProviderTurnId}:dangling`,
             "hash-dangling",
+            JSON.stringify(
+              sessionCausalBindingForWork({
+                projectId,
+                workspaceId,
+                workId,
+                executionId: priorExecutionId,
+              }),
+            ),
           ],
         );
-        const settlement = yield* drive(allowGate);
+        const settlement = yield* drive(allowGate, context, workExecution);
         const steps = yield* sql.unsafe<{
           state: string;
           settlement_json: string | null;
