@@ -53,6 +53,7 @@ export * from "./tool-observation-evidence.js";
 export * from "./tool-observation-replay-attention.js";
 export * from "./tool-reconciliation.js";
 export * from "./trusted-host-config.js";
+export * from "./v2-run-store.js";
 export * from "./verification-signal-reconciliation.js";
 export * from "./verification-store.js";
 export * from "./web-search.js";
