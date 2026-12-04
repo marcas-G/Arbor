@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const DEFAULT_TIMING_WEIGHT_SECONDS = 30;
 export const MAX_FUNCTIONAL_SHARDS = 10;
-export const TARGET_FUNCTIONAL_SHARD_SECONDS = 450;
+export const TARGET_FUNCTIONAL_SHARD_SECONDS = 240;
 
 const toRepoRelative = (filePath, base = root) => {
   const normalizedBase = base.replaceAll("\\", "/").replace(/\/+$/, "");

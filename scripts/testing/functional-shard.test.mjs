@@ -29,7 +29,7 @@ test("computeFunctionalShardTotal sizes shards dynamically from real timings", (
   const timings = loadFunctionalTimings();
   const smoke = [...new Set(manifest.groups.smoke)].sort();
   const smokeRisk = [
-    ...new Set([...manifest.groups.smoke, ...manifest.groups.crashSentinels]),
+    ...new Set([...manifest.groups.smoke, ...manifest.groups.prCrashSentinels]),
   ].sort();
   const full = [...new Set(manifest.groups.functionalVitest)].sort();
 
@@ -42,8 +42,8 @@ test("computeFunctionalShardTotal sizes shards dynamically from real timings", (
     scope: "smoke+risk-selected",
   });
   assert.ok(
-    riskShards >= 3 && riskShards <= 4,
-    `expected 3-4 shards for smoke+risk-selected, got ${riskShards}`,
+    riskShards >= 2 && riskShards <= 3,
+    `expected 2-3 shards for smoke+risk-selected, got ${riskShards}`,
   );
   assert.equal(
     computeFunctionalShardTotal(full, timings, { scope: "full" }),

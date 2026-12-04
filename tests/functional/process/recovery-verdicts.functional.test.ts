@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { durableSnapshot } from "../support/ah-durable-snapshot.js";
 import {
   type AhProbeHit,
   recordAhProbeLine,
 } from "../support/ah-probe-line.js";
+import { expireExecutionLeaseAfterOwnerExitForQualification } from "../support/lease-qualification.js";
 import {
   type CapturedProviderCall,
   type ProductionFixture,
@@ -522,6 +524,20 @@ describe("release-functional recovery and negative verdicts", () => {
       );
       expect(fixture.providerCalls).toHaveLength(1);
       await fixture.crash();
+      for (const lease of durableSnapshot(fixture.databaseFile).leases) {
+        const leaseExecutionId = (lease as { execution_id?: string })
+          .execution_id;
+        if (typeof leaseExecutionId === "string") {
+          await expireExecutionLeaseAfterOwnerExitForQualification({
+            databaseFile: fixture.databaseFile,
+            executionId: leaseExecutionId,
+            daemon: {
+              crash: fixture.crash,
+              snapshot: fixture.daemonProcessSnapshot,
+            },
+          });
+        }
+      }
       await fixture.restart();
       expect(fixture.baseUrl).toBe(baseUrlBeforeRestart);
 

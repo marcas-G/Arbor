@@ -6,6 +6,7 @@ import {
   type AhProbeHit,
   recordAhProbeLine,
 } from "../support/ah-probe-line.js";
+import { expireExecutionLeaseAfterOwnerExitForQualification } from "../support/lease-qualification.js";
 import {
   type ProductionFixture,
   startProductionFixture,
@@ -574,6 +575,22 @@ describe("CompletionClaimed settlement to Verification recovery", () => {
         );
       }
 
+      if (
+        killed.leases.some(
+          (lease) =>
+            (lease as { execution_id?: string }).execution_id ===
+            hit.executionId,
+        )
+      ) {
+        await expireExecutionLeaseAfterOwnerExitForQualification({
+          databaseFile: fixture.databaseFile,
+          executionId: hit.executionId,
+          daemon: {
+            crash: fixture.crash,
+            snapshot: fixture.daemonProcessSnapshot,
+          },
+        });
+      }
       await fixture.restart();
       const recovered = await waitForPublic(
         async () => recoverySnapshot(fixture.databaseFile),

@@ -653,6 +653,7 @@ export function validateManifest(
   for (const required of [
     "quick",
     "smoke",
+    "prCrashSentinels",
     "crashSentinels",
     "package",
     "functionalVitest",
@@ -661,6 +662,14 @@ export function validateManifest(
     if (!Array.isArray(groups[required]) || groups[required].length === 0)
       report(`required group is absent: ${required}`);
   }
+  const crashSentinelSet = new Set(groups.crashSentinels ?? []);
+  const invalidPrSentinels = (groups.prCrashSentinels ?? []).filter(
+    (path) => !crashSentinelSet.has(path),
+  );
+  if (invalidPrSentinels.length > 0)
+    report(
+      `prCrashSentinels must be a subset of crashSentinels: ${invalidPrSentinels.join(", ")}`,
+    );
   const functionalUiOverlap = (groups.functionalVitest ?? []).filter((path) =>
     (groups.functionalUi ?? []).includes(path),
   );

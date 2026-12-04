@@ -535,7 +535,8 @@ jobs:
   functional:
     # Daemon-boot functional journey, dynamically sized & LPT timing-balanced
     # across 1..10 shards based on selected suite timings (smoke -> 1 shard,
-    # smoke+risk-selected -> 4 shards, full -> 10 shards).
+    # smoke+risk-selected -> 2-3 shards, full -> 10 shards) with 2-way file
+    # parallelism per shard.
     needs: [plan, build]
     if: ${{ needs.plan.outputs.run_functional == 'true' }}
     runs-on: ${{ inputs.runner_pool != 'local' && 'ubuntu-24.04' || 'arbor-ci' }}
@@ -590,6 +591,7 @@ jobs:
         env:
           FUNCTIONAL_SHARD: ${{ matrix.shard }}
           FUNCTIONAL_SHARD_TOTAL: ${{ needs.plan.outputs.functional_shard_total }}
+          ARBOR_FUNCTIONAL_MAX_WORKERS: "2"
           ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
         run: |
           set -euo pipefail

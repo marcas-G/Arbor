@@ -20,8 +20,8 @@ const manifest = JSON.parse(
   readFileSync(new URL("../../tests/manifest.json", import.meta.url), "utf8"),
 );
 const smokeFiles = [...new Set(manifest.groups.smoke)].sort();
-const smokeAndSentinels = [
-  ...new Set([...manifest.groups.smoke, ...manifest.groups.crashSentinels]),
+const smokeAndPrSentinels = [
+  ...new Set([...manifest.groups.smoke, ...manifest.groups.prCrashSentinels]),
 ].sort();
 const root = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 const inventory = collectFunctionalShardFiles().map((path) =>
@@ -180,7 +180,7 @@ test("packages/domain PR plans selected unit (1 shard) plus functional smoke (1 
   assert.equal(outputs.run_health, "false");
 });
 
-test("apps/single-workspace/src/runtime PR plans selected unit (1-2 shards) + smoke+risk-selected (3-4 shards) + health false", () => {
+test("apps/single-workspace/src/runtime PR plans selected unit (1-2 shards) + smoke+risk-selected (2-3 shards) + health false", () => {
   const plan = buildCiPlan([
     "apps/single-workspace/src/runtime/scheduler.ts",
     "apps/single-workspace/src/composition.ts",
@@ -198,11 +198,11 @@ test("apps/single-workspace/src/runtime PR plans selected unit (1-2 shards) + sm
     `expected 1-2 unit shards, got ${plan.selection.core.shardTotal}`,
   );
   assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
-  assert.deepEqual(plan.selection.functional.files, smokeAndSentinels);
+  assert.deepEqual(plan.selection.functional.files, smokeAndPrSentinels);
   assert.ok(
-    plan.selection.functional.shardTotal >= 3 &&
-      plan.selection.functional.shardTotal <= 4,
-    `expected 3-4 functional shards, got ${plan.selection.functional.shardTotal}`,
+    plan.selection.functional.shardTotal >= 2 &&
+      plan.selection.functional.shardTotal <= 3,
+    `expected 2-3 functional shards, got ${plan.selection.functional.shardTotal}`,
   );
   assert.equal(plan.requiredChecks.web.required, false);
   assert.equal(plan.requiredChecks["functional-ui"].required, false);
@@ -225,13 +225,17 @@ test("apps/single-workspace transport API change enables web and functional-ui w
   assert.equal(plan.classification, "single-workspace-transport");
   assert.equal(plan.selection.core.scope, "selected");
   assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
-  assert.equal(plan.selection.functional.shardTotal, 4);
+  assert.ok(
+    plan.selection.functional.shardTotal >= 2 &&
+      plan.selection.functional.shardTotal <= 3,
+    `expected 2-3 functional shards, got ${plan.selection.functional.shardTotal}`,
+  );
   assert.equal(plan.requiredChecks.web.required, true);
   assert.equal(plan.requiredChecks["functional-ui"].required, true);
   assert.equal(plan.requiredChecks.health.required, false);
 });
 
-test("agent-runtime change plans selected unit plus dynamic crash-sentinel shards", () => {
+test("agent-runtime change plans selected unit plus dynamic PR crash-sentinel shards", () => {
   const plan = buildCiPlan(["packages/agent-runtime/src/agent-loop-driver.ts"]);
   assert.equal(plan.classification, "runtime");
   assert.ok(plan.riskTags.includes("shared-runtime"));
@@ -249,10 +253,14 @@ test("agent-runtime change plans selected unit plus dynamic crash-sentinel shard
   assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
   assert.deepEqual(plan.selection.functional.suites, [
     "smoke",
-    "crashSentinels",
+    "prCrashSentinels",
   ]);
-  assert.deepEqual(plan.selection.functional.files, smokeAndSentinels);
-  assert.equal(plan.selection.functional.shardTotal, 4);
+  assert.deepEqual(plan.selection.functional.files, smokeAndPrSentinels);
+  assert.ok(
+    plan.selection.functional.shardTotal >= 2 &&
+      plan.selection.functional.shardTotal <= 3,
+    `expected 2-3 functional shards, got ${plan.selection.functional.shardTotal}`,
+  );
   assert.equal(plan.selection.functionalUi.scope, "none");
   assert.equal(plan.requiredChecks.unit.required, true);
   assert.equal(plan.requiredChecks.functional.required, true);
@@ -260,7 +268,7 @@ test("agent-runtime change plans selected unit plus dynamic crash-sentinel shard
   assert.equal(plan.requiredChecks.health.required, false);
   assert.deepEqual(
     plan.audit.wouldSkipFunctionalFiles,
-    inventory.filter((path) => !smokeAndSentinels.includes(path)).sort(),
+    inventory.filter((path) => !smokeAndPrSentinels.includes(path)).sort(),
   );
   const outputs = githubOutputsFromPlan(plan);
   assert.equal(outputs.collect_coverage, "false");
@@ -300,7 +308,11 @@ test("packages/ports gracefully falls back to full unit (>40% dependents) while 
   assert.match(plan.selection.core.fallbackReason, /^exceeded-threshold:/);
   assert.equal(plan.selection.core.shardTotal, UNIT_SHARD_TOTAL);
   assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
-  assert.equal(plan.selection.functional.shardTotal, 4);
+  assert.ok(
+    plan.selection.functional.shardTotal >= 2 &&
+      plan.selection.functional.shardTotal <= 3,
+    `expected 2-3 functional shards, got ${plan.selection.functional.shardTotal}`,
+  );
   assert.equal(plan.requiredChecks.web.required, false);
   assert.equal(plan.requiredChecks.health.required, false);
 });
@@ -419,7 +431,11 @@ test("impact-map risk tags escalate within the bucket, never below it", () => {
   assert.ok(permissions.riskTags.includes("permissions"));
   assert.equal(permissions.selection.core.scope, "selected");
   assert.equal(permissions.selection.functional.scope, "smoke+risk-selected");
-  assert.equal(permissions.selection.functional.shardTotal, 4);
+  assert.ok(
+    permissions.selection.functional.shardTotal >= 2 &&
+      permissions.selection.functional.shardTotal <= 3,
+    `expected 2-3 functional shards, got ${permissions.selection.functional.shardTotal}`,
+  );
   assert.equal(permissions.selection.functionalUi.scope, "full");
 
   const plain = buildCiPlan(["packages/agent-runtime/src/model-decision.ts"]);
@@ -429,7 +445,10 @@ test("impact-map risk tags escalate within the bucket, never below it", () => {
 test("shard accounting uses dynamic shardTotal with zero notInShardWalk", () => {
   const plan = buildCiPlan(["packages/agent-runtime/src/agent-loop-driver.ts"]);
   const shardTotal = plan.selection.functional.shardTotal;
-  assert.equal(shardTotal, 4);
+  assert.ok(
+    shardTotal >= 2 && shardTotal <= 3,
+    `expected 2-3 functional shards, got ${shardTotal}`,
+  );
   const shards = plan.selection.functional.shards;
   assert.deepEqual(
     Object.keys(shards),
@@ -443,7 +462,7 @@ test("shard accounting uses dynamic shardTotal with zero notInShardWalk", () => 
     (sum, shard) => sum + shard.total,
     0,
   );
-  assert.equal(selectedInShards, smokeAndSentinels.length);
+  assert.equal(selectedInShards, smokeAndPrSentinels.length);
   assert.equal(
     totalInShards,
     selectedInShards + plan.audit.wouldSkipFunctionalFiles.length,
@@ -469,8 +488,9 @@ test("active summaries report dynamic shard counts and skipped lanes", () => {
   assert.match(overall, /policy digest/i);
   assert.match(overall, /Static profile/);
 
-  const shard = shardSummaryMarkdown(plan, 2, 4);
-  assert.match(shard, /functional shard 2\/4/);
+  const shardTotal = plan.selection.functional.shardTotal;
+  const shard = shardSummaryMarkdown(plan, 2, shardTotal);
+  assert.match(shard, new RegExp(`functional shard 2/${shardTotal}`));
   assert.match(shard, /this shard runs the selected files/i);
   assert.match(shard, /selected files for this shard: \*\*\d+\*\*/i);
 

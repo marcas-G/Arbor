@@ -47,7 +47,7 @@ test("resolveSelectionFiles supports dynamic functional shard totals", () => {
     "apps/single-workspace/src/runtime/scheduler.ts",
   ]);
   const riskTotal = riskPlan.selection.functional.shardTotal;
-  assert.ok(riskTotal >= 3 && riskTotal <= 4, `got ${riskTotal}`);
+  assert.ok(riskTotal >= 2 && riskTotal <= 3, `got ${riskTotal}`);
   const combined = [];
   for (let i = 1; i <= riskTotal; i += 1) {
     const part = resolveSelectionFiles(riskPlan, "functional", {

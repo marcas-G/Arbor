@@ -5,6 +5,7 @@ import {
   type AhProbeHit,
   recordAhProbeLine,
 } from "../support/ah-probe-line.js";
+import { expireExecutionLeaseAfterOwnerExitForQualification } from "../support/lease-qualification.js";
 import {
   type ProductionFixture,
   startProductionFixture,
@@ -90,6 +91,20 @@ describe("terminal Provider failure to SettlementProposed", () => {
       ]);
       expect(crashed.outputs).toEqual([]);
 
+      for (const lease of crashed.leases) {
+        const leaseExecutionId = (lease as { execution_id?: string })
+          .execution_id;
+        if (typeof leaseExecutionId === "string") {
+          await expireExecutionLeaseAfterOwnerExitForQualification({
+            databaseFile: fixture.databaseFile,
+            executionId: leaseExecutionId,
+            daemon: {
+              crash: fixture.crash,
+              snapshot: fixture.daemonProcessSnapshot,
+            },
+          });
+        }
+      }
       await fixture.restart();
       const recovered = await waitForPublic(
         async () => durableSnapshot(fixture.databaseFile),
@@ -197,6 +212,20 @@ describe("terminal Provider failure to SettlementProposed", () => {
       expect(crashed.outputs).toEqual([]);
       const providerCallsBeforeRestart = fixture.providerCalls.length;
 
+      for (const lease of crashed.leases) {
+        const leaseExecutionId = (lease as { execution_id?: string })
+          .execution_id;
+        if (typeof leaseExecutionId === "string") {
+          await expireExecutionLeaseAfterOwnerExitForQualification({
+            databaseFile: fixture.databaseFile,
+            executionId: leaseExecutionId,
+            daemon: {
+              crash: fixture.crash,
+              snapshot: fixture.daemonProcessSnapshot,
+            },
+          });
+        }
+      }
       await fixture.restart();
       let recovered: ReturnType<typeof durableSnapshot>;
       try {

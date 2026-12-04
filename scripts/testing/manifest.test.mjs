@@ -66,6 +66,20 @@ test("validator rejects missing files and duplicates within a profile group", ()
   );
 });
 
+test("validator rejects prCrashSentinels entries outside crashSentinels", () => {
+  const invalid = structuredClone(manifest);
+  invalid.groups.prCrashSentinels.push(
+    "tests/functional/process/human-steer.functional.test.ts",
+  );
+  const result = validateManifest(invalid);
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.errors.some((error) =>
+      error.includes("prCrashSentinels must be a subset of crashSentinels"),
+    ),
+  );
+});
+
 test("manifest paths must be POSIX repository-relative file paths", () => {
   for (const path of [
     "",

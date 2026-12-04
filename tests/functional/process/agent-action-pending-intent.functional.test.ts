@@ -9,6 +9,7 @@ import {
   type AhProbeHit,
   recordAhProbeLine,
 } from "../support/ah-probe-line.js";
+import { expireExecutionLeaseAfterOwnerExitForQualification } from "../support/lease-qualification.js";
 import { startProductionFixture } from "../support/production-fixture.js";
 import {
   createFunctionalProject,
@@ -265,10 +266,24 @@ describe("AgentLoop and P4 tool intent process crash", () => {
         // redispatch the same Open Work under the selected probe.
         await fixture.crash();
         // A Work execution may have acquired its normal 30-second lease just
-        // before the seed daemon stopped. Recovery is intentionally fenced
-        // until that lease expires; wait for the durable takeover window
-        // instead of treating the live old-generation lease as a test failure.
-        await new Promise((resolveWait) => setTimeout(resolveWait, 31_000));
+        // before the seed daemon stopped. Expire any exited-owner lease via
+        // the qualification CAS (preserving owner/generation so the restarted
+        // daemon still runs real LeaseService.acquire takeover) instead of
+        // sleeping 31 seconds per scenario.
+        for (const lease of durableSnapshot(fixture.databaseFile).leases) {
+          const leaseExecutionId = (lease as { execution_id?: string })
+            .execution_id;
+          if (typeof leaseExecutionId === "string") {
+            await expireExecutionLeaseAfterOwnerExitForQualification({
+              databaseFile: fixture.databaseFile,
+              executionId: leaseExecutionId,
+              daemon: {
+                crash: fixture.crash,
+                snapshot: fixture.daemonProcessSnapshot,
+              },
+            });
+          }
+        }
         pendingIntentProbeState.activePhase = "seed-daemon-exited";
         const fixturePhase = fixturePhases.get(fixture);
         if (fixturePhase !== undefined)
@@ -279,7 +294,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
           entry: crashChild,
           daemonEnvironment: {
             ARBOR_AH_BOUNDARY: boundary,
-            ARBOR_TICK_INTERVAL_MS: "1000",
+            ARBOR_TICK_INTERVAL_MS: "100",
           },
         });
         pendingIntentProbeState.activePhase = "probe-daemon-ready";
@@ -492,6 +507,23 @@ describe("AgentLoop and P4 tool intent process crash", () => {
         pendingIntentProbeState.activePhase = "recovery-daemon-start";
         if (fixturePhase !== undefined)
           fixturePhase.phase = "recovery-daemon-start";
+        if (
+          hit?.executionId !== undefined &&
+          crashed.leases.some(
+            (lease) =>
+              (lease as { execution_id?: string }).execution_id ===
+              hit.executionId,
+          )
+        ) {
+          await expireExecutionLeaseAfterOwnerExitForQualification({
+            databaseFile: fixture.databaseFile,
+            executionId: hit.executionId,
+            daemon: {
+              crash: fixture.crash,
+              snapshot: fixture.daemonProcessSnapshot,
+            },
+          });
+        }
         await fixture.restart();
         pendingIntentProbeState.activePhase = "recovery-daemon-ready";
         if (fixturePhase !== undefined)
