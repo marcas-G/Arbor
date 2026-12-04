@@ -58,6 +58,17 @@ export const collectConvergenceTelemetry = (databaseFile, rootWorkspaceId) => {
       )
       .all();
 
+    let workWaits = [];
+    try {
+      workWaits = db
+        .prepare(
+          "SELECT work_id, wait_mode, conditions_json, registered_at FROM work_waits ORDER BY registered_at ASC",
+        )
+        .all();
+    } catch {
+      workWaits = [];
+    }
+
     const inboxRows = db
       .prepare(
         "SELECT workspace_id, entry_key, kind, summary, admitted_at, consumed_at FROM inbox_entries ORDER BY admitted_at ASC",
@@ -267,6 +278,12 @@ export const collectConvergenceTelemetry = (databaseFile, rootWorkspaceId) => {
         objectivePreview: String(w.objective ?? "").slice(0, 140),
       })),
       blockers: blockerSummaries,
+      workWaits: workWaits.map((w) => ({
+        workId: w.work_id,
+        waitMode: w.wait_mode,
+        conditions: safeJsonParse(w.conditions_json) ?? w.conditions_json,
+        registeredAt: w.registered_at,
+      })),
       acceptances: acceptances.map((a) => ({
         acceptanceId: a.acceptance_id,
         workId: a.work_id,

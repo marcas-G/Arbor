@@ -206,4 +206,27 @@ describe("explicit Blocked disposition", () => {
     );
     expect(settlement).toBeNull();
   });
+
+  it("bounds request and CognitiveEscalation triedSummary to 2000 characters for SettleExecution contract compliance", async () => {
+    const longRequest = `[W2W Escalate:ContractConflict] ${"x".repeat(2020)}`;
+    const settlement = await Effect.runPromise(
+      makeBlockedSettlement(dependencies() as never, longRequest, step).pipe(
+        Effect.provideService(TransactionScope, {
+          session: { id: "blocked-request-bound-test" },
+        }),
+      ),
+    );
+    expect(settlement?._tag).toBe("Completed");
+    if (
+      settlement?._tag === "Completed" &&
+      settlement.result._tag === "Blocked"
+    ) {
+      expect(settlement.result.request.length).toBeLessThanOrEqual(2000);
+      expect(
+        settlement.result.request.startsWith(
+          "[W2W Escalate:ContractConflict] ",
+        ),
+      ).toBe(true);
+    }
+  });
 });

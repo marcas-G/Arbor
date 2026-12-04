@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -405,7 +406,9 @@ const readDaemonStateSnapshot = (databaseFile) => {
       )
       .all();
     const works = db
-      .prepare("SELECT work_id, workspace_id, lifecycle, revision FROM works")
+      .prepare(
+        "SELECT work_id, workspace_id, lifecycle, revision, objective FROM works",
+      )
       .all();
     const activeExecs = db
       .prepare(
@@ -414,7 +417,14 @@ const readDaemonStateSnapshot = (databaseFile) => {
       .all();
     const openVerifs = db
       .prepare(
-        "SELECT verification_id, work_id FROM verifications WHERE state = 'Open'",
+        `SELECT v.verification_id, v.work_id,
+          EXISTS (
+            SELECT 1 FROM executions e
+            WHERE e.workspace_id = v.owner_workspace_id
+              AND e.binding_kind = 'execution_bound'
+              AND e.settled_at IS NULL
+          ) AS has_active_verifier
+         FROM verifications v WHERE v.state = 'Open'`,
       )
       .all();
     const unconsumedInbox = db
@@ -434,7 +444,7 @@ const readDaemonStateSnapshot = (databaseFile) => {
       .all();
     const passedVerifs = db
       .prepare(
-        "SELECT work_id FROM verifications WHERE state = 'Concluded' AND verdict = 'Pass'",
+        "SELECT verification_id, work_id, target_work_revision FROM verifications WHERE state = 'Concluded' AND verdict = 'Pass'",
       )
       .all();
     return {
@@ -446,6 +456,7 @@ const readDaemonStateSnapshot = (databaseFile) => {
       acceptances,
       openBlockers,
       passedWorkIds: passedVerifs.map((v) => v.work_id),
+      passedVerifications: passedVerifs,
     };
   } finally {
     db.close();
@@ -527,6 +538,25 @@ export const runArborDaemonUntil = async (input) => {
             repoDir: input.repoDir,
             deployment,
           }),
+        acceptRootWork: (opts) =>
+          executeCommand({
+            commandType: "AcceptWorkOutcome",
+            projectId: runtime.projectId,
+            actor: evalHuman,
+            payload: {
+              acceptanceId: newId("acc"),
+              workId: parse(WorkId)(opts.workId),
+              targetWorkRevision: Number(opts.targetWorkRevision),
+              verificationId: opts.verificationId,
+            },
+            submissionContext: { _tag: "External", principal: evalHuman },
+            authority: {
+              _tag: "AcceptanceAuthority",
+              targetWorkspaceId: runtime.rootWorkspaceId,
+              workId: parse(WorkId)(opts.workId),
+              verificationId: opts.verificationId,
+            },
+          }),
       };
 
       const setupOutput = input.setup ? yield* input.setup(ctx) : undefined;
@@ -579,21 +609,27 @@ export const runArborDaemonUntil = async (input) => {
         }
         dispatchTicks += 1;
         ticks = dispatchTicks;
+        const onlyEscalatedOrphansOpen =
+          snapAfter.openVerifs.length > 0 &&
+          snapAfter.openVerifs.every((v) => !v.has_active_verifier);
         const nothingRunning =
           snapAfter.activeExecs.length === 0 &&
-          snapAfter.openVerifs.length === 0 &&
+          (snapAfter.openVerifs.length === 0 || onlyEscalatedOrphansOpen) &&
           snapAfter.unconsumedInbox.length === 0;
         const allWorksSettledOrBlocked =
           snapAfter.works.length > 0 &&
           snapAfter.works.every(
             (w) =>
               w.lifecycle !== "Open" ||
-              snapAfter.openBlockers.some((b) => b.work_id === w.work_id),
+              snapAfter.openBlockers.some((b) => b.work_id === w.work_id) ||
+              onlyEscalatedOrphansOpen,
           );
         if (nothingRunning && allWorksSettledOrBlocked) {
           quiescentTicks += 1;
           if (quiescentTicks >= 2) {
-            stopReason = "quiescent";
+            stopReason = onlyEscalatedOrphansOpen
+              ? "escalated_quiescent"
+              : "quiescent";
             break;
           }
         } else {

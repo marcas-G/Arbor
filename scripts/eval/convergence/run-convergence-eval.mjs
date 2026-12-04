@@ -13,6 +13,7 @@ import {
 } from "./daemon-driver.mjs";
 import { prepareExp3, prepareExp4 } from "./fixtures-hierarchy-leverage.mjs";
 import { prepareExp1, prepareExp2 } from "./fixtures-isolation-trial.mjs";
+import { runExp5, runExp6 } from "./run-deep-experiments.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const workBaseDir = join(repoRoot, ".test-results", "eval-workspaces");
@@ -570,6 +571,33 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     writeFileSync(
       join(outDir, "exp4.json"),
       JSON.stringify(results.exp4, null, 2),
+    );
+  }
+
+  if (expArg === "all" || expArg === "deep" || expArg === "5") {
+    if (expArg === "deep" || expArg === "5") {
+      results.exp5 = await runExp5(
+        providerConfig,
+        armArg,
+        workBaseDir,
+        gradeBaseDir,
+      );
+      writeFileSync(
+        join(outDir, "exp5.json"),
+        JSON.stringify(results.exp5, null, 2),
+      );
+    }
+  }
+  if (expArg === "deep" || expArg === "6") {
+    results.exp6 = await runExp6(
+      providerConfig,
+      armArg,
+      workBaseDir,
+      gradeBaseDir,
+    );
+    writeFileSync(
+      join(outDir, "exp6.json"),
+      JSON.stringify(results.exp6, null, 2),
     );
   }
 

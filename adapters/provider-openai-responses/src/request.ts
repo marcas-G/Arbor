@@ -55,6 +55,7 @@ export interface ResponsesReasoningWireItem {
   readonly id: string;
   readonly encrypted_content?: string;
   readonly summary?: ReadonlyArray<unknown>;
+  readonly content?: ReadonlyArray<unknown>;
 }
 
 export const parseResponsesReasoningAttachment = (
@@ -102,7 +103,9 @@ export const parseResponsesReasoningAttachment = (
         : undefined;
     const summary = Array.isArray(record.summary) ? record.summary : undefined;
     const hasSummary = summary !== undefined && summary.length > 0;
-    if (encryptedContent === undefined && !hasSummary) {
+    const content = Array.isArray(record.content) ? record.content : undefined;
+    const hasContent = content !== undefined && content.length > 0;
+    if (encryptedContent === undefined && !hasSummary && !hasContent) {
       throw new OpenAIResponsesSdkError(
         400,
         "portable_reasoning_attachment_malformed",
@@ -115,6 +118,7 @@ export const parseResponsesReasoningAttachment = (
         ? { encrypted_content: encryptedContent }
         : {}),
       ...(summary !== undefined ? { summary } : {}),
+      ...(hasContent ? { content } : {}),
     });
   }
   return parsedItems;
