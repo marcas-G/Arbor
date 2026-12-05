@@ -2,16 +2,10 @@ import {
   planSubmittedDecisionStopClose,
   reconstructSubmittedDecisionStopCloseActions,
 } from "@arbor/agent-runtime";
-import {
-  CommandGateway,
-  type CommandRejection,
-  semanticRequestFingerprint,
-  type VerifiedRuntimeCommandAuthority,
-} from "@arbor/application";
+import { CommandGateway } from "@arbor/application";
 import type {
-  CommandSubmissionContext,
   ExecutionId,
-  LeaseGeneration,
+  ExecutionSettlement,
   Principal,
   WakeReason,
 } from "@arbor/domain";
@@ -51,7 +45,26 @@ import {
   renewLeaseOnce,
 } from "./execution/lease.js";
 import { checkExecutionPolicyBeforeDispatch } from "./execution/pre-dispatch-policy.js";
+import {
+  type ExecutionSettlementQualificationProbe,
+  settleExecutionAndReleaseLease,
+} from "./execution/settle-execution.js";
 import { recordSubmittedDecisionBindingFailure } from "./submitted-decision-binding-failure.js";
+
+export type { ExecutionSettlementQualificationProbe } from "./execution/settle-execution.js";
+
+export const DEFAULT_MAX_EXECUTION_LEASE_GENERATIONS = 12;
+
+export interface RunExecutionOptions {
+  readonly maxLeaseGenerations?: number | undefined;
+}
+
+const resolveMaxExecutionLeaseGenerations = (
+  value: number | undefined,
+): number =>
+  typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : DEFAULT_MAX_EXECUTION_LEASE_GENERATIONS;
 
 export {
   type ExecutionLeaseQualificationProbe,
@@ -63,29 +76,6 @@ export {
   STOP_REQUEST_POLL_INTERVAL_MS,
   stopRequestLoop,
 } from "./execution/lease.js";
-
-/** Test-only process-local seam. Production composition leaves it absent. */
-export type ExecutionSettlementQualificationProbe = (
-  event:
-    | {
-        readonly boundary:
-          | "AH12BeforeSettleGatewaySubmission"
-          | "AH12AfterSettleCommandCommit";
-        readonly executionId: ExecutionId;
-        readonly fencingGeneration: LeaseGeneration;
-        readonly commandId: string;
-      }
-    | {
-        readonly boundary:
-          | "AH10BeforeSubmittedDecisionBindingFactCommit"
-          | "AH10AfterSubmittedDecisionBindingFactCommit";
-        readonly executionId: ExecutionId;
-        readonly fencingGeneration: LeaseGeneration;
-        readonly providerTurnId: string;
-        readonly logicalActionId: string;
-        readonly failureCode: string;
-      },
-) => Promise<void>;
 
 /**
  * Orchestration: durable admission already exists; dispatch, acquire a lease,
@@ -99,6 +89,7 @@ export const runExecution = (
   renewIntervalMs: number = LEASE_RENEW_INTERVAL_MS,
   qualificationProbe?: ExecutionSettlementQualificationProbe,
   leaseQualificationProbe?: ExecutionLeaseQualificationProbe,
+  options?: RunExecutionOptions,
 ) =>
   Effect.gen(function* () {
     const tx = yield* TransactionPort;
@@ -201,6 +192,30 @@ export const runExecution = (
       clock,
       leaseQualificationProbe,
     );
+    const maxLeaseGenerations = resolveMaxExecutionLeaseGenerations(
+      options?.maxLeaseGenerations,
+    );
+    if (Number(lease.generation) > maxLeaseGenerations) {
+      const settlement: ExecutionSettlement = {
+        _tag: "Failed",
+        failure: {
+          _tag: "ExecutionFailure",
+          reason: `ExecutionLeaseTakeoverLimitExceeded: lease generation ${String(lease.generation)} exceeded ceiling ${String(maxLeaseGenerations)} without settling`,
+        },
+      };
+      return yield* settleExecutionAndReleaseLease({
+        execution: execution.value,
+        executionId,
+        lease,
+        principal,
+        settlement,
+        gateway,
+        clock,
+        tx,
+        leases,
+        ...(qualificationProbe === undefined ? {} : { qualificationProbe }),
+      });
+    }
     const submittedDecisionEpisode = executionEpisode(execution.value);
     const submittedDecisionStopRecovery =
       execution.value.stopRequestedAt !== null &&
@@ -696,90 +711,16 @@ export const runExecution = (
         .pipe(Effect.ignore);
       return { _tag: "RecoveryBlocked" as const };
     }
-    const settlement = outcome;
-    const settledAt = yield* clock.now();
-
-    const payload = {
+    return yield* settleExecutionAndReleaseLease({
+      execution: execution.value,
       executionId,
-      settlement,
-      expectedFencingGeneration: lease.generation as LeaseGeneration,
-    };
-    const commandId = `cmd_settle_${executionId}_${lease.generation}` as never;
-    const authority: VerifiedRuntimeCommandAuthority = {
-      _tag: "SettleExecutionAuthority",
-      submissionOrigin: "ExecutionOrigin",
+      lease,
       principal,
-      commandId,
-      semanticRequestFingerprint: semanticRequestFingerprint({
-        commandType: "SettleExecution",
-        projectId: execution.value.projectId,
-        actor: principal as never,
-        schemaVersion: "1",
-        payload,
-      }),
-      projectId: execution.value.projectId,
-      commandKind: "SettleExecution",
-      executionId,
-      fencingGeneration: lease.generation,
-    };
-    const context: CommandSubmissionContext = {
-      _tag: "ExecutionOrigin",
-      principal,
-      executionId,
-      fencingGeneration: lease.generation,
-      workerId: lease.workerId,
-      workerIncarnationId: lease.workerIncarnationId,
-    };
-    if (qualificationProbe !== undefined) {
-      yield* Effect.promise(() =>
-        qualificationProbe({
-          boundary: "AH12BeforeSettleGatewaySubmission",
-          executionId,
-          fencingGeneration: lease.generation,
-          commandId,
-        }),
-      );
-    }
-    const receipt = yield* gateway.execute(
-      {
-        commandType: "SettleExecution",
-        commandId,
-        projectId: execution.value.projectId,
-        actor: principal as never,
-        issuedAt: settledAt,
-        payload,
-      },
-      context,
-      authority,
-    );
-    if (qualificationProbe !== undefined) {
-      yield* Effect.promise(() =>
-        qualificationProbe({
-          boundary: "AH12AfterSettleCommandCommit",
-          executionId,
-          fencingGeneration: lease.generation,
-          commandId,
-        }),
-      );
-    }
-    if (receipt.resolution._tag === "TerminalRejected") {
-      const rejection: CommandRejection = receipt.resolution.error;
-      return yield* Effect.fail(rejection);
-    }
-    // P9 `03` §1 soft release: worker-initiated CAS deleting the live lease
-    // row's liveness. Release never settles the Execution and never changes
-    // Work lifecycle (DID §6A.6); lazy invalidation remains the only
-    // lease-expiry authority — a failed release is a lost optimization, not
-    // a correctness failure.
-    yield* tx
-      .transact(
-        leases.release(
-          executionId,
-          lease.workerId,
-          lease.workerIncarnationId,
-          lease.generation,
-        ),
-      )
-      .pipe(Effect.ignore);
-    return settlement;
+      settlement: outcome,
+      gateway,
+      clock,
+      tx,
+      leases,
+      ...(qualificationProbe === undefined ? {} : { qualificationProbe }),
+    });
   });

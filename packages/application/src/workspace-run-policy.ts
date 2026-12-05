@@ -198,6 +198,9 @@ const categoryFromFailureReason = (
   reasonText: string,
 ): UnifiedRunFailureCategory => {
   const reason = reasonText.toLowerCase();
+  if (reason.includes("executionleasetakeoverlimitexceeded")) {
+    return "UnknownFailure";
+  }
   if (
     reason.includes("authentication") ||
     reason.includes("invalid_api_key") ||

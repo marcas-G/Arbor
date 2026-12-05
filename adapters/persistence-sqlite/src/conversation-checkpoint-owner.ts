@@ -48,6 +48,9 @@ interface CurrentConversationRow {
   readonly episode_ref: string;
   readonly episode_revision: number;
   readonly session_id: string;
+  readonly execution_settled_at: string | null;
+  readonly project_match_id: string | null;
+  readonly workspace_match_id: string | null;
   readonly worker_id: string | null;
   readonly worker_incarnation_id: string | null;
   readonly generation: number | null;
@@ -264,7 +267,10 @@ export const ConversationCheckpointStoreLive: Layer.Layer<
           sql.unsafe<CurrentConversationRow>(
             `SELECT e.execution_id, e.project_id, e.workspace_id,
                     e.episode_kind, e.episode_ref, e.episode_revision,
-                    e.session_id, l.worker_id, l.worker_incarnation_id,
+                    e.session_id, e.settled_at AS execution_settled_at,
+                    p.project_id AS project_match_id,
+                    w.workspace_id AS workspace_match_id,
+                    l.worker_id, l.worker_incarnation_id,
                     l.generation, l.expires_at,
                     e.settlement_json AS execution_settlement_json,
                     j.state AS job_state,
@@ -275,24 +281,23 @@ export const ConversationCheckpointStoreLive: Layer.Layer<
                     a.attempt_no, a.settled_at AS attempt_settled_at,
                     a.settlement_kind AS attempt_settlement_kind,
                     a.retry_decision_json AS attempt_retry_decision_json
-               FROM executions e
-               JOIN execution_leases l ON l.execution_id = e.execution_id
-               JOIN projects p ON p.project_id = e.project_id
+               FROM execution_leases l
+               JOIN executions e ON e.execution_id = l.execution_id
+               LEFT JOIN projects p ON p.project_id = e.project_id
+               LEFT JOIN workspaces w
+                 ON w.workspace_id = e.workspace_id
+                AND w.project_id = e.project_id
                LEFT JOIN conversation_response_jobs j
                  ON j.message_id = e.episode_ref
                LEFT JOIN conversation_attempts a
                  ON a.message_id = j.message_id
                 AND a.attempt_no = j.next_attempt_no - 1
                 AND a.execution_id = e.execution_id
-              WHERE e.execution_id = ? AND p.root_workspace_id = ?
-                AND e.workspace_id = ? AND e.episode_kind = 'ConversationResponseEpisode'
-                AND e.settled_at IS NULL AND l.worker_id = ?
+              WHERE l.execution_id = ? AND l.worker_id = ?
                 AND l.worker_incarnation_id = ? AND l.generation = ?
                 AND l.expires_at > ?`,
             [
               fence.executionId,
-              rootWorkspaceId,
-              rootWorkspaceId,
               fence.workerId,
               fence.workerIncarnationId,
               fence.fencingGeneration,
@@ -308,6 +313,11 @@ export const ConversationCheckpointStoreLive: Layer.Layer<
         };
         if (row === undefined) return yield* Effect.fail(rejected);
         if (
+          row.project_match_id === null ||
+          row.workspace_match_id === null ||
+          row.workspace_id !== rootWorkspaceId ||
+          row.episode_kind !== "ConversationResponseEpisode" ||
+          row.execution_settled_at !== null ||
           row.job_state !== "Running" ||
           row.job_project_id !== row.project_id ||
           row.job_root_workspace_id !== rootWorkspaceId ||
@@ -321,7 +331,7 @@ export const ConversationCheckpointStoreLive: Layer.Layer<
           row.attempt_retry_decision_json !== null ||
           row.execution_settlement_json !== null
         ) {
-          return yield* Effect.fail(conflict("FenceOwnerMismatch"));
+          return yield* Effect.fail(conflict("InvalidConversationBinding"));
         }
         if (
           expectedManifest !== undefined &&
