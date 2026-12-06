@@ -80,7 +80,7 @@
     "test:reachability": "node --test scripts/governance/analyze-reachability.test.mjs"
   },
   "devDependencies": {
-    "@babel/parser": "7.29.15",
+    "@babel/parser": "7.29.17",
     "@biomejs/biome": "2.5.14",
     "@effect/vitest": "4.0.0-rc.115",
     "@playwright/test": "1.63.0",
@@ -88,7 +88,7 @@
     "@vitest/coverage-v8": "5.0.3",
     "effect": "4.0.0-rc.115",
     "jscpd": "5.4.3",
-    "knip": "^6.49.0",
+    "knip": "^6.51.0",
     "rev-dep": "3.4.0",
     "typescript": "7.0.2",
     "vitest": "5.0.3"
