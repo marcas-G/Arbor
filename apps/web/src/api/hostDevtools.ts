@@ -1,28 +1,29 @@
 /**
  * Controlled local host surfaces (TR-WPU-V1 §2.2):
- * - `/host-preview`: read/toggle isolated 127.0.0.1 sandbox web preview mapping
+ * - `/api/v1/workspaces/:workspaceId/preview`: read/toggle isolated 127.0.0.1 sandbox web preview mapping
  * - `/api/v1/maintenance/*`: SQLite + .blobs backup inventory, manual snapshot, missing-blob scan/recover, and manual version check
  *
  * Domain state mutations continue to go exclusively through `POST /commands`.
  */
 import type { Problem } from "@arbor/api-contracts";
+import {
+  extractProjectedPreviewPorts,
+  fetchHostPreviewStatus,
+  type HostPreviewStatusDto,
+  type SandboxPreviewPortEntry,
+  sanitizeLoopbackPreviewUrl,
+  toggleHostPreviewPort,
+} from "./hostPreview.js";
 import type { ViewFetchOptions, ViewOutcome } from "./transport.js";
 
-export interface SandboxPreviewPortEntry {
-  readonly internalPort: number;
-  readonly protocol?: "http" | "https" | undefined;
-  readonly label?: string | undefined;
-  readonly enabled: boolean;
-  readonly isolatedOriginUrl: string | null;
-  readonly hmrSupported?: boolean | undefined;
-  readonly stoppedWithExecution?: boolean | undefined;
-}
-
-export interface HostPreviewStatusDto {
-  readonly endpointMounted: boolean;
-  readonly workspaceId: string;
-  readonly ports: ReadonlyArray<SandboxPreviewPortEntry>;
-}
+export {
+  extractProjectedPreviewPorts,
+  fetchHostPreviewStatus,
+  type HostPreviewStatusDto,
+  type SandboxPreviewPortEntry,
+  sanitizeLoopbackPreviewUrl,
+  toggleHostPreviewPort,
+};
 
 export type HostBackupKind = "automatic" | "manual";
 
@@ -128,92 +129,6 @@ const isProblem = (value: unknown): value is Problem =>
     value.retryDisposition === "non-retryable") &&
   isRecord(value.safeDetails);
 
-/**
- * Security guardrail (Q-012): local preview links may ONLY point to an isolated
- * loopback origin (`127.0.0.1`, `localhost`, or `*.localhost`) over HTTP(S).
- * LAN addresses, external hosts, and `javascript:`/`data:` URIs are rejected.
- */
-export const sanitizeLoopbackPreviewUrl = (raw: unknown): string | null => {
-  if (typeof raw !== "string" || raw.trim().length === 0) {
-    return null;
-  }
-  try {
-    const parsed = new URL(raw.trim());
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return null;
-    }
-    const host = parsed.hostname.toLowerCase();
-    const isLoopback =
-      host === "127.0.0.1" ||
-      host === "localhost" ||
-      host.endsWith(".localhost");
-    return isLoopback ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
-};
-
-const parsePortEntry = (raw: unknown): SandboxPreviewPortEntry | null => {
-  if (!isRecord(raw)) {
-    return null;
-  }
-  const portNum =
-    typeof raw.internalPort === "number"
-      ? raw.internalPort
-      : typeof raw.port === "number"
-        ? raw.port
-        : null;
-  if (
-    portNum === null ||
-    !Number.isInteger(portNum) ||
-    portNum < 1 ||
-    portNum > 65535
-  ) {
-    return null;
-  }
-  return {
-    internalPort: portNum,
-    protocol: raw.protocol === "https" ? "https" : "http",
-    ...(typeof raw.label === "string" && raw.label.trim().length > 0
-      ? { label: raw.label.trim() }
-      : {}),
-    enabled: raw.enabled === true,
-    isolatedOriginUrl:
-      typeof raw.isolatedOriginUrl === "string"
-        ? raw.isolatedOriginUrl
-        : typeof raw.previewUrl === "string"
-          ? raw.previewUrl
-          : null,
-    hmrSupported: raw.hmrSupported !== false,
-    stoppedWithExecution: raw.stoppedWithExecution === true,
-  };
-};
-
-/**
- * Safely reads optional projected sandbox web service ports from a
- * WorkspaceDetailRes or TreeViewNode DTO without assuming non-frozen fields.
- */
-export const extractProjectedPreviewPorts = (
-  dto: unknown,
-): ReadonlyArray<SandboxPreviewPortEntry> => {
-  if (!isRecord(dto)) {
-    return [];
-  }
-  const directCandidates = [
-    dto.previewPorts,
-    dto.sandboxWebServices,
-    isRecord(dto.localPreview) ? dto.localPreview.ports : undefined,
-  ];
-  for (const candidate of directCandidates) {
-    if (Array.isArray(candidate)) {
-      return candidate
-        .map(parsePortEntry)
-        .filter((item): item is SandboxPreviewPortEntry => item !== null);
-    }
-  }
-  return [];
-};
-
 const authHeaders = (
   token: string | null,
   jsonBody = false,
@@ -256,137 +171,6 @@ const unwrapEnvelopeBody = (
   return {
     kind: "problem",
     problem: hostProblem(invalidResponseCode),
-  };
-};
-
-export const fetchHostPreviewStatus = async (
-  projectId: string,
-  workspaceId: string,
-  options: ViewFetchOptions,
-): Promise<ViewOutcome<HostPreviewStatusDto>> => {
-  const query = new URLSearchParams({ projectId, workspaceId }).toString();
-  let response: Response;
-  try {
-    response = await fetch(`/host-preview?${query}`, {
-      headers: authHeaders(options.token),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
-      throw error;
-    }
-    return { ok: false, problem: hostProblem("host-preview/fetch-failed") };
-  }
-  if (isSpaHtmlResponse(response)) {
-    return {
-      ok: true,
-      dto: { endpointMounted: false, workspaceId, ports: [] },
-    };
-  }
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    return { ok: false, problem: hostProblem("host-preview/non-json-body") };
-  }
-  if (isUnsupportedDaemonRoute(response, parsed)) {
-    return {
-      ok: true,
-      dto: { endpointMounted: false, workspaceId, ports: [] },
-    };
-  }
-  const unwrapped = unwrapEnvelopeBody(
-    parsed,
-    response.status,
-    options,
-    "host-preview:unauthenticated",
-    "host-preview:invalid-response",
-  );
-  if (unwrapped.kind === "problem") {
-    return { ok: false, problem: unwrapped.problem };
-  }
-  const rawPorts = Array.isArray(unwrapped.body.ports)
-    ? unwrapped.body.ports
-    : null;
-  if (rawPorts === null) {
-    return {
-      ok: true,
-      dto: { endpointMounted: false, workspaceId, ports: [] },
-    };
-  }
-  return {
-    ok: true,
-    dto: {
-      endpointMounted: true,
-      workspaceId,
-      ports: rawPorts
-        .map(parsePortEntry)
-        .filter((entry): entry is SandboxPreviewPortEntry => entry !== null),
-    },
-  };
-};
-
-export const toggleHostPreviewPort = async (
-  request: {
-    readonly projectId: string;
-    readonly workspaceId: string;
-    readonly internalPort: number;
-    readonly enabled: boolean;
-  },
-  options: ViewFetchOptions,
-): Promise<ViewOutcome<HostPreviewStatusDto>> => {
-  let response: Response;
-  try {
-    response = await fetch("/host-preview", {
-      method: "POST",
-      headers: authHeaders(options.token, true),
-      body: JSON.stringify(request),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
-      throw error;
-    }
-    return { ok: false, problem: hostProblem("host-preview/toggle-failed") };
-  }
-  if (response.status === 404) {
-    return {
-      ok: true,
-      dto: {
-        endpointMounted: false,
-        workspaceId: request.workspaceId,
-        ports: [],
-      },
-    };
-  }
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    return { ok: false, problem: hostProblem("host-preview/non-json-body") };
-  }
-  const unwrapped = unwrapEnvelopeBody(
-    parsed,
-    response.status,
-    options,
-    "host-preview:unauthenticated",
-    "host-preview:invalid-response",
-  );
-  if (unwrapped.kind === "problem") {
-    return { ok: false, problem: unwrapped.problem };
-  }
-  const rawPorts = Array.isArray(unwrapped.body.ports)
-    ? unwrapped.body.ports
-    : [];
-  return {
-    ok: true,
-    dto: {
-      endpointMounted: true,
-      workspaceId: request.workspaceId,
-      ports: rawPorts
-        .map(parsePortEntry)
-        .filter((entry): entry is SandboxPreviewPortEntry => entry !== null),
-    },
   };
 };
 

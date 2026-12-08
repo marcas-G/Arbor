@@ -25,6 +25,15 @@ import type {
 import type { Effect } from "effect";
 import type { AgentLoopQualificationProbe } from "../qualification-probe.js";
 
+export interface WorkspaceSessionActionDirective {
+  readonly epoch: number;
+  readonly action: "clear" | "compact";
+  readonly checkpointRef: string;
+  readonly focusHint?: string;
+  readonly cutoffMessageId?: string;
+  readonly cutoffCreatedAt?: string;
+}
+
 export interface ModelDecisionOptions {
   readonly cancellationSignal?: ProviderCancellationSignal;
   readonly secretRef?: SecretRef;
@@ -36,10 +45,13 @@ export interface ModelDecisionOptions {
     | undefined;
   readonly qualificationProbe?: AgentLoopQualificationProbe;
   /** Optional loader for target-workspace instruction files (`AGENTS.md`,
-   * `CLAUDE.md`, `.arbor/rules/*.md`) compiled at A5 (`Soft`). */
+   * `CLAUDE.md`, `MEMORY.md`, `.arbor/rules/*.md`) compiled at A5 (`Soft`). */
   readonly loadProjectInstructions?: (
     workspaceId: Execution["workspaceId"],
   ) => Effect.Effect<ReadonlyArray<ProjectInstructionDocument>>;
+  readonly loadWorkspaceSessionAction?: (
+    workspaceId: Execution["workspaceId"],
+  ) => WorkspaceSessionActionDirective | undefined;
   /** Exact P4 recovery candidate selected from a bound NotAdmitted invocation.
    * It permits replaying its persisted ProviderTurn before its successor. */
   readonly resumeExactActionStepIdentity?: {

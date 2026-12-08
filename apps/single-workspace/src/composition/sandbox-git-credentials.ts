@@ -1,5 +1,5 @@
 import type { makeBlobStorePortLive } from "@arbor/blob-local";
-import type { ProjectId } from "@arbor/domain";
+import { type ProjectId, parse, WorkspaceId } from "@arbor/domain";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { BlobStorePort } from "@arbor/ports";
 import { makeNativePosixSandboxProcessPort } from "@arbor/sandbox-native-posix";
@@ -181,6 +181,30 @@ export const createProjectGitCredentialConfig = async (input: {
   };
 };
 
+const resolveExecutionWorkspaceId = async (
+  sql: SqlClientService | undefined,
+  executionId: unknown,
+): Promise<WorkspaceId | undefined> => {
+  if (sql === undefined || executionId === undefined) return undefined;
+  try {
+    const rows = await Effect.runPromise(
+      withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{ readonly workspace_id: string }>(
+          "SELECT workspace_id FROM executions WHERE execution_id = ? LIMIT 1",
+          [String(executionId)],
+        ),
+      ),
+    );
+    const raw = rows[0]?.workspace_id;
+    return typeof raw === "string" && raw.length > 0
+      ? parse(WorkspaceId)(raw)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 export const buildNativePosixSandboxPort = (
   config: SingleWorkspaceConfig,
   blobStore: ReturnType<typeof makeBlobStorePortLive>,
@@ -207,10 +231,22 @@ export const buildNativePosixSandboxPort = (
             : undefined,
         sql,
       });
-      return openNetworkProxyBrokerV2(
-        networkPolicy,
-        gitCredentials === undefined ? {} : { gitCredentials },
-      );
+      const bridgeRegistry = config.resolvePreviewBridge?.();
+      const workspaceId =
+        bridgeRegistry !== undefined
+          ? await resolveExecutionWorkspaceId(sql, context?.executionId)
+          : undefined;
+      return openNetworkProxyBrokerV2(networkPolicy, {
+        ...(gitCredentials === undefined ? {} : { gitCredentials }),
+        ...(bridgeRegistry !== undefined && workspaceId !== undefined
+          ? {
+              previewBridge: {
+                registerControl: (socketPath) =>
+                  bridgeRegistry.registerControl(workspaceId, socketPath),
+              },
+            }
+          : {}),
+      });
     },
     linuxProbe: () =>
       probeInstalledLinuxSandbox(config.trustedHostConfigurationSource),

@@ -55,18 +55,38 @@ export async function resolveSlashCommandDispatch(input: {
       intent.focusHint,
       input.token,
     );
+    if (res !== null) {
+      const hintText =
+        typeof res.focusHint === "string" && res.focusHint.trim().length > 0
+          ? input.locale === "en"
+            ? ` (focus: ${res.focusHint.trim()})`
+            : `（焦点：${res.focusHint.trim()}）`
+          : "";
+      const localized =
+        res.action === "clear"
+          ? input.locale === "en"
+            ? `Started fresh conversation epoch #${res.newEpoch} (durable audit history preserved).`
+            : `已开启第 #${res.newEpoch} 轮新对话上下文（历史审计记录已保留）。`
+          : input.locale === "en"
+            ? `Compacted conversation to epoch #${res.newEpoch}${hintText}.`
+            : `已将对话压缩至第 #${res.newEpoch} 轮${hintText}。`;
+      return {
+        kind: "banner",
+        invalidate: true,
+        message: localized,
+      };
+    }
     return {
       kind: "banner",
       invalidate: true,
       message:
-        res?.summary ??
-        (intent.action === "compact"
+        intent.action === "compact"
           ? input.locale === "en"
             ? "Context compaction failed."
             : "上下文压缩请求失败。"
           : input.locale === "en"
             ? "Session reset failed."
-            : "会话重置请求失败。"),
+            : "会话重置请求失败。",
     };
   }
   if (intent.kind === "permission-mode") {

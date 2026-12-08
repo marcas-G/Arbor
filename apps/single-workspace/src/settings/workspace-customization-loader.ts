@@ -320,11 +320,11 @@ export const discoverProjectInstructionsFromRoot = (
   const docs: ProjectInstructionDocument[] = [];
   const seenRealPaths = new Set<string>();
 
-  const tryTopLevel = (
-    filename: string,
-    sourceKind: "AgentsMd" | "ClaudeMd",
+  const tryInstructionFile = (
+    relativePath: string,
+    sourceKind: "AgentsMd" | "ClaudeMd" | "MemoryMd",
   ): void => {
-    const candidate = join(rootReal, filename);
+    const candidate = join(rootReal, relativePath);
     if (!existsSync(candidate)) return;
     try {
       const candidateReal = realpathSync(candidate);
@@ -341,8 +341,8 @@ export const discoverProjectInstructionsFromRoot = (
       if (read === null || read.text.trim().length === 0) return;
       seenRealPaths.add(candidateReal);
       docs.push({
-        identity: `project-instruction:${filename}`,
-        relativePath: filename,
+        identity: `project-instruction:${relativePath}`,
+        relativePath,
         sourceKind,
         content: read.text,
         sha256: sha256Hex(read.text),
@@ -353,8 +353,12 @@ export const discoverProjectInstructionsFromRoot = (
     }
   };
 
-  tryTopLevel("AGENTS.md", "AgentsMd");
-  tryTopLevel("CLAUDE.md", "ClaudeMd");
+  tryInstructionFile("AGENTS.md", "AgentsMd");
+  tryInstructionFile("CLAUDE.md", "ClaudeMd");
+  tryInstructionFile("MEMORY.md", "MemoryMd");
+  if (trusted) {
+    tryInstructionFile(".arbor/MEMORY.md", "MemoryMd");
+  }
 
   const rulesDir = join(rootReal, ".arbor", "rules");
   if (trusted && existsSync(rulesDir)) {

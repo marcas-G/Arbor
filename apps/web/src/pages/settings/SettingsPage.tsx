@@ -20,8 +20,6 @@ import {
   useWorkbenchLayoutPreference,
 } from "../workbench/layoutPreference.js";
 import { BackupRestorePanel } from "./BackupRestorePanel.js";
-import { McpAndPluginsPanel } from "./McpAndPluginsPanel.js";
-import { MemoryRoutingSchedulesPanel } from "./MemoryRoutingSchedulesPanel.js";
 import { ModelServicesPanel } from "./ModelServicesPanel.js";
 import { NotificationSettingsPanel } from "./NotificationSettingsPanel.js";
 import { RememberedRulesPanel } from "./RememberedRulesPanel.js";
@@ -411,8 +409,6 @@ export function SettingsPage({
             className="flex scroll-mt-16 flex-col gap-ui-4"
           >
             <ModelServicesPanel projectId={route.projectId} token={token} />
-            <McpAndPluginsPanel token={token} />
-            <MemoryRoutingSchedulesPanel token={token} />
           </div>
           <div id="settings-permissions" className="scroll-mt-16">
             <PermissionsSection

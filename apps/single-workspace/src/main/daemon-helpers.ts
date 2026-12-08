@@ -1,6 +1,7 @@
 import { parse, WorkspaceId } from "@arbor/domain";
 import type { SingleWorkspaceConfig } from "../composition/config.js";
 import type { WorkspacePreviewLifecycle } from "../transport/v1-runtime-preview-handlers.js";
+import type { WorkspacePreviewBridgeRegistry } from "../transport/workspace-preview-gateway.js";
 
 export interface SchedulerQualificationEvent {
   readonly boundary:
@@ -58,6 +59,10 @@ export interface ProductionDaemonRunConfig
   readonly trustedProjectDirectories?: import("../settings/trusted-project-directories.js").TrustedProjectDirectories;
   /** Optional preview gateway + bridge lifecycle cleaned up on daemon exit. */
   readonly previewLifecycle?: WorkspacePreviewLifecycle;
+  /** Mutable holder populated when daemon creates its previewLifecycle. */
+  readonly previewBridgeRef?: {
+    current: WorkspacePreviewBridgeRegistry | undefined;
+  };
   /** Test-only scheduler trace; absent in ordinary production composition. */
   readonly schedulerQualificationProbe?: (
     event: SchedulerQualificationEvent,

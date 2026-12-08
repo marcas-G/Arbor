@@ -73,6 +73,7 @@ export { isValidOverflowCompactionLinkPair } from "./agent-loop-step-recovery.js
 export type {
   ModelDecisionDependencies,
   ModelDecisionOptions,
+  WorkspaceSessionActionDirective,
 } from "./decision/contract.js";
 export {
   classifySubmittedDecisionBindingFailure,

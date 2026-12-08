@@ -28,6 +28,7 @@ import {
   resolveTrustedProjectDirectoriesPath,
 } from "./settings/trusted-project-directories.js";
 import { LOCAL_PRINCIPAL, makeStaticAuthenticator } from "./transport/auth.js";
+import type { WorkspacePreviewBridgeRegistry } from "./transport/workspace-preview-gateway.js";
 
 export {
   main,
@@ -253,7 +254,12 @@ if (
     deniedRoots: [dataDirectory],
   });
   const providerHotReload = makeProviderHotReloadController(explicitConfigPath);
+  const previewBridgeRef: {
+    current: WorkspacePreviewBridgeRegistry | undefined;
+  } = { current: undefined };
   const config: ProductionDaemonRunConfig = {
+    previewBridgeRef,
+    resolvePreviewBridge: () => previewBridgeRef.current,
     databaseFile: runtimePaths.databaseFile,
     ...(runtimePaths.blobRoot !== undefined
       ? { blobRoot: runtimePaths.blobRoot }

@@ -261,6 +261,10 @@ export interface SingleWorkspaceConfig {
   /** Shared durable content root for BlobStore and snapshot retention.
    * Persistent databases default to `<database filename>.blobs`. */
   readonly blobRoot?: string;
+  /** Optional resolver for the active daemon WorkspacePreviewBridgeRegistry. */
+  readonly resolvePreviewBridge?: () =>
+    | import("../transport/workspace-preview-gateway.js").WorkspacePreviewBridgeRegistry
+    | undefined;
   /** Explicit test-only in-process fault probe; never loaded from env or a
    * public request. Production startup leaves this absent. */
   readonly qualificationProbe?: AgentLoopQualificationProbe;
