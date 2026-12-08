@@ -120,6 +120,7 @@ export interface ConversationCheckpointOwnerConflict {
   readonly reason:
     | "MalformedOwner"
     | "FenceOwnerMismatch"
+    | "InvalidConversationBinding"
     | "ExpectedEpochMismatch"
     | "ExpectedFrontierMismatch"
     | "InvalidEpochTransition"

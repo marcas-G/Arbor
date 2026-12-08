@@ -156,4 +156,29 @@ describe("conversation recovery policy", () => {
       reason: "ContextBlocked",
     });
   });
+
+  it("classifies ExecutionLeaseTakeoverLimitExceeded as non-retryable NeedsAttention even when generation contains 5xx or 429", () => {
+    for (const generation of [13, 429, 543]) {
+      const decision = decideConversationRecovery({
+        job,
+        attempts: [],
+        settlement: failed(
+          `ExecutionLeaseTakeoverLimitExceeded: lease generation ${generation} exceeded ceiling 12 without settling`,
+        ),
+        responseBody: null,
+        now: "2026-10-01T00:00:10.000Z",
+        policy: CONVERSATION_RETRY_POLICY_V1,
+      });
+      expect(decision.failureClass).toBe("UnknownFailure");
+      expect(decision.nextState).toMatchObject({
+        _tag: "NeedsAttention",
+        reason: "UnknownFailure",
+        lastExecutionId: jobExecutionId,
+      });
+      expect(decision.retryDecision).toEqual({
+        _tag: "Attention",
+        reason: "UnknownFailure",
+      });
+    }
+  });
 });
