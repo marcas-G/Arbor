@@ -300,9 +300,9 @@ const handleEndSessionRequest: SessionRouteHandler = (
   );
 };
 
-const SESSION_ROUTE_HANDLERS = new Map<string, SessionRouteHandler>([
-  ["/auth/exchange", handleExchangeRequest],
-  ["/auth/logout", handleEndSessionRequest],
+const SESSION_ROUTE_KINDS = new Map<string, "exchange" | "end-session">([
+  ["/auth/exchange", "exchange"],
+  ["/auth/logout", "end-session"],
 ]);
 
 export const dispatchSessionEndpoint = async (
@@ -313,10 +313,23 @@ export const dispatchSessionEndpoint = async (
   config: WebTransportConfig,
   sessionStore: SessionCookieStore,
 ): Promise<boolean> => {
-  const handler = SESSION_ROUTE_HANDLERS.get(path);
-  if (handler === undefined) return false;
-  await handler(request, response, method, config, sessionStore);
-  return true;
+  const kind = SESSION_ROUTE_KINDS.get(path);
+  switch (kind) {
+    case "exchange":
+      await handleExchangeRequest(
+        request,
+        response,
+        method,
+        config,
+        sessionStore,
+      );
+      return true;
+    case "end-session":
+      handleEndSessionRequest(request, response, method, config, sessionStore);
+      return true;
+    default:
+      return false;
+  }
 };
 
 export const applyCookieFallback = (
