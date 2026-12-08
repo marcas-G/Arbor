@@ -183,13 +183,21 @@ const extractExchangeCredential = (
   };
 };
 
-export const handleAuthExchangeRoute = async (
+type SessionRouteHandler = (
   request: IncomingMessage,
   response: ServerResponse,
   method: string,
   config: WebTransportConfig,
   sessionStore: SessionCookieStore,
-): Promise<void> => {
+) => Promise<void> | void;
+
+const handleExchangeRequest: SessionRouteHandler = async (
+  request,
+  response,
+  method,
+  config,
+  sessionStore,
+) => {
   if (method !== "POST") {
     sendMethodNotAllowed(response, ["POST"]);
     return;
@@ -268,12 +276,13 @@ export const handleAuthExchangeRoute = async (
   );
 };
 
-export const handleAuthLogoutRoute = (
-  request: IncomingMessage,
-  response: ServerResponse,
-  method: string,
-  sessionStore: SessionCookieStore,
-): void => {
+const handleEndSessionRequest: SessionRouteHandler = (
+  request,
+  response,
+  method,
+  _config,
+  sessionStore,
+) => {
   if (method !== "POST") {
     sendMethodNotAllowed(response, ["POST"]);
     return;
@@ -289,4 +298,40 @@ export const handleAuthLogoutRoute = (
     },
     { "set-cookie": formatSessionClearCookieHeader(request) },
   );
+};
+
+const SESSION_ROUTE_HANDLERS = new Map<string, SessionRouteHandler>([
+  ["/auth/exchange", handleExchangeRequest],
+  ["/auth/logout", handleEndSessionRequest],
+]);
+
+export const dispatchSessionEndpoint = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  path: string,
+  method: string,
+  config: WebTransportConfig,
+  sessionStore: SessionCookieStore,
+): Promise<boolean> => {
+  const handler = SESSION_ROUTE_HANDLERS.get(path);
+  if (handler === undefined) return false;
+  await handler(request, response, method, config, sessionStore);
+  return true;
+};
+
+export const applyCookieFallback = (
+  request: IncomingMessage,
+  config: WebTransportConfig,
+  sessionStore: SessionCookieStore,
+): void => {
+  if (
+    !config.authenticatorConfigured ||
+    !shouldFallbackToSessionCookie(request.headers.authorization)
+  ) {
+    return;
+  }
+  const cookieSession = sessionStore.resolve(request.headers.cookie);
+  if (cookieSession !== null) {
+    request.headers.authorization = cookieSession.authorization;
+  }
 };

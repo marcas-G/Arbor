@@ -40,10 +40,9 @@ import {
   streamConversationProgress,
 } from "./server/local-routes.js";
 import {
-  handleAuthExchangeRoute,
-  handleAuthLogoutRoute,
+  applyCookieFallback,
+  dispatchSessionEndpoint,
   makeSessionCookieStore,
-  shouldFallbackToSessionCookie,
 } from "./server/session-cookie.js";
 import {
   attachWebSocketUpgradeHandler,
@@ -168,33 +167,20 @@ export const startWebTransport = async (
           return;
         }
 
-        if (path === "/auth/exchange") {
-          await handleAuthExchangeRoute(
+        if (
+          await dispatchSessionEndpoint(
             request,
             response,
+            path,
             method,
             runtimeConfig,
             sessionCookieStore,
-          );
-          return;
-        }
-
-        if (path === "/auth/logout") {
-          handleAuthLogoutRoute(request, response, method, sessionCookieStore);
-          return;
-        }
-
-        if (
-          runtimeConfig.authenticatorConfigured &&
-          shouldFallbackToSessionCookie(request.headers.authorization)
+          )
         ) {
-          const cookieSession = sessionCookieStore.resolve(
-            request.headers.cookie,
-          );
-          if (cookieSession !== null) {
-            request.headers.authorization = cookieSession.authorization;
-          }
+          return;
         }
+
+        applyCookieFallback(request, runtimeConfig, sessionCookieStore);
 
         if (path === "/model-setup") {
           await handleModelSetupRoute(request, response, method, runtimeConfig);
