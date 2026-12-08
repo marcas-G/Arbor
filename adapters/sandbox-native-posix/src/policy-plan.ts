@@ -1,4 +1,13 @@
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+} from "node:fs";
 import {
   basename,
   dirname,
@@ -407,6 +416,26 @@ const appendNetworkBrokerMounts = (
   return networkNodeHost;
 };
 
+const readRegularTextNoFollow = (
+  filePath: string,
+  maxBytes = 4096,
+): string | undefined => {
+  const fd = openSync(
+    filePath,
+    constants.O_RDONLY |
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0),
+  );
+  try {
+    if (!fstatSync(fd).isFile()) return undefined;
+    const buffer = Buffer.allocUnsafe(maxBytes);
+    const bytesRead = readSync(fd, buffer, 0, maxBytes, 0);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+};
+
 const resolveWorktreeGitDirs = (
   mountRoot: string,
 ): ReadonlyArray<{
@@ -415,9 +444,9 @@ const resolveWorktreeGitDirs = (
 }> => {
   const dotGitPath = resolve(mountRoot, ".git");
   try {
-    if (!lstatSync(dotGitPath).isFile()) return [];
+    const raw = readRegularTextNoFollow(dotGitPath);
+    if (raw === undefined) return [];
     const canonicalDotGit = realpathSync.native(dotGitPath);
-    const raw = readFileSync(dotGitPath, "utf8").slice(0, 4096);
     const match = /^gitdir:\s*(.+)$/mu.exec(raw);
     if (match === null) return [];
     const target = match[1]?.trim();
@@ -430,11 +459,8 @@ const resolveWorktreeGitDirs = (
     const worktreesParent = dirname(canonicalGitDir);
     if (basename(worktreesParent) !== "worktrees") return [];
     const backPointerFile = resolve(canonicalGitDir, "gitdir");
-    if (!lstatSync(backPointerFile).isFile()) return [];
-    const backPointerRaw = readFileSync(backPointerFile, "utf8")
-      .slice(0, 4096)
-      .trim();
-    if (backPointerRaw.length === 0) return [];
+    const backPointerRaw = readRegularTextNoFollow(backPointerFile)?.trim();
+    if (backPointerRaw === undefined || backPointerRaw.length === 0) return [];
     const resolvedBackPointer = realpathSync.native(
       resolve(canonicalGitDir, backPointerRaw),
     );
@@ -452,17 +478,15 @@ const resolveWorktreeGitDirs = (
     }> = [{ path: canonicalGitDir, access: "ReadWrite" }];
     const commonDirPath = resolve(canonicalGitDir, "commondir");
     try {
-      if (lstatSync(commonDirPath).isFile()) {
-        const commonRel = readFileSync(commonDirPath, "utf8").trim();
-        if (commonRel.length > 0) {
-          const canonicalCommonDir = realpathSync.native(
-            resolve(canonicalGitDir, commonRel),
-          );
-          if (canonicalCommonDir === parentGitDir) {
-            // Mount the shared parent `.git` strictly ReadOnly so a child
-            // worktree cannot overwrite `.git/hooks/*` or `.git/config`.
-            resolvedDirs.push({ path: canonicalCommonDir, access: "ReadOnly" });
-          }
+      const commonRel = readRegularTextNoFollow(commonDirPath)?.trim();
+      if (commonRel !== undefined && commonRel.length > 0) {
+        const canonicalCommonDir = realpathSync.native(
+          resolve(canonicalGitDir, commonRel),
+        );
+        if (canonicalCommonDir === parentGitDir) {
+          // Mount the shared parent `.git` strictly ReadOnly so a child
+          // worktree cannot overwrite `.git/hooks/*` or `.git/config`.
+          resolvedDirs.push({ path: canonicalCommonDir, access: "ReadOnly" });
         }
       }
     } catch {

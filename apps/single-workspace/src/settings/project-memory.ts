@@ -4,6 +4,7 @@ import {
   constants,
   existsSync,
   fstatSync,
+  ftruncateSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -92,21 +93,17 @@ const writeContainedFileUtf8 = (
   }
   if (!isContainedWithin(rootReal, destDirReal)) return false;
   const target = join(destDirReal, destName);
-  try {
-    const stat = lstatSync(target);
-    if (stat.isSymbolicLink() || !stat.isFile()) return false;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") return false;
-  }
   const fd = openSync(
     target,
     constants.O_WRONLY |
       constants.O_CREAT |
-      constants.O_TRUNC |
-      (constants.O_NOFOLLOW ?? 0),
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0),
     0o600,
   );
   try {
+    if (!fstatSync(fd).isFile()) return false;
+    ftruncateSync(fd, 0);
     writeFileSync(fd, content, "utf8");
   } finally {
     closeSync(fd);

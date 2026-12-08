@@ -209,23 +209,23 @@ const defaultTrustRegistryPaths = (): ReadonlyArray<string> => {
 
 const readTrustRegistryRoots = (filePath: string): ReadonlyArray<string> => {
   try {
-    const stat = lstatSync(filePath);
-    if (
-      stat.isSymbolicLink() ||
-      !stat.isFile() ||
-      (process.getuid !== undefined && stat.uid !== process.getuid()) ||
-      (stat.mode & 0o022) !== 0
-    ) {
-      return [];
-    }
     const fd = openSync(
       filePath,
-      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
     );
     let raw: string;
     try {
       const fdStat = fstatSync(fd);
-      if (!fdStat.isFile() || fdStat.size > 1024 * 1024) return [];
+      if (
+        !fdStat.isFile() ||
+        (process.getuid !== undefined && fdStat.uid !== process.getuid()) ||
+        (fdStat.mode & 0o022) !== 0 ||
+        fdStat.size > 1024 * 1024
+      ) {
+        return [];
+      }
       raw = readFileSync(fd, "utf8");
     } finally {
       closeSync(fd);

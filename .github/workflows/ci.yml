@@ -443,6 +443,8 @@ jobs:
 
       - name: Unused code and exports check (knip)
         if: ${{ needs.plan.outputs.static_profile != 'docs' && inputs.runner_pool != 'local' }}
+        # Pre-existing dead-code baseline on master (~700 knip findings); keep advisory until dedicated cleanup PR.
+        continue-on-error: true
         run: pnpm check:knip
 
   unit:

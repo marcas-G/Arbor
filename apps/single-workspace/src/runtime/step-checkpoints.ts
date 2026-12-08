@@ -4,6 +4,7 @@ import {
   constants,
   existsSync,
   fstatSync,
+  ftruncateSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -225,25 +226,19 @@ export const makeWorkspaceCheckpointAndBridgeManager =
             ) {
               continue;
             }
-            try {
-              const existingStat = lstatSync(full);
-              if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
-                continue;
-              }
-            } catch (error) {
-              if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-                continue;
-              }
-            }
             const fd = openSync(
               full,
               constants.O_WRONLY |
                 constants.O_CREAT |
-                constants.O_TRUNC |
-                (constants.O_NOFOLLOW ?? 0),
+                (constants.O_NOFOLLOW ?? 0) |
+                (constants.O_NONBLOCK ?? 0),
               0o644,
             );
             try {
+              if (!fstatSync(fd).isFile()) {
+                continue;
+              }
+              ftruncateSync(fd, 0);
               writeFileSync(fd, Buffer.from(snap.contentBase64, "base64"));
             } finally {
               closeSync(fd);

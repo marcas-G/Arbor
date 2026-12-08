@@ -162,6 +162,16 @@ describe("TrustedLocalProcessPort", () => {
         const isAlive = (pid: number): boolean => {
           try {
             process.kill(pid, 0);
+            if (process.platform === "linux") {
+              try {
+                const status = readFileSync(`/proc/${pid}/status`, "utf8");
+                if (/^State:\s+Z\b/mu.test(status)) {
+                  return false;
+                }
+              } catch {
+                return false;
+              }
+            }
             return true;
           } catch {
             return false;

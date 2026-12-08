@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
-  existsSync,
+  closeSync,
+  constants,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -78,18 +81,20 @@ describe("daemon log rotation", () => {
     const dir = makeTempDir("arbor-log-rotate-");
     const logFile = join(dir, "daemon-8787.log");
 
+    const hasLogEntry = (name) => readdirSync(dir).includes(name);
+
     writeFileSync(logFile, "small\n", { mode: 0o600 });
     const skipped = rotateDaemonLogFile(logFile, {
       maxBytes: 1024,
       maxFiles: 2,
     });
     assert.equal(skipped.rotated, false);
-    assert.equal(existsSync(`${logFile}.1`), false);
+    assert.equal(hasLogEntry("daemon-8787.log.1"), false);
 
     writeFileSync(logFile, "A".repeat(2048), { mode: 0o600 });
     const r1 = rotateDaemonLogFile(logFile, { maxBytes: 1024, maxFiles: 2 });
     assert.equal(r1.rotated, true);
-    assert.equal(existsSync(logFile), false);
+    assert.equal(hasLogEntry("daemon-8787.log"), false);
     assert.equal(readFileSync(`${logFile}.1`, "utf8"), "A".repeat(2048));
 
     writeFileSync(logFile, "B".repeat(2048), { mode: 0o600 });
@@ -104,16 +109,21 @@ describe("daemon log rotation", () => {
       maxFiles: 2,
     });
     assert.ok(fd > 0);
-    // Oldest backup (.3) is never retained beyond maxFiles=2.
-    assert.equal(existsSync(`${logFile}.3`), false);
-    assert.equal(readFileSync(`${logFile}.1`, "utf8"), "C".repeat(2048));
-    assert.equal(readFileSync(`${logFile}.2`, "utf8"), "B".repeat(2048));
-    assert.equal(statSync(logFile).mode & 0o777, 0o600);
+    try {
+      // Oldest backup (.3) is never retained beyond maxFiles=2.
+      assert.equal(hasLogEntry("daemon-8787.log.3"), false);
+      assert.equal(readFileSync(`${logFile}.1`, "utf8"), "C".repeat(2048));
+      assert.equal(readFileSync(`${logFile}.2`, "utf8"), "B".repeat(2048));
+      assert.equal(fstatSync(fd).mode & 0o777, 0o600);
+    } finally {
+      closeSync(fd);
+    }
   });
 
   it("rotates dynamically during continuous writes via createRotatingLogWriter", () => {
     const dir = makeTempDir("arbor-log-writer-");
-    const logFile = join(dir, "logs", "daemon-8787.log");
+    const logsDir = join(dir, "logs");
+    const logFile = join(logsDir, "daemon-8787.log");
     const writer = createRotatingLogWriter(logFile, {
       maxBytes: 256,
       maxFiles: 2,
@@ -127,12 +137,18 @@ describe("daemon log rotation", () => {
       writer.close();
     }
 
-    assert.ok(existsSync(logFile));
-    assert.ok(existsSync(`${logFile}.1`));
-    assert.ok(existsSync(`${logFile}.2`));
-    assert.equal(existsSync(`${logFile}.3`), false);
-    assert.ok(statSync(logFile).size <= 256);
-    assert.match(readFileSync(logFile, "utf8"), /line-29-/u);
+    const entries = new Set(readdirSync(logsDir));
+    assert.ok(entries.has("daemon-8787.log"));
+    assert.ok(entries.has("daemon-8787.log.1"));
+    assert.ok(entries.has("daemon-8787.log.2"));
+    assert.equal(entries.has("daemon-8787.log.3"), false);
+    const activeFd = openSync(logFile, constants.O_RDONLY);
+    try {
+      assert.ok(fstatSync(activeFd).size <= 256);
+      assert.match(readFileSync(activeFd, "utf8"), /line-29-/u);
+    } finally {
+      closeSync(activeFd);
+    }
   });
 });
 

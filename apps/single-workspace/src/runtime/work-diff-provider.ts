@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import type {
   WorkDiffFileEntry,
@@ -277,16 +286,39 @@ const clipBytes = (
       }
     : { bytes, truncated: false };
 
-const readBoundedBytes = (
+const readRegularFileBytes = (
   absPath: string,
-): { readonly bytes: Uint8Array; readonly truncated: boolean } | null => {
+  maxBytes?: number,
+): Uint8Array | null => {
   try {
-    const st = statSync(absPath);
-    if (!st.isFile()) return null;
-    return clipBytes(new Uint8Array(readFileSync(absPath)));
+    const fd = openSync(
+      absPath,
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
+    );
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile()) return null;
+      if (maxBytes === undefined) {
+        return new Uint8Array(readFileSync(fd));
+      }
+      const buffer = Buffer.allocUnsafe(maxBytes);
+      const bytesRead = readSync(fd, buffer, 0, maxBytes, 0);
+      return new Uint8Array(buffer.subarray(0, bytesRead));
+    } finally {
+      closeSync(fd);
+    }
   } catch {
     return null;
   }
+};
+
+const readBoundedBytes = (
+  absPath: string,
+): { readonly bytes: Uint8Array; readonly truncated: boolean } | null => {
+  const bytes = readRegularFileBytes(absPath);
+  return bytes === null ? null : clipBytes(bytes);
 };
 
 const isSecretEnvEntry = (name: string): boolean =>
@@ -300,16 +332,13 @@ const makeGitignoreMatcher = (
   rootDir: string,
 ): ((rel: string, name: string, isDir: boolean) => boolean) => {
   const ignorePath = join(rootDir, ".gitignore");
-  if (!existsSync(ignorePath)) return () => false;
-  let rules: string[] = [];
-  try {
-    rules = readFileSync(ignorePath, "utf8")
-      .split(/\r?\n/u)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0 && !l.startsWith("#") && !l.startsWith("!"));
-  } catch {
-    return () => false;
-  }
+  const rawBytes = readRegularFileBytes(ignorePath, 64 * 1024);
+  if (rawBytes === null) return () => false;
+  const rules = Buffer.from(rawBytes)
+    .toString("utf8")
+    .split(/\r?\n/u)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith("#") && !l.startsWith("!"));
   return (rel: string, name: string, isDir: boolean): boolean => {
     for (const rawRule of rules) {
       const dirOnly = rawRule.endsWith("/");
@@ -410,17 +439,12 @@ const collectGitDiffFiles = (
       readonly truncated: boolean;
     } | null = null;
     if (diskAbs !== undefined) {
-      try {
-        const st = statSync(diskAbs);
-        if (!st.isFile()) continue;
-        const rawDisk = readFileSync(diskAbs);
-        if (baseOid !== undefined && gitBlobSha1(rawDisk) === baseOid) {
-          continue;
-        }
-        diskRead = clipBytes(new Uint8Array(rawDisk));
-      } catch {
+      const rawDisk = readRegularFileBytes(diskAbs);
+      if (rawDisk === null) continue;
+      if (baseOid !== undefined && gitBlobSha1(rawDisk) === baseOid) {
         continue;
       }
+      diskRead = clipBytes(rawDisk);
     }
     if (files.length >= MAX_DIFF_FILES) {
       truncated = true;

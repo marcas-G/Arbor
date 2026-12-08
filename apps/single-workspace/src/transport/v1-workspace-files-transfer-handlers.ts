@@ -3,6 +3,7 @@ import {
   constants,
   existsSync,
   fstatSync,
+  ftruncateSync,
   lstatSync,
   openSync,
   readFileSync,
@@ -270,9 +271,26 @@ export const handleFilesWrite = async (
     return true;
   }
   const safeTarget = join(parentReal, basename(target));
-  if (existsSync(safeTarget)) {
-    const targetStat = lstatSync(safeTarget);
-    if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
+  try {
+    const fd = openSync(
+      safeTarget,
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
+      0o644,
+    );
+    let written = false;
+    try {
+      if (fstatSync(fd).isFile()) {
+        ftruncateSync(fd, 0);
+        writeFileSync(fd, body.content, "utf8");
+        written = true;
+      }
+    } finally {
+      closeSync(fd);
+    }
+    if (!written) {
       sendProblem(
         response,
         makeProblem(
@@ -282,21 +300,6 @@ export const handleFilesWrite = async (
         ),
       );
       return true;
-    }
-  }
-  try {
-    const fd = openSync(
-      safeTarget,
-      constants.O_WRONLY |
-        constants.O_CREAT |
-        constants.O_TRUNC |
-        (constants.O_NOFOLLOW ?? 0),
-      0o644,
-    );
-    try {
-      writeFileSync(fd, body.content, "utf8");
-    } finally {
-      closeSync(fd);
     }
   } catch {
     sendProblem(

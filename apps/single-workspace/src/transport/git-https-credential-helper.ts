@@ -33,6 +33,21 @@ const DEFAULT_MAX_REQUESTS = 32;
 const isSafeCredentialField = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && !/[\r\n\0]/u.test(value);
 
+const parseCredentialRequest = (
+  line: string,
+): { readonly host: string } | null => {
+  const parsed = JSON.parse(line) as unknown;
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as Record<string, unknown>;
+  if (record.protocol !== "https" || typeof record.host !== "string") {
+    return null;
+  }
+  if (!canonicalDnsName(record.host)) return null;
+  return { host: record.host };
+};
+
 export const openGitHttpsCredentialServer = async (input: {
   readonly socketPath: string;
   readonly projectId: ProjectId;
@@ -97,23 +112,22 @@ export const openGitHttpsCredentialServer = async (input: {
       }
       void (async () => {
         try {
-          const parsed = JSON.parse(line) as Record<string, unknown>;
-          if (
-            typeof parsed !== "object" ||
-            parsed === null ||
-            Array.isArray(parsed) ||
-            parsed.protocol !== "https" ||
-            typeof parsed.host !== "string" ||
-            !canonicalDnsName(parsed.host) ||
-            (networkPolicy !== undefined &&
-              !authorizeEgressConnectV2(networkPolicy, parsed.host))
-          ) {
+          const request = parseCredentialRequest(line);
+          if (request === null) {
+            replyAndClose({});
+            return;
+          }
+          const allowedHost =
+            networkPolicy === undefined
+              ? true
+              : authorizeEgressConnectV2(networkPolicy, request.host);
+          if (!allowedHost) {
             replyAndClose({});
             return;
           }
           const credential = await resolveCredential({
             projectId,
-            host: parsed.host,
+            host: request.host,
           });
           if (
             credential != null &&

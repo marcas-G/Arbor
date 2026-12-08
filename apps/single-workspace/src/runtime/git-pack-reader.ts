@@ -1,8 +1,8 @@
 import {
   closeSync,
+  constants,
   existsSync,
   fstatSync,
-  lstatSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -343,29 +343,65 @@ export const makeGitPackReader = (
   };
 };
 
+const readRegularTextBounded = (
+  filePath: string,
+  maxBytes = 4096,
+): string | null => {
+  const fd = openSync(
+    filePath,
+    constants.O_RDONLY |
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0),
+  );
+  try {
+    if (!fstatSync(fd).isFile()) return null;
+    const buffer = Buffer.allocUnsafe(maxBytes);
+    const bytesRead = readSync(fd, buffer, 0, maxBytes, 0);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+};
+
 export const resolveGitDirs = (
   cwd: string,
 ): { readonly gitDir: string; readonly commonDir: string } | null => {
   const dotGit = join(cwd, ".git");
   try {
-    const st = lstatSync(dotGit);
-    if (st.isDirectory()) {
-      return { gitDir: dotGit, commonDir: dotGit };
+    const fd = openSync(
+      dotGit,
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
+    );
+    let raw: string | null = null;
+    try {
+      const st = fstatSync(fd);
+      if (st.isDirectory()) {
+        return { gitDir: dotGit, commonDir: dotGit };
+      }
+      if (!st.isFile()) return null;
+      const buffer = Buffer.allocUnsafe(4096);
+      const bytesRead = readSync(fd, buffer, 0, 4096, 0);
+      raw = buffer.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      closeSync(fd);
     }
-    if (!st.isFile()) return null;
-    const raw = readFileSync(dotGit, "utf8").slice(0, 4096);
     const match = /^gitdir:\s*(.+)$/mu.exec(raw);
     const target = match?.[1]?.trim();
     if (target === undefined || target.length === 0) return null;
     const gitDir = resolve(cwd, target);
     if (!existsSync(gitDir)) return null;
     const commonFile = join(gitDir, "commondir");
-    if (existsSync(commonFile)) {
-      const commonRel = readFileSync(commonFile, "utf8").trim();
-      if (commonRel.length > 0) {
+    try {
+      const commonRaw = readRegularTextBounded(commonFile);
+      const commonRel = commonRaw?.trim();
+      if (commonRel !== undefined && commonRel.length > 0) {
         const commonDir = resolve(gitDir, commonRel);
         if (existsSync(commonDir)) return { gitDir, commonDir };
       }
+    } catch {
+      // Optional commondir absent; fall back to gitDir.
     }
     return { gitDir, commonDir: gitDir };
   } catch {

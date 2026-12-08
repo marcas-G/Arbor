@@ -1,5 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, type Stats } from "node:fs";
+import {
+  close,
+  constants,
+  fstat,
+  fsync,
+  openSync,
+  read,
+  readFile,
+  type Stats,
+} from "node:fs";
 import {
   type FileHandle,
   lstat,
@@ -10,10 +19,16 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { type BlobStoreError, BlobStorePort } from "@arbor/ports";
 import { Effect, Layer, Stream } from "effect";
 
 const STREAM_CHUNK_BYTES = 64 * 1024;
+const closeFd = promisify(close);
+const fstatFd = promisify(fstat);
+const fsyncFd = promisify(fsync);
+const readFd = promisify(read);
+const readFileFd = promisify(readFile);
 
 /** Compatibility default for standalone compositions. Production selects a
  * database-specific directory with makeBlobStorePortLive instead. */
@@ -37,14 +52,14 @@ const failure = (cause: unknown): BlobStoreError => ({
 
 const syncDirectory = async (directory: string): Promise<void> => {
   if (process.platform === "win32") return;
-  const parent = await open(
+  const parentFd = openSync(
     directory,
     constants.O_RDONLY | constants.O_DIRECTORY,
   );
   try {
-    await parent.sync();
+    await fsyncFd(parentFd);
   } finally {
-    await parent.close();
+    await closeFd(parentFd);
   }
 };
 
@@ -82,24 +97,21 @@ export const makeBlobStorePortLive = (
       filename: string,
       ref: string,
     ): Promise<Uint8Array> => {
-      const handle = await open(
-        filename,
-        constants.O_RDONLY | constants.O_NOFOLLOW,
-      );
+      const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
-        const stat = await handle.stat();
+        const stat = await fstatFd(fd);
         if (!isOwnedRegularFile(stat)) {
           throw new Error(
             "blob is not a regular file owned by the current user",
           );
         }
-        const bytes = await handle.readFile();
+        const bytes = await readFileFd(fd);
         if (digest(bytes) !== ref) {
           throw new Error("blob content hash mismatch");
         }
         return new Uint8Array(bytes);
       } finally {
-        await handle.close();
+        await closeFd(fd);
       }
     };
     const writeAtomically = async (
@@ -140,9 +152,9 @@ export const makeBlobStorePortLive = (
       target: string,
       expectedBytesLength: number,
     ): Promise<boolean> => {
-      let handle: FileHandle;
+      let fd: number;
       try {
-        handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+        fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
           return false;
@@ -150,7 +162,7 @@ export const makeBlobStorePortLive = (
         throw error;
       }
       try {
-        const stat = await handle.stat();
+        const stat = await fstatFd(fd);
         if (!isOwnedRegularFile(stat)) {
           throw new Error(
             "blob is not a regular file owned by the current user",
@@ -158,7 +170,7 @@ export const makeBlobStorePortLive = (
         }
         return stat.size === expectedBytesLength;
       } finally {
-        await handle.close();
+        await closeFd(fd);
       }
     };
     const put = async (bytes: Uint8Array): Promise<string> => {
@@ -214,10 +226,10 @@ export const makeBlobStorePortLive = (
     ): AsyncGenerator<Uint8Array> {
       const target = pathFor(ref);
       await validateRoot();
-      let handle: FileHandle;
+      let fd: number;
       let promotingFromLegacy = false;
       try {
-        handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+        fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
       } catch (error) {
         if (
           (error as NodeJS.ErrnoException).code !== "ENOENT" ||
@@ -232,7 +244,7 @@ export const makeBlobStorePortLive = (
         ) {
           throw new Error("invalid legacy blob directory");
         }
-        handle = await open(
+        fd = openSync(
           join(options.legacyRoot, ref),
           constants.O_RDONLY | constants.O_NOFOLLOW,
         );
@@ -244,7 +256,7 @@ export const makeBlobStorePortLive = (
       let tempHandle: FileHandle | undefined;
       let tempClosed = false;
       try {
-        const stat = await handle.stat();
+        const stat = await fstatFd(fd);
         if (!isOwnedRegularFile(stat)) {
           throw new Error(
             "blob is not a regular file owned by the current user",
@@ -260,7 +272,8 @@ export const makeBlobStorePortLive = (
         const hasher = createHash("sha256");
         const chunkBuffer = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
         while (true) {
-          const { bytesRead } = await handle.read(
+          const { bytesRead } = await readFd(
+            fd,
             chunkBuffer,
             0,
             STREAM_CHUNK_BYTES,
@@ -299,7 +312,7 @@ export const makeBlobStorePortLive = (
         if (temporary !== undefined) {
           await unlink(temporary).catch(() => undefined);
         }
-        await handle.close().catch(() => undefined);
+        await closeFd(fd).catch(() => undefined);
       }
     };
     return BlobStorePort.of({

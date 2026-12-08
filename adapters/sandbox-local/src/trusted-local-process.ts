@@ -150,6 +150,9 @@ const executeTrustedLocal = (request: TrustedLocalProcessRequest) =>
       child.once("close", (code, exitSignal) => {
         if (settled) return;
         settled = true;
+        if (terminating || timedOut || truncated) {
+          killProcessGroup(child.pid, "SIGKILL");
+        }
         clearTimers();
         signal.removeEventListener("abort", onAbort);
         const output = Buffer.concat(stdoutChunks);
