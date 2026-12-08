@@ -113,6 +113,12 @@ export interface StudioMessages {
   readonly settingsExtensionsDesc: string;
   readonly settingsAutomationDesc: string;
   readonly settingsProjectDirectory: string;
+  readonly settingsProjectDirectoryTrustLabel: string;
+  readonly settingsProjectDirectoryTrusted: string;
+  readonly settingsProjectDirectoryUntrusted: string;
+  readonly settingsProjectDirectoryTrustAction: string;
+  readonly settingsProjectDirectoryRevokeAction: string;
+  readonly settingsProjectDirectoryTrustHint: string;
   readonly settingsProjectTotalTokens: string;
   readonly filesWorkspaceRoot: string;
   readonly filesUp: string;

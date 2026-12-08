@@ -36,7 +36,11 @@ import {
   type InvalidationConnection,
   type InvalidationScope,
 } from "../data/invalidation.js";
-import { SessionProvider, useSession } from "../session/SessionContext.js";
+import {
+  SessionContext,
+  SessionProvider,
+  useSession,
+} from "../session/SessionContext.js";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -447,11 +451,15 @@ export const usePath = (): string => {
 };
 
 export function AppProviders({ children }: { readonly children: ReactNode }) {
-  return (
-    <SessionProvider>
-      <QueryClientProvider client={queryClient}>
-        <WSInvalidationProvider>{children}</WSInvalidationProvider>
-      </QueryClientProvider>
-    </SessionProvider>
+  const existingSession = useContext(SessionContext);
+  const content = (
+    <QueryClientProvider client={queryClient}>
+      <WSInvalidationProvider>{children}</WSInvalidationProvider>
+    </QueryClientProvider>
+  );
+  return existingSession !== null ? (
+    content
+  ) : (
+    <SessionProvider>{content}</SessionProvider>
   );
 }

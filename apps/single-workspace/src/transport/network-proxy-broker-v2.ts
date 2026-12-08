@@ -16,11 +16,12 @@ import { connect as tlsConnect } from "node:tls";
 import type { NetworkPolicyV1, ProjectId } from "@arbor/domain";
 import type { SandboxNetworkBrokerBindingV2 } from "@arbor/sandbox-native-posix";
 import {
-  GIT_CREDENTIAL_HELPER_PATH,
+  GIT_SMART_PROXY_PORT,
+  GIT_SMART_PROXY_SOCKET_NAME,
   type GitHttpsCredentialResolver,
-  type GitHttpsCredentialServerHandle,
-  openGitHttpsCredentialServer,
-} from "./git-https-credential-helper.js";
+  type GitSmartHttpProxyHandle,
+  openGitSmartHttpProxyServer,
+} from "./git-smart-http-proxy.js";
 import {
   authorizeEgressConnectV2,
   authorizeEgressHttpV2,
@@ -59,6 +60,7 @@ export interface NetworkProxyBrokerV2Dependencies {
   readonly upstreamProxy?: UpstreamProxySettings | null;
   readonly gitCredentials?: {
     readonly projectId: ProjectId;
+    readonly hosts?: ReadonlyArray<string>;
     readonly resolveCredential: GitHttpsCredentialResolver;
   };
   readonly previewBridge?: {
@@ -89,8 +91,9 @@ const resolveBrokerSocketDirectory = async (
     await chmod(directory, 0o700);
     const canonicalDirectory = await realpath(directory);
     if (
-      Buffer.byteLength(join(canonicalDirectory, "git-cred.sock")) <=
-      MAX_SUN_PATH_BYTES
+      Buffer.byteLength(
+        join(canonicalDirectory, GIT_SMART_PROXY_SOCKET_NAME),
+      ) <= MAX_SUN_PATH_BYTES
     ) {
       return canonicalDirectory;
     }
@@ -340,18 +343,39 @@ export const openNetworkProxyBrokerV2 = async (
   const directory = await resolveBrokerSocketDirectory(
     dependencies.socketBaseDirectory,
   );
-  let gitCredentialServer: GitHttpsCredentialServerHandle | undefined;
+  let gitSmartProxyServer: GitSmartHttpProxyHandle | undefined;
   let previewControl: { readonly close: () => Promise<void> } | undefined;
   const extraSocketNames: string[] = [];
   try {
     if (dependencies.gitCredentials !== undefined) {
-      gitCredentialServer = await openGitHttpsCredentialServer({
-        socketPath: join(directory, "git-cred.sock"),
+      gitSmartProxyServer = await openGitSmartHttpProxyServer({
+        socketPath: join(directory, GIT_SMART_PROXY_SOCKET_NAME),
         projectId: dependencies.gitCredentials.projectId,
+        ...(dependencies.gitCredentials.hosts !== undefined
+          ? { allowedHosts: dependencies.gitCredentials.hosts }
+          : {}),
         resolveCredential: dependencies.gitCredentials.resolveCredential,
         networkPolicy: inputPolicy,
+        ...(dependencies.upstreamProxy !== undefined
+          ? { upstreamProxy: dependencies.upstreamProxy }
+          : {}),
+        resolveTargets: (hostname, signal, allowEmpty) =>
+          resolveTargets(hostname, signal, dependencies, allowEmpty),
+        dialTargets: (dialInput) =>
+          dialCandidates({
+            ...dialInput,
+            connect: dependencies.connect ?? createConnection,
+            onTrack: () => undefined,
+            onCurrentSocket: () => undefined,
+          }),
+        connectViaProxy: (proxyInput) =>
+          connectViaUpstreamProxy({
+            ...proxyInput,
+            onTrack: () => undefined,
+            onCurrentSocket: () => undefined,
+          }),
       });
-      extraSocketNames.push("git-cred.sock");
+      extraSocketNames.push(GIT_SMART_PROXY_SOCKET_NAME);
     }
     if (dependencies.previewBridge !== undefined) {
       previewControl = await dependencies.previewBridge.registerControl(
@@ -366,11 +390,11 @@ export const openNetworkProxyBrokerV2 = async (
       socketPath: join(directory, "egress.sock"),
       helperPath: NETWORK_PROXY_HELPER_PATH,
       extraSocketNames,
-      gitCredentialServer,
+      gitSmartProxyServer,
       previewControl,
     });
   } catch (error) {
-    await gitCredentialServer?.close().catch(() => undefined);
+    await gitSmartProxyServer?.close().catch(() => undefined);
     await previewControl?.close().catch(() => undefined);
     await rm(directory, { recursive: true, force: true });
     throw error;
@@ -384,7 +408,7 @@ const openNetworkProxyBrokerV2Server = async (input: {
   readonly socketPath: string;
   readonly helperPath: string;
   readonly extraSocketNames: ReadonlyArray<string>;
-  readonly gitCredentialServer?: GitHttpsCredentialServerHandle | undefined;
+  readonly gitSmartProxyServer?: GitSmartHttpProxyHandle | undefined;
   readonly previewControl?: { readonly close: () => Promise<void> } | undefined;
 }): Promise<SandboxNetworkBrokerBindingV2> => {
   const {
@@ -394,7 +418,7 @@ const openNetworkProxyBrokerV2Server = async (input: {
     socketPath,
     helperPath,
     extraSocketNames,
-    gitCredentialServer,
+    gitSmartProxyServer,
     previewControl,
   } = input;
 
@@ -740,7 +764,7 @@ const openNetworkProxyBrokerV2Server = async (input: {
   } catch (error) {
     server.close();
     for (const socket of sockets) closeSocket(socket);
-    await gitCredentialServer?.close().catch(() => undefined);
+    await gitSmartProxyServer?.close().catch(() => undefined);
     await previewControl?.close().catch(() => undefined);
     await rm(directory, { recursive: true, force: true });
     throw error;
@@ -751,9 +775,13 @@ const openNetworkProxyBrokerV2Server = async (input: {
     socketPath,
     helperPath,
     ...(extraSocketNames.length === 0 ? {} : { extraSocketNames }),
-    ...(gitCredentialServer === undefined
-      ? {}
-      : { gitCredentialHelperPath: GIT_CREDENTIAL_HELPER_PATH }),
+    ...(gitSmartProxyServer !== undefined &&
+    gitSmartProxyServer.allowedHosts.length > 0
+      ? {
+          gitProxyPort: GIT_SMART_PROXY_PORT,
+          gitProxyHosts: gitSmartProxyServer.allowedHosts,
+        }
+      : {}),
     proxyPort: PROXY_PORT,
     close() {
       closing = true;
@@ -761,7 +789,7 @@ const openNetworkProxyBrokerV2Server = async (input: {
         for (const controller of operations) controller.abort();
         for (const socket of sockets) closeSocket(socket);
         await new Promise<void>((resolve) => server.close(() => resolve()));
-        await gitCredentialServer?.close().catch(() => undefined);
+        await gitSmartProxyServer?.close().catch(() => undefined);
         await previewControl?.close().catch(() => undefined);
         await rm(directory, { recursive: true, force: true });
       })();

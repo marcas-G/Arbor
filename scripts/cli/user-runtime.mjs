@@ -217,6 +217,39 @@ export const currentBuild = (root) => {
 export const databaseFingerprint = (databaseFile) =>
   createHash("sha256").update(resolve(databaseFile)).digest("hex");
 
+export const readDaemonToken = (dataDir) => {
+  if (typeof dataDir !== "string" || dataDir.length === 0) return null;
+  const tokenPath = join(resolve(dataDir), "daemon.token");
+  let fd;
+  try {
+    fd = openSync(
+      tokenPath,
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
+    );
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (
+      !stat.isFile() ||
+      (process.getuid !== undefined && stat.uid !== process.getuid()) ||
+      (stat.mode & 0o077) !== 0 ||
+      stat.size > 256
+    ) {
+      return null;
+    }
+    const token = readFileSync(fd, "utf8").trim();
+    return /^[a-f0-9]{64}$/u.test(token) ? token : null;
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+};
+
 export const readRuntime = async (url, databaseFile) => {
   try {
     const response = await fetch(new URL("/runtime", url), {

@@ -116,10 +116,16 @@ const handleCustomizationsRoute = async (
       return true;
     }
   }
+  const trustRegistryPath =
+    config.trustedProjectDirectories?.registryPath ?? config.trustRegistryPath;
   sendJson(response, 200, {
     ok: true,
     status: 200,
-    body: buildWorkspaceCustomizations(workspaceId, root),
+    body: buildWorkspaceCustomizations(
+      workspaceId,
+      root,
+      trustRegistryPath !== undefined ? { trustRegistryPath } : undefined,
+    ),
   });
   return true;
 };

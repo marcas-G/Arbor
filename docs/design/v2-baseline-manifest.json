@@ -1,8 +1,8 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
   "version": "2.0",
-  "decisionRecord": "docs/decisions/2026-12-04-unified-workspace-conversation-and-steer.md",
-  "decisionSha256": "0d3a1a7f40cb42e3366d3a911c9a108c465acb99cb114898e65f3918adce843c",
+  "decisionRecord": "docs/decisions/2026-12-08-drp-1-2-5-trust-token-git-bridge.md",
+  "decisionSha256": "6f53ae21e6512bdc1046738036a620162fe87184364854669f742b08c52f51e2",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "227c25087643a2b4418d8004c6a8c2879bfefd72326147639f47021083f87891"
+      "sha256": "139fc4acc02830acd8f3ab21805876ccb0131badffd5e3c211d18f6def5bc009"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -38,7 +38,7 @@
     },
     {
       "path": "docs/design/implementation/domains/03-permissions-sandbox-network.md",
-      "sha256": "e2f4c7dd02e8d5cce436db790c1aef20a8e11f782e70b91422bbec62d05d83fb"
+      "sha256": "79b862e82e92a12f4caceebb2222bed838ff707d3108655e205c71b9fd1f7b2d"
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
@@ -46,7 +46,7 @@
     },
     {
       "path": "docs/design/implementation/domains/05-tools-and-providers.md",
-      "sha256": "b6b67bedb8732b4bc14eb3b42186eb53b7a100bbe9b1e9ef00bc19445a30461f"
+      "sha256": "9b3992c7dd0e662ed73ba4ecefe571c8496dde4de669b6569039ac2941fb7341"
     },
     {
       "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
@@ -54,7 +54,7 @@
     },
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
-      "sha256": "e2c10997edc51dc5a146faba90b756686a3ffe23449cbe6acd3db9997d39474f"
+      "sha256": "6112192d99c010c8e436242515f1ac331225b2789af1dc1b964c5b21322bf726"
     },
     {
       "path": "docs/design/implementation/domains/08-inter-workspace-protocol.md",

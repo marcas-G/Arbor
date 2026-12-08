@@ -1,8 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -432,6 +437,32 @@ describe("release-functional clean committed checkout", () => {
         expect(startOut).toContain("正在初始化 Arbor 本地数据库");
         expect(startOut).toContain("Arbor 已启动");
 
+        const daemonTokenPath = join(dataDirectory, "daemon.token");
+        const HEX_DIGITS = "0123456789abcdef";
+        const readDaemonToken = (): string => {
+          const fd = openSync(
+            daemonTokenPath,
+            constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+          );
+          let raw: string;
+          try {
+            const st = fstatSync(fd);
+            expect(st.mode & 0o077).toBe(0);
+            raw = readFileSync(fd, "utf8").trim();
+          } finally {
+            closeSync(fd);
+          }
+          expect(raw).toMatch(/^[a-f0-9]{64}$/u);
+          let clean = "";
+          for (let i = 0; i < raw.length; i += 1) {
+            const idx = HEX_DIGITS.indexOf(raw[i] ?? "");
+            if (idx < 0) throw new Error("invalid hex char in daemon.token");
+            clean += HEX_DIGITS[idx] ?? "";
+          }
+          return clean;
+        };
+        const initialToken = readDaemonToken();
+
         const webResponse = await fetch(`${baseUrl}/`);
         expect(webResponse.status).toBe(200);
         expect(await webResponse.text()).toContain('<div id="root"');
@@ -445,7 +476,14 @@ describe("release-functional clean committed checkout", () => {
         expect(runtimeInfo.product).toBe("Arbor");
         expect(runtimeInfo.buildId).toBe(packaged.buildId);
 
-        const profilesResponse = await fetch(`${baseUrl}/project-resources`);
+        const unauthenticatedProfiles = await fetch(
+          `${baseUrl}/project-resources`,
+        );
+        expect(unauthenticatedProfiles.status).toBe(401);
+
+        const profilesResponse = await fetch(`${baseUrl}/project-resources`, {
+          headers: { Authorization: `Bearer ${initialToken}` },
+        });
         expect(profilesResponse.status).toBe(200);
         const profilesPayload = (await profilesResponse.json()) as {
           readonly ok: boolean;
@@ -467,10 +505,20 @@ describe("release-functional clean committed checkout", () => {
         const rootSessionId = makeEntityId("ses");
         const smokeMarker = `INSTALLED-SMOKE-${randomUUID().slice(0, 8).toUpperCase()}`;
 
+        const unauthenticatedCommand = await fetch(`${baseUrl}/commands`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        expect(unauthenticatedCommand.status).toBe(401);
+
         const sendCommand = async (commandType: string, payload: unknown) => {
           const response = await fetch(`${baseUrl}/commands`, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: {
+              "content-type": "application/json",
+              Authorization: `Bearer ${readDaemonToken()}`,
+            },
             body: JSON.stringify({
               commandType,
               commandId: makeEntityId("cmd"),
@@ -532,7 +580,10 @@ describe("release-functional clean committed checkout", () => {
         const readTranscript = async () => {
           const response = await fetch(`${baseUrl}/views/transcript`, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: {
+              "content-type": "application/json",
+              Authorization: `Bearer ${readDaemonToken()}`,
+            },
             body: JSON.stringify({ workspaceId: rootWorkspaceId, limit: 20 }),
           });
           if (!response.ok) {
@@ -601,6 +652,7 @@ describe("release-functional clean committed checkout", () => {
             installedEnv,
           ).trim(),
         ).toBe("Arbor 已停止");
+        expect(existsSync(daemonTokenPath)).toBe(false);
 
         expect(
           run(

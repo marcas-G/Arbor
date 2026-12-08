@@ -312,7 +312,7 @@ describe("network proxy broker v2", () => {
     ).rejects.toThrow("sandbox/network-socket-path-too-long");
   });
 
-  it("wires optional per-project git credential socket into the broker binding", async () => {
+  it("wires optional per-project git smart proxy socket into the broker binding", async () => {
     const projectId = parse(ProjectId)(
       "prj_00000000-0000-7000-8000-000000000042",
     );
@@ -320,6 +320,7 @@ describe("network proxy broker v2", () => {
       upstreamProxy: null,
       gitCredentials: {
         projectId,
+        hosts: ["github.com"],
         resolveCredential: async ({ host }) =>
           host === "github.com"
             ? { username: "x-access-token", password: "ghs_project_only" }
@@ -327,8 +328,9 @@ describe("network proxy broker v2", () => {
       },
     });
     try {
-      expect(broker.extraSocketNames).toContain("git-cred.sock");
-      expect(broker.gitCredentialHelperPath).toBeDefined();
+      expect(broker.extraSocketNames).toContain("git-proxy.sock");
+      expect(broker.gitProxyPort).toBe(3129);
+      expect(broker.gitProxyHosts).toEqual(["github.com"]);
     } finally {
       await broker.close();
     }

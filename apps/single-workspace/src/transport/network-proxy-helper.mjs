@@ -90,14 +90,36 @@ const server = createServer((client) => {
 });
 server.maxConnections = 32;
 server.on("error", () => process.exit(127));
+
+const gitSocketPath = "/arbor/network/git-proxy.sock";
+let gitProxyServer;
+const listenGitProxyIfPresent = () => {
+  if (!existsSync(gitSocketPath)) return Promise.resolve();
+  return new Promise((resolveListen, rejectListen) => {
+    gitProxyServer = createServer((client) => {
+      const channel = createConnection({ path: gitSocketPath });
+      track(client, channel);
+      client.pipe(channel);
+      channel.pipe(client);
+    });
+    gitProxyServer.maxConnections = 32;
+    gitProxyServer.on("error", rejectListen);
+    gitProxyServer.listen(Number(portText) + 1, "127.0.0.1", resolveListen);
+  });
+};
+
 server.listen(Number(portText), "127.0.0.1", () => {
-  void openPreviewChannel().then(() =>
-    writeFileSync(readyPath, "ready", { flag: "wx", mode: 0o600 }),
-  );
+  void listenGitProxyIfPresent()
+    .then(() => openPreviewChannel())
+    .then(() => writeFileSync(readyPath, "ready", { flag: "wx", mode: 0o600 }))
+    .catch(() => process.exit(127));
 });
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   process.once(signal, () => {
     for (const socket of sockets) socket.destroy();
+    if (gitProxyServer !== undefined) {
+      gitProxyServer.close();
+    }
     server.close(() => process.exit(0));
   });
 }

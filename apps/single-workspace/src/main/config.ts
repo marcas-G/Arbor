@@ -15,6 +15,7 @@ import {
   deploymentFromEnv,
   resolveDaemonRuntimePaths,
 } from "../settings/runtime-context.js";
+import { resolveTrustedProjectDirectoriesPath } from "../settings/trusted-project-directories.js";
 import {
   makeBasicAuthenticator,
   makeStaticAuthenticator,
@@ -38,13 +39,18 @@ export {
 const authenticatorFromEnv = () => {
   const serverPassword = process.env.ARBOR_SERVER_PASSWORD;
   if (serverPassword !== undefined && serverPassword.length > 0) {
-    return makeBasicAuthenticator({
-      username: process.env.ARBOR_SERVER_USERNAME ?? "arbor",
-      password: serverPassword,
-      ...(process.env.ARBOR_SERVER_PRINCIPAL !== undefined
-        ? { principal: parse(Principal)(process.env.ARBOR_SERVER_PRINCIPAL) }
-        : {}),
-    });
+    const principal =
+      process.env.ARBOR_SERVER_PRINCIPAL !== undefined
+        ? parse(Principal)(process.env.ARBOR_SERVER_PRINCIPAL)
+        : undefined;
+    return {
+      authenticator: makeBasicAuthenticator({
+        username: process.env.ARBOR_SERVER_USERNAME ?? "arbor",
+        password: serverPassword,
+        ...(principal !== undefined ? { principal } : {}),
+      }),
+      humanPrincipal: principal ?? parse(Principal)("user:local"),
+    };
   }
   const raw = process.env.ARBOR_AUTH_TOKENS;
   if (raw === undefined || raw.length === 0) {
@@ -64,7 +70,10 @@ const authenticatorFromEnv = () => {
   }
   return Object.keys(map).length === 0
     ? undefined
-    : makeStaticAuthenticator(map);
+    : {
+        authenticator: makeStaticAuthenticator(map),
+        humanPrincipal: undefined,
+      };
 };
 
 /** The production composition entry: build the single-workspace slice layer
@@ -74,7 +83,8 @@ export const productionSingleWorkspaceConfig = (
     readonly explicitConfigPath?: string;
   } = {},
 ): SingleWorkspaceConfig => {
-  const authenticator = authenticatorFromEnv();
+  const authFromEnv = authenticatorFromEnv();
+  const authenticator = authFromEnv?.authenticator;
   const configFile = findArborConfigFile(
     overrides.databaseFile,
     overrides.explicitConfigPath,
@@ -92,6 +102,9 @@ export const productionSingleWorkspaceConfig = (
     ? (fromConfig?.deployment ?? deploymentFromEnv())
     : undefined;
   const runtimePaths = resolveDaemonRuntimePaths(overrides.databaseFile);
+  const trustRegistryPath = resolveTrustedProjectDirectoriesPath(
+    runtimePaths.databaseFile,
+  );
   const trustedHostConfigurationSource =
     overrides.trustedHostConfigurationSource ?? defaultSandboxAuthoritySource();
   const resolvedMode = resolveProcessExecutionMode({
@@ -108,10 +121,19 @@ export const productionSingleWorkspaceConfig = (
     ...(runtimePaths.blobRoot !== undefined
       ? { blobRoot: runtimePaths.blobRoot }
       : {}),
+    ...(trustRegistryPath !== undefined ? { trustRegistryPath } : {}),
     ...(process.env.ARBOR_PROJECT_ID !== undefined
       ? { projectId: process.env.ARBOR_PROJECT_ID as never }
       : {}),
     ...(authenticator !== undefined ? { authenticator } : {}),
+    ...(authFromEnv?.humanPrincipal !== undefined
+      ? {
+          governance: {
+            authenticatedHumans: [authFromEnv.humanPrincipal],
+            directParentOf: [],
+          },
+        }
+      : {}),
     ...(deployment !== undefined
       ? {
           deployment,

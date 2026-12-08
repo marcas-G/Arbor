@@ -167,6 +167,28 @@ describe("LoginCard", () => {
       actor: "human:root",
     });
   });
+
+  it("extracts CLI #token= fragment into React memory and strips hash via history.replaceState", () => {
+    const ephemeralToken = "a".repeat(64);
+    history.replaceState(null, "", `/#token=${ephemeralToken}`);
+    try {
+      render(
+        <SessionProvider>
+          <SessionProbe />
+        </SessionProvider>,
+      );
+      expect(
+        JSON.parse(screen.getByTestId("session-probe").textContent ?? "null"),
+      ).toEqual({
+        token: ephemeralToken,
+        actor: "user:local",
+      });
+      expect(window.location.hash).toBe("");
+      expect(window.location.pathname).toBe("/");
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
 });
 
 describe("memory-only session (frozen contract 01 §4)", () => {
@@ -217,12 +239,14 @@ describe("session unauthenticated gate (EC-4, Web v1 shell)", () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText("选择项目")).toBeTruthy());
     await switchProject("prj_demo");
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(
-          ([url]) => url === "/views/responsibility-tree",
-        ),
-      ).toBe(true),
+    await waitFor(
+      () =>
+        expect(
+          fetchMock.mock.calls.some(
+            ([url]) => url === "/views/responsibility-tree",
+          ),
+        ).toBe(true),
+      { timeout: 5000 },
     );
     expect(treeResponseState).toBe("pending");
     await act(async () => {

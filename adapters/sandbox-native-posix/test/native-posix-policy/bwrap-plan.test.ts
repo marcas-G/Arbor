@@ -335,7 +335,7 @@ describe("native POSIX sandbox policy plans", () => {
   });
 
   it.skipIf(process.platform !== "linux")(
-    "accepts declared extra broker sockets and git credential helper while rejecting undeclared socket directory entries",
+    "accepts declared git-proxy.sock and configures non-MITM url.insteadOf env while rejecting undeclared socket directory entries",
     () => {
       const root = makeRoot();
       writeFileSync(join(root, "bin", "tool"), "#!/bin/sh\nexit 0\n");
@@ -344,11 +344,9 @@ describe("native POSIX sandbox policy plans", () => {
       );
       roots.push(brokerDir);
       createUnixSocketInode(join(brokerDir, "egress.sock"));
-      createUnixSocketInode(join(brokerDir, "git-cred.sock"));
+      createUnixSocketInode(join(brokerDir, "git-proxy.sock"));
       const helperPath = join(root, "bin", "net-helper.mjs");
-      const gitHelperPath = join(root, "bin", "git-helper.mjs");
       writeFileSync(helperPath, "export {};\n");
-      writeFileSync(gitHelperPath, "export {};\n");
       const base = policyFor(root);
       const v2Policy = {
         ...base,
@@ -372,22 +370,32 @@ describe("native POSIX sandbox policy plans", () => {
           socketDirectory: realpathSync(brokerDir),
           socketPath: realpathSync(join(brokerDir, "egress.sock")),
           helperPath: realpathSync(helperPath),
-          extraSocketNames: ["git-cred.sock"],
-          gitCredentialHelperPath: realpathSync(gitHelperPath),
+          extraSocketNames: ["git-proxy.sock"],
+          gitProxyPort: 3129,
+          gitProxyHosts: ["github.com", "gitlab.com"],
           proxyPort: 3128,
           close: async () => undefined,
         } as never,
       });
       expect(ready._tag).toBe("Ready");
       if (ready._tag === "Ready") {
-        expect(ready.argv).toContain(
+        expect(ready.argv).not.toContain(
           "/arbor/runtime/git-credential-helper.mjs",
         );
         expect(ready.env.GIT_TERMINAL_PROMPT).toBe("0");
-        expect(ready.env.GIT_CONFIG_KEY_0).toBe("credential.helper");
-        expect(ready.env.GIT_CONFIG_VALUE_0).toContain(
-          "/arbor/runtime/git-credential-helper.mjs",
+        expect(ready.env.GIT_CONFIG_COUNT).toBe("3");
+        expect(ready.env.GIT_CONFIG_KEY_0).toBe(
+          "http.http://127.0.0.1:3129/.proxy",
         );
+        expect(ready.env.GIT_CONFIG_VALUE_0).toBe("");
+        expect(ready.env.GIT_CONFIG_KEY_1).toBe(
+          "url.http://127.0.0.1:3129/github.com/.insteadOf",
+        );
+        expect(ready.env.GIT_CONFIG_VALUE_1).toBe("https://github.com/");
+        expect(ready.env.GIT_CONFIG_KEY_2).toBe(
+          "url.http://127.0.0.1:3129/gitlab.com/.insteadOf",
+        );
+        expect(ready.env.GIT_CONFIG_VALUE_2).toBe("https://gitlab.com/");
       }
 
       mkdirSync(join(brokerDir, "unexpected"));
@@ -403,7 +411,7 @@ describe("native POSIX sandbox policy plans", () => {
           socketDirectory: realpathSync(brokerDir),
           socketPath: realpathSync(join(brokerDir, "egress.sock")),
           helperPath: realpathSync(helperPath),
-          extraSocketNames: ["git-cred.sock"],
+          extraSocketNames: ["git-proxy.sock"],
           proxyPort: 3128,
           close: async () => undefined,
         } as never,

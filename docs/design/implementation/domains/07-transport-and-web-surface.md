@@ -8,7 +8,7 @@
 
 ## 1. Unified Dual-Plane HTTP & WebSocket Boundary
 
-All HTTP and WebSocket routes enforce strict loopback `Host` and `Origin` validation plus local authentication (`user:local` on unconfigured loopback, or configured token/Basic authenticator). Transport routes divide cleanly into two planes:
+All HTTP and WebSocket routes enforce strict loopback `Host` and `Origin` validation plus local authentication: by default on single-user loopback startup without `ARBOR_AUTH_TOKENS` or `ARBOR_SERVER_PASSWORD` (and without explicit test-only `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1`), the daemon issues an ephemeral 256-bit `${ARBOR_DATA_DIR}/daemon.token` (`0600`, bound to `user:local`), the CLI launches the browser with `/#token=<hex>`, and `SessionContext` captures it into React memory only before stripping the fragment via `history.replaceState` (`P13-007` no-cookie / no-web-storage invariant). Authenticated local `user:local` requests are accepted on loopback `POST /model-setup`; `/healthz`, `/readyz`, and `/runtime` remain non-secret local health/identity probes. Transport routes divide cleanly into two planes:
 
 1. **Domain Command & Projection Plane (`/commands`, `/views/:view`, `/ws`)**:
    - **All canonical domain mutations** execute through `POST /commands` → strict `@arbor/api-contracts` schema decode → `CommandGateway` (idempotent receipt replay + `AuthorityResolver` + transactional event append).
@@ -16,7 +16,7 @@ All HTTP and WebSocket routes enforce strict loopback `Host` and `Origin` valida
    - **WebSocket (`/ws`)** carries view-invalidation notifications only (never authoritative state); initial connect and reconnect always trigger active query revalidation.
 2. **Host Configuration & Operations Plane (`/api/v1/*`)**:
    - Owns host-level, file-backed, or streaming operations outside the domain event journal:
-     - `/api/v1/settings/*` — multi-protocol model deployments, API key rotation, `websearch` & Git HTTPS credential storage, external service disclosure;
+     - `/api/v1/settings/*` — multi-protocol model deployments, API key rotation, `websearch` & Git HTTPS credential storage, `trusted-directories` trust registry (`GET`/`POST`/`DELETE`), external service disclosure;
      - `/api/v1/environment/recheck` — live Linux `bwrap`/namespace/seccomp probe refresh;
      - `/api/v1/preview/*` — `127.0.0.1` isolated-origin dev server preview lifecycle;
      - `/api/v1/works/:id/diff` — structured multi-file tree and unified/split diff payload;

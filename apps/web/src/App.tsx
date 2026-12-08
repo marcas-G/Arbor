@@ -9,7 +9,7 @@ import { AppRouter } from "./pages/AppRouter.js";
 import { ModelSetupGate } from "./pages/ModelSetupGate.js";
 import { AppProviders } from "./providers/AppProviders.js";
 import { LoginCard } from "./session/LoginCard.js";
-import { useSession } from "./session/SessionContext.js";
+import { SessionProvider, useSession } from "./session/SessionContext.js";
 import { UnauthorizedGate } from "./session/UnauthorizedGate.js";
 import { ThemeProvider } from "./theme/ThemeProvider.js";
 
@@ -34,11 +34,13 @@ export function App() {
     <I18nProvider>
       <ThemeProvider>
         <ErrorBoundary>
-          <ModelSetupGate>
-            <AppProviders>
-              <SessionGate />
-            </AppProviders>
-          </ModelSetupGate>
+          <SessionProvider>
+            <ModelSetupGate>
+              <AppProviders>
+                <SessionGate />
+              </AppProviders>
+            </ModelSetupGate>
+          </SessionProvider>
         </ErrorBoundary>
       </ThemeProvider>
     </I18nProvider>

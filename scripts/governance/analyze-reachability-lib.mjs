@@ -43,7 +43,6 @@ export const DEFAULT_PRODUCTION_ENTRYPOINTS = [
   "apps/single-workspace/src/runtime/resource-boundary-shrink-ops.ts",
   "apps/single-workspace/src/transport/sandbox-authority-provisioning-cli.ts",
   "apps/single-workspace/src/transport/network-proxy-helper.mjs",
-  "apps/single-workspace/src/transport/git-credential-helper.mjs",
   "apps/web/src/main.tsx",
   "scripts/cli/start-user.mjs",
 ];

@@ -27,6 +27,7 @@ import {
   type HostProjectResourceProfileConfig,
   makeProjectResourceProfilePort,
 } from "./project-resource-profiles.js";
+import { isSensitiveHostDirectory } from "./trusted-project-directories.js";
 
 export class ProjectDirectoryError extends Error {
   constructor(
@@ -98,13 +99,23 @@ const fileSystemFailure = (error: unknown): never => {
   );
 };
 
-const canonicalDirectory = async (path: string): Promise<string> => {
+const canonicalDirectory = async (
+  path: string,
+  deniedRoots: ReadonlyArray<string>,
+  options?: { readonly allowFilesystemRoot?: boolean },
+): Promise<string> => {
   try {
     const canonical = await realpath(directoryPath(path));
     if (!(await stat(canonical)).isDirectory()) {
       throw new ProjectDirectoryError("not-directory");
     }
     await access(canonical, constants.R_OK | constants.X_OK);
+    if (
+      !(options?.allowFilesystemRoot === true && canonical === "/") &&
+      isSensitiveHostDirectory(canonical, deniedRoots)
+    ) {
+      throw new ProjectDirectoryError("permission-denied");
+    }
     return canonical;
   } catch (error) {
     return fileSystemFailure(error);
@@ -125,8 +136,10 @@ const selectionFor = (path: string) => {
 export const makeHostProjectDirectories = (options: {
   readonly registryDirectory: string;
   readonly startupProfiles?: ReadonlyArray<HostProjectResourceProfileConfig>;
+  readonly deniedRoots?: ReadonlyArray<string>;
 }): HostProjectDirectories => {
   const startup = makeProjectResourceProfilePort(options.startupProfiles ?? []);
+  const deniedRoots = options.deniedRoots ?? [];
   const admitted = new Map<string, string>();
   const register = (path: string): void => {
     const selection = selectionFor(path);
@@ -217,7 +230,9 @@ export const makeHostProjectDirectories = (options: {
     },
     defaultPath: homedir(),
     browse: async (input) => {
-      const path = await canonicalDirectory(input ?? homedir());
+      const path = await canonicalDirectory(input ?? homedir(), deniedRoots, {
+        allowFilesystemRoot: true,
+      });
       const entries: Array<{ name: string; path: string }> = [];
       let scanned = 0;
       let truncated = false;
@@ -229,12 +244,18 @@ export const makeHostProjectDirectories = (options: {
             truncated = true;
             break;
           }
+          const entryPath = join(path, entry.name);
           if (entry.isDirectory()) {
-            entries.push({ name: entry.name, path: join(path, entry.name) });
+            if (!isSensitiveHostDirectory(entryPath, deniedRoots)) {
+              entries.push({ name: entry.name, path: entryPath });
+            }
           } else if (entry.isSymbolicLink()) {
-            const target = await stat(join(path, entry.name)).catch(() => null);
-            if (target?.isDirectory()) {
-              entries.push({ name: entry.name, path: join(path, entry.name) });
+            const target = await stat(entryPath).catch(() => null);
+            if (
+              target?.isDirectory() &&
+              !isSensitiveHostDirectory(entryPath, deniedRoots)
+            ) {
+              entries.push({ name: entry.name, path: entryPath });
             }
           }
         }
@@ -246,10 +267,13 @@ export const makeHostProjectDirectories = (options: {
     },
     prepare: async (input, create) => {
       const requested = directoryPath(input);
+      if (isSensitiveHostDirectory(requested, deniedRoots)) {
+        throw new ProjectDirectoryError("permission-denied");
+      }
       if (create) {
         let parent: string;
         try {
-          parent = await canonicalDirectory(dirname(requested));
+          parent = await canonicalDirectory(dirname(requested), deniedRoots);
         } catch (error) {
           if (
             error instanceof ProjectDirectoryError &&
@@ -267,7 +291,7 @@ export const makeHostProjectDirectories = (options: {
           }
         }
       }
-      const path = await canonicalDirectory(requested);
+      const path = await canonicalDirectory(requested, deniedRoots);
       persist(path);
       return {
         path,

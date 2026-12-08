@@ -54,6 +54,8 @@ export interface ProductionDaemonRunConfig
   };
   /** Optional process-local observer for the successful Web transport bind. */
   readonly onWebTransportListening?: (port: number) => void;
+  /** Persisted directory trust registry (`DRP-1`). */
+  readonly trustedProjectDirectories?: import("../settings/trusted-project-directories.js").TrustedProjectDirectories;
   /** Optional preview gateway + bridge lifecycle cleaned up on daemon exit. */
   readonly previewLifecycle?: WorkspacePreviewLifecycle;
   /** Test-only scheduler trace; absent in ordinary production composition. */

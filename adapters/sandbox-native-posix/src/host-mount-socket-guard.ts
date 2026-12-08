@@ -1,5 +1,5 @@
 import { type Dirent, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 export const DEFAULT_HOST_SOCKET_SCAN_MAX_DEPTH = 16;
 export const DEFAULT_HOST_SOCKET_SCAN_MAX_ENTRIES = 4096;
@@ -109,13 +109,11 @@ export const findHostSocketInDirectories = (
 };
 
 /**
- * Validate declared extra sockets in the broker socket directory and optional
- * read-only git credential helper path.
+ * Validate declared extra sockets in the broker socket directory.
  */
 export const validateBrokerExtraSockets = (binding: {
   readonly socketDirectory: string;
   readonly extraSocketNames?: ReadonlyArray<string>;
-  readonly gitCredentialHelperPath?: string;
 }): boolean => {
   const extraNames = binding.extraSocketNames ?? [];
   const allowedNames = new Set<string>(["egress.sock"]);
@@ -131,16 +129,6 @@ export const validateBrokerExtraSockets = (binding: {
       return false;
     }
     allowedNames.add(name);
-  }
-  const helperPath = binding.gitCredentialHelperPath;
-  if (helperPath !== undefined) {
-    if (
-      !isAbsolute(helperPath) ||
-      realpathSync.native(helperPath) !== helperPath ||
-      !lstatSync(helperPath).isFile()
-    ) {
-      return false;
-    }
   }
   return !readdirSync(binding.socketDirectory).some(
     (name) => !allowedNames.has(name),
@@ -174,11 +162,15 @@ export const findHostSocketInMounts = (
     failClosedOnUnreadable: false,
   });
 
-/** Build proxy and optional per-project git credential environment variables. */
+const CANONICAL_HOST_NAME =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/u;
+
+/** Build proxy and optional per-project non-MITM Git Smart HTTP bridge environment variables. */
 export const brokerEnvironmentVariables = (
   broker: {
     readonly proxyPort: number;
-    readonly gitCredentialHelperPath?: string;
+    readonly gitProxyPort?: number;
+    readonly gitProxyHosts?: ReadonlyArray<string>;
   },
   protocol: "V1" | "V2",
 ): Readonly<Record<string, string>> => {
@@ -199,12 +191,36 @@ export const brokerEnvironmentVariables = (
     base.NODE_EXTRA_CA_CERTS = "/arbor/runtime/network-authority.pem";
     base.GIT_SSL_CAINFO = "/arbor/runtime/network-authority.pem";
     base.REQUESTS_CA_BUNDLE = "/arbor/runtime/network-authority.pem";
-  } else if (broker.gitCredentialHelperPath !== undefined) {
-    base.GIT_TERMINAL_PROMPT = "0";
-    base.GIT_CONFIG_COUNT = "1";
-    base.GIT_CONFIG_KEY_0 = "credential.helper";
-    base.GIT_CONFIG_VALUE_0 =
-      "!/arbor/runtime/node /arbor/runtime/git-credential-helper.mjs";
+  } else if (
+    broker.gitProxyPort !== undefined &&
+    Number.isInteger(broker.gitProxyPort) &&
+    broker.gitProxyPort > 0 &&
+    broker.gitProxyPort <= 65535 &&
+    broker.gitProxyHosts !== undefined &&
+    broker.gitProxyHosts.length > 0
+  ) {
+    const safeHosts = broker.gitProxyHosts.filter((host) =>
+      CANONICAL_HOST_NAME.test(host),
+    );
+    if (safeHosts.length > 0) {
+      base.GIT_TERMINAL_PROMPT = "0";
+      const gitConfigs: Array<readonly [string, string]> = [
+        [`http.http://127.0.0.1:${broker.gitProxyPort}/.proxy`, ""],
+      ];
+      for (const host of safeHosts) {
+        gitConfigs.push([
+          `url.http://127.0.0.1:${broker.gitProxyPort}/${host}/.insteadOf`,
+          `https://${host}/`,
+        ]);
+      }
+      base.GIT_CONFIG_COUNT = String(gitConfigs.length);
+      for (let i = 0; i < gitConfigs.length; i += 1) {
+        const entry = gitConfigs[i];
+        if (entry === undefined) continue;
+        base[`GIT_CONFIG_KEY_${i}`] = entry[0];
+        base[`GIT_CONFIG_VALUE_${i}`] = entry[1];
+      }
+    }
   }
   return base;
 };
