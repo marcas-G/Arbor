@@ -444,7 +444,7 @@ export const handleModelSetupRoute = async (
   }
   if (
     method !== "POST" ||
-    !isLoopbackListenerHost(config.host) ||
+    (!isLoopbackListenerHost(config.host) && !config.authenticatorConfigured) ||
     !request.headers["content-type"]?.startsWith("application/json")
   ) {
     sendJson(response, 403, {

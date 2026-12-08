@@ -9,7 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { EXIT_CODES, parseCliArgs } from "./cli-parser.mjs";
@@ -204,17 +204,31 @@ const pnpm = "pnpm";
 const daemonFiles = resolveDaemonFiles(runtimeContext, port);
 
 const openBrowser = () => {
-  if (command !== "open" || flags.noBrowser) return;
+  if (command !== "open") return;
+  const tokenPath = join(runtimeContext.dataDir, "daemon.token");
   const token = readDaemonToken(runtimeContext.dataDir);
   const launchUrl = token !== null ? `${url}#token=${token}` : url;
   const printManualOpenHint = () => {
+    if (flags.json || flags.quiet) return;
     process.stderr.write(
       locale === "zh-CN"
-        ? `请在浏览器中打开 ${url}\n`
-        : `Open ${url} in your browser\n`,
+        ? `请在浏览器中打开 ${url}（本地访问令牌文件：${tokenPath}）\n`
+        : `Open ${url} in your browser (local access token file: ${tokenPath})\n`,
     );
   };
+  if (flags.noBrowser) {
+    printManualOpenHint();
+    return;
+  }
   if (process.platform !== "linux" && process.platform !== "darwin") {
+    printManualOpenHint();
+    return;
+  }
+  if (
+    process.platform === "linux" &&
+    !process.env.DISPLAY &&
+    !process.env.WAYLAND_DISPLAY
+  ) {
     printManualOpenHint();
     return;
   }
@@ -226,6 +240,11 @@ const openBrowser = () => {
     windowsHide: true,
   });
   browserProcess.on("error", printManualOpenHint);
+  browserProcess.on("exit", (code) => {
+    if (code !== 0 && code !== null) {
+      printManualOpenHint();
+    }
+  });
   browserProcess.unref();
 };
 
@@ -381,10 +400,9 @@ const launchDaemon = async ({ background }) => {
         } catch {
           process.stderr.write(
             locale === "zh-CN"
-              ? "首次命令环境安装未完成。请处理上方诊断，再运行 arbor；也可使用 arbor sandbox setup 重试。\n"
-              : "Initial sandbox setup did not complete. Retry with `arbor sandbox setup`.\n",
+              ? "警告：首次命令隔离环境初始化未完成，Arbor 将以降级只读（Disabled）模式继续启动；可稍后运行 arbor sandbox setup 重试。\n"
+              : "Warning: Initial sandbox setup did not complete; Arbor will continue in degraded Disabled mode. Retry with `arbor sandbox setup`.\n",
           );
-          return EXIT_CODES.ENV_NOT_READY;
         }
       }
     }
@@ -543,10 +561,11 @@ const launchDaemon = async ({ background }) => {
         `${JSON.stringify({ ok: true, url, pid: daemonProcess.pid, mode: pidRecord.mode, logFile })}\n`,
       );
     } else if (!flags.quiet) {
+      const tokenPath = join(runtimeContext.dataDir, "daemon.token");
       process.stdout.write(
         startupLocale === "zh-CN"
-          ? "Arbor 已启动\n"
-          : `Arbor started at ${url}\n`,
+          ? `Arbor 已启动 (${url})。运行 arbor open 打开工作台，或使用 ${tokenPath} 登录。\n`
+          : `Arbor started at ${url}. Run \`arbor open\` to open the workbench, or authenticate with ${tokenPath}.\n`,
       );
     }
   }
@@ -702,10 +721,12 @@ const run = async () => {
         process.stdout.write(
           `${JSON.stringify({ ok: info === null, stopped: info === null, message: msg })}\n`,
         );
+      } else if (info !== null) {
+        process.stderr.write(`${msg}\n`);
       } else {
         process.stdout.write(`${msg}\n`);
       }
-      return EXIT_CODES.SUCCESS;
+      return info === null ? EXIT_CODES.SUCCESS : EXIT_CODES.RUNTIME_ERROR;
     }
     if (
       record.databaseFingerprint !== databaseFingerprint(databaseFile) ||

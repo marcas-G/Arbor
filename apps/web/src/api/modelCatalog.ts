@@ -312,6 +312,15 @@ export const resolveModelContextWindow = (
   return DEFAULT_CONTEXT_WINDOW_TOKENS;
 };
 
+export const isLoopbackEndpoint = (raw: string): boolean => {
+  try {
+    const host = new URL(raw.trim()).hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  } catch {
+    return false;
+  }
+};
+
 export const estimateContextPercent = (input: {
   readonly conversationChars: number;
   readonly draftChars: number;

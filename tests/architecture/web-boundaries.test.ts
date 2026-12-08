@@ -74,6 +74,8 @@ describe("-web-boundaries", () => {
 
   it("I3: network URLs are exactly the whitelist plus the governed local host surfaces (TR-WPU-V1)", () => {
     const allowed = new Set([
+      "/auth/exchange",
+      "/auth/logout",
       "/commands",
       "/project-directories",
       "/project-resources",

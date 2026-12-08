@@ -10,6 +10,7 @@ import {
   classifyModelQualification,
   defaultPresetForProtocol,
   inferProtocolPreset,
+  isLoopbackEndpoint,
   isModelProtocolFamily,
   MODEL_PROTOCOL_FAMILIES,
   type ModelProtocolFamily,
@@ -42,6 +43,13 @@ import { Select } from "../components/ui/select.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import type { MessageKey } from "../i18n/types.js";
 import { SessionContext } from "../session/SessionContext.js";
+import {
+  type ModelSetupSubmitPayload,
+  modelErrorKey,
+  presetLabelKey,
+  protocolLabelKey,
+  resolveModelSetupFailure,
+} from "./settings/modelServicesLabels.js";
 
 export const MODEL_ONBOARDING_STORAGE_KEY = "arbor.model-onboarding.v1";
 
@@ -67,24 +75,9 @@ const markModelOnboardingSeen = (): void => {
 };
 
 const messageKeys: Readonly<Record<string, MessageKey>> = {
-  "model-setup/authentication-failed":
-    "shell.modelSetup.errors.authenticationFailed",
-  "model-setup/provider-rejected": "shell.modelSetup.errors.providerRejected",
-  "model-setup/connection-failed": "shell.modelSetup.errors.connectionFailed",
-  "model-setup/invalid-endpoint": "shell.modelSetup.errors.invalidEndpoint",
-  "model-setup/invalid-input": "shell.modelSetup.errors.invalidInput",
-  "model-setup/local-configuration-required":
-    "settings.modelServices.gate.localConfigurationRequired",
-  "local-configuration-required":
-    "settings.modelServices.gate.localConfigurationRequired",
+  ...modelErrorKey,
   "model/configuration-required":
     "settings.modelServices.gate.configurationRequiredBanner",
-};
-
-const protocolLabelKey: Readonly<Record<ModelProtocolFamily, MessageKey>> = {
-  "openai-responses": "settings.modelServices.protocols.openaiResponses",
-  "anthropic-messages": "settings.modelServices.protocols.anthropicMessages",
-  "google-gemini": "settings.modelServices.protocols.googleGemini",
 };
 
 const protocolHintKey: Readonly<Record<ModelProtocolFamily, MessageKey>> = {
@@ -92,22 +85,6 @@ const protocolHintKey: Readonly<Record<ModelProtocolFamily, MessageKey>> = {
   "anthropic-messages":
     "settings.modelServices.protocols.anthropicMessagesHint",
   "google-gemini": "settings.modelServices.protocols.googleGeminiHint",
-};
-
-const presetLabelKey: Readonly<Record<ProviderPresetId, MessageKey>> = {
-  openai: "settings.modelServices.presets.openai",
-  xai: "settings.modelServices.presets.xai",
-  volcengine: "settings.modelServices.presets.volcengine",
-  "azure-foundry": "settings.modelServices.presets.azureFoundry",
-  vllm: "settings.modelServices.presets.vllm",
-  anthropic: "settings.modelServices.presets.anthropic",
-  deepseek: "settings.modelServices.presets.deepseek",
-  qwen: "settings.modelServices.presets.qwen",
-  zhipu: "settings.modelServices.presets.zhipu",
-  kimi: "settings.modelServices.presets.kimi",
-  minimax: "settings.modelServices.presets.minimax",
-  openrouter: "settings.modelServices.presets.openrouter",
-  custom: "settings.modelServices.presets.custom",
 };
 
 /**
@@ -286,6 +263,16 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
             if (typeof body.model === "string" && body.model.trim() !== "") {
               recordBootModelName(body.model);
             }
+            if (session?.token && session.token !== "local") {
+              void Promise.resolve(
+                fetch("/auth/exchange", {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ token: session.token }),
+                }),
+              ).catch(() => {});
+            }
             setRestarting(false);
             setProbeState("ready");
             setDialogOpen(false);
@@ -298,7 +285,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
       clearInterval(timer);
       controller.abort();
     };
-  }, [restarting, t]);
+  }, [restarting, session?.token, t]);
 
   const qualification = classifyModelQualification(protocol, endpoint, model);
 
@@ -354,20 +341,21 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
         }),
         signal: AbortSignal.timeout(65000),
       });
-      const body = (await response.json()) as {
-        ok?: boolean;
-        code?: string;
-        restarting?: boolean;
-      };
+      const parsed = (await response
+        .json()
+        .catch(() => null)) as ModelSetupSubmitPayload | null;
+      const body = parsed ?? {};
       if (!response.ok || body.ok !== true) {
-        if (body.code === "model-setup/invalid-provider-response") {
-          setProblem(t("settings.modelServices.gate.invalidProtocolResponse"));
-          return;
+        const failure = resolveModelSetupFailure({
+          status: response.status,
+          body: parsed,
+          extraMessageKeys: messageKeys,
+          t,
+        });
+        if (failure.unauthenticatedProblem !== undefined) {
+          session?.reportUnauthenticated(failure.unauthenticatedProblem);
         }
-        const key = messageKeys[body.code ?? ""];
-        setProblem(
-          key !== undefined ? t(key) : t("shell.modelSetup.saveFailed"),
-        );
+        setProblem(failure.message);
         return;
       }
       const savedModel = model.trim();
@@ -724,7 +712,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
                     autoComplete="off"
                     value={apiKey}
                     onChange={(event) => setApiKey(event.target.value)}
-                    required
+                    required={!isLoopbackEndpoint(endpoint)}
                     disabled={busy || restarting}
                   />
                 </div>

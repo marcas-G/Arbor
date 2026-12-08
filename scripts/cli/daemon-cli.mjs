@@ -408,9 +408,16 @@ export const runStatusCli = async ({
     );
     return EXIT_CODES.SUCCESS;
   }
+  const mode = running ? (record?.mode ?? "unmanaged") : null;
+  const details = running
+    ? locale === "zh-CN"
+      ? `地址：${url}\nPID：${String(info.pid ?? "-")}\n模式：${mode}\n状态目录：${runtimeContext.stateDir}\n日志：${files.activeLog}\n`
+      : `URL: ${url}\nPID: ${String(info.pid ?? "-")}\nMode: ${mode}\nState dir: ${runtimeContext.stateDir}\nLog: ${files.activeLog}\n`
+    : "";
   stdout(
     `${formatCliMessage("cli.status.header", locale, { dataDir: runtimeContext.dataDir })}\n` +
-      `${formatCliMessage(running ? "cli.status.running" : "cli.status.stopped", locale)}\n`,
+      `${formatCliMessage(running ? "cli.status.running" : "cli.status.stopped", locale)}\n` +
+      details,
   );
   return EXIT_CODES.SUCCESS;
 };

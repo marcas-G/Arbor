@@ -126,3 +126,13 @@ export const issueEphemeralDaemonToken = (
     },
   };
 };
+
+export const removeStaleDaemonTokenFile = (databaseFile?: string): void => {
+  const tokenPath = resolveDaemonTokenPath(databaseFile);
+  if (tokenPath === undefined) return;
+  try {
+    unlinkSync(tokenPath);
+  } catch {
+    // Ignore absent or concurrently removed token files.
+  }
+};

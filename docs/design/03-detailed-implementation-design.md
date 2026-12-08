@@ -270,7 +270,7 @@ export type ExecutionEpisodeBinding =
 
 ### 8.1 为什么存在两类 HTTP 表面及其严格分工
 
-客户端严禁自行推导领域状态或权限（`Client renders authoritative projections and submits typed intents`）。服务端 HTTP 表面按**语义性质**严格划分为两个互补平面（共享统一的 loopback `Host`/`Origin` 防护与本机回环认证——默认生成 `0600` 的 `${ARBOR_DATA_DIR}/daemon.token`，由 CLI 以 `#token=` URL 片段引导浏览器并在 `SessionContext` 写入 React 内存后立即通过 `history.replaceState` 剥离，不落 Cookie/WebStorage；`/model-setup` 在本机认证下允许已认证 `user:local` 提交；仅显式设置 `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1` 的测试环境允许免令牌回环）：
+客户端严禁自行推导领域状态或权限（`Client renders authoritative projections and submits typed intents`）。服务端 HTTP 表面按**语义性质**严格划分为两个互补平面（共享统一的 `Host`/`Origin`/`Sec-Fetch-Site` 防护与认证边界——默认生成 `0600` 的 `${ARBOR_DATA_DIR}/daemon.token`，由 CLI 以 `#token=` URL 片段引导浏览器并在 `SessionContext` 写入 React 内存后立即通过 `history.replaceState` 剥离，同时通过 `POST /auth/exchange` 在服务端签发同源 `HttpOnly; SameSite=Strict` 会话 Cookie `arbor_session=<256-bit sid>`（`POST /auth/logout` 销毁），使 F5 刷新、新标签页与进程重启后仍保持已认证且浏览器 JS 永不触碰 `document.cookie` / WebStorage；`/model-setup` 在本机回环或已显式配置认证器的远端监听上允许已认证 `user:local` 提交；仅显式设置 `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1` 的测试环境允许免令牌回环）：
 
 | 传输平面 | 路由前缀 | 承载职责与判定标准 |
 |---|---|---|

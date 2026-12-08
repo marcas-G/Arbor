@@ -18,6 +18,7 @@ import {
   classifyModelQualification,
   defaultPresetForProtocol,
   inferProtocolPreset,
+  isLoopbackEndpoint,
   isModelProtocolFamily,
   MODEL_PROTOCOL_FAMILIES,
   type ModelProtocolFamily,
@@ -49,15 +50,6 @@ type EditorMode =
   | { readonly kind: "closed" }
   | { readonly kind: "add" }
   | { readonly kind: "edit"; readonly deployment: HostModelDeployment };
-
-const isLoopbackEndpoint = (raw: string): boolean => {
-  try {
-    const host = new URL(raw.trim()).hostname.toLowerCase();
-    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
-  } catch {
-    return false;
-  }
-};
 
 export function ModelServicesPanel({
   projectId,

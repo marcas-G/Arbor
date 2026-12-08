@@ -11,7 +11,10 @@ import {
   type ProductionDaemonRunConfig,
 } from "./main/config.js";
 import { runDaemonOnce, runProductionDaemon } from "./main/daemon.js";
-import { issueEphemeralDaemonToken } from "./main/daemon-token.js";
+import {
+  issueEphemeralDaemonToken,
+  removeStaleDaemonTokenFile,
+} from "./main/daemon-token.js";
 import { withRuntimeWriterPermit } from "./main/writer-permit.js";
 import { defaultSandboxAuthoritySource } from "./sandbox/sandbox-authority-default.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox/sandbox-linux-qualification.js";
@@ -230,7 +233,10 @@ if (
           runtimePaths.databaseFile,
           process.env.ARBOR_DAEMON_TOKEN,
         )
-      : undefined;
+      : (() => {
+          removeStaleDaemonTokenFile(runtimePaths.databaseFile);
+          return undefined;
+        })();
   const trustRegistryPath = resolveTrustedProjectDirectoriesPath(
     runtimePaths.databaseFile,
   );

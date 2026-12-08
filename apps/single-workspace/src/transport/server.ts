@@ -40,6 +40,11 @@ import {
   streamConversationProgress,
 } from "./server/local-routes.js";
 import {
+  applyCookieFallback,
+  dispatchSessionEndpoint,
+  makeSessionCookieStore,
+} from "./server/session-cookie.js";
+import {
   attachWebSocketUpgradeHandler,
   MAX_WS_BUFFERED_BYTES,
 } from "./server/websocket-upgrade.js";
@@ -94,9 +99,11 @@ export const startWebTransport = async (
   const fanout = makeInvalidationFanout();
   const lastWatermark = { value: 0 };
   const sseResponses = new Set<ServerResponse>();
+  const sessionCookieStore = makeSessionCookieStore();
   const runtimeConfig: WebTransportConfig = {
     ...config,
     sseResponses,
+    sessionCookieStore,
   };
 
   const server = createServer((request, response) => {
@@ -159,6 +166,21 @@ export const startWebTransport = async (
           }
           return;
         }
+
+        if (
+          await dispatchSessionEndpoint(
+            request,
+            response,
+            path,
+            method,
+            runtimeConfig,
+            sessionCookieStore,
+          )
+        ) {
+          return;
+        }
+
+        applyCookieFallback(request, runtimeConfig, sessionCookieStore);
 
         if (path === "/model-setup") {
           await handleModelSetupRoute(request, response, method, runtimeConfig);
@@ -547,6 +569,7 @@ export const startWebTransport = async (
         }
       }
       sseResponses.clear();
+      sessionCookieStore.clear();
       stopAllSharedBackgroundProcesses();
       await new Promise<void>((resolveClosed) => {
         wss.close(() => {
