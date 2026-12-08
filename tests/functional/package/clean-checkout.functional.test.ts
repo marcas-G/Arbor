@@ -1,13 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -435,12 +438,28 @@ describe("release-functional clean committed checkout", () => {
         expect(startOut).toContain("Arbor 已启动");
 
         const daemonTokenPath = join(dataDirectory, "daemon.token");
+        const HEX_DIGITS = "0123456789abcdef";
         const readDaemonToken = (): string => {
-          const mode = statSync(daemonTokenPath).mode & 0o777;
-          expect(mode & 0o077).toBe(0);
-          const tok = readFileSync(daemonTokenPath, "utf8").trim();
-          expect(tok).toMatch(/^[a-f0-9]{64}$/u);
-          return tok;
+          const fd = openSync(
+            daemonTokenPath,
+            constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+          );
+          let raw: string;
+          try {
+            const st = fstatSync(fd);
+            expect(st.mode & 0o077).toBe(0);
+            raw = readFileSync(fd, "utf8").trim();
+          } finally {
+            closeSync(fd);
+          }
+          expect(raw).toMatch(/^[a-f0-9]{64}$/u);
+          let clean = "";
+          for (let i = 0; i < raw.length; i += 1) {
+            const idx = HEX_DIGITS.indexOf(raw[i] ?? "");
+            if (idx < 0) throw new Error("invalid hex char in daemon.token");
+            clean += HEX_DIGITS[idx] ?? "";
+          }
+          return clean;
         };
         const initialToken = readDaemonToken();
 

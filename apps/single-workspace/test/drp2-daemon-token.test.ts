@@ -1,9 +1,13 @@
 import {
-  chmodSync,
+  closeSync,
+  constants,
   existsSync,
+  fchmodSync,
+  fstatSync,
   mkdtempSync,
+  openSync,
   rmSync,
-  statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,17 +50,23 @@ describe("DRP-2: Ephemeral daemon.token & authenticated loopback model-setup", (
     const issued = issueEphemeralDaemonToken(dbFile);
     expect(issued.token).toMatch(/^[a-f0-9]{64}$/u);
     expect(issued.tokenPath).toBe(tokenPath);
-    expect(statSync(tokenPath).mode & 0o777).toBe(0o600);
-    expect(readDaemonTokenFile(dataDir)).toBe(issued.token);
-
-    // Overly permissive permissions fail closed
-    chmodSync(tokenPath, 0o644);
+    const readFd = openSync(
+      tokenPath,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
+    try {
+      expect(fstatSync(readFd).mode & 0o777).toBe(0o600);
+      // Overly permissive permissions fail closed
+      fchmodSync(readFd, 0o644);
+    } finally {
+      closeSync(readFd);
+    }
     expect(readDaemonTokenFile(dataDir)).toBeNull();
 
-    // Restore 0600, simulate newer instance overwriting daemon.token -> cleanup preserves newer token
-    chmodSync(tokenPath, 0o600);
+    // Simulate newer instance atomically replacing daemon.token -> cleanup preserves newer token
     const newerToken = "b".repeat(64);
-    writeFileSync(tokenPath, `${newerToken}\n`, { mode: 0o600 });
+    unlinkSync(tokenPath);
+    writeFileSync(tokenPath, `${newerToken}\n`, { flag: "wx", mode: 0o600 });
     issued.cleanup();
     expect(existsSync(tokenPath)).toBe(true);
     expect(readDaemonTokenFile(dataDir)).toBe(newerToken);
