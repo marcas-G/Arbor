@@ -3,8 +3,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type ProxyOptions } from "vite";
 
-const DAEMON_HTTP_TARGET = "http://127.0.0.1:8787";
-const DAEMON_WS_TARGET = "ws://127.0.0.1:8787";
+const DAEMON_PORT = process.env.ARBOR_HTTP_PORT || "8787";
+const DAEMON_HTTP_TARGET = `http://127.0.0.1:${DAEMON_PORT}`;
+const DAEMON_WS_TARGET = `ws://127.0.0.1:${DAEMON_PORT}`;
 
 const isLoopbackHostname = (hostname: string): boolean =>
   hostname === "127.0.0.1" ||

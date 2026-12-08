@@ -103,7 +103,7 @@ function CurrentProjectBlock({
   readonly actor: string | null;
   readonly token: string;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
   const [closeConfirming, setCloseConfirming] = useState(false);
@@ -126,14 +126,6 @@ function CurrentProjectBlock({
     directory.data?.ok === true
       ? directory.data.dto.projects.find((item) => item.projectId === projectId)
       : undefined;
-
-  const usageCache = queryClient.getQueryData<{
-    readonly totalTokens?: number;
-  }>(["view", "usage-summary", { projectId }]);
-  const totalTokens =
-    typeof usageCache?.totalTokens === "number" && usageCache.totalTokens > 0
-      ? usageCache.totalTokens
-      : null;
 
   const close = useCommandSubmission({
     actor: actor ?? "",
@@ -172,17 +164,6 @@ function CurrentProjectBlock({
               {t("studio.settingsProjectDirectory")}
             </span>
             <MonoText>{current.directoryPath}</MonoText>
-          </div>
-        ) : null}
-
-        {totalTokens !== null ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-            <span className="text-small text-muted-foreground">
-              {t("studio.settingsProjectTotalTokens")}
-            </span>
-            <span className="font-mono text-small tabular-nums text-foreground">
-              {totalTokens.toLocaleString(locale === "en" ? "en-US" : "zh-CN")}
-            </span>
           </div>
         ) : null}
 

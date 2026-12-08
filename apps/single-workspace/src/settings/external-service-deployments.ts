@@ -79,6 +79,16 @@ export const upsertDep = (
       "invalid-request",
       `modelRef ${modelRef} incompatible with ${input.protocolFamily}`,
     );
+  const label =
+    input.label === null
+      ? undefined
+      : input.label !== undefined
+        ? normOpt(
+            input.label.trim() === "" ? undefined : input.label,
+            "label",
+            120,
+          )
+        : ex?.label;
   const endpointChanged =
     isUpd &&
     ex !== undefined &&
@@ -110,14 +120,24 @@ export const upsertDep = (
     );
     secret = { kind: "file", root: c.secretRoot, ref };
   }
+  const connectionInputsChanged =
+    ex === undefined ||
+    endpointChanged ||
+    ex.endpoint !== endpoint ||
+    ex.protocolFamily !== input.protocolFamily ||
+    ex.modelRef !== modelRef ||
+    ex.wireModelName !== wireModelName ||
+    input.apiKey !== undefined;
   const dep = clean<StoredDep>({
     ...(ex ?? {}),
     deploymentId: id,
+    label,
     protocolFamily: input.protocolFamily,
     modelRef,
     endpoint,
     wireModelName,
     secret,
+    lastCheckStatus: connectionInputsChanged ? "untested" : ex?.lastCheckStatus,
     executionPolicyOverrides: ex?.executionPolicyOverrides ?? {
       connectTimeoutMs: DEFAULT_PROBE_CONNECT_TIMEOUT_MS,
     },
@@ -149,7 +169,7 @@ export const upsertDep = (
   return toDto(dep, defId, c.opts.manifest);
 };
 
-export const testDep = (
+export const testDep = async (
   c: ExternalServiceCtx,
   id: string | undefined,
   i: V1TestModelDeploymentInput = {},
@@ -193,7 +213,7 @@ export const testDep = (
       : endpointChanged
         ? undefined
         : readSecret(saved?.secret);
-  return (c.opts.probeConnection ?? probeV1DeploymentConnection)(
+  const probe = await (c.opts.probeConnection ?? probeV1DeploymentConnection)(
     clean({
       deploymentId: id ?? saved?.deploymentId ?? "draft",
       protocolFamily: pf as V1ProviderProtocolFamily,
@@ -208,6 +228,33 @@ export const testDep = (
       manifest: c.opts.manifest,
     }),
   );
+  const testedSavedInPlace =
+    id !== undefined &&
+    saved !== undefined &&
+    id !== "env-default" &&
+    i.protocolFamily === undefined &&
+    i.modelRef === undefined &&
+    i.endpoint === undefined &&
+    i.wireModelName === undefined &&
+    i.apiKey === undefined &&
+    i.reasoning === undefined;
+  if (testedSavedInPlace) {
+    const latest = readState(
+      c.configPath,
+      c.servicesPath,
+      c.legacyServicesPath,
+    );
+    if (latest.deployments.some((d) => d.deploymentId === id)) {
+      const nextStatus: "ok" | "failed" = probe.ok ? "ok" : "failed";
+      saveConfigState(c, {
+        ...latest,
+        deployments: latest.deployments.map((d) =>
+          d.deploymentId === id ? { ...d, lastCheckStatus: nextStatus } : d,
+        ),
+      });
+    }
+  }
+  return probe;
 };
 
 const defaultWsEndpoint = (

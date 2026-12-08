@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   buildWorkspaceArchiveUrl,
   buildWorkspaceFileDownloadUrl,
+  downloadWorkspaceBinary,
   fetchWorkspaceFileTree,
   readWorkspaceFileApi,
   writeWorkspaceFileApi,
@@ -47,6 +48,16 @@ export function WorkspaceFileBrowser({
   const [draft, setDraft] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  const [prevWorkspaceId, setPrevWorkspaceId] = useState(workspaceId);
+  if (prevWorkspaceId !== workspaceId) {
+    setPrevWorkspaceId(workspaceId);
+    setCurrentPath("");
+    setSelectedFile(null);
+    setEditing(false);
+    setDraft("");
+    setStatusMessage(null);
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     void fetchWorkspaceFileTree(
@@ -54,9 +65,17 @@ export function WorkspaceFileBrowser({
       currentPath,
       token,
       controller.signal,
-    ).then((res) => {
-      setEntries(res?.entries ?? []);
-    });
+    )
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setEntries(res?.entries ?? []);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setEntries([]);
+        }
+      });
     return () => controller.abort();
   }, [workspaceId, currentPath, token]);
 
@@ -75,26 +94,44 @@ export function WorkspaceFileBrowser({
   const openFile = async (relPath: string): Promise<void> => {
     setStatusMessage(null);
     setEditing(false);
-    const file = await readWorkspaceFileApi(workspaceId, relPath, token);
-    if (file !== null) {
-      setSelectedFile(file);
-      setDraft(file.encoding === "utf8" ? file.content : "");
+    try {
+      const file = await readWorkspaceFileApi(workspaceId, relPath, token);
+      if (file !== null) {
+        setSelectedFile(file);
+        setDraft(file.encoding === "utf8" ? file.content : "");
+      }
+    } catch {
+      setStatusMessage(t("studio.filesSaveFailed"));
     }
   };
 
   const saveDraft = async (): Promise<void> => {
     if (selectedFile === null) return;
-    const ok = await writeWorkspaceFileApi(
-      workspaceId,
-      selectedFile.path,
-      draft,
-      token,
-    );
-    if (ok) {
-      setSelectedFile({ ...selectedFile, content: draft });
-      setEditing(false);
-      setStatusMessage(t("studio.filesSaved"));
-    } else {
+    try {
+      const ok = await writeWorkspaceFileApi(
+        workspaceId,
+        selectedFile.path,
+        draft,
+        token,
+      );
+      if (ok) {
+        setSelectedFile({ ...selectedFile, content: draft });
+        setEditing(false);
+        setStatusMessage(t("studio.filesSaved"));
+      } else {
+        setStatusMessage(t("studio.filesSaveFailed"));
+      }
+    } catch {
+      setStatusMessage(t("studio.filesSaveFailed"));
+    }
+  };
+
+  const handleDownloadBinary = async (
+    url: string,
+    filename: string,
+  ): Promise<void> => {
+    const ok = await downloadWorkspaceBinary(url, filename, token);
+    if (!ok) {
       setStatusMessage(t("studio.filesSaveFailed"));
     }
   };
@@ -138,14 +175,19 @@ export function WorkspaceFileBrowser({
                 : t("studio.filesShowHidden", { count: hiddenCount })}
             </button>
           ) : null}
-          <a
-            href={buildWorkspaceArchiveUrl(workspaceId, currentPath)}
-            download
-            className="inline-flex items-center gap-1 rounded border border-solid border-border/65 bg-card px-2 py-0.5 font-sans text-caption text-muted-foreground no-underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          <button
+            type="button"
+            onClick={() =>
+              void handleDownloadBinary(
+                buildWorkspaceArchiveUrl(workspaceId, currentPath),
+                `${workspaceId}-archive.tar.gz`,
+              )
+            }
+            className="inline-flex cursor-pointer items-center gap-1 rounded border border-solid border-border/65 bg-card px-2 py-0.5 font-sans text-caption text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <Icon name="download" size={11} />
             <span>{t("studio.filesArchive")}</span>
-          </a>
+          </button>
         </div>
       </div>
 
@@ -255,17 +297,22 @@ export function WorkspaceFileBrowser({
                     </Button>
                   )
                 ) : null}
-                <a
-                  href={buildWorkspaceFileDownloadUrl(
-                    workspaceId,
-                    selectedFile.path,
-                  )}
-                  download
-                  className="inline-flex items-center gap-1 rounded border border-solid border-border/60 bg-card px-2 py-0.5 text-caption text-foreground no-underline hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleDownloadBinary(
+                      buildWorkspaceFileDownloadUrl(
+                        workspaceId,
+                        selectedFile.path,
+                      ),
+                      selectedFile.path.split("/").pop() || "download.bin",
+                    )
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-solid border-border/60 bg-card px-2 py-0.5 text-caption text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <Icon name="download" size={11} />
                   <span>{t("studio.filesDownload")}</span>
-                </a>
+                </button>
               </div>
             </div>
             {statusMessage !== null ? (

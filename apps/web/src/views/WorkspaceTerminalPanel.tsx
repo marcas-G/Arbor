@@ -37,6 +37,16 @@ export function WorkspaceTerminalPanel({
     useState<WorkspaceCodeIntelligenceDto | null>(null);
   const [symbolQuery, setSymbolQuery] = useState("");
 
+  const [prevWorkspaceId, setPrevWorkspaceId] = useState(workspaceId);
+  if (prevWorkspaceId !== workspaceId) {
+    setPrevWorkspaceId(workspaceId);
+    setCommand("");
+    setOutputLog("");
+    setProcesses([]);
+    setCodeIntel(null);
+    setSymbolQuery("");
+  }
+
   const handleRun = async (): Promise<void> => {
     const cmd = command.trim();
     if (cmd.length === 0) return;
@@ -50,6 +60,8 @@ export function WorkspaceTerminalPanel({
         const line = `$ ${cmd}\n${res.stdout}${res.stderr ? `\n[stderr]\n${res.stderr}` : ""}\n[exit=${String(res.exitCode)}]\n`;
         setOutputLog((prev) => `${prev}${line}`);
         setCommand("");
+      } else {
+        setOutputLog((prev) => `${prev}$ ${cmd}\n[error: command failed]\n`);
       }
     } finally {
       setRunning(false);
@@ -195,7 +207,9 @@ export function WorkspaceTerminalPanel({
                           workspaceId,
                           p.processId,
                           token,
-                        ).then(setProcesses)
+                        ).then((next) => {
+                          if (next !== null) setProcesses(next);
+                        })
                       }
                     >
                       {t("studio.termStop")}

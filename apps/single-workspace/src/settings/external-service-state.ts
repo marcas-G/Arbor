@@ -165,10 +165,17 @@ const parseDep = (raw: unknown): StoredDep | undefined => {
     : (v1ProtocolFamilyFromModelRef(mr) ?? "openai-responses");
   return clean<StoredDep>({
     deploymentId: id,
+    label: str(r, "label"),
     protocolFamily: pf,
     modelRef: mr,
     endpoint: ep,
     wireModelName: str(r, "wireModelName"),
+    lastCheckStatus:
+      r.lastCheckStatus === "ok" ||
+      r.lastCheckStatus === "failed" ||
+      r.lastCheckStatus === "untested"
+        ? r.lastCheckStatus
+        : undefined,
     secret: parseSecret(r.secret),
     executionPolicyOverrides: rec(r.executionPolicyOverrides) as
       | ProviderExecutionPolicyOverrides
@@ -292,6 +299,7 @@ export const toDto = (
   );
   return clean<V1ModelDeploymentDto>({
     deploymentId: dep.deploymentId,
+    label: dep.label ?? null,
     protocolFamily: dep.protocolFamily,
     modelRef: dep.modelRef,
     endpoint: dep.endpoint,
@@ -302,6 +310,7 @@ export const toDto = (
       ? evaluateQualificationBadge(res.binding, manifest)
       : "Experimental",
     isDefault: dep.deploymentId === defId,
+    lastCheckStatus: dep.lastCheckStatus ?? "untested",
     reasoning: dep.reasoning,
   });
 };

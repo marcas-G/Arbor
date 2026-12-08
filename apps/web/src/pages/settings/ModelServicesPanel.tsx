@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type FormEvent,
   useContext,
@@ -116,18 +116,15 @@ export function ModelServicesPanel({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const refreshAll = () => {
-    void modelsQuery.refetch();
-    void websearchQuery.refetch();
-    void externalServicesQuery.refetch();
+    void queryClient.invalidateQueries({ queryKey: ["host-config"] });
   };
   useEffect(() => {
     return subscribeModelConfigured(() => {
-      void modelsQuery.refetch();
-      void websearchQuery.refetch();
-      void externalServicesQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["host-config"] });
     });
-  }, [modelsQuery, websearchQuery, externalServicesQuery]);
+  }, [queryClient]);
 
   const openAddEditor = () => {
     setEditor({ kind: "add" });

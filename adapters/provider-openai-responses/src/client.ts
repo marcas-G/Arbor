@@ -75,6 +75,9 @@ const stringField = (value: unknown, key: string): string | undefined => {
   return typeof field === "string" && field.length > 0 ? field : undefined;
 };
 
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 const readBodyText = async (
   body: ReadableStream<Uint8Array> | null,
 ): Promise<string | undefined> => {
@@ -82,9 +85,17 @@ const readBodyText = async (
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let text = "";
+  let totalBytes = 0;
   try {
     while (true) {
       const read = await reader.read();
+      if (read.value !== undefined) {
+        totalBytes += read.value.byteLength;
+        if (totalBytes > MAX_ERROR_BODY_BYTES) {
+          void reader.cancel().catch(() => undefined);
+          break;
+        }
+      }
       text += decoder.decode(read.value, { stream: !read.done });
       if (read.done) break;
     }
@@ -195,12 +206,20 @@ export const OpenAIResponsesFetchClient = (
     ) {
       throw new OpenAIResponsesSdkError(408, "turn_deadline", "TurnDeadline");
     }
-    const deadlineMs = Math.max(1, deadlineEpochMs - Date.now());
     let deadlineTimedOut = false;
-    const timeout = setTimeout(() => {
-      deadlineTimedOut = true;
-      controller.abort();
-    }, deadlineMs);
+    const timeout = Number.isFinite(deadlineEpochMs)
+      ? setTimeout(
+          () => {
+            deadlineTimedOut = true;
+            controller.abort();
+          },
+          Math.min(
+            Math.max(1, deadlineEpochMs - Date.now()),
+            MAX_TIMER_DELAY_MS,
+          ),
+        )
+      : undefined;
+    timeout?.unref?.();
     const relayAbort = () => controller.abort();
     context.cancellationSignal.addEventListener("abort", relayAbort, {
       once: true,
@@ -280,7 +299,7 @@ export const OpenAIResponsesFetchClient = (
         throw error;
       }
     } finally {
-      clearTimeout(timeout);
+      if (timeout !== undefined) clearTimeout(timeout);
       context.cancellationSignal.removeEventListener("abort", relayAbort);
     }
   },

@@ -1,14 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRoutingSchedulesPanel } from "../src/pages/settings/MemoryRoutingSchedulesPanel.js";
-import { CommandPaletteDialog } from "../src/shell/CommandPaletteDialog.js";
+import { StudioCommandPalette } from "../src/studio/StudioCommandPalette.js";
 
 describe("Batch 4 (Issues 217, 218) Web UI: Cmd+K Command Palette & Platform Ops Panel", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("opens Command Palette on Ctrl+K and displays global search hits", async () => {
+  it("displays global search hits in StudioCommandPalette", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -32,20 +32,39 @@ describe("Batch 4 (Issues 217, 218) Web UI: Cmd+K Command Palette & Platform Ops
       ),
     );
 
-    render(<CommandPaletteDialog projectId="prj_1" token="tok" />);
-    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    render(
+      <StudioCommandPalette
+        open
+        onOpenChange={() => undefined}
+        route={null}
+        token="tok"
+        workspaces={[]}
+        onOpenProjects={() => undefined}
+        onOpenSettingsModal={() => undefined}
+      />,
+    );
 
-    const input = await screen.findByLabelText("Global command search");
+    const input = await screen.findByPlaceholderText(/搜索|Search|命令/u);
     fireEvent.change(input, { target: { value: "auth" } });
     await waitFor(() =>
       expect(screen.getByText(/Fix auth refresh/)).toBeTruthy(),
     );
   });
 
-  it("expands Platform Ops lazily, discovers Ollama models, and runs benchmark evals", async () => {
+  it("expands Platform Ops lazily, discovers Ollama models, and lists added schedules", async () => {
+    let savedSchedules: Array<{
+      readonly id: string;
+      readonly name: string;
+      readonly workspaceId: string;
+      readonly cronExpression: string;
+      readonly prompt: string;
+      readonly enabled: boolean;
+      readonly lastRunAt: string | null;
+    }> = [];
+
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input) => {
+      .mockImplementation(async (input, init) => {
         const url = String(input);
         if (url === "/host-config/ollama") {
           return new Response(
@@ -61,20 +80,22 @@ describe("Batch 4 (Issues 217, 218) Web UI: Cmd+K Command Palette & Platform Ops
             { status: 200 },
           );
         }
-        if (url === "/host-workspace/evals") {
+        if (url === "/host-config/schedules" && init?.method === "POST") {
+          savedSchedules = [
+            {
+              id: "cron_1",
+              name: "Daily summary",
+              workspaceId: "ws_root_1",
+              cronExpression: "0 9 * * 1-5",
+              prompt: "Daily summary",
+              enabled: true,
+              lastRunAt: null,
+            },
+          ];
           return new Response(
             JSON.stringify({
               ok: true,
-              body: {
-                suiteId: "workspace-eval",
-                totalCases: 2,
-                passedCases: 2,
-                passRate: 1,
-                avgLatencyMs: 5,
-                totalTokens: 240,
-                passed: true,
-                markdownSummary: "# Eval Scorecard: workspace-eval\nPASS",
-              },
+              body: { schedules: savedSchedules },
             }),
             { status: 200 },
           );
@@ -86,14 +107,14 @@ describe("Batch 4 (Issues 217, 218) Web UI: Cmd+K Command Palette & Platform Ops
               entries: [],
               roleBindings: {},
               ollamaBaseUrl: "http://127.0.0.1:11434",
-              schedules: [],
+              schedules: savedSchedules,
             },
           }),
           { status: 200 },
         );
       });
 
-    render(<MemoryRoutingSchedulesPanel token="tok" />);
+    render(<MemoryRoutingSchedulesPanel token="tok" workspaceId="ws_root_1" />);
     expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText(/展开平台能力/));
@@ -106,9 +127,12 @@ describe("Batch 4 (Issues 217, 218) Web UI: Cmd+K Command Palette & Platform Ops
       expect(screen.getByText(/llama3\.3:latest/)).toBeTruthy(),
     );
 
-    fireEvent.click(screen.getByText(/运行基准评测/));
-    await waitFor(() =>
-      expect(screen.getByText(/# Eval Scorecard: workspace-eval/)).toBeTruthy(),
-    );
+    const promptInput = screen.getByLabelText("Scheduled prompt");
+    fireEvent.change(promptInput, { target: { value: "Daily summary" } });
+    fireEvent.click(screen.getByText(/添加定时任务/));
+    await waitFor(() => {
+      expect(screen.getByText(/Daily summary/)).toBeTruthy();
+      expect(screen.getByText(/0 9 \* \* 1-5/)).toBeTruthy();
+    });
   });
 });

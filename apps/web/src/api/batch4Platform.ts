@@ -69,14 +69,14 @@ export const saveProjectMemory = async (
     readonly content: string;
   },
   token?: string | null,
-): Promise<ReadonlyArray<ProjectMemoryEntryDto>> => {
+): Promise<ReadonlyArray<ProjectMemoryEntryDto> | null> => {
   try {
     const res = await fetch("/host-config/memory", {
       method: "POST",
       headers: postHeaders(token),
       body: JSON.stringify({ action: "upsert", ...entry }),
     });
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const json = (await res.json()) as {
       readonly ok?: boolean;
       readonly body?: {
@@ -85,9 +85,9 @@ export const saveProjectMemory = async (
     };
     return json.ok === true && Array.isArray(json.body?.entries)
       ? json.body.entries
-      : [];
+      : null;
   } catch {
-    return [];
+    return null;
   }
 };
 
@@ -206,14 +206,14 @@ export const saveCronSchedule = async (
     readonly prompt: string;
   },
   token?: string | null,
-): Promise<ReadonlyArray<CronScheduleRuleDto>> => {
+): Promise<ReadonlyArray<CronScheduleRuleDto> | null> => {
   try {
     const res = await fetch("/host-config/schedules", {
       method: "POST",
       headers: postHeaders(token),
       body: JSON.stringify({ action: "upsert", ...rule }),
     });
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const json = (await res.json()) as {
       readonly ok?: boolean;
       readonly body?: {
@@ -222,9 +222,9 @@ export const saveCronSchedule = async (
     };
     return json.ok === true && Array.isArray(json.body?.schedules)
       ? json.body.schedules
-      : [];
+      : null;
   } catch {
-    return [];
+    return null;
   }
 };
 

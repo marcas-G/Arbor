@@ -18,9 +18,13 @@ export function useComposerAttachments(token: string | undefined) {
   const attachFilesFromList = useCallback(
     async (files: ReadonlyArray<File>) => {
       for (const file of files) {
-        const uploaded = await uploadComposerAttachmentFile(file, token);
-        if (uploaded !== null) {
-          setAttachments((prev) => [...prev, uploaded]);
+        try {
+          const uploaded = await uploadComposerAttachmentFile(file, token);
+          if (uploaded !== null) {
+            setAttachments((prev) => [...prev, uploaded]);
+          }
+        } catch {
+          // Ignore individual failed file upload so remaining items still attach.
         }
       }
     },

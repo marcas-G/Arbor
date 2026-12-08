@@ -49,7 +49,7 @@ export const makeClarificationStore = (dataDir: string): ClarificationStore => {
 
   const writeAll = (requests: ReadonlyArray<ClarificationRequestDto>): void => {
     mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
-    const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+    const tmp = `${filePath}.tmp.${randomUUID()}`;
     writeFileSync(tmp, `${JSON.stringify({ requests }, null, 2)}\n`, {
       mode: 0o600,
       encoding: "utf8",

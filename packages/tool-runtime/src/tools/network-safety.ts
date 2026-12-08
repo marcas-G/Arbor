@@ -263,12 +263,12 @@ export const downloadPublicHttp = async (
     timeoutMs < 1
   )
     throw new Error("network limits are invalid");
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const resolve = dependencies.resolveHost;
   const request = dependencies.request;
   if (request === undefined)
     throw new Error("public HTTP client is not configured");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let current = input.url;
   try {
     for (let redirect = 0; redirect <= 5; redirect += 1) {

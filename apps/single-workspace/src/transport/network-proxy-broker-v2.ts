@@ -233,6 +233,8 @@ const dialCandidates = (input: {
         }
       };
       target.once("connect", () => {
+        target.off("error", onFailure);
+        target.off("close", onFailure);
         if (settled) return;
         settled = true;
         connected = true;
@@ -704,14 +706,14 @@ const openNetworkProxyBrokerV2Server = async (input: {
         socket.pause();
         socket.removeListener("data", bufferEarly);
         target.setTimeout(IDLE_TIMEOUT_MS, abort);
-        target.once("close", () => abort());
-        target.once("error", () => abort());
+        target.once("close", abort);
+        target.once("error", abort);
         socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         if (leftover.byteLength > 0) socket.write(leftover);
         for (const chunk of earlyChunks) target.write(chunk);
         earlyChunks.length = 0;
-        pipeline(socket, target, abort);
-        pipeline(target, socket, abort);
+        socket.pipe(target);
+        target.pipe(socket);
       })
       .catch((error: unknown) => {
         const msg =

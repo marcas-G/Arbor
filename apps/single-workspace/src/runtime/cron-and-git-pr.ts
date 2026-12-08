@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   CronScheduleRuleDto,
@@ -101,12 +107,13 @@ export const makeCronScheduleStore = (
   };
 
   const persist = (schedules: ReadonlyArray<CronScheduleRuleDto>): void => {
-    mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(
-      filePath,
-      `${JSON.stringify({ schedules }, null, 2)}\n`,
-      "utf8",
-    );
+    mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
+    const tmp = `${filePath}.tmp.${randomUUID()}`;
+    writeFileSync(tmp, `${JSON.stringify({ schedules }, null, 2)}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    renameSync(tmp, filePath);
   };
 
   return {

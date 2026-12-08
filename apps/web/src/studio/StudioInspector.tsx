@@ -286,12 +286,14 @@ export function StudioInspector({
             </div>
           ) : activeTab === "files" ? (
             <WorkspaceFileBrowser
+              key={node.workspaceId}
               workspaceId={node.workspaceId}
               token={token}
               compact
             />
           ) : activeTab === "terminal" ? (
             <WorkspaceTerminalPanel
+              key={node.workspaceId}
               workspaceId={node.workspaceId}
               token={token}
               compact

@@ -2,7 +2,7 @@ import type {
   ReasoningEffort,
   UploadedAttachmentDto,
 } from "@arbor/api-contracts";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { uploadWorkspaceAttachment } from "../../api/workspaceFilesFinops.js";
 import { Icon } from "../../components/Icon.js";
 import {
@@ -59,30 +59,34 @@ export async function uploadComposerAttachmentFile(
   file: File,
   token: string | null | undefined,
 ): Promise<ComposerAttachmentItem | null> {
-  const arrayBuf = await file.arrayBuffer();
-  const bytes = new Uint8Array(arrayBuf);
-  const base64Data = encodeBytesBase64(bytes);
-  const mediaType = file.type || "text/plain";
-  const filename =
-    file.name && file.name.trim().length > 0
-      ? file.name
-      : `screenshot-${Date.now()}.png`;
-  const uploaded = await uploadWorkspaceAttachment(
-    {
-      filename,
-      mediaType,
-      base64Data,
-    },
-    token,
-  );
-  if (uploaded === null) return null;
-  const isImage = mediaType.startsWith("image/");
-  return {
-    ...uploaded,
-    ...(isImage
-      ? { previewDataUrl: `data:${mediaType};base64,${base64Data}` }
-      : {}),
-  };
+  try {
+    const arrayBuf = await file.arrayBuffer();
+    const bytes = new Uint8Array(arrayBuf);
+    const base64Data = encodeBytesBase64(bytes);
+    const mediaType = file.type || "text/plain";
+    const filename =
+      file.name && file.name.trim().length > 0
+        ? file.name
+        : `screenshot-${Date.now()}.png`;
+    const uploaded = await uploadWorkspaceAttachment(
+      {
+        filename,
+        mediaType,
+        base64Data,
+      },
+      token,
+    );
+    if (uploaded === null) return null;
+    const isImage = mediaType.startsWith("image/");
+    return {
+      ...uploaded,
+      ...(isImage
+        ? { previewDataUrl: `data:${mediaType};base64,${base64Data}` }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function ComposerAttachmentChips({
@@ -158,8 +162,27 @@ export function ComposerMediaToolbar({
 }) {
   const { locale, t } = useI18n();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const recognizerRef = useRef<{
+    stop: () => void;
+    abort?: () => void;
+  } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [listening, setListening] = useState(false);
+
+  const rawSpeechCtor: unknown =
+    typeof window !== "undefined"
+      ? (Reflect.get(window, "SpeechRecognition") ??
+        Reflect.get(window, "webkitSpeechRecognition"))
+      : undefined;
+  const voiceSupported = typeof rawSpeechCtor === "function";
+
+  useEffect(
+    () => () => {
+      recognizerRef.current?.abort?.();
+      recognizerRef.current = null;
+    },
+    [],
+  );
 
   const handleFiles = async (files: FileList | ReadonlyArray<File>) => {
     setUploading(true);
@@ -168,34 +191,52 @@ export function ComposerMediaToolbar({
         const uploaded = await uploadComposerAttachmentFile(file, token);
         if (uploaded !== null) onAttach(uploaded);
       }
+    } catch {
+      // Attachment helper returns null on network failures; keep UI responsive.
     } finally {
       setUploading(false);
     }
   };
 
   const toggleVoice = (): void => {
-    if (typeof window === "undefined") return;
-    const rawCtor: unknown =
-      Reflect.get(window, "SpeechRecognition") ??
-      Reflect.get(window, "webkitSpeechRecognition");
-    if (typeof rawCtor !== "function") return;
-    const Ctor = rawCtor as new () => {
+    if (recognizerRef.current !== null && listening) {
+      recognizerRef.current.stop();
+      return;
+    }
+    if (!voiceSupported) return;
+    const Ctor = rawSpeechCtor as new () => {
       lang: string;
       onresult: (event: {
         results: ArrayLike<ArrayLike<{ transcript: string }>>;
       }) => void;
+      onerror: () => void;
       onend: () => void;
       start: () => void;
+      stop: () => void;
+      abort?: () => void;
     };
     const rec = new Ctor();
     rec.lang = locale === "en" ? "en-US" : "zh-CN";
+    recognizerRef.current = rec;
     setListening(true);
     rec.onresult = (event) => {
       const text = event.results[0]?.[0]?.transcript ?? "";
       if (text.trim().length > 0) onVoiceTranscript(text.trim());
     };
-    rec.onend = () => setListening(false);
-    rec.start();
+    rec.onerror = () => {
+      recognizerRef.current = null;
+      setListening(false);
+    };
+    rec.onend = () => {
+      recognizerRef.current = null;
+      setListening(false);
+    };
+    try {
+      rec.start();
+    } catch {
+      recognizerRef.current = null;
+      setListening(false);
+    }
   };
 
   const roundedContext =
@@ -259,18 +300,20 @@ export function ComposerMediaToolbar({
                 : t("studio.composerAttachFile")}
             </span>
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={toggleVoice} className="gap-2.5">
-            <Icon
-              name="mic"
-              size={14}
-              className="shrink-0 text-muted-foreground"
-            />
-            <span>
-              {listening
-                ? t("studio.composerListening")
-                : t("studio.composerVoiceInput")}
-            </span>
-          </DropdownMenuItem>
+          {voiceSupported ? (
+            <DropdownMenuItem onSelect={toggleVoice} className="gap-2.5">
+              <Icon
+                name="mic"
+                size={14}
+                className="shrink-0 text-muted-foreground"
+              />
+              <span>
+                {listening
+                  ? t("studio.composerListening")
+                  : t("studio.composerVoiceInput")}
+              </span>
+            </DropdownMenuItem>
+          ) : null}
           {onOpenSearch !== undefined ||
           onCompactContext !== undefined ||
           onClearSession !== undefined ? (

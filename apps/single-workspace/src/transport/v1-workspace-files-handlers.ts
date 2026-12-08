@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -122,7 +123,7 @@ export const makeFinOpsBudgetStore = (dataDir: string): FinOpsBudgetStore => {
         updatedAt: new Date().toISOString(),
       };
       mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
-      const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+      const tmp = `${filePath}.tmp.${randomUUID()}`;
       writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, {
         mode: 0o600,
         encoding: "utf8",

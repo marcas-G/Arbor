@@ -111,6 +111,8 @@ export const statusForCategory = (category: string): number => {
       return 415;
     case "not-implemented":
       return 501;
+    case "internal-error":
+      return 500;
     default:
       return 503;
   }

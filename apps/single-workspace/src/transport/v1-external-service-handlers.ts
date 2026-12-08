@@ -56,6 +56,7 @@ const ReasoningSchema = Schema.Struct({
 
 export const UpsertModelDeploymentSchema = Schema.Struct({
   deploymentId: Schema.optional(NonEmptyTrimmed),
+  label: Schema.optional(Schema.NullOr(Schema.String)),
   protocolFamily: ProtocolFamilySchema,
   modelRef: NonEmptyTrimmed,
   endpoint: SafeEndpointSchema,

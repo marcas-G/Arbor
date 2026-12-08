@@ -81,6 +81,7 @@ export type V1QualificationBadge = "Verified" | "Experimental";
 export type WebSearchProviderKind = "tavily" | "brave" | "custom-json";
 export interface V1ModelDeploymentDto {
   readonly deploymentId: string;
+  readonly label?: string | null | undefined;
   readonly protocolFamily: V1ProviderProtocolFamily;
   readonly modelRef: string;
   readonly endpoint: string;
@@ -89,10 +90,12 @@ export interface V1ModelDeploymentDto {
   readonly secretHint?: string | undefined;
   readonly qualificationBadge: V1QualificationBadge;
   readonly isDefault: boolean;
+  readonly lastCheckStatus?: "ok" | "failed" | "untested" | undefined;
   readonly reasoning?: V1ProviderReasoningConfig | undefined;
 }
 export interface V1UpsertModelDeploymentInput {
   readonly deploymentId?: string | undefined;
+  readonly label?: string | null | undefined;
   readonly protocolFamily: V1ProviderProtocolFamily;
   readonly modelRef: string;
   readonly endpoint: string;

@@ -349,13 +349,13 @@ function formatTimeoutPhaseCode(
   const isEn = locale === "en";
   switch (timeoutPhase) {
     case "ConnectTimeout":
-      return isEn ? "connect_timeout" : "连接超时";
+      return isEn ? "Connection timeout" : "连接超时";
     case "FirstEventTimeout":
-      return isEn ? "first_byte_timeout" : "首包超时";
+      return isEn ? "First-byte timeout" : "首包超时";
     case "StreamIdleTimeout":
-      return isEn ? "stream_idle_timeout" : "流空闲超时";
+      return isEn ? "Stream idle timeout" : "流空闲超时";
     case "TurnDeadline":
-      return isEn ? "turn_deadline_exceeded" : "单轮总时限超出";
+      return isEn ? "Turn deadline exceeded" : "单轮总时限超出";
     default:
       return undefined;
   }

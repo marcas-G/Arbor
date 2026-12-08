@@ -24,7 +24,9 @@ import {
 } from "./boundary.js";
 
 const isTerminalJobStatus = (status: string | undefined): boolean =>
-  status === "Answered" || status === "Settled" || status === "Interrupted";
+  status === "Answered" ||
+  status === "Cancelled" ||
+  status === "NeedsAttention";
 
 export const streamConversationProgress = async (
   request: IncomingMessage,
@@ -54,17 +56,11 @@ export const streamConversationProgress = async (
         readonly execution_id?: string | null;
       }>(
         `SELECT hm.human_principal,
-                (SELECT crj.status
-                   FROM conversation_response_jobs crj
-                  WHERE crj.message_id = hm.message_id
-                  ORDER BY crj.revision DESC
-                  LIMIT 1) AS job_status,
-                (SELECT crj.claimed_by_execution_id
-                   FROM conversation_response_jobs crj
-                  WHERE crj.message_id = hm.message_id
-                  ORDER BY crj.revision DESC
-                  LIMIT 1) AS execution_id
+                crj.state AS job_status,
+                COALESCE(crj.response_execution_id, crj.active_execution_id) AS execution_id
            FROM human_messages hm
+           LEFT JOIN conversation_response_jobs crj
+             ON crj.message_id = hm.message_id
           WHERE hm.message_id = ?`,
         [messageId],
       ),
@@ -94,6 +90,10 @@ export const streamConversationProgress = async (
     return;
   }
 
+  if (request.destroyed || response.destroyed || response.writableEnded) {
+    return;
+  }
+
   // Long-lived SSE streams must not be killed by idle/request timeouts.
   request.setTimeout?.(0);
   response.setTimeout?.(0);
@@ -113,6 +113,22 @@ export const streamConversationProgress = async (
 
   let cleanedUp = false;
   let sawTerminalFrame = false;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let unsubscribe: (() => void) | undefined;
+  const cleanup = (): void => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (heartbeat !== undefined) {
+      clearInterval(heartbeat);
+      heartbeat = undefined;
+    }
+    unsubscribe?.();
+    config.sseResponses?.delete(response);
+  };
+  request.on("aborted", cleanup);
+  response.on("close", cleanup);
+  response.on("finish", cleanup);
+
   const writeFrame = (frame: ConversationStreamFrame): void => {
     if (response.writableEnded || response.destroyed) return;
     response.write(
@@ -128,9 +144,18 @@ export const streamConversationProgress = async (
     Number.isNaN(after) ? 0 : after,
     writeFrame,
   );
-  if (subscription.terminal) {
-    config.sseResponses?.delete(response);
-    response.end();
+  unsubscribe = () => subscription.unsubscribe();
+  if (
+    cleanedUp ||
+    subscription.terminal ||
+    sawTerminalFrame ||
+    response.writableEnded ||
+    response.destroyed
+  ) {
+    cleanup();
+    if (!response.writableEnded && !response.destroyed) {
+      response.end();
+    }
     return;
   }
   if (
@@ -139,7 +164,7 @@ export const streamConversationProgress = async (
     !sawTerminalFrame
   ) {
     const event =
-      row.job_status === "Interrupted"
+      row.job_status === "Cancelled"
         ? ({
             type: "interrupted",
             executionId: row.execution_id ?? "exe_settled",
@@ -154,28 +179,18 @@ export const streamConversationProgress = async (
       response.write(`id: ${fallbackId}\ndata: ${JSON.stringify(event)}\n\n`);
       response.end();
     }
-    subscription.unsubscribe();
-    config.sseResponses?.delete(response);
+    cleanup();
     return;
   }
 
-  const heartbeat = setInterval(() => {
-    if (!response.writableEnded && !response.destroyed) {
-      response.write(": keep-alive\n\n");
+  heartbeat = setInterval(() => {
+    if (response.writableEnded || response.destroyed) {
+      cleanup();
+      return;
     }
+    response.write(": keep-alive\n\n");
   }, 15_000);
   heartbeat.unref();
-
-  const cleanup = (): void => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    clearInterval(heartbeat);
-    subscription.unsubscribe();
-    config.sseResponses?.delete(response);
-  };
-  request.on("aborted", cleanup);
-  response.on("close", cleanup);
-  response.on("finish", cleanup);
 };
 
 export const readLocalProjectDirectory = async (

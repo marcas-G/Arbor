@@ -1,5 +1,5 @@
 import type { InlineDiffComment } from "@arbor/api-contracts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button.js";
 import { Icon } from "../components/Icon.js";
 import { Select } from "../components/ui/select.js";
@@ -20,8 +20,20 @@ export function InlineDiffCommentsPanel({
     [],
   );
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const effectivePath = selectedPath || filePaths[0] || "";
+  useEffect(
+    () => () => {
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const effectivePath = filePaths.includes(selectedPath)
+    ? selectedPath
+    : (filePaths[0] ?? "");
 
   const addComment = (): void => {
     const trimmed = commentText.trim();
@@ -52,7 +64,13 @@ export function InlineDiffCommentsPanel({
     try {
       await navigator.clipboard?.writeText(formattedGuidance);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
     } catch {
       // Ignore clipboard unavailability in headless environments
     }

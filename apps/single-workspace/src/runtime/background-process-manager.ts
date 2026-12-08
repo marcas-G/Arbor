@@ -30,6 +30,7 @@ interface TrackedProcessEntry {
 
 const MAX_OUTPUT_TAIL_CHARS = 16_000;
 const MAX_RETAINED_FINISHED_PER_WORKSPACE = 100;
+const MAX_ACTIVE_PROCESSES_PER_WORKSPACE = 16;
 
 const appendTail = (current: string, chunk: string): string => {
   const combined = current + chunk;
@@ -101,6 +102,14 @@ export const makeWorkspaceBackgroundProcessManager =
           .map(toDto),
 
       runCommand: async (input) => {
+        const runningCount = [...entries.values()].filter(
+          (e) => e.workspaceId === input.workspaceId && e.status === "running",
+        ).length;
+        if (runningCount >= MAX_ACTIVE_PROCESSES_PER_WORKSPACE) {
+          throw new Error(
+            `Maximum concurrent background processes (${MAX_ACTIVE_PROCESSES_PER_WORKSPACE}) reached for workspace ${input.workspaceId}`,
+          );
+        }
         const processId = `proc_${randomUUID().slice(0, 12)}`;
         const cwd = input.cwd?.trim() || ".";
         const abortController = new AbortController();
@@ -125,6 +134,7 @@ export const makeWorkspaceBackgroundProcessManager =
           const msg =
             "Sandbox process runner is not bound for direct terminal execution in this host profile.";
           entry.outputTail = appendTail(entry.outputTail, msg);
+          pruneFinishedForWorkspace(input.workspaceId);
           return {
             processId,
             exitCode: 126,

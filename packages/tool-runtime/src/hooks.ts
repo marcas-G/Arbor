@@ -70,7 +70,7 @@ export interface LifecycleHookAggregateResult {
   readonly records: ReadonlyArray<LifecycleHookExecutionRecord>;
 }
 
-const matchesHookPattern = (
+export const matchesHookPattern = (
   matcher: string | undefined,
   payload: LifecycleHookPayload,
 ): boolean => {
@@ -81,12 +81,19 @@ const matchesHookPattern = (
     payload.toolName ?? "",
     payload.targetPath ?? "",
     payload.event,
-  ].join(" ");
-  const escaped = matcher
-    .trim()
-    .replace(/[.+^${}()|[\]\\]/gu, "\\$&")
-    .replace(/\*/gu, ".*");
-  return new RegExp(escaped, "i").test(haystack);
+  ]
+    .join(" ")
+    .toLowerCase();
+  const trimmed = matcher.trim().toLowerCase();
+  const segments = trimmed.split(/\*+/u).filter((s) => s.length > 0);
+  if (segments.length === 0) return true;
+  let cursor = 0;
+  for (const segment of segments) {
+    const idx = haystack.indexOf(segment, cursor);
+    if (idx === -1) return false;
+    cursor = idx + segment.length;
+  }
+  return true;
 };
 
 export type HookWebhookFetch = (

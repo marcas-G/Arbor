@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -19,6 +19,7 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { EXIT_CODES } from "./cli-parser.mjs";
+import { runConfigCli } from "./config-cli.mjs";
 import {
   createRotatingLogWriter,
   DEFAULT_DAEMON_LOG_MAX_BYTES,
@@ -31,9 +32,13 @@ import {
   rotateDaemonLogFile,
   runLogsCli,
   runStatusCli,
+  stopDaemonProcess,
   waitForDaemonReady,
 } from "./daemon-cli.mjs";
-import { resolveUserRuntimeContext } from "./user-runtime.mjs";
+import {
+  databaseFingerprint,
+  resolveUserRuntimeContext,
+} from "./user-runtime.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const installShPath = join(root, "scripts/release/install.sh");
@@ -472,5 +477,100 @@ describe("daemon startup readiness wait", () => {
     });
     assert.equal(timedOut, false);
     assert.equal(timedOutClock, 60_000);
+  });
+});
+
+describe("Round 3 CLI hardening: hung daemon stop and config.json permissions", () => {
+  it("terminates a hung managed Linux daemon even when /runtime returns null", async (t) => {
+    if (process.platform !== "linux") {
+      t.skip("Linux /proc check only runs on Linux");
+      return;
+    }
+    const dir = makeTempDir("arbor-hung-stop-");
+    const fakeDaemon = join(dir, "fake-daemon.mjs");
+    writeFileSync(fakeDaemon, "setInterval(() => {}, 60_000);\n", "utf8");
+    const ctx = resolveUserRuntimeContext({
+      root,
+      argv: ["--data-dir", dir],
+      env: {},
+    });
+    mkdirSync(ctx.stateDir, { recursive: true });
+    const child = spawn(process.execPath, [fakeDaemon], { stdio: "ignore" });
+    try {
+      const stat = readFileSync(`/proc/${child.pid}/stat`, "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      const processStart = fields[19];
+      const files = resolveDaemonFiles(ctx, "18787");
+      writeFileSync(
+        files.primaryPid,
+        JSON.stringify({
+          product: "Arbor",
+          protocolVersion: 1,
+          pid: child.pid,
+          processStart,
+          instanceId: "ins-hung",
+          databaseFingerprint: databaseFingerprint(ctx.databaseFile),
+        }),
+      );
+      const stopped = await stopDaemonProcess({
+        runtimeContext: ctx,
+        port: "18787",
+        url: "http://127.0.0.1:1/",
+        daemon: fakeDaemon,
+      });
+      assert.equal(stopped.stopped, true);
+      assert.equal(stopped.wasRunning, true);
+    } finally {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // Already terminated by stopDaemonProcess.
+      }
+    }
+  });
+
+  it("rejects group/world-readable config.json when inline secrets are present", async () => {
+    const dir = makeTempDir("arbor-cfg-perm-");
+    const ctx = resolveUserRuntimeContext({
+      root,
+      argv: ["--data-dir", dir],
+      env: {},
+    });
+    mkdirSync(join(dir, "config"), { recursive: true, mode: 0o700 });
+    writeFileSync(
+      ctx.configFile,
+      JSON.stringify({
+        provider: {
+          deploymentId: "dep_1",
+          modelRef: "model-openai-responses",
+          secret: { kind: "inline", value: "sk-test-inline-secret" },
+        },
+      }),
+      { mode: 0o644 },
+    );
+    chmodSync(ctx.configFile, 0o644);
+    const out = [];
+    const code644 = await runConfigCli({
+      subcommand: "validate",
+      runtimeContext: ctx,
+      json: true,
+      stdout: (s) => out.push(s),
+    });
+    assert.equal(code644, EXIT_CODES.CONFIG_INVALID);
+    const parsed644 = JSON.parse(out.join(""));
+    assert.equal(parsed644.ok, false);
+    assert.ok(
+      parsed644.issues.some((issue) => issue.field === "configFile.mode"),
+    );
+
+    chmodSync(ctx.configFile, 0o600);
+    const outOk = [];
+    const code600 = await runConfigCli({
+      subcommand: "validate",
+      runtimeContext: ctx,
+      json: true,
+      stdout: (s) => outOk.push(s),
+    });
+    assert.equal(code600, EXIT_CODES.SUCCESS);
   });
 });

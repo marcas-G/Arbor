@@ -152,9 +152,6 @@ export const ToolRuntimeLive = (
       const replayAttentionFacts = yield* Effect.serviceOption(
         ToolObservationReplayAttentionFactStore,
       );
-      const p39RecoveryEvidence = yield* Effect.serviceOption(
-        RecoveryEvidenceStore,
-      );
       const reconciliationProfiles = yield* Effect.serviceOption(
         ToolReconciliationProfileRegistry,
       );
@@ -181,7 +178,7 @@ export const ToolRuntimeLive = (
         store,
         observationEvidence,
         replayAttentionFacts,
-        p39RecoveryEvidence,
+        p39Recovery,
       );
 
       const invoke = (
@@ -212,10 +209,12 @@ export const ToolRuntimeLive = (
                 // implementations can fail. A silent undefined here would
                 // be indistinguishable from "no policy configured"; the
                 // parked action must expose the cause for repair.
-                Effect.catch((cause) =>
+                Effect.catch((cause: unknown) =>
                   Effect.sync(() => {
+                    const detail =
+                      cause instanceof Error ? cause.message : String(cause);
                     process.stderr.write(
-                      `sandbox process policy resolution failed: ${JSON.stringify(cause)}\n`,
+                      `sandbox process policy resolution failed: ${detail}\n`,
                     );
                     return undefined;
                   }),
@@ -320,7 +319,7 @@ export const ToolRuntimeLive = (
             tx,
             clock,
             p39Recovery,
-            p39RecoveryEvidence,
+            p39Recovery,
             observationEvidence,
             reconciliationPort,
             reconciliationFacts,
@@ -617,7 +616,7 @@ export const ToolRuntimeLive = (
             tx,
             clock,
             store,
-            p39RecoveryEvidence,
+            p39Recovery,
             observationEvidence,
             artifactService,
             findInvocationFenced,

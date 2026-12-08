@@ -388,6 +388,14 @@ main() {
   BACKUP_DIR="${INSTALL_DIR}.backup.$$"
   rm -rf "$STAGE_DIR" "$BACKUP_DIR"
 
+  local was_upgrade=0
+  if [[ -e "$INSTALL_DIR" || -L "$INSTALL_DIR" ]]; then
+    was_upgrade=1
+    if [[ -x "${BIN_DIR}/arbor" ]]; then
+      "${BIN_DIR}/arbor" stop >/dev/null 2>&1 || true
+    fi
+  fi
+
   mv "$bundle_src" "$STAGE_DIR"
   if [[ -e "$INSTALL_DIR" || -L "$INSTALL_DIR" ]]; then
     mv "$INSTALL_DIR" "$BACKUP_DIR"
@@ -412,11 +420,15 @@ main() {
   configure_path_idempotently
 
   if [[ $SKIP_ENV_INSTALL -eq 0 ]]; then
-    log "Running Arbor Linux environment qualification (arbor sandbox setup)..."
-    if [[ $NON_INTERACTIVE -eq 1 ]]; then
-      "${BIN_DIR}/arbor" sandbox setup </dev/null
+    if [[ $was_upgrade -eq 1 ]] && "${BIN_DIR}/arbor" sandbox status >/dev/null 2>&1; then
+      log "Arbor Linux environment qualification is already configured; skipping setup."
     else
-      "${BIN_DIR}/arbor" sandbox setup
+      log "Running Arbor Linux environment qualification (arbor sandbox setup)..."
+      if [[ $NON_INTERACTIVE -eq 1 ]]; then
+        "${BIN_DIR}/arbor" sandbox setup </dev/null
+      else
+        "${BIN_DIR}/arbor" sandbox setup
+      fi
     fi
   else
     log "Skipped environment installation (--skip-env-install). Run \`${BIN_DIR}/arbor sandbox setup\` before starting tasks."
