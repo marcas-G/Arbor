@@ -36,7 +36,7 @@ export function WorkspaceFileBrowser({
   readonly token?: string | null;
   readonly compact?: boolean | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [currentPath, setCurrentPath] = useState("");
   const [showHidden, setShowHidden] = useState(false);
   const [entries, setEntries] = useState<ReadonlyArray<WorkspaceFileTreeEntry>>(
@@ -45,6 +45,7 @@ export function WorkspaceFileBrowser({
   const [selectedFile, setSelectedFile] =
     useState<WorkspaceFileReadResponse | null>(null);
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -54,6 +55,7 @@ export function WorkspaceFileBrowser({
     setCurrentPath("");
     setSelectedFile(null);
     setEditing(false);
+    setSaving(false);
     setDraft("");
     setStatusMessage(null);
   }
@@ -99,14 +101,23 @@ export function WorkspaceFileBrowser({
       if (file !== null) {
         setSelectedFile(file);
         setDraft(file.encoding === "utf8" ? file.content : "");
+      } else {
+        setStatusMessage(
+          locale === "en"
+            ? "Unable to open file (too large, unsupported, or inaccessible)."
+            : "无法读取该文件（可能体积过大、暂不支持预览或无权限）。",
+        );
       }
     } catch {
-      setStatusMessage(t("studio.filesSaveFailed"));
+      setStatusMessage(
+        locale === "en" ? "Failed to read file." : "读取文件失败，请重试。",
+      );
     }
   };
 
   const saveDraft = async (): Promise<void> => {
-    if (selectedFile === null) return;
+    if (selectedFile === null || saving) return;
+    setSaving(true);
     try {
       const ok = await writeWorkspaceFileApi(
         workspaceId,
@@ -123,6 +134,8 @@ export function WorkspaceFileBrowser({
       }
     } catch {
       setStatusMessage(t("studio.filesSaveFailed"));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -130,9 +143,17 @@ export function WorkspaceFileBrowser({
     url: string,
     filename: string,
   ): Promise<void> => {
-    const ok = await downloadWorkspaceBinary(url, filename, token);
-    if (!ok) {
-      setStatusMessage(t("studio.filesSaveFailed"));
+    try {
+      const ok = await downloadWorkspaceBinary(url, filename, token);
+      if (!ok) {
+        setStatusMessage(
+          locale === "en" ? "Download failed." : "下载失败，请重试。",
+        );
+      }
+    } catch {
+      setStatusMessage(
+        locale === "en" ? "Download failed." : "下载失败，请重试。",
+      );
     }
   };
 
@@ -180,7 +201,9 @@ export function WorkspaceFileBrowser({
             onClick={() =>
               void handleDownloadBinary(
                 buildWorkspaceArchiveUrl(workspaceId, currentPath),
-                `${workspaceId}-archive.tar.gz`,
+                currentPath.length > 0
+                  ? `${currentPath.split("/").pop() || "workspace"}.tar.gz`
+                  : "workspace-archive.tar.gz",
               )
             }
             className="inline-flex cursor-pointer items-center gap-1 rounded border border-solid border-border/65 bg-card px-2 py-0.5 font-sans text-caption text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -258,6 +281,7 @@ export function WorkspaceFileBrowser({
                     window.dispatchEvent(
                       new CustomEvent("arbor:composer-prefill", {
                         detail: {
+                          workspaceId,
                           text: `@${selectedFile.path} `,
                           append: true,
                         },
@@ -275,6 +299,7 @@ export function WorkspaceFileBrowser({
                       <Button
                         type="button"
                         variant="primary"
+                        disabled={saving}
                         onClick={() => void saveDraft()}
                       >
                         {t("studio.filesSave")}
@@ -282,7 +307,11 @@ export function WorkspaceFileBrowser({
                       <Button
                         type="button"
                         variant="quiet"
-                        onClick={() => setEditing(false)}
+                        disabled={saving}
+                        onClick={() => {
+                          setEditing(false);
+                          setDraft(selectedFile.content);
+                        }}
                       >
                         {t("studio.composerCancel")}
                       </Button>
@@ -339,6 +368,12 @@ export function WorkspaceFileBrowser({
                 alt={selectedFile.path}
                 className="max-h-72 max-w-full rounded-md object-contain"
               />
+            ) : selectedFile.encoding === "base64" ? (
+              <p className="m-0 rounded-lg bg-card p-3 text-caption text-muted-foreground">
+                {locale === "en"
+                  ? `Binary file (${selectedFile.mediaType}). Use Download to view this file.`
+                  : `二进制文件（${selectedFile.mediaType}），不支持直接文本预览，请点击右上角“下载”。`}
+              </p>
             ) : editing ? (
               <textarea
                 value={draft}

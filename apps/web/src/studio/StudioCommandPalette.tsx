@@ -204,7 +204,19 @@ export function StudioCommandPalette({
                           </span>
                         </span>
                         <span className="shrink-0 font-mono text-caption text-subtle">
-                          {hit.kind}
+                          {hit.kind === "work"
+                            ? locale === "en"
+                              ? "Work"
+                              : "任务"
+                            : hit.kind === "workspace"
+                              ? locale === "en"
+                                ? "Workspace"
+                                : "工作区"
+                              : hit.kind === "message"
+                                ? locale === "en"
+                                  ? "Message"
+                                  : "消息"
+                                : hit.kind}
                         </span>
                       </CommandItem>
                     ))}

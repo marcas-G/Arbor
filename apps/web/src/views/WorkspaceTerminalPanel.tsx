@@ -22,7 +22,7 @@ export function WorkspaceTerminalPanel({
   readonly token?: string | null;
   readonly compact?: boolean | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [activeTab, setActiveTab] = useState<
     "terminal" | "processes" | "symbols"
   >("terminal");
@@ -61,7 +61,11 @@ export function WorkspaceTerminalPanel({
         setOutputLog((prev) => `${prev}${line}`);
         setCommand("");
       } else {
-        setOutputLog((prev) => `${prev}$ ${cmd}\n[error: command failed]\n`);
+        const failedMsg =
+          locale === "en"
+            ? "[error: command execution failed]"
+            : "[错误：命令执行失败]";
+        setOutputLog((prev) => `${prev}$ ${cmd}\n${failedMsg}\n`);
       }
     } finally {
       setRunning(false);
@@ -142,7 +146,12 @@ export function WorkspaceTerminalPanel({
               value={command}
               onChange={(e) => setCommand(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  e.keyCode !== 229 &&
+                  !running
+                ) {
                   e.preventDefault();
                   void handleRun();
                 }
@@ -227,10 +236,20 @@ export function WorkspaceTerminalPanel({
           <div className="flex items-center gap-1.5">
             <input
               type="text"
-              aria-label="Filter symbols"
+              aria-label={t("studio.termFilterSymbolsPlaceholder")}
               placeholder={t("studio.termFilterSymbolsPlaceholder")}
               value={symbolQuery}
               onChange={(e) => setSymbolQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  e.keyCode !== 229
+                ) {
+                  e.preventDefault();
+                  void refreshSymbols();
+                }
+              }}
               className="min-w-0 flex-1 rounded-lg border border-solid border-border/80 bg-card px-2.5 py-1.5 text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             />
             <Button

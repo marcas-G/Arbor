@@ -61,6 +61,7 @@ export interface HostVersionCheckDto {
   readonly updateAvailable: boolean;
   readonly latestVersion?: string | undefined;
   readonly releaseSummary?: string | undefined;
+  readonly releaseUrl?: string | undefined;
   readonly sha256?: string | undefined;
   readonly upgradeCommand: string;
 }
@@ -394,7 +395,7 @@ const safeCliRestoreCommand = (path: string, provided: unknown): string => {
     return provided.trim();
   }
   const escaped = path.replace(/(["\\$`])/g, "\\$1");
-  return `arbor restore --from "${escaped}"`;
+  return `arbor backup restore "${escaped}" --data-dir "<new-dir>"`;
 };
 
 const parseBackupEntry = (raw: unknown): HostBackupEntry | null => {
@@ -780,6 +781,10 @@ export const fetchHostVersionCheck = async (
         : {}),
       ...(typeof body.releaseSummary === "string"
         ? { releaseSummary: body.releaseSummary }
+        : {}),
+      ...(typeof body.releaseUrl === "string" &&
+      /^https?:\/\//iu.test(body.releaseUrl.trim())
+        ? { releaseUrl: body.releaseUrl.trim() }
         : {}),
       ...(typeof body.sha256 === "string" ? { sha256: body.sha256 } : {}),
       upgradeCommand:

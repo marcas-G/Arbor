@@ -174,7 +174,11 @@ export function ProjectFolderPicker({
               className="arbor-field-control pl-8 font-mono text-small"
               onChange={(event) => onPathChange(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (
+                  event.key === "Enter" &&
+                  !event.nativeEvent.isComposing &&
+                  event.keyCode !== 229
+                ) {
                   event.preventDefault();
                   void browse(path.trim() || undefined);
                 }
@@ -323,6 +327,15 @@ export function ProjectFolderPicker({
                     aria-label={t("governance.forms.folderFilterLabel")}
                     placeholder={t("governance.forms.folderFilterPlaceholder")}
                     onChange={(event) => setSubFilter(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.nativeEvent.isComposing &&
+                        event.keyCode !== 229
+                      ) {
+                        event.preventDefault();
+                      }
+                    }}
                     className="h-6 min-w-0 flex-1 border-0 bg-transparent font-sans text-caption text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
                   />
                 </div>

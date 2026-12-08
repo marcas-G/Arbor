@@ -218,13 +218,19 @@ export const makeSandboxPolicySelectionSchema = (t: TranslateFn) =>
     })
     .strict();
 
-export const makeSubmitHumanMessageSchema = (t: TranslateFn) =>
+export const makeSubmitHumanMessageSchema = (
+  t: TranslateFn,
+  options?: { readonly allowEmptyBody?: boolean },
+) =>
   z.object({
-    bodyRef: z
-      .string()
-      .trim()
-      .min(1, t("governance.validation.messageRequired"))
-      .max(8192),
+    bodyRef:
+      options?.allowEmptyBody === true
+        ? z.string().trim().max(8192, t("governance.validation.messageTooLong"))
+        : z
+            .string()
+            .trim()
+            .min(1, t("governance.validation.messageRequired"))
+            .max(8192, t("governance.validation.messageTooLong")),
   });
 
 export const createProjectSchema = makeCreateProjectSchema(defaultTranslate);

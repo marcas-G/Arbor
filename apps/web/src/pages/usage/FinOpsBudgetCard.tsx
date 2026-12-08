@@ -44,22 +44,42 @@ export function FinOpsBudgetCard({
     return () => controller.abort();
   }, [expanded, token]);
 
-  const parsePositiveOrNull = (raw: string): number | null => {
-    const num = Number(raw.trim());
-    return raw.trim().length > 0 && Number.isFinite(num) && num > 0
-      ? num
-      : null;
+  const parseCapInput = (
+    raw: string,
+  ):
+    | { readonly valid: true; readonly value: number | null }
+    | { readonly valid: false } => {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      return { valid: true, value: null };
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num <= 0) {
+      return { valid: false };
+    }
+    return { valid: true, value: num };
   };
 
   const handleSave = async (): Promise<void> => {
+    const workCost = parseCapInput(maxWorkCostUsd);
+    const dailyCost = parseCapInput(maxDailyCostUsd);
+    const workTokens = parseCapInput(maxWorkTokens);
+    if (!workCost.valid || !dailyCost.valid || !workTokens.valid) {
+      setFeedback(
+        isEn
+          ? "Budget caps must be positive numbers (or leave blank for unlimited)."
+          : "预算上限须为大于 0 的数字（留空表示不限）。",
+      );
+      return;
+    }
     setSaving(true);
     setFeedback(null);
     try {
       const saved = await saveFinOpsBudgetSettings(
         {
-          maxWorkCostUsd: parsePositiveOrNull(maxWorkCostUsd),
-          maxDailyCostUsd: parsePositiveOrNull(maxDailyCostUsd),
-          maxWorkTokens: parsePositiveOrNull(maxWorkTokens),
+          maxWorkCostUsd: workCost.value,
+          maxDailyCostUsd: dailyCost.value,
+          maxWorkTokens: workTokens.value,
           warningRatio: 0.8,
         },
         token,
@@ -73,6 +93,8 @@ export function FinOpsBudgetCard({
             ? "Save failed."
             : "保存失败，请重试。",
       );
+    } catch {
+      setFeedback(isEn ? "Save failed." : "保存失败，请重试。");
     } finally {
       setSaving(false);
     }

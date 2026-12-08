@@ -351,6 +351,8 @@ const handleWave5V1RequestInner = async (
       sha256: entry.sha256,
       sizeBytes: entry.sizeBytes,
       blobCount: entry.blobCount,
+      path: entry.directory,
+      restoreCommand: `arbor backup restore "${entry.directory.replace(/(["\\$`])/g, "\\$1")}" --data-dir "<new-dir>"`,
     }));
     sendJson(response, 200, { ok: true, status: 200, body: { backups } });
     return;
@@ -378,6 +380,8 @@ const handleWave5V1RequestInner = async (
         sha256: entry.sha256,
         sizeBytes: entry.sizeBytes,
         blobCount: entry.blobCount,
+        path: entry.directory,
+        restoreCommand: `arbor backup restore "${entry.directory.replace(/(["\\$`])/g, "\\$1")}" --data-dir "<new-dir>"`,
       },
     });
     return;

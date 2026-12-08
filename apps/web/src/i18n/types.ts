@@ -205,6 +205,7 @@ export interface GovernanceMessages {
     readonly policyExpiresFuture: string;
     readonly tooManyDestinations: string;
     readonly messageRequired: string;
+    readonly messageTooLong: string;
     readonly decisionRequired: string;
     readonly customExpiryInvalid: string;
   };

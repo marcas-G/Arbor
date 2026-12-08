@@ -8,6 +8,7 @@
  */
 import type {
   ResolvedContextMentionBlock,
+  WorkspaceContextMention,
   WorkspaceMentionCandidate,
 } from "@arbor/api-contracts";
 import { useQueryClient } from "@tanstack/react-query";
@@ -44,6 +45,7 @@ import {
 } from "./ComposerFloatingAccessories.js";
 import {
   ComposerAttachmentChips,
+  type ComposerAttachmentItem,
   ComposerMediaToolbar,
   type ReasoningEffortLevel,
 } from "./ComposerMediaToolbar.js";
@@ -123,7 +125,24 @@ export function SubmitHumanMessageForm({
 }) {
   const { locale, t } = useI18n();
   const formElRef = useRef<HTMLFormElement | null>(null);
-  const schema = useMemo(() => makeSubmitHumanMessageSchema(t), [t]);
+  const {
+    attachments,
+    setAttachments,
+    isDragOver,
+    uploadError,
+    clearUploadError,
+    handlePaste,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+  } = useComposerAttachments(token);
+  const hasAttachments = attachments.length > 0;
+  const schema = useMemo(
+    () => makeSubmitHumanMessageSchema(t, { allowEmptyBody: hasAttachments }),
+    [t, hasAttachments],
+  );
+  const schemaRef = useRef(schema);
+  schemaRef.current = schema;
   const queryClient = useQueryClient();
   const idsRef = useRef<{
     readonly targetWorkspaceId: string;
@@ -133,7 +152,12 @@ export function SubmitHumanMessageForm({
   const submittedWorkspaceIdRef = useRef<string | null>(null);
   const { handleSubmit, setValue, watch, reset, formState, clearErrors } =
     useForm<MessageValues>({
-      resolver: zodResolver(schema) as Resolver<MessageValues>,
+      resolver: ((values, context, options) =>
+        (zodResolver(schemaRef.current) as Resolver<MessageValues>)(
+          values,
+          context,
+          options,
+        )) as Resolver<MessageValues>,
       defaultValues: {
         bodyRef: readWorkspaceDraft(targetWorkspaceId),
       },
@@ -162,19 +186,14 @@ export function SubmitHumanMessageForm({
     locale,
   });
 
-  const {
-    attachments,
-    setAttachments,
-    isDragOver,
-    handlePaste,
-    handleDragOver,
-    handleDragLeave,
-    handleDrop,
-  } = useComposerAttachments(token);
-
   const [commandBanner, setCommandBanner] = useState<string | null>(null);
   const [queuedMessages, setQueuedMessages] = useState<
-    ReadonlyArray<{ readonly id: string; readonly text: string }>
+    ReadonlyArray<{
+      readonly id: string;
+      readonly text: string;
+      readonly attachments: ReadonlyArray<ComposerAttachmentItem>;
+      readonly mentions: ReadonlyArray<WorkspaceContextMention>;
+    }>
   >([]);
   const [effort, setEffort] = useState<ReasoningEffortLevel>("medium");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -199,10 +218,12 @@ export function SubmitHumanMessageForm({
     setQueuedMessages([]);
     setSelectedMentions([]);
     setAttachments([]);
+    clearUploadError();
     setCustomizations(null);
     setCommandBanner(null);
     setUrgentSteer(false);
   }, [
+    clearUploadError,
     reset,
     setAttachments,
     setCustomizations,
@@ -333,13 +354,21 @@ export function SubmitHumanMessageForm({
   );
 
   const submitFinalText = useCallback(
-    async (rawText: string): Promise<void> => {
+    async (
+      rawText: string,
+      overrides?: {
+        readonly attachments?: ReadonlyArray<ComposerAttachmentItem>;
+        readonly mentions?: ReadonlyArray<WorkspaceContextMention>;
+      },
+    ): Promise<void> => {
+      const effectiveAttachments = overrides?.attachments ?? attachments;
+      const effectiveMentions = overrides?.mentions ?? selectedMentions;
       let resolvedBlocks: ReadonlyArray<ResolvedContextMentionBlock> = [];
-      if (selectedMentions.length > 0) {
+      if (effectiveMentions.length > 0) {
         try {
           resolvedBlocks = await resolveWorkspaceMentionsApi(
             targetWorkspaceId,
-            selectedMentions,
+            effectiveMentions,
             token,
           );
         } catch {
@@ -348,7 +377,7 @@ export function SubmitHumanMessageForm({
       }
       const finalBody = composeHumanMessageBody({
         rawText,
-        attachments,
+        attachments: effectiveAttachments,
         resolvedBlocks,
       });
       if (activeWorkSteerTarget !== undefined) {
@@ -412,7 +441,10 @@ export function SubmitHumanMessageForm({
     const [next, ...rest] = queuedMessages;
     if (next === undefined) return;
     setQueuedMessages(rest);
-    void submitFinalText(next.text);
+    void submitFinalText(next.text, {
+      attachments: next.attachments,
+      mentions: next.mentions,
+    });
   }, [isResponseRunning, isLocked, queuedMessages, submitFinalText]);
 
   const doSubmit = (event?: FormEvent): void => {
@@ -420,6 +452,9 @@ export function SubmitHumanMessageForm({
     void handleSubmit(async (values) => {
       setCommandBanner(null);
       const trimmed = values.bodyRef.trim();
+      const shouldQueue =
+        isResponseRunning &&
+        !(activeWorkSteerTarget !== undefined && urgentSteer);
       pushWorkspacePromptHistory(targetWorkspaceId, values.bodyRef);
       if (trimmed.startsWith("/")) {
         const loaded = (await ensureCustomizations()) ?? customizations;
@@ -442,12 +477,19 @@ export function SubmitHumanMessageForm({
           }
           return;
         }
-        if (isResponseRunning) {
+        if (shouldQueue) {
           setQueuedMessages((prev) => [
             ...prev,
-            { id: uuidv7(), text: slashRes.text },
+            {
+              id: uuidv7(),
+              text: slashRes.text,
+              attachments: [...attachments],
+              mentions: [...selectedMentions],
+            },
           ]);
           clearWorkspaceDraft(targetWorkspaceId);
+          setAttachments([]);
+          setSelectedMentions([]);
           reset({ bodyRef: "" });
           return;
         }
@@ -455,12 +497,19 @@ export function SubmitHumanMessageForm({
         return;
       }
 
-      if (isResponseRunning) {
+      if (shouldQueue) {
         setQueuedMessages((prev) => [
           ...prev,
-          { id: uuidv7(), text: values.bodyRef },
+          {
+            id: uuidv7(),
+            text: values.bodyRef,
+            attachments: [...attachments],
+            mentions: [...selectedMentions],
+          },
         ]);
         clearWorkspaceDraft(targetWorkspaceId);
+        setAttachments([]);
+        setSelectedMentions([]);
         reset({ bodyRef: "" });
         return;
       }
@@ -545,6 +594,13 @@ export function SubmitHumanMessageForm({
           setAttachments((prev) => prev.filter((item) => item.ref !== ref))
         }
       />
+      {uploadError !== null ? (
+        <p role="alert" className="m-0 text-caption text-danger">
+          {locale === "en"
+            ? `Attachment upload failed: ${uploadError}`
+            : `附件上传失败：${uploadError}`}
+        </p>
+      ) : null}
 
       <Field
         control="textarea"
@@ -612,7 +668,11 @@ export function SubmitHumanMessageForm({
       >
         <ComposerMediaToolbar
           token={token}
-          onAttach={(item) => setAttachments((prev) => [...prev, item])}
+          onAttach={(item) => {
+            setAttachments((prev) => [...prev, item]);
+            clearErrors("bodyRef");
+            clearUploadError();
+          }}
           effort={effort}
           onEffortChange={setEffort}
           onVoiceTranscript={(transcript) =>

@@ -49,6 +49,7 @@ export const governanceZhCN: GovernanceMessages = {
     policyExpiresFuture: "策略过期时间必须晚于当前时间",
     tooManyDestinations: "网络目的地过多",
     messageRequired: "请输入消息内容",
+    messageTooLong: "消息内容不能超过 8,192 个字符",
     decisionRequired: "请选择批准或驳回",
     customExpiryInvalid: "请选择有效的未来日期时间",
   },

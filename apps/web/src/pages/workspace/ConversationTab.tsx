@@ -494,7 +494,7 @@ export function ConversationTab({
               title={t("views.conversationTab.scrollToBottom")}
               onClick={() => {
                 virtuosoRef.current?.scrollToIndex({
-                  index: conversation.messages.length - 1,
+                  index: Math.max(0, displayedMessages.length - 1),
                   align: "end",
                   behavior: prefersReducedMotion ? "auto" : "smooth",
                 });

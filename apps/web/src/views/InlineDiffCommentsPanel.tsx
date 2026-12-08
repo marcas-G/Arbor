@@ -12,7 +12,7 @@ export function InlineDiffCommentsPanel({
   readonly filePaths: ReadonlyArray<string>;
   readonly onDispatchGuidance?: (formattedGuidance: string) => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [selectedPath, setSelectedPath] = useState(filePaths[0] ?? "");
   const [lineNumber, setLineNumber] = useState("1");
   const [commentText, setCommentText] = useState("");
@@ -20,6 +20,7 @@ export function InlineDiffCommentsPanel({
     [],
   );
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -61,8 +62,13 @@ export function InlineDiffCommentsPanel({
     if (onDispatchGuidance !== undefined) {
       onDispatchGuidance(formattedGuidance);
     }
+    setCopyFailed(false);
     try {
-      await navigator.clipboard?.writeText(formattedGuidance);
+      if (navigator.clipboard?.writeText === undefined) {
+        setCopyFailed(true);
+        return;
+      }
+      await navigator.clipboard.writeText(formattedGuidance);
       setCopied(true);
       if (copiedTimerRef.current !== null) {
         clearTimeout(copiedTimerRef.current);
@@ -72,7 +78,7 @@ export function InlineDiffCommentsPanel({
         setCopied(false);
       }, 2000);
     } catch {
-      // Ignore clipboard unavailability in headless environments
+      setCopyFailed(true);
     }
   };
 
@@ -127,7 +133,11 @@ export function InlineDiffCommentsPanel({
           value={commentText}
           onChange={(e) => setCommentText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (
+              e.key === "Enter" &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            ) {
               e.preventDefault();
               addComment();
             }
@@ -139,6 +149,13 @@ export function InlineDiffCommentsPanel({
           <span>{t("studio.diffCommentsAdd")}</span>
         </Button>
       </div>
+      {copyFailed ? (
+        <p role="alert" className="m-0 text-caption text-danger">
+          {locale === "en"
+            ? "Clipboard unavailable on this origin; copy comments manually."
+            : "当前页面无法写入剪贴板，请手动复制上方纠偏内容。"}
+        </p>
+      ) : null}
 
       {comments.length > 0 ? (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">

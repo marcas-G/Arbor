@@ -180,7 +180,7 @@ describe("PR-4B WorkProgressView server-authoritative stage & non-contradiction"
 });
 
 describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
-  it("(a) KP-016 Linux sandbox missing: renders checklist, copies arbor install-environment, and triggers re-probe only on click", async () => {
+  it("(a) KP-016 Linux sandbox missing: renders checklist, copies arbor sandbox setup, and triggers re-probe only on click", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -220,11 +220,11 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
 
     expect(fetchedUrls).toHaveLength(0);
     expect(screen.getByText(/bubblewrap/)).toBeTruthy();
-    expect(screen.getByText("arbor install-environment")).toBeTruthy();
+    expect(screen.getByText("arbor sandbox setup")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /复制安装命令/ }));
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith("arbor install-environment"),
+      expect(writeText).toHaveBeenCalledWith("arbor sandbox setup"),
     );
 
     fireEvent.click(screen.getByRole("button", { name: /重新检测沙箱环境/ }));
@@ -503,7 +503,7 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
         <AttentionPage route={{ name: "attention", projectId: "prj_1" }} />,
       ),
     );
-    expect(await screen.findByText("arbor install-environment")).toBeTruthy();
+    expect(await screen.findByText("arbor sandbox setup")).toBeTruthy();
   });
 
   it("detects work.sealedReadOnly and routes ResolveOutcomeUnknownAction with lock and retry feedback", async () => {

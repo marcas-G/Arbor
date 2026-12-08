@@ -14,10 +14,11 @@ export function ClarificationCard({
   readonly token?: string | null;
   readonly onAnswered: (updated: ClarificationRequestDto) => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [otherText, setOtherText] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const toggleOption = (
     questionId: string,
@@ -39,15 +40,26 @@ export function ClarificationCard({
   };
 
   const handleSubmit = async (): Promise<void> => {
+    const answers: Record<string, ReadonlyArray<string>> = {};
+    let hasMissingAnswer = false;
+    for (const question of request.questions) {
+      const chosen = [...(selected[question.id] ?? [])];
+      const custom = (otherText[question.id] ?? "").trim();
+      if (custom.length > 0) chosen.push(custom);
+      if (chosen.length === 0) hasMissingAnswer = true;
+      answers[question.id] = chosen;
+    }
+    if (hasMissingAnswer) {
+      setSubmitError(
+        locale === "en"
+          ? "Please provide an answer for each question before submitting."
+          : "请先为每道问题选择或填写答案后再提交。",
+      );
+      return;
+    }
+    setSubmitError(null);
     setSubmitting(true);
     try {
-      const answers: Record<string, ReadonlyArray<string>> = {};
-      for (const question of request.questions) {
-        const chosen = [...(selected[question.id] ?? [])];
-        const custom = (otherText[question.id] ?? "").trim();
-        if (custom.length > 0) chosen.push(custom);
-        answers[question.id] = chosen;
-      }
       const updated = await answerWorkspaceClarification(
         request.workspaceId,
         request.requestId,
@@ -56,7 +68,19 @@ export function ClarificationCard({
       );
       if (updated !== null) {
         onAnswered(updated);
+      } else {
+        setSubmitError(
+          locale === "en"
+            ? "Failed to submit clarification; please retry."
+            : "提交澄清答复失败，请重试。",
+        );
       }
+    } catch {
+      setSubmitError(
+        locale === "en"
+          ? "Failed to submit clarification; please retry."
+          : "提交澄清答复失败，请重试。",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -139,6 +163,11 @@ export function ClarificationCard({
           );
         })}
       </div>
+      {submitError !== null ? (
+        <p role="alert" className="m-0 text-caption text-danger">
+          {submitError}
+        </p>
+      ) : null}
       <div className="flex justify-end">
         <Button
           type="button"
