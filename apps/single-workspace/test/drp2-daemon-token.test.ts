@@ -7,8 +7,6 @@ import {
   mkdtempSync,
   openSync,
   rmSync,
-  unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,15 +62,12 @@ describe("DRP-2: Ephemeral daemon.token & authenticated loopback model-setup", (
     expect(readDaemonTokenFile(dataDir)).toBeNull();
 
     // Simulate newer instance atomically replacing daemon.token -> cleanup preserves newer token
-    const newerToken = "b".repeat(64);
-    unlinkSync(tokenPath);
-    writeFileSync(tokenPath, `${newerToken}\n`, { flag: "wx", mode: 0o600 });
+    const matching = issueEphemeralDaemonToken(dbFile, "b".repeat(64));
     issued.cleanup();
     expect(existsSync(tokenPath)).toBe(true);
-    expect(readDaemonTokenFile(dataDir)).toBe(newerToken);
+    expect(readDaemonTokenFile(dataDir)).toBe(matching.token);
 
     // Cleanup with matching token deletes the file
-    const matching = issueEphemeralDaemonToken(dbFile, newerToken);
     matching.cleanup();
     expect(existsSync(tokenPath)).toBe(false);
   });
