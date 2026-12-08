@@ -39,6 +39,8 @@ import {
   withSerializedSqliteRead,
 } from "@arbor/persistence-sqlite";
 import {
+  DEFAULT_PROVIDER_EXECUTION_POLICY,
+  type ProviderRuntimeExecutionPolicy,
   resolvedModelBindingFingerprint,
   SandboxProcessPort,
   TransactionPort,
@@ -82,6 +84,14 @@ export {
 export interface SingleWorkspaceConfig extends BaseSingleWorkspaceConfig {
   readonly p39RecoveryBindingQualificationProbe?: RecoveryBindingQualificationProbe;
 }
+
+export const SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY: ProviderRuntimeExecutionPolicy =
+  {
+    ...DEFAULT_PROVIDER_EXECUTION_POLICY,
+    connectTimeoutMs: 45_000,
+    streamIdleTimeoutMs: 90_000,
+    retryBackoffMs: 500,
+  };
 
 /** The single-workspace composition root: wires P1–P4 into one runtime. */
 const buildSingleWorkspaceLayerInternal = (
@@ -181,6 +191,7 @@ const buildSingleWorkspaceLayerInternal = (
       ? undefined
       : (live?.deploymentFingerprint ?? deploymentFingerprint);
     return {
+      systemDefault: SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY,
       ...(config.providerQualificationProbe !== undefined
         ? { qualificationProbe: config.providerQualificationProbe }
         : {}),

@@ -9,10 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { parse, WorkspaceId } from "@arbor/domain";
-import { DEFAULT_PROVIDER_EXECUTION_POLICY } from "@arbor/ports";
 import { makeFetchExecutor, websearchExecutor } from "@arbor/tool-runtime";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
+import { SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY } from "../src/composition.js";
 import { makeProductionWorkspaceIsolationMaterializer } from "../src/sandbox/workspace-isolation-materializer.js";
 import { extractWorkspaceBoundaryPath } from "../src/transport/v1-transport-common.js";
 import { createTarGzBuffer } from "../src/transport/v1-workspace-files-io.js";
@@ -125,15 +125,15 @@ describe("Slice C runtime, isolation, provider policy, and tar fixes", () => {
     ).toThrow();
   });
 
-  it("raises default provider timeouts to avoid aborting long prefills and reasoning turns", () => {
+  it("raises single-workspace provider timeouts to avoid aborting long prefills and reasoning turns", () => {
     expect(
-      DEFAULT_PROVIDER_EXECUTION_POLICY.connectTimeoutMs,
+      SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.connectTimeoutMs,
     ).toBeGreaterThanOrEqual(45_000);
     expect(
-      DEFAULT_PROVIDER_EXECUTION_POLICY.streamIdleTimeoutMs,
+      SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.streamIdleTimeoutMs,
     ).toBeGreaterThanOrEqual(90_000);
     expect(
-      DEFAULT_PROVIDER_EXECUTION_POLICY.retryBackoffMs,
+      SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.retryBackoffMs,
     ).toBeGreaterThanOrEqual(500);
     expect(typeof makeFetchExecutor).toBe("function");
     expect(typeof websearchExecutor.execute).toBe("function");

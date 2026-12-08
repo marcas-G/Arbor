@@ -202,7 +202,11 @@ export const stripSystemdSupervisorStderr = (rawStderr: string): string => {
   if (rawStderr.length === 0) return "";
   const lines = rawStderr.split(/\r?\n/u);
   const kept = lines.filter((line) => !SYSTEMD_SUPERVISOR_LINE.test(line));
-  return kept.join("\n").replace(/^\n+|\n+$/gu, "");
+  let start = 0;
+  let end = kept.length;
+  while (start < end && kept[start] === "") start += 1;
+  while (end > start && kept[end - 1] === "") end -= 1;
+  return kept.slice(start, end).join("\n");
 };
 
 /** Actual supervisor used by runtime and the independent installer controls.
