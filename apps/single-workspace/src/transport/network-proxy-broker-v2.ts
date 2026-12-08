@@ -24,6 +24,7 @@ import {
 import {
   authorizeEgressConnectV2,
   authorizeEgressHttpV2,
+  canonicalDnsName,
   type EgressAddress,
   forwardedHttpHeaders,
   type ParsedUpstreamProxy,
@@ -143,6 +144,9 @@ const resolveTargets = async (
   dependencies: NetworkProxyBrokerV2Dependencies,
   allowEmptyWithoutCustomResolver: boolean,
 ): Promise<ReadonlyArray<EgressAddress>> => {
+  if (!canonicalDnsName(hostname)) {
+    throw new Error("sandbox/network-denied");
+  }
   let answers: ReadonlyArray<string>;
   try {
     answers = await (dependencies.resolveAll ?? resolveNetworkProxyHostV2)(
