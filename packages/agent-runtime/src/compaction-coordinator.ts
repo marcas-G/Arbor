@@ -24,7 +24,10 @@ import type {
 } from "@arbor/ports";
 import { sessionCausalBindingForWork, sha256Hex } from "@arbor/ports";
 import { Effect } from "effect";
+import { boundCompactionInputItems } from "./compaction-input-bounds.js";
 import type { AgentLoopQualificationProbe } from "./qualification-probe.js";
+
+export { boundCompactionInputItems };
 
 export interface SummaryCompactionInput {
   readonly execution: Execution;
@@ -100,165 +103,6 @@ interface CompactionDependencies {
   /** Explicit test-only crash boundary; absent in production. */
   readonly qualificationProbe?: AgentLoopQualificationProbe;
 }
-
-const DEFAULT_COMPACTION_MAX_INPUT_TOKENS = 24_000;
-const CHARS_PER_TOKEN_ESTIMATE = 4;
-const COMPACTION_TRUNCATION_SUFFIX = "\n...[truncated for compaction]";
-
-const estimateItemChars = (item: PortableInputItem): number => {
-  switch (item._tag) {
-    case "Message":
-      return item.text.length + 32;
-    case "ToolCall":
-      return item.toolName.length + item.argumentsJson.length + 48;
-    case "ToolResult":
-    case "ControlResult":
-      return item.outputText.length + 64;
-    case "ContextUpdate":
-      return item.text.length + 48;
-    case "CompactionCheckpoint":
-      return (item.summaryText?.length ?? 0) + 64;
-    case "AttachmentRef":
-      return (
-        (item.textExcerpt?.length ?? 0) + (item.base64Data?.length ?? 0) + 64
-      );
-    case "ReasoningAttachment":
-      return item.opaquePayload.length + 64;
-  }
-};
-
-const truncateText = (text: string, maxChars: number): string => {
-  if (text.length <= maxChars) return text;
-  const keep = Math.max(64, maxChars - COMPACTION_TRUNCATION_SUFFIX.length);
-  return `${text.slice(0, keep)}${COMPACTION_TRUNCATION_SUFFIX}`;
-};
-
-const trimOversizedCompactionItem = (
-  item: PortableInputItem,
-  perItemCharLimit: number,
-): PortableInputItem => {
-  switch (item._tag) {
-    case "Message":
-      return item.text.length <= perItemCharLimit
-        ? item
-        : { ...item, text: truncateText(item.text, perItemCharLimit) };
-    case "ToolCall":
-      return item.argumentsJson.length <= perItemCharLimit
-        ? item
-        : {
-            ...item,
-            argumentsJson: JSON.stringify({
-              _truncated: true,
-              preview: item.argumentsJson.slice(
-                0,
-                Math.max(64, perItemCharLimit - 32),
-              ),
-            }),
-          };
-    case "ToolResult":
-      return item.outputText.length <= perItemCharLimit
-        ? item
-        : {
-            ...item,
-            outputText: truncateText(item.outputText, perItemCharLimit),
-            truncated: true,
-          };
-    case "ControlResult":
-      return item.outputText.length <= perItemCharLimit
-        ? item
-        : {
-            ...item,
-            outputText: truncateText(item.outputText, perItemCharLimit),
-          };
-    case "ContextUpdate":
-      return item.text.length <= perItemCharLimit
-        ? item
-        : { ...item, text: truncateText(item.text, perItemCharLimit) };
-    case "AttachmentRef":
-      return item.textExcerpt !== undefined &&
-        item.textExcerpt.length > perItemCharLimit
-        ? {
-            ...item,
-            textExcerpt: truncateText(item.textExcerpt, perItemCharLimit),
-          }
-        : item;
-    case "CompactionCheckpoint":
-    case "ReasoningAttachment":
-      return item;
-  }
-};
-
-/** Deterministically trim/chunk oversized compaction input items so the
- * compaction prompt stays within the model window without mutating
- * normal-sized inputs or invalidating replay hashing. */
-export const boundCompactionInputItems = (
-  items: ReadonlyArray<PortableInputItem>,
-  maxInputTokens?: number,
-): ReadonlyArray<PortableInputItem> => {
-  if (items.length === 0) return items;
-  const effectiveTokens = Math.max(
-    1024,
-    maxInputTokens ?? DEFAULT_COMPACTION_MAX_INPUT_TOKENS,
-  );
-  const maxChars = effectiveTokens * CHARS_PER_TOKEN_ESTIMATE;
-  let totalChars = 0;
-  for (const item of items) {
-    totalChars += estimateItemChars(item);
-  }
-  if (totalChars <= maxChars) return items;
-
-  const perItemCap = Math.max(
-    512,
-    Math.floor(maxChars / Math.min(items.length, 16)),
-  );
-  const trimmed = items.map((item) =>
-    trimOversizedCompactionItem(item, perItemCap),
-  );
-  let trimmedChars = 0;
-  for (const item of trimmed) {
-    trimmedChars += estimateItemChars(item);
-  }
-  if (trimmedChars <= maxChars) return trimmed;
-
-  const checkpoints = trimmed.filter(
-    (item) => item._tag === "CompactionCheckpoint",
-  );
-  const nonCheckpoints = trimmed.filter(
-    (item) => item._tag !== "CompactionCheckpoint",
-  );
-  let budget = maxChars;
-  for (const cp of checkpoints) {
-    budget -= estimateItemChars(cp);
-  }
-  budget = Math.max(512, budget - 160);
-  const keptTail: PortableInputItem[] = [];
-  for (let index = nonCheckpoints.length - 1; index >= 0; index -= 1) {
-    const candidate = nonCheckpoints[index];
-    if (candidate === undefined) continue;
-    const cost = estimateItemChars(candidate);
-    if (keptTail.length > 0 && budget - cost < 0) break;
-    if (budget - cost < 0 && keptTail.length === 0) {
-      keptTail.unshift(
-        trimOversizedCompactionItem(candidate, Math.max(256, budget)),
-      );
-      break;
-    }
-    keptTail.unshift(candidate);
-    budget -= cost;
-  }
-  const omittedCount = nonCheckpoints.length - keptTail.length;
-  if (omittedCount <= 0) {
-    return [...checkpoints, ...keptTail];
-  }
-  const omissionNotice: PortableInputItem = {
-    _tag: "ContextUpdate",
-    sourceRef: "compaction:chunk-trimmed",
-    revision: 0,
-    updateKind: "Full",
-    text: `[... ${omittedCount} earlier item(s) omitted to fit compaction input budget ...]`,
-  };
-  return [...checkpoints, omissionNotice, ...keptTail];
-};
 
 const commitCheckpointEpoch = (
   input: {

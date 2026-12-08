@@ -75,6 +75,7 @@ import {
   SandboxAuthoritySnapshot,
   sandboxIssuerSnapshotOf,
 } from "../sandbox/sandbox-authority-bundle.js";
+import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materializer.js";
 import { makeWorkspaceSandboxPolicyBindingService } from "../sandbox/workspace-sandbox-policy-binding.js";
 import { FinOpsBudgetReadPortLive } from "../settings/finops-budget-read.js";
 import { resolveVerificationRuntimeDirectory } from "../settings/runtime-context.js";
@@ -384,16 +385,8 @@ export const assembleDaemonAndTransportLayers = (params: {
             onFailure: () => [],
             onSuccess: (found) => {
               if (Option.isNone(found)) return [];
-              const addresses = found.value.resourceBoundary?.addresses;
-              if (!Array.isArray(addresses)) return [];
-              const address = addresses.find(
-                (entry) =>
-                  (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
-                  typeof entry.path === "string" &&
-                  entry.path.length > 0,
-              );
               const rootPath =
-                address && "path" in address ? address.path : undefined;
+                resolveWorkspaceTreePath(found.value) ?? undefined;
               return rootPath === undefined
                 ? []
                 : discoverProjectInstructionsFromRoot(rootPath, {

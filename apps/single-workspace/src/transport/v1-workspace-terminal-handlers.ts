@@ -10,6 +10,7 @@ import { makeProblem } from "./errors.js";
 import { sendMethodNotAllowed } from "./http-standards.js";
 import {
   DEFAULT_MAX_BODY_BYTES,
+  extractWorkspaceBoundaryPath,
   readStrictJsonBody,
   runSerializedSqlRead,
   safeDecodePathSegment,
@@ -60,24 +61,7 @@ export const resolveWorkspaceInfo = async (
     return { exists: false, root: null };
   }
   const raw = row.resource_boundary;
-  if (typeof raw !== "string") return { exists: true, root: null };
-  try {
-    const parsed = JSON.parse(raw) as {
-      readonly addresses?: ReadonlyArray<{
-        readonly _tag?: string;
-        readonly path?: string;
-      }>;
-    };
-    const found = parsed.addresses?.find(
-      (a) =>
-        (a._tag === "FileTree" || a._tag === "GitWorktree") &&
-        typeof a.path === "string" &&
-        a.path.length > 0,
-    );
-    return { exists: true, root: found?.path ?? null };
-  } catch {
-    return { exists: true, root: null };
-  }
+  return { exists: true, root: extractWorkspaceBoundaryPath(raw) ?? null };
 };
 
 const resolveCheckedWorkspaceId = (

@@ -4,6 +4,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { makeProblem } from "./errors.js";
 import {
   DEFAULT_MAX_BODY_BYTES,
+  extractWorkspaceBoundaryPath,
   readStrictJsonBody,
   runSerializedSqlRead,
   sendJson,
@@ -34,25 +35,6 @@ export interface WorkspaceHostLocation {
   readonly canCreateMissingDirectory: boolean;
 }
 
-const extractBoundaryPath = (
-  jsonText: string | null | undefined,
-): string | undefined => {
-  if (typeof jsonText !== "string") return undefined;
-  try {
-    const parsed = JSON.parse(jsonText) as {
-      addresses?: ReadonlyArray<{ _tag?: string; path?: string }>;
-    };
-    return parsed.addresses?.find(
-      (entry) =>
-        (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
-        typeof entry.path === "string" &&
-        entry.path.length > 0,
-    )?.path;
-  } catch {
-    return undefined;
-  }
-};
-
 export const inspectWorkspaceHostLocation = async (
   config: V1TransportConfig,
   workspaceId: string,
@@ -79,8 +61,8 @@ export const inspectWorkspaceHostLocation = async (
   const row = rows[0];
   if (row === undefined) return undefined;
   const isChildWorkspace = row.parent_workspace_id !== null;
-  const rawAddressPath = extractBoundaryPath(row.resource_boundary);
-  const rawRootPath = extractBoundaryPath(row.root_resource_boundary);
+  const rawAddressPath = extractWorkspaceBoundaryPath(row.resource_boundary);
+  const rawRootPath = extractWorkspaceBoundaryPath(row.root_resource_boundary);
   const rootHostPath =
     rawRootPath !== undefined && isAbsolute(rawRootPath)
       ? resolve(rawRootPath)

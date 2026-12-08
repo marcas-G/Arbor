@@ -86,6 +86,59 @@ describe("M2C Agent Runtime Remediation — Compaction and Overflow", () => {
     expect(totalChars).toBeLessThanOrEqual(1200 * 4 + 256);
   });
 
+  it("boundCompactionInputItems keeps ToolCall and ToolResult atomic when slicing from the tail", () => {
+    const items: PortableInputItem[] = [
+      { _tag: "Message", role: "user", text: `early ${"a".repeat(3000)}` },
+      {
+        _tag: "ToolCall",
+        callRef: "call_1",
+        toolName: "read",
+        argumentsJson: `{"p":"${"b".repeat(1200)}"}`,
+      },
+      {
+        _tag: "ToolResult",
+        callRef: "call_1",
+        toolName: "read",
+        status: "Succeeded",
+        observationRef: "obs_1",
+        artifactRefs: [],
+        outputText: `res ${"c".repeat(1200)}`,
+        truncated: false,
+      },
+      { _tag: "Message", role: "user", text: "recent user prompt" },
+      {
+        _tag: "ToolCall",
+        callRef: "call_2",
+        toolName: "read",
+        argumentsJson: '{"p":"x.ts"}',
+      },
+      {
+        _tag: "ToolResult",
+        callRef: "call_2",
+        toolName: "read",
+        status: "Succeeded",
+        observationRef: "obs_2",
+        artifactRefs: [],
+        outputText: "ok",
+        truncated: false,
+      },
+    ];
+    const bounded = boundCompactionInputItems(items, 1024);
+    const callRefs = new Set(
+      bounded
+        .filter(
+          (i): i is Extract<PortableInputItem, { _tag: "ToolCall" }> =>
+            i._tag === "ToolCall",
+        )
+        .map((i) => i.callRef),
+    );
+    for (const item of bounded) {
+      if (item._tag === "ToolResult") {
+        expect(callRefs.has(item.callRef)).toBe(true);
+      }
+    }
+  });
+
   it("R5.5: runSummaryCompaction propagates cancellationSignal and returns SafetyStop on SettledFailure", async () => {
     let seenSignal: unknown;
     const signal = { isCancelled: false, cancel: () => undefined } as never;

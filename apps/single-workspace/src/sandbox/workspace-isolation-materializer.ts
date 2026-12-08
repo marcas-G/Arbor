@@ -44,19 +44,38 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 
+const COPY_IGNORED_ENTRIES = new Set([
+  "node_modules",
+  "target",
+  "dist",
+  "build",
+  ".next",
+  "coverage",
+  ".cache",
+  ".turbo",
+  ".parcel-cache",
+]);
+
 const IGNORED_SOURCE_ENTRIES = new Set([
   ".git",
   ".venv",
   "venv",
-  "node_modules",
   "__pycache__",
   ".pytest_cache",
   ".mypy_cache",
   ".ruff_cache",
   ".tox",
   ".eggs",
-  "target",
+  ...COPY_IGNORED_ENTRIES,
 ]);
+
+const isCopyIgnoredRelativePath = (relPath: string): boolean => {
+  if (relPath.length === 0) return false;
+  if (relPath.endsWith(".tsbuildinfo")) return true;
+  return relPath
+    .split(/[\\/]/u)
+    .some((segment) => COPY_IGNORED_ENTRIES.has(segment));
+};
 
 const baselineDirOf = (childTreePath: string): string =>
   join(dirname(childTreePath), "baseline");
@@ -379,6 +398,9 @@ export const makeProductionWorkspaceIsolationMaterializer =
                   return false;
                 }
                 const relPath = relative(resolvedParent, resolvedSrc);
+                if (isCopyIgnoredRelativePath(relPath)) {
+                  return false;
+                }
                 const firstSegment = relPath.split("/")[0] ?? "";
                 const isVenvSubtree =
                   firstSegment === ".venv" || firstSegment === "venv";

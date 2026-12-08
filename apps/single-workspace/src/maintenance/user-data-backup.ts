@@ -481,6 +481,7 @@ export const createUserDataBackup = async (
   const runBackup = async (): Promise<UserDataBackupManifest> => {
     const root = newDirectory(destination);
     const database = new DatabaseSync(source, { readOnly: true });
+    database.exec("PRAGMA busy_timeout = 5000;");
     try {
       // R2.4a: Take the consistent SQLite online backup snapshot FIRST, then
       // extract referenced blobs from the snapshot so concurrent online writes
@@ -490,6 +491,7 @@ export const createUserDataBackup = async (
       let refs: Set<string>;
       let symbolicRefs: number;
       const snapshot = new DatabaseSync(join(root, "arbor.db"));
+      snapshot.exec("PRAGMA busy_timeout = 5000;");
       try {
         // A portable, closed snapshot must not need external WAL/SHM files.
         snapshot.exec(
@@ -649,6 +651,7 @@ export const verifyUserDataBackup = (
   )
     refuse("backup-inventory-does-not-match-files");
   const database = new DatabaseSync(join(root, "arbor.db"), { readOnly: true });
+  database.exec("PRAGMA busy_timeout = 5000;");
   try {
     validateDatabase(database, expectedSchemaVersion);
     if (
@@ -707,6 +710,7 @@ export const restoreUserDataBackup = async (
     join(target, "arbor.db"),
     async () => {
       const database = new DatabaseSync(join(target, "arbor.db"));
+      database.exec("PRAGMA busy_timeout = 5000;");
       try {
         database.exec("PRAGMA synchronous = FULL; BEGIN IMMEDIATE");
         validateDatabase(database, expectedSchemaVersion);

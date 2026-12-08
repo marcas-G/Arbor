@@ -53,6 +53,7 @@ export interface GitSmartUpstreamRequestInput {
   readonly headers: OutgoingHttpHeaders;
   readonly requestStream: IncomingMessage;
   readonly signal: AbortSignal;
+  readonly onConnected?: () => void;
 }
 
 export interface GitSmartUpstreamResponse {
@@ -415,6 +416,9 @@ export const openGitSmartHttpProxyServer = async (
       socket: rawSocket,
       servername: reqInput.host,
     });
+    tlsSocket.once("secureConnect", () => {
+      reqInput.onConnected?.();
+    });
     const agent = new HttpAgent({ keepAlive: false });
     agent.createConnection = () => tlsSocket;
 
@@ -527,6 +531,7 @@ export const openGitSmartHttpProxyServer = async (
         headers,
         requestStream: request,
         signal: controller.signal,
+        onConnected: () => clearTimeout(connectTimer),
       });
       clearTimeout(connectTimer);
 

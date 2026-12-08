@@ -48,6 +48,7 @@ export const resolveExecutionReasoningEffort = (input: {
       Effect.gen(function* () {
         let afterSequence = 0;
         let resolved: ReasoningEffortLevel | undefined;
+        let resolvedConversationTurn = false;
         while (true) {
           const batch = yield* journal.readAfter(
             input.execution.projectId,
@@ -71,6 +72,10 @@ export const resolveExecutionReasoningEffort = (input: {
               if (effort !== undefined) {
                 resolved = effort;
               }
+              if (work === null) {
+                resolvedConversationTurn = true;
+                break;
+              }
             } else if (
               work !== null &&
               (event.eventType === "WorkSteered" ||
@@ -84,7 +89,9 @@ export const resolveExecutionReasoningEffort = (input: {
               }
             }
           }
-          if (batch.length < JOURNAL_PAGE_SIZE) break;
+          if (resolvedConversationTurn || batch.length < JOURNAL_PAGE_SIZE) {
+            break;
+          }
           const last = batch.at(-1);
           if (last === undefined || last.sequence <= afterSequence) break;
           afterSequence = last.sequence;

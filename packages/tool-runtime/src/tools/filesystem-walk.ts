@@ -260,6 +260,69 @@ export const searchDepth = (value: number | undefined): number => {
   return value;
 };
 
+export type TextReplacementResult =
+  | {
+      readonly ok: true;
+      readonly content: string;
+      readonly count: number;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: "empty-or-noop" | "not-found" | "ambiguous";
+      readonly matchCount: number;
+    };
+
+const countSubstringOccurrences = (
+  haystack: string,
+  needle: string,
+): number => {
+  let count = 0;
+  let offset = 0;
+  while (true) {
+    const index = haystack.indexOf(needle, offset);
+    if (index < 0) break;
+    count += 1;
+    offset = index + needle.length;
+  }
+  return count;
+};
+
+/** Replace one or all occurrences of `oldString`, falling back to LF->CRLF
+ * normalization when editing a CRLF file with LF snippets. */
+export const replaceTextHunk = (
+  content: string,
+  oldString: string,
+  newString: string,
+  replaceAll: boolean,
+): TextReplacementResult => {
+  if (oldString.length === 0 || oldString === newString) {
+    return { ok: false, reason: "empty-or-noop", matchCount: 0 };
+  }
+  let effectiveOld = oldString;
+  let effectiveNew = newString;
+  let count = countSubstringOccurrences(content, effectiveOld);
+  if (count === 0 && content.includes("\r\n") && !oldString.includes("\r\n")) {
+    effectiveOld = oldString.replaceAll("\n", "\r\n");
+    effectiveNew = newString.includes("\r\n")
+      ? newString
+      : newString.replaceAll("\n", "\r\n");
+    count = countSubstringOccurrences(content, effectiveOld);
+  }
+  if (count === 0) {
+    return { ok: false, reason: "not-found", matchCount: 0 };
+  }
+  if (count > 1 && !replaceAll) {
+    return { ok: false, reason: "ambiguous", matchCount: count };
+  }
+  return {
+    ok: true,
+    content: replaceAll
+      ? content.replaceAll(effectiveOld, () => effectiveNew)
+      : content.replace(effectiveOld, () => effectiveNew),
+    count,
+  };
+};
+
 // Bound complete JSON rows, rather than slicing through a quoted string.
 export const searchObservation = <A>(
   rows: ReadonlyArray<A>,

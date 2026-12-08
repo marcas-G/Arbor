@@ -182,8 +182,9 @@ export const brokerEnvironmentVariables = (
     http_proxy: proxyUrl,
     https_proxy: proxyUrl,
     all_proxy: proxyUrl,
-    NO_PROXY: "",
-    no_proxy: "",
+    // Keep loopback traffic local inside the isolated --unshare-net namespace.
+    NO_PROXY: "127.0.0.1,localhost,::1",
+    no_proxy: "127.0.0.1,localhost,::1",
   };
   if (protocol === "V1") {
     base.CURL_CA_BUNDLE = "/arbor/runtime/network-authority.pem";

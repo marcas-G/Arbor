@@ -19,34 +19,11 @@ import { executeFilesystemTool } from "./filesystem-result.js";
 import {
   assertWritableTargetNotGit,
   readRegularText,
+  replaceTextHunk,
   withSandboxParent,
 } from "./filesystem-walk.js";
 
 const MAX_EDIT_BYTES = 5_000_000;
-
-const replaceText = (
-  content: string,
-  oldString: string,
-  newString: string,
-  replaceAll: boolean,
-): { readonly content: string; readonly count: number } | undefined => {
-  if (oldString.length === 0 || oldString === newString) return undefined;
-  let count = 0;
-  let offset = 0;
-  while (true) {
-    const index = content.indexOf(oldString, offset);
-    if (index < 0) break;
-    count += 1;
-    offset = index + oldString.length;
-  }
-  if (count === 0 || (count > 1 && !replaceAll)) return undefined;
-  return {
-    content: replaceAll
-      ? content.replaceAll(oldString, () => newString)
-      : content.replace(oldString, () => newString),
-    count,
-  };
-};
 
 export const editExecutor: ToolExecutor = {
   name: "edit",
@@ -77,13 +54,13 @@ export const editExecutor: ToolExecutor = {
               const content = readRegularText(target, MAX_EDIT_BYTES);
               if (content === undefined)
                 throw new Error("edit target is not text");
-              const replacement = replaceText(
+              const replacement = replaceTextHunk(
                 content,
                 args.oldString,
                 args.newString,
                 args.replaceAll === true,
               );
-              if (replacement === undefined)
+              if (!replacement.ok)
                 throw new Error("edit string is missing or ambiguous");
               const temporary = join(parent, `.arbor-edit-${randomUUID()}`);
               let fd: number | undefined;

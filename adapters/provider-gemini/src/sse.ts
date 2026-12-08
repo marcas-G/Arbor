@@ -29,6 +29,8 @@ const CONTENT_FILTER_FINISH_REASONS = new Set([
   "PROHIBITED_CONTENT",
   "SPII",
   "IMAGE_SAFETY",
+  "IMAGE_PROHIBITED_CONTENT",
+  "IMAGE_RECITATION",
 ]);
 
 const MALFORMED_FUNCTION_FINISH_REASONS = new Set([
@@ -165,6 +167,15 @@ export const geminiErrorFromWire = (
   );
 };
 
+const BENIGN_STOP_FINISH_REASONS = new Set([
+  "STOP",
+  "OTHER",
+  "PAUSE_TURN",
+  "NO_IMAGE",
+  "FINISH_REASON_UNSPECIFIED",
+  "LANGUAGE",
+]);
+
 const validateRawFinishReason = (reason: unknown): string => {
   if (typeof reason !== "string" || reason.length === 0) {
     throw new GeminiProtocolError("unsupported-finish-reason");
@@ -173,7 +184,7 @@ const validateRawFinishReason = (reason: unknown): string => {
     throw new GeminiProtocolError("malformed-function-call");
   }
   if (
-    reason === "STOP" ||
+    BENIGN_STOP_FINISH_REASONS.has(reason) ||
     reason === "MAX_TOKENS" ||
     CONTENT_FILTER_FINISH_REASONS.has(reason)
   ) {
@@ -186,7 +197,7 @@ const resolveFinishReason = (
   reason: string,
   sawToolCall: boolean,
 ): GeminiSdkFinishReason => {
-  if (reason === "STOP") {
+  if (BENIGN_STOP_FINISH_REASONS.has(reason)) {
     return sawToolCall ? "tool_calls" : "stop";
   }
   if (reason === "MAX_TOKENS") {

@@ -10,7 +10,9 @@ import { executeFilesystemTool } from "./filesystem-result.js";
 /** Same single-file ceiling as the grep walker: a workspace-local file the
  * model asks to read must not be able to exhaust daemon memory. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
-const MAX_INLINE_MEDIA_BYTES = 512 * 1024;
+// Keep inline base64 within the inline observation budget (~24 KiB) so valid
+// media payloads are never collapsed by boundedJsonObservation.
+const MAX_INLINE_MEDIA_BYTES = 16 * 1024;
 
 const BINARY_MEDIA_MIME: Readonly<Record<string, string>> = {
   ".png": "image/png",
@@ -258,7 +260,10 @@ export const readExecutor: ToolExecutor = {
                 const resumeOffset =
                   nextOffset ??
                   (truncated
-                    ? Math.min(content.length, offset + boundedText.text.length)
+                    ? Math.min(
+                        content.length,
+                        offset + Math.max(1, boundedText.headChars),
+                      )
                     : undefined);
                 return {
                   value: {
