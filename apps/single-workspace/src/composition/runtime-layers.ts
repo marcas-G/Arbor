@@ -80,6 +80,7 @@ import { makeWorkspaceSandboxPolicyBindingService } from "../sandbox/workspace-s
 import { FinOpsBudgetReadPortLive } from "../settings/finops-budget-read.js";
 import { resolveVerificationRuntimeDirectory } from "../settings/runtime-context.js";
 import { discoverProjectInstructionsFromRoot } from "../settings/workspace-customization-loader.js";
+import { makeWorkspaceSessionActionStore } from "../settings/workspace-session-actions.js";
 import { makeLocalAuthenticator } from "../transport/auth.js";
 import { publishConversationProgress } from "../transport/conversation-progress-bridge.js";
 import type { buildCommandAndToolFoundation } from "./command-tool-foundation.js";
@@ -399,6 +400,29 @@ export const assembleDaemonAndTransportLayers = (params: {
                   });
             },
           });
+        const loadWorkspaceSessionAction = (
+          workspaceId: import("@arbor/domain").WorkspaceId,
+        ) => {
+          if (config.databaseFile === ":memory:") return undefined;
+          const record = makeWorkspaceSessionActionStore(
+            dirname(resolve(config.databaseFile)),
+          ).get(String(workspaceId));
+          if (record === undefined) return undefined;
+          return {
+            epoch: record.epoch,
+            action: record.action,
+            checkpointRef: record.checkpointRef,
+            ...(record.focusHint !== undefined
+              ? { focusHint: record.focusHint }
+              : {}),
+            ...(record.cutoffMessageId !== undefined
+              ? { cutoffMessageId: record.cutoffMessageId }
+              : {}),
+            ...(record.cutoffCreatedAt !== undefined
+              ? { cutoffCreatedAt: record.cutoffCreatedAt }
+              : {}),
+          };
+        };
         const reconciliationEscalationRecorder =
           makeReconciliationEscalationRecorder({
             tx,
@@ -436,6 +460,7 @@ export const assembleDaemonAndTransportLayers = (params: {
             onProviderProgress: publishConversationProgress,
             qualificationProbe: config.qualificationProbe,
             loadProjectInstructions,
+            loadWorkspaceSessionAction,
           });
         };
         const driverOptions = makeAgentLoopDriverOptions(

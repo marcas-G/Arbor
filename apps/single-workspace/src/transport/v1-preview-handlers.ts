@@ -26,6 +26,7 @@ const WorkspaceIdParamSchema = Schema.String.pipe(
 export const StartPreviewBodySchema = Schema.Struct({
   workspaceId: WorkspaceIdParamSchema,
   port: PreviewPortSchema,
+  enabled: Schema.optional(Schema.Boolean),
 });
 
 export const StopPreviewBodySchema = Schema.Struct({
@@ -185,6 +186,7 @@ export const handleWave2PreviewRoute = async (
       StartPreviewBodySchema as Schema.Decoder<{
         readonly workspaceId: string;
         readonly port: number;
+        readonly enabled?: boolean | undefined;
       }>,
       candidate,
     );
@@ -192,12 +194,36 @@ export const handleWave2PreviewRoute = async (
       sendProblem(response, decoded.problem);
       return true;
     }
+    if (decoded.value.enabled === false) {
+      const stopped = await gateway.stopPreview(
+        workspaceId,
+        decoded.value.port,
+      );
+      sendJson(response, 200, {
+        ok: true,
+        status: 200,
+        body: {
+          stopped,
+          session: gateway.getPreview(workspaceId),
+          sessions: gateway.listPreviews(workspaceId),
+        },
+      });
+      return true;
+    }
     try {
       const session = await gateway.startPreview(
         workspaceId,
         decoded.value.port,
       );
-      sendJson(response, 200, { ok: true, status: 200, body: session });
+      sendJson(response, 200, {
+        ok: true,
+        status: 200,
+        body: {
+          ...session,
+          session,
+          sessions: gateway.listPreviews(workspaceId),
+        },
+      });
     } catch (error) {
       if (error instanceof PreviewForbiddenError) {
         sendProblem(

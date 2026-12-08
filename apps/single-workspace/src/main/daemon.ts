@@ -127,9 +127,15 @@ export const runProductionDaemon = (
           })
         : undefined);
     if (previewLifecycle !== undefined) {
-      yield* Effect.addFinalizer(() =>
-        Effect.promise(previewLifecycle.closeAll),
-      );
+      if (config.previewBridgeRef !== undefined) {
+        config.previewBridgeRef.current = previewLifecycle.bridgeRegistry;
+      }
+      yield* Effect.addFinalizer(() => {
+        if (config.previewBridgeRef !== undefined) {
+          config.previewBridgeRef.current = undefined;
+        }
+        return Effect.promise(previewLifecycle.closeAll);
+      });
     }
     let webTransportHandle:
       | Awaited<ReturnType<typeof startWebTransport>>

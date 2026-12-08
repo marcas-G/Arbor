@@ -4,6 +4,7 @@ import { Context, type Effect } from "effect";
 export type ProjectInstructionSourceKind =
   | "AgentsMd"
   | "ClaudeMd"
+  | "MemoryMd"
   | "ScopedRule";
 
 export interface ProjectInstructionDocument {

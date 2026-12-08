@@ -12,6 +12,7 @@ interface ModelDecisionCompositionOptions {
   readonly onProviderProgress: ModelDecisionServiceOptions["onProviderProgress"];
   readonly qualificationProbe: AgentLoopQualificationProbe | undefined;
   readonly loadProjectInstructions?: ModelDecisionServiceOptions["loadProjectInstructions"];
+  readonly loadWorkspaceSessionAction?: ModelDecisionServiceOptions["loadWorkspaceSessionAction"];
 }
 
 export const makeModelDecisionServiceOptions = (
@@ -36,6 +37,9 @@ export const makeModelDecisionServiceOptions = (
   ...(input.loadProjectInstructions === undefined
     ? {}
     : { loadProjectInstructions: input.loadProjectInstructions }),
+  ...(input.loadWorkspaceSessionAction === undefined
+    ? {}
+    : { loadWorkspaceSessionAction: input.loadWorkspaceSessionAction }),
 });
 
 export const makeAgentLoopDriverOptions = (

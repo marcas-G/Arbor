@@ -39,7 +39,13 @@ import {
 import { Context, Effect, Layer, Option } from "effect";
 import type { ModelDecisionOutcome } from "./agent-loop-policy.js";
 import { ControlBasisResolver } from "./control-basis-resolver.js";
-import type { ModelDecisionOptions } from "./decision/contract.js";
+import type {
+  ModelDecisionOptions,
+  WorkspaceSessionActionDirective,
+} from "./decision/contract.js";
+
+export type { WorkspaceSessionActionDirective };
+
 import { foldModelOutputJournalError } from "./decision/errors.js";
 import { toExecutionDriverError } from "./execution-driver-failure.js";
 import { runModelDecision } from "./model-decision.js";

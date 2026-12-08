@@ -338,16 +338,33 @@ export function SubmitHumanMessageForm({
         undefined,
         token,
       );
-      setCommandBanner(
-        res?.summary ??
-          (action === "compact"
+      if (res !== null) {
+        const hintText =
+          typeof res.focusHint === "string" && res.focusHint.trim().length > 0
+            ? locale === "en"
+              ? ` (focus: ${res.focusHint.trim()})`
+              : `（焦点：${res.focusHint.trim()}）`
+            : "";
+        setCommandBanner(
+          res.action === "clear"
+            ? locale === "en"
+              ? `Started fresh conversation epoch #${res.newEpoch} (durable audit history preserved).`
+              : `已开启第 #${res.newEpoch} 轮新对话上下文（历史审计记录已保留）。`
+            : locale === "en"
+              ? `Compacted conversation to epoch #${res.newEpoch}${hintText}.`
+              : `已将对话压缩至第 #${res.newEpoch} 轮${hintText}。`,
+        );
+      } else {
+        setCommandBanner(
+          action === "compact"
             ? locale === "en"
               ? "Context compaction failed."
               : "上下文压缩请求失败。"
             : locale === "en"
               ? "Session reset failed."
-              : "会话重置请求失败。"),
-      );
+              : "会话重置请求失败。",
+        );
+      }
       void queryClient.invalidateQueries({ queryKey: ["view"] });
     },
     [locale, queryClient, targetWorkspaceId, token],

@@ -76,37 +76,40 @@ describe("F3.1 LocalPreviewCard — controlled sandbox web service preview", () 
 
     fireEvent.click(screen.getByRole("button", { name: /刷新预览状态/ }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/host-preview");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      "/api/v1/workspaces/ws_alpha/preview",
+    );
     expect(screen.queryByRole("link", { name: /打开隔离预览/ })).toBeNull();
   });
 
-  it("displays owning Workspace Name badge, toggles 127.0.0.1 preview via POST /host-preview, and enforces rel=noopener noreferrer", async () => {
+  it("displays owning Workspace Name badge, toggles 127.0.0.1 preview via POST /api/v1/workspaces/:id/preview, and enforces rel=noopener noreferrer", async () => {
     let enabled = false;
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url.startsWith("/host-preview") && init?.method === "POST") {
+        if (
+          url === "/api/v1/workspaces/ws_pay/preview" &&
+          init?.method === "POST"
+        ) {
           const payload = JSON.parse(String(init.body)) as {
-            readonly enabled: boolean;
-            readonly internalPort: number;
+            readonly enabled?: boolean;
+            readonly port: number;
           };
-          enabled = payload.enabled;
+          enabled = payload.enabled !== false;
+          const session = {
+            workspaceId: "ws_pay",
+            sandboxPort: payload.port,
+            previewUrl: enabled ? "http://127.0.0.1:45173" : "",
+            status: enabled ? "Active" : "Stopped",
+            startedAt: "2026-12-08T00:00:00Z",
+          };
           return new Response(
             JSON.stringify({
               ok: true,
               body: {
-                workspaceId: "ws_pay",
-                ports: [
-                  {
-                    internalPort: payload.internalPort,
-                    label: "Vite Dev Server",
-                    enabled,
-                    isolatedOriginUrl: enabled
-                      ? "http://127.0.0.1:45173"
-                      : null,
-                    hmrSupported: true,
-                  },
-                ],
+                ...session,
+                session,
+                sessions: enabled ? [session] : [],
               },
             }),
             { status: 200, headers: { "content-type": "application/json" } },
@@ -116,16 +119,18 @@ describe("F3.1 LocalPreviewCard — controlled sandbox web service preview", () 
           JSON.stringify({
             ok: true,
             body: {
-              workspaceId: "ws_pay",
-              ports: [
-                {
-                  internalPort: 5173,
-                  label: "Vite Dev Server",
-                  enabled,
-                  isolatedOriginUrl: enabled ? "http://127.0.0.1:45173" : null,
-                  hmrSupported: true,
-                },
-              ],
+              session: null,
+              sessions: enabled
+                ? [
+                    {
+                      workspaceId: "ws_pay",
+                      sandboxPort: 5173,
+                      previewUrl: "http://127.0.0.1:45173",
+                      status: "Active",
+                      startedAt: "2026-12-08T00:00:00Z",
+                    },
+                  ]
+                : [],
             },
           }),
           { status: 200, headers: { "content-type": "application/json" } },

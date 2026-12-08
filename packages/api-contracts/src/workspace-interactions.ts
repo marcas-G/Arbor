@@ -56,7 +56,7 @@ export interface WorkspaceSubagentProfileDto {
 
 export interface WorkspaceInstructionSummaryDto {
   readonly relativePath: string;
-  readonly sourceKind: "AgentsMd" | "ClaudeMd" | "ScopedRule";
+  readonly sourceKind: "AgentsMd" | "ClaudeMd" | "MemoryMd" | "ScopedRule";
   readonly paths?: ReadonlyArray<string>;
 }
 
