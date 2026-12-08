@@ -258,6 +258,9 @@ export const allowedMethodsForKnownV1Path = (
   ) {
     return ["GET", "POST"];
   }
+  if (path === "/api/v1/settings/trusted-directories") {
+    return ["GET", "POST", "DELETE"];
+  }
   if (/^\/api\/v1\/settings\/models\/[^/]+\/test$/u.test(path)) {
     return ["POST"];
   }

@@ -403,16 +403,6 @@ const appendNetworkBrokerMounts = (
       "/arbor/runtime/network-authority.pem",
     );
   }
-  if (
-    protocol === "V2" &&
-    networkBroker.gitCredentialHelperPath !== undefined
-  ) {
-    argv.push(
-      "--ro-bind",
-      networkBroker.gitCredentialHelperPath,
-      "/arbor/runtime/git-credential-helper.mjs",
-    );
-  }
   return networkNodeHost;
 };
 

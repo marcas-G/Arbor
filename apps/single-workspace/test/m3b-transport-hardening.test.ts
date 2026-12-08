@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeExternalServiceSettings } from "../src/settings/external-service-settings.js";
 import { makeStaticAuthenticator } from "../src/transport/auth.js";
-import { openGitHttpsCredentialServer } from "../src/transport/git-https-credential-helper.js";
+import { openGitSmartHttpProxyServer } from "../src/transport/git-smart-http-proxy.js";
 import { openNetworkProxyBrokerV2 } from "../src/transport/network-proxy-broker-v2.js";
 import {
   makeV1Wave4Handlers,
@@ -186,60 +186,86 @@ describe("M3B Transport Hardening & Interoperability Regression Suite", () => {
     });
   });
 
-  it("R1.3: enforces networkPolicy allowed hosts and bounded requests on git-cred.sock", async () => {
+  it("R1.3 / DRP-5: enforces networkPolicy allowed hosts, strict git routes, and bounded requests on git-proxy.sock", async () => {
     const dir = makeTmp();
     const projectId = parse(ProjectId)(
       "prj_00000000-0000-7000-8000-000000000101",
     );
-    const sockPath = join(dir, "git-cred.sock");
+    const sockPath = join(dir, "git-proxy.sock");
     const calls: string[] = [];
-    const handle = await openGitHttpsCredentialServer({
+    const handle = await openGitSmartHttpProxyServer({
       socketPath: sockPath,
       projectId,
+      allowedHosts: ["github.com", "gitlab.com"],
       networkPolicy: {
         version: 1,
         mode: "Restricted",
         destinations: ["https://github.com"],
       },
-      maxRequests: 2,
+      maxRequests: 3,
       resolveCredential: async ({ host }) => {
         calls.push(host);
         return { username: "bot", password: `pw-${host}` };
       },
+      upstreamRequest: async (req) => ({
+        statusCode: 200,
+        headers: {
+          "content-type": "application/x-git-upload-pack-advertisement",
+        },
+        body: Buffer.from(`ok:${req.headers.authorization}`),
+      }),
     });
     addCleanup(() => handle.close());
 
+    const sendSocketHttp = async (socketFile: string, path: string) => {
+      const raw = await rawSocketQuery(
+        socketFile,
+        `GET ${path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r`,
+      );
+      const status = Number.parseInt(
+        /^HTTP\/1\.[01]\s+(\d{3})/u.exec(raw)?.[1] ?? "0",
+        10,
+      );
+      const splitIdx = raw.indexOf("\r\n\r\n");
+      const body = splitIdx >= 0 ? raw.slice(splitIdx + 4) : raw;
+      return { status, body };
+    };
+
     // Disallowed host rejected BEFORE resolveCredential is called
     expect(
-      JSON.parse(
-        await rawSocketQuery(
+      (
+        await sendSocketHttp(
           sockPath,
-          JSON.stringify({ protocol: "https", host: "gitlab.com" }),
-        ),
-      ),
-    ).toEqual({});
+          "/gitlab.com/org/repo.git/info/refs?service=git-upload-pack",
+        )
+      ).status,
+    ).toBe(403);
     expect(calls).toEqual([]);
 
-    // Allowed host succeeds up to maxRequests (1 used above, 2nd allowed, 3rd denied)
+    // Non-Git REST route rejected BEFORE resolveCredential is called
     expect(
-      JSON.parse(
-        await rawSocketQuery(
-          sockPath,
-          JSON.stringify({ protocol: "https", host: "github.com" }),
-        ),
-      ),
-    ).toEqual({ username: "bot", password: "pw-github.com" });
+      (await sendSocketHttp(sockPath, "/github.com/api/v3/user")).status,
+    ).toBe(403);
+    expect(calls).toEqual([]);
+
+    // Allowed host succeeds within maxRequests, next exceeds bound
+    const ok = await sendSocketHttp(
+      sockPath,
+      "/github.com/org/repo.git/info/refs?service=git-upload-pack",
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.body).toContain("Basic Ym90OnB3LWdpdGh1Yi5jb20=");
     expect(
-      JSON.parse(
-        await rawSocketQuery(
+      (
+        await sendSocketHttp(
           sockPath,
-          JSON.stringify({ protocol: "https", host: "github.com" }),
-        ),
-      ),
-    ).toEqual({});
+          "/github.com/org/repo.git/info/refs?service=git-upload-pack",
+        )
+      ).status,
+    ).toBe(403);
     expect(calls).toEqual(["github.com"]);
 
-    // Broker also threads inputPolicy into git-cred.sock
+    // Broker also threads inputPolicy into git-proxy.sock
     const broker = await openNetworkProxyBrokerV2(
       {
         version: 1,
@@ -250,6 +276,7 @@ describe("M3B Transport Hardening & Interoperability Regression Suite", () => {
         socketBaseDirectory: dir,
         gitCredentials: {
           projectId,
+          hosts: ["github.com", "evil.example"],
           resolveCredential: async ({ host }) => ({
             username: "u",
             password: `p-${host}`,
@@ -258,23 +285,16 @@ describe("M3B Transport Hardening & Interoperability Regression Suite", () => {
       },
     );
     addCleanup(() => broker.close());
-    const brokerCredSock = join(broker.socketDirectory, "git-cred.sock");
+    expect(broker.gitProxyHosts).toEqual(["github.com"]);
+    const brokerGitSock = join(broker.socketDirectory, "git-proxy.sock");
     expect(
-      JSON.parse(
-        await rawSocketQuery(
-          brokerCredSock,
-          JSON.stringify({ protocol: "https", host: "evil.example" }),
-        ),
-      ),
-    ).toEqual({});
-    expect(
-      JSON.parse(
-        await rawSocketQuery(
-          brokerCredSock,
-          JSON.stringify({ protocol: "https", host: "github.com" }),
-        ),
-      ),
-    ).toEqual({ username: "u", password: "p-github.com" });
+      (
+        await sendSocketHttp(
+          brokerGitSock,
+          "/evil.example/org/repo.git/info/refs?service=git-upload-pack",
+        )
+      ).status,
+    ).toBe(403);
   });
 
   it("R1.5a: makeStaticAuthenticator uses Map + timingSafeEqual and rejects prototype keys", async () => {

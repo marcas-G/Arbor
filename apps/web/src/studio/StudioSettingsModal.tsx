@@ -1,7 +1,12 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { subscribeConfigurationRequired } from "../api/modelConfigurationEvents.js";
 import { fetchProjectDirectory } from "../api/transport.js";
+import {
+  fetchTrustedDirectories,
+  revokeProjectDirectoryTrust,
+  trustProjectDirectory,
+} from "../api/trustedDirectories.js";
 import { FormFeedback } from "../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../commands/useCommandSubmission.js";
 import { Button } from "../components/Button.js";
@@ -127,6 +132,52 @@ function CurrentProjectBlock({
       ? directory.data.dto.projects.find((item) => item.projectId === projectId)
       : undefined;
 
+  const currentDirectoryPath = current?.directoryPath ?? undefined;
+  const [trustError, setTrustError] = useState<string | null>(null);
+  const trustedQuery = useQuery({
+    queryKey: ["trusted-directories", currentDirectoryPath ?? null],
+    enabled: Boolean(currentDirectoryPath),
+    queryFn: ({ signal }) =>
+      fetchTrustedDirectories({
+        ...(currentDirectoryPath !== undefined
+          ? { path: currentDirectoryPath }
+          : {}),
+        token,
+        signal,
+        onUnauthenticated: session.reportUnauthenticated,
+      }),
+    retry: false,
+  });
+
+  const trustMutation = useMutation({
+    mutationFn: async (nextTrust: boolean) => {
+      if (!currentDirectoryPath) {
+        throw new Error("missing directory path");
+      }
+      return nextTrust
+        ? trustProjectDirectory({
+            path: currentDirectoryPath,
+            token,
+            onUnauthenticated: session.reportUnauthenticated,
+          })
+        : revokeProjectDirectoryTrust({
+            path: currentDirectoryPath,
+            token,
+            onUnauthenticated: session.reportUnauthenticated,
+          });
+    },
+    onSuccess: async () => {
+      setTrustError(null);
+      await queryClient.invalidateQueries({
+        queryKey: ["trusted-directories"],
+      });
+    },
+    onError: (error) => {
+      setTrustError(error instanceof Error ? error.message : String(error));
+    },
+  });
+  const isDirectoryTrusted = trustedQuery.data?.trusted === true;
+
   const close = useCommandSubmission({
     actor: actor ?? "",
     token,
@@ -159,12 +210,56 @@ function CurrentProjectBlock({
         </div>
 
         {current.directoryPath ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-            <span className="text-small text-muted-foreground">
-              {t("studio.settingsProjectDirectory")}
-            </span>
-            <MonoText>{current.directoryPath}</MonoText>
-          </div>
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+              <span className="text-small text-muted-foreground">
+                {t("studio.settingsProjectDirectory")}
+              </span>
+              <MonoText>{current.directoryPath}</MonoText>
+            </div>
+            {trustedQuery.data !== null && trustedQuery.data !== undefined ? (
+              <div className="flex flex-col gap-2 px-4 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-small font-medium text-foreground">
+                        {t("studio.settingsProjectDirectoryTrustLabel")}
+                      </span>
+                      <span
+                        data-testid="project-directory-trust-status"
+                        className={
+                          isDirectoryTrusted
+                            ? "rounded bg-emerald-500/15 px-1.5 py-0.5 text-caption font-medium text-emerald-700 dark:text-emerald-300"
+                            : "rounded bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground"
+                        }
+                      >
+                        {isDirectoryTrusted
+                          ? t("studio.settingsProjectDirectoryTrusted")
+                          : t("studio.settingsProjectDirectoryUntrusted")}
+                      </span>
+                    </div>
+                    <span className="text-caption text-muted-foreground">
+                      {t("studio.settingsProjectDirectoryTrustHint")}
+                    </span>
+                  </div>
+                  <Button
+                    variant={isDirectoryTrusted ? "secondary" : "primary"}
+                    disabled={trustMutation.isPending}
+                    onClick={() => trustMutation.mutate(!isDirectoryTrusted)}
+                  >
+                    {isDirectoryTrusted
+                      ? t("studio.settingsProjectDirectoryRevokeAction")
+                      : t("studio.settingsProjectDirectoryTrustAction")}
+                  </Button>
+                </div>
+                {trustError !== null ? (
+                  <p className="m-0 text-caption text-danger" role="alert">
+                    {trustError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </>
         ) : null}
 
         {actor !== null && current.lifecycle === "Open" ? (

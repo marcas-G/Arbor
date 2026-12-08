@@ -49,6 +49,10 @@ import {
   type V1TransportConfig,
 } from "./v1-transport-common.js";
 import {
+  handleTrustedDirectoriesRequest,
+  TRUSTED_DIRECTORIES_V1_PATH,
+} from "./v1-trusted-directories-handlers.js";
+import {
   handleWorkspaceFilesFinOpsRoute,
   isWorkspaceFilesFinOpsRoute,
 } from "./v1-workspace-files-handlers.js";
@@ -313,6 +317,17 @@ export const handleV1Request = async (
       response,
       path,
       dispatchMethod,
+      config,
+    );
+    if (handled) return;
+  }
+
+  if (path === TRUSTED_DIRECTORIES_V1_PATH) {
+    const handled = await handleTrustedDirectoriesRequest(
+      request,
+      response,
+      dispatchMethod,
+      principal,
       config,
     );
     if (handled) return;

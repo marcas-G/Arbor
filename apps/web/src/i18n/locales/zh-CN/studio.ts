@@ -117,6 +117,13 @@ export const studioZhCN: StudioMessages = {
   settingsAutomationDesc:
     "管理持久项目记忆、分角色模型指派、周期任务与基准评测。",
   settingsProjectDirectory: "绑定目录",
+  settingsProjectDirectoryTrustLabel: "目录扩展信任",
+  settingsProjectDirectoryTrusted: "已信任",
+  settingsProjectDirectoryUntrusted: "未信任",
+  settingsProjectDirectoryTrustAction: "信任此目录",
+  settingsProjectDirectoryRevokeAction: "撤销信任",
+  settingsProjectDirectoryTrustHint:
+    "允许从此目录加载 .arbor/rules/*.md、仓库技能与自定义斜杠命令。",
   settingsProjectTotalTokens: "累计用量",
   filesWorkspaceRoot: "项目根目录",
   filesUp: "上级",

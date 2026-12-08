@@ -98,6 +98,7 @@ describe("-web-boundaries", () => {
       "/host-maintenance/backups",
       "/host-maintenance/version-check",
       "/api/v1/environment/recheck",
+      "/api/v1/settings/trusted-directories",
     ]);
     const transportApis = [
       "fetch",

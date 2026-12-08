@@ -193,18 +193,16 @@ export const defaultGlobalCustomizationRoots = (): {
 };
 
 const defaultTrustRegistryPaths = (): ReadonlyArray<string> => {
-  const paths: string[] = [];
   if (process.env.ARBOR_DATA_DIR && process.env.ARBOR_DATA_DIR.trim() !== "") {
-    paths.push(
+    return [
       join(resolve(process.env.ARBOR_DATA_DIR), "trusted-workspaces.json"),
-    );
+    ];
   }
   const xdgConfig =
     process.env.XDG_CONFIG_HOME && process.env.XDG_CONFIG_HOME.trim() !== ""
       ? resolve(process.env.XDG_CONFIG_HOME)
       : join(homedir(), ".config");
-  paths.push(join(xdgConfig, "arbor", "trusted-workspaces.json"));
-  return paths;
+  return [join(xdgConfig, "arbor", "trusted-workspaces.json")];
 };
 
 const readTrustRegistryRoots = (filePath: string): ReadonlyArray<string> => {

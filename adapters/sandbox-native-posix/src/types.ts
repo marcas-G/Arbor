@@ -119,7 +119,8 @@ export interface SandboxNetworkBrokerBinding {
   readonly certificatePath?: string;
   readonly helperPath: string;
   readonly extraSocketNames?: ReadonlyArray<string>;
-  readonly gitCredentialHelperPath?: string;
+  readonly gitProxyPort?: number;
+  readonly gitProxyHosts?: ReadonlyArray<string>;
   readonly proxyPort: number;
   readonly close: () => Promise<void>;
 }

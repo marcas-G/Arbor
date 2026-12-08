@@ -1,7 +1,7 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
-import { parse, WorkspaceId } from "@arbor/domain";
+import { Principal, parse, WorkspaceId } from "@arbor/domain";
 import { Duration, Effect } from "effect";
 import { makeProviderHotReloadController } from "./composition/provider-and-repos.js";
 import type { SingleWorkspaceServices } from "./composition.js";
@@ -11,6 +11,7 @@ import {
   type ProductionDaemonRunConfig,
 } from "./main/config.js";
 import { runDaemonOnce, runProductionDaemon } from "./main/daemon.js";
+import { issueEphemeralDaemonToken } from "./main/daemon-token.js";
 import { withRuntimeWriterPermit } from "./main/writer-permit.js";
 import { defaultSandboxAuthoritySource } from "./sandbox/sandbox-authority-default.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox/sandbox-linux-qualification.js";
@@ -19,6 +20,11 @@ import { makeHostProjectDirectories } from "./settings/project-directories.js";
 import { projectResourceProfilesFromEnvironment } from "./settings/project-resource-profiles.js";
 import { findArborConfigFile } from "./settings/provider-config.js";
 import { resolveDaemonRuntimePaths } from "./settings/runtime-context.js";
+import {
+  makeTrustedProjectDirectories,
+  resolveTrustedProjectDirectoriesPath,
+} from "./settings/trusted-project-directories.js";
+import { LOCAL_PRINCIPAL, makeStaticAuthenticator } from "./transport/auth.js";
 
 export {
   main,
@@ -210,9 +216,35 @@ if (
     },
   });
   const runtimePaths = resolveDaemonRuntimePaths();
+  const dataDirectory = dirname(resolve(runtimePaths.databaseFile));
+  const hasExplicitAuthEnv =
+    (process.env.ARBOR_SERVER_PASSWORD !== undefined &&
+      process.env.ARBOR_SERVER_PASSWORD.length > 0) ||
+    (process.env.ARBOR_AUTH_TOKENS !== undefined &&
+      process.env.ARBOR_AUTH_TOKENS.trim().length > 0);
+  const allowUnauthenticatedLoopback =
+    process.env.ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK === "1";
+  const ephemeralDaemonToken =
+    !hasExplicitAuthEnv && !allowUnauthenticatedLoopback
+      ? issueEphemeralDaemonToken(
+          runtimePaths.databaseFile,
+          process.env.ARBOR_DAEMON_TOKEN,
+        )
+      : undefined;
+  const trustRegistryPath = resolveTrustedProjectDirectoriesPath(
+    runtimePaths.databaseFile,
+  );
+  const trustedProjectDirectories =
+    trustRegistryPath !== undefined
+      ? makeTrustedProjectDirectories({
+          registryPath: trustRegistryPath,
+          deniedRoots: [dataDirectory],
+        })
+      : undefined;
   const projectDirectories = makeHostProjectDirectories({
     registryDirectory: `${resolve(runtimePaths.databaseFile)}.project-directories`,
     startupProfiles: projectResourceProfilesFromEnvironment(),
+    deniedRoots: [dataDirectory],
   });
   const providerHotReload = makeProviderHotReloadController(explicitConfigPath);
   const config: ProductionDaemonRunConfig = {
@@ -221,10 +253,27 @@ if (
       ? { blobRoot: runtimePaths.blobRoot }
       : {}),
     ...(explicitConfigPath !== undefined ? { explicitConfigPath } : {}),
+    ...(ephemeralDaemonToken !== undefined
+      ? {
+          authenticator: makeStaticAuthenticator({
+            [ephemeralDaemonToken.token]: parse(Principal)(LOCAL_PRINCIPAL),
+          }),
+          governance: {
+            authenticatedHumans: [parse(Principal)(LOCAL_PRINCIPAL)],
+            directParentOf: [],
+          },
+        }
+      : {}),
     modelSetup,
     providerHotReload,
     projectResourceProfiles: projectDirectories.profiles,
     projectDirectories,
+    ...(trustedProjectDirectories !== undefined
+      ? {
+          trustedProjectDirectories,
+          trustRegistryPath: trustedProjectDirectories.registryPath,
+        }
+      : {}),
     ...(workspaceId !== undefined
       ? { workspaceId: parse(WorkspaceId)(workspaceId) }
       : {}),
@@ -240,6 +289,7 @@ if (
         }
       : {}),
   };
+  let restartingProcess = false;
   const program = process.argv.includes("--once")
     ? Effect.scoped(runDaemonOnce(config))
     : Effect.scoped(runDaemonForever(config));
@@ -258,10 +308,13 @@ if (
         !shutdownRequested &&
         process.execve !== undefined
       ) {
+        restartingProcess = true;
         process.execve(
           process.execPath,
           [process.execPath, ...process.argv.slice(1)],
-          process.env,
+          ephemeralDaemonToken !== undefined
+            ? { ...process.env, ARBOR_DAEMON_TOKEN: ephemeralDaemonToken.token }
+            : process.env,
         );
       }
     })
@@ -273,6 +326,9 @@ if (
       process.exitCode = 1;
     })
     .finally(() => {
+      if (!restartingProcess) {
+        ephemeralDaemonToken?.cleanup();
+      }
       removeSafetyHandlers();
       process.off("SIGTERM", requestGracefulShutdown);
       process.off("SIGINT", requestGracefulShutdown);

@@ -227,6 +227,10 @@ export const runProductionDaemon = (
           projectDirectory,
           projectResourceProfiles,
           projectDirectories: config.projectDirectories,
+          trustedProjectDirectories: config.trustedProjectDirectories,
+          trustRegistryPath:
+            config.trustedProjectDirectories?.registryPath ??
+            config.trustRegistryPath,
           runRecoverySweep: async () => {
             await Effect.runPromise(
               Effect.provide(deployment.daemon.recoveryTick, daemonContext),

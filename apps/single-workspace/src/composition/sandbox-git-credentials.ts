@@ -140,20 +140,26 @@ export const createProjectGitCredentialConfig = async (input: {
       // Leave project scope unresolved rather than widening credentials.
     }
   }
-  const hasProjectCredential =
-    resolvedProjectId !== undefined &&
-    settings
-      .getExternalServiceDisclosure()
-      .gitCredentials.some(
-        (entry) =>
-          entry.secretConfigured && entry.projectId === resolvedProjectId,
-      );
-  if (!hasProjectCredential || resolvedProjectId === undefined) {
+  const disclosure = settings
+    .getExternalServiceDisclosure()
+    .gitCredentials.filter(
+      (entry) =>
+        entry.secretConfigured && entry.projectId === resolvedProjectId,
+    );
+  if (disclosure.length === 0 || resolvedProjectId === undefined) {
     return undefined;
   }
+  const hosts = [
+    ...new Set(
+      disclosure
+        .map((entry) => entry.host?.trim().toLowerCase())
+        .filter((h): h is string => h !== undefined && h.length > 0),
+    ),
+  ];
   const scopedProjectId = resolvedProjectId;
   return {
     projectId: scopedProjectId as ProjectId,
+    hosts,
     resolveCredential: async ({
       projectId,
       host,
@@ -185,23 +191,22 @@ export const buildNativePosixSandboxPort = (
       if (protocol !== "V2") {
         throw new Error("sandbox/network-v1-retired");
       }
-      const gitCredentials = isAuthorizedGitRemoteOperation(context)
-        ? await createProjectGitCredentialConfig({
-            configPath: defaultArborConfigPath(
-              config.databaseFile,
-              config.explicitConfigPath,
-            ),
-            projectId:
-              config.projectId !== undefined
-                ? String(config.projectId)
-                : undefined,
-            executionId:
-              context?.executionId !== undefined
-                ? String(context.executionId)
-                : undefined,
-            sql,
-          })
-        : undefined;
+      // DRP-5: Plaintext credentials remain on the host behind git-proxy.sock's
+      // strict Git Smart HTTP allowlist and host TLS outbound proxy, so any
+      // sandboxed command in a credentialed project may use the bridge.
+      const gitCredentials = await createProjectGitCredentialConfig({
+        configPath: defaultArborConfigPath(
+          config.databaseFile,
+          config.explicitConfigPath,
+        ),
+        projectId:
+          config.projectId !== undefined ? String(config.projectId) : undefined,
+        executionId:
+          context?.executionId !== undefined
+            ? String(context.executionId)
+            : undefined,
+        sql,
+      });
       return openNetworkProxyBrokerV2(
         networkPolicy,
         gitCredentials === undefined ? {} : { gitCredentials },

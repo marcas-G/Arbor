@@ -12,6 +12,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -29,19 +30,46 @@ export interface SessionContextValue {
 
 export const SessionContext = createContext<SessionContextValue | null>(null);
 
+const readBootstrapTokenFromLocationHash = (): string | null => {
+  if (typeof window === "undefined") return null;
+  const rawHash = window.location.hash;
+  if (!rawHash || rawHash.length <= 1) return null;
+  const params = new URLSearchParams(rawHash.slice(1));
+  const candidate = params.get("token")?.trim();
+  return candidate && candidate.length > 0 ? candidate : null;
+};
+
+const stripBootstrapTokenFromLocation = (): void => {
+  if (typeof window === "undefined") return;
+  const rawHash = window.location.hash;
+  if (!rawHash || rawHash.length <= 1) return;
+  const params = new URLSearchParams(rawHash.slice(1));
+  if (!params.has("token")) return;
+  params.delete("token");
+  const nextHash = params.toString();
+  const nextUrl = `${window.location.pathname}${window.location.search}${nextHash.length > 0 ? `#${nextHash}` : ""}`;
+  window.history.replaceState(null, "", nextUrl);
+};
+
 export function SessionProvider({
   children,
 }: {
   readonly children: ReactNode;
 }) {
-  // Local single-user form: a pre-seeded session means the app opens
-  // straight into the workbench — no login. A real 401 from a configured
-  // multi-user deployment still escalates to the login card (EC-4).
-  const [token, setToken] = useState<string | null>("local");
+  // Local single-user form: capture any ephemeral CLI #token= fragment into
+  // React memory on boot (defaulting to "local" when absent so tests keep
+  // working), then strip it immediately via history.replaceState.
+  const [token, setToken] = useState<string | null>(
+    () => readBootstrapTokenFromLocationHash() ?? "local",
+  );
   const [actor, setActor] = useState<string | null>("user:local");
   const [projectId, setProjectIdState] = useState<string | null>(null);
   const [unauthenticatedProblem, setUnauthenticatedProblem] =
     useState<Problem | null>(null);
+
+  useEffect(() => {
+    stripBootstrapTokenFromLocation();
+  }, []);
 
   const setSession = useCallback(
     (nextToken: string, nextActor: string): void => {

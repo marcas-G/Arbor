@@ -121,6 +121,13 @@ export const studioEn: StudioMessages = {
   settingsAutomationDesc:
     "Manage project memory, role-based model routing, schedules, and benchmarks.",
   settingsProjectDirectory: "Directory",
+  settingsProjectDirectoryTrustLabel: "Workspace customization trust",
+  settingsProjectDirectoryTrusted: "Trusted",
+  settingsProjectDirectoryUntrusted: "Untrusted",
+  settingsProjectDirectoryTrustAction: "Trust this directory",
+  settingsProjectDirectoryRevokeAction: "Revoke trust",
+  settingsProjectDirectoryTrustHint:
+    "Allow loading .arbor/rules/*.md and workspace skills/commands from this directory.",
   settingsProjectTotalTokens: "Total tokens",
   filesWorkspaceRoot: "Workspace root",
   filesUp: "Up",

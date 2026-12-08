@@ -1,6 +1,7 @@
 import {
   type FormEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useState,
@@ -40,6 +41,7 @@ import { Input } from "../components/ui/input.js";
 import { Select } from "../components/ui/select.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import type { MessageKey } from "../i18n/types.js";
+import { SessionContext } from "../session/SessionContext.js";
 
 export const MODEL_ONBOARDING_STORAGE_KEY = "arbor.model-onboarding.v1";
 
@@ -140,6 +142,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
   const [unavailableDetail, setUnavailableDetail] = useState<MessageKey | null>(
     null,
   );
+  const session = useContext(SessionContext);
   const formId = useId();
 
   useEffect(() => {
@@ -337,7 +340,12 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
     try {
       const response = await fetch("/model-setup", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          ...(session?.token
+            ? { Authorization: `Bearer ${session.token}` }
+            : {}),
+        },
         body: JSON.stringify({
           protocol,
           endpoint: endpoint.trim(),

@@ -444,7 +444,6 @@ export const handleModelSetupRoute = async (
   }
   if (
     method !== "POST" ||
-    config.authenticatorConfigured ||
     !isLoopbackListenerHost(config.host) ||
     !request.headers["content-type"]?.startsWith("application/json")
   ) {
@@ -453,6 +452,15 @@ export const handleModelSetupRoute = async (
       code: "model-setup/local-configuration-required",
     });
     return;
+  }
+  if (config.authenticatorConfigured) {
+    const principal = await authenticateLocalSensitiveRead(
+      request,
+      response,
+      config,
+      { status: 403, code: "model-setup/local-configuration-required" },
+    );
+    if (principal === null) return;
   }
   const read = await readStrictJsonBody(request, response, 65536, {
     requireObject: true,

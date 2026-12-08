@@ -14,6 +14,7 @@ import type { RuntimeInfo } from "../runtime/runtime-info.js";
 import type { ExternalServiceSettings } from "../settings/external-service-settings.js";
 import type { ModelSetup } from "../settings/model-setup.js";
 import type { HostProjectDirectories } from "../settings/project-directories.js";
+import type { TrustedProjectDirectories } from "../settings/trusted-project-directories.js";
 import { type AuthenticatorService, LOCAL_PRINCIPAL } from "./auth.js";
 import { makeProblem, unauthenticatedProblem } from "./errors.js";
 import type { HttpShell } from "./http.js";
@@ -58,6 +59,8 @@ export interface V1TransportConfig {
   readonly blobRoot?: string | undefined;
   readonly sql?: SqlClient | undefined;
   readonly projectDirectories?: HostProjectDirectories | undefined;
+  readonly trustedProjectDirectories?: TrustedProjectDirectories | undefined;
+  readonly trustRegistryPath?: string | undefined;
   readonly runRecoverySweep?: (() => Promise<void>) | undefined;
   readonly resolveMcpHost?:
     | ((hostname: string) => Promise<ReadonlyArray<string>>)

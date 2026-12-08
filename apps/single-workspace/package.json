@@ -14,7 +14,6 @@
     "dist",
     "src/transport/network-proxy-helper.ts",
     "src/transport/network-proxy-helper.mjs",
-    "src/transport/git-credential-helper.mjs",
     "src/qualified-models.manifest.json"
   ],
   "dependencies": {

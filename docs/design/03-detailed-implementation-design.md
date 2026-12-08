@@ -217,6 +217,8 @@ export type ExecutionEpisodeBinding =
 - 数据库：`${ARBOR_DATA_DIR}/arbor.db`
 - 持久内容库：`${ARBOR_DATA_DIR}/.blobs`
 - 沙箱资格目录：`${ARBOR_DATA_DIR}/sandbox-authority`
+- 受信任项目目录注册表：`${ARBOR_DATA_DIR}/trusted-workspaces.json`（`0600`，`TrustedProjectDirectories` 持久化受信任工作区根）
+- 本机回环会话凭据：`${ARBOR_DATA_DIR}/daemon.token`（`0600`，默认随单用户守护进程生成并随干净退出清理）
 - 子工作区隔离根：`${ARBOR_DATA_DIR}/workspaces/<workspaceId>/`
 - 独立验证临时目录：`${ARBOR_DATA_DIR}/verification-runs/<verificationId>/`
 - 自动备份目录：`${ARBOR_DATA_DIR}/backups/`
@@ -228,7 +230,7 @@ export type ExecutionEpisodeBinding =
 - 停止执行（`StopExecution` 或 fiber 取消）必须等待整个 systemd 单元进程组与关联网络代理句柄完全退出后方可返回结算。
 
 ### 5.3 `network-proxy-broker-v2` 与 `workspace-preview-gateway`
-- **出站代理 V2**：每工作区/执行通过受控 Unix socket 桥接宿主 `network-proxy-broker-v2`，支持客户端端到端 TLS 验证下的 IPv4/IPv6 公网 `:443` CONNECT、公开软件源 `:80` HTTP、宿主侧接入上游代理（凭据不进沙箱）及按项目配置的 `GIT_ASKPASS` HTTPS 凭据注入（阻断全部 RFC1918/回环/链路本地/元数据地址及宿主机 `$HOME/.ssh`）。**退役旧版 V0 `network-socket-broker` 与 V1 `pref64-discovery` / `network-tls-authority`。**
+- **出站代理 V2**：每工作区/执行通过受控 Unix socket 桥接宿主 `network-proxy-broker-v2`，支持客户端端到端 TLS 验证下的 IPv4/IPv6 公网 `:443` CONNECT、公开软件源 `:80` HTTP、宿主侧接入上游代理（凭据不进沙箱）以及非 MITM 宿主侧 Git Smart HTTP→HTTPS 代理（`git-proxy.sock`，沙箱内通过 `127.0.0.1:3129` 与 `url.insteadOf` 透明改写，仅放行标准 Git Smart HTTP 路由并于宿主 TLS 出站请求头注入 `Authorization: Basic`，明文凭据永不进入沙箱；阻断全部 RFC1918/回环/链路本地/元数据地址及宿主机 `$HOME/.ssh`）。**退役旧版 V0 `network-socket-broker`、V1 `pref64-discovery` / `network-tls-authority` 及旧 `git-cred.sock` / `git-credential-helper.mjs`。**
 - **本机开发预览网关**：仅转发用户显式开启的当前工作区内部端口至宿主机 `127.0.0.1:<ephemeralPort>`（独立隔离 Origin，严禁 `0.0.0.0`），支持 HTTP 与 HMR WebSocket，剥离控制面 Cookie/Authorization，随停止/撤权/退出同步关闭。
 
 ---
@@ -268,7 +270,7 @@ export type ExecutionEpisodeBinding =
 
 ### 8.1 为什么存在两类 HTTP 表面及其严格分工
 
-客户端严禁自行推导领域状态或权限（`Client renders authoritative projections and submits typed intents`）。服务端 HTTP 表面按**语义性质**严格划分为两个互补平面（共享统一的 loopback `Host`/`Origin` 防护与本机认证）：
+客户端严禁自行推导领域状态或权限（`Client renders authoritative projections and submits typed intents`）。服务端 HTTP 表面按**语义性质**严格划分为两个互补平面（共享统一的 loopback `Host`/`Origin` 防护与本机回环认证——默认生成 `0600` 的 `${ARBOR_DATA_DIR}/daemon.token`，由 CLI 以 `#token=` URL 片段引导浏览器并在 `SessionContext` 写入 React 内存后立即通过 `history.replaceState` 剥离，不落 Cookie/WebStorage；`/model-setup` 在本机认证下允许已认证 `user:local` 提交；仅显式设置 `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1` 的测试环境允许免令牌回环）：
 
 | 传输平面 | 路由前缀 | 承载职责与判定标准 |
 |---|---|---|

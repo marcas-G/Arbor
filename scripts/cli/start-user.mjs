@@ -39,6 +39,7 @@ import {
   currentBuild,
   databaseFingerprint,
   matchesManagedProcess,
+  readDaemonToken,
   readRuntime,
   recordBuild,
   resolveUserRuntimeContext,
@@ -204,6 +205,8 @@ const daemonFiles = resolveDaemonFiles(runtimeContext, port);
 
 const openBrowser = () => {
   if (command !== "open" || flags.noBrowser) return;
+  const token = readDaemonToken(runtimeContext.dataDir);
+  const launchUrl = token !== null ? `${url}#token=${token}` : url;
   const printManualOpenHint = () => {
     process.stderr.write(
       locale === "zh-CN"
@@ -216,7 +219,7 @@ const openBrowser = () => {
     return;
   }
   const browserLauncher = process.platform === "darwin" ? "open" : "xdg-open";
-  const browserProcess = spawn(browserLauncher, [url], {
+  const browserProcess = spawn(browserLauncher, [launchUrl], {
     cwd: root,
     shell: false,
     stdio: "ignore",
