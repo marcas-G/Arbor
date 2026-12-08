@@ -1,14 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import {
-  close,
-  constants,
-  fstat,
-  fsync,
-  openSync,
-  read,
-  readFile,
-  type Stats,
-} from "node:fs";
+import { close, constants, fstat, openSync, read, type Stats } from "node:fs";
 import {
   type FileHandle,
   lstat,
@@ -26,9 +17,7 @@ import { Effect, Layer, Stream } from "effect";
 const STREAM_CHUNK_BYTES = 64 * 1024;
 const closeFd = promisify(close);
 const fstatFd = promisify(fstat);
-const fsyncFd = promisify(fsync);
 const readFd = promisify(read);
-const readFileFd = promisify(readFile);
 
 /** Compatibility default for standalone compositions. Production selects a
  * database-specific directory with makeBlobStorePortLive instead. */
@@ -52,14 +41,15 @@ const failure = (cause: unknown): BlobStoreError => ({
 
 const syncDirectory = async (directory: string): Promise<void> => {
   if (process.platform === "win32") return;
-  const parentFd = openSync(
-    directory,
-    constants.O_RDONLY | constants.O_DIRECTORY,
-  );
+  const parent = await open(directory, "r");
   try {
-    await fsyncFd(parentFd);
+    const parentStat = await parent.stat();
+    if (!parentStat.isDirectory()) {
+      throw new Error("blob parent directory is not a directory");
+    }
+    await parent.sync();
   } finally {
-    await closeFd(parentFd);
+    await parent.close();
   }
 };
 
@@ -93,10 +83,10 @@ export const makeBlobStorePortLive = (
         );
       }
     };
-    const readVerified = async (
+    const readVerified = async function* (
       filename: string,
       ref: string,
-    ): Promise<Uint8Array> => {
+    ): AsyncGenerator<Uint8Array> {
       const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const stat = await fstatFd(fd);
@@ -105,14 +95,37 @@ export const makeBlobStorePortLive = (
             "blob is not a regular file owned by the current user",
           );
         }
-        const bytes = await readFileFd(fd);
-        if (digest(bytes) !== ref) {
+        const hasher = createHash("sha256");
+        const chunkBuffer = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
+        while (true) {
+          const { bytesRead } = await readFd(
+            fd,
+            chunkBuffer,
+            0,
+            STREAM_CHUNK_BYTES,
+            null,
+          );
+          if (bytesRead === 0) break;
+          const chunk = new Uint8Array(chunkBuffer.subarray(0, bytesRead));
+          hasher.update(chunk);
+          yield chunk;
+        }
+        if (hasher.digest("hex") !== ref) {
           throw new Error("blob content hash mismatch");
         }
-        return new Uint8Array(bytes);
       } finally {
-        await closeFd(fd);
+        await closeFd(fd).catch(() => undefined);
       }
+    };
+    const collectVerified = async (
+      filename: string,
+      ref: string,
+    ): Promise<Uint8Array> => {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of readVerified(filename, ref)) {
+        chunks.push(chunk);
+      }
+      return new Uint8Array(Buffer.concat(chunks));
     };
     const writeAtomically = async (
       target: string,
@@ -152,26 +165,19 @@ export const makeBlobStorePortLive = (
       target: string,
       expectedBytesLength: number,
     ): Promise<boolean> => {
-      let fd: number;
+      let stat: Stats;
       try {
-        fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+        stat = await lstat(target);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
           return false;
         }
         throw error;
       }
-      try {
-        const stat = await fstatFd(fd);
-        if (!isOwnedRegularFile(stat)) {
-          throw new Error(
-            "blob is not a regular file owned by the current user",
-          );
-        }
-        return stat.size === expectedBytesLength;
-      } finally {
-        await closeFd(fd);
+      if (!isOwnedRegularFile(stat)) {
+        throw new Error("blob is not a regular file owned by the current user");
       }
+      return stat.size === expectedBytesLength;
     };
     const put = async (bytes: Uint8Array): Promise<string> => {
       await mkdir(root, { recursive: true, mode: 0o700 });
@@ -188,7 +194,7 @@ export const makeBlobStorePortLive = (
       const target = pathFor(ref);
       try {
         await validateRoot();
-        return await readVerified(target, ref);
+        return await collectVerified(target, ref);
       } catch (error) {
         if (
           (error as NodeJS.ErrnoException).code !== "ENOENT" ||
@@ -205,7 +211,7 @@ export const makeBlobStorePortLive = (
         ) {
           throw new Error("invalid legacy blob directory");
         }
-        const bytes = await readVerified(join(options.legacyRoot, ref), ref);
+        const bytes = await collectVerified(join(options.legacyRoot, ref), ref);
         await put(bytes);
         return bytes;
       }
@@ -226,93 +232,63 @@ export const makeBlobStorePortLive = (
     ): AsyncGenerator<Uint8Array> {
       const target = pathFor(ref);
       await validateRoot();
-      let fd: number;
-      let promotingFromLegacy = false;
+      let yieldedFromTarget = false;
       try {
-        fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+        for await (const chunk of readVerified(target, ref)) {
+          yieldedFromTarget = true;
+          yield chunk;
+        }
+        return;
       } catch (error) {
         if (
+          yieldedFromTarget ||
           (error as NodeJS.ErrnoException).code !== "ENOENT" ||
           options.legacyRoot === undefined
         ) {
           throw error;
         }
-        const legacy = await lstat(options.legacyRoot);
-        if (
-          !legacy.isDirectory() ||
-          (process.getuid !== undefined && legacy.uid !== process.getuid())
-        ) {
-          throw new Error("invalid legacy blob directory");
-        }
-        fd = openSync(
-          join(options.legacyRoot, ref),
-          constants.O_RDONLY | constants.O_NOFOLLOW,
-        );
-        promotingFromLegacy = true;
       }
-      const temporary = promotingFromLegacy
-        ? join(root, `.pending-${randomUUID()}`)
-        : undefined;
+      const legacy = await lstat(options.legacyRoot);
+      if (
+        !legacy.isDirectory() ||
+        (process.getuid !== undefined && legacy.uid !== process.getuid())
+      ) {
+        throw new Error("invalid legacy blob directory");
+      }
+      const temporary = join(root, `.pending-${randomUUID()}`);
       let tempHandle: FileHandle | undefined;
       let tempClosed = false;
       try {
-        const stat = await fstatFd(fd);
-        if (!isOwnedRegularFile(stat)) {
-          throw new Error(
-            "blob is not a regular file owned by the current user",
-          );
-        }
-        if (temporary !== undefined) {
-          tempHandle = await open(
-            temporary,
-            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
-            0o600,
-          );
-        }
-        const hasher = createHash("sha256");
-        const chunkBuffer = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
-        while (true) {
-          const { bytesRead } = await readFd(
-            fd,
-            chunkBuffer,
-            0,
-            STREAM_CHUNK_BYTES,
-            null,
-          );
-          if (bytesRead === 0) break;
-          const chunk = new Uint8Array(chunkBuffer.subarray(0, bytesRead));
-          hasher.update(chunk);
-          if (tempHandle !== undefined) {
-            let offset = 0;
-            while (offset < chunk.byteLength) {
-              const { bytesWritten } = await tempHandle.write(
-                chunk,
-                offset,
-                chunk.byteLength - offset,
-              );
-              offset += bytesWritten;
-            }
+        tempHandle = await open(
+          temporary,
+          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+          0o600,
+        );
+        for await (const chunk of readVerified(
+          join(options.legacyRoot, ref),
+          ref,
+        )) {
+          let offset = 0;
+          while (offset < chunk.byteLength) {
+            const { bytesWritten } = await tempHandle.write(
+              chunk,
+              offset,
+              chunk.byteLength - offset,
+            );
+            offset += bytesWritten;
           }
           yield chunk;
         }
-        if (hasher.digest("hex") !== ref) {
-          throw new Error("blob content hash mismatch");
-        }
-        if (tempHandle !== undefined && temporary !== undefined) {
-          await tempHandle.sync();
-          await tempHandle.close();
-          tempClosed = true;
-          await rename(temporary, target);
-          await syncDirectory(root);
-        }
+        await tempHandle.sync();
+        await tempHandle.close();
+        tempClosed = true;
+        await rename(temporary, target);
+        await syncDirectory(root);
       } finally {
         if (tempHandle !== undefined && !tempClosed) {
           await tempHandle.close().catch(() => undefined);
         }
-        if (temporary !== undefined) {
-          await unlink(temporary).catch(() => undefined);
-        }
-        await closeFd(fd).catch(() => undefined);
+        await unlink(temporary).catch(() => undefined);
       }
     };
     return BlobStorePort.of({
