@@ -97,6 +97,7 @@ describe("-web-boundaries", () => {
       "/host-preview",
       "/host-maintenance/backups",
       "/host-maintenance/version-check",
+      "/api/v1/environment/recheck",
     ]);
     const transportApis = [
       "fetch",
@@ -116,6 +117,9 @@ describe("-web-boundaries", () => {
           literal.startsWith("/host-workspace/") ||
           literal.startsWith("/host-preview") ||
           literal.startsWith("/host-maintenance/") ||
+          literal.startsWith("/api/v1/maintenance/") ||
+          literal.startsWith("/api/v1/workspaces/") ||
+          literal.startsWith("/api/v1/works/") ||
           allowed.has(literal);
         expect(
           isAllowed,

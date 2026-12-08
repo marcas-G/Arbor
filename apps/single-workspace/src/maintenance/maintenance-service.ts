@@ -52,6 +52,7 @@ import {
   IdGenerator,
   ProjectRepository,
   TransactionPort,
+  type TransactionPortService,
   WorkContractRevisionRepository,
   WorkRepository,
   WorkSealingStore,
@@ -455,6 +456,7 @@ export const makeMaintenanceService = (config: {
   readonly databaseFile: string;
   readonly blobRoot?: string;
   readonly sql: SqlClient;
+  readonly tx?: TransactionPortService;
   readonly projectDirectories?: HostProjectDirectories;
   readonly currentVersion?: string;
   readonly releaseManifestUrl?: string;
@@ -464,9 +466,13 @@ export const makeMaintenanceService = (config: {
   const blobRoot = resolve(config.blobRoot ?? `${databaseFile}.blobs`);
   const sqlLayer = Layer.succeed(SqlClient, config.sql);
   const infra = Layer.mergeAll(sqlLayer, ClockLive, IdGeneratorLive);
+  const txLayer =
+    config.tx !== undefined
+      ? Layer.succeed(TransactionPort, config.tx)
+      : Layer.provide(TransactionPortLive, sqlLayer);
   const runtimeLayer = Layer.mergeAll(
     infra,
-    Layer.provide(TransactionPortLive, sqlLayer),
+    txLayer,
     Layer.provide(CommandStoreLive, infra),
     Layer.provide(ProjectRepositoryLive, infra),
     Layer.provide(WorkspaceRepositoryLive, infra),

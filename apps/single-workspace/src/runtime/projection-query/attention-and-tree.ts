@@ -5,6 +5,7 @@ import {
   type WorkRevision,
   type WorkspaceId,
 } from "@arbor/domain";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
   type AttentionReadDeps,
   type ConversationNeedsAttentionReadFact,
@@ -232,20 +233,23 @@ export const buildAttentionAndTreeDeps = (
     listConversationNeedsAttention: (projectId) =>
       inTx(
         Effect.gen(function* () {
-          const jobRows = yield* sql.unsafe<{
-            message_id: string;
-            project_id: string;
-            root_workspace_id: string;
-            attention_reason: string | null;
-            revision: number | null;
-            updated_at: string;
-          }>(
-            `SELECT message_id, project_id, root_workspace_id,
-                    attention_reason, revision, updated_at
-             FROM conversation_response_jobs
-             WHERE project_id = ? AND state = 'NeedsAttention'
-             ORDER BY updated_at DESC, message_id ASC`,
-            [projectId],
+          const jobRows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              message_id: string;
+              project_id: string;
+              root_workspace_id: string;
+              attention_reason: string | null;
+              revision: number | null;
+              updated_at: string;
+            }>(
+              `SELECT message_id, project_id, root_workspace_id,
+                      attention_reason, revision, updated_at
+               FROM conversation_response_jobs
+               WHERE project_id = ? AND state = 'NeedsAttention'
+               ORDER BY updated_at DESC, message_id ASC`,
+              [projectId],
+            ),
           );
           if (jobRows.length === 0) {
             return [] as ReadonlyArray<ConversationNeedsAttentionReadFact>;

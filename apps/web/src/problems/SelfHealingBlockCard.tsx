@@ -2,7 +2,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useRef, useState } from "react";
 import { requestModelSetupDialog } from "../api/modelConfigurationEvents.js";
 import { navigate } from "../api/router.js";
-import { fetchProjectResources } from "../api/transport.js";
+import { newCommandId } from "../commands/envelope.js";
 import { CreateProjectForm } from "../commands/forms/CreateProjectForm.js";
 import { FormFeedback } from "../commands/forms/FormFeedback.js";
 import { SteerWorkForm } from "../commands/forms/SteerWorkForm.js";
@@ -29,6 +29,7 @@ import type {
   SelfHealingScenario,
   SelfHealingWorkBinding,
 } from "./selfHealingScenarios.js";
+import { useDirectCommandSubmit } from "./useDirectCommandSubmit.js";
 
 export {
   deriveAttentionSelfHealingScenario,
@@ -90,6 +91,14 @@ export function SelfHealingBlockCard({
     },
   });
 
+  const directResolve = useDirectCommandSubmit({
+    token: session?.token,
+    reportUnauthenticated: session?.reportUnauthenticated,
+    onCommitted: () => {
+      void queryClient?.invalidateQueries({ queryKey: ["view"] });
+    },
+  });
+
   const replacementSubmission = useCommandSubmission({
     actor: session?.actor ?? "user:local",
     token: session?.token ?? undefined,
@@ -114,15 +123,56 @@ export function SelfHealingBlockCard({
       if (reprobing) return;
       setReprobing(true);
       setReprobeResult(null);
-      const outcome = await fetchProjectResources({
-        token: session?.token ?? null,
-        onUnauthenticated: session?.reportUnauthenticated,
-      });
+      let hasQualified = false;
+      try {
+        const response = await fetch("/api/v1/environment/recheck", {
+          method: "POST",
+          headers: session?.token
+            ? { Authorization: `Bearer ${session.token}` }
+            : {},
+        });
+        let parsed: {
+          readonly ok?: boolean;
+          readonly problem?: { readonly category?: string };
+          readonly body?: {
+            readonly sandboxStatus?: string;
+            readonly processExecutionMode?: string;
+          };
+        } | null = null;
+        try {
+          parsed = (await response.json()) as {
+            readonly ok?: boolean;
+            readonly problem?: { readonly category?: string };
+            readonly body?: {
+              readonly sandboxStatus?: string;
+              readonly processExecutionMode?: string;
+            };
+          };
+        } catch {
+          parsed = null;
+        }
+        if (
+          response.status === 401 ||
+          parsed?.problem?.category === "unauthenticated"
+        ) {
+          session?.reportUnauthenticated(parsed?.problem as never);
+          setReprobing(false);
+          return;
+        }
+        if (response.ok && parsed?.ok === true) {
+          hasQualified =
+            parsed.body?.sandboxStatus === "Available" &&
+            parsed.body?.processExecutionMode === "NativeOsSupportedOnly";
+        }
+      } catch {
+        hasQualified = false;
+      }
       await queryClient?.invalidateQueries({ queryKey: ["project-resources"] });
+      await queryClient?.invalidateQueries({
+        queryKey: ["environment-recheck"],
+      });
       await queryClient?.invalidateQueries({ queryKey: ["view"] });
       setReprobing(false);
-      const hasQualified =
-        outcome.ok && outcome.dto.profiles.some((profile) => profile.available);
       setReprobeResult(hasQualified ? "available" : "unavailable");
     };
 
@@ -273,16 +323,56 @@ export function SelfHealingBlockCard({
     ];
     const selectedOption =
       choices.find((c) => c.key === reconcileChoice) ?? choices[0];
-    const locked = reconcileSubmission.isLocked;
+    const isDirectResolve =
+      scenario.executionId !== undefined && scenario.actionId !== undefined;
+    const effectiveReconcileState = isDirectResolve
+      ? directResolve.state
+      : reconcileSubmission.state;
+    const locked =
+      reconcileSubmission.isLocked ||
+      directResolve.state.phase === "submitting" ||
+      directResolve.state.phase === "retry-locked";
 
     const submitReconciliation = (): void => {
-      if (workBinding === undefined || selectedOption === undefined) return;
+      if (workBinding === undefined || selectedOption === undefined || locked) {
+        return;
+      }
+      if (
+        scenario.executionId !== undefined &&
+        scenario.actionId !== undefined
+      ) {
+        const disposition =
+          reconcileChoice === "confirmed-done"
+            ? "MarkCompleted"
+            : reconcileChoice === "abandon"
+              ? "Abandon"
+              : "ReExecute";
+        void directResolve.submitEnvelope({
+          commandType: "ResolveOutcomeUnknownAction",
+          commandId: newCommandId(),
+          projectId,
+          actor: session?.actor ?? "user:local",
+          issuedAt: new Date().toISOString(),
+          payload: {
+            workId: workBinding.workId,
+            executionId: scenario.executionId,
+            actionId: scenario.actionId,
+            disposition,
+            note: selectedOption.guidance,
+          },
+        });
+        return;
+      }
       void reconcileSubmission.submit("SteerWork", projectId, {
         workId: workBinding.workId,
         workspaceId,
         steer: {
           severity: "Normal",
-          guidance: selectedOption.guidance,
+          urgency: "Normal",
+          operation: {
+            kind: "DirectionGuidance",
+            guidance: selectedOption.guidance,
+          },
         },
         expectedWorkRevision: workBinding.expectedWorkRevision,
         provenance: { source: "HumanInput" },
@@ -360,11 +450,20 @@ export function SelfHealingBlockCard({
                 </Button>
               </div>
               <FormFeedback
-                state={reconcileSubmission.state}
+                state={effectiveReconcileState}
                 onRetry={() => {
+                  if (isDirectResolve) {
+                    directResolve.retryPending();
+                    return;
+                  }
                   void reconcileSubmission.retryPending();
                 }}
                 onAbandon={() => {
+                  if (isDirectResolve) {
+                    directResolve.abandon();
+                    void queryClient?.invalidateQueries({ queryKey: ["view"] });
+                    return;
+                  }
                   reconcileSubmission.abandonAndUnlock(() => {
                     void queryClient?.invalidateQueries({ queryKey: ["view"] });
                   });

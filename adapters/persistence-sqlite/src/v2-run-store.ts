@@ -14,6 +14,10 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { type SqliteAdapterError, sqliteAdapterError } from "./errors.js";
 import { splitStatements } from "./migrate.js";
+import {
+  withSerializedSqliteRead,
+  withSerializedSqliteWrite,
+} from "./transaction.js";
 
 export const V2_CORE_TABLE_NAMES = [
   "arbor_v2_workspaces",
@@ -212,11 +216,14 @@ export const initializeV2LeanSchema: Effect.Effect<
   SqlClient
 > = Effect.gen(function* () {
   const sql = yield* SqlClient;
-  for (const statement of splitStatements(V2_LEAN_SCHEMA_DDL)) {
-    yield* sql
-      .unsafe(statement)
-      .pipe(Effect.mapError(mapSqlError("initializeV2LeanSchema")));
-  }
+  yield* withSerializedSqliteWrite(
+    sql,
+    Effect.gen(function* () {
+      for (const statement of splitStatements(V2_LEAN_SCHEMA_DDL)) {
+        yield* sql.unsafe(statement);
+      }
+    }),
+  ).pipe(Effect.mapError(mapSqlError("initializeV2LeanSchema")));
 });
 
 export const V2RunStoreLive: Layer.Layer<V2RunStore, never, SqlClient> =
@@ -224,66 +231,84 @@ export const V2RunStoreLive: Layer.Layer<V2RunStore, never, SqlClient> =
     V2RunStore,
     Effect.gen(function* () {
       const sql = yield* SqlClient;
+      const runRead = <A, E>(
+        operation: string,
+        effect: Effect.Effect<A, E>,
+      ): Effect.Effect<A, SqliteAdapterError> =>
+        withSerializedSqliteRead(sql, effect).pipe(
+          Effect.mapError(mapSqlError(operation)),
+        );
+      const runWrite = <A, E>(
+        operation: string,
+        effect: Effect.Effect<A, E>,
+      ): Effect.Effect<A, SqliteAdapterError> =>
+        withSerializedSqliteWrite(sql, effect).pipe(
+          Effect.mapError(mapSqlError(operation)),
+        );
       const service: V2RunStoreService = {
         upsertWorkspace: (workspace) =>
-          sql
-            .unsafe(
-              `INSERT INTO arbor_v2_workspaces (
-                 workspace_id, project_id, parent_workspace_id, name,
-                 lifecycle, current_work_id, created_at, updated_at
-               ) VALUES (?,?,?,?,?,?,?,?)
-               ON CONFLICT(workspace_id) DO UPDATE SET
-                 project_id = excluded.project_id,
-                 parent_workspace_id = excluded.parent_workspace_id,
-                 name = excluded.name,
-                 lifecycle = excluded.lifecycle,
-                 current_work_id = excluded.current_work_id,
-                 updated_at = excluded.updated_at`,
-              [
-                workspace.workspaceId,
-                workspace.projectId,
-                workspace.parentWorkspaceId,
-                workspace.name,
-                workspace.lifecycle,
-                workspace.currentWorkId,
-                workspace.createdAt,
-                workspace.updatedAt,
-              ],
-            )
-            .pipe(
-              Effect.asVoid,
-              Effect.mapError(mapSqlError("upsertWorkspace")),
-            ),
+          runWrite(
+            "upsertWorkspace",
+            sql
+              .unsafe(
+                `INSERT INTO arbor_v2_workspaces (
+                   workspace_id, project_id, parent_workspace_id, name,
+                   lifecycle, current_work_id, created_at, updated_at
+                 ) VALUES (?,?,?,?,?,?,?,?)
+                 ON CONFLICT(workspace_id) DO UPDATE SET
+                   project_id = excluded.project_id,
+                   parent_workspace_id = excluded.parent_workspace_id,
+                   name = excluded.name,
+                   lifecycle = excluded.lifecycle,
+                   current_work_id = excluded.current_work_id,
+                   updated_at = excluded.updated_at`,
+                [
+                  workspace.workspaceId,
+                  workspace.projectId,
+                  workspace.parentWorkspaceId,
+                  workspace.name,
+                  workspace.lifecycle,
+                  workspace.currentWorkId,
+                  workspace.createdAt,
+                  workspace.updatedAt,
+                ],
+              )
+              .pipe(Effect.asVoid),
+          ),
 
         upsertWork: (work) =>
-          sql
-            .unsafe(
-              `INSERT INTO arbor_v2_works (
-                 work_id, workspace_id, project_id, objective,
-                 status, created_at, updated_at
-               ) VALUES (?,?,?,?,?,?,?)
-               ON CONFLICT(work_id) DO UPDATE SET
-                 workspace_id = excluded.workspace_id,
-                 project_id = excluded.project_id,
-                 objective = excluded.objective,
-                 status = excluded.status,
-                 updated_at = excluded.updated_at`,
-              [
-                work.workId,
-                work.workspaceId,
-                work.projectId,
-                work.objective,
-                work.status,
-                work.createdAt,
-                work.updatedAt,
-              ],
-            )
-            .pipe(Effect.asVoid, Effect.mapError(mapSqlError("upsertWork"))),
+          runWrite(
+            "upsertWork",
+            sql
+              .unsafe(
+                `INSERT INTO arbor_v2_works (
+                   work_id, workspace_id, project_id, objective,
+                   status, created_at, updated_at
+                 ) VALUES (?,?,?,?,?,?,?)
+                 ON CONFLICT(work_id) DO UPDATE SET
+                   workspace_id = excluded.workspace_id,
+                   project_id = excluded.project_id,
+                   objective = excluded.objective,
+                   status = excluded.status,
+                   updated_at = excluded.updated_at`,
+                [
+                  work.workId,
+                  work.workspaceId,
+                  work.projectId,
+                  work.objective,
+                  work.status,
+                  work.createdAt,
+                  work.updatedAt,
+                ],
+              )
+              .pipe(Effect.asVoid),
+          ),
 
         createRun: (run) =>
-          Effect.gen(function* () {
-            const rows = yield* sql
-              .unsafe<RunRow>(
+          runWrite(
+            "createRun",
+            Effect.gen(function* () {
+              const rows = yield* sql.unsafe<RunRow>(
                 `INSERT INTO arbor_v2_runs (${RUN_COLUMNS})
                  VALUES (?,?,?,?,?,?,?,?,?,?,?)
                  RETURNING ${RUN_COLUMNS}`,
@@ -300,45 +325,44 @@ export const V2RunStoreLive: Layer.Layer<V2RunStore, never, SqlClient> =
                   run.createdAt,
                   run.updatedAt,
                 ],
-              )
-              .pipe(Effect.mapError(mapSqlError("createRun")));
-            const inserted = rows[0];
-            if (inserted === undefined) {
-              return yield* Effect.fail(
-                sqliteAdapterError(
-                  `v2 run store createRun returned no row for ${run.runId}`,
-                ),
               );
-            }
-            return toRunRecord(inserted);
-          }),
+              const inserted = rows[0];
+              if (inserted === undefined) {
+                return yield* Effect.fail(
+                  sqliteAdapterError(
+                    `v2 run store createRun returned no row for ${run.runId}`,
+                  ),
+                );
+              }
+              return toRunRecord(inserted);
+            }),
+          ),
 
         updateRun: (update) =>
-          Effect.gen(function* () {
-            const existingRows = yield* sql
-              .unsafe<RunRow>(
+          runWrite(
+            "updateRun",
+            Effect.gen(function* () {
+              const existingRows = yield* sql.unsafe<RunRow>(
                 `SELECT ${RUN_COLUMNS} FROM arbor_v2_runs WHERE run_id = ?`,
                 [update.runId],
-              )
-              .pipe(Effect.mapError(mapSqlError("updateRun.select")));
-            const existing = existingRows[0];
-            if (existing === undefined) {
-              return yield* Effect.fail(
-                sqliteAdapterError(`v2 run not found: ${update.runId}`),
               );
-            }
-            const nextWorkId =
-              update.workId === undefined ? existing.work_id : update.workId;
-            const nextMode = update.mode ?? existing.mode;
-            const nextStatus = update.status ?? existing.status;
-            const nextStepCount = update.stepCount ?? existing.step_count;
-            const nextContinuationCount =
-              update.continuationCount ?? existing.continuation_count;
-            const nextMaxSteps = update.maxSteps ?? existing.max_steps;
-            const nextMaxContinuations =
-              update.maxContinuations ?? existing.max_continuations;
-            const rows = yield* sql
-              .unsafe<RunRow>(
+              const existing = existingRows[0];
+              if (existing === undefined) {
+                return yield* Effect.fail(
+                  sqliteAdapterError(`v2 run not found: ${update.runId}`),
+                );
+              }
+              const nextWorkId =
+                update.workId === undefined ? existing.work_id : update.workId;
+              const nextMode = update.mode ?? existing.mode;
+              const nextStatus = update.status ?? existing.status;
+              const nextStepCount = update.stepCount ?? existing.step_count;
+              const nextContinuationCount =
+                update.continuationCount ?? existing.continuation_count;
+              const nextMaxSteps = update.maxSteps ?? existing.max_steps;
+              const nextMaxContinuations =
+                update.maxContinuations ?? existing.max_continuations;
+              const rows = yield* sql.unsafe<RunRow>(
                 `UPDATE arbor_v2_runs SET
                    work_id = ?, mode = ?, status = ?,
                    step_count = ?, continuation_count = ?,
@@ -356,48 +380,51 @@ export const V2RunStoreLive: Layer.Layer<V2RunStore, never, SqlClient> =
                   update.updatedAt,
                   update.runId,
                 ],
-              )
-              .pipe(Effect.mapError(mapSqlError("updateRun")));
-            const updated = rows[0];
-            if (updated === undefined) {
-              return yield* Effect.fail(
-                sqliteAdapterError(`v2 run not found: ${update.runId}`),
               );
-            }
-            return toRunRecord(updated);
-          }),
+              const updated = rows[0];
+              if (updated === undefined) {
+                return yield* Effect.fail(
+                  sqliteAdapterError(`v2 run not found: ${update.runId}`),
+                );
+              }
+              return toRunRecord(updated);
+            }),
+          ),
 
         getRun: (runId) =>
-          sql
-            .unsafe<RunRow>(
-              `SELECT ${RUN_COLUMNS} FROM arbor_v2_runs WHERE run_id = ?`,
-              [runId],
-            )
-            .pipe(
-              Effect.map((rows) =>
-                rows[0] === undefined
-                  ? Option.none<V2RunRecord>()
-                  : Option.some(toRunRecord(rows[0])),
+          runRead(
+            "getRun",
+            sql
+              .unsafe<RunRow>(
+                `SELECT ${RUN_COLUMNS} FROM arbor_v2_runs WHERE run_id = ?`,
+                [runId],
+              )
+              .pipe(
+                Effect.map((rows) =>
+                  rows[0] === undefined
+                    ? Option.none<V2RunRecord>()
+                    : Option.some(toRunRecord(rows[0])),
+                ),
               ),
-              Effect.mapError(mapSqlError("getRun")),
-            ),
+          ),
 
         listRunningRuns: () =>
-          sql
-            .unsafe<RunRow>(
-              `SELECT ${RUN_COLUMNS} FROM arbor_v2_runs
-               WHERE status = 'running'
-               ORDER BY created_at ASC, run_id ASC`,
-            )
-            .pipe(
-              Effect.map((rows) => rows.map(toRunRecord)),
-              Effect.mapError(mapSqlError("listRunningRuns")),
-            ),
+          runRead(
+            "listRunningRuns",
+            sql
+              .unsafe<RunRow>(
+                `SELECT ${RUN_COLUMNS} FROM arbor_v2_runs
+                 WHERE status = 'running'
+                 ORDER BY created_at ASC, run_id ASC`,
+              )
+              .pipe(Effect.map((rows) => rows.map(toRunRecord))),
+          ),
 
         appendEvent: (event) =>
-          Effect.gen(function* () {
-            const rows = yield* sql
-              .unsafe<EventRow>(
+          runWrite(
+            "appendEvent",
+            Effect.gen(function* () {
+              const rows = yield* sql.unsafe<EventRow>(
                 `INSERT INTO arbor_v2_events (
                    run_id, workspace_id, event_type, side_effect,
                    tool_call_id, payload_json, safe_diagnostic, occurred_at
@@ -413,36 +440,37 @@ export const V2RunStoreLive: Layer.Layer<V2RunStore, never, SqlClient> =
                   event.safeDiagnostic,
                   event.occurredAt,
                 ],
-              )
-              .pipe(Effect.mapError(mapSqlError("appendEvent")));
-            const inserted = rows[0];
-            if (inserted === undefined) {
-              return yield* Effect.fail(
-                sqliteAdapterError(
-                  `v2 run store appendEvent returned no row for run ${event.runId}`,
-                ),
               );
-            }
-            return toEventRecord(inserted);
-          }),
+              const inserted = rows[0];
+              if (inserted === undefined) {
+                return yield* Effect.fail(
+                  sqliteAdapterError(
+                    `v2 run store appendEvent returned no row for run ${event.runId}`,
+                  ),
+                );
+              }
+              return toEventRecord(inserted);
+            }),
+          ),
 
         listRunEvents: (runId) =>
-          sql
-            .unsafe<EventRow>(
-              `SELECT ${EVENT_COLUMNS} FROM arbor_v2_events
-               WHERE run_id = ?
-               ORDER BY seq ASC`,
-              [runId],
-            )
-            .pipe(
-              Effect.map((rows) => rows.map(toEventRecord)),
-              Effect.mapError(mapSqlError("listRunEvents")),
-            ),
+          runRead(
+            "listRunEvents",
+            sql
+              .unsafe<EventRow>(
+                `SELECT ${EVENT_COLUMNS} FROM arbor_v2_events
+                 WHERE run_id = ?
+                 ORDER BY seq ASC`,
+                [runId],
+              )
+              .pipe(Effect.map((rows) => rows.map(toEventRecord))),
+          ),
 
         raiseAttention: (attention) =>
-          Effect.gen(function* () {
-            const rows = yield* sql
-              .unsafe<AttentionRow>(
+          runWrite(
+            "raiseAttention",
+            Effect.gen(function* () {
+              const rows = yield* sql.unsafe<AttentionRow>(
                 `INSERT INTO arbor_v2_attentions (${ATTENTION_COLUMNS})
                  VALUES (?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(attention_id) DO UPDATE SET
@@ -467,53 +495,55 @@ export const V2RunStoreLive: Layer.Layer<V2RunStore, never, SqlClient> =
                   attention.createdAt,
                   attention.resolvedAt,
                 ],
-              )
-              .pipe(Effect.mapError(mapSqlError("raiseAttention")));
-            const inserted = rows[0];
-            if (inserted === undefined) {
-              return yield* Effect.fail(
-                sqliteAdapterError(
-                  `v2 run store raiseAttention returned no row for ${attention.attentionId}`,
-                ),
               );
-            }
-            return toAttentionRecord(inserted);
-          }),
+              const inserted = rows[0];
+              if (inserted === undefined) {
+                return yield* Effect.fail(
+                  sqliteAdapterError(
+                    `v2 run store raiseAttention returned no row for ${attention.attentionId}`,
+                  ),
+                );
+              }
+              return toAttentionRecord(inserted);
+            }),
+          ),
 
         resolveAttention: (input) =>
-          sql
-            .unsafe<AttentionRow>(
-              `UPDATE arbor_v2_attentions
-               SET status = ?, resolved_at = ?
-               WHERE attention_id = ? AND status = 'open'
-               RETURNING ${ATTENTION_COLUMNS}`,
-              [input.status, input.resolvedAt, input.attentionId],
-            )
-            .pipe(
-              Effect.map((rows) =>
-                rows[0] === undefined
-                  ? Option.none<V2AttentionRecord>()
-                  : Option.some(toAttentionRecord(rows[0])),
+          runWrite(
+            "resolveAttention",
+            sql
+              .unsafe<AttentionRow>(
+                `UPDATE arbor_v2_attentions
+                 SET status = ?, resolved_at = ?
+                 WHERE attention_id = ? AND status = 'open'
+                 RETURNING ${ATTENTION_COLUMNS}`,
+                [input.status, input.resolvedAt, input.attentionId],
+              )
+              .pipe(
+                Effect.map((rows) =>
+                  rows[0] === undefined
+                    ? Option.none<V2AttentionRecord>()
+                    : Option.some(toAttentionRecord(rows[0])),
+                ),
               ),
-              Effect.mapError(mapSqlError("resolveAttention")),
-            ),
+          ),
 
         listOpenAttentions: (workspaceId) =>
-          (workspaceId === undefined
-            ? sql.unsafe<AttentionRow>(
-                `SELECT ${ATTENTION_COLUMNS} FROM arbor_v2_attentions
-                 WHERE status = 'open'
-                 ORDER BY created_at ASC, attention_id ASC`,
-              )
-            : sql.unsafe<AttentionRow>(
-                `SELECT ${ATTENTION_COLUMNS} FROM arbor_v2_attentions
-                 WHERE status = 'open' AND workspace_id = ?
-                 ORDER BY created_at ASC, attention_id ASC`,
-                [workspaceId],
-              )
-          ).pipe(
-            Effect.map((rows) => rows.map(toAttentionRecord)),
-            Effect.mapError(mapSqlError("listOpenAttentions")),
+          runRead(
+            "listOpenAttentions",
+            (workspaceId === undefined
+              ? sql.unsafe<AttentionRow>(
+                  `SELECT ${ATTENTION_COLUMNS} FROM arbor_v2_attentions
+                   WHERE status = 'open'
+                   ORDER BY created_at ASC, attention_id ASC`,
+                )
+              : sql.unsafe<AttentionRow>(
+                  `SELECT ${ATTENTION_COLUMNS} FROM arbor_v2_attentions
+                   WHERE status = 'open' AND workspace_id = ?
+                   ORDER BY created_at ASC, attention_id ASC`,
+                  [workspaceId],
+                )
+            ).pipe(Effect.map((rows) => rows.map(toAttentionRecord))),
           ),
       };
       return V2RunStore.of(service);

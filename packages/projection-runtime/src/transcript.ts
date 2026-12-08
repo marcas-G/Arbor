@@ -171,26 +171,53 @@ export interface TranscriptDeps {
     | undefined;
 }
 
-interface CursorPosition {
-  readonly sessionId: SessionId;
-  readonly sequence: number;
-}
+export const MAX_TRANSCRIPT_LIMIT = 500;
+
+type CursorPosition =
+  | {
+      readonly kind: "session";
+      readonly sessionId: SessionId;
+      readonly sequence: number;
+    }
+  | {
+      readonly kind: "turns";
+      readonly offset: number;
+    };
 
 const encodeCursor = (position: CursorPosition): string =>
   encodeURIComponent(
-    JSON.stringify({ s: position.sessionId, q: position.sequence }),
+    position.kind === "turns"
+      ? JSON.stringify({ t: position.offset })
+      : JSON.stringify({ s: position.sessionId, q: position.sequence }),
   );
 
 const decodeCursor = (cursor: string): CursorPosition | null => {
   try {
     const parsed = JSON.parse(decodeURIComponent(cursor)) as {
+      t?: unknown;
       s?: unknown;
       q?: unknown;
     };
-    if (typeof parsed.s !== "string" || typeof parsed.q !== "number") {
+    if (
+      typeof parsed.t === "number" &&
+      Number.isSafeInteger(parsed.t) &&
+      parsed.t >= 0
+    ) {
+      return { kind: "turns", offset: parsed.t };
+    }
+    if (
+      typeof parsed.s !== "string" ||
+      typeof parsed.q !== "number" ||
+      !Number.isSafeInteger(parsed.q) ||
+      parsed.q < -1
+    ) {
       return null;
     }
-    return { sessionId: parsed.s as SessionId, sequence: parsed.q };
+    return {
+      kind: "session",
+      sessionId: parsed.s as SessionId,
+      sequence: parsed.q,
+    };
   } catch {
     return null;
   }
@@ -293,9 +320,15 @@ export const deriveTranscriptPage = (
   deps: TranscriptDeps,
 ): Effect.Effect<TranscriptPageView, ProjectionReadError> =>
   Effect.gen(function* () {
-    if (request.limit <= 0) {
+    if (
+      !Number.isSafeInteger(request.limit) ||
+      request.limit <= 0 ||
+      request.limit > MAX_TRANSCRIPT_LIMIT
+    ) {
       return yield* Effect.fail(
-        projectionReadError("transcript limit must be positive"),
+        projectionReadError(
+          `transcript limit must be a positive integer <= ${MAX_TRANSCRIPT_LIMIT}`,
+        ),
       );
     }
     if (request.conversationOnly === true) {
@@ -338,23 +371,33 @@ export const deriveTranscriptPage = (
     let hasMore = false;
 
     // P14 `03`: the first page carries the conversation turns (time-ordered)
-    // ahead of the legacy session-entry stream; cursor pages stay
-    // session-entry based (v1 pagination shape). Turns are merged BEFORE the
-    // session-existence short-circuit so a root workspace with no session
-    // entries still shows its conversation.
-    if (cursor === null && deps.conversationTurns !== undefined) {
+    // ahead of the legacy session-entry stream; if a page fills while iterating
+    // conversation turns, `turns` offset cursor carries pagination seamlessly into
+    // remaining turns and then session entries.
+    let consumedTurnsOffset = cursor?.kind === "turns" ? cursor.offset : 0;
+    if (
+      (cursor === null || cursor.kind === "turns") &&
+      deps.conversationTurns !== undefined
+    ) {
       const turns = yield* deps.conversationTurns(request.workspaceId);
-      for (const turn of turns) {
+      const startIndex = cursor?.kind === "turns" ? cursor.offset : 0;
+      for (let i = startIndex; i < turns.length; i += 1) {
         if (entries.length >= request.limit) {
           hasMore = true;
+          lastPosition = { kind: "turns", offset: i };
           break;
         }
-        entries.push(turn);
+        const turn = turns[i];
+        if (turn !== undefined) {
+          entries.push(turn);
+          consumedTurnsOffset = i + 1;
+        }
       }
     }
 
-    const sessions =
-      request.sessionId !== undefined
+    const sessions = hasMore
+      ? []
+      : request.sessionId !== undefined
         ? [request.sessionId]
         : [
             ...(yield* deps.listSessionsByWorkspace(request.workspaceId)),
@@ -368,16 +411,23 @@ export const deriveTranscriptPage = (
     }
 
     outer: for (const sessionId of sessions) {
+      if (hasMore) break;
       // Sessions ordered before the cursor session are entirely before
       // the cursor position in the total order — skip them.
-      if (cursor !== null && sessionId < cursor.sessionId) {
+      if (
+        cursor !== null &&
+        cursor.kind === "session" &&
+        sessionId < cursor.sessionId
+      ) {
         continue;
       }
       // Session entry sequences are 0-based; the page position is
       // exclusive (entries strictly after (sessionId, sequence)). With
       // no cursor the page starts at the very first entry (-1).
       const afterSequence =
-        cursor !== null && sessionId === cursor.sessionId
+        cursor !== null &&
+        cursor.kind === "session" &&
+        sessionId === cursor.sessionId
           ? cursor.sequence
           : -1;
       // One extra row beyond the page budget detects whether a next
@@ -387,6 +437,9 @@ export const deriveTranscriptPage = (
       for (const record of page) {
         if (entries.length === request.limit) {
           hasMore = true;
+          if (lastPosition === undefined) {
+            lastPosition = { kind: "turns", offset: consumedTurnsOffset };
+          }
           break outer;
         }
         const step = runtimeStep(record.payload);
@@ -399,6 +452,7 @@ export const deriveTranscriptPage = (
           at: record.createdAt,
         });
         lastPosition = {
+          kind: "session",
           sessionId: record.sessionId,
           sequence: record.sequence,
         };

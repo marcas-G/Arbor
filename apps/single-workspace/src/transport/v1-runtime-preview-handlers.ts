@@ -10,6 +10,7 @@ import {
   makeProblem,
   unauthenticatedProblem,
 } from "./errors.js";
+import { sendStandardJson } from "./http-standards.js";
 import {
   createEnvironmentRecheckService,
   type EnvironmentRecheckDependencies,
@@ -113,13 +114,7 @@ export const sendJson = (
   status: number,
   body: unknown,
 ): void => {
-  const bytes = Buffer.from(JSON.stringify(body));
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": bytes.byteLength,
-  });
-  response.end(bytes);
+  sendStandardJson(response, status, body);
 };
 
 export const sendProblem = (

@@ -2,6 +2,7 @@ import type {
   ArtifactServiceService,
   CanonicalToolObservation,
   ClockService,
+  PreparedArtifactBlob,
   RecoveryEvidenceStoreService,
   SelectedV39RecoveryEvidence,
   ToolExecutionContext,
@@ -11,7 +12,7 @@ import type {
   ToolRuntimeError,
   TransactionPortService,
 } from "@arbor/ports";
-import { Effect, Option } from "effect";
+import { Effect, Exit, Option } from "effect";
 import { matchesAuthenticatedV39Evidence } from "../recovery-binding.js";
 import {
   denied,
@@ -147,6 +148,45 @@ export const settleToolOutcome = (
       );
     }
     const fullArtifactText = getFullObservationText(outcome.observation);
+    const storeArtifactOutsideBlobLock = (
+      service: ArtifactServiceService,
+    ): Effect.Effect<string, ToolRuntimeError> => {
+      const bytes = new TextEncoder().encode(fullArtifactText);
+      const kind = `tool-result:${intent.toolName}`;
+      const producedBy = {
+        invocationId: intent.invocationId,
+        executionId: context.executionId,
+      };
+      const mapJournalError = operationalFailure(
+        "SettlementJournal",
+        String(intent.invocationId),
+      );
+      if (
+        service.prepareBlob !== undefined &&
+        service.commitPrepared !== undefined
+      ) {
+        const prepareBlob = service.prepareBlob;
+        const commitPrepared = service.commitPrepared;
+        return Effect.gen(function* () {
+          const prepared = yield* prepareBlob(bytes).pipe(
+            Effect.mapError(mapJournalError),
+          );
+          const committed = yield* tx
+            .transact(commitPrepared(prepared, kind, producedBy, now))
+            .pipe(
+              Effect.onExit((exit) =>
+                Exit.isFailure(exit) ? prepared.cleanup() : Effect.void,
+              ),
+              Effect.mapError(mapJournalError),
+            );
+          return String(committed.artifact.artifactId);
+        });
+      }
+      return tx.transact(service.store(bytes, kind, producedBy, now)).pipe(
+        Effect.map((artifact) => String(artifact.artifactId)),
+        Effect.mapError(mapJournalError),
+      );
+    };
     if (
       Option.isNone(observationEvidence) &&
       (outcome.settlement._tag === "Success" ||
@@ -154,28 +194,7 @@ export const settleToolOutcome = (
       resultRef === null &&
       Option.isSome(artifactService)
     ) {
-      resultRef = String(
-        (yield* tx
-          .transact(
-            artifactService.value.store(
-              new TextEncoder().encode(fullArtifactText),
-              `tool-result:${intent.toolName}`,
-              {
-                invocationId: intent.invocationId,
-                executionId: context.executionId,
-              },
-              now,
-            ),
-          )
-          .pipe(
-            Effect.mapError(
-              operationalFailure(
-                "SettlementJournal",
-                String(intent.invocationId),
-              ),
-            ),
-          )).artifactId,
-      );
+      resultRef = yield* storeArtifactOutsideBlobLock(artifactService.value);
     }
     if (
       Option.isSome(observationEvidence) &&
@@ -189,26 +208,7 @@ export const settleToolOutcome = (
       // Persist the full unabridged raw output of truncated ExpectedFailure
       // runs (e.g. non-zero test exit codes) to ArtifactService while keeping
       // P40 tool_invocations.result_ref = null for Schema 59 trigger compatibility.
-      yield* tx
-        .transact(
-          artifactService.value.store(
-            new TextEncoder().encode(fullArtifactText),
-            `tool-result:${intent.toolName}`,
-            {
-              invocationId: intent.invocationId,
-              executionId: context.executionId,
-            },
-            now,
-          ),
-        )
-        .pipe(
-          Effect.mapError(
-            operationalFailure(
-              "SettlementJournal",
-              String(intent.invocationId),
-            ),
-          ),
-        );
+      yield* storeArtifactOutsideBlobLock(artifactService.value);
     }
 
     const settledAt = yield* clock.now();
@@ -321,6 +321,27 @@ export const settleToolOutcome = (
             };
         }
       })();
+      let preparedResultBlob: PreparedArtifactBlob | undefined;
+      let materializedInTx = false;
+      if (
+        Option.isSome(artifactService) &&
+        resultRef === null &&
+        (outcome.settlement._tag === "Success" ||
+          outcome.settlement._tag === "ReconciledNoEffect") &&
+        artifactService.value.prepareBlob !== undefined &&
+        artifactService.value.commitPrepared !== undefined
+      ) {
+        preparedResultBlob = yield* artifactService.value
+          .prepareBlob(new TextEncoder().encode(fullArtifactText))
+          .pipe(
+            Effect.mapError(
+              operationalFailure(
+                "SettlementJournal",
+                String(intent.invocationId),
+              ),
+            ),
+          );
+      }
       const candidate = {
         invocation,
         settlement: outcome.settlement,
@@ -342,8 +363,29 @@ export const settleToolOutcome = (
             }),
         ...(Option.isSome(artifactService) && resultRef === null
           ? {
-              materializeResultRef: () =>
-                artifactService.value
+              materializeResultRef: () => {
+                if (
+                  preparedResultBlob !== undefined &&
+                  artifactService.value.commitPrepared !== undefined
+                ) {
+                  return artifactService.value
+                    .commitPrepared(
+                      preparedResultBlob,
+                      `tool-result:${intent.toolName}`,
+                      {
+                        invocationId: intent.invocationId,
+                        executionId: context.executionId,
+                      },
+                      now,
+                    )
+                    .pipe(
+                      Effect.map((committed) => {
+                        materializedInTx = true;
+                        return String(committed.artifact.artifactId);
+                      }),
+                    );
+                }
+                return artifactService.value
                   .store(
                     new TextEncoder().encode(fullArtifactText),
                     `tool-result:${intent.toolName}`,
@@ -353,7 +395,8 @@ export const settleToolOutcome = (
                     },
                     now,
                   )
-                  .pipe(Effect.map((artifact) => String(artifact.artifactId))),
+                  .pipe(Effect.map((artifact) => String(artifact.artifactId)));
+              },
             }
           : {}),
         settledAt,
@@ -361,32 +404,46 @@ export const settleToolOutcome = (
         fenceNow: yield* clock.now(),
       } as const;
       const p40Write = yield* Effect.match(
-        tx.transact(
-          Effect.gen(function* () {
-            const result =
-              yield* observationEvidence.value.settleOrReadWinner(candidate);
-            if (
-              result._tag === "Applied" &&
-              options.qualificationProbe !== undefined
-            ) {
-              yield* Effect.promise(
-                () =>
-                  options.qualificationProbe?.({
-                    boundary: "AH7BeforeToolSettlementCommit",
-                    executionId: context.executionId,
-                    invocationId: intent.invocationId,
-                    callRef: intent.callRef,
-                  }) ?? Promise.resolve(),
-              );
-            }
-            return result;
-          }),
-        ),
+        tx
+          .transact(
+            Effect.gen(function* () {
+              const result =
+                yield* observationEvidence.value.settleOrReadWinner(candidate);
+              if (
+                result._tag === "Applied" &&
+                options.qualificationProbe !== undefined
+              ) {
+                yield* Effect.promise(
+                  () =>
+                    options.qualificationProbe?.({
+                      boundary: "AH7BeforeToolSettlementCommit",
+                      executionId: context.executionId,
+                      invocationId: intent.invocationId,
+                      callRef: intent.callRef,
+                    }) ?? Promise.resolve(),
+                );
+              }
+              return result;
+            }),
+          )
+          .pipe(
+            Effect.onExit((exit) =>
+              preparedResultBlob !== undefined && Exit.isFailure(exit)
+                ? preparedResultBlob.cleanup()
+                : Effect.void,
+            ),
+          ),
         {
           onFailure: (cause) => ({ ok: false as const, cause }),
           onSuccess: (value) => ({ ok: true as const, value }),
         },
       );
+      if (
+        preparedResultBlob !== undefined &&
+        (!p40Write.ok || p40Write.value._tag !== "Applied" || !materializedInTx)
+      ) {
+        yield* preparedResultBlob.cleanup();
+      }
       if (!p40Write.ok) {
         if (isLeaseFencingRejected(p40Write.cause)) {
           return yield* Effect.fail<ToolRuntimeError>(p40Write.cause);

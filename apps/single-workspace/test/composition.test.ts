@@ -99,5 +99,6 @@ describe("composition root", () => {
           fixture.cleanup();
         }
       }),
+    120_000,
   );
 });

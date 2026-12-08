@@ -3,7 +3,6 @@ import {
   type ConsumerLoopStores,
   type DependencyCoordinatorDependencies,
   type FormationConsumerDependencies,
-  pollOnce,
   recoverConversationResponseAdmission,
   runAttentionPollOnce,
   runVerificationConsumer,
@@ -20,9 +19,11 @@ import {
 } from "@arbor/execution-runtime";
 import {
   CURRENT_MIGRATIONS,
+  checkpointWalTruncateForClient,
   makeProjectAttentionProjectionStore,
   runMigrations,
   V10_ATTENTION_CONSUMER_ID,
+  withSerializedSqliteRead,
 } from "@arbor/persistence-sqlite";
 import {
   AttentionPollStore,
@@ -66,9 +67,10 @@ import {
   WorkspaceResourceActivationStore,
   WorkWaitStore,
 } from "@arbor/ports";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Semaphore } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { T1RecoveryState } from "./health.js";
+import { isTransientSqliteLock } from "./main/daemon-helpers.js";
 import {
   makeActivationRecovery,
   makeDriftWatcherDeps,
@@ -81,6 +83,7 @@ import {
 } from "./production/daemon-sweeps.js";
 import {
   type ConversationResponseQualificationProbe,
+  type ConversationTickDispatchOptions,
   type ExecutableApprovalExpiryQualificationProbe,
   type ProductionDaemonConfig,
   ProductionDaemonService,
@@ -186,6 +189,11 @@ export const ProductionDaemonServiceLive = (
       const changes = yield* RecordEnvironmentChange;
       const revisions = yield* EnvironmentRevisionStore;
       const blobs = yield* BlobStorePort;
+      const snapshotRetentionOpt =
+        yield* Effect.serviceOption(SnapshotRetention);
+      const recoverySemaphore = Semaphore.makeUnsafe(1);
+      const MAINTENANCE_SWEEP_INTERVAL_MS = 60_000;
+      let lastMaintenanceSweepAtMs = 0;
 
       const formationDeps: FormationConsumerDependencies = {
         gateway,
@@ -315,16 +323,46 @@ export const ProductionDaemonServiceLive = (
 
       const registerProjectConsumers = Effect.gen(function* () {
         const consumerSql = yield* SqlClient;
-        const openRows = yield* Effect.orDie(
-          consumerSql.unsafe<{ project_id: string }>(
-            "SELECT project_id FROM projects WHERE lifecycle = 'Open'",
+        const projectRows = yield* withSerializedSqliteRead(
+          consumerSql,
+          consumerSql.unsafe<{ project_id: string; lifecycle: string }>(
+            "SELECT project_id, lifecycle FROM projects",
           ),
         );
-        if (config.projectId !== undefined) {
-          seenConsumerProjects.add(String(config.projectId));
+        const openProjects = new Set<string>(
+          projectRows
+            .filter((row) => row.lifecycle === "Open")
+            .map((row) => row.project_id),
+        );
+        const closedProjects = new Set<string>(
+          projectRows
+            .filter((row) => row.lifecycle !== "Open")
+            .map((row) => row.project_id),
+        );
+        if (
+          config.projectId !== undefined &&
+          !closedProjects.has(String(config.projectId))
+        ) {
+          openProjects.add(String(config.projectId));
         }
-        for (const row of openRows) {
-          seenConsumerProjects.add(row.project_id);
+        // R2.4b: Evict consumers and tracking state for closed/disposed projects.
+        for (const trackedId of [...seenConsumerProjects]) {
+          if (!openProjects.has(trackedId)) {
+            seenConsumerProjects.delete(trackedId);
+            reconciledLegacyClaims.delete(trackedId);
+          }
+        }
+        for (let i = dynamicConsumers.length - 1; i >= 0; i -= 1) {
+          const consumer = dynamicConsumers[i];
+          if (
+            consumer !== undefined &&
+            !openProjects.has(String(consumer.projectId))
+          ) {
+            dynamicConsumers.splice(i, 1);
+          }
+        }
+        for (const projectIdValue of openProjects) {
+          seenConsumerProjects.add(projectIdValue);
         }
         for (const projectIdValue of seenConsumerProjects) {
           const projectId = projectIdValue as never;
@@ -364,35 +402,6 @@ export const ProductionDaemonServiceLive = (
             continue;
           }
           dynamicConsumers.push(
-            {
-              consumerId: V10_ATTENTION_CONSUMER_ID,
-              projectId,
-              batchSize: config.batchSize ?? 50,
-              poll: pollOnce(
-                V10_ATTENTION_CONSUMER_ID,
-                projectId,
-                config.batchSize ?? 50,
-                {
-                  ...stores,
-                  projection: makeProjectAttentionProjectionStore(
-                    projectId,
-                    recoveryAttentionFacts,
-                    attentionProjection,
-                    activationIntents,
-                    Option.isSome(toolObservationReplayAttentionFacts)
-                      ? toolObservationReplayAttentionFacts.value
-                      : undefined,
-                    Option.isSome(sandboxUnavailableFacts)
-                      ? sandboxUnavailableFacts.value
-                      : undefined,
-                    Option.isSome(sandboxUnavailableQueue)
-                      ? sandboxUnavailableQueue.value
-                      : undefined,
-                  ),
-                  handlers: () => Effect.succeed([]),
-                },
-              ),
-            },
             dependencyCoordinatorDaemon({
               consumerId: "dependency-coordinator",
               projectId,
@@ -483,7 +492,9 @@ export const ProductionDaemonServiceLive = (
                 recoveryAttentionFacts,
                 attentionProjection,
                 activationIntents,
-                undefined,
+                Option.isSome(toolObservationReplayAttentionFacts)
+                  ? toolObservationReplayAttentionFacts.value
+                  : undefined,
                 Option.isSome(sandboxUnavailableFacts)
                   ? sandboxUnavailableFacts.value
                   : undefined,
@@ -532,48 +543,56 @@ export const ProductionDaemonServiceLive = (
         ids,
         principal: config.principal,
         sandboxUnavailableFacts,
+        ...(config.verificationRuntimeDirectory !== undefined
+          ? { runtimeDirectory: config.verificationRuntimeDirectory }
+          : {}),
       }).pipe(Effect.asVoid);
 
+      const runMaintenanceRetentionAndWal = Effect.gen(function* () {
+        const nowMs = Date.now();
+        if (nowMs - lastMaintenanceSweepAtMs < MAINTENANCE_SWEEP_INTERVAL_MS) {
+          return;
+        }
+        lastMaintenanceSweepAtMs = nowMs;
+        if (Option.isSome(snapshotRetentionOpt)) {
+          const nowIso = yield* Effect.match(clock.now(), {
+            onFailure: () => new Date(nowMs).toISOString(),
+            onSuccess: (timestamp) => timestamp,
+          });
+          yield* snapshotRetentionOpt.value
+            .prune({ keepLastN: 10, maxAge: "P7D" }, nowIso)
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning("snapshot retention prune skipped", cause),
+              ),
+              Effect.ignore,
+            );
+        }
+        yield* checkpointWalTruncateForClient(sql).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning(
+              "periodic wal_checkpoint(TRUNCATE) skipped",
+              cause,
+            ),
+          ),
+          Effect.ignore,
+        );
+      });
+
       const recovery: RecoveryDaemon<ProductionDaemonServices> = {
-        startup: Effect.gen(function* () {
-          yield* expireExecutableApprovals;
-          yield* reconcileVerificationSignals;
-          yield* Effect.sync(() => {
-            try {
-              config.startupDiagnosticProbe?.("daemon.startup-recovery.before");
-            } catch {
-              // Test-only startup diagnostics are non-authoritative.
-            }
-          });
-          yield* recoverConversationResponseAdmission({
-            gateway,
-            jobs: conversationJobs,
-            attempts: conversationAttempts,
-            executions,
-            clock,
-            tx,
-            principal: config.principal,
-          });
-          yield* startupRecovery(
-            config.principal,
-            config.submittedDecisionRecoveryQualificationProbe,
-          );
-          yield* Effect.sync(() => {
-            try {
-              config.startupDiagnosticProbe?.("daemon.startup-recovery.after");
-            } catch {
-              // Test-only startup diagnostics are non-authoritative.
-            }
-          });
-          yield* recoverProjectResourceActivations;
-          yield* recoverIncompleteFormations;
-          yield* recoverOrphanVerifications;
-          yield* t1.markComplete;
-        }),
-        sweep: Effect.asVoid(
+        startup: recoverySemaphore.withPermits(1)(
           Effect.gen(function* () {
             yield* expireExecutableApprovals;
             yield* reconcileVerificationSignals;
+            yield* Effect.sync(() => {
+              try {
+                config.startupDiagnosticProbe?.(
+                  "daemon.startup-recovery.before",
+                );
+              } catch {
+                // Test-only startup diagnostics are non-authoritative.
+              }
+            });
             yield* recoverConversationResponseAdmission({
               gateway,
               jobs: conversationJobs,
@@ -583,125 +602,208 @@ export const ProductionDaemonServiceLive = (
               tx,
               principal: config.principal,
             });
-            yield* sweepRecovery(
+            yield* startupRecovery(
               config.principal,
               config.submittedDecisionRecoveryQualificationProbe,
             );
+            yield* Effect.sync(() => {
+              try {
+                config.startupDiagnosticProbe?.(
+                  "daemon.startup-recovery.after",
+                );
+              } catch {
+                // Test-only startup diagnostics are non-authoritative.
+              }
+            });
             yield* recoverProjectResourceActivations;
             yield* recoverIncompleteFormations;
             yield* recoverOrphanVerifications;
+            yield* t1.markComplete;
           }),
+        ),
+        sweep: recoverySemaphore.withPermits(1)(
+          Effect.asVoid(
+            Effect.gen(function* () {
+              yield* expireExecutableApprovals;
+              yield* reconcileVerificationSignals;
+              yield* recoverConversationResponseAdmission({
+                gateway,
+                jobs: conversationJobs,
+                attempts: conversationAttempts,
+                executions,
+                clock,
+                tx,
+                principal: config.principal,
+              });
+              yield* sweepRecovery(
+                config.principal,
+                config.submittedDecisionRecoveryQualificationProbe,
+              );
+              yield* recoverProjectResourceActivations;
+              yield* recoverIncompleteFormations;
+              yield* recoverOrphanVerifications;
+              yield* runMaintenanceRetentionAndWal;
+            }),
+          ),
         ),
       };
 
-      const conversationTick = Effect.asVoid(
-        Effect.gen(function* () {
-          const jobs = yield* ConversationResponseJobStore;
-          const attempts = yield* ConversationAttemptStore;
-          const breaker = yield* ProviderDeploymentBreaker;
-          const projects = yield* ProjectRepository;
-          const executions = yield* ExecutionRepository;
-          const gateway = yield* CommandGateway;
-          const clock = yield* Clock;
-          const sql = yield* SqlClient;
-          const responseBodyOf = makeResponseBodyOf(sql);
-          const runIfDispatchable = (
-            executionId: ExecutionId,
-            wakeReason: WakeReason,
-          ) =>
-            Effect.gen(function* () {
-              if (!(yield* preDispatchCheck(executionId))) return null;
-              return yield* containFencingRejection(
-                runExecution(
-                  executionId,
-                  wakeReason,
-                  config.principal,
-                  undefined,
-                  config.executionSettlementQualificationProbe,
-                  config.executionLeaseQualificationProbe,
-                ),
-              );
-            });
-          yield* processConversationProjectsTick({
-            config,
-            sql,
-            tx,
-            jobs,
-            attempts,
-            breaker,
-            projects,
-            executions,
-            gateway,
-            clock,
-            responseBodyOf,
-            runIfDispatchable,
-          });
-          const unsettled = yield* tx.transact(
-            executions.findUnsettledExecutions(),
-          );
-          for (const execution of unsettled) {
-            if (execution.binding._tag !== "ExecutionBoundAgentBinding") {
-              continue;
-            }
-            yield* runIfDispatchable(execution.executionId, {
-              _tag: "Recovery",
-            });
-          }
-
-          const approvalNow = yield* clock.now();
-          const resolvedControlActions = yield* tx.transact(
-            Effect.gen(function* () {
-              const expired = yield* controlApprovals.expireDue(approvalNow);
-              for (const approval of expired) {
-                yield* inbox.markConsumed(
-                  approval.workspaceId,
-                  `cap:${approval.approvalId}:${approval.revision - 1}`,
+      const runConversationTick = (
+        tickOptions?: ConversationTickDispatchOptions,
+      ): Effect.Effect<void, unknown, ProductionDaemonServices> =>
+        Effect.asVoid(
+          Effect.gen(function* () {
+            const jobs = yield* ConversationResponseJobStore;
+            const attempts = yield* ConversationAttemptStore;
+            const breaker = yield* ProviderDeploymentBreaker;
+            const projects = yield* ProjectRepository;
+            const executions = yield* ExecutionRepository;
+            const gateway = yield* CommandGateway;
+            const clock = yield* Clock;
+            const sql = yield* SqlClient;
+            const responseBodyOf = makeResponseBodyOf(sql);
+            const scope = tickOptions?.executionScope;
+            const inFlight = tickOptions?.inFlightExecutions;
+            const runIfDispatchable = (
+              executionId: ExecutionId,
+              wakeReason: WakeReason,
+              onSettled?: (
+                settlement: { readonly _tag: string } | null | undefined,
+              ) => void,
+            ) =>
+              Effect.gen(function* () {
+                const execKey = String(executionId);
+                if (scope !== undefined && inFlight !== undefined) {
+                  if (inFlight.has(execKey)) return null;
+                  inFlight.add(execKey);
+                  const task = Effect.gen(function* () {
+                    if (!(yield* preDispatchCheck(executionId))) return;
+                    const settlement = yield* containFencingRejection(
+                      runExecution(
+                        executionId,
+                        wakeReason,
+                        config.principal,
+                        undefined,
+                        config.executionSettlementQualificationProbe,
+                        config.executionLeaseQualificationProbe,
+                      ),
+                    );
+                    onSettled?.(settlement);
+                  }).pipe(
+                    Effect.asVoid,
+                    Effect.tapError((cause) =>
+                      isTransientSqliteLock(cause)
+                        ? Effect.void
+                        : Effect.logError(
+                            "scheduler forked execution failed",
+                            cause,
+                          ),
+                    ),
+                    Effect.catchIf(isTransientSqliteLock, () => Effect.void),
+                    Effect.ensuring(
+                      Effect.sync(() => {
+                        inFlight.delete(execKey);
+                      }),
+                    ),
+                  );
+                  yield* Effect.forkIn(task, scope);
+                  return null;
+                }
+                if (!(yield* preDispatchCheck(executionId))) return null;
+                const settlement = yield* containFencingRejection(
+                  runExecution(
+                    executionId,
+                    wakeReason,
+                    config.principal,
+                    undefined,
+                    config.executionSettlementQualificationProbe,
+                    config.executionLeaseQualificationProbe,
+                  ),
                 );
+                onSettled?.(settlement);
+                return settlement;
+              });
+            yield* processConversationProjectsTick({
+              config,
+              sql,
+              tx,
+              jobs,
+              attempts,
+              breaker,
+              projects,
+              executions,
+              gateway,
+              clock,
+              responseBodyOf,
+              runIfDispatchable,
+            });
+            const unsettled = yield* tx.transact(
+              executions.findUnsettledExecutions(),
+            );
+            for (const execution of unsettled) {
+              if (execution.binding._tag !== "ExecutionBoundAgentBinding") {
+                continue;
               }
-              return yield* controlApprovals.listResolved();
-            }),
-          );
-          for (const approval of resolvedControlActions) {
-            const execution = yield* tx.transact(
-              executions.findById(approval.executionId),
-            );
-            if (
-              Option.isSome(execution) &&
-              execution.value.state.status === "Active"
-            ) {
-              const approvalWake: WakeReason = { _tag: "HumanIntervention" };
-              yield* runIfDispatchable(approval.executionId, approvalWake);
+              yield* runIfDispatchable(execution.executionId, {
+                _tag: "Recovery",
+              });
             }
-          }
 
-          yield* tx.transact(
-            executableApprovals.expireDue({
-              now: approvalNow,
-              expiredBy: config.principal,
-              ...(config.batchSize === undefined
-                ? {}
-                : { batchSize: config.batchSize }),
-            }),
-          );
-          for (const execution of unsettled) {
-            if (execution.state.status !== "Active") continue;
-            const resolvedForExecution = yield* tx.transact(
-              executableApprovals.listResolved(execution.executionId),
+            const approvalNow = yield* clock.now();
+            const resolvedControlActions = yield* tx.transact(
+              Effect.gen(function* () {
+                const expired = yield* controlApprovals.expireDue(approvalNow);
+                for (const approval of expired) {
+                  yield* inbox.markConsumed(
+                    approval.workspaceId,
+                    `cap:${approval.approvalId}:${approval.revision - 1}`,
+                  );
+                }
+                return yield* controlApprovals.listResolved();
+              }),
             );
-            if (
-              resolvedForExecution.some(
-                (approval) =>
-                  approval.executionId === execution.executionId &&
-                  approval.projectId === execution.projectId &&
-                  approval.workspaceId === execution.workspaceId,
-              )
-            ) {
-              const approvalWake: WakeReason = { _tag: "HumanIntervention" };
-              yield* runIfDispatchable(execution.executionId, approvalWake);
+            for (const approval of resolvedControlActions) {
+              const execution = yield* tx.transact(
+                executions.findById(approval.executionId),
+              );
+              if (
+                Option.isSome(execution) &&
+                execution.value.state.status === "Active"
+              ) {
+                const approvalWake: WakeReason = { _tag: "HumanIntervention" };
+                yield* runIfDispatchable(approval.executionId, approvalWake);
+              }
             }
-          }
-        }),
-      );
+
+            yield* tx.transact(
+              executableApprovals.expireDue({
+                now: approvalNow,
+                expiredBy: config.principal,
+                ...(config.batchSize === undefined
+                  ? {}
+                  : { batchSize: config.batchSize }),
+              }),
+            );
+            for (const execution of unsettled) {
+              if (execution.state.status !== "Active") continue;
+              const resolvedForExecution = yield* tx.transact(
+                executableApprovals.listResolved(execution.executionId),
+              );
+              if (
+                resolvedForExecution.some(
+                  (approval) =>
+                    approval.executionId === execution.executionId &&
+                    approval.projectId === execution.projectId &&
+                    approval.workspaceId === execution.workspaceId,
+                )
+              ) {
+                const approvalWake: WakeReason = { _tag: "HumanIntervention" };
+                yield* runIfDispatchable(execution.executionId, approvalWake);
+              }
+            }
+          }),
+        );
+      const conversationTick = runConversationTick();
 
       const daemon = makeProductionDaemon({
         migrate: Effect.gen(function* () {
@@ -731,6 +833,7 @@ export const ProductionDaemonServiceLive = (
         recovery,
         consumers,
         driftWatcher: driftWatcherFromDeps(driftDeps),
+        runConversationTick,
       });
     }),
   );

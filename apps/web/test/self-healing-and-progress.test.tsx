@@ -18,7 +18,10 @@ import { I18nProvider } from "../src/i18n/I18nProvider.js";
 import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { AttentionPage } from "../src/pages/attention/AttentionPage.js";
 import { WorkPage } from "../src/pages/work/WorkPage.js";
-import { SelfHealingBlockCard } from "../src/problems/SelfHealingBlockCard.js";
+import {
+  deriveWorkSelfHealingScenario,
+  SelfHealingBlockCard,
+} from "../src/problems/SelfHealingBlockCard.js";
 import {
   SessionContext,
   type SessionContextValue,
@@ -194,15 +197,10 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
           JSON.stringify({
             ok: true,
             body: {
-              profiles: [
-                {
-                  resourceProfileRef: "linux-bwrap",
-                  version: "1.0.0",
-                  displayName: "Linux Sandbox",
-                  available: true,
-                },
-              ],
-              conversationOnlySupported: true,
+              processExecutionMode: "NativeOsSupportedOnly",
+              sandboxStatus: "Available",
+              checkedAt: "2026-12-01T00:00:00.000Z",
+              blockingReasons: [],
             },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
@@ -230,7 +228,9 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /重新检测沙箱环境/ }));
-    await waitFor(() => expect(fetchedUrls).toContain("/project-resources"));
+    await waitFor(() =>
+      expect(fetchedUrls).toContain("/api/v1/environment/recheck"),
+    );
     expect(await screen.findByText(/已检测到可用沙箱环境/)).toBeTruthy();
   });
 
@@ -290,6 +290,11 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
         workId: "wrk_reconcile_1",
         workspaceId: "ws_1",
         expectedWorkRevision: 6,
+        steer: {
+          severity: "Normal",
+          urgency: "Normal",
+          operation: { kind: "DirectionGuidance" },
+        },
       },
     });
   });
@@ -499,5 +504,63 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
       ),
     );
     expect(await screen.findByText("arbor install-environment")).toBeTruthy();
+  });
+
+  it("detects work.sealedReadOnly and routes ResolveOutcomeUnknownAction with lock and retry feedback", async () => {
+    const sealedScenario = deriveWorkSelfHealingScenario({
+      workId: "wrk_s1",
+      objective: "Sealed",
+      revision: 1,
+      sealedReadOnly: true,
+    } as never);
+    expect(sealedScenario).toMatchObject({
+      kind: "sealed-readonly",
+      targetType: "work",
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              ok: false,
+              status: 503,
+              problem: {
+                code: "transport/unavailable",
+                category: "unavailable",
+                message: "temporary",
+                correlationId: null,
+                retryDisposition: "retryable",
+                safeDetails: {},
+              },
+            }),
+            { status: 503, headers: { "content-type": "application/json" } },
+          ),
+      ),
+    );
+
+    render(
+      wrapProviders(
+        <SelfHealingBlockCard
+          scenario={{
+            kind: "outcome-unknown",
+            executionId: "exe_u2",
+            actionId: "act_u2",
+            actionSummary: "git push origin main",
+          }}
+          projectId="prj_1"
+          workspaceId="ws_1"
+          workBinding={{
+            workId: "wrk_u2",
+            objective: "Release",
+            expectedWorkRevision: 3,
+          }}
+        />,
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /提交对账决定/ }));
+    expect(await screen.findByText(/服务不可用/)).toBeTruthy();
   });
 });

@@ -68,6 +68,7 @@ export interface HostModelDeployment {
   readonly qualification: ModelQualificationTier;
   readonly hasConfiguredKey: boolean;
   readonly lastCheckStatus: "ok" | "failed" | "untested";
+  readonly contextWindow?: number | undefined;
 }
 
 export type HostModelsSnapshot =
@@ -85,6 +86,7 @@ export type HostModelsSnapshot =
       readonly protocol: ModelProtocolFamily | null;
       readonly endpoint: string | null;
       readonly qualification: ModelQualificationTier | null;
+      readonly contextWindow?: number | undefined;
     }
   | {
       readonly ok: false;
@@ -198,6 +200,12 @@ const parseDeployment = (
     item.lastCheckStatus === "ok" || item.lastCheckStatus === "failed"
       ? item.lastCheckStatus
       : "untested";
+  const contextWindow =
+    typeof item.contextWindow === "number" &&
+    Number.isFinite(item.contextWindow) &&
+    item.contextWindow > 0
+      ? item.contextWindow
+      : undefined;
 
   return {
     deploymentId: item.deploymentId,
@@ -212,6 +220,7 @@ const parseDeployment = (
     qualification,
     hasConfiguredKey: item.hasConfiguredKey !== false,
     lastCheckStatus,
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
   };
 };
 
@@ -253,6 +262,12 @@ const fetchLegacyModelSetup = async (
         : protocol !== null && endpoint !== null && activeModel !== null
           ? classifyModelQualification(protocol, endpoint, activeModel)
           : null;
+    const contextWindow =
+      typeof record.contextWindow === "number" &&
+      Number.isFinite(record.contextWindow) &&
+      record.contextWindow > 0
+        ? record.contextWindow
+        : undefined;
     if (activeModel !== null) {
       recordBootModelName(activeModel);
     }
@@ -264,6 +279,7 @@ const fetchLegacyModelSetup = async (
       protocol,
       endpoint,
       qualification,
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
     };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {

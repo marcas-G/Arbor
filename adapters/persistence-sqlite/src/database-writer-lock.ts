@@ -586,14 +586,16 @@ export const databaseWriterLockLayer = (
                 }
                 const begin =
                   mode === "RuntimeShared" ? "BEGIN" : "BEGIN EXCLUSIVE";
-                yield* sql.unsafe(begin).pipe(
-                  Effect.flatMap(() => {
-                    transactionOpen = true;
-                    return enforceRetryDeadline &&
-                      performance.now() >= deadlineState.deadline
-                      ? Effect.fail(writerLockAcquireFailed())
-                      : Effect.void;
-                  }),
+                yield* Effect.uninterruptible(
+                  sql.unsafe(begin).pipe(
+                    Effect.flatMap(() => {
+                      transactionOpen = true;
+                      return enforceRetryDeadline &&
+                        performance.now() >= deadlineState.deadline
+                        ? Effect.fail(writerLockAcquireFailed())
+                        : Effect.void;
+                    }),
+                  ),
                 );
                 const rows = yield* runLock(
                   sql.unsafe<{ lock_id: number }>(
@@ -606,7 +608,9 @@ export const databaseWriterLockLayer = (
                 const permit = { token: randomUUID(), mode };
                 activePermits.set(permit.token, {
                   scope,
-                  rollback: sql.unsafe("ROLLBACK").pipe(Effect.asVoid),
+                  rollback: Effect.uninterruptible(
+                    sql.unsafe("ROLLBACK").pipe(Effect.asVoid),
+                  ),
                 });
                 return permit;
               });
@@ -624,7 +628,9 @@ export const databaseWriterLockLayer = (
                 }),
                 Effect.onExit((exit) =>
                   Exit.isFailure(exit) && transactionOpen
-                    ? sql.unsafe("ROLLBACK").pipe(Effect.ignore)
+                    ? Effect.uninterruptible(
+                        sql.unsafe("ROLLBACK").pipe(Effect.ignore),
+                      )
                     : Effect.void,
                 ),
               );

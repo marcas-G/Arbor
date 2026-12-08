@@ -110,7 +110,11 @@ export const createConversationProgressHub = (
       }
       state.terminal = isTerminal(event);
       for (const listener of [...state.listeners]) {
-        listener(frame);
+        try {
+          listener(frame);
+        } catch {
+          state.listeners.delete(listener);
+        }
       }
       return frame;
     },
@@ -121,19 +125,33 @@ export const createConversationProgressHub = (
       }
       prune();
       const state = stateFor(messageId);
+      const safeEmit = (frame: ConversationStreamFrame): boolean => {
+        try {
+          listener(frame);
+          return true;
+        } catch {
+          return false;
+        }
+      };
       const first = state.frames[0];
+      let listenerHealthy = true;
       if (first !== undefined && afterSequence < first.sequence - 1) {
-        listener({
+        listenerHealthy = safeEmit({
           sequence: first.sequence - 1,
           event: { type: "reset", reason: "history-gap" },
         });
       }
-      for (const frame of state.frames) {
-        if (frame.sequence > afterSequence) {
-          listener(frame);
+      if (listenerHealthy) {
+        for (const frame of state.frames) {
+          if (frame.sequence > afterSequence) {
+            if (!safeEmit(frame)) {
+              listenerHealthy = false;
+              break;
+            }
+          }
         }
       }
-      if (!state.terminal) {
+      if (!state.terminal && listenerHealthy) {
         state.listeners.add(listener);
       }
       return {

@@ -3,6 +3,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -162,5 +163,80 @@ describe("durable local content", () => {
         },
       });
     }),
+  );
+
+  it.effect(
+    "streams large blobs in multiple chunks and fails at EOF on hash mismatch",
+    () =>
+      Effect.gen(function* () {
+        const root = join(directory(), "blobs");
+        const bytes = new Uint8Array(200 * 1024);
+        for (let i = 0; i < bytes.length; i += 1) {
+          bytes[i] = i % 251;
+        }
+        const ref = yield* put(root, bytes);
+        const chunks = yield* Effect.flatMap(BlobStorePort, (store) =>
+          Stream.runCollect(store.stream(ref)),
+        ).pipe(Effect.provide(makeBlobStorePortLive(root)));
+        const chunkArray = Array.from(chunks);
+        expect(chunkArray.length).toBeGreaterThan(1);
+        const reassembled = new Uint8Array(
+          chunkArray.reduce((sum, c) => sum + c.byteLength, 0),
+        );
+        let offset = 0;
+        for (const chunk of chunkArray) {
+          reassembled.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        expect(reassembled).toEqual(bytes);
+
+        writeFileSync(join(root, ref), new Uint8Array(100 * 1024));
+        const corruptFailure = yield* Effect.flip(
+          Effect.flatMap(BlobStorePort, (store) =>
+            Stream.runCollect(store.stream(ref)),
+          ).pipe(Effect.provide(makeBlobStorePortLive(root))),
+        );
+        expect(corruptFailure).toMatchObject({
+          _tag: "BlobStoreError",
+          cause: { message: "blob content hash mismatch" },
+        });
+      }),
+  );
+
+  it.effect(
+    "skips redundant rewrite on duplicate put and supports idempotent delete",
+    () =>
+      Effect.gen(function* () {
+        const root = join(directory(), "blobs");
+        const bytes = new TextEncoder().encode("deduped-payload");
+        const ref = yield* put(root, bytes);
+        const initialStat = statSync(join(root, ref), { bigint: true });
+
+        const ref2 = yield* put(root, bytes);
+        expect(ref2).toBe(ref);
+        const secondStat = statSync(join(root, ref), { bigint: true });
+        expect(secondStat.ino).toBe(initialStat.ino);
+        expect(secondStat.mtimeNs).toBe(initialStat.mtimeNs);
+        expect(readdirSync(root)).toEqual([ref]);
+
+        const store = yield* Effect.flatMap(BlobStorePort, (s) =>
+          Effect.succeed(s),
+        ).pipe(Effect.provide(makeBlobStorePortLive(root)));
+        expect(store.delete).toBeDefined();
+        yield* store.delete?.(ref) ?? Effect.void;
+        expect(readdirSync(root)).toEqual([]);
+
+        // Deleting an absent valid hex ref is idempotent (ignores ENOENT).
+        yield* store.delete?.(ref) ?? Effect.void;
+
+        // Deleting an invalid ref still fails closed.
+        const badDelete = yield* Effect.flip(
+          store.delete?.("../escape") ?? Effect.void,
+        );
+        expect(badDelete).toMatchObject({
+          _tag: "BlobStoreError",
+          cause: { message: "invalid content-addressed blob reference" },
+        });
+      }),
   );
 });

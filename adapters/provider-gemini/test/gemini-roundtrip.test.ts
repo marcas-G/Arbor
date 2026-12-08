@@ -175,7 +175,7 @@ describe("provider-gemini reasoning and tool round-trip", () => {
     expect(toolCalls).toEqual([
       {
         _tag: "ToolCallProposed",
-        callRef: "gemini_call_1",
+        callRef: `gemini_${TURN_ID}_1`,
         toolName: "read",
         argumentsJson: '{"path":"a.ts"}',
       },
@@ -195,11 +195,12 @@ describe("provider-gemini reasoning and tool round-trip", () => {
     const sig1Index = events.findIndex(
       (event) =>
         event._tag === "ReasoningDelta" &&
-        event.text.includes('"callRef":"gemini_call_1"'),
+        event.text.includes(`"callRef":"gemini_${TURN_ID}_1"`),
     );
     const call1Index = events.findIndex(
       (event) =>
-        event._tag === "ToolCallProposed" && event.callRef === "gemini_call_1",
+        event._tag === "ToolCallProposed" &&
+        event.callRef === `gemini_${TURN_ID}_1`,
     );
     expect(sig1Index).toBeGreaterThanOrEqual(0);
     expect(sig1Index).toBeLessThan(call1Index);
@@ -219,7 +220,7 @@ describe("provider-gemini reasoning and tool round-trip", () => {
         },
         {
           _tag: "ToolCall",
-          callRef: "gemini_call_1",
+          callRef: `gemini_${TURN_ID}_1`,
           toolName: "read",
           argumentsJson: '{"path":"a.ts"}',
         },
@@ -231,7 +232,7 @@ describe("provider-gemini reasoning and tool round-trip", () => {
         },
         {
           _tag: "ToolResult",
-          callRef: "gemini_call_1",
+          callRef: `gemini_${TURN_ID}_1`,
           toolName: "read",
           status: "Succeeded",
           outputText: "file-a-content",
@@ -287,7 +288,7 @@ describe("provider-gemini reasoning and tool round-trip", () => {
             functionResponse: {
               name: "read",
               response: {
-                callRef: "gemini_call_1",
+                callRef: `gemini_${TURN_ID}_1`,
                 status: "Succeeded",
                 output: 'file-a-content\n[Artifacts] ["art-1"]',
               },

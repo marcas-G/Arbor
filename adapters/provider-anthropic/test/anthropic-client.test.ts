@@ -500,6 +500,7 @@ describe("Anthropic SSE parsing, usage, and error taxonomy", () => {
     expect(cancelled).toBe(true);
     expect(chunks).toEqual([
       { type: "response_started" },
+      { type: "activity_heartbeat" },
       { type: "text", text: "Hello " },
       { type: "text", text: "Anthropic" },
       {

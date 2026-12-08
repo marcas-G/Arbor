@@ -11,7 +11,7 @@ const deniedV4 = [
   ["224.0.0.0", 4],
   ["240.0.0.0", 4],
 ] as const;
-const stripIpv6Brackets = (address: string): string =>
+export const stripIpv6Brackets = (address: string): string =>
   address.startsWith("[") && address.endsWith("]")
     ? address.slice(1, -1)
     : address;
@@ -89,7 +89,7 @@ const isIpv4 = (address: string): boolean =>
 const isIpv6 = (address: string): boolean =>
   parseIpv6ToBigInt(address) !== undefined;
 
-const ipFamily = (address: string): 0 | 4 | 6 =>
+export const ipFamily = (address: string): 0 | 4 | 6 =>
   isIpv4(address) ? 4 : isIpv6(address) ? 6 : 0;
 
 const inIpv6Cidr = (
@@ -139,11 +139,28 @@ const isDeniedIpv6 = (address: string): boolean => {
   );
 };
 
-const isDeniedAddress = (address: string): boolean => {
+export const isDeniedAddress = (address: string): boolean => {
   const v4 = ipv4ToNumber(address);
   if (v4 !== undefined) return isDeniedIpv4Number(v4);
   if (isIpv6(address)) return isDeniedIpv6(address);
   return true;
+};
+
+export const isLoopbackAddress = (rawAddress: string): boolean => {
+  const bare = stripIpv6Brackets(rawAddress).toLowerCase();
+  if (bare === "localhost" || bare.endsWith(".localhost")) return true;
+  const v4 = ipv4ToNumber(bare);
+  if (v4 !== undefined) {
+    return ((v4 >>> 0) & 0xff000000) === 0x7f000000;
+  }
+  const v6 = parseIpv6ToBigInt(bare);
+  if (v6 === undefined) return false;
+  if (v6 === 1n) return true;
+  if (inIpv6Cidr(v6, IPV4_MAPPED_PREFIX, 96)) {
+    const mappedV4 = Number(v6 & 0xffffffffn);
+    return ((mappedV4 >>> 0) & 0xff000000) === 0x7f000000;
+  }
+  return false;
 };
 
 export const validatePublicHttpUrl = (raw: string): URL | undefined => {

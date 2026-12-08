@@ -18,6 +18,7 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { hasCachedTable } from "./client.js";
 import { repositoryFailure } from "./repository-error.js";
 import {
   comparePreIntentSourceImpl,
@@ -26,6 +27,7 @@ import {
   OPERATION,
   REPOSITORY,
 } from "./sandbox-policy-requirement-read-port/pre-intent.js";
+import { withSerializedSqliteRead } from "./transaction.js";
 
 interface RequirementRow {
   readonly project_id: string;
@@ -96,15 +98,13 @@ const makeLayer = () =>
 
       const readOpenVerifierProjection = () =>
         Effect.gen(function* () {
-          const verificationTables = yield* run(
-            sql.unsafe<{ readonly name: string }>(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('verification_executions', 'verifications')",
-            ),
-          );
+          const [hasVerificationExecutions, hasVerifications] =
+            yield* Effect.all([
+              run(hasCachedTable(sql, "verification_executions")),
+              run(hasCachedTable(sql, "verifications")),
+            ]);
           return openVerifierProjection(
-            verificationTables.some(
-              (row) => row.name === "verification_executions",
-            ) && verificationTables.some((row) => row.name === "verifications"),
+            hasVerificationExecutions && hasVerifications,
           );
         });
 
@@ -311,11 +311,13 @@ const makeLayer = () =>
 
       const findPendingByExecution: SandboxPolicyRequirementReadPortService["findPendingByExecution"] =
         (input) =>
-          Effect.gen(function* () {
-            const verifierProjection = yield* readOpenVerifierProjection();
-            const rows = yield* run(
-              sql.unsafe<RequirementRow>(
-                `SELECT e.project_id, e.workspace_id, e.execution_id,
+          withSerializedSqliteRead(
+            sql,
+            Effect.gen(function* () {
+              const verifierProjection = yield* readOpenVerifierProjection();
+              const rows = yield* run(
+                sql.unsafe<RequirementRow>(
+                  `SELECT e.project_id, e.workspace_id, e.execution_id,
                         e.episode_revision, es.episode_json,
                         i.invocation_id, i.recovery_binding_state,
                         i.recovery_binding_sha256, i.effect_admission_state,
@@ -373,54 +375,59 @@ const makeLayer = () =>
                     AND e.workspace_id = ? AND e.settled_at IS NULL
                     AND e.stop_requested_at IS NULL
                   ORDER BY i.intent_at, i.invocation_id`,
-                [input.executionId, input.projectId, input.workspaceId],
-              ),
-            );
-            if (rows.length === 0)
-              return yield* findPreIntentRequirement(input);
+                  [input.executionId, input.projectId, input.workspaceId],
+                ),
+              );
+              if (rows.length === 0)
+                return yield* findPreIntentRequirement(input);
 
-            const candidates: RequirementRow[] = [];
-            for (const row of rows) {
-              if (row.is_open_verifier_execution === 1) continue;
-              const attempts = yield* run(
-                sql.unsafe<EffectAttemptRow>(
-                  `SELECT attempt_no, admission_state, side_effect_semantics,
+              const candidates: RequirementRow[] = [];
+              for (const row of rows) {
+                if (row.is_open_verifier_execution === 1) continue;
+                const attempts = yield* run(
+                  sql.unsafe<EffectAttemptRow>(
+                    `SELECT attempt_no, admission_state, side_effect_semantics,
                           profile_id, profile_version, profile_hash,
                           profile_protocol, effect_key, binding_sha256
                      FROM tool_invocation_effect_attempts
                     WHERE invocation_id = ? ORDER BY attempt_no`,
-                  [row.invocation_id],
-                ),
-              );
-              const hasAnyAttemptProfile = attempts.some((attempt) =>
-                [
-                  attempt.profile_id,
-                  attempt.profile_version,
-                  attempt.profile_hash,
-                  attempt.profile_protocol,
-                  attempt.effect_key,
-                ].some((value) => value !== null),
-              );
-              const isPolicyBearing =
-                row.tool_name === "shell" ||
-                row.binding_profile_id !== null ||
-                hasAnyAttemptProfile;
-              if (!isPolicyBearing) continue;
-              candidates.push(row);
-            }
-            if (candidates.length === 0)
-              return yield* findPreIntentRequirement(input);
-            if (candidates.length !== 1) {
-              return yield* failCorrupt(
-                "multiple or ambiguous active sandbox-policy requirements were found",
-              );
-            }
-            const row = candidates[0];
-            if (row === undefined) {
-              return yield* failCorrupt("candidate row disappeared");
-            }
-            return yield* verifyPendingRow(input, row);
-          });
+                    [row.invocation_id],
+                  ),
+                );
+                const hasAnyAttemptProfile = attempts.some((attempt) =>
+                  [
+                    attempt.profile_id,
+                    attempt.profile_version,
+                    attempt.profile_hash,
+                    attempt.profile_protocol,
+                    attempt.effect_key,
+                  ].some((value) => value !== null),
+                );
+                const isPolicyBearing =
+                  row.tool_name === "shell" ||
+                  row.binding_profile_id !== null ||
+                  hasAnyAttemptProfile;
+                if (!isPolicyBearing) continue;
+                candidates.push(row);
+              }
+              if (candidates.length === 0)
+                return yield* findPreIntentRequirement(input);
+              if (candidates.length !== 1) {
+                return yield* failCorrupt(
+                  "multiple or ambiguous active sandbox-policy requirements were found",
+                );
+              }
+              const row = candidates[0];
+              if (row === undefined) {
+                return yield* failCorrupt("candidate row disappeared");
+              }
+              return yield* verifyPendingRow(input, row);
+            }),
+          ).pipe(
+            Effect.catchTag("TransactionOperationalFailure", (cause) =>
+              Effect.fail(repositoryFailure(REPOSITORY, OPERATION)(cause)),
+            ),
+          );
 
       return SandboxPolicyRequirementReadPort.of({
         findPendingByExecution,

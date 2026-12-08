@@ -42,6 +42,7 @@ export type GeminiSdkFinishReason =
 /** SDK-neutral input to the Gemini Provider Adapter. */
 export type GeminiSdkChunk =
   | { readonly type: "response_started" }
+  | { readonly type: "activity_heartbeat" }
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "reasoning"; readonly text: string }
   | {

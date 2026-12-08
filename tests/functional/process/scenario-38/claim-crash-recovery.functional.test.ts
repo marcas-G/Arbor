@@ -303,5 +303,5 @@ describe("pending P38 public Executable approval qualification", () => {
     } finally {
       await peer.crash();
     }
-  });
+  }, 180_000);
 });

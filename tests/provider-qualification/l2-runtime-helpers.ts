@@ -361,7 +361,8 @@ export const NATIVE_L2_SPECS: ReadonlyArray<NativeL2Spec> = [
       },
     ]),
     expectedUsage: {
-      inputTokens: 45,
+      // R2.4c: OpenAI inputTokens is normalized to uncached prompt tokens (45 - 10 cacheRead = 35).
+      inputTokens: 35,
       outputTokens: 19,
       reasoningTokens: 11,
       cacheReadTokens: 10,
@@ -602,7 +603,8 @@ export const NATIVE_L2_SPECS: ReadonlyArray<NativeL2Spec> = [
       ],
     })}\n\n`,
     expectedUsage: {
-      inputTokens: 100,
+      // R2.4c: Gemini inputTokens is normalized to uncached prompt tokens (100 - 50 cacheRead = 50).
+      inputTokens: 50,
       outputTokens: 30,
       reasoningTokens: 14,
       cacheReadTokens: 50,

@@ -1,11 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  openSync,
-  readFileSync,
-} from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { extname } from "node:path";
 import { Effect } from "effect";
 import { boundedJsonObservation, truncateHeadTail } from "../runtime/errors.js";
@@ -101,6 +95,29 @@ const countLinesBefore = (content: string, offset: number): number => {
   return line;
 };
 
+const readBoundedDescriptor = (
+  descriptor: number,
+  maxBytes: number,
+): Buffer => {
+  const buffer = Buffer.alloc(maxBytes + 1);
+  let offset = 0;
+  while (offset < buffer.length) {
+    const count = readSync(
+      descriptor,
+      buffer,
+      offset,
+      buffer.length - offset,
+      null,
+    );
+    if (count === 0) break;
+    offset += count;
+  }
+  if (offset > maxBytes) {
+    throw new Error("file exceeds the read size limit");
+  }
+  return buffer.subarray(0, offset);
+};
+
 /** P4 `08` §2: ReadOnly. */
 export const readExecutor: ToolExecutor = {
   name: "read",
@@ -120,7 +137,9 @@ export const readExecutor: ToolExecutor = {
           });
           const descriptor = openSync(
             resolved,
-            constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+            constants.O_RDONLY |
+              (constants.O_NOFOLLOW ?? 0) |
+              (constants.O_NONBLOCK ?? 0),
           );
           let content: string;
           try {
@@ -131,6 +150,9 @@ export const readExecutor: ToolExecutor = {
               ) as NodeJS.ErrnoException;
               directoryError.code = "EISDIR";
               throw directoryError;
+            }
+            if (!stats.isFile()) {
+              throw new Error("target path is not a regular file");
             }
             const size = stats.size;
             if (size > MAX_FILE_BYTES) {
@@ -152,7 +174,10 @@ export const readExecutor: ToolExecutor = {
             const ext = extname(resolved).toLowerCase();
             const mediaMime = BINARY_MEDIA_MIME[ext];
             if (mediaMime !== undefined) {
-              const rawBytes = readFileSync(descriptor);
+              const rawBytes = readBoundedDescriptor(
+                descriptor,
+                MAX_FILE_BYTES,
+              );
               const digest = createHash("sha256")
                 .update(rawBytes)
                 .digest("hex");
@@ -181,7 +206,10 @@ export const readExecutor: ToolExecutor = {
                 resultRef: null,
               };
             }
-            const rawText = readFileSync(descriptor, "utf8");
+            const rawText = readBoundedDescriptor(
+              descriptor,
+              MAX_FILE_BYTES,
+            ).toString("utf8");
             content =
               ext === ".ipynb" ? formatNotebookContent(rawText) : rawText;
           } finally {

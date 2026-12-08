@@ -392,4 +392,69 @@ describe("WorkReadmissionGateStore", () => {
         }
       }),
     ));
+
+  it("allows up to 5 TurnBudgetHandoff settlements on the same revision and holds on the 6th", () =>
+    runDb(
+      Effect.gen(function* () {
+        const handoff = {
+          _tag: "Interrupted",
+          result: {
+            _tag: "ControlledInterruption",
+            reason: "turn_budget_handoff",
+          },
+        };
+        yield* seed(handoff);
+        const sql = yield* SqlClient;
+        const tx = yield* TransactionPort;
+        const insertHandoff = (idx: number) =>
+          tx.transact(
+            Effect.gen(function* () {
+              const exId = `exe_018f2b3c-4d5e-7abc-8def-0123456789d${idx}`;
+              yield* sql.unsafe(
+                `INSERT INTO executions (
+                  execution_id, project_id, binding_kind, workspace_id,
+                  episode_kind, episode_ref, episode_revision, parent_execution_id,
+                  mission, session_id, admitted_at, stop_requested_at,
+                  settlement_kind, settlement_json, settled_at
+                ) VALUES (?, ?, 'workspace', ?, 'WorkEpisode', ?, 0,
+                  NULL, NULL, 'ses_018f2b3c-4d5e-7abc-8def-0123456789c1',
+                  't0', NULL, 'Interrupted', ?, 't1')`,
+                [exId, projectId, workspaceId, workId, JSON.stringify(handoff)],
+              );
+              yield* sql.unsafe(
+                `INSERT INTO agent_execution_state (
+                  execution_id, episode_json, wake_reason, current_mode,
+                  active_skill_refs_json, turn_no, recent_directive_refs_json,
+                  recent_action_fingerprints_json, updated_at
+                ) VALUES (?, ?, 'Initial', NULL, '[]', 0, '[]', '[]', 't0')`,
+                [
+                  exId,
+                  JSON.stringify({
+                    _tag: "WorkEpisode",
+                    workId,
+                    targetWorkRevision: 0,
+                  }),
+                ],
+              );
+            }),
+          );
+        for (let i = 1; i <= 4; i += 1) {
+          yield* insertHandoff(i);
+        }
+        expect(Option.isNone(yield* query(0))).toBe(true);
+
+        yield* insertHandoff(5);
+        const held = yield* query(0);
+        expect(Option.isSome(held)).toBe(true);
+        if (Option.isSome(held)) {
+          expect(held.value.sourceKind).toBe("RuntimeSafetyStopSettlement");
+        }
+        yield* tx.transact(
+          sql.unsafe("UPDATE works SET revision = 1 WHERE work_id = ?", [
+            workId,
+          ]),
+        );
+        expect(Option.isNone(yield* query(1))).toBe(true);
+      }),
+    ));
 });

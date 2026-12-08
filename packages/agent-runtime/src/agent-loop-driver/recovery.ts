@@ -267,7 +267,7 @@ export const recoverAgentLoopFrontier = (
             const nativeRequest = parseManifest(
               compactionManifest?.portableRequestJson ?? null,
             );
-            const nativeSuccess =
+            const sourceInferenceMatches =
               sourceInferenceReceipt._tag === "SettledFailure" &&
               sourceInferenceReceipt.failureKind === "ContextLimitExceeded" &&
               sourceInferenceReceipt.turn.providerTurnId ===
@@ -277,7 +277,9 @@ export const recoverAgentLoopFrontier = (
               sourceInferenceReceipt.turn.sessionId ===
                 input.execution.sessionId &&
               sourceInferenceReceipt.turn.contextEpoch ===
-                chain.inference.contextEpoch &&
+                chain.inference.contextEpoch;
+            const commonCompactionTurnMatches =
+              sourceInferenceMatches &&
               compactionManifest !== null &&
               compactionReceipt._tag === "SettledSuccess" &&
               compactionReceipt.evidenceVersion === "provider-success-v1" &&
@@ -292,36 +294,58 @@ export const recoverAgentLoopFrontier = (
               compactionReceipt.turn.sessionId === input.execution.sessionId &&
               compactionReceipt.turn.contextEpoch ===
                 chain.compaction.contextEpoch &&
-              compactionReceipt.turn.outputContractRef ===
-                "provider-native-compaction-v1" &&
               nativeManifest !== undefined &&
               nativeRequest !== undefined &&
-              nativeManifest?.providerTurnId ===
+              nativeManifest.providerTurnId ===
                 chain.compaction.providerTurnId &&
               nativeManifest.executionId === input.execution.executionId &&
               nativeManifest.sessionId === input.execution.sessionId &&
               nativeManifest.logicalStepNo === current.identity.logicalStepNo &&
               nativeManifest.contextEpoch === chain.compaction.contextEpoch &&
+              typeof nativeManifest.resolvedModelBindingFingerprint ===
+                "string" &&
+              nativeManifest.resolvedModelBindingFingerprint.length > 0 &&
+              nativeManifest.compiledRequestHash ===
+                sha256Hex(compactionManifest.portableRequestJson) &&
+              nativeRequest.modelRef === nativeManifest.modelRef;
+            const nativeSuccess =
+              commonCompactionTurnMatches &&
+              compactionReceipt.turn.outputContractRef ===
+                "provider-native-compaction-v1" &&
               nativeManifest.operationKind === "CompactionNative" &&
               nativeManifest.outputContractRef ===
                 "provider-native-compaction-v1" &&
-              typeof nativeManifest.resolvedModelBindingFingerprint ===
-                "string" &&
-              nativeManifest.compiledRequestHash ===
-                sha256Hex(compactionManifest.portableRequestJson) &&
-              nativeRequest?.operationKind === "CompactionNative" &&
+              nativeRequest.operationKind === "CompactionNative" &&
               nativeRequest.outputContractRef ===
                 "provider-native-compaction-v1" &&
-              nativeRequest.modelRef === nativeManifest.modelRef &&
               compactionReceipt.canonicalEvents.filter(
                 (event) =>
                   event._tag === "ContinuationState" &&
                   event.stateRef.length > 0,
               ).length === 1;
+            const summaryText =
+              compactionReceipt._tag === "SettledSuccess"
+                ? compactionReceipt.canonicalEvents
+                    .flatMap((event) =>
+                      event._tag === "TextDelta" ? [event.text] : [],
+                    )
+                    .join("")
+                    .trim()
+                : "";
+            const summarySuccess =
+              commonCompactionTurnMatches &&
+              compactionReceipt.turn.outputContractRef ===
+                "compaction-result-v1" &&
+              nativeManifest.operationKind === "CompactionSummary" &&
+              nativeManifest.outputContractRef === "compaction-result-v1" &&
+              nativeRequest.operationKind === "CompactionSummary" &&
+              nativeRequest.outputContractRef === "compaction-result-v1" &&
+              summaryText.length > 0;
+            const compactionSuccess = nativeSuccess || summarySuccess;
             let checkpointOwnerCurrent = false;
             if (
               replacementManifestBound &&
-              nativeSuccess &&
+              compactionSuccess &&
               nativeManifest !== undefined &&
               compactionReceipt._tag === "SettledSuccess"
             ) {
@@ -347,18 +371,23 @@ export const recoverAgentLoopFrontier = (
                   const nested = parseManifest(
                     JSON.stringify(nativeManifest.conversationCheckpoint),
                   );
+                  const kindMatches = nativeSuccess
+                    ? owner.checkpointKind === "ProviderNative" &&
+                      owner.bindingFingerprint ===
+                        nativeManifest.resolvedModelBindingFingerprint &&
+                      owner.checkpointRef !== null &&
+                      nativeStateRef?._tag === "ContinuationState" &&
+                      owner.checkpointRef === nativeStateRef.stateRef
+                    : owner.checkpointKind === "Summary" &&
+                      owner.bindingFingerprint === null &&
+                      typeof owner.checkpointRef === "string" &&
+                      owner.checkpointRef.length > 0;
                   checkpointOwnerCurrent =
                     owner.contextEpoch === chain.replacement.contextEpoch &&
-                    owner.checkpointKind === "ProviderNative" &&
                     owner.producerExecutionId === input.execution.executionId &&
                     owner.producerProviderTurnId ===
                       chain.compaction.providerTurnId &&
-                    typeof owner.bindingFingerprint === "string" &&
-                    owner.bindingFingerprint ===
-                      nativeManifest.resolvedModelBindingFingerprint &&
-                    owner.checkpointRef !== null &&
-                    nativeStateRef?._tag === "ContinuationState" &&
-                    owner.checkpointRef === nativeStateRef.stateRef &&
+                    kindMatches &&
                     ownerSource !== undefined &&
                     ownerSource.rootWorkspaceId ===
                       input.execution.workspaceId &&
@@ -409,35 +438,66 @@ export const recoverAgentLoopFrontier = (
                       ),
                     )
                     .pipe(Effect.mapError(failure));
-                  const projection = projectSessionTimeline(
-                    timeline,
-                    String(nativeManifest.resolvedModelBindingFingerprint),
-                    true,
-                  );
-                  const checkpoint = projection.nativeCheckpoint;
-                  checkpointOwnerCurrent =
-                    Number(sessionOption.value.contextEpoch) ===
-                      Number(chain.replacement.contextEpoch) &&
-                    nativeSourceStepMatches &&
-                    checkpoint !== undefined &&
-                    checkpoint.providerTurnId ===
-                      chain.compaction.providerTurnId &&
-                    checkpoint.fromEpoch ===
-                      Number(chain.compaction.contextEpoch) &&
-                    checkpoint.toEpoch ===
-                      Number(chain.replacement.contextEpoch) &&
-                    checkpoint.bindingMatches &&
-                    checkpoint.bindingFingerprint ===
-                      nativeManifest.resolvedModelBindingFingerprint &&
-                    checkpoint.opaqueItemRef === nativeStateRefValue;
+                  if (nativeSuccess) {
+                    const projection = projectSessionTimeline(
+                      timeline,
+                      String(nativeManifest.resolvedModelBindingFingerprint),
+                      true,
+                    );
+                    const checkpoint = projection.nativeCheckpoint;
+                    checkpointOwnerCurrent =
+                      Number(sessionOption.value.contextEpoch) ===
+                        Number(chain.replacement.contextEpoch) &&
+                      nativeSourceStepMatches &&
+                      checkpoint !== undefined &&
+                      checkpoint.providerTurnId ===
+                        chain.compaction.providerTurnId &&
+                      checkpoint.fromEpoch ===
+                        Number(chain.compaction.contextEpoch) &&
+                      checkpoint.toEpoch ===
+                        Number(chain.replacement.contextEpoch) &&
+                      checkpoint.bindingMatches &&
+                      checkpoint.bindingFingerprint ===
+                        nativeManifest.resolvedModelBindingFingerprint &&
+                      checkpoint.opaqueItemRef === nativeStateRefValue;
+                  } else {
+                    const expectedSummaryRef = `summary:${sha256Hex(summaryText)}`;
+                    const summaryCheckpointPresent = timeline.some((entry) => {
+                      if (
+                        entry.source?.kind !== "CompactionTurn" ||
+                        entry.source.ref !== chain.compaction.providerTurnId ||
+                        typeof entry.payload !== "object" ||
+                        entry.payload === null
+                      ) {
+                        return false;
+                      }
+                      const payload = entry.payload as Record<string, unknown>;
+                      return (
+                        payload._tag === "CompactionCheckpoint" &&
+                        payload.implementation === "Summary" &&
+                        Number(payload.fromEpoch) ===
+                          Number(chain.compaction.contextEpoch) &&
+                        Number(payload.toEpoch) ===
+                          Number(chain.replacement.contextEpoch) &&
+                        payload.summaryRef === expectedSummaryRef &&
+                        payload.summaryText === summaryText
+                      );
+                    });
+                    checkpointOwnerCurrent =
+                      Number(sessionOption.value.contextEpoch) ===
+                        Number(chain.replacement.contextEpoch) &&
+                      (nativeSourceStep === undefined ||
+                        nativeSourceStepMatches) &&
+                      summaryCheckpointPresent;
+                  }
                 }
               }
             }
             manifestBound =
               replacementManifestBound &&
-              nativeSuccess &&
+              compactionSuccess &&
               checkpointOwnerCurrent;
-            p20ReplacementGateStage += `;native=${nativeSuccess};owner=${checkpointOwnerCurrent};bound=${manifestBound}`;
+            p20ReplacementGateStage += `;native=${nativeSuccess};summary=${summarySuccess};owner=${checkpointOwnerCurrent};bound=${manifestBound}`;
           }
         }
         if (

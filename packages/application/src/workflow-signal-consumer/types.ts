@@ -41,6 +41,7 @@ export type WorkflowSignalKind =
   | "VerificationConcluded"
   | "ChildResultReady"
   | "DecisionRequested"
+  | "MessageArrived"
   | "ChildDelivered"
   | "WorkBlocked"
   | "WorkBlockerResolved"

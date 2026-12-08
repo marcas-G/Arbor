@@ -224,7 +224,12 @@ const isFileDatabaseEnv = (value: string | undefined): value is string =>
 
 export const defaultArborConfigPath = (
   overrideDatabaseFile?: string,
+  explicitConfigPath?: string,
 ): string => {
+  const explicitOverride = nonEmptyEnv(explicitConfigPath);
+  if (explicitOverride !== undefined) {
+    return resolve(explicitOverride);
+  }
   const explicit = nonEmptyEnv(process.env.ARBOR_CONFIG);
   if (explicit !== undefined) {
     return resolve(explicit);
@@ -249,7 +254,12 @@ export const defaultArborConfigPath = (
 
 const candidatePaths = (
   overrideDatabaseFile?: string,
+  explicitConfigPath?: string,
 ): ReadonlyArray<string> => {
+  const explicitOverride = nonEmptyEnv(explicitConfigPath);
+  if (explicitOverride !== undefined) {
+    return [resolve(explicitOverride)];
+  }
   const explicit = nonEmptyEnv(process.env.ARBOR_CONFIG);
   if (explicit !== undefined) {
     // An explicit installation/configuration location must not borrow a model
@@ -278,7 +288,9 @@ const candidatePaths = (
       resolve(dir, LEGACY_CONFIG_FILENAME),
     ];
   }
-  const paths: string[] = [resolve(process.cwd(), LEGACY_CONFIG_FILENAME)];
+  // R1.5b: Do NOT prioritize untrusted cwd/arbor.config.json ahead of
+  // ~/.config/arbor/config.json; only explicit --config / ARBOR_CONFIG overrides.
+  const paths: string[] = [];
   const xdgConfigHome = nonEmptyEnv(process.env.XDG_CONFIG_HOME);
   const home = nonEmptyEnv(process.env.HOME);
   const configRoot =
@@ -303,8 +315,9 @@ export type ArborConfigFileResult =
 
 export const findArborConfigFile = (
   overrideDatabaseFile?: string,
+  explicitConfigPath?: string,
 ): ArborConfigFileResult | undefined => {
-  for (const path of candidatePaths(overrideDatabaseFile)) {
+  for (const path of candidatePaths(overrideDatabaseFile, explicitConfigPath)) {
     let raw: string;
     try {
       raw = readFileSync(path, "utf8");

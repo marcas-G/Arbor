@@ -143,20 +143,32 @@ const deliverDependencyRequested = (
       return { _tag: "Ignored", eventId: event.eventId };
     }
     const dependencyId = payload.dependencyId as DependencyId;
+    const entry = {
+      recipientWorkspaceId: producerWorkspaceId,
+      entryKey: `dep-request:${dependencyId}:${String(payload.revision ?? 0)}`,
+      kind: "Message" as const,
+      summary: `Dependency request ${dependencyId}: ${JSON.stringify(payload.expectedDeliverable ?? {})}`,
+      admittedAt: event.occurredAt,
+    };
     yield* deps.tx.transact(
-      deps.inbox.admitUpsert({
-        recipientWorkspaceId: producerWorkspaceId,
-        entryKey: `dep-request:${dependencyId}:${String(payload.revision ?? 0)}`,
-        kind: "Message",
-        summary: `Dependency request ${dependencyId}: ${JSON.stringify(payload.expectedDeliverable ?? {})}`,
-        admittedAt: event.occurredAt,
-      }),
+      deps.inbox.admitUpsertSequenced !== undefined
+        ? deps.inbox.admitUpsertSequenced(entry)
+        : deps.inbox.admitUpsert(entry),
     );
+    const inboxSequence =
+      deps.inbox.currentSequence === undefined
+        ? undefined
+        : yield* deps.tx.transact(
+            deps.inbox.currentSequence(producerWorkspaceId),
+          );
     yield* deliverWakeSignal(
       {
         workspaceId: producerWorkspaceId,
         reason: "InputArrived",
-        detail: { dependencyId },
+        detail: {
+          dependencyId,
+          ...(inboxSequence === undefined ? {} : { inboxSequence }),
+        },
       },
       deps,
     );
@@ -329,7 +341,12 @@ const deliverMessageSignal = (
       deps.inbox.currentSequence === undefined
         ? Effect.succeed(undefined)
         : deps.tx.transact(deps.inbox.currentSequence(recipientWorkspaceId));
-    if (message.kind === "DecisionRequest") {
+    if (
+      message.kind === "DecisionRequest" ||
+      message.kind === "Reply" ||
+      message.kind === "Query" ||
+      message.kind === "Report"
+    ) {
       const inboxSequence = yield* readSequence(message.recipientWorkspaceId);
       yield* deliverWakeSignal(
         {
@@ -344,7 +361,9 @@ const deliverMessageSignal = (
       );
       return delivered(
         event,
-        "DecisionRequested",
+        message.kind === "DecisionRequest"
+          ? "DecisionRequested"
+          : "MessageArrived",
         message.recipientWorkspaceId,
       );
     }
@@ -423,11 +442,20 @@ const deliverSpecialistSettled = (
       occurredAt: event.occurredAt,
     };
     yield* deps.tx.transact(admitSpecialistSettlement(admission, deps));
+    const inboxSequence =
+      deps.inbox.currentSequence === undefined
+        ? undefined
+        : yield* deps.tx.transact(
+            deps.inbox.currentSequence(parent.value.workspaceId),
+          );
     yield* deliverWakeSignal(
       {
         workspaceId: parent.value.workspaceId,
         reason: "InputArrived",
-        detail: { executionId },
+        detail: {
+          executionId,
+          ...(inboxSequence === undefined ? {} : { inboxSequence }),
+        },
       },
       deps,
     );

@@ -1,4 +1,7 @@
-import type { ProjectInstructionDocument } from "@arbor/ports";
+import type {
+  PortableInstructionTrust,
+  ProjectInstructionDocument,
+} from "@arbor/ports";
 import {
   type AuthorityRole,
   hashInstructionContent,
@@ -10,6 +13,9 @@ import { dataOnlyTrust } from "./resolver.js";
  * (`Soft`, `Advisory`) and can never override `A0`–`A3` runtime safety,
  * permission ceilings, or sandbox boundaries. */
 export const PROJECT_INSTRUCTION_AUTHORITY_ROLE: AuthorityRole = "A5";
+export const PROJECT_INSTRUCTION_SCOPE = "project-instruction";
+export const PROJECT_INSTRUCTION_TRUST: PortableInstructionTrust =
+  "ImportedArtifact";
 export const MAX_PROJECT_INSTRUCTION_FILE_BYTES = 32 * 1024;
 export const MAX_PROJECT_INSTRUCTION_TOTAL_BYTES = 64 * 1024;
 
@@ -120,7 +126,7 @@ export const projectInstructionFragment = (
   hash: hashInstructionContent(bodyText),
   semanticKind: "ProjectInstruction",
   source: "DynamicSurface",
-  scope: "project-instruction",
+  scope: PROJECT_INSTRUCTION_SCOPE,
   authorityRole: PROJECT_INSTRUCTION_AUTHORITY_ROLE,
   strength: "Soft",
   compositionMode: "Advisory",

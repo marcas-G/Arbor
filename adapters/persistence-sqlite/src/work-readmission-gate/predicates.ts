@@ -233,6 +233,18 @@ const BLOCKING_CONTROLLED_INTERRUPTION_REASONS = new Set([
   "StaleToolRegistration",
 ]);
 
+export const isTurnBudgetHandoff = (row: ExecutionRow): boolean => {
+  if (row.settled_at === null || row.settlement_kind !== "Interrupted") {
+    return false;
+  }
+  const value = record(decodeJson(row.settlement_json ?? ""));
+  const result = record(value?.result);
+  return (
+    result?._tag === "ControlledInterruption" &&
+    result.reason === "turn_budget_handoff"
+  );
+};
+
 export const runtimeSafetyStop = (row: ExecutionRow): boolean => {
   if (row.settled_at === null || row.settlement_kind !== "Interrupted")
     return false;

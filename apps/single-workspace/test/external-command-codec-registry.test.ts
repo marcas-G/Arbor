@@ -151,8 +151,12 @@ describe("external command codec registry parity", () => {
       makeSteerWorkHandler,
       makeSubmitHumanMessageHandler,
     } as const;
+    // BindWorkspaceSandboxPolicy and RetireChildWorkspace are internal domain
+    // commands: deliberately present in the production handler registry without
+    // an external command codec descriptor.
     const internalOnlyFactories = new Set([
       "makeBindWorkspaceSandboxPolicyHandler",
+      "makeRetireChildWorkspaceHandler",
     ]);
     const productionHandlerTypes = directFactories
       .filter((name) => !internalOnlyFactories.has(name))
@@ -164,6 +168,7 @@ describe("external command codec registry parity", () => {
         return factory(unused).commandType;
       });
     expect(directFactories).toContain("makeBindWorkspaceSandboxPolicyHandler");
+    expect(directFactories).toContain("makeRetireChildWorkspaceHandler");
     expect(productionArray).toContain(
       "makeWorkspaceSandboxAuthorizationHandlers",
     );
@@ -234,6 +239,7 @@ describe("external command codec registry parity", () => {
     expect(registry.lookup("ReviseDependencyContract")).toBeUndefined();
     expect(registry.lookup("CreateWorktree")).toBeUndefined();
     expect(registry.lookup("BindWorkspaceSandboxPolicy")).toBeUndefined();
+    expect(registry.lookup("RetireChildWorkspace")).toBeUndefined();
   });
 
   it("fails closed when the handler set has a missing, duplicate, or extra command", () => {
@@ -307,6 +313,10 @@ describe("external command codec registry parity", () => {
       expect(Option.isSome(registry.lookup("BindWorkspaceSandboxPolicy"))).toBe(
         true,
       );
+      expect(Option.isSome(registry.lookup("RetireChildWorkspace"))).toBe(true);
+      expect(
+        CommandInputContractRegistry.lookup("RetireChildWorkspace"),
+      ).toBeUndefined();
       return CommandInputContractRegistry.commandTypes.filter((type) =>
         Option.isSome(registry.lookup(type)),
       );

@@ -2,6 +2,7 @@ import type { WebSearchPortService } from "@arbor/ports";
 import {
   BUILTIN_EXECUTORS,
   makeFetchExecutor,
+  makeLoadSkillExecutor,
   makeWebSearchPort,
   type ToolExecutor,
 } from "@arbor/tool-runtime";
@@ -12,12 +13,28 @@ import {
 } from "../settings/external-service-settings.js";
 import { downloadPublicHttp } from "../transport/public-http-client.js";
 
+export interface ProductionToolExecutorsOptions {
+  readonly isWorkspaceRootTrusted?: (workspaceRoot: string) => boolean;
+}
+
+export const makeProductionToolExecutors = (
+  options?: ProductionToolExecutorsOptions,
+): ReadonlyArray<ToolExecutor> =>
+  BUILTIN_EXECUTORS.map((executor) => {
+    if (executor.name === "fetch") {
+      return makeFetchExecutor({ download: downloadPublicHttp });
+    }
+    if (executor.name === "load_skill") {
+      return makeLoadSkillExecutor({
+        isWorkspaceRootTrusted:
+          options?.isWorkspaceRootTrusted ?? (() => false),
+      });
+    }
+    return executor;
+  });
+
 export const productionToolExecutors: ReadonlyArray<ToolExecutor> =
-  BUILTIN_EXECUTORS.map((executor) =>
-    executor.name === "fetch"
-      ? makeFetchExecutor({ download: downloadPublicHttp })
-      : executor,
-  );
+  makeProductionToolExecutors();
 
 /** Production WebSearchPort backed by live ExternalServiceSettings so enabling,
  * updating, or disabling the configured search provider takes effect without a

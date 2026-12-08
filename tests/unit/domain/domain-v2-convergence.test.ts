@@ -6,6 +6,7 @@ import {
   makeCreateProjectHandler,
   makeProduceChangesetDeliverableHandler,
   makeRetireChildWorkspaceHandler,
+  runPostCommitEffect,
 } from "../../../packages/application/src/index.js";
 import { admitReadOnlySubagentSettlement } from "../../../packages/application/src/specialist-settlement.js";
 import {
@@ -320,6 +321,9 @@ describe("v2.0 domain convergence (BE-P0-15 / BE-P0-16 / BE-P0-17 / BE-P1-02)", 
       if (retired.ok) {
         expect(retired.value.result.lifecycle).toBe("Retired");
         expect(retired.value.result.isolationCleaned).toBe(true);
+        // R6.2: isolation cleanup is deferred to post-commit so it runs outside SQLite write locks.
+        expect(cleanedPath).toBe("");
+        await runEffect(runPostCommitEffect(retired.value));
       }
       expect(cleanedPath).toBe(`/data/arbor/workspaces/${CHILD_WS}`);
     });

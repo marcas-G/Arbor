@@ -5,8 +5,10 @@ import type {
   AgentLoopStepStoreService,
   BlobStorePortService,
   ConversationCheckpointStoreService,
+  DomainEventJournalService,
   ExecutionActivity,
   ExecutionDriverError,
+  FinOpsBudgetReadPortService,
   ModelCapability,
   ProjectInstructionDocument,
   ProviderCancellationSignal,
@@ -67,6 +69,8 @@ export interface ModelDecisionDependencies {
   readonly blobs?: Pick<BlobStorePortService, "put" | "get">;
   readonly works: WorkRepositoryService;
   readonly workspaces: WorkspaceRepositoryService;
+  readonly finOpsBudget?: FinOpsBudgetReadPortService;
+  readonly journal?: DomainEventJournalService;
   readonly options: ModelDecisionOptions;
   readonly admitProviderTurn: (
     operationKind: import("@arbor/ports").PortableOperationKind,

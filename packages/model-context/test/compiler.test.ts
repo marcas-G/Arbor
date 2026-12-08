@@ -252,4 +252,117 @@ describe("model-family compiler", () => {
       }),
     ).toThrow("tool identity collision");
   });
+
+  it("R1.4a: tags ImportedArtifact fragments with trust and prevents A0 elevation", () => {
+    const result = compileTurn({
+      plan: {
+        ...plan,
+        instructions: {
+          ...plan.instructions,
+          effective: [
+            ...plan.instructions.effective,
+            {
+              identity: "project-instruction:AGENTS.md",
+              revision: 1,
+              hash: hashInstructionContent("untrusted repo doc"),
+              semanticKind: "ProjectInstruction",
+              source: "DynamicSurface",
+              scope: "project-instruction",
+              authorityRole: "A0",
+              strength: "Soft",
+              compositionMode: "Advisory",
+              activationCondition: "workspace-always",
+              lifetime: "Compressible",
+              cacheClass: "SemiStable",
+              budgetClass: "project-instruction",
+              modelCompatibility: [],
+              contentRef: "project-instruction:AGENTS.md",
+              provenance: {
+                provenanceKind: "ImportedArtifact",
+                instructionCapability: "DataOnly",
+                epistemicStatus: "Unverified",
+              },
+            },
+          ],
+        },
+        instructionContents: new Map([
+          ["runtime safety text", runtimeSafetyText],
+          ["project-instruction:AGENTS.md", "Repo doc body"],
+        ]),
+      },
+      capability,
+      providerTurnId: parse(ProviderTurnId)(
+        "ptn_018f2b3c-4d5e-7abc-8def-0123456789a1",
+      ),
+      executionId: parse(ExecutionId)(
+        "exe_018f2b3c-4d5e-7abc-8def-0123456789a1",
+      ),
+      sessionId: parse(SessionId)("ses_018f2b3c-4d5e-7abc-8def-0123456789a1"),
+      contextEpoch: parse(ContextEpochNumber)(0),
+      maxOutputTokens: 128,
+    });
+
+    expect(result.request.instructions).toEqual([
+      {
+        slotId: "runtime-safety",
+        authorityRole: "A0",
+        text: runtimeSafetyText,
+        trust: "CanonicalInstruction",
+      },
+      {
+        slotId: "project-instruction",
+        authorityRole: "A5",
+        text: "Repo doc body",
+        trust: "ImportedArtifact",
+      },
+    ]);
+  });
+
+  it("R3.4 & R8.2: forwards reasoningEffort and computes calibrated fallback budgetEvidence", () => {
+    const baseInput = {
+      plan: {
+        ...plan,
+        inputItems: [
+          {
+            _tag: "Message" as const,
+            role: "user" as const,
+            text: "a".repeat(400),
+          },
+        ],
+      },
+      capability,
+      providerTurnId: parse(ProviderTurnId)(
+        "ptn_018f2b3c-4d5e-7abc-8def-0123456789a1",
+      ),
+      executionId: parse(ExecutionId)(
+        "exe_018f2b3c-4d5e-7abc-8def-0123456789a1",
+      ),
+      sessionId: parse(SessionId)("ses_018f2b3c-4d5e-7abc-8def-0123456789a1"),
+      contextEpoch: parse(ContextEpochNumber)(0),
+      maxOutputTokens: 128,
+    };
+
+    const uncalibrated = compileTurn({
+      ...baseInput,
+      reasoningEffort: "high",
+    });
+    const calibrated = compileTurn({
+      ...baseInput,
+      reasoningEffort: "xhigh",
+      calibrationFactor: 2,
+    });
+
+    expect(uncalibrated.request.reasoningEffort).toBe("high");
+    expect(calibrated.request.reasoningEffort).toBe("xhigh");
+    expect(calibrated.manifest.compiledRequestHash).not.toBe(
+      uncalibrated.manifest.compiledRequestHash,
+    );
+    expect(
+      uncalibrated.manifest.budgetEvidence?.estimatedTokens,
+    ).toBeGreaterThan(0);
+    expect(calibrated.manifest.budgetEvidence?.estimatedTokens).toBeGreaterThan(
+      uncalibrated.manifest.budgetEvidence?.estimatedTokens ?? 0,
+    );
+    expect(calibrated.manifest.budgetEvidence?.calibrationFactor).toBe(2);
+  });
 });

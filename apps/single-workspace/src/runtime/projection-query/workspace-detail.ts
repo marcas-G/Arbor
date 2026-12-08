@@ -4,6 +4,7 @@ import {
   sandboxPolicyCommittedViewOfCurrent,
   type WorkspaceId,
 } from "@arbor/domain";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
   projectionReadError,
   type WorkspaceDetailDeps,
@@ -46,9 +47,12 @@ export const buildWorkspaceDetailDeps = (
   const proposalOriginWorkspace = (proposalId: string) =>
     inTx(
       Effect.gen(function* () {
-        const rows = yield* sql.unsafe<{ parent_workspace_id: string }>(
-          "SELECT parent_workspace_id FROM formation_proposals WHERE proposal_id = ?",
-          [proposalId],
+        const rows = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{ parent_workspace_id: string }>(
+            "SELECT parent_workspace_id FROM formation_proposals WHERE proposal_id = ?",
+            [proposalId],
+          ),
         );
         const parent = rows[0]?.parent_workspace_id as WorkspaceId | undefined;
         return parent !== undefined ? Option.some(parent) : Option.none();
@@ -320,11 +324,14 @@ export const buildWorkspaceDetailDeps = (
         }
         const workspace = yield* workspaces.findById(execution.workspaceId);
         if (Option.isNone(workspace)) return {};
-        const episodeRevisionRows = yield* sql.unsafe<{
-          readonly episode_revision: number;
-        }>("SELECT episode_revision FROM executions WHERE execution_id = ?", [
-          execution.executionId,
-        ]);
+        const episodeRevisionRows = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{
+            readonly episode_revision: number;
+          }>("SELECT episode_revision FROM executions WHERE execution_id = ?", [
+            execution.executionId,
+          ]),
+        );
         const expectedEpisodeRevision =
           episodeRevisionRows[0]?.episode_revision;
         if (
@@ -476,18 +483,21 @@ export const buildWorkspaceDetailDeps = (
     listUnconsumedInbox: (workspaceId) =>
       inTx(
         Effect.gen(function* () {
-          const rows = yield* sql.unsafe<{
-            workspace_id: string;
-            entry_key: string;
-            kind: string;
-            summary: string;
-            correlation_id: string | null;
-            admitted_at: string;
-            revision: number;
-            updated_at: string;
-          }>(
-            "SELECT workspace_id, entry_key, kind, summary, correlation_id, admitted_at, revision, updated_at FROM inbox_entries WHERE workspace_id = ? AND consumed_at IS NULL ORDER BY admitted_at",
-            [workspaceId],
+          const rows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              workspace_id: string;
+              entry_key: string;
+              kind: string;
+              summary: string;
+              correlation_id: string | null;
+              admitted_at: string;
+              revision: number;
+              updated_at: string;
+            }>(
+              "SELECT workspace_id, entry_key, kind, summary, correlation_id, admitted_at, revision, updated_at FROM inbox_entries WHERE workspace_id = ? AND consumed_at IS NULL ORDER BY admitted_at",
+              [workspaceId],
+            ),
           );
           return rows.map((row) => ({
             recipientWorkspaceId: row.workspace_id as WorkspaceId,

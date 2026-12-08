@@ -42,7 +42,8 @@ export interface SpecialistSettlementDependencies {
   readonly inbox: Pick<
     InboxProjectionStoreService,
     "admitUpsert" | "countByKey"
-  >;
+  > &
+    Partial<Pick<InboxProjectionStoreService, "admitUpsertSequenced">>;
 }
 
 /** v2.0 ReadOnlySubagent settlement admission (replaces retired Specialist).
@@ -81,14 +82,19 @@ export const admitReadOnlySubagentSettlement = (
     );
     const deduplicated = existing > 0;
 
-    yield* deps.inbox.admitUpsert({
+    const entry = {
       recipientWorkspaceId: input.parentWorkspaceId,
       entryKey,
       // Wire/SQLite/Web InboxEntryKind compatibility value; entryKey prefix "sub:" identifies ReadOnlySubagent.
-      kind: "SpecialistSettled",
+      kind: "SpecialistSettled" as const,
       summary: observation.summary,
       admittedAt: input.occurredAt,
-    });
+    };
+    if (deps.inbox.admitUpsertSequenced !== undefined) {
+      yield* deps.inbox.admitUpsertSequenced(entry);
+    } else {
+      yield* deps.inbox.admitUpsert(entry);
+    }
 
     const wakeReason: WakeReason = { _tag: "InputArrived" };
     return { entryKey, deduplicated, wakeReason };
@@ -125,13 +131,18 @@ export const admitSpecialistSettlement = (
     );
     const deduplicated = existing > 0;
 
-    yield* deps.inbox.admitUpsert({
+    const entry = {
       recipientWorkspaceId: input.parentWorkspaceId,
       entryKey,
-      kind: "SpecialistSettled",
+      kind: "SpecialistSettled" as const,
       summary: observation.summary,
       admittedAt: input.occurredAt,
-    });
+    };
+    if (deps.inbox.admitUpsertSequenced !== undefined) {
+      yield* deps.inbox.admitUpsertSequenced(entry);
+    } else {
+      yield* deps.inbox.admitUpsert(entry);
+    }
 
     // DID v1.7 §8.18 WakeReason has no dedicated Inbox variant; InputArrived
     // is the variant closest to "inbox arrival". Repeated wakes are harmless

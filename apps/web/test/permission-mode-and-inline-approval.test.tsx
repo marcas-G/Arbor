@@ -258,8 +258,8 @@ describe("PR-4B PermissionModeSwitch (Plan / Ask / Bypass)", () => {
     const commandCalls: unknown[] = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_url: unknown, init?: RequestInit) => {
-        commandCalls.push(init?.body);
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        if (String(url) === "/commands") commandCalls.push(init?.body);
         return new Response("{}", { status: 200 });
       }),
     );
@@ -712,8 +712,9 @@ describe("PR-4B InlineApprovalCard (Transparent 3-Button Stream Card)", () => {
     ).toBeUndefined();
   });
 
-  it("does not attach rememberForWorkspace to ResolveControlApproval when always-allow is clicked", async () => {
+  it("hides Always Allow on control approvals and does not permanently lock other actions on transient command error", async () => {
     const commandCalls: Array<Record<string, unknown>> = [];
+    let failNextCommand = true;
     const controlEntry = {
       entryKey: "cap:cap_018f6a2e-0000-7000-8000-000000000099:1",
       kind: "Governance",
@@ -726,6 +727,24 @@ describe("PR-4B InlineApprovalCard (Transparent 3-Button Stream Card)", () => {
       vi.fn(async (input: unknown, init?: RequestInit) => {
         const url = String(input);
         if (url === "/commands") {
+          if (failNextCommand) {
+            failNextCommand = false;
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                status: 503,
+                problem: {
+                  code: "transport/unavailable",
+                  category: "unavailable",
+                  message: "temporary failure",
+                  correlationId: null,
+                  retryDisposition: "retryable",
+                  safeDetails: {},
+                },
+              }),
+              { status: 503, headers: { "content-type": "application/json" } },
+            );
+          }
           const envelope = JSON.parse(String(init?.body)) as Record<
             string,
             unknown
@@ -757,11 +776,18 @@ describe("PR-4B InlineApprovalCard (Transparent 3-Button Stream Card)", () => {
       ),
     );
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "本工作区记住此类操作" }),
-    );
-    await waitFor(() => expect(commandCalls).toHaveLength(2));
-    expect(commandCalls[1]).toMatchObject({
+    const approveOnce = await screen.findByRole("button", { name: "批准本次" });
+    expect(
+      screen.queryByRole("button", { name: "本工作区记住此类操作" }),
+    ).toBeNull();
+
+    fireEvent.click(approveOnce);
+    await waitFor(() => expect(screen.getByText(/服务不可用/)).toBeTruthy());
+    expect((approveOnce as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(approveOnce);
+    await waitFor(() => expect(commandCalls).toHaveLength(1));
+    expect(commandCalls[0]).toMatchObject({
       commandType: "ResolveControlApproval",
       payload: {
         approvalId: "cap_018f6a2e-0000-7000-8000-000000000099",
@@ -769,9 +795,5 @@ describe("PR-4B InlineApprovalCard (Transparent 3-Button Stream Card)", () => {
         decision: "Approve",
       },
     });
-    expect(
-      (commandCalls[1]?.payload as Record<string, unknown> | undefined)
-        ?.rememberForWorkspace,
-    ).toBeUndefined();
   });
 });

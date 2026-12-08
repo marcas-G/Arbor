@@ -1,20 +1,31 @@
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
-  ftruncateSync,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
   openSync,
-  readFileSync,
+  renameSync,
+  unlinkSync,
   writeFileSync,
-  writeSync,
 } from "node:fs";
+import { join } from "node:path";
 import { Effect } from "effect";
 import {
   bounded,
   type ToolExecutionResult,
   type ToolExecutor,
 } from "../runtime.js";
-import { resolveSandboxTarget } from "../sandbox-target.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
+import {
+  assertWritableTargetNotGit,
+  readRegularText,
+  withSandboxParent,
+} from "./filesystem-walk.js";
+
+const MAX_PATCH_BYTES = 5_000_000;
 
 const sameLines = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
   left.length === right.length &&
@@ -259,105 +270,162 @@ const isErrnoCode = (error: unknown, code: string): boolean =>
   "code" in error &&
   (error as NodeJS.ErrnoException).code === code;
 
-const writeAllAtZero = (descriptor: number, content: string): void => {
-  const bytes = Buffer.from(content, "utf8");
-  ftruncateSync(descriptor, 0);
-  let offset = 0;
-  while (offset < bytes.length) {
-    offset += writeSync(
-      descriptor,
-      bytes,
-      offset,
-      bytes.length - offset,
-      offset,
-    );
-  }
-};
-
 /** P4 `08` §3. Idempotent: same invocation key replay yields the same file. */
 export const patchExecutor: ToolExecutor = {
   name: "patch",
   write: true,
   requiresApproval: () => false,
   execute: ({ intent, sandbox }) =>
-    Effect.sync(
-      (): ToolExecutionResult =>
-        executeFilesystemTool(() => {
+    Effect.sync((): ToolExecutionResult => {
+      let effectPossible = false;
+      return executeFilesystemTool(
+        () => {
           const args = JSON.parse(intent.argumentsJson) as {
             target: { mount: string; path: string };
             unifiedDiff: string;
           };
-          const target = resolveSandboxTarget(sandbox, args.target, {
-            access: "ReadWrite",
-            allowMissing: true,
-          });
-          const noFollow = constants.O_NOFOLLOW ?? 0;
-          let descriptor: number | undefined;
-          try {
-            descriptor = openSync(target, constants.O_RDWR | noFollow);
-          } catch (error) {
-            if (!isErrnoCode(error, "ENOENT")) {
-              throw error;
-            }
+          if (typeof args.unifiedDiff !== "string") {
+            throw new Error("unifiedDiff must be text");
           }
-          const existed = descriptor !== undefined;
-          try {
-            const content =
-              descriptor !== undefined ? readFileSync(descriptor, "utf8") : "";
-            const applied = applyDiff(
-              content,
-              args.unifiedDiff,
-              args.target.path,
-            );
-            if (!applied.ok) {
-              return {
-                settlement: { _tag: "ExpectedFailure" },
-                observation: bounded(applied.reason),
-                resultRef: null,
-              };
-            }
-            if (applied.hunks === 0) {
-              return {
-                settlement: { _tag: "ExpectedFailure" },
-                observation: bounded("diff contained no applicable hunk"),
-                resultRef: null,
-              };
-            }
-            if (applied.changed) {
-              if (descriptor !== undefined) {
-                writeAllAtZero(descriptor, applied.content);
-              } else {
-                const createDescriptor = openSync(
-                  target,
-                  constants.O_WRONLY |
-                    constants.O_CREAT |
-                    constants.O_EXCL |
-                    noFollow,
-                  0o666,
-                );
-                try {
-                  writeFileSync(createDescriptor, applied.content);
-                } finally {
-                  closeSync(createDescriptor);
+          if (Buffer.byteLength(args.unifiedDiff, "utf8") > MAX_PATCH_BYTES) {
+            throw new Error("unifiedDiff exceeds patch limit");
+          }
+          assertWritableTargetNotGit(args.target.path, "patch");
+          return withSandboxParent(
+            sandbox,
+            args.target,
+            "ReadWrite",
+            true,
+            (parent, name) => {
+              const target = join(parent, name);
+              let mode = 0o600;
+              let existed = false;
+              try {
+                const info = lstatSync(target);
+                if (!info.isFile() || info.isSymbolicLink()) {
+                  throw new Error("patch target must be an ordinary file");
                 }
+                existed = true;
+                mode = info.mode & 0o777;
+              } catch (error) {
+                if (!isErrnoCode(error, "ENOENT")) throw error;
               }
-            }
-            return {
-              settlement: { _tag: "Success" },
-              observation: bounded(
-                JSON.stringify({
-                  applied: applied.changed,
-                  hunks: applied.hunks,
-                  created: !existed,
-                }),
-              ),
-              resultRef: null,
-            };
-          } finally {
-            if (descriptor !== undefined) {
-              closeSync(descriptor);
-            }
-          }
-        }),
-    ),
+              let content = "";
+              if (existed) {
+                const existingText = readRegularText(target, MAX_PATCH_BYTES);
+                if (existingText === undefined) {
+                  throw new Error(
+                    "patch target is not text or exceeds size limit",
+                  );
+                }
+                content = existingText;
+              }
+              const applied = applyDiff(
+                content,
+                args.unifiedDiff,
+                args.target.path,
+              );
+              if (!applied.ok) {
+                return {
+                  settlement: { _tag: "ExpectedFailure" },
+                  observation: bounded(applied.reason),
+                  resultRef: null,
+                };
+              }
+              if (applied.hunks === 0) {
+                return {
+                  settlement: { _tag: "ExpectedFailure" },
+                  observation: bounded("diff contained no applicable hunk"),
+                  resultRef: null,
+                };
+              }
+              if (applied.changed) {
+                if (
+                  Buffer.byteLength(applied.content, "utf8") > MAX_PATCH_BYTES
+                ) {
+                  throw new Error("patched content exceeds write limit");
+                }
+                const temporary = join(parent, `.arbor-patch-${randomUUID()}`);
+                let fd: number | undefined;
+                let cleanupError: unknown;
+                try {
+                  fd = openSync(
+                    temporary,
+                    constants.O_WRONLY |
+                      constants.O_CREAT |
+                      constants.O_EXCL |
+                      constants.O_NOFOLLOW,
+                    mode,
+                  );
+                  writeFileSync(fd, applied.content, "utf8");
+                  if (existed) fchmodSync(fd, mode);
+                  fsyncSync(fd);
+                  closeSync(fd);
+                  fd = undefined;
+                  renameSync(temporary, target);
+                  effectPossible = true;
+                  const directoryFd = openSync(
+                    parent,
+                    constants.O_RDONLY | constants.O_DIRECTORY,
+                  );
+                  try {
+                    if (!fstatSync(directoryFd).isDirectory()) {
+                      throw new Error("patch parent changed");
+                    }
+                    fsyncSync(directoryFd);
+                  } finally {
+                    closeSync(directoryFd);
+                  }
+                } finally {
+                  if (fd !== undefined) {
+                    try {
+                      closeSync(fd);
+                    } catch (error) {
+                      cleanupError = error;
+                      effectPossible = true;
+                    }
+                  }
+                  try {
+                    unlinkSync(temporary);
+                  } catch (error) {
+                    if (!isErrnoCode(error, "ENOENT")) {
+                      cleanupError = error;
+                      effectPossible = true;
+                    }
+                  }
+                }
+                if (cleanupError !== undefined) throw cleanupError;
+              }
+              return {
+                settlement: { _tag: "Success" },
+                observation: bounded(
+                  JSON.stringify({
+                    applied: applied.changed,
+                    hunks: applied.hunks,
+                    created: !existed,
+                  }),
+                ),
+                resultRef: null,
+              };
+            },
+            () => {
+              effectPossible = true;
+            },
+          );
+        },
+        () =>
+          effectPossible
+            ? {
+                settlement: {
+                  _tag: "OutcomeUnknown",
+                  reconciliationRefs: [String(intent.invocationId)],
+                },
+                observation: bounded(
+                  "the patch or parent directories may have changed; inspect the file before retrying",
+                ),
+                resultRef: null,
+              }
+            : undefined,
+      );
+    }),
 };

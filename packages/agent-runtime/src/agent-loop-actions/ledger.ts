@@ -357,11 +357,18 @@ export const makeActionLedger = (
               controlRegistry,
               skippedInvocation.toolName,
             );
-            if (skippedClassification._tag === "Invalid") continue;
+            if (
+              skippedClassification._tag === "Invalid" &&
+              skippedClassification.reason !== "UnknownTool"
+            ) {
+              continue;
+            }
             const skippedRoute =
               skippedClassification._tag === "Stale"
                 ? ({ _tag: skippedClassification.route } as const)
-                : skippedClassification;
+                : skippedClassification._tag === "Invalid"
+                  ? ({ _tag: "Control" } as const)
+                  : skippedClassification;
             const pending = yield* loopSteps.createAction(
               {
                 identity: actionsStep.identity,

@@ -1,5 +1,5 @@
 import type { ViewRequestMap } from "@arbor/api-contracts";
-import type { ViewId } from "@arbor/domain";
+import type { Principal, ViewId } from "@arbor/domain";
 import { Effect } from "effect";
 import type { TransportCredential } from "./auth.js";
 import type { TransportResponse } from "./contracts.js";
@@ -20,13 +20,24 @@ export interface WebSocketFrame {
   readonly envelope?: unknown;
 }
 
+export type WebSocketViewAuthResult =
+  | {
+      readonly failure: TransportResponse<never>;
+      readonly principal?: undefined;
+    }
+  | { readonly failure: null; readonly principal?: Principal };
+
 export interface WebSocketShell {
   readonly authorizeViewFrame: (
     frame: WebSocketFrame,
   ) => Effect.Effect<TransportResponse<never> | null>;
+  readonly authorizeViewFrameWithPrincipal?: (
+    frame: WebSocketFrame,
+  ) => Effect.Effect<WebSocketViewAuthResult>;
   /** Internal continuation after the first view-frame proof succeeded. */
   readonly handleAuthorizedViewFrame: (
     frame: WebSocketFrame,
+    principal?: Principal,
   ) => Effect.Effect<TransportResponse<unknown>>;
   readonly handleFrame: (
     frame: WebSocketFrame,
@@ -39,6 +50,7 @@ const credentialOf = (token: string | undefined): TransportCredential | null =>
 export const makeWebSocketShell = (core: TransportCore): WebSocketShell => {
   const handleAuthorizedViewFrame = (
     frame: WebSocketFrame,
+    principal?: Principal,
   ): Effect.Effect<TransportResponse<unknown>> => {
     if (frame.kind !== "view") {
       return Effect.succeed(
@@ -54,41 +66,63 @@ export const makeWebSocketShell = (core: TransportCore): WebSocketShell => {
     return core.queryView(
       view,
       (frame.request ?? {}) as ViewRequestMap[ViewId],
+      principal,
     ) as Effect.Effect<TransportResponse<unknown>>;
   };
 
-  const authorizeViewFrame = (frame: WebSocketFrame) => {
+  const authorizeViewFrameWithPrincipal = (
+    frame: WebSocketFrame,
+  ): Effect.Effect<WebSocketViewAuthResult> => {
     if (frame.kind !== "view") {
-      return Effect.succeed(
-        failureResponse(
+      return Effect.succeed({
+        failure: failureResponse(
           unknownViewProblem("unsupported websocket request frame"),
         ),
+      });
+    }
+    if (core.authorizeSensitiveReadPrincipal !== undefined) {
+      return Effect.flatMap(
+        core.authorizeSensitiveReadPrincipal(credentialOf(frame.token)),
+        (result): Effect.Effect<WebSocketViewAuthResult> =>
+          result.failure !== null
+            ? Effect.succeed({ failure: result.failure })
+            : isViewId(frame.view ?? "")
+              ? Effect.succeed({ failure: null, principal: result.principal })
+              : Effect.succeed({
+                  failure: failureResponse(
+                    unknownViewProblem(frame.view ?? ""),
+                  ),
+                }),
       );
     }
     return Effect.flatMap(
       core.authorizeSensitiveRead(credentialOf(frame.token)),
-      (authorizationFailure) =>
+      (authorizationFailure): Effect.Effect<WebSocketViewAuthResult> =>
         authorizationFailure !== null
-          ? Effect.succeed(authorizationFailure)
+          ? Effect.succeed({ failure: authorizationFailure })
           : isViewId(frame.view ?? "")
-            ? Effect.succeed(null)
-            : Effect.succeed(
-                failureResponse(unknownViewProblem(frame.view ?? "")),
-              ),
+            ? Effect.succeed({ failure: null })
+            : Effect.succeed({
+                failure: failureResponse(unknownViewProblem(frame.view ?? "")),
+              }),
     );
   };
 
+  const authorizeViewFrame = (frame: WebSocketFrame) =>
+    Effect.map(authorizeViewFrameWithPrincipal(frame), (res) => res.failure);
+
   return {
     authorizeViewFrame,
+    authorizeViewFrameWithPrincipal,
     handleAuthorizedViewFrame,
     handleFrame: (frame) => {
       if (frame.kind === "command") {
         return core.submitCommand(credentialOf(frame.token), frame.envelope);
       }
-      return Effect.flatMap(authorizeViewFrame(frame), (failure) =>
-        failure === null
-          ? handleAuthorizedViewFrame(frame)
-          : Effect.succeed(failure),
+      return Effect.flatMap(authorizeViewFrameWithPrincipal(frame), (auth) =>
+        auth.failure === null
+          ? handleAuthorizedViewFrame(frame, auth.principal)
+          : Effect.succeed(auth.failure),
       );
     },
   };

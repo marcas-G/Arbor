@@ -38,7 +38,11 @@ export {
   AnthropicSdkError,
   type AnthropicSdkFinishReason,
 } from "./sdk.js";
-export { readAnthropicSse } from "./sse.js";
+export {
+  MAX_ANTHROPIC_SSE_BUFFER_CHARS,
+  type ReadAnthropicSseOptions,
+  readAnthropicSse,
+} from "./sse.js";
 
 const KIND_BY_CODE: Readonly<Record<string, ProviderFailureKind>> = {
   tool_arguments_truncated: "ProtocolViolation",
@@ -49,6 +53,8 @@ const KIND_BY_CODE: Readonly<Record<string, ProviderFailureKind>> = {
   rate_limit_error: "RateLimited",
   rate_limit_exceeded: "RateLimited",
   insufficient_quota: "QuotaExceeded",
+  insufficient_balance: "QuotaExceeded",
+  insufficient_balance_error: "QuotaExceeded",
   quota_exceeded: "QuotaExceeded",
   authentication_error: "AuthenticationFailed",
   invalid_api_key: "AuthenticationFailed",
@@ -146,6 +152,12 @@ export const classifyAnthropicFailure = (
     );
   }
   if (isAnthropicSdkError(error)) {
+    if (error.code === "turn_deadline") {
+      return failed(
+        responseStarted ? "StreamInterrupted" : "TransportFailed",
+        "TurnDeadline",
+      );
+    }
     const retryAfterMs = error.retryAfterMs;
     const byCode = KIND_BY_CODE[error.code];
     if (byCode !== undefined) {
@@ -159,6 +171,9 @@ export const classifyAnthropicFailure = (
     }
     if (error.status === 401) {
       return failed("AuthenticationFailed", "http-401");
+    }
+    if (error.status === 402) {
+      return failed("QuotaExceeded", "http-402");
     }
     if (error.status === 403) {
       return failed("AuthorizationFailed", "http-403");
@@ -210,6 +225,7 @@ const FINISH_REASON: Record<AnthropicSdkFinishReason, ProviderFinishReason> = {
   stop_sequence: "Stop",
   pause_turn: "Stop",
   max_tokens: "MaxOutputTokens",
+  model_context_window_exceeded: "MaxOutputTokens",
   tool_use: "ToolCall",
   refusal: "ContentFilter",
 };
@@ -218,6 +234,7 @@ const toCanonical = (
   chunk: Exclude<
     AnthropicSdkChunk,
     | { readonly type: "response_started" }
+    | { readonly type: "activity_heartbeat" }
     | { readonly type: "tool_call_delta" }
     | { readonly type: "tool_call_complete" }
   >,
@@ -306,6 +323,10 @@ const normalizedStream = (
             _tag: "Observation",
             delta: { responseStarted: true },
           };
+        }
+        if (chunk.type === "activity_heartbeat") {
+          yield { _tag: "ActivityHeartbeat" };
+          continue;
         }
         if (chunk.type === "tool_call_delta") {
           const prior = pendingCalls.get(chunk.callRef) ?? {

@@ -6,7 +6,7 @@ import {
   lstatSync,
   openSync,
   readdirSync,
-  readFileSync,
+  readSync,
   realpathSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -91,19 +91,36 @@ const readBoundedSkillFile = (
 ): { readonly text: string; readonly truncated: boolean } => {
   const fd = openSync(
     filePath,
-    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    constants.O_RDONLY |
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0),
   );
   try {
     const stats = fstatSync(fd);
     if (!stats.isFile()) {
       throw new Error("SKILL.md is not a regular file");
     }
-    const raw = readFileSync(fd);
-    if (raw.byteLength <= MAX_SKILL_BYTES) {
-      return { text: raw.toString("utf8"), truncated: false };
+    const buffer = Buffer.alloc(MAX_SKILL_BYTES + 1);
+    let bytesRead = 0;
+    while (bytesRead < buffer.length) {
+      const count = readSync(
+        fd,
+        buffer,
+        bytesRead,
+        buffer.length - bytesRead,
+        null,
+      );
+      if (count === 0) break;
+      bytesRead += count;
+    }
+    if (bytesRead <= MAX_SKILL_BYTES) {
+      return {
+        text: buffer.subarray(0, bytesRead).toString("utf8"),
+        truncated: false,
+      };
     }
     return {
-      text: `${raw.subarray(0, MAX_SKILL_BYTES).toString("utf8")}\n[truncated at ${MAX_SKILL_BYTES} bytes]`,
+      text: `${buffer.subarray(0, MAX_SKILL_BYTES).toString("utf8")}\n[truncated at ${MAX_SKILL_BYTES} bytes]`,
       truncated: true,
     };
   } finally {
@@ -113,6 +130,7 @@ const readBoundedSkillFile = (
 
 export interface LoadSkillExecutorOptions {
   readonly extraSkillRoots?: ReadonlyArray<string>;
+  readonly isWorkspaceRootTrusted?: (workspaceRoot: string) => boolean;
 }
 
 const defaultGlobalSkillRoots = (): ReadonlyArray<string> => {
@@ -183,7 +201,11 @@ export const makeLoadSkillExecutor = (
       );
       const workspaceRoot = workspaceMount?.rootPath ?? sandbox.rootPath;
       const searchRoots: string[] = [];
-      if (workspaceRoot !== undefined && workspaceRoot.length > 0) {
+      if (
+        workspaceRoot !== undefined &&
+        workspaceRoot.length > 0 &&
+        options.isWorkspaceRootTrusted?.(workspaceRoot) === true
+      ) {
         searchRoots.push(
           join(workspaceRoot, ".arbor", "skills"),
           join(workspaceRoot, ".claude", "skills"),

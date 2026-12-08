@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 import type { ProviderExecutionPolicyOverrides } from "@arbor/ports";
 import { secretRef } from "@arbor/ports";
+import { resolveEnvDefaultDeployment } from "./external-service-env-default.js";
 import {
   ExternalServiceSettingsError,
   type ExternalServiceSettingsErrorCode,
@@ -96,6 +97,23 @@ const normUrl = (raw: string) =>
   isSafeServiceEndpoint(raw.trim())
     ? raw.trim().replace(/\/+$/u, "")
     : fail("invalid-request", "invalid endpoint");
+const endpointOrigin = (raw: string): string => {
+  const trimmed = raw.trim().replace(/\/+$/u, "");
+  try {
+    return new URL(trimmed).origin.toLowerCase();
+  } catch {
+    return trimmed.toLowerCase();
+  }
+};
+const hasNonEmptyApiKey = (apiKey: string | undefined): apiKey is string =>
+  typeof apiKey === "string" && apiKey.trim().length > 0;
+const isLoopbackEndpoint = (raw: string): boolean => {
+  try {
+    return isLoopbackHost(new URL(raw).hostname);
+  } catch {
+    return false;
+  }
+};
 const norm = (raw: string, label: string, max = 200) => {
   const t = raw.trim();
   return t && t.length <= max && !/[\r\n\0]/u.test(t)
@@ -448,7 +466,21 @@ const upsertDep = (
       "invalid-request",
       `modelRef ${modelRef} incompatible with ${input.protocolFamily}`,
     );
-  let secret = ex?.secret;
+  const endpointChanged =
+    isUpd &&
+    ex !== undefined &&
+    endpointOrigin(ex.endpoint) !== endpointOrigin(endpoint);
+  if (
+    endpointChanged &&
+    !hasNonEmptyApiKey(input.apiKey) &&
+    (ex.secret !== undefined || !isLoopbackEndpoint(endpoint))
+  ) {
+    fail(
+      "settings/api-key-required-on-endpoint-change",
+      "a fresh non-empty apiKey is required when changing the deployment endpoint",
+    );
+  }
+  let secret = endpointChanged ? undefined : ex?.secret;
   if (input.apiKey !== undefined) {
     const ref =
       secret?.kind === "file" &&
@@ -492,6 +524,15 @@ const upsertDep = (
     s.defaultDeploymentId,
     firstRun,
   );
+  if (
+    ex?.secret !== undefined &&
+    (ex.secret.kind !== dep.secret?.kind || ex.secret.ref !== dep.secret?.ref)
+  ) {
+    unlinkOwnedSecret(c.secretRoot, ex.secret, deps);
+    if (c.legacySecretRoot) {
+      unlinkOwnedSecret(c.legacySecretRoot, ex.secret, deps);
+    }
+  }
   return toDto(dep, defId, c.opts.manifest);
 };
 
@@ -528,35 +569,13 @@ export const makeExternalServiceSettings = (
     listModelDeployments: () => {
       const s = loadState();
       if (s.deployments.length === 0) {
-        const envUrl = process.env.ARBOR_MODEL_BASE_URL?.trim();
-        const envModel = process.env.ARBOR_MODEL_NAME?.trim();
-        const envKeyVar =
-          process.env.ARBOR_MODEL_API_KEY_VAR ?? "ARBOR_MODEL_API_KEY";
-        const envKey = process.env[envKeyVar]?.trim();
-        if (envUrl && envModel && isSafeServiceEndpoint(envUrl)) {
-          let loopback = false;
-          try {
-            loopback = isLoopbackHost(new URL(envUrl).hostname);
-          } catch {
-            loopback = false;
-          }
-          if (envKey || loopback) {
-            const envDep: StoredDep = clean<StoredDep>({
-              deploymentId: "env-default",
-              protocolFamily: "openai-responses",
-              modelRef: "model-openai-responses",
-              endpoint: envUrl.replace(/\/+$/u, ""),
-              wireModelName: envModel,
-              ...(envKey ? { secret: { kind: "env", ref: envKeyVar } } : {}),
-            });
-            return {
-              configured: true,
-              defaultDeploymentId: envDep.deploymentId,
-              deployments: [
-                toDto(envDep, envDep.deploymentId, options.manifest),
-              ],
-            };
-          }
+        const envDep = resolveEnvDefaultDeployment();
+        if (envDep !== undefined) {
+          return {
+            configured: true,
+            defaultDeploymentId: envDep.deploymentId,
+            deployments: [toDto(envDep, envDep.deploymentId, options.manifest)],
+          };
         }
       }
       return {
@@ -570,7 +589,14 @@ export const makeExternalServiceSettings = (
     getModelDeployment: (id: string) => {
       const s = loadState();
       const f = s.deployments.find((d) => d.deploymentId === id);
-      return f ? toDto(f, s.defaultDeploymentId, options.manifest) : undefined;
+      if (f) return toDto(f, s.defaultDeploymentId, options.manifest);
+      if (id === "env-default" && s.deployments.length === 0) {
+        const envDep = resolveEnvDefaultDeployment();
+        if (envDep !== undefined) {
+          return toDto(envDep, envDep.deploymentId, options.manifest);
+        }
+      }
+      return undefined;
     },
     createModelDeployment: (i: V1UpsertModelDeploymentInput) =>
       upsertDep(c, undefined, i),
@@ -617,16 +643,45 @@ export const makeExternalServiceSettings = (
       i: V1TestModelDeploymentInput = {},
     ): Promise<V1ProbeDeploymentResult> => {
       const s = loadState();
-      const saved =
+      let saved =
         id !== undefined
           ? s.deployments.find((d) => d.deploymentId === id)
           : undefined;
+      if (
+        saved === undefined &&
+        id === "env-default" &&
+        s.deployments.length === 0
+      ) {
+        saved = resolveEnvDefaultDeployment();
+      }
       const pf = i.protocolFamily ?? saved?.protocolFamily;
       const mr = normOpt(i.modelRef, "modelRef") ?? saved?.modelRef;
       const ep =
         i.endpoint !== undefined ? normUrl(i.endpoint) : saved?.endpoint;
       if (!pf || !mr || !ep)
         fail("not-found", `deployment ${id ?? "unknown"} not found`);
+      const targetEndpoint = ep as string;
+      const endpointChanged =
+        saved !== undefined &&
+        i.endpoint !== undefined &&
+        endpointOrigin(targetEndpoint) !== endpointOrigin(saved.endpoint);
+      if (
+        saved !== undefined &&
+        endpointChanged &&
+        !hasNonEmptyApiKey(i.apiKey) &&
+        (saved.secret !== undefined || !isLoopbackEndpoint(targetEndpoint))
+      ) {
+        fail(
+          "settings/api-key-required-on-endpoint-change",
+          "a fresh non-empty apiKey is required when testing a changed endpoint",
+        );
+      }
+      const resolvedApiKey =
+        i.apiKey !== undefined
+          ? norm(i.apiKey, "apiKey", 16384)
+          : endpointChanged
+            ? undefined
+            : readSecret(saved?.secret);
       return (options.probeConnection ?? probeV1DeploymentConnection)(
         clean({
           deploymentId: id ?? saved?.deploymentId ?? "draft",
@@ -635,8 +690,7 @@ export const makeExternalServiceSettings = (
           endpoint: ep as string,
           wireModelName:
             normOpt(i.wireModelName, "wireModelName") ?? saved?.wireModelName,
-          apiKey:
-            normOpt(i.apiKey, "apiKey", 16384) ?? readSecret(saved?.secret),
+          apiKey: resolvedApiKey,
           reasoning: i.reasoning ?? saved?.reasoning,
           timeoutMs: DEFAULT_PROBE_CONNECT_TIMEOUT_MS,
           fetch: options.fetch,
@@ -645,6 +699,7 @@ export const makeExternalServiceSettings = (
       );
     },
     saveLegacyFirstRunSetup: (i: {
+      readonly protocolFamily?: V1ProviderProtocolFamily;
       readonly endpoint: string;
       readonly model: string;
       readonly apiKey: string;
@@ -652,13 +707,21 @@ export const makeExternalServiceSettings = (
         | "Disabled"
         | "NativeOsSupportedOnly";
     }) => {
+      const protocolFamily: V1ProviderProtocolFamily =
+        i.protocolFamily ?? "openai-responses";
+      const modelRef =
+        protocolFamily === "anthropic-messages"
+          ? "model-anthropic"
+          : protocolFamily === "gemini-generate-content"
+            ? "model-gemini"
+            : "model-openai-responses";
       upsertDep(
         c,
         undefined,
         {
           deploymentId: `local-${randomUUID()}`,
-          protocolFamily: "openai-responses",
-          modelRef: "model-openai-responses",
+          protocolFamily,
+          modelRef,
           endpoint: i.endpoint,
           wireModelName: norm(i.model, "model"),
           ...(i.apiKey.length > 0 ? { apiKey: i.apiKey } : {}),
@@ -681,7 +744,38 @@ export const makeExternalServiceSettings = (
           "invalid-request",
           "endpoint is required for custom-json websearch",
         );
-      let secret = s.webSearch?.secret;
+      const defaultWsEndpoint = (
+        kind: StoredWs["providerKind"],
+      ): string | undefined =>
+        kind === "tavily"
+          ? "https://api.tavily.com/search"
+          : kind === "brave"
+            ? "https://api.search.brave.com/res/v1/web/search"
+            : undefined;
+      const effectiveWsOrigin = (
+        kind: StoredWs["providerKind"],
+        endpoint: string | undefined,
+      ): string | undefined => {
+        const raw = endpoint ?? defaultWsEndpoint(kind);
+        return raw !== undefined ? endpointOrigin(raw) : undefined;
+      };
+      const prev = s.webSearch;
+      const endpointChanged =
+        prev !== undefined &&
+        (prev.providerKind !== i.providerKind ||
+          effectiveWsOrigin(prev.providerKind, prev.endpoint) !==
+            effectiveWsOrigin(i.providerKind, ep));
+      if (
+        prev?.secret !== undefined &&
+        endpointChanged &&
+        !hasNonEmptyApiKey(i.apiKey)
+      ) {
+        fail(
+          "settings/api-key-required-on-endpoint-change",
+          "a fresh non-empty apiKey is required when changing the web search endpoint",
+        );
+      }
+      let secret = endpointChanged ? undefined : prev?.secret;
       if (i.apiKey !== undefined) {
         writeSecretAtomically(
           c.secretRoot,

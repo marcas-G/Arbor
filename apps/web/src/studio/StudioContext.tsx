@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { navigate, parseRoute } from "../api/router.js";
@@ -25,6 +26,93 @@ function isEditableOrDialogTarget(target: EventTarget | null): boolean {
 }
 
 export type StudioCanvasMode = "stream" | "split" | "graph" | "inbox";
+
+const VALID_STUDIO_MODES: ReadonlySet<string> = new Set<StudioCanvasMode>([
+  "stream",
+  "split",
+  "graph",
+  "inbox",
+]);
+const WORKSPACE_PARAM_RE = /^[A-Za-z0-9_-]+$/u;
+
+interface StudioUrlSnapshot {
+  readonly studioMode: StudioCanvasMode;
+  readonly inspectedWorkspaceId: string | null;
+  readonly streamWorkspaceId: string | null;
+  readonly inspectorOpen: boolean;
+}
+
+function isActiveWorkbenchLocation(projectScopeKey: string | null): boolean {
+  if (typeof window === "undefined" || projectScopeKey === null) {
+    return false;
+  }
+  const route = parseRoute(window.location.pathname);
+  return (
+    route !== null &&
+    route.name === "workbench" &&
+    route.projectId === projectScopeKey
+  );
+}
+
+function readStudioUrlSnapshot(
+  projectScopeKey: string | null,
+): StudioUrlSnapshot {
+  if (!isActiveWorkbenchLocation(projectScopeKey)) {
+    return {
+      studioMode: "stream",
+      inspectedWorkspaceId: null,
+      streamWorkspaceId: null,
+      inspectorOpen: false,
+    };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawMode = params.get("mode");
+  const studioMode: StudioCanvasMode =
+    rawMode !== null && VALID_STUDIO_MODES.has(rawMode)
+      ? (rawMode as StudioCanvasMode)
+      : "stream";
+  const rawStream = params.get("stream");
+  const streamWorkspaceId =
+    rawStream !== null && WORKSPACE_PARAM_RE.test(rawStream) ? rawStream : null;
+  const rawInspect = params.get("inspect");
+  const inspectedWorkspaceId =
+    rawInspect !== null && WORKSPACE_PARAM_RE.test(rawInspect)
+      ? rawInspect
+      : null;
+  const inspectorOpen = params.get("inspector") === "1";
+  return {
+    studioMode,
+    inspectedWorkspaceId,
+    streamWorkspaceId,
+    inspectorOpen,
+  };
+}
+
+function buildStudioUrl(snapshot: StudioUrlSnapshot): string {
+  const params = new URLSearchParams(window.location.search);
+  if (snapshot.studioMode === "stream") {
+    params.delete("mode");
+  } else {
+    params.set("mode", snapshot.studioMode);
+  }
+  if (snapshot.streamWorkspaceId === null) {
+    params.delete("stream");
+  } else {
+    params.set("stream", snapshot.streamWorkspaceId);
+  }
+  if (snapshot.inspectedWorkspaceId === null) {
+    params.delete("inspect");
+  } else {
+    params.set("inspect", snapshot.inspectedWorkspaceId);
+  }
+  if (snapshot.inspectorOpen) {
+    params.set("inspector", "1");
+  } else {
+    params.delete("inspector");
+  }
+  const qs = params.toString();
+  return `${window.location.pathname}${qs.length > 0 ? `?${qs}` : ""}${window.location.hash}`;
+}
 
 export interface StudioContextValue {
   readonly hasProvider: boolean;
@@ -74,20 +162,51 @@ export function StudioProvider({
   readonly children: ReactNode;
 }) {
   const [leftRailCollapsed, setLeftRailCollapsed] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const initialSnapshotRef = useRef<StudioUrlSnapshot | null>(null);
+  if (initialSnapshotRef.current === null) {
+    initialSnapshotRef.current = readStudioUrlSnapshot(projectScopeKey);
+  }
+  const [inspectorOpen, setInspectorOpen] = useState(
+    () => initialSnapshotRef.current?.inspectorOpen ?? false,
+  );
   const [scopedSelection, setScopedSelection] = useState<{
     readonly scope: string | null;
     readonly studioMode: StudioCanvasMode;
     readonly inspectedWorkspaceId: string | null;
     readonly streamWorkspaceId: string | null;
-  }>({
+  }>(() => ({
     scope: projectScopeKey,
-    studioMode: "stream",
-    inspectedWorkspaceId: null,
-    streamWorkspaceId: null,
-  });
+    studioMode: initialSnapshotRef.current?.studioMode ?? "stream",
+    inspectedWorkspaceId:
+      initialSnapshotRef.current?.inspectedWorkspaceId ?? null,
+    streamWorkspaceId: initialSnapshotRef.current?.streamWorkspaceId ?? null,
+  }));
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const skipNextUrlSyncRef = useRef(true);
+  const lastSyncedPathRef = useRef<string | null>(
+    isActiveWorkbenchLocation(projectScopeKey) && typeof window !== "undefined"
+      ? window.location.pathname
+      : null,
+  );
+
+  useEffect(() => {
+    if (scopedSelection.scope === projectScopeKey) {
+      return;
+    }
+    const snapshot = readStudioUrlSnapshot(projectScopeKey);
+    skipNextUrlSyncRef.current = true;
+    lastSyncedPathRef.current = isActiveWorkbenchLocation(projectScopeKey)
+      ? window.location.pathname
+      : null;
+    setScopedSelection({
+      scope: projectScopeKey,
+      studioMode: snapshot.studioMode,
+      inspectedWorkspaceId: snapshot.inspectedWorkspaceId,
+      streamWorkspaceId: snapshot.streamWorkspaceId,
+    });
+    setInspectorOpen(snapshot.inspectorOpen);
+  }, [projectScopeKey, scopedSelection.scope]);
 
   const studioMode: StudioCanvasMode =
     scopedSelection.scope === projectScopeKey
@@ -95,14 +214,26 @@ export function StudioProvider({
       : "stream";
   const setStudioMode = useMemo(
     () => (next: StudioCanvasMode) =>
-      setScopedSelection((prev) => ({
-        scope: projectScopeKey,
-        studioMode: next,
-        inspectedWorkspaceId:
-          prev.scope === projectScopeKey ? prev.inspectedWorkspaceId : null,
-        streamWorkspaceId:
-          prev.scope === projectScopeKey ? prev.streamWorkspaceId : null,
-      })),
+      setScopedSelection((prev) => {
+        const sameScope = prev.scope === projectScopeKey;
+        const prevInspected = sameScope ? prev.inspectedWorkspaceId : null;
+        const prevStream = sameScope ? prev.streamWorkspaceId : null;
+        if (next === "stream" || next === "split") {
+          const synced = prevInspected ?? prevStream;
+          return {
+            scope: projectScopeKey,
+            studioMode: next,
+            inspectedWorkspaceId: synced,
+            streamWorkspaceId: synced,
+          };
+        }
+        return {
+          scope: projectScopeKey,
+          studioMode: next,
+          inspectedWorkspaceId: prevInspected,
+          streamWorkspaceId: prevStream,
+        };
+      }),
     [projectScopeKey],
   );
   const inspectedWorkspaceId =
@@ -113,6 +244,68 @@ export function StudioProvider({
     scopedSelection.scope === projectScopeKey
       ? scopedSelection.streamWorkspaceId
       : null;
+
+  useEffect(() => {
+    if (
+      !isActiveWorkbenchLocation(projectScopeKey) ||
+      scopedSelection.scope !== projectScopeKey
+    ) {
+      if (projectScopeKey === null) {
+        lastSyncedPathRef.current = null;
+      }
+      return;
+    }
+    const targetUrl = buildStudioUrl({
+      studioMode,
+      inspectedWorkspaceId,
+      streamWorkspaceId,
+      inspectorOpen,
+    });
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const wasSkip = skipNextUrlSyncRef.current;
+    skipNextUrlSyncRef.current = false;
+    const sameWorkbenchPath =
+      lastSyncedPathRef.current === window.location.pathname;
+    lastSyncedPathRef.current = window.location.pathname;
+    if (targetUrl !== currentUrl) {
+      if (wasSkip || !sameWorkbenchPath) {
+        window.history.replaceState(null, "", targetUrl);
+      } else {
+        window.history.pushState(null, "", targetUrl);
+      }
+    }
+  }, [
+    inspectedWorkspaceId,
+    inspectorOpen,
+    projectScopeKey,
+    scopedSelection.scope,
+    streamWorkspaceId,
+    studioMode,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const onPopState = (): void => {
+      if (!isActiveWorkbenchLocation(projectScopeKey)) {
+        lastSyncedPathRef.current = null;
+        return;
+      }
+      const snapshot = readStudioUrlSnapshot(projectScopeKey);
+      skipNextUrlSyncRef.current = true;
+      lastSyncedPathRef.current = window.location.pathname;
+      setScopedSelection({
+        scope: projectScopeKey,
+        studioMode: snapshot.studioMode,
+        inspectedWorkspaceId: snapshot.inspectedWorkspaceId,
+        streamWorkspaceId: snapshot.streamWorkspaceId,
+      });
+      setInspectorOpen(snapshot.inspectorOpen);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [projectScopeKey]);
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
@@ -203,9 +396,7 @@ export function StudioProvider({
           scope: projectScopeKey,
           studioMode:
             prev.scope === projectScopeKey ? prev.studioMode : "stream",
-          inspectedWorkspaceId:
-            id ??
-            (prev.scope === projectScopeKey ? prev.inspectedWorkspaceId : null),
+          inspectedWorkspaceId: id,
           streamWorkspaceId: id,
         })),
       commandPaletteOpen,

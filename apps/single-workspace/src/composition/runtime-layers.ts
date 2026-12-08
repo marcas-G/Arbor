@@ -1,3 +1,4 @@
+import { dirname, resolve } from "node:path";
 import {
   AgentLoopDriverLive,
   ControlActionAuthorizer,
@@ -75,6 +76,7 @@ import {
   sandboxIssuerSnapshotOf,
 } from "../sandbox/sandbox-authority-bundle.js";
 import { makeWorkspaceSandboxPolicyBindingService } from "../sandbox/workspace-sandbox-policy-binding.js";
+import { FinOpsBudgetReadPortLive } from "../settings/finops-budget-read.js";
 import { resolveVerificationRuntimeDirectory } from "../settings/runtime-context.js";
 import { discoverProjectInstructionsFromRoot } from "../settings/workspace-customization-loader.js";
 import { makeLocalAuthenticator } from "../transport/auth.js";
@@ -117,6 +119,7 @@ const buildDaemonServiceOptions = (
   deploymentBinding: ResolvedModelBinding | undefined,
   deploymentFingerprint: string | undefined,
   modelRef: string,
+  primaryDatabaseFilename?: string,
 ) => {
   const fingerprint =
     deploymentBinding === undefined
@@ -129,6 +132,15 @@ const buildDaemonServiceOptions = (
       ? {}
       : { startupDiagnosticProbe: config.startupDiagnosticProbe }),
     bindingFingerprint: fingerprint,
+    ...(config.providerHotReload?.getActiveSelection !== undefined
+      ? {
+          getBindingFingerprint: () =>
+            config.providerHotReload?.isUnconfigured?.() === true
+              ? "unconfigured"
+              : (config.providerHotReload?.getActiveSelection?.()
+                  ?.deploymentFingerprint ?? fingerprint),
+        }
+      : {}),
     configurationRevision: fingerprint,
     ...(config.consumerBatchSize !== undefined
       ? { batchSize: config.consumerBatchSize }
@@ -178,6 +190,9 @@ const buildDaemonServiceOptions = (
           executableApprovalExpiryQualificationProbe:
             config.executableApprovalExpiryQualificationProbe,
         }),
+    verificationRuntimeDirectory: resolveVerificationRuntimeDirectory(
+      primaryDatabaseFilename ?? config.databaseFile,
+    ),
   };
 };
 
@@ -194,6 +209,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     };
   };
   readonly deploymentBinding: ResolvedModelBinding | undefined;
+  readonly keylessLoopback?: boolean | undefined;
   readonly deploymentFingerprint: string | undefined;
   readonly infra: Layer.Layer<never, unknown>;
   readonly repos: Layer.Layer<never, unknown>;
@@ -224,6 +240,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     modelRef,
     modelAdapter,
     deploymentBinding,
+    keylessLoopback,
     deploymentFingerprint,
     infra,
     repos,
@@ -298,6 +315,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       gateway as never,
       registry,
       workspacePlacement,
+      scheduler as never,
     ),
   );
   const controlRegistry = Layer.provide(
@@ -336,6 +354,17 @@ export const assembleDaemonAndTransportLayers = (params: {
     TurnProfileResolverLive,
     Layer.mergeAll(toolCatalog as never, controlRegistry, repos as never),
   );
+  const finOpsDataDir =
+    primaryDatabaseFilename === ":memory:"
+      ? process.env.ARBOR_DATA_DIR !== undefined &&
+        process.env.ARBOR_DATA_DIR.length > 0
+        ? resolve(process.env.ARBOR_DATA_DIR)
+        : undefined
+      : dirname(resolve(primaryDatabaseFilename));
+  const finOpsBudgetRead = Layer.provide(
+    FinOpsBudgetReadPortLive(finOpsDataDir),
+    infra as never,
+  );
   const modelContext = Layer.provide(
     ModelContextLive,
     Layer.mergeAll(capability as never, skills as never),
@@ -367,7 +396,14 @@ export const assembleDaemonAndTransportLayers = (params: {
                 address && "path" in address ? address.path : undefined;
               return rootPath === undefined
                 ? []
-                : discoverProjectInstructionsFromRoot(rootPath);
+                : discoverProjectInstructionsFromRoot(rootPath, {
+                    ...(config.trustedWorkspaceRoots !== undefined
+                      ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+                      : {}),
+                    ...(config.trustRegistryPath !== undefined
+                      ? { trustRegistryPath: config.trustRegistryPath }
+                      : {}),
+                  });
             },
           });
         const reconciliationEscalationRecorder =
@@ -380,20 +416,28 @@ export const assembleDaemonAndTransportLayers = (params: {
             ids: yield* IdGenerator,
           });
         const resolveModelDecisionOptions = () => {
+          const isUnconfigured =
+            config.providerHotReload?.isUnconfigured?.() === true;
           const live = config.providerHotReload?.getActiveSelection?.();
           return makeModelDecisionServiceOptions({
-            secretRef:
-              live !== undefined
+            secretRef: isUnconfigured
+              ? undefined
+              : live !== undefined
                 ? live.secretRef
-                : (deploymentBinding?.deployment.secretRef ?? config.secretRef),
-            executionPolicyOverrides:
-              live !== undefined
+                : keylessLoopback === true
+                  ? undefined
+                  : (deploymentBinding?.deployment.secretRef ??
+                    config.secretRef),
+            executionPolicyOverrides: isUnconfigured
+              ? undefined
+              : live !== undefined
                 ? live.executionPolicyOverrides
                 : deploymentBinding?.deployment.executionPolicyOverrides,
-            providerRef:
-              live?.providerRef ??
-              deploymentBinding?.adapter.adapterId ??
-              config.provider?.adapterId,
+            providerRef: isUnconfigured
+              ? undefined
+              : (live?.providerRef ??
+                deploymentBinding?.adapter.adapterId ??
+                config.provider?.adapterId),
             protocolFamily:
               live?.protocolFamily ?? modelAdapter.profile.protocolFamily,
             onProviderProgress: publishConversationProgress,
@@ -417,6 +461,7 @@ export const assembleDaemonAndTransportLayers = (params: {
             providerRuntime as never,
             turnProfiles,
             capability as never,
+            finOpsBudgetRead as never,
             Layer.provide(ControlBasisResolverLive, repos as never),
             repos as never,
             workspaceKnowledge,
@@ -480,6 +525,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     reconciliation,
     projectResourceProfilePort,
     nativeSandboxProcessPort as never,
+    finOpsBudgetRead,
   );
   const recordEnvironmentChange = Layer.provide(
     RecordEnvironmentChangeLive,
@@ -525,6 +571,10 @@ export const assembleDaemonAndTransportLayers = (params: {
       sandboxAuthoritySnapshotLayer as never,
     ),
   );
+  const snapshotRetention = Layer.provide(
+    SnapshotRetentionLive(blobRoot),
+    coreAll,
+  );
   const productionDaemon = Layer.provide(
     ProductionDaemonServiceLive(
       buildDaemonServiceOptions(
@@ -532,13 +582,15 @@ export const assembleDaemonAndTransportLayers = (params: {
         deploymentBinding,
         deploymentFingerprint,
         modelRef,
+        primaryDatabaseFilename,
       ),
     ),
-    Layer.mergeAll(coreAll, t1Recovery, recordEnvironmentChange),
-  );
-  const snapshotRetention = Layer.provide(
-    SnapshotRetentionLive(blobRoot),
-    coreAll,
+    Layer.mergeAll(
+      coreAll,
+      t1Recovery,
+      recordEnvironmentChange,
+      snapshotRetention,
+    ),
   );
   const workspacePermissionService = Layer.provide(
     WorkspacePermissionServiceLive,

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import {
   NonEmptyTrimmedString,
   ProjectIdSchema,
+  ReasoningEffortSchema,
   StrictIsoTimestampSchema,
 } from "./schemas.js";
 
@@ -121,9 +122,7 @@ export const ProviderReasoningConfigSchema = Schema.Struct({
     "anthropic",
     "gemini",
   ]),
-  effort: Schema.optional(
-    Schema.Literals(["none", "low", "medium", "high", "xhigh"]),
-  ),
+  effort: Schema.optional(ReasoningEffortSchema),
   enabled: Schema.optional(Schema.Boolean),
 });
 export type ProviderReasoningConfigDto =

@@ -292,4 +292,41 @@ describe("native POSIX sandbox policy plans", () => {
       );
     expect(close).toHaveBeenCalledOnce();
   });
+
+  it("forwards executionId, executable, and args to networkBrokerFactory context", async () => {
+    const root = makeRoot();
+    let seenContext:
+      | {
+          readonly executionId: string;
+          readonly executable?: string;
+          readonly args?: ReadonlyArray<string>;
+        }
+      | undefined;
+    const provider = qualifiedLinuxProvider({
+      networkBrokerFactory: async (_policy, _protocol, context) => {
+        seenContext = context;
+        throw new Error("stop before launch");
+      },
+    });
+    const base = policyFor(root);
+    await Effect.runPromise(
+      provider.run({
+        policy: {
+          ...base,
+          networkPolicy: { version: 1, mode: "Enabled", destinations: [] },
+        },
+        handle: handleFor(root),
+        executable: "git",
+        args: ["fetch", "origin"],
+        cwd: { mount: "workspace", path: "work" },
+        timeoutMs: 5000,
+        ambientEnvironment: {},
+      }),
+    );
+    expect(seenContext).toEqual({
+      executionId: base.executionId,
+      executable: "git",
+      args: ["fetch", "origin"],
+    });
+  });
 });

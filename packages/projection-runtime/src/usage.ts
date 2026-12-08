@@ -55,10 +55,13 @@ export interface UsageDeps {
   >;
 }
 
-/** Parsed UsageReported facts (one settled turn). tokens = the sum of
- * every token count the provider reported (input + output + cache read
- * + cache write); turns = 1 per settled turn. cost: usage events carry
- * no canonical pricing source — the row renders `Unknown` (never `0`;
+/** Parsed UsageReported facts. tokens = the sum of every token count the
+ * provider reported (uncached input + output + cache read + cache write
+ * + reasoning — never double-counting cacheReadTokens); turns = 1 per
+ * settled turn. Token consumption from failed, retried, timed-out, or
+ * cancelled attempts that recorded UsageReported is retained even when
+ * settledAt is null. cost: usage events carry no canonical pricing source
+ * — rows with usage render `PricingUnavailable` (`Unknown`, never `0`;
  * P12 `04` TR-5; invariant 45 forbids any budget coupling). */
 export interface ParsedUsageTurn {
   readonly tokens: number;
@@ -67,41 +70,60 @@ export interface ParsedUsageTurn {
 }
 
 const numeric = (value: unknown): number =>
-  typeof value === "number" && Number.isFinite(value) ? value : 0;
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 
 export const parseUsageJson = (
   usageJson: string | null,
   settledAt: string | null,
 ): ParsedUsageTurn => {
-  if (usageJson === null || settledAt === null) {
+  if (usageJson === null) {
     return { tokens: 0, cost: unknownCostForTurns(0), settled: false };
   }
+  const settled = settledAt !== null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(usageJson);
   } catch {
-    return { tokens: 0, cost: unknownCostForTurns(1), settled: true };
+    return {
+      tokens: 0,
+      cost: unknownCostForTurns(settled ? 1 : 0),
+      settled,
+    };
   }
   if (typeof parsed !== "object" || parsed === null) {
-    return { tokens: 0, cost: unknownCostForTurns(1), settled: true };
+    return {
+      tokens: 0,
+      cost: unknownCostForTurns(settled ? 1 : 0),
+      settled,
+    };
   }
   const record = parsed as Record<string, unknown>;
   if (record._tag !== undefined && record._tag !== "UsageReported") {
-    return { tokens: 0, cost: unknownCostForTurns(1), settled: true };
+    return {
+      tokens: 0,
+      cost: unknownCostForTurns(settled ? 1 : 0),
+      settled,
+    };
   }
+  const tokens =
+    numeric(record.inputTokens) +
+    numeric(record.outputTokens) +
+    numeric(record.cacheReadTokens) +
+    numeric(record.cacheWriteTokens) +
+    numeric(record.reasoningTokens);
   return {
-    tokens:
-      numeric(record.inputTokens) +
-      numeric(record.outputTokens) +
-      numeric(record.cacheReadTokens) +
-      numeric(record.cacheWriteTokens),
-    cost: unknownCostForTurns(1),
-    settled: true,
+    tokens,
+    cost: unknownCostForTurns(settled || tokens > 0 ? 1 : 0),
+    settled,
   };
 };
 
-/** The single aggregation: per-workspace sums over settled turns. The
- * Tree view consumes this same function (no second derivation). */
+const unknownCostForSummary = (tokens: number, turns: number): UsageCost =>
+  unknownCostForTurns(turns > 0 || tokens > 0 ? 1 : 0);
+
+/** The single aggregation: per-workspace sums over settled turns plus
+ * token consumption recorded on non-settled attempts. The Tree view
+ * consumes this same function (no second derivation). */
 export const aggregateUsageByWorkspace = (
   turns: ReadonlyArray<UsageTurnFact>,
 ): ReadonlyMap<
@@ -118,7 +140,7 @@ export const aggregateUsageByWorkspace = (
   >();
   for (const turn of turns) {
     const parsed = parseUsageJson(turn.usageJson, turn.settledAt);
-    if (!parsed.settled) {
+    if (!parsed.settled && parsed.tokens === 0) {
       continue;
     }
     const current = sums.get(turn.workspaceId) ?? {
@@ -126,10 +148,12 @@ export const aggregateUsageByWorkspace = (
       cost: unknownCostForTurns(0),
       turns: 0,
     };
+    const nextTokens = current.tokens + parsed.tokens;
+    const nextTurns = current.turns + (parsed.settled ? 1 : 0);
     sums.set(turn.workspaceId, {
-      tokens: current.tokens + parsed.tokens,
-      cost: unknownCostForTurns(current.turns + 1),
-      turns: current.turns + 1,
+      tokens: nextTokens,
+      cost: unknownCostForSummary(nextTokens, nextTurns),
+      turns: nextTurns,
     });
   }
   return sums;
@@ -189,10 +213,12 @@ const subtreeSums = (
     };
     for (const child of childrenOf.get(workspaceId) ?? []) {
       const childSum = walk(child, nextSeen);
+      const nextTokens = total.tokens + childSum.tokens;
+      const nextTurns = total.turns + childSum.turns;
       total = {
-        tokens: total.tokens + childSum.tokens,
-        cost: unknownCostForTurns(total.turns + childSum.turns),
-        turns: total.turns + childSum.turns,
+        tokens: nextTokens,
+        cost: unknownCostForSummary(nextTokens, nextTurns),
+        turns: nextTurns,
       };
     }
     memo.set(workspaceId, total);
@@ -269,7 +295,7 @@ export const deriveUsageRows = (
       {
         workspaceId: root.workspaceId,
         tokens,
-        cost: unknownCostForTurns(turnCount),
+        cost: unknownCostForSummary(tokens, turnCount),
         turns: turnCount,
       },
     ];

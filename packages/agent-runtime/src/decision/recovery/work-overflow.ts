@@ -1,4 +1,5 @@
 import {
+  type ExecutionSettlement,
   providerTurnOverflowReplacementId as makeOverflowReplacementProviderTurnId,
   providerTurnNativeCompactionId,
   providerTurnSummaryCompactionId,
@@ -301,6 +302,57 @@ export const recoverWorkOverflow = (
           currentBindingFingerprint,
           overflow: recoveryState(),
         });
+      } else if (compactionReceipt._tag === "SettledFailure") {
+        if (
+          compactionReceipt.turn.providerTurnId !==
+            compactionLink.providerTurnId ||
+          compactionReceipt.turn.executionId !== input.execution.executionId ||
+          compactionReceipt.turn.sessionId !== input.execution.sessionId ||
+          compactionReceipt.turn.contextEpoch !== compactionLink.contextEpoch
+        ) {
+          return yield* Effect.fail<WorkOverflowError>({
+            _tag: "AgentLoopStepReplayBindingMismatch",
+          });
+        }
+        const settlement: ExecutionSettlement =
+          compactionReceipt.finishReason === "Cancelled"
+            ? {
+                _tag: "Interrupted",
+                result: {
+                  _tag: "ControlledInterruption",
+                  reason: "ProviderTurnSettled:Cancelled",
+                },
+              }
+            : {
+                _tag: "Failed",
+                failure: {
+                  _tag: "ExecutionFailure",
+                  reason: `ProviderTurnSettled:${compactionReceipt.finishReason}`,
+                },
+              };
+        if (activeLoopStep.state === "Prepared") {
+          yield* tx.transact(
+            loopSteps.transition(
+              {
+                identity: activeLoopStep.identity,
+                expectedRevision: activeLoopStep.revision,
+                expectedState: "Prepared",
+                next: {
+                  ...activeLoopStep,
+                  state: "SettlementProposed",
+                  settlement,
+                  revision: activeLoopStep.revision + 1,
+                  updatedAt: yield* now(),
+                },
+              },
+              loopStepFence,
+            ),
+          );
+        }
+        return {
+          _tag: "Complete" as const,
+          outcome: { _tag: "Settle" as const, settlement },
+        };
       } else {
         return yield* Effect.fail<WorkOverflowError>({
           _tag: "AgentLoopStepReplayBindingMismatch",

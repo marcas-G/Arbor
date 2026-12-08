@@ -117,18 +117,27 @@ export const makeSetWorkspacePermissionModeHandler = (
         projectModes.map((item) => [item.workspaceId, item]),
       );
       const currentRecord = modesByWs.get(payload.workspaceId);
-      const sandboxAuth =
-        dependencies.authorizations === undefined
-          ? Option.none()
-          : yield* dependencies.authorizations.findCurrent(
-              envelope.projectId,
-              payload.workspaceId,
-            );
-      const sandboxRevoked =
-        Option.isSome(sandboxAuth) && sandboxAuth.value.state === "Revoked";
+      const sandboxRevokedByWs = new Map<WorkspaceId, boolean>();
+      if (dependencies.authorizations !== undefined) {
+        for (const entry of lineageWorkspaces) {
+          const auth = yield* dependencies.authorizations.findCurrent(
+            envelope.projectId,
+            entry.workspaceId,
+          );
+          if (Option.isSome(auth) && auth.value.state === "Revoked") {
+            sandboxRevokedByWs.set(entry.workspaceId, true);
+          }
+        }
+      }
+      const anySandboxRevoked = lineageWorkspaces.some(
+        (entry) => sandboxRevokedByWs.get(entry.workspaceId) === true,
+      );
 
       const isHuman = isHumanOriginatedPrincipal(context.principal);
-      if ((currentRecord?.humanLocked === true || sandboxRevoked) && !isHuman) {
+      if (
+        (currentRecord?.humanLocked === true || anySandboxRevoked) &&
+        !isHuman
+      ) {
         return commandErr({
           _tag: "AuthorityDenied",
           reason:
@@ -147,8 +156,8 @@ export const makeSetWorkspacePermissionModeHandler = (
             ...(rec === undefined
               ? {}
               : { mode: rec.mode, humanLocked: rec.humanLocked }),
-            ...(entry.workspaceId === payload.workspaceId
-              ? { sandboxRevoked }
+            ...(sandboxRevokedByWs.get(entry.workspaceId) === true
+              ? { sandboxRevoked: true }
               : {}),
           };
         }),
@@ -214,9 +223,15 @@ export const makeSetWorkspacePermissionModeHandler = (
             ...(rec === undefined
               ? {}
               : { mode: rec.mode, humanLocked: rec.humanLocked }),
+            ...(sandboxRevokedByWs.get(entry.workspaceId) === true
+              ? { sandboxRevoked: true }
+              : {}),
           };
         }),
       });
+      const effectiveMode = anySandboxRevoked
+        ? ("Plan" as const)
+        : effectiveResolution.effectiveMode;
 
       const events: PendingDomainEvent[] = [
         {
@@ -242,7 +257,7 @@ export const makeSetWorkspacePermissionModeHandler = (
         result: {
           workspaceId: payload.workspaceId,
           permissionMode: next.value.mode,
-          effectiveMode: effectiveResolution.effectiveMode,
+          effectiveMode,
           humanLocked: next.value.humanLocked,
           revision: next.value.revision,
         },

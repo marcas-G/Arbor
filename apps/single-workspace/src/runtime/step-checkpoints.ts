@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto";
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  realpathSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type {
   ConversationBranchDto,
   IdeBridgeContextDto,
@@ -29,9 +35,72 @@ interface StoredCheckpoint {
   readonly snapshots: ReadonlyArray<StoredFileSnapshot>;
 }
 
-const isInsideRoot = (root: string, candidate: string): boolean => {
-  const rel = relative(resolve(root), resolve(candidate));
+const isSafeRelativePath = (rel: string): string | null => {
+  if (rel.length === 0 || rel.includes("\0")) return null;
+  const normalized = rel.replaceAll("\\", "/").replace(/^\/+/u, "");
+  if (normalized.length === 0) return null;
+  const segments = normalized.split("/");
+  if (
+    segments.some(
+      (segment) => segment.length === 0 || segment === "." || segment === "..",
+    )
+  ) {
+    return null;
+  }
+  return segments.join("/");
+};
+
+const isContainedStrict = (
+  rootReal: string,
+  candidateReal: string,
+): boolean => {
+  const rel = relative(rootReal, candidateReal);
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+};
+
+const hasSymlinkComponent = (rootReal: string, targetPath: string): boolean => {
+  const rel = relative(rootReal, targetPath);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return true;
+  let current = rootReal;
+  for (const segment of rel.split("/")) {
+    if (segment.length === 0) continue;
+    current = join(current, segment);
+    try {
+      const stat = lstatSync(current);
+      if (stat.isSymbolicLink()) return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        // Non-existent suffix is safe once existing ancestors were verified.
+        return false;
+      }
+      return true;
+    }
+  }
+  return false;
+};
+
+const readContainedRegularFile = (
+  rootReal: string,
+  fullPath: string,
+): Buffer | null => {
+  if (hasSymlinkComponent(rootReal, fullPath)) return null;
+  try {
+    const targetReal = realpathSync(fullPath);
+    if (!isContainedStrict(rootReal, targetReal)) return null;
+    const fd = openSync(
+      targetReal,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) return null;
+      return readFileSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
 };
 
 export interface WorkspaceCheckpointAndBridgeManager {
@@ -76,18 +145,30 @@ export const makeWorkspaceCheckpointAndBridgeManager =
       createCheckpoint: (input) => {
         const checkpointId = `chk_${randomUUID().slice(0, 12)}`;
         const snapshots: StoredFileSnapshot[] = [];
-        for (const rel of input.filePaths) {
-          const clean = rel.replace(/^\/+/u, "");
-          const full = resolve(input.workspaceRoot, clean);
-          if (!isInsideRoot(input.workspaceRoot, full)) continue;
-          if (existsSync(full)) {
-            snapshots.push({
-              relativePath: clean,
-              existed: true,
-              contentBase64: readFileSync(full).toString("base64"),
-            });
-          } else {
-            snapshots.push({ relativePath: clean, existed: false });
+        let rootReal: string | undefined;
+        try {
+          rootReal = realpathSync(input.workspaceRoot);
+        } catch {
+          rootReal = undefined;
+        }
+        if (rootReal !== undefined) {
+          for (const rel of input.filePaths) {
+            const clean = isSafeRelativePath(rel);
+            if (clean === null) continue;
+            const full = resolve(rootReal, clean);
+            if (!isContainedStrict(rootReal, full)) continue;
+            if (hasSymlinkComponent(rootReal, full)) continue;
+            if (existsSync(full)) {
+              const bytes = readContainedRegularFile(rootReal, full);
+              if (bytes === null) continue;
+              snapshots.push({
+                relativePath: clean,
+                existed: true,
+                contentBase64: bytes.toString("base64"),
+              });
+            } else {
+              snapshots.push({ relativePath: clean, existed: false });
+            }
           }
         }
         const dto: StepCheckpointDto = {
@@ -116,17 +197,69 @@ export const makeWorkspaceCheckpointAndBridgeManager =
         ) {
           return { restored: false, restoredFiles: [] };
         }
+        let rootReal: string;
+        try {
+          rootReal = realpathSync(input.workspaceRoot);
+        } catch {
+          return { restored: false, restoredFiles: [] };
+        }
         const restoredFiles: string[] = [];
         for (const snap of stored.snapshots) {
-          const full = resolve(input.workspaceRoot, snap.relativePath);
-          if (!isInsideRoot(input.workspaceRoot, full)) continue;
+          const clean = isSafeRelativePath(snap.relativePath);
+          if (clean === null) continue;
+          const full = resolve(rootReal, clean);
+          if (!isContainedStrict(rootReal, full)) continue;
+          if (hasSymlinkComponent(rootReal, full)) continue;
           if (snap.existed && snap.contentBase64 !== undefined) {
-            mkdirSync(dirname(full), { recursive: true });
-            writeFileSync(full, Buffer.from(snap.contentBase64, "base64"));
-            restoredFiles.push(snap.relativePath);
-          } else if (!snap.existed && existsSync(full)) {
-            unlinkSync(full);
-            restoredFiles.push(snap.relativePath);
+            const parentDir = dirname(full);
+            mkdirSync(parentDir, { recursive: true });
+            let parentReal: string;
+            try {
+              parentReal = realpathSync(parentDir);
+            } catch {
+              continue;
+            }
+            if (
+              parentReal !== rootReal &&
+              !isContainedStrict(rootReal, parentReal)
+            ) {
+              continue;
+            }
+            try {
+              const existingStat = lstatSync(full);
+              if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
+                continue;
+              }
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+                continue;
+              }
+            }
+            const fd = openSync(
+              full,
+              constants.O_WRONLY |
+                constants.O_CREAT |
+                constants.O_TRUNC |
+                (constants.O_NOFOLLOW ?? 0),
+              0o644,
+            );
+            try {
+              writeFileSync(fd, Buffer.from(snap.contentBase64, "base64"));
+            } finally {
+              closeSync(fd);
+            }
+            restoredFiles.push(clean);
+          } else if (!snap.existed) {
+            try {
+              const stat = lstatSync(full);
+              if (stat.isSymbolicLink() || !stat.isFile()) continue;
+              const targetReal = realpathSync(full);
+              if (!isContainedStrict(rootReal, targetReal)) continue;
+              unlinkSync(targetReal);
+              restoredFiles.push(clean);
+            } catch {
+              // Ignore missing or unsafe targets
+            }
           }
         }
         return { restored: true, restoredFiles };

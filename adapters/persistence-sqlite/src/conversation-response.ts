@@ -254,9 +254,13 @@ export const ConversationResponseJobStoreLive = Layer.effect(
           const rows = yield* sql
             .unsafe<JobRow>(
               `SELECT ${JOB_COLUMNS} FROM conversation_response_jobs
-               WHERE active_execution_id = ? OR response_execution_id = ?
+                WHERE active_execution_id = ?
+               UNION ALL
+               SELECT ${JOB_COLUMNS} FROM conversation_response_jobs
+                WHERE response_execution_id = ?
+                  AND (active_execution_id IS NULL OR active_execution_id <> ?)
                LIMIT 1`,
-              [executionId, executionId],
+              [executionId, executionId, executionId],
             )
             .pipe(Effect.mapError(jobStoreError));
           return rows[0] === undefined

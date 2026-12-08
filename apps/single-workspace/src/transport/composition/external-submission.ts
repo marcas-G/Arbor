@@ -65,7 +65,7 @@ import {
 } from "../errors.js";
 import {
   type AuthorityInputsServices,
-  makeRepositoryInputsLoader,
+  makeFallibleRepositoryInputsLoader,
   payloadRecord,
   payloadString,
 } from "./repository-inputs-loader.js";
@@ -77,12 +77,12 @@ export interface ExternalSubmissionDeps {
   readonly registry: CommandHandlerRegistryService;
   readonly loadInputs: (
     envelope: DecodedExternalCommandEnvelope,
-  ) => Effect.Effect<AuthorityInputs, never>;
+  ) => Effect.Effect<AuthorityInputs, unknown>;
   /** Read-only active-main selector used only after the Gateway's advisory
    * receipt miss for Critical Steer preparation. */
   readonly findActiveMainByWorkspace?: (
     workspaceId: WorkspaceId,
-  ) => Effect.Effect<CriticalSteerActiveMain | null, never>;
+  ) => Effect.Effect<CriticalSteerActiveMain | null, unknown>;
   readonly afterCommitted?: (
     envelope: DecodedExternalCommandEnvelope,
   ) => Effect.Effect<void, unknown>;
@@ -165,7 +165,17 @@ const makePrepareCriticalSteerStop = (
             if (findActiveMain === undefined) {
               return { _tag: "Unavailable" } satisfies CriticalSteerPreparation;
             }
-            activeMain = yield* findActiveMain(payload.workspaceId);
+            const foundMain = yield* Effect.match(
+              findActiveMain(payload.workspaceId),
+              {
+                onFailure: () => ({ _tag: "unavailable" as const }),
+                onSuccess: (value) => ({ _tag: "ok" as const, value }),
+              },
+            );
+            if (foundMain._tag === "unavailable") {
+              return { _tag: "Unavailable" } satisfies CriticalSteerPreparation;
+            }
+            activeMain = foundMain.value;
           }
           if (activeMain === null || activeMain === undefined) {
             return { _tag: "NoActiveMain" } satisfies CriticalSteerPreparation;
@@ -332,7 +342,14 @@ export const makeExternalSubmission = (
           authorityDeniedProblem(`UnsupportedOrigin:${envelope.commandType}`),
         );
       }
-      const inputs = yield* deps.loadInputs(envelope);
+      const inputsLoaded = yield* Effect.match(deps.loadInputs(envelope), {
+        onFailure: (error) => ({ _tag: "failure" as const, error }),
+        onSuccess: (inputs) => ({ _tag: "ok" as const, inputs }),
+      });
+      if (inputsLoaded._tag === "failure") {
+        return failureResponse(problemFromCommandFailure(inputsLoaded.error));
+      }
+      const inputs = inputsLoaded.inputs;
       const prepareCriticalSteerStop = makePrepareCriticalSteerStop(
         deps,
         principal,
@@ -468,7 +485,7 @@ export const makeExternalSubmissionFromServices = (
     const resolver = yield* AuthorityResolverPort;
     const gateway = yield* CommandGateway;
     const registry = yield* CommandHandlerRegistry;
-    const loadInputs = yield* makeRepositoryInputsLoader(
+    const loadInputs = yield* makeFallibleRepositoryInputsLoader(
       governance,
       sandboxPolicyGrantIssuerConfigSnapshot,
     );
@@ -485,7 +502,6 @@ export const makeExternalSubmissionFromServices = (
               }
             : null,
         ),
-        Effect.orDie,
       );
     const afterGatewayCommitBeforeCreateProjectActivation =
       postCommitBeforeActivationProbe === undefined
@@ -695,6 +711,11 @@ export const makeExternalSubmissionFromServices = (
                 work.value.workspaceId,
               ),
             );
+            const expectedRevision = Number(payload.expectedWorkRevision);
+            const entryKey =
+              work.value.revision === expectedRevision
+                ? `steer:${workId}:${work.value.revision}:${envelope.commandId}`
+                : `steer:${workId}:${work.value.revision}`;
             yield* deliverWakeSignal(
               {
                 workspaceId: work.value.workspaceId,
@@ -702,7 +723,7 @@ export const makeExternalSubmissionFromServices = (
                 detail: {
                   inboxSequence: sequence,
                   workId,
-                  entryKey: `steer:${workId}:${Number(payload.expectedWorkRevision) + 1}`,
+                  entryKey,
                 },
               },
               {

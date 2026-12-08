@@ -234,7 +234,13 @@ const MARKDOWN_COMPONENTS: Components = {
         language === "svg" ||
         language === "math"
       ) {
-        return <RichArtifactPreview language={language} code={rawCode} />;
+        return (
+          <RichArtifactPreview
+            key={`${language}:${rawCode}`}
+            language={language}
+            code={rawCode}
+          />
+        );
       }
       return (
         <Suspense fallback={<CodeBlockFallback code={rawCode} />}>

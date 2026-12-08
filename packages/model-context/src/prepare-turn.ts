@@ -13,6 +13,7 @@ import {
   type PortableInputItem,
   type PortableLegacyMessage,
   type ProjectInstructionDocument,
+  type ReasoningEffortLevel,
   type SkillRef,
   SkillRegistry,
   type SkillRegistryError,
@@ -115,6 +116,8 @@ export interface PrepareTurnInput {
    * compiled instructions carry the resolved text instead of the bare
    * reference (P3 `05` compile semantics). */
   readonly instructionContents?: ReadonlyMap<string, string>;
+  /** Optional per-turn reasoning effort override (R3.4). */
+  readonly reasoningEffort?: ReasoningEffortLevel;
   /** Optional real-usage calibration evidence from a prior provider turn. */
   readonly budgetCalibration?: {
     readonly providerObservedTokens?: number;
@@ -274,6 +277,7 @@ export const ModelContextLive: Layer.Layer<
         const fixedTokens = resolveBudgetEvidence({
           modelEstimate: estimatedFixedTokens,
           fallbackText: "",
+          calibrationFactor,
         }).tokens;
         const planned = planContext(input.contextFragments, {
           modelWindow: availableTokens - fixedTokens,
@@ -308,6 +312,7 @@ export const ModelContextLive: Layer.Layer<
               inputItems,
               tools,
               controlTools,
+              calibrationFactor,
             });
             if (minimalFixedTokens + hardTokens <= availableTokens) {
               return {
@@ -328,6 +333,12 @@ export const ModelContextLive: Layer.Layer<
             reason: "BudgetPressure",
           } as TurnPreparation;
         }
+
+        const selectedContextTokens = planned.selected.reduce(
+          (sum, fragment) => sum + Math.max(0, fragment.tokens),
+          0,
+        );
+        const estimatedInputTokens = fixedTokens + selectedContextTokens;
 
         const compiled = compileTurn({
           plan: {
@@ -389,7 +400,17 @@ export const ModelContextLive: Layer.Layer<
           ...(input.stepContext === undefined
             ? {}
             : { stepContext: input.stepContext }),
-          estimatedInputTokens: fixedTokens,
+          ...(input.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: input.reasoningEffort }),
+          estimatedInputTokens,
+          calibrationFactor,
+          ...(input.compressibleInputItemIndexes === undefined
+            ? {}
+            : {
+                compressibleInputItemIndexes:
+                  input.compressibleInputItemIndexes,
+              }),
         });
         return { _tag: "Ready", turn: compiled } as TurnPreparation;
       }).pipe(

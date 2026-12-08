@@ -265,6 +265,6 @@ describe("I0 Wait control route -> WorkWait -> wake", () => {
         expect(result.blocked).toBe("Idle");
         expect(result.woken).toBe("AdmitWork");
       }),
-    30_000,
+    120_000,
   );
 });

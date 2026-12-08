@@ -552,7 +552,14 @@ describe("SteerWorkForm", () => {
     expect(payloadOf(envelope)).toEqual({
       workId: "wrk_9",
       workspaceId: "ws_9",
-      steer: { severity: "Normal", guidance: "先完成大纲再动笔" },
+      steer: {
+        severity: "Normal",
+        urgency: "Normal",
+        operation: {
+          kind: "DirectionGuidance",
+          guidance: "先完成大纲再动笔",
+        },
+      },
       expectedWorkRevision: serverSuppliedWorkRevision,
       provenance: { source: "HumanInput" },
     });
@@ -580,7 +587,14 @@ describe("SteerWorkForm", () => {
     expect(payloadOf(readCall(fetchMock).envelope)).toEqual({
       workId: "wrk_9",
       workspaceId: "ws_9",
-      steer: { severity: "Critical", guidance: "立即停止扩写，回到主题" },
+      steer: {
+        severity: "Critical",
+        urgency: "Critical",
+        operation: {
+          kind: "DirectionGuidance",
+          guidance: "立即停止扩写，回到主题",
+        },
+      },
       expectedWorkRevision: serverSuppliedWorkRevision,
       provenance: { source: "HumanInput" },
     });
@@ -669,7 +683,6 @@ describe("StopExecutionForm", () => {
     expect(envelope.commandType).toBe("StopExecution");
     expect(payloadOf(envelope)).toEqual({
       executionId: "exe_42",
-      reason: "human-emergency-stop",
     });
   });
 

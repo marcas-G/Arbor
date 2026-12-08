@@ -26,6 +26,7 @@ import type { RegisteredCommandType } from "./types.js";
 const stringArray = array(string);
 const workRevision = integer;
 const revision = integer;
+const reasoningEffort = enumRule("none", "low", "medium", "high", "xhigh");
 const sessionPrimary = object({
   sessionId: id("SessionId"),
   contextEpoch: integer,
@@ -550,6 +551,7 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
         parentWorkspaceId: id("WorkspaceId"),
       }),
     }),
+    reasoningEffort: optional(reasoningEffort),
   }),
   CancelWork: object({
     workId: id("WorkId"),
@@ -563,6 +565,7 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
         parentWorkspaceId: id("WorkspaceId"),
       }),
     }),
+    reasoningEffort: optional(reasoningEffort),
   }),
   AcceptWorkOutcome: object({
     acceptanceId: id("AcceptanceId"),
@@ -716,6 +719,7 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
     messageId: id("MessageId"),
     targetWorkspaceId: id("WorkspaceId"),
     bodyRef: string,
+    reasoningEffort: optional(reasoningEffort),
   }),
   ResumeConversationResponse: object({
     messageId: id("MessageId"),

@@ -22,6 +22,7 @@ type WorkReadmissionGateInput = Parameters<
 import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { chunkSqlParams } from "../client.js";
 import { repositoryFailure } from "../repository-error.js";
 import {
   areAllInvocationRefsResolvedForReadmission,
@@ -38,6 +39,7 @@ import {
   type FactRow,
   type IntegrityMaker,
   isFailureCode,
+  isTurnBudgetHandoff,
   outcomeUnknown,
   record,
   runtimeSafetyStop,
@@ -166,6 +168,8 @@ export const findSandboxUnavailableBlockingSource = (
     return Option.none();
   });
 
+const MAX_TURN_BUDGET_HANDOFFS_PER_REVISION = 5;
+
 const collectSettlementCandidates = (
   input: WorkReadmissionGateInput,
   executions: ReadonlyArray<ExecutionRow>,
@@ -173,6 +177,7 @@ const collectSettlementCandidates = (
   candidates: Array<Candidate>,
 ): Effect.Effect<void, ReadmissionGateFailure> =>
   Effect.gen(function* () {
+    const handoffExecutions: Array<ExecutionRow> = [];
     for (const execution of executions) {
       if (
         execution.workspace_id !== input.workspaceId ||
@@ -187,6 +192,15 @@ const collectSettlementCandidates = (
               executionId: execution.execution_id as ExecutionId,
               kind: "RuntimeSafetyStopSettlement",
             });
+          } else if (isTurnBudgetHandoff(execution)) {
+            const decoded = exactEpisode(execution);
+            if (
+              decoded.episode?._tag === "WorkEpisode" &&
+              decoded.episode.workId === input.workId &&
+              decoded.episode.targetWorkRevision === input.workRevision
+            ) {
+              handoffExecutions.push(execution);
+            }
           }
         } catch {
           return yield* Effect.fail(
@@ -231,6 +245,15 @@ const collectSettlementCandidates = (
             ),
           );
         }
+      }
+    }
+    if (handoffExecutions.length > MAX_TURN_BUDGET_HANDOFFS_PER_REVISION) {
+      const latest = handoffExecutions.at(-1);
+      if (latest !== undefined) {
+        candidates.push({
+          executionId: latest.execution_id as ExecutionId,
+          kind: "RuntimeSafetyStopSettlement",
+        });
       }
     }
   });
@@ -327,10 +350,53 @@ const collectReconciliationEventCandidates = (
   candidates: Array<Candidate>,
 ): Effect.Effect<void, ReadmissionGateFailure> =>
   Effect.gen(function* () {
+    const executionScopeCache = new Map<string, ExecutionScopeRow | null>();
+    const missingExecutionIds = new Set<string>();
+    for (const event of events) {
+      if (
+        event.event_type !== "ReconciliationEscalated" ||
+        event.project_id !== input.projectId
+      ) {
+        continue;
+      }
+      if (!executionsById.has(event.aggregate_ref)) {
+        missingExecutionIds.add(event.aggregate_ref);
+      }
+      try {
+        const parsed = record(decodeJson(event.payload_json));
+        if (
+          typeof parsed?.executionId === "string" &&
+          !executionsById.has(parsed.executionId)
+        ) {
+          missingExecutionIds.add(parsed.executionId);
+        }
+      } catch {
+        // Malformed payload handled per-event below.
+      }
+    }
+    for (const chunk of chunkSqlParams([...missingExecutionIds])) {
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = yield* run(
+        sql.unsafe<ExecutionScopeRow>(
+          `SELECT execution_id, project_id, workspace_id
+             FROM executions WHERE execution_id IN (${placeholders})`,
+          chunk,
+        ),
+      );
+      for (const id of chunk) {
+        executionScopeCache.set(id, null);
+      }
+      for (const row of rows) {
+        executionScopeCache.set(row.execution_id, row);
+      }
+    }
     const findExecutionScope = (executionId: string) =>
       Effect.gen(function* () {
         const known = executionsById.get(executionId);
         if (known !== undefined) return known;
+        if (executionScopeCache.has(executionId)) {
+          return executionScopeCache.get(executionId) ?? null;
+        }
         const rows = yield* run(
           sql.unsafe<ExecutionScopeRow>(
             `SELECT execution_id, project_id, workspace_id
@@ -338,7 +404,9 @@ const collectReconciliationEventCandidates = (
             [executionId],
           ),
         );
-        return rows[0] ?? null;
+        const found = rows[0] ?? null;
+        executionScopeCache.set(executionId, found);
+        return found;
       });
     for (const event of events) {
       if (
@@ -529,10 +597,18 @@ export const findFactOrEventBlockingSource = (
         `SELECT event_id, project_id, event_type, event_version,
                 aggregate_ref, correlation_ref, payload_json
            FROM domain_events
-          WHERE event_type IN ('DeliverReplayEscalated',
+          WHERE project_id = ?
+            AND event_type IN ('DeliverReplayEscalated',
                                'AssignWorkTargetBindingEscalated',
                                'ReconciliationEscalated')
-            AND (project_id = ? OR aggregate_ref = ?)
+         UNION
+         SELECT event_id, project_id, event_type, event_version,
+                aggregate_ref, correlation_ref, payload_json
+           FROM domain_events
+          WHERE aggregate_ref = ?
+            AND event_type IN ('DeliverReplayEscalated',
+                               'AssignWorkTargetBindingEscalated',
+                               'ReconciliationEscalated')
           ORDER BY event_id`,
         [input.projectId, input.workspaceId],
       ),
@@ -606,10 +682,40 @@ export const findFactOrEventBlockingSource = (
       }
       return false;
     };
-    const seen = new Set<string>();
-    for (const candidate of candidates.filter(
+    const unresolvedCandidates = candidates.filter(
       (candidate) => !isCandidateResolvedByAction(candidate),
-    )) {
+    );
+    const workIdsToLoad = new Set<string>();
+    for (const candidate of unresolvedCandidates) {
+      const execution = executionsById.get(candidate.executionId);
+      if (execution === undefined || execution.episode_json === null) continue;
+      try {
+        const decoded = exactEpisode(execution);
+        if (
+          decoded.episode?._tag === "WorkEpisode" &&
+          typeof decoded.episode.workId === "string"
+        ) {
+          workIdsToLoad.add(decoded.episode.workId);
+        }
+      } catch {
+        // Episode validation failures are surfaced deterministically in loop below.
+      }
+    }
+    const worksById = new Map<string, TargetRow>();
+    for (const chunk of chunkSqlParams([...workIdsToLoad])) {
+      const placeholders = chunk.map(() => "?").join(",");
+      const workRows = yield* run(
+        sql.unsafe<TargetRow>(
+          `SELECT work_id, project_id, workspace_id, revision FROM works WHERE work_id IN (${placeholders})`,
+          chunk,
+        ),
+      );
+      for (const workRow of workRows) {
+        worksById.set(workRow.work_id, workRow);
+      }
+    }
+    const seen = new Set<string>();
+    for (const candidate of unresolvedCandidates) {
       const candidateKey = `${candidate.executionId}:${candidate.kind}:${candidate.event?.event_id ?? candidate.fact?.attention_fact_id ?? "settlement"}`;
       if (seen.has(candidateKey)) continue;
       seen.add(candidateKey);
@@ -669,13 +775,7 @@ export const findFactOrEventBlockingSource = (
           ),
         );
       }
-      const sourceWorkRows = yield* run(
-        sql.unsafe<TargetRow>(
-          "SELECT work_id, project_id, workspace_id, revision FROM works WHERE work_id = ?",
-          [decoded.episode.workId],
-        ),
-      );
-      const sourceWork = sourceWorkRows[0];
+      const sourceWork = worksById.get(decoded.episode.workId);
       if (sourceWork === undefined) {
         return yield* Effect.fail(
           makeIntegrity("WorkMissing", candidate.executionId, candidate.kind),

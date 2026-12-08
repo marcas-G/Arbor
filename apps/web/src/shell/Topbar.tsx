@@ -71,7 +71,10 @@ export function Topbar({
   const activeWorkbenchNode = (() => {
     const nodes = treeData?.nodes ?? [];
     if (nodes.length === 0) return undefined;
-    const targetId = studio.streamWorkspaceId ?? studio.inspectedWorkspaceId;
+    const targetId =
+      studio.studioMode === "graph"
+        ? (studio.inspectedWorkspaceId ?? studio.streamWorkspaceId)
+        : studio.streamWorkspaceId;
     if (targetId !== null) {
       const found = nodes.find((node) => node.workspaceId === targetId);
       if (found !== undefined) return found;

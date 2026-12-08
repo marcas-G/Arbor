@@ -59,6 +59,17 @@ export const sandboxPathSegments = (path: string): string[] => {
   return segments;
 };
 
+export const assertWritableTargetNotGit = (
+  path: string,
+  toolName = "write",
+): ReadonlyArray<string> => {
+  const segments = sandboxPathSegments(path);
+  if (segments.length === 0 || segments.includes(".git")) {
+    throw new Error(`protected ${toolName} target`);
+  }
+  return segments;
+};
+
 export const withSandboxDirectory = <A>(
   sandbox: SandboxHandle,
   mount: string,

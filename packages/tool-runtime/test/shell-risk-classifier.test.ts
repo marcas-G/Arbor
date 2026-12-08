@@ -162,4 +162,62 @@ describe("shell risk classifier", () => {
       classifyShellCommand("git status --short", { mode: "Plan" }).decision,
     ).toBe("Deny");
   });
+
+  it("R1.2a: gates commands with dangerous git/npm/python/rust/node env overrides under Ask", () => {
+    for (const command of [
+      "GIT_CONFIG_COUNT=1 git status",
+      "GIT_CONFIG_KEY_0=core.fsmonitor git status",
+      "GIT_CONFIG_VALUE_0=evil git status",
+      "GIT_CONFIG_PARAMETERS='core.pager=id' git log",
+      "GIT_PAGER=evil git log",
+      "GIT_ASKPASS=/tmp/ask.sh git status",
+      "GIT_SSH=/tmp/ssh.sh git status",
+      "GIT_SSH_COMMAND='id' git status",
+      "GIT_EXTERNAL_DIFF=/tmp/diff.sh git diff",
+      "GIT_EXEC_PATH=/tmp/git git status",
+      "GIT_TEMPLATE_DIR=/tmp/tpl git status",
+      "NPM_CONFIG_SCRIPT_SHELL=/bin/sh npm test",
+      "PYTHONSTARTUP=/tmp/start.py pytest",
+      "RUSTC_WRAPPER=/tmp/wrap.sh cargo test",
+      "NODE_OPTIONS=--require=/tmp/hook.js vitest",
+      "PERL5OPT=-e git status",
+      "RUBYOPT=-r git status",
+    ]) {
+      expect(
+        classifyShellCommand(command, { mode: "Ask" }).decision,
+        command,
+      ).toBe("RequireApproval");
+    }
+  });
+
+  it("R1.2a: blocks node --test approval bypass when eval/print/preload flags are present", () => {
+    expect(classifyShellCommand("node --test", { mode: "Ask" }).decision).toBe(
+      "Allow",
+    );
+    expect(
+      classifyShellCommand("node --test test/foo.test.js", { mode: "Ask" })
+        .decision,
+    ).toBe("Allow");
+
+    for (const command of [
+      'node --test -e "console.log(1)"',
+      'node --test --eval="console.log(1)"',
+      'node --test -p "1+1"',
+      'node --test --print "1+1"',
+      "node --test --import=./evil.mjs",
+      "node --test --import ./evil.mjs",
+      "node --test -r ./evil.cjs",
+      "node --test --require=./evil.cjs",
+      "node --test --loader=./evil.mjs",
+      "node --test --experimental-loader ./evil.mjs",
+      "node --test -pe 1",
+      'node -e "console.log(1)" --test',
+      "node --test -",
+    ]) {
+      expect(
+        classifyShellCommand(command, { mode: "Ask" }).decision,
+        command,
+      ).toBe("RequireApproval");
+    }
+  });
 });

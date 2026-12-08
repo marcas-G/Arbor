@@ -4,13 +4,13 @@ import {
   constants,
   existsSync,
   fstatSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -33,7 +33,20 @@ import {
   type WorkspaceFileTreeResponse,
 } from "@arbor/api-contracts";
 import { Schema } from "effect";
-import { readJsonBody, sendJson, type V1TransportConfig } from "./v1-routes.js";
+import { makeProblem } from "./errors.js";
+import {
+  allowedMethodsForKnownV1Path,
+  SECURITY_RESPONSE_HEADERS,
+  sendMethodNotAllowed,
+} from "./http-standards.js";
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  readStrictJsonBody,
+  safeDecodePathSegment,
+  sendJson,
+  sendProblem,
+  type V1TransportConfig,
+} from "./v1-transport-common.js";
 import {
   handleWorkspaceActivationSubRoute,
   resolveWorkspaceHostRoot,
@@ -95,13 +108,23 @@ const blobDirOf = (config: V1TransportConfig): string =>
     ? resolve(config.blobRoot)
     : join(dataDirOf(config), ".blobs");
 
+const truncateUtf8Bytes = (input: string, maxBytes: number): string => {
+  const buf = Buffer.from(input, "utf8");
+  if (buf.byteLength <= maxBytes) return input;
+  let end = maxBytes;
+  while (end > 0 && ((buf[end] ?? 0) & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return buf.subarray(0, end).toString("utf8");
+};
+
 /** Pure-JS POSIX ustar tar builder + gzip compression (zero child_process). */
 export const createTarGzBuffer = (
   entries: ReadonlyArray<{ readonly name: string; readonly content: Buffer }>,
 ): Buffer => {
   const chunks: Buffer[] = [];
   for (const entry of entries) {
-    const cleanName = entry.name.replace(/^\/+/u, "").slice(0, 99);
+    const cleanName = truncateUtf8Bytes(entry.name.replace(/^\/+/u, ""), 99);
     const header = Buffer.alloc(512, 0);
     header.write(cleanName, 0, "utf8");
     header.write("0000644\0", 100, "ascii");
@@ -139,17 +162,23 @@ export const listWorkspaceDirectory = (
   workspaceRoot: string,
   relPath: string,
 ): ReadonlyArray<WorkspaceFileTreeEntry> => {
-  if (!existsSync(workspaceRoot)) return [];
+  if (isForbiddenPathSegment(relPath) || !existsSync(workspaceRoot)) return [];
   const rootReal = realpathSync(workspaceRoot);
   const target = relPath.length > 0 ? resolve(rootReal, relPath) : rootReal;
   if (!existsSync(target)) return [];
+  try {
+    if (lstatSync(target).isSymbolicLink()) return [];
+  } catch {
+    return [];
+  }
   const targetReal = realpathSync(target);
   if (!isWithinRoot(rootReal, targetReal)) return [];
   const entries = readdirSync(targetReal, { withFileTypes: true })
     .filter(
       (entry) =>
         !entry.isSymbolicLink() &&
-        !(entry.isDirectory() && IGNORED_TREE_DIRS.has(entry.name)),
+        !(entry.isDirectory() && IGNORED_TREE_DIRS.has(entry.name)) &&
+        entry.name !== ".git",
     )
     .sort((a, b) => {
       if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
@@ -163,7 +192,12 @@ export const listWorkspaceDirectory = (
     }
     let byteSize: number | undefined;
     try {
-      byteSize = statSync(full).size;
+      const st = lstatSync(full);
+      if (!st.isFile() || st.isSymbolicLink()) {
+        byteSize = undefined;
+      } else {
+        byteSize = st.size;
+      }
     } catch {
       byteSize = undefined;
     }
@@ -174,6 +208,34 @@ export const listWorkspaceDirectory = (
       ...(byteSize !== undefined ? { byteSize } : {}),
     };
   });
+};
+
+const readBoundedRegularFile = (
+  targetPath: string,
+  maxBytes?: number,
+): { readonly bytes: Buffer; readonly byteSize: number } | null => {
+  let fd: number;
+  try {
+    fd = openSync(
+      targetPath,
+      constants.O_RDONLY |
+        (constants.O_NONBLOCK ?? 0) |
+        (constants.O_NOFOLLOW ?? 0),
+    );
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return null;
+    if (maxBytes !== undefined && stat.size > maxBytes) {
+      return null;
+    }
+    const raw = readFileSync(fd);
+    return { bytes: raw, byteSize: raw.byteLength };
+  } finally {
+    closeSync(fd);
+  }
 };
 
 export const readWorkspaceFileForViewer = (
@@ -191,35 +253,35 @@ export const readWorkspaceFileForViewer = (
   const rootReal = realpathSync(workspaceRoot);
   const target = resolve(rootReal, relPath);
   if (!existsSync(target)) return null;
+  try {
+    if (lstatSync(target).isSymbolicLink()) return null;
+  } catch {
+    return null;
+  }
   const targetReal = realpathSync(target);
   if (!isWithinRoot(rootReal, targetReal)) return null;
+  const relReal = relative(rootReal, targetReal).replaceAll("\\", "/");
+  if (isForbiddenPathSegment(relReal)) return null;
 
-  const fd = openSync(
-    targetReal,
-    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
-  );
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile()) return null;
-    const raw = readFileSync(fd);
-    const ext = extname(targetReal).toLowerCase();
-    const mediaType = MIME_BY_EXT[ext] ?? "text/plain; charset=utf-8";
-    const isBinary =
-      mediaType.startsWith("image/") || mediaType === "application/pdf";
-    const truncated = raw.byteLength > MAX_VIEWER_BYTES;
-    const slice = truncated ? raw.subarray(0, MAX_VIEWER_BYTES) : raw;
-    return {
-      workspaceId,
-      path: relative(rootReal, targetReal).replaceAll("\\", "/"),
-      mediaType,
-      byteSize: raw.byteLength,
-      truncated,
-      encoding: isBinary ? "base64" : "utf8",
-      content: isBinary ? slice.toString("base64") : slice.toString("utf8"),
-    };
-  } finally {
-    closeSync(fd);
-  }
+  const read = readBoundedRegularFile(targetReal);
+  if (read === null) return null;
+  const ext = extname(targetReal).toLowerCase();
+  const mediaType = MIME_BY_EXT[ext] ?? "text/plain; charset=utf-8";
+  const isBinary =
+    mediaType.startsWith("image/") || mediaType === "application/pdf";
+  const truncated = read.byteSize > MAX_VIEWER_BYTES;
+  const slice = truncated
+    ? read.bytes.subarray(0, MAX_VIEWER_BYTES)
+    : read.bytes;
+  return {
+    workspaceId,
+    path: relReal,
+    mediaType,
+    byteSize: read.byteSize,
+    truncated,
+    encoding: isBinary ? "base64" : "utf8",
+    content: isBinary ? slice.toString("base64") : slice.toString("utf8"),
+  };
 };
 
 export const storeUploadedAttachment = (
@@ -379,16 +441,22 @@ export const handleWorkspaceFilesFinOpsRoute = async (
       sendJson(response, 200, { ok: true, status: 200, body: store.read() });
       return true;
     }
-    if (method === "POST") {
-      const body = await readJsonBody(request);
+    if (method === "POST" || method === "PUT") {
+      const read = await readStrictJsonBody(
+        request,
+        response,
+        DEFAULT_MAX_BODY_BYTES,
+        { requireObject: true },
+      );
+      if (!read.ok) return true;
       const decoded = Schema.decodeUnknownOption(UpsertFinOpsBudgetInputSchema)(
-        body,
+        read.body,
       );
       if (decoded._tag === "None") {
-        sendJson(response, 400, {
-          ok: false,
-          problem: { code: "finops/invalid-input" },
-        });
+        sendProblem(
+          response,
+          makeProblem("finops/invalid-input", "validation", "non-retryable"),
+        );
         return true;
       }
       sendJson(response, 200, {
@@ -398,15 +466,30 @@ export const handleWorkspaceFilesFinOpsRoute = async (
       });
       return true;
     }
-    sendJson(response, 405, { ok: false });
+    sendMethodNotAllowed(response, ["GET", "POST", "PUT"]);
     return true;
   }
 
   const v1Match = /^\/api\/v1\/workspaces\/([^/]+)\/(.+)$/u.exec(path);
-  const workspaceId =
-    v1Match !== null
-      ? decodeURIComponent(v1Match[1] ?? "")
-      : (parsedUrl.searchParams.get("workspaceId") ?? "").trim();
+  let workspaceId = "";
+  if (v1Match !== null) {
+    const decodedWs = safeDecodePathSegment(v1Match[1] ?? "");
+    if (decodedWs === null) {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/invalid-request",
+          "validation",
+          "non-retryable",
+          { detail: "invalid workspaceId" },
+        ),
+      );
+      return true;
+    }
+    workspaceId = decodedWs;
+  } else {
+    workspaceId = (parsedUrl.searchParams.get("workspaceId") ?? "").trim();
+  }
   const subRoute =
     v1Match !== null
       ? (v1Match[2] ?? "")
@@ -426,20 +509,26 @@ export const handleWorkspaceFilesFinOpsRoute = async (
   }
 
   if (subRoute === "attachments/upload" && method === "POST") {
-    const body = (await readJsonBody(request, 12 * 1024 * 1024)) as {
-      filename?: string;
-      mediaType?: string;
-      base64Data?: string;
-    } | null;
+    const read = await readStrictJsonBody(request, response, 12 * 1024 * 1024, {
+      requireObject: true,
+    });
+    if (!read.ok) return true;
+    const body = read.body as
+      | {
+          filename?: string;
+          mediaType?: string;
+          base64Data?: string;
+        }
+      | undefined;
     if (
       typeof body?.filename !== "string" ||
       typeof body?.mediaType !== "string" ||
       typeof body?.base64Data !== "string"
     ) {
-      sendJson(response, 400, {
-        ok: false,
-        problem: { code: "attachment/invalid-input" },
-      });
+      sendProblem(
+        response,
+        makeProblem("attachment/invalid-input", "validation", "non-retryable"),
+      );
       return true;
     }
     try {
@@ -450,23 +539,48 @@ export const handleWorkspaceFilesFinOpsRoute = async (
       });
       sendJson(response, 200, { ok: true, status: 200, body: stored });
     } catch {
-      sendJson(response, 400, {
-        ok: false,
-        problem: {
-          code: "attachment/rejected",
-          message: "Attachment upload rejected",
-        },
-      });
+      sendProblem(
+        response,
+        makeProblem("attachment/rejected", "validation", "non-retryable"),
+      );
     }
     return true;
   }
 
   if (subRoute === "files/tree" && method === "GET") {
     const relPath = parsedUrl.searchParams.get("path") ?? "";
-    const root =
-      workspaceId.length > 0
-        ? await resolveWorkspaceHostRoot(config, workspaceId)
-        : undefined;
+    if (isForbiddenPathSegment(relPath)) {
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/boundary-denied",
+          "forbidden",
+          "non-retryable",
+        ),
+      );
+      return true;
+    }
+    let root: string | undefined;
+    if (workspaceId.length > 0) {
+      try {
+        root = await resolveWorkspaceHostRoot(config, workspaceId);
+      } catch {
+        sendProblem(
+          response,
+          makeProblem("persistence/unavailable", "unavailable", "retryable", {
+            detail: "failed to resolve workspace root",
+          }),
+        );
+        return true;
+      }
+      if (root === undefined && config.sql !== undefined) {
+        sendProblem(
+          response,
+          makeProblem("workspace/not-found", "not-found", "non-retryable"),
+        );
+        return true;
+      }
+    }
     const payload: WorkspaceFileTreeResponse = {
       workspaceId,
       path: relPath,
@@ -478,31 +592,64 @@ export const handleWorkspaceFilesFinOpsRoute = async (
 
   if (subRoute === "files/read" && method === "GET") {
     const relPath = parsedUrl.searchParams.get("path") ?? "";
-    const root =
-      workspaceId.length > 0
-        ? await resolveWorkspaceHostRoot(config, workspaceId)
-        : undefined;
+    let root: string | undefined;
+    if (workspaceId.length > 0) {
+      try {
+        root = await resolveWorkspaceHostRoot(config, workspaceId);
+      } catch {
+        sendProblem(
+          response,
+          makeProblem("persistence/unavailable", "unavailable", "retryable", {
+            detail: "failed to resolve workspace root",
+          }),
+        );
+        return true;
+      }
+    }
     const read =
       root !== undefined
         ? readWorkspaceFileForViewer(workspaceId, root, relPath)
         : null;
     if (read === null) {
-      sendJson(response, 404, {
-        ok: false,
-        problem: { code: "workspace-files/not-found" },
-      });
+      sendProblem(
+        response,
+        makeProblem("workspace-files/not-found", "not-found", "non-retryable"),
+      );
       return true;
     }
     sendJson(response, 200, { ok: true, status: 200, body: read });
     return true;
   }
 
-  if (subRoute === "files/write" && method === "POST") {
-    const body = (await readJsonBody(request, 4 * 1024 * 1024)) as {
-      workspaceId?: string;
-      path?: string;
-      content?: string;
-    } | null;
+  if (subRoute === "files/write" && (method === "POST" || method === "PUT")) {
+    const read = await readStrictJsonBody(request, response, 4 * 1024 * 1024, {
+      requireObject: true,
+    });
+    if (!read.ok) return true;
+    const body = read.body as
+      | {
+          workspaceId?: string;
+          path?: string;
+          content?: string;
+        }
+      | undefined;
+    if (
+      workspaceId.length > 0 &&
+      typeof body?.workspaceId === "string" &&
+      body.workspaceId.length > 0 &&
+      body.workspaceId !== workspaceId
+    ) {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/invalid-request",
+          "validation",
+          "non-retryable",
+          { detail: "workspaceId in body does not match path" },
+        ),
+      );
+      return true;
+    }
     const wsId =
       workspaceId.length > 0 ? workspaceId : (body?.workspaceId ?? "");
     const relPath = body?.path ?? "";
@@ -512,31 +659,115 @@ export const handleWorkspaceFilesFinOpsRoute = async (
       isForbiddenPathSegment(relPath) ||
       typeof body?.content !== "string"
     ) {
-      sendJson(response, 400, {
-        ok: false,
-        problem: { code: "workspace-files/invalid-write" },
-      });
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/invalid-write",
+          "validation",
+          "non-retryable",
+        ),
+      );
       return true;
     }
-    const root = await resolveWorkspaceHostRoot(config, wsId);
+    let root: string | undefined;
+    try {
+      root = await resolveWorkspaceHostRoot(config, wsId);
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("persistence/unavailable", "unavailable", "retryable", {
+          detail: "failed to resolve workspace root",
+        }),
+      );
+      return true;
+    }
     if (root === undefined || !existsSync(root)) {
-      sendJson(response, 404, {
-        ok: false,
-        problem: { code: "workspace-files/workspace-not-found" },
-      });
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/workspace-not-found",
+          "not-found",
+          "non-retryable",
+        ),
+      );
       return true;
     }
     const rootReal = realpathSync(root);
     const target = resolve(rootReal, relPath);
-    const parentReal = realpathSync(dirname(target));
-    if (!isWithinRoot(rootReal, parentReal)) {
-      sendJson(response, 403, {
-        ok: false,
-        problem: { code: "workspace-files/boundary-denied" },
-      });
+    if (!isWithinRoot(rootReal, target)) {
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/boundary-denied",
+          "forbidden",
+          "non-retryable",
+        ),
+      );
       return true;
     }
-    writeFileSync(target, body.content, "utf8");
+    const parentDir = dirname(target);
+    if (!existsSync(parentDir)) {
+      sendProblem(
+        response,
+        makeProblem("workspace-files/not-found", "not-found", "non-retryable"),
+      );
+      return true;
+    }
+    const parentReal = realpathSync(parentDir);
+    if (
+      !isWithinRoot(rootReal, parentReal) ||
+      isForbiddenPathSegment(relative(rootReal, parentReal))
+    ) {
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/boundary-denied",
+          "forbidden",
+          "non-retryable",
+        ),
+      );
+      return true;
+    }
+    const safeTarget = join(parentReal, basename(target));
+    if (existsSync(safeTarget)) {
+      const targetStat = lstatSync(safeTarget);
+      if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace-files/boundary-denied",
+            "forbidden",
+            "non-retryable",
+          ),
+        );
+        return true;
+      }
+    }
+    try {
+      const fd = openSync(
+        safeTarget,
+        constants.O_WRONLY |
+          constants.O_CREAT |
+          constants.O_TRUNC |
+          (constants.O_NOFOLLOW ?? 0),
+        0o644,
+      );
+      try {
+        writeFileSync(fd, body.content, "utf8");
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/boundary-denied",
+          "forbidden",
+          "non-retryable",
+        ),
+      );
+      return true;
+    }
     sendJson(response, 200, {
       ok: true,
       status: 200,
@@ -545,40 +776,109 @@ export const handleWorkspaceFilesFinOpsRoute = async (
     return true;
   }
 
+  const headOnly = request.method?.toUpperCase() === "HEAD";
+
   if (subRoute === "files/download" && method === "GET") {
     const relPath = parsedUrl.searchParams.get("path") ?? "";
-    const root =
-      workspaceId.length > 0
-        ? await resolveWorkspaceHostRoot(config, workspaceId)
-        : undefined;
+    let root: string | undefined;
+    if (workspaceId.length > 0) {
+      try {
+        root = await resolveWorkspaceHostRoot(config, workspaceId);
+      } catch {
+        sendProblem(
+          response,
+          makeProblem("persistence/unavailable", "unavailable", "retryable", {
+            detail: "failed to resolve workspace root",
+          }),
+        );
+        return true;
+      }
+    }
     if (
       root === undefined ||
       relPath.trim().length === 0 ||
       isForbiddenPathSegment(relPath) ||
       !existsSync(root)
     ) {
-      sendJson(response, 404, { ok: false });
+      sendProblem(
+        response,
+        makeProblem("workspace-files/not-found", "not-found", "non-retryable"),
+      );
       return true;
     }
     const rootReal = realpathSync(root);
     const target = resolve(rootReal, relPath);
     if (!existsSync(target)) {
-      sendJson(response, 404, { ok: false });
+      sendProblem(
+        response,
+        makeProblem("workspace-files/not-found", "not-found", "non-retryable"),
+      );
+      return true;
+    }
+    try {
+      if (lstatSync(target).isSymbolicLink()) {
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace-files/boundary-denied",
+            "forbidden",
+            "non-retryable",
+          ),
+        );
+        return true;
+      }
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("workspace-files/not-found", "not-found", "non-retryable"),
+      );
       return true;
     }
     const targetReal = realpathSync(target);
-    if (!isWithinRoot(rootReal, targetReal)) {
-      sendJson(response, 403, { ok: false });
+    if (
+      !isWithinRoot(rootReal, targetReal) ||
+      isForbiddenPathSegment(relative(rootReal, targetReal))
+    ) {
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/boundary-denied",
+          "forbidden",
+          "non-retryable",
+        ),
+      );
       return true;
     }
-    const fd = openSync(
-      targetReal,
-      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
-    );
+    let fd: number;
+    try {
+      fd = openSync(
+        targetReal,
+        constants.O_RDONLY |
+          (constants.O_NONBLOCK ?? 0) |
+          (constants.O_NOFOLLOW ?? 0),
+      );
+    } catch {
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/boundary-denied",
+          "forbidden",
+          "non-retryable",
+        ),
+      );
+      return true;
+    }
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.size > MAX_DOWNLOAD_BYTES) {
-        sendJson(response, 400, { ok: false });
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace-files/invalid-download",
+            "validation",
+            "non-retryable",
+          ),
+        );
         return true;
       }
       const bytes = readFileSync(fd);
@@ -591,11 +891,11 @@ export const handleWorkspaceFilesFinOpsRoute = async (
           MIME_BY_EXT[extname(targetReal).toLowerCase()] ??
           "application/octet-stream",
         "content-disposition": `attachment; filename="${safeFilename}"`,
-        "x-content-type-options": "nosniff",
+        ...SECURITY_RESPONSE_HEADERS,
         "cache-control": "no-store",
         "content-length": bytes.byteLength,
       });
-      response.end(bytes);
+      response.end(headOnly ? undefined : bytes);
       return true;
     } finally {
       closeSync(fd);
@@ -604,27 +904,72 @@ export const handleWorkspaceFilesFinOpsRoute = async (
 
   if (subRoute === "files/archive" && method === "GET") {
     const relPath = parsedUrl.searchParams.get("path") ?? "";
-    const root =
-      workspaceId.length > 0
-        ? await resolveWorkspaceHostRoot(config, workspaceId)
-        : undefined;
+    let root: string | undefined;
+    if (workspaceId.length > 0) {
+      try {
+        root = await resolveWorkspaceHostRoot(config, workspaceId);
+      } catch {
+        sendProblem(
+          response,
+          makeProblem("persistence/unavailable", "unavailable", "retryable", {
+            detail: "failed to resolve workspace root",
+          }),
+        );
+        return true;
+      }
+    }
     if (
       root === undefined ||
       isForbiddenPathSegment(relPath) ||
       !existsSync(root)
     ) {
-      sendJson(response, 404, { ok: false });
+      sendProblem(
+        response,
+        makeProblem("workspace-files/not-found", "not-found", "non-retryable"),
+      );
       return true;
     }
     const rootReal = realpathSync(root);
     const startDir = relPath.length > 0 ? resolve(rootReal, relPath) : rootReal;
     if (!existsSync(startDir)) {
-      sendJson(response, 404, { ok: false });
+      sendProblem(
+        response,
+        makeProblem("workspace-files/not-found", "not-found", "non-retryable"),
+      );
+      return true;
+    }
+    try {
+      if (lstatSync(startDir).isSymbolicLink()) {
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace-files/boundary-denied",
+            "forbidden",
+            "non-retryable",
+          ),
+        );
+        return true;
+      }
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("workspace-files/not-found", "not-found", "non-retryable"),
+      );
       return true;
     }
     const startReal = realpathSync(startDir);
-    if (!isWithinRoot(rootReal, startReal)) {
-      sendJson(response, 403, { ok: false });
+    if (
+      !isWithinRoot(rootReal, startReal) ||
+      isForbiddenPathSegment(relative(rootReal, startReal))
+    ) {
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-files/boundary-denied",
+          "forbidden",
+          "non-retryable",
+        ),
+      );
       return true;
     }
     const files: Array<{ readonly name: string; readonly content: Buffer }> =
@@ -638,21 +983,46 @@ export const handleWorkspaceFilesFinOpsRoute = async (
     ) {
       const dir = queue.shift();
       if (dir === undefined) continue;
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      let dirReal: string;
+      try {
+        if (lstatSync(dir).isSymbolicLink()) continue;
+        dirReal = realpathSync(dir);
+      } catch {
+        continue;
+      }
+      if (
+        !isWithinRoot(rootReal, dirReal) ||
+        isForbiddenPathSegment(relative(rootReal, dirReal))
+      ) {
+        continue;
+      }
+      for (const entry of readdirSync(dirReal, { withFileTypes: true })) {
         if (entry.isSymbolicLink()) continue;
+        if (entry.name === ".git") continue;
         if (entry.isDirectory()) {
           if (!IGNORED_TREE_DIRS.has(entry.name))
-            queue.push(join(dir, entry.name));
+            queue.push(join(dirReal, entry.name));
           continue;
         }
         if (!entry.isFile()) continue;
-        const full = join(dir, entry.name);
-        const content = readFileSync(full);
-        if (totalBytes + content.byteLength > MAX_ARCHIVE_BYTES) continue;
-        totalBytes += content.byteLength;
+        const full = join(dirReal, entry.name);
+        try {
+          const st = lstatSync(full);
+          if (st.isSymbolicLink() || !st.isFile()) continue;
+          if (totalBytes + st.size > MAX_ARCHIVE_BYTES) continue;
+        } catch {
+          continue;
+        }
+        const read = readBoundedRegularFile(
+          full,
+          MAX_ARCHIVE_BYTES - totalBytes,
+        );
+        if (read === null) continue;
+        if (totalBytes + read.byteSize > MAX_ARCHIVE_BYTES) continue;
+        totalBytes += read.byteSize;
         files.push({
           name: relative(startReal, full).replaceAll("\\", "/"),
-          content,
+          content: read.bytes,
         });
         if (files.length >= MAX_ARCHIVE_FILES) break;
       }
@@ -662,14 +1032,17 @@ export const handleWorkspaceFilesFinOpsRoute = async (
     response.writeHead(200, {
       "content-type": "application/gzip",
       "content-disposition": `attachment; filename="${archiveName}"`,
-      "x-content-type-options": "nosniff",
+      ...SECURITY_RESPONSE_HEADERS,
       "cache-control": "no-store",
       "content-length": archive.byteLength,
     });
-    response.end(archive);
+    response.end(headOnly ? undefined : archive);
     return true;
   }
 
-  sendJson(response, 405, { ok: false });
+  const allowed = allowedMethodsForKnownV1Path(
+    `/api/v1/workspaces/${workspaceId || "ws"}/${subRoute}`,
+  ) ?? ["GET", "POST"];
+  sendMethodNotAllowed(response, [...allowed]);
   return true;
 };

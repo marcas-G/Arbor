@@ -1,5 +1,6 @@
 import {
   type CanonicalProviderEvent,
+  type CanonicalUsage,
   cacheUsageGateViolation,
   canonicalUsageOfEvent,
   type ProviderAttemptObservation,
@@ -32,13 +33,19 @@ type AttemptResult =
   | {
       readonly _tag: "Success";
       readonly events: ReadonlyArray<CanonicalProviderEvent>;
+      readonly canonicalEventPrefixJson: string;
       readonly finishReason: string;
       readonly usageJson: string;
     }
-  | { readonly _tag: "Failure"; readonly failure: ProviderFailure }
+  | {
+      readonly _tag: "Failure";
+      readonly failure: ProviderFailure;
+      readonly usage?: CanonicalUsage;
+    }
   | {
       readonly _tag: "Timeout";
       readonly phase: ProviderExecutionTimeout["phase"];
+      readonly usage?: CanonicalUsage;
     };
 
 export const initialAttemptObservation = (): ProviderAttemptObservation => ({
@@ -124,6 +131,8 @@ export const consumeAttempt = (
     readonly observation: ProviderAttemptObservation;
     readonly events: ReadonlyArray<CanonicalProviderEvent>;
     readonly checkpoint: ProviderContinuationCheckpoint | null;
+    readonly canonicalEventPrefixJson?: string;
+    readonly usage?: CanonicalUsage;
   }) => void,
 ): Effect.Effect<
   AttemptResult,
@@ -150,6 +159,33 @@ export const consumeAttempt = (
       const source = provider.runTurn({ request: input.request, context });
       const pull = yield* Stream.toPull(source);
       const events: Array<CanonicalProviderEvent> = [...prefix];
+      let cachedPrefixBody = "";
+      let cachedSerializedCount = 0;
+      let lastPersistedPrefixBytes = 0;
+      const getCanonicalEventPrefixJson = (): string => {
+        if (cachedSerializedCount > events.length) {
+          cachedPrefixBody = events
+            .map((event) => JSON.stringify(event))
+            .join(",");
+          cachedSerializedCount = events.length;
+        } else if (cachedSerializedCount < events.length) {
+          let added = "";
+          for (
+            let index = cachedSerializedCount;
+            index < events.length;
+            index += 1
+          ) {
+            const serialized = JSON.stringify(events[index]);
+            added = added.length === 0 ? serialized : `${added},${serialized}`;
+          }
+          cachedPrefixBody =
+            cachedPrefixBody.length === 0
+              ? added
+              : `${cachedPrefixBody},${added}`;
+          cachedSerializedCount = events.length;
+        }
+        return `[${cachedPrefixBody}]`;
+      };
       let observation =
         checkpoint === null
           ? initialAttemptObservation()
@@ -159,6 +195,7 @@ export const consumeAttempt = (
       let lastActivityAtMs: number | null = null;
       let lastPersistedAtMs = attemptStartedAtMs;
       let pendingDeltaPersist = false;
+      let streamChunkCount = 0;
       let timeoutTriggeredPhase: ProviderExecutionTimeout["phase"] | null =
         null;
       let finishReason = "Stop";
@@ -166,15 +203,18 @@ export const consumeAttempt = (
       let usage:
         | Extract<CanonicalProviderEvent, { readonly _tag: "UsageReported" }>
         | undefined;
+      const currentUsage = (): CanonicalUsage | undefined =>
+        usage === undefined ? undefined : canonicalUsageOfEvent(usage);
 
       const persist = (nextObservation: ProviderAttemptObservation) =>
         Effect.gen(function* () {
+          const prefixJson = getCanonicalEventPrefixJson();
           yield* deps.tx.transact(
             deps.store.updateAttemptObservation(
               input.providerTurnId,
               context.attemptNo,
               nextObservation,
-              JSON.stringify(events),
+              prefixJson,
               0,
               checkpoint,
               yield* deps.clock.now(),
@@ -182,8 +222,17 @@ export const consumeAttempt = (
           );
           observation = nextObservation;
           lastPersistedAtMs = deps.runtimeClock.monotonicMillis();
+          lastPersistedPrefixBytes = prefixJson.length;
           pendingDeltaPersist = false;
-          updateState({ observation, events, checkpoint });
+          updateState({
+            observation,
+            events,
+            checkpoint,
+            canonicalEventPrefixJson: prefixJson,
+            ...(usage === undefined
+              ? {}
+              : { usage: canonicalUsageOfEvent(usage) }),
+          });
         });
 
       const flushPendingDeltasBestEffort = () =>
@@ -207,7 +256,12 @@ export const consumeAttempt = (
         const remainingTurnMs = deadlineAtMs - epochNow;
         if (remainingTurnMs <= 0) {
           yield* flushPendingDeltasBestEffort();
-          return { _tag: "Timeout", phase: "TurnDeadline" };
+          const reportedUsage = currentUsage();
+          return {
+            _tag: "Timeout",
+            phase: "TurnDeadline",
+            ...(reportedUsage === undefined ? {} : { usage: reportedUsage }),
+          };
         }
 
         const phase = timeoutPhase(
@@ -224,7 +278,12 @@ export const consumeAttempt = (
           phaseTimeoutMs(policy, phase) - (monotonicNow - phaseStart);
         if (remainingPhaseMs <= 0) {
           yield* flushPendingDeltasBestEffort();
-          return { _tag: "Timeout", phase };
+          const reportedUsage = currentUsage();
+          return {
+            _tag: "Timeout",
+            phase,
+            ...(reportedUsage === undefined ? {} : { usage: reportedUsage }),
+          };
         }
         const timeoutMs = Math.max(
           1,
@@ -256,9 +315,11 @@ export const consumeAttempt = (
         );
         if (pulled._tag === "Timeout") {
           yield* flushPendingDeltasBestEffort();
+          const reportedUsage = currentUsage();
           return {
             _tag: "Timeout",
             phase: deadlineWins ? "TurnDeadline" : phase,
+            ...(reportedUsage === undefined ? {} : { usage: reportedUsage }),
           };
         }
         if (pulled._tag === "Cancelled") {
@@ -268,16 +329,40 @@ export const consumeAttempt = (
           const error = pulled.result.failure;
           if (Cause.isDone(error)) break;
           yield* flushPendingDeltasBestEffort();
+          const reportedUsage = currentUsage();
           if (timeoutTriggeredPhase !== null) {
-            return { _tag: "Timeout", phase: timeoutTriggeredPhase };
+            return {
+              _tag: "Timeout",
+              phase: timeoutTriggeredPhase,
+              ...(reportedUsage === undefined ? {} : { usage: reportedUsage }),
+            };
           }
           if (callerIsCancelled()) {
-            return { _tag: "Failure", failure: cancelledFailure() };
+            return {
+              _tag: "Failure",
+              failure: cancelledFailure(),
+              ...(reportedUsage === undefined ? {} : { usage: reportedUsage }),
+            };
           }
-          return { _tag: "Failure", failure: error as ProviderFailure };
+          return {
+            _tag: "Failure",
+            failure: error as ProviderFailure,
+            ...(reportedUsage === undefined ? {} : { usage: reportedUsage }),
+          };
         }
 
         for (const event of pulled.result.success) {
+          if (event._tag === "ActivityHeartbeat") {
+            const heartbeatNowMs = deps.runtimeClock.monotonicMillis();
+            if (responseStartedAtMs !== null) {
+              lastActivityAtMs = heartbeatNowMs;
+            }
+            streamChunkCount += 1;
+            if (streamChunkCount % 16 === 0) {
+              yield* Effect.yieldNow;
+            }
+            continue;
+          }
           if (event._tag === "Observation") {
             let nextObservation: ProviderAttemptObservation;
             try {
@@ -286,15 +371,19 @@ export const consumeAttempt = (
                 event.delta,
               );
             } catch {
+              const reportedUsage = currentUsage();
               return {
                 _tag: "Failure",
                 failure: unknownFailure("adapter-observation-invalid"),
+                ...(reportedUsage === undefined
+                  ? {}
+                  : { usage: reportedUsage }),
               };
             }
             if (event.continuationCheckpoint !== undefined) {
               checkpoint = {
                 ...event.continuationCheckpoint,
-                canonicalEventPrefixJson: JSON.stringify(events),
+                canonicalEventPrefixJson: getCanonicalEventPrefixJson(),
                 deliveredPosition: 0,
               };
             }
@@ -314,20 +403,28 @@ export const consumeAttempt = (
             // output already contains the original start from the durable
             // prefix, so do not return a duplicate start for the resumed call.
             if (canonical.providerTurnId !== context.providerTurnId) {
+              const reportedUsage = currentUsage();
               return {
                 _tag: "Failure",
                 failure: protocolFailure(
                   "resumed-turn-start-identity-mismatch",
                 ),
+                ...(reportedUsage === undefined
+                  ? {}
+                  : { usage: reportedUsage }),
               };
             }
             continue;
           }
           if (canonical._tag === "TurnCompleted") {
             if (completionSeen) {
+              const reportedUsage = currentUsage();
               return {
                 _tag: "Failure",
                 failure: protocolFailure("duplicate-turn-completion"),
+                ...(reportedUsage === undefined
+                  ? {}
+                  : { usage: reportedUsage }),
               };
             }
             completionSeen = true;
@@ -357,9 +454,13 @@ export const consumeAttempt = (
                   : {}),
               });
             } catch {
+              const reportedUsage = currentUsage();
               return {
                 _tag: "Failure",
                 failure: unknownFailure("canonical-event-observation-invalid"),
+                ...(reportedUsage === undefined
+                  ? {}
+                  : { usage: reportedUsage }),
               };
             }
           }
@@ -369,9 +470,13 @@ export const consumeAttempt = (
               canonical,
             );
             if (violation !== undefined) {
+              const reportedUsage = currentUsage();
               return {
                 _tag: "Failure",
                 failure: unknownFailure("usage-cache-capability-violation"),
+                ...(reportedUsage === undefined
+                  ? {}
+                  : { usage: reportedUsage }),
               };
             }
             usage = canonical;
@@ -383,17 +488,31 @@ export const consumeAttempt = (
           if (canonical._tag === "ContinuationState" && checkpoint !== null) {
             checkpoint = {
               ...checkpoint,
-              canonicalEventPrefixJson: JSON.stringify(events),
+              canonicalEventPrefixJson: getCanonicalEventPrefixJson(),
             };
           }
           const eventNowMs = deps.runtimeClock.monotonicMillis();
+          const adaptiveDeltaIntervalMs = Math.min(
+            5_000,
+            Math.max(
+              DELTA_PERSIST_INTERVAL_MS,
+              Math.floor(lastPersistedPrefixBytes / 128),
+            ),
+          );
           const shouldBatchDelta =
             isBatchableDelta(canonical) &&
             !observationChanged(observation, nextObservation) &&
-            eventNowMs - lastPersistedAtMs < DELTA_PERSIST_INTERVAL_MS;
+            eventNowMs - lastPersistedAtMs < adaptiveDeltaIntervalMs;
           if (shouldBatchDelta) {
             pendingDeltaPersist = true;
-            updateState({ observation, events, checkpoint });
+            updateState({
+              observation,
+              events,
+              checkpoint,
+              ...(usage === undefined
+                ? {}
+                : { usage: canonicalUsageOfEvent(usage) }),
+            });
           } else {
             // Persist the observation and event prefix before accepting the
             // structural event (or periodic delta flush) into durable state.
@@ -407,7 +526,8 @@ export const consumeAttempt = (
           // A buffered SSE response can supply thousands of immediately
           // resolved chunks. Periodically yield so the execution's concurrent
           // lease-renewal timer can run during a long turn.
-          if (events.length % 16 === 0) {
+          streamChunkCount += 1;
+          if (streamChunkCount % 16 === 0) {
             yield* Effect.yieldNow;
           }
           if (canonical._tag !== "TurnStarted") {
@@ -418,9 +538,11 @@ export const consumeAttempt = (
 
       if (!completionSeen) {
         yield* flushPendingDeltasBestEffort();
+        const reportedUsage = currentUsage();
         return {
           _tag: "Failure",
           failure: protocolFailure("provider-stream-missing-turn-completion"),
+          ...(reportedUsage === undefined ? {} : { usage: reportedUsage }),
         };
       }
 
@@ -431,6 +553,7 @@ export const consumeAttempt = (
       return {
         _tag: "Success",
         events,
+        canonicalEventPrefixJson: getCanonicalEventPrefixJson(),
         finishReason,
         usageJson: JSON.stringify(
           usage === undefined ? UNKNOWN_USAGE : canonicalUsageOfEvent(usage),

@@ -13,6 +13,113 @@ import {
   UNKNOWN_OBSERVATION_JSON,
 } from "./provider-turn-store-shared.js";
 
+export interface PersistedAttemptUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number | null;
+  readonly cacheWriteTokens: number | null;
+  readonly reasoningTokens: number | null;
+}
+
+const finiteTokenCount = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : null;
+
+export const parsePersistedUsageObject = (
+  value: unknown,
+): PersistedAttemptUsage | null => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (record._tag !== undefined && record._tag !== "UsageReported") {
+    return null;
+  }
+  const inputTokens = finiteTokenCount(record.inputTokens);
+  const outputTokens = finiteTokenCount(record.outputTokens);
+  const cacheReadTokens = finiteTokenCount(record.cacheReadTokens);
+  const cacheWriteTokens = finiteTokenCount(record.cacheWriteTokens);
+  const reasoningTokens = finiteTokenCount(record.reasoningTokens);
+  if (
+    inputTokens === null &&
+    outputTokens === null &&
+    cacheReadTokens === null &&
+    cacheWriteTokens === null &&
+    reasoningTokens === null
+  ) {
+    return null;
+  }
+  return {
+    inputTokens: inputTokens ?? 0,
+    outputTokens: outputTokens ?? 0,
+    cacheReadTokens,
+    cacheWriteTokens,
+    reasoningTokens,
+  };
+};
+
+export const extractUsageFromCanonicalEventsJson = (
+  canonicalEventPrefixJson: string | null | undefined,
+): PersistedAttemptUsage | null => {
+  if (
+    typeof canonicalEventPrefixJson !== "string" ||
+    canonicalEventPrefixJson.length === 0
+  ) {
+    return null;
+  }
+  const events = decodeJson<unknown>(canonicalEventPrefixJson, null);
+  if (!Array.isArray(events)) {
+    return null;
+  }
+  let latest: PersistedAttemptUsage | null = null;
+  for (const event of events) {
+    if (
+      typeof event === "object" &&
+      event !== null &&
+      (event as { readonly _tag?: unknown })._tag === "UsageReported"
+    ) {
+      const parsed = parsePersistedUsageObject(event);
+      if (parsed !== null) {
+        latest = parsed;
+      }
+    }
+  }
+  return latest;
+};
+
+const addOptionalTokenCount = (
+  left: number | null,
+  right: number | null,
+): number | null => {
+  if (left === null && right === null) return null;
+  return (left ?? 0) + (right ?? 0);
+};
+
+export const mergePersistedUsage = (
+  left: PersistedAttemptUsage | null,
+  right: PersistedAttemptUsage | null,
+): PersistedAttemptUsage | null => {
+  if (left === null) return right;
+  if (right === null) return left;
+  return {
+    inputTokens: left.inputTokens + right.inputTokens,
+    outputTokens: left.outputTokens + right.outputTokens,
+    cacheReadTokens: addOptionalTokenCount(
+      left.cacheReadTokens,
+      right.cacheReadTokens,
+    ),
+    cacheWriteTokens: addOptionalTokenCount(
+      left.cacheWriteTokens,
+      right.cacheWriteTokens,
+    ),
+    reasoningTokens: addOptionalTokenCount(
+      left.reasoningTokens,
+      right.reasoningTokens,
+    ),
+  };
+};
+
 export const makeProviderAttemptStore = (
   dependencies: ProviderTurnStoreDependencies,
 ): Pick<
@@ -58,8 +165,9 @@ export const makeProviderAttemptStore = (
             delivered_position: number | null;
             continuation_checkpoint_json: string | null;
             outcome: string;
+            transport_metadata_json: string | null;
           }>(
-            "SELECT observation_json, canonical_event_prefix_json, delivered_position, continuation_checkpoint_json, outcome FROM provider_attempts WHERE provider_turn_id = ? AND attempt_no = ?",
+            "SELECT observation_json, canonical_event_prefix_json, delivered_position, continuation_checkpoint_json, outcome, transport_metadata_json FROM provider_attempts WHERE provider_turn_id = ? AND attempt_no = ?",
             [providerTurnId, attemptNo],
           ),
         );
@@ -110,6 +218,16 @@ export const makeProviderAttemptStore = (
           continuationCheckpoint === null
             ? row.continuation_checkpoint_json
             : JSON.stringify(continuationCheckpoint);
+        const existingTransportMeta =
+          row.transport_metadata_json === null
+            ? {}
+            : decodeJson<Record<string, unknown>>(
+                row.transport_metadata_json,
+                {},
+              );
+        const extractedUsage =
+          extractUsageFromCanonicalEventsJson(canonicalEventPrefixJson) ??
+          parsePersistedUsageObject(existingTransportMeta.usage);
         yield* run(
           sql.unsafe(
             "UPDATE provider_attempts SET observation_json = ?, canonical_event_prefix_json = ?, delivered_position = ?, continuation_checkpoint_json = ?, transport_metadata_json = ? WHERE provider_turn_id = ? AND attempt_no = ? AND outcome = 'InProgress'",
@@ -118,7 +236,11 @@ export const makeProviderAttemptStore = (
               canonicalEventPrefixJson,
               deliveredPosition,
               checkpointJson,
-              JSON.stringify({ updatedAt }),
+              JSON.stringify({
+                ...existingTransportMeta,
+                updatedAt,
+                ...(extractedUsage === null ? {} : { usage: extractedUsage }),
+              }),
               providerTurnId,
               attemptNo,
             ],
@@ -166,9 +288,14 @@ export const makeProviderAttemptStore = (
                 row.transport_metadata_json,
                 {},
               );
+        const extractedUsage =
+          extractUsageFromCanonicalEventsJson(
+            settlement.canonicalEventPrefixJson,
+          ) ?? parsePersistedUsageObject(existingTransportMeta.usage);
         const hasExtraTransportMeta =
           settlement.safeDiagnostic !== undefined ||
-          settlement.httpStatus !== undefined;
+          settlement.httpStatus !== undefined ||
+          extractedUsage !== null;
         const nextTransportMetadataJson = hasExtraTransportMeta
           ? JSON.stringify({
               ...existingTransportMeta,
@@ -178,6 +305,7 @@ export const makeProviderAttemptStore = (
               ...(settlement.httpStatus === undefined
                 ? {}
                 : { httpStatus: settlement.httpStatus }),
+              ...(extractedUsage === null ? {} : { usage: extractedUsage }),
             })
           : row.transport_metadata_json;
         yield* run(

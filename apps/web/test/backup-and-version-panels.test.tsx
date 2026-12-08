@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe("F3.3 BackupRestorePanel — SQLite + .blobs backups and Missing-Blob wizard", () => {
-  it("handles 404 on /host-maintenance/backups gracefully with zero fake or mock backup rows", async () => {
+  it("handles 404 on /api/v1/maintenance/backups gracefully with zero fake or mock backup rows", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(new Response("Not Found", { status: 404 }));
@@ -101,47 +101,67 @@ describe("F3.3 BackupRestorePanel — SQLite + .blobs backups and Missing-Blob w
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url === "/host-maintenance/backups" && init?.method === "POST") {
-          const body = JSON.parse(String(init.body)) as {
-            readonly action: string;
-            readonly backupId?: string;
-          };
-          if (body.action === "create") {
-            backups = [
-              {
-                backupId: "bkp_manual_2",
-                kind: "manual" as const,
-                createdAt: "2026-11-29T10:30:00Z",
-                sizeBytes: 16_252_928,
-                path: "/var/lib/arbor/backups/20261129-manual.tar.zst",
-                restoreCommand:
-                  'arbor restore --from "/var/lib/arbor/backups/20261129-manual.tar.zst"',
+        if (url === "/api/v1/maintenance/backups" && init?.method === "POST") {
+          backups = [
+            {
+              backupId: "bkp_manual_2",
+              kind: "manual" as const,
+              createdAt: "2026-11-29T10:30:00Z",
+              sizeBytes: 16_252_928,
+              path: "/var/lib/arbor/backups/20261129-manual.tar.zst",
+              restoreCommand:
+                'arbor restore --from "/var/lib/arbor/backups/20261129-manual.tar.zst"',
+            },
+            ...backups,
+          ];
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              body: backups[0],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (
+          url === "/api/v1/maintenance/blobs/scan" &&
+          init?.method === "POST"
+        ) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              body: {
+                checkedAt: "2026-11-29T10:31:00Z",
+                totalReferenced: 1,
+                missingBlobRefs: missingBlobs.map((m) => m.blobHash),
+                recoverable: missingBlobs.length > 0,
               },
-              ...backups,
-            ];
-            return new Response(
-              JSON.stringify({
-                ok: true,
-                body: { created: backups[0], backups, missingBlobs },
-              }),
-              { status: 200, headers: { "content-type": "application/json" } },
-            );
-          }
-          if (body.action === "restore-missing-blobs") {
-            missingBlobs = [];
-            return new Response(
-              JSON.stringify({
-                ok: true,
-                body: { restoredCount: 1, backups, missingBlobs: [] },
-              }),
-              { status: 200, headers: { "content-type": "application/json" } },
-            );
-          }
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (
+          url === "/api/v1/maintenance/blobs/recover" &&
+          init?.method === "POST"
+        ) {
+          const body = JSON.parse(String(init.body)) as {
+            readonly blobRefs?: ReadonlyArray<string>;
+          };
+          missingBlobs = [];
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              body: {
+                recoveredBlobRefs: body.blobRefs ?? [],
+                backupIdUsed: "bkp_auto_1",
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
         }
         return new Response(
           JSON.stringify({
             ok: true,
-            body: { backups, missingBlobs },
+            body: { backups },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -193,7 +213,7 @@ describe("F3.3 BackupRestorePanel — SQLite + .blobs backups and Missing-Blob w
 });
 
 describe("F3.3 VersionCheckPanel — zero background polling & manual update check", () => {
-  it("makes ZERO network requests on mount and queries /host-maintenance/version-check only when clicked", async () => {
+  it("makes ZERO network requests on mount and queries /api/v1/maintenance/version-check only when clicked", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -239,7 +259,7 @@ describe("F3.3 VersionCheckPanel — zero background polling & manual update che
     fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-      "/host-maintenance/version-check",
+      "/api/v1/maintenance/version-check",
     );
 
     expect(await screen.findByText("1.1.0")).toBeTruthy();

@@ -18,6 +18,7 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { getCachedTableColumns } from "./client.js";
 import { repositoryFailure } from "./repository-error.js";
 
 interface VerificationRow {
@@ -320,14 +321,10 @@ export const VerificationRepositoryLive: Layer.Layer<
         Effect.gen(function* () {
           yield* TransactionScope;
           const columns = yield* run(
-            sql.unsafe<{ name: string }>("PRAGMA table_info(verifications)"),
+            getCachedTableColumns(sql, "verifications"),
           );
-          const supportsSummary = columns.some(
-            (column) => column.name === "summary_ref",
-          );
-          const supportsSnapshot = columns.some(
-            (column) => column.name === "criteria_results",
-          );
+          const supportsSummary = columns.has("summary_ref");
+          const supportsSnapshot = columns.has("criteria_results");
           const rows = yield* run(
             sql.unsafe<{ verification_id: string }>(
               supportsSnapshot
@@ -414,13 +411,9 @@ export const EvidenceRepositoryLive: Layer.Layer<
         Effect.gen(function* () {
           yield* TransactionScope;
           const columns = yield* run(
-            sql.unsafe<{ name: string }>(
-              "PRAGMA table_info(verification_evidence)",
-            ),
+            getCachedTableColumns(sql, "verification_evidence"),
           );
-          const supportsSourceIdentity = columns.some(
-            (column) => column.name === "tool_invocation_id",
-          );
+          const supportsSourceIdentity = columns.has("tool_invocation_id");
           yield* run(
             sql.unsafe(
               supportsSourceIdentity

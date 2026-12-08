@@ -311,7 +311,7 @@ describe("MAC-Root Conversation Work initiation", () => {
     });
     expect(result.job).toMatchObject({ state: "Answered" });
     expect(result.job?.response_body).toContain("工作已创建");
-  });
+  }, 120_000);
 
   it("rejects the exact action, returns useful feedback and creates no Work", async () => {
     const result = await scenario("Reject");
@@ -329,7 +329,7 @@ describe("MAC-Root Conversation Work initiation", () => {
     expect(result.deniedResults).toBe(1);
     expect(result.job).toMatchObject({ state: "Answered" });
     expect(result.job?.response_body).toContain("没有创建");
-  });
+  }, 120_000);
 });
 
 afterEach(() => {

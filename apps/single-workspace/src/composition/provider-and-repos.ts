@@ -72,6 +72,7 @@ import {
   WorkspaceSandboxAuthorizationStoreLive,
   WorktreeStoreLive,
   WorkWaitStoreLive,
+  withSerializedSqliteRead,
 } from "@arbor/persistence-sqlite";
 import {
   BlobStorePort,
@@ -341,177 +342,381 @@ export const wrapModelCapabilityHotReload = (
   );
 };
 
-export const makeProviderHotReloadController =
-  (): ProviderHotReloadController => {
-    let activeProvider: ProviderPortService | undefined;
-    let activeSecretStore: SecretStorePortService | undefined;
-    let activeCapabilityPort: ModelCapabilityPortService | undefined;
-    let activeSelection: ProviderHotReloadSelection | undefined;
-    return {
-      reloadFromConfigPath: (configPath) => {
-        const targetPath = configPath ?? defaultArborConfigPath();
-        if (!existsSync(targetPath)) {
-          activeProvider = undefined;
-          activeSecretStore = undefined;
-          activeCapabilityPort = undefined;
-          activeSelection = undefined;
-          return false;
-        }
-        try {
-          const parsed = JSON.parse(
-            readFileSync(targetPath, "utf8"),
-          ) as ArborProviderConfigFile;
-          if (
-            typeof parsed !== "object" ||
-            parsed === null ||
-            typeof parsed.provider !== "object" ||
-            parsed.provider === null ||
-            typeof parsed.provider.deploymentId !== "string" ||
-            typeof parsed.provider.modelRef !== "string"
-          ) {
-            return false;
-          }
-          const rawPf: unknown = parsed.provider.protocolFamily;
-          if (
-            rawPf !== undefined &&
-            rawPf !== "openai-responses" &&
-            rawPf !== "anthropic-messages" &&
-            rawPf !== "gemini-generate-content"
-          ) {
-            return false;
-          }
-          const loaded = providerDeploymentOfConfig(parsed);
-          const selection = resolveProviderSelection(
-            {
-              databaseFile: ":memory:",
-              deployment: loaded.deployment,
-              modelRef: loaded.deployment.modelRef,
-              ...(loaded.protocolFamily !== undefined
-                ? { providerProtocolFamily: loaded.protocolFamily }
-                : {}),
-              secretStore: loaded.secretStore,
-              requireRealProvider: true,
-            },
-            {},
-          );
-          const deploymentFingerprint =
-            selection.deploymentBinding === undefined
-              ? undefined
-              : resolvedModelBindingFingerprint(selection.deploymentBinding);
-          activeProvider = Effect.runSync(
-            Effect.provide(
-              Effect.gen(function* () {
-                return yield* ProviderPort;
-              }),
-              selection.provider,
-            ),
-          );
-          activeSecretStore = Effect.runSync(
-            Effect.provide(
-              Effect.gen(function* () {
-                return yield* SecretStorePort;
-              }),
-              buildRawSecretStoreLayer(loaded.secretStore),
-            ),
-          );
-          activeCapabilityPort = Effect.runSync(
-            Effect.provide(
-              Effect.gen(function* () {
-                return yield* ModelCapabilityPort;
-              }),
-              ModelCapabilityPortLive(
-                selection.catalog,
-                selection.deploymentBinding?.deployment.modelRef ??
-                  selection.modelRef,
-                deploymentFingerprint,
-                selection.deploymentBinding?.adapter.profile.capabilityFlags
-                  .supportsContinuation ?? false,
-              ),
-            ),
-          );
-          activeSelection = {
-            catalog: selection.catalog,
-            modelRef: selection.modelRef,
-            protocolFamily: selection.modelAdapter.profile.protocolFamily,
-            providerRef:
-              selection.deploymentBinding?.adapter.adapterId ??
-              selection.modelAdapter.adapterId,
-            deploymentBinding: selection.deploymentBinding,
-            deploymentFingerprint,
-            secretRef: selection.keylessLoopback
-              ? undefined
-              : selection.deploymentBinding?.deployment.secretRef,
-            executionPolicyOverrides:
-              selection.deploymentBinding?.deployment.executionPolicyOverrides,
-          };
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      getProviderPort: () => activeProvider,
-      getSecretStorePort: () => activeSecretStore,
-      getModelCapabilityPort: () => activeCapabilityPort,
-      getActiveSelection: () => activeSelection,
+const FAIL_CLOSED_PROVIDER_PORT: ProviderPortService = {
+  runTurn: () =>
+    Stream.fail({
+      _tag: "ProviderFailure" as const,
+      kind: "RequestRejected" as const,
+      safeDiagnostic: "no-model-configured",
+    }),
+};
+
+const FAIL_CLOSED_SECRET_STORE_PORT: SecretStorePortService = {
+  resolve: (ref) =>
+    Effect.fail({
+      _tag: "SecretNotFound" as const,
+      secretRef: ref,
+    }),
+};
+
+const FAIL_CLOSED_MODEL_CAPABILITY_PORT: ModelCapabilityPortService = {
+  resolve: () =>
+    Effect.fail({
+      _tag: "ModelCapabilityError" as const,
+      cause: "no-model-configured",
+    }),
+};
+
+type HotReloadSnapshot =
+  | { readonly _tag: "Initial" }
+  | { readonly _tag: "Unconfigured" }
+  | {
+      readonly _tag: "Configured";
+      readonly provider: ProviderPortService;
+      readonly secretStore: SecretStorePortService;
+      readonly capability: ModelCapabilityPortService;
+      readonly selection: ProviderHotReloadSelection;
     };
+
+export const makeProviderHotReloadController = (
+  explicitConfigPath?: string,
+): ProviderHotReloadController => {
+  let snapshot: HotReloadSnapshot = { _tag: "Initial" };
+  return {
+    reloadFromConfigPath: (configPath) => {
+      const targetPath =
+        configPath ?? explicitConfigPath ?? defaultArborConfigPath();
+      if (!existsSync(targetPath)) {
+        snapshot = { _tag: "Unconfigured" };
+        return false;
+      }
+      try {
+        const parsed = JSON.parse(
+          readFileSync(targetPath, "utf8"),
+        ) as ArborProviderConfigFile & {
+          readonly deployments?: ReadonlyArray<unknown>;
+        };
+        if (
+          typeof parsed !== "object" ||
+          parsed === null ||
+          (Array.isArray(parsed.deployments) &&
+            parsed.deployments.length === 0) ||
+          typeof parsed.provider !== "object" ||
+          parsed.provider === null ||
+          typeof parsed.provider.deploymentId !== "string" ||
+          parsed.provider.deploymentId.length === 0 ||
+          typeof parsed.provider.modelRef !== "string" ||
+          parsed.provider.modelRef.length === 0
+        ) {
+          snapshot = { _tag: "Unconfigured" };
+          return false;
+        }
+        const rawPf: unknown = parsed.provider.protocolFamily;
+        if (
+          rawPf !== undefined &&
+          rawPf !== "openai-responses" &&
+          rawPf !== "anthropic-messages" &&
+          rawPf !== "gemini-generate-content"
+        ) {
+          snapshot = { _tag: "Unconfigured" };
+          return false;
+        }
+        const loaded = providerDeploymentOfConfig(parsed);
+        const selection = resolveProviderSelection(
+          {
+            databaseFile: ":memory:",
+            deployment: loaded.deployment,
+            modelRef: loaded.deployment.modelRef,
+            ...(loaded.protocolFamily !== undefined
+              ? { providerProtocolFamily: loaded.protocolFamily }
+              : {}),
+            secretStore: loaded.secretStore,
+            requireRealProvider: true,
+          },
+          {},
+        );
+        const deploymentFingerprint =
+          selection.deploymentBinding === undefined
+            ? undefined
+            : resolvedModelBindingFingerprint(selection.deploymentBinding);
+        const nextProvider = Effect.runSync(
+          Effect.provide(
+            Effect.gen(function* () {
+              return yield* ProviderPort;
+            }),
+            selection.provider,
+          ),
+        );
+        const nextSecretStore = Effect.runSync(
+          Effect.provide(
+            Effect.gen(function* () {
+              return yield* SecretStorePort;
+            }),
+            buildRawSecretStoreLayer(loaded.secretStore),
+          ),
+        );
+        const nextCapabilityPort = Effect.runSync(
+          Effect.provide(
+            Effect.gen(function* () {
+              return yield* ModelCapabilityPort;
+            }),
+            ModelCapabilityPortLive(
+              selection.catalog,
+              selection.deploymentBinding?.deployment.modelRef ??
+                selection.modelRef,
+              deploymentFingerprint,
+              selection.deploymentBinding?.adapter.profile.capabilityFlags
+                .supportsContinuation ?? false,
+            ),
+          ),
+        );
+        const nextSelection: ProviderHotReloadSelection = {
+          catalog: selection.catalog,
+          modelRef: selection.modelRef,
+          protocolFamily: selection.modelAdapter.profile.protocolFamily,
+          providerRef:
+            selection.deploymentBinding?.adapter.adapterId ??
+            selection.modelAdapter.adapterId,
+          deploymentBinding: selection.deploymentBinding,
+          deploymentFingerprint,
+          secretRef: selection.keylessLoopback
+            ? undefined
+            : selection.deploymentBinding?.deployment.secretRef,
+          executionPolicyOverrides:
+            selection.deploymentBinding?.deployment.executionPolicyOverrides,
+        };
+        // R7.3: Single atomic snapshot swap once all artifacts succeed.
+        snapshot = {
+          _tag: "Configured",
+          provider: nextProvider,
+          secretStore: nextSecretStore,
+          capability: nextCapabilityPort,
+          selection: nextSelection,
+        };
+        return true;
+      } catch {
+        snapshot = { _tag: "Unconfigured" };
+        return false;
+      }
+    },
+    getProviderPort: () => {
+      const current = snapshot;
+      if (current._tag === "Configured") return current.provider;
+      if (current._tag === "Unconfigured") return FAIL_CLOSED_PROVIDER_PORT;
+      return undefined;
+    },
+    getSecretStorePort: () => {
+      const current = snapshot;
+      if (current._tag === "Configured") return current.secretStore;
+      if (current._tag === "Unconfigured") return FAIL_CLOSED_SECRET_STORE_PORT;
+      return undefined;
+    },
+    getModelCapabilityPort: () => {
+      const current = snapshot;
+      if (current._tag === "Configured") return current.capability;
+      if (current._tag === "Unconfigured")
+        return FAIL_CLOSED_MODEL_CAPABILITY_PORT;
+      return undefined;
+    },
+    getActiveSelection: () => {
+      const current = snapshot;
+      return current._tag === "Configured" ? current.selection : undefined;
+    },
+    isUnconfigured: () => snapshot._tag === "Unconfigured",
   };
+};
+
+const ALLOWED_GIT_REMOTE_SUBCOMMANDS = new Set([
+  "fetch",
+  "pull",
+  "push",
+  "clone",
+  "ls-remote",
+]);
+const SAFE_GIT_GLOBAL_FLAGS_NO_ARG = new Set([
+  "--no-pager",
+  "--bare",
+  "--no-replace-objects",
+  "--literal-pathspecs",
+  "--glob-pathspecs",
+  "--noglob-pathspecs",
+  "--icase-pathspecs",
+  "-p",
+  "--paginate",
+]);
+
+/** R1.3: Only direct `git` remote operations without config/helper overrides
+ * may be granted host `gitCredentials` / `git-cred.sock`. */
+export const isAuthorizedGitRemoteOperation = (context?: {
+  readonly executionId?: unknown;
+  readonly executable?: string;
+  readonly args?: ReadonlyArray<string>;
+}): boolean => {
+  if (context === undefined || typeof context.executable !== "string") {
+    return false;
+  }
+  if (
+    context.executable !== "git" &&
+    context.executable !== "/usr/bin/git" &&
+    context.executable !== "/bin/git"
+  ) {
+    return false;
+  }
+  const args = context.args;
+  if (!Array.isArray(args) || args.length === 0) {
+    return false;
+  }
+  for (const arg of args) {
+    if (
+      arg === "-c" ||
+      arg.startsWith("-c") ||
+      arg === "--config" ||
+      arg.startsWith("--config=") ||
+      arg === "-u" ||
+      arg.startsWith("-u") ||
+      arg === "--config-env" ||
+      arg.startsWith("--config-env=") ||
+      arg === "--exec" ||
+      arg.startsWith("--exec=") ||
+      arg === "--exec-path" ||
+      arg.startsWith("--exec-path=") ||
+      arg === "--upload-pack" ||
+      arg.startsWith("--upload-pack=") ||
+      arg === "--receive-pack" ||
+      arg.startsWith("--receive-pack=") ||
+      arg === "--git-dir" ||
+      arg.startsWith("--git-dir=") ||
+      arg === "--work-tree" ||
+      arg.startsWith("--work-tree=")
+    ) {
+      return false;
+    }
+  }
+  let index = 0;
+  while (index < args.length) {
+    const arg = args[index];
+    if (arg === undefined) break;
+    if (arg === "-C") {
+      index += 2;
+      continue;
+    }
+    if (arg.startsWith("-C") && arg.length > 2) {
+      index += 1;
+      continue;
+    }
+    if (SAFE_GIT_GLOBAL_FLAGS_NO_ARG.has(arg)) {
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return false;
+    }
+    if (!ALLOWED_GIT_REMOTE_SUBCOMMANDS.has(arg)) {
+      return false;
+    }
+    for (let j = index + 1; j < args.length; j += 1) {
+      const subArg = args[j] ?? "";
+      if (/^(?:ext|fd)::/iu.test(subArg)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+};
+
+export const createProjectGitCredentialConfig = async (input: {
+  readonly configPath: string;
+  readonly projectId?: string | undefined;
+  readonly executionId?: string | undefined;
+  readonly sql?: SqlClientService | undefined;
+}) => {
+  const settings = makeExternalServiceSettings({
+    configPath: input.configPath,
+  });
+  let resolvedProjectId = input.projectId;
+  if (input.sql !== undefined && input.executionId !== undefined) {
+    const sql = input.sql;
+    const executionId = input.executionId;
+    try {
+      const rows = await Effect.runPromise(
+        withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{ readonly project_id: string }>(
+            "SELECT project_id FROM executions WHERE execution_id = ? LIMIT 1",
+            [executionId],
+          ),
+        ),
+      );
+      if (typeof rows[0]?.project_id === "string") {
+        resolvedProjectId = rows[0].project_id;
+      }
+    } catch {
+      // Leave project scope unresolved rather than widening credentials.
+    }
+  }
+  const hasProjectCredential =
+    resolvedProjectId !== undefined &&
+    settings
+      .getExternalServiceDisclosure()
+      .gitCredentials.some(
+        (entry) =>
+          entry.secretConfigured && entry.projectId === resolvedProjectId,
+      );
+  if (!hasProjectCredential || resolvedProjectId === undefined) {
+    return undefined;
+  }
+  const scopedProjectId = resolvedProjectId;
+  return {
+    projectId: scopedProjectId as ProjectId,
+    resolveCredential: async ({
+      projectId,
+      host,
+    }: {
+      readonly projectId: ProjectId;
+      readonly host: string;
+    }) => {
+      if (String(projectId) !== scopedProjectId) {
+        return null;
+      }
+      const resolved = settings.resolveGitCredential(scopedProjectId, host);
+      return resolved === undefined
+        ? null
+        : {
+            username: resolved.username ?? "x-access-token",
+            password: resolved.token,
+          };
+    },
+  };
+};
 
 export const buildNativePosixSandboxPort = (
   config: SingleWorkspaceConfig,
   blobStore: ReturnType<typeof makeBlobStorePortLive>,
+  sql?: SqlClientService,
 ) =>
   makeNativePosixSandboxProcessPort({
-    networkBrokerFactory: (networkPolicy, protocol = "V2") => {
+    networkBrokerFactory: async (networkPolicy, protocol = "V2", context) => {
       if (protocol !== "V2") {
         throw new Error("sandbox/network-v1-retired");
       }
-      const settings = makeExternalServiceSettings({
-        configPath: defaultArborConfigPath(config.databaseFile),
-      });
-      const configured = settings
-        .getExternalServiceDisclosure()
-        .gitCredentials.find((entry) => entry.secretConfigured);
-      const gitCredentials =
-        configured === undefined
-          ? undefined
-          : {
-              projectId: configured.projectId as ProjectId,
-              resolveCredential: async ({
-                projectId,
-                host,
-              }: {
-                readonly projectId: ProjectId;
-                readonly host: string;
-              }) => {
-                const direct = settings.resolveGitCredential(
-                  String(projectId),
-                  host,
-                );
-                if (direct !== undefined) {
-                  return {
-                    username: direct.username ?? "x-access-token",
-                    password: direct.token,
-                  };
-                }
-                const fallback = settings
-                  .getExternalServiceDisclosure()
-                  .gitCredentials.find(
-                    (entry) =>
-                      entry.secretConfigured &&
-                      entry.host.toLowerCase() === host.toLowerCase(),
-                  );
-                const resolved =
-                  fallback === undefined
-                    ? undefined
-                    : settings.resolveGitCredential(fallback.projectId, host);
-                return resolved === undefined
-                  ? null
-                  : {
-                      username: resolved.username ?? "x-access-token",
-                      password: resolved.token,
-                    };
-              },
-            };
+      const gitCredentials = isAuthorizedGitRemoteOperation(context)
+        ? await createProjectGitCredentialConfig({
+            configPath: defaultArborConfigPath(
+              config.databaseFile,
+              config.explicitConfigPath,
+            ),
+            projectId:
+              config.projectId !== undefined
+                ? String(config.projectId)
+                : undefined,
+            executionId:
+              context?.executionId !== undefined
+                ? String(context.executionId)
+                : undefined,
+            sql,
+          })
+        : undefined;
       return openNetworkProxyBrokerV2(
         networkPolicy,
         gitCredentials === undefined ? {} : { gitCredentials },
@@ -597,6 +802,13 @@ export const buildBaseRepositoryLayers = (
       ...(config.projectId !== undefined
         ? { projectId: config.projectId }
         : {}),
+      webSearchConfigured: () =>
+        makeExternalServiceSettings({
+          configPath: defaultArborConfigPath(
+            config.databaseFile,
+            config.explicitConfigPath,
+          ),
+        }).getWebSearchSettings()?.enabled === true,
       processExecutionMode:
         config.processExecutionMode ??
         (nativeOsSupportedTupleAvailable

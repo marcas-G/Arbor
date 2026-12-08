@@ -16,9 +16,11 @@ import {
   ConversationCheckpointStore,
   ConversationResponseJobStore,
   DecisionRequestStore,
+  DomainEventJournal,
   type ExecutionActivity,
   type ExecutionDriverError,
   ExecutionRepository,
+  FinOpsBudgetReadPort,
   HumanMessageStore,
   LocalPlanStore,
   ModelCapabilityPort,
@@ -34,7 +36,7 @@ import {
   WorkspacePlacementPort,
   WorkspaceRepository,
 } from "@arbor/ports";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import type { ModelDecisionOutcome } from "./agent-loop-policy.js";
 import { ControlBasisResolver } from "./control-basis-resolver.js";
 import type { ModelDecisionOptions } from "./decision/contract.js";
@@ -152,6 +154,9 @@ export const ModelDecisionServiceLive = (
       const responseJobs = yield* ConversationResponseJobStore;
       const responseAttempts = yield* ConversationAttemptStore;
       const executions = yield* ExecutionRepository;
+      const layerFinOpsBudget =
+        yield* Effect.serviceOption(FinOpsBudgetReadPort);
+      const layerJournal = yield* Effect.serviceOption(DomainEventJournal);
       const failure = toExecutionDriverError;
 
       const provideInternalCapabilities = <A, E>(
@@ -213,95 +218,113 @@ export const ModelDecisionServiceLive = (
             const decide = (
               cursor: ModelDecisionCursor,
             ): Effect.Effect<ModelDecisionOutcome, ExecutionDriverError> =>
-              provideInternalCapabilities(
-                Effect.gen(function* () {
-                  const resolvedOptions =
-                    typeof options === "function" ? options() : options;
-                  const outcome = yield* runModelDecision(
-                    {
+              Effect.gen(function* () {
+                const callFinOpsBudget =
+                  yield* Effect.serviceOption(FinOpsBudgetReadPort);
+                const callJournal =
+                  yield* Effect.serviceOption(DomainEventJournal);
+                const finOpsBudget = Option.isSome(callFinOpsBudget)
+                  ? callFinOpsBudget
+                  : layerFinOpsBudget;
+                const journal = Option.isSome(callJournal)
+                  ? callJournal
+                  : layerJournal;
+                return yield* provideInternalCapabilities(
+                  Effect.gen(function* () {
+                    const resolvedOptions =
+                      typeof options === "function" ? options() : options;
+                    const outcome = yield* runModelDecision(
+                      {
+                        input: {
+                          execution: input.execution,
+                          agentExecutionState: input.agentExecutionState,
+                        },
+                        capability,
+                        currentControlBasis,
+                        providerRuntime,
+                        tx,
+                        sessions,
+                        conversationCheckpoints,
+                        blobs,
+                        works,
+                        workspaces,
+                        ...(Option.isSome(finOpsBudget)
+                          ? { finOpsBudget: finOpsBudget.value }
+                          : {}),
+                        ...(Option.isSome(journal)
+                          ? { journal: journal.value }
+                          : {}),
+                        options: {
+                          ...resolvedOptions,
+                          ...(input.cancellationSignal === undefined
+                            ? {}
+                            : {
+                                cancellationSignal: input.cancellationSignal,
+                              }),
+                          ...(cursor.resumeExactActionStepIdentity === undefined
+                            ? {}
+                            : {
+                                resumeExactActionStepIdentity:
+                                  cursor.resumeExactActionStepIdentity,
+                              }),
+                        },
+                        admitProviderTurn: input.admitProviderTurn,
+                        completeProviderTurn: input.completeProviderTurn,
+                        failure,
+                        now: input.now,
+                        ...(input.loopSteps === undefined
+                          ? {}
+                          : { loopSteps: input.loopSteps }),
+                        ...(input.loopStepFence === undefined
+                          ? {}
+                          : { loopStepFence: input.loopStepFence }),
+                        ...(input.providerTurns === undefined
+                          ? {}
+                          : { providerTurns: input.providerTurns }),
+                      },
+                      cursor.turn,
+                      cursor.repairAttempt,
+                    );
+                    if (outcome._tag !== "Ready") {
+                      return outcome;
+                    }
+                    const loopStep = yield* recordAcceptedModelOutput({
                       input: {
                         execution: input.execution,
-                        agentExecutionState: input.agentExecutionState,
+                        context: input.context,
                       },
-                      capability,
-                      currentControlBasis,
-                      providerRuntime,
-                      tx,
-                      sessions,
-                      conversationCheckpoints,
-                      blobs,
-                      works,
-                      workspaces,
-                      options: {
-                        ...resolvedOptions,
-                        ...(input.cancellationSignal === undefined
-                          ? {}
-                          : {
-                              cancellationSignal: input.cancellationSignal,
-                            }),
-                        ...(cursor.resumeExactActionStepIdentity === undefined
-                          ? {}
-                          : {
-                              resumeExactActionStepIdentity:
-                                cursor.resumeExactActionStepIdentity,
-                            }),
-                      },
-                      admitProviderTurn: input.admitProviderTurn,
-                      completeProviderTurn: input.completeProviderTurn,
-                      failure,
-                      now: input.now,
+                      preparedTurn: outcome.turn,
+                      decodedOutput: outcome.output,
+                      ...(outcome.loopStep === undefined
+                        ? {}
+                        : { currentLoopStep: outcome.loopStep }),
                       ...(input.loopSteps === undefined
                         ? {}
                         : { loopSteps: input.loopSteps }),
                       ...(input.loopStepFence === undefined
                         ? {}
                         : { loopStepFence: input.loopStepFence }),
-                      ...(input.providerTurns === undefined
+                      tx,
+                      sessions,
+                      // E09/Gate C C2: the reasoning-attachment blob write requires
+                      // the blob store; without it every reasoning response would
+                      // fail closed as ReasoningRoundTripBindingUnavailable.
+                      blobs,
+                      now: input.now,
+                      ...(resolvedOptions.qualificationProbe === undefined
                         ? {}
-                        : { providerTurns: input.providerTurns }),
-                    },
-                    cursor.turn,
-                    cursor.repairAttempt,
-                  );
-                  if (outcome._tag !== "Ready") {
-                    return outcome;
-                  }
-                  const loopStep = yield* recordAcceptedModelOutput({
-                    input: {
-                      execution: input.execution,
-                      context: input.context,
-                    },
-                    preparedTurn: outcome.turn,
-                    decodedOutput: outcome.output,
-                    ...(outcome.loopStep === undefined
-                      ? {}
-                      : { currentLoopStep: outcome.loopStep }),
-                    ...(input.loopSteps === undefined
-                      ? {}
-                      : { loopSteps: input.loopSteps }),
-                    ...(input.loopStepFence === undefined
-                      ? {}
-                      : { loopStepFence: input.loopStepFence }),
-                    tx,
-                    sessions,
-                    // E09/Gate C C2: the reasoning-attachment blob write requires
-                    // the blob store; without it every reasoning response would
-                    // fail closed as ReasoningRoundTripBindingUnavailable.
-                    blobs,
-                    now: input.now,
-                    ...(resolvedOptions.qualificationProbe === undefined
-                      ? {}
-                      : {
-                          qualificationProbe:
-                            resolvedOptions.qualificationProbe,
-                        }),
-                  }).pipe(Effect.mapError(foldModelOutputJournalError));
-                  return {
-                    ...outcome,
-                    ...(loopStep === undefined ? {} : { loopStep }),
-                  };
-                }),
-              );
+                        : {
+                            qualificationProbe:
+                              resolvedOptions.qualificationProbe,
+                          }),
+                    }).pipe(Effect.mapError(foldModelOutputJournalError));
+                    return {
+                      ...outcome,
+                      ...(loopStep === undefined ? {} : { loopStep }),
+                    };
+                  }),
+                );
+              });
 
             return {
               currentControlBasis,

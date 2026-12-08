@@ -39,6 +39,7 @@ import { loadRolePromptProgramFragments } from "../../prompt-programs.js";
 import type { AgentStepContext } from "../../step-context.js";
 import type { ModelDecisionDependencies } from "../contract.js";
 import type { ConversationDecisionContextResult } from "../conversation-context.js";
+import { resolveExecutionReasoningEffort } from "../reasoning-effort.js";
 import type { OverflowRecoveryState } from "../recovery/overflow-state.js";
 import { resumePinnedOverflowCompaction } from "../recovery/resume-overflow-compaction.js";
 import type { TurnPreparationError } from "./errors.js";
@@ -55,6 +56,7 @@ type PreparationDependencies = Pick<
   | "loopSteps"
   | "loopStepFence"
   | "providerTurns"
+  | "journal"
   | "options"
   | "now"
   | "conversationCheckpoints"
@@ -208,6 +210,15 @@ export const prepareTurnForDecision = (
       options.loadProjectInstructions !== undefined
         ? yield* options.loadProjectInstructions(input.execution.workspaceId)
         : [];
+    const reasoningEffort =
+      phase.conversation.reasoningEffort ??
+      (yield* resolveExecutionReasoningEffort({
+        execution: input.execution,
+        tx: dependencies.tx,
+        ...(dependencies.journal === undefined
+          ? {}
+          : { journal: dependencies.journal }),
+      }));
     const prepared = yield* Effect.match(
       modelContext.prepareTurn({
         executionId: input.execution.executionId,
@@ -250,6 +261,7 @@ export const prepareTurnForDecision = (
         ...(options.protocolFamily !== undefined
           ? { protocolFamily: options.protocolFamily }
           : {}),
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
         ...((sessionProjection.reasoningAttachmentRefs?.length ?? 0) > 0
           ? {
               reasoningAttachmentRefs:
@@ -382,6 +394,7 @@ export const prepareTurnForDecision = (
               contextRefs: messageContextRefs,
               inputItems,
               ...compactionWorkPinning,
+              maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
               fence: loopStepFence,
               nativeSupported,
             },

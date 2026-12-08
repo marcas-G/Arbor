@@ -29,6 +29,7 @@ import {
   WebSearchPort,
   WorkspacePermissionStore,
   WorkspaceRepository,
+  WorkspaceSandboxAuthorizationStore,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { claimNewInvocation } from "./runtime/claim-new-invocation.js";
@@ -133,6 +134,9 @@ export const ToolRuntimeLive = (
       const webSearch = yield* Effect.serviceOption(WebSearchPort);
       const workspacePermissions = yield* Effect.serviceOption(
         WorkspacePermissionStore,
+      );
+      const sandboxAuthorizations = yield* Effect.serviceOption(
+        WorkspaceSandboxAuthorizationStore,
       );
       const environmentRevisions = yield* Effect.serviceOption(
         EnvironmentRevisionStore,
@@ -372,6 +376,7 @@ export const ToolRuntimeLive = (
             recordNoEffectDenial,
             workspaces,
             workspacePermissions,
+            sandboxAuthorizations,
           );
           if (authorityResolution._tag === "Terminal") {
             return authorityResolution.observation;

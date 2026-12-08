@@ -196,7 +196,7 @@ describe("OpenAI Responses adapter", () => {
       { _tag: "TextDelta", text: "4" },
       {
         _tag: "UsageReported",
-        inputTokens: 20,
+        inputTokens: 8,
         outputTokens: 8,
         reasoningTokens: 3,
         cacheReadTokens: 12,

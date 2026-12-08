@@ -66,7 +66,26 @@ const installViews = (
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: unknown, init?: { readonly body?: unknown }) => {
-      const view = String(input).split("/views/")[1] ?? "unknown-view";
+      const url = String(input);
+      if (url.includes("/permission-mode")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            status: 200,
+            body: {
+              workspaceId: "ws_1",
+              configuredMode: "Ask",
+              effectiveMode: "Ask",
+              inheritedPlanOnly: false,
+              sandboxRevoked: false,
+              permissionGrants: [],
+              rememberedShellPatterns: [],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      const view = url.split("/views/")[1] ?? "unknown-view";
       const body = init?.body;
       const request: Record<string, unknown> =
         typeof body === "string"

@@ -44,7 +44,7 @@ describe("Batch 1 (#209): workspace customization loader", () => {
       ].join("\n"),
     );
 
-    const docs = discoverProjectInstructionsFromRoot(root);
+    const docs = discoverProjectInstructionsFromRoot(root, { trusted: true });
     expect(docs.map((d) => d.relativePath)).toEqual([
       "AGENTS.md",
       "CLAUDE.md",
@@ -94,6 +94,7 @@ describe("Batch 1 (#209): workspace customization loader", () => {
     const layer = buildFilesystemSkillRegistryLayer({
       globalSkillRoots: [globalRoot],
       resolveWorkspaceRoot: () => Effect.succeed(workspaceRoot),
+      trusted: true,
     });
 
     const { available, loaded } = await Effect.runPromise(

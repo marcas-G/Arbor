@@ -1,4 +1,6 @@
 import {
+  TransactionPort,
+  TransactionScope,
   type V2AttentionRecord,
   type V2EventRecord,
   type V2RunRecord,
@@ -6,20 +8,20 @@ import {
   type V2RunStoreService,
 } from "@arbor/ports";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { describe, expect } from "vitest";
 import {
   recoverV2RunsOnStartup,
   resolveV2AttentionAndResume,
 } from "../src/v2-crash-recovery.js";
 
-const makeInMemoryV2RunStore = () => {
+const makeInMemoryV2RunStoreService = (): V2RunStoreService => {
   const runs = new Map<string, V2RunRecord>();
   const events: V2EventRecord[] = [];
   const attentions = new Map<string, V2AttentionRecord>();
   let nextSeq = 1;
 
-  const service: V2RunStoreService = {
+  return {
     upsertWorkspace: () => Effect.void,
     upsertWork: () => Effect.void,
     createRun: (run) =>
@@ -95,9 +97,10 @@ const makeInMemoryV2RunStore = () => {
         ),
       ),
   };
-
-  return Layer.succeed(V2RunStore, V2RunStore.of(service));
 };
+
+const makeInMemoryV2RunStore = () =>
+  Layer.succeed(V2RunStore, V2RunStore.of(makeInMemoryV2RunStoreService()));
 
 const makeRun = (runId: string, workspaceId = "ws_1"): V2RunRecord => ({
   runId,
@@ -268,7 +271,22 @@ describe("v2 single-rule crash recovery", () => {
             "tool_started",
             "attention_raised",
             "attention_resolved",
+            "tool_finished",
           ]);
+
+          // Daemon restart after resolving UnknownEffect does NOT re-raise UnknownEffect.
+          const restartScan = yield* recoverV2RunsOnStartup({
+            now: () => "2026-12-04T00:06:30.000Z",
+          });
+          expect(restartScan).toEqual([
+            {
+              action: "ResumeFromTail",
+              runId: "run_side_effect",
+              workspaceId: "ws_1",
+              resumeAfterSeq: events[events.length - 1]?.seq,
+            },
+          ]);
+          expect(yield* store.listOpenAttentions("ws_1")).toHaveLength(0);
         }
 
         // Dismissing an open attention cancels the associated run.
@@ -302,5 +320,140 @@ describe("v2 single-rule crash recovery", () => {
           expect(dismissed.run?.status).toBe("cancelled");
         }
       }).pipe(Effect.provide(makeInMemoryV2RunStore())),
+  );
+
+  it.effect(
+    "wraps recoverV2RunsOnStartup and resolveV2AttentionAndResume atomically inside TransactionPort when present",
+    () => {
+      let transactCount = 0;
+      const storeLayer = makeInMemoryV2RunStore();
+      const txLayer = Layer.succeed(TransactionPort, {
+        transact: <A, E, R>(body: Effect.Effect<A, E, R | TransactionScope>) =>
+          Effect.suspend(() => {
+            transactCount += 1;
+            return Effect.provideService(body, TransactionScope, {
+              session: { id: "v2-recovery-tx" },
+            });
+          }),
+      });
+      return Effect.gen(function* () {
+        const store = yield* V2RunStore;
+        yield* store.createRun(makeRun("run_atomic"));
+        yield* store.appendEvent({
+          runId: "run_atomic",
+          workspaceId: "ws_1",
+          eventType: "tool_started",
+          sideEffect: true,
+          toolCallId: "call_atomic_1",
+          payloadJson: "{}",
+          safeDiagnostic: null,
+          occurredAt: "2026-12-04T00:00:01.000Z",
+        });
+
+        const actions = yield* recoverV2RunsOnStartup({
+          now: () => "2026-12-04T00:01:00.000Z",
+        });
+        expect(actions).toHaveLength(1);
+        expect(transactCount).toBe(1);
+
+        const raised = actions[0];
+        expect(raised?.action).toBe("FailClosedNeedsAttention");
+        if (raised?.action === "FailClosedNeedsAttention") {
+          const resolved = yield* resolveV2AttentionAndResume({
+            attentionId: raised.attention.attentionId,
+            resolution: "resolved",
+            now: "2026-12-04T00:02:00.000Z",
+          });
+          expect(resolved.resolved).toBe(true);
+          expect(transactCount).toBe(2);
+
+          const restartActions = yield* recoverV2RunsOnStartup({
+            now: () => "2026-12-04T00:03:00.000Z",
+          });
+          expect(restartActions).toMatchObject([
+            { action: "ResumeFromTail", runId: "run_atomic" },
+          ]);
+          expect(transactCount).toBe(3);
+        }
+      }).pipe(Effect.provide(Layer.mergeAll(storeLayer, txLayer)));
+    },
+  );
+
+  it.effect(
+    "serializes concurrent recoverV2RunsOnStartup and resolveV2AttentionAndResume calls",
+    () =>
+      Effect.gen(function* () {
+        const startedFirst = yield* Deferred.make<void>();
+        const releaseFirst = yield* Deferred.make<void>();
+        let activeCalls = 0;
+        let maxConcurrentCalls = 0;
+        let gateFirstRead = true;
+
+        const baseStore = makeInMemoryV2RunStoreService();
+        const instrumentedStore: V2RunStoreService = {
+          ...baseStore,
+          listRunningRuns: () =>
+            Effect.gen(function* () {
+              activeCalls += 1;
+              maxConcurrentCalls = Math.max(maxConcurrentCalls, activeCalls);
+              if (gateFirstRead) {
+                gateFirstRead = false;
+                yield* Deferred.succeed(startedFirst, undefined);
+                yield* Deferred.await(releaseFirst);
+              }
+              try {
+                return yield* baseStore.listRunningRuns();
+              } finally {
+                activeCalls -= 1;
+              }
+            }),
+          resolveAttention: (input) =>
+            Effect.gen(function* () {
+              activeCalls += 1;
+              maxConcurrentCalls = Math.max(maxConcurrentCalls, activeCalls);
+              try {
+                return yield* baseStore.resolveAttention(input);
+              } finally {
+                activeCalls -= 1;
+              }
+            }),
+        };
+
+        yield* instrumentedStore.createRun(makeRun("run_serial"));
+        yield* instrumentedStore.appendEvent({
+          runId: "run_serial",
+          workspaceId: "ws_1",
+          eventType: "tool_started",
+          sideEffect: true,
+          toolCallId: "call_serial_1",
+          payloadJson: "{}",
+          safeDiagnostic: null,
+          occurredAt: "2026-12-04T00:00:01.000Z",
+        });
+
+        const firstFiber = yield* Effect.forkChild(
+          recoverV2RunsOnStartup({
+            now: () => "2026-12-04T00:01:00.000Z",
+          }).pipe(Effect.provideService(V2RunStore, instrumentedStore)),
+        );
+        yield* Deferred.await(startedFirst);
+        const secondFiber = yield* Effect.forkChild(
+          resolveV2AttentionAndResume({
+            attentionId: "att_v2_crash_run_serial_call_serial_1",
+            resolution: "resolved",
+            now: "2026-12-04T00:02:00.000Z",
+          }).pipe(Effect.provideService(V2RunStore, instrumentedStore)),
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(releaseFirst, undefined);
+
+        const [firstActions, secondResult] = yield* Effect.all([
+          Fiber.await(firstFiber),
+          Fiber.await(secondFiber),
+        ]);
+        expect(firstActions._tag).toBe("Success");
+        expect(secondResult._tag).toBe("Success");
+        expect(maxConcurrentCalls).toBe(1);
+      }),
   );
 });

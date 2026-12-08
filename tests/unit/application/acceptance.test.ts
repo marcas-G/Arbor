@@ -565,7 +565,7 @@ describe("-acceptance (P11 00 CI-1..CI-5 + end-to-end story)", () => {
           expect(facts.wakeTargets).toEqual([
             {
               workId: "wrk_acc_w",
-              workspaceId: "wrk_acc_w",
+              workspaceId: WS,
               fromRevision: "1",
               toRevision: "2",
             },

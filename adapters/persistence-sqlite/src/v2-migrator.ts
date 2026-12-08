@@ -176,8 +176,14 @@ const runMigrationSync = (input: MigrateV1ToV2Input): V1ToV2MigrationReport => {
   let runsMigrated = 0;
   let eventsMigrated = 0;
   let attentionsMigrated = 0;
+  let sourceTxOpen = false;
 
   try {
+    sourceDb.exec("PRAGMA busy_timeout = 5000;");
+    sourceDb.exec("BEGIN DEFERRED;");
+    sourceTxOpen = true;
+
+    targetDb.exec("PRAGMA busy_timeout = 5000;");
     targetDb.exec("PRAGMA foreign_keys = ON;");
     targetDb.exec("PRAGMA journal_mode = WAL;");
     targetDb.exec("PRAGMA synchronous = FULL;");
@@ -478,8 +484,14 @@ const runMigrationSync = (input: MigrateV1ToV2Input): V1ToV2MigrationReport => {
       }
 
       targetDb.exec("COMMIT;");
+      sourceDb.exec("COMMIT;");
+      sourceTxOpen = false;
     } catch (error) {
-      targetDb.exec("ROLLBACK;");
+      try {
+        targetDb.exec("ROLLBACK;");
+      } catch {
+        // Preserve original migration failure.
+      }
       throw error;
     }
 
@@ -491,6 +503,13 @@ const runMigrationSync = (input: MigrateV1ToV2Input): V1ToV2MigrationReport => {
       attentionsMigrated,
     };
   } finally {
+    if (sourceTxOpen) {
+      try {
+        sourceDb.exec("ROLLBACK;");
+      } catch {
+        // Best-effort read snapshot cleanup before closing.
+      }
+    }
     sourceDb.close();
     targetDb.close();
   }

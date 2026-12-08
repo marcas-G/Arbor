@@ -23,6 +23,7 @@ import type {
   InboxProjectionStoreService,
   PendingDomainEvent,
   ProjectRepositoryError,
+  ReasoningEffortLevel,
   TransactionScope,
   WorkspaceRepositoryError,
 } from "@arbor/ports";
@@ -33,10 +34,14 @@ import type { CommandHandler } from "../gateway.js";
 
 export const MAX_HUMAN_BODY_REF_LENGTH = 8192;
 
+const VALID_REASONING_EFFORTS: ReadonlySet<string> =
+  new Set<ReasoningEffortLevel>(["none", "low", "medium", "high", "xhigh"]);
+
 export interface SubmitHumanMessagePayload {
   readonly messageId: string;
   readonly targetWorkspaceId: WorkspaceId;
   readonly bodyRef: string;
+  readonly reasoningEffort?: ReasoningEffortLevel;
 }
 
 export interface SubmitHumanMessageResult {
@@ -90,7 +95,9 @@ export const makeSubmitHumanMessageHandler = (
         typeof payload.messageId !== "string" ||
         typeof payload.targetWorkspaceId !== "string" ||
         typeof payload.bodyRef !== "string" ||
-        payload.messageId.length === 0
+        payload.messageId.length === 0 ||
+        (payload.reasoningEffort !== undefined &&
+          !VALID_REASONING_EFFORTS.has(payload.reasoningEffort))
       ) {
         return commandErr({
           _tag: "AuthorityDenied",
@@ -106,26 +113,13 @@ export const makeSubmitHumanMessageHandler = (
           reason: `bodyRef must be 1..${MAX_HUMAN_BODY_REF_LENGTH} chars (got ${payload.bodyRef.length})`,
         });
       }
-      const root = yield* Effect.match(
-        dependencies.rootWorkspaceOf(envelope.projectId),
-        { onFailure: () => null, onSuccess: (workspaceId) => workspaceId },
-      );
-      if (root === null) {
-        return commandErr({
-          _tag: "AuthorityDenied",
-          reason:
-            "SubmitHumanMessage cannot resolve the project root workspace",
-        });
-      }
+      const root = yield* dependencies.rootWorkspaceOf(envelope.projectId);
       const targetWorkspaceId = payload.targetWorkspaceId;
       const isAdmittedWorkspace =
         dependencies.isProjectActiveWorkspace !== undefined
-          ? yield* Effect.match(
-              dependencies.isProjectActiveWorkspace(
-                envelope.projectId,
-                targetWorkspaceId,
-              ),
-              { onFailure: () => false, onSuccess: (ok) => ok },
+          ? yield* dependencies.isProjectActiveWorkspace(
+              envelope.projectId,
+              targetWorkspaceId,
             )
           : targetWorkspaceId === root;
       if (!isAdmittedWorkspace) {
@@ -243,6 +237,9 @@ export const makeSubmitHumanMessageHandler = (
             rootWorkspaceId: targetWorkspaceId,
             humanPrincipal,
             bodyRef: payload.bodyRef,
+            ...(payload.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: payload.reasoningEffort }),
           },
         },
       ];

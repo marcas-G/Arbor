@@ -10,8 +10,10 @@ import type {
   Problem,
   VerificationRes,
   WorkDetailRes,
+  WorkDiffRes,
 } from "@arbor/api-contracts";
-import { useMemo, useState } from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useContext, useMemo, useState } from "react";
 import { Badge } from "../components/Badge.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
@@ -25,6 +27,7 @@ import { useI18n } from "../i18n/I18nProvider.js";
 import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
+import { SessionContext } from "../session/SessionContext.js";
 import { statusTone, type Tone } from "../tokens.js";
 import { DiffFileViewer } from "./DiffFileViewer.js";
 import {
@@ -175,25 +178,157 @@ export interface WorkDiffReviewPanelProps {
   readonly compact?: boolean | undefined;
 }
 
-export function WorkDiffReviewPanel({
+async function fetchWorkDiffFiles(
+  workId: string,
+  token: string | null,
+  signal?: AbortSignal,
+  onUnauthenticated?: (problem: Problem) => void,
+): Promise<ReadonlyArray<ProjectedChangedFile>> {
+  const response = await fetch(
+    `/api/v1/works/${encodeURIComponent(workId)}/${"diff"}`,
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      ...(signal !== undefined ? { signal } : {}),
+    },
+  );
+  let parsed: {
+    readonly ok?: boolean;
+    readonly problem?: Problem;
+    readonly body?: WorkDiffRes;
+  } | null = null;
+  try {
+    parsed = (await response.json()) as {
+      readonly ok?: boolean;
+      readonly problem?: Problem;
+      readonly body?: WorkDiffRes;
+    };
+  } catch {
+    parsed = null;
+  }
+  if (
+    response.status === 401 ||
+    parsed?.problem?.category === "unauthenticated"
+  ) {
+    const authProblem: Problem = parsed?.problem ?? {
+      code: "auth/unauthenticated",
+      category: "unauthenticated",
+      message: "auth/unauthenticated",
+      correlationId: null,
+      retryDisposition: "non-retryable",
+      safeDetails: {},
+    };
+    onUnauthenticated?.(authProblem);
+    throw authProblem;
+  }
+  if (
+    !response.ok ||
+    parsed?.ok !== true ||
+    !Array.isArray(parsed.body?.files)
+  ) {
+    const errorProblem: Problem = parsed?.problem ?? {
+      code: `work-diff/http-${response.status}`,
+      category: "unavailable",
+      message: `work-diff/http-${response.status}`,
+      correlationId: null,
+      retryDisposition: "retryable",
+      safeDetails: { status: response.status },
+    };
+    throw errorProblem;
+  }
+  return parsed.body.files.map((entry) => ({
+    path: entry.path,
+    ...(entry.previousPath !== undefined
+      ? { oldPath: entry.previousPath }
+      : {}),
+    status: entry.status,
+    ...(entry.unifiedDiff.length > 0 ? { patch: entry.unifiedDiff } : {}),
+  }));
+}
+
+const problemFromUnknown = (error: unknown): Problem => {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    "category" in error &&
+    "retryDisposition" in error
+  ) {
+    return error as Problem;
+  }
+  return {
+    code: "work-diff/load-failed",
+    category: "unavailable",
+    message: error instanceof Error ? error.message : "work-diff/load-failed",
+    correlationId: null,
+    retryDisposition: "retryable",
+    safeDetails: {},
+  };
+};
+
+function WorkDiffQueryLoader({
+  workId,
+  revision,
+  token,
+  onUnauthenticated,
+  children,
+}: {
+  readonly workId: string;
+  readonly revision: number;
+  readonly token: string | null;
+  readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
+  readonly children: (state: {
+    readonly files: ReadonlyArray<ProjectedChangedFile>;
+    readonly pending: boolean;
+    readonly error: Problem | null;
+    readonly onRetry: () => void;
+  }) => React.ReactNode;
+}) {
+  const diffQuery = useQuery({
+    queryKey: ["work-diff", workId, revision],
+    enabled: token !== null,
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+      fetchWorkDiffFiles(workId, token, signal, onUnauthenticated),
+  });
+  return (
+    <>
+      {children({
+        files: diffQuery.data ?? [],
+        pending: diffQuery.isPending,
+        error: diffQuery.isError ? problemFromUnknown(diffQuery.error) : null,
+        onRetry: () => {
+          void diffQuery.refetch();
+        },
+      })}
+    </>
+  );
+}
+
+function WorkDiffReviewContent({
   work,
   verification,
   verificationPending = false,
   verificationError = null,
   onRetryVerification,
-  diffFiles,
+  resolvedRawFiles,
+  diffPending = false,
+  diffError = null,
+  onRetryDiff,
   verifierSummary,
   compact = false,
-}: WorkDiffReviewPanelProps) {
+}: WorkDiffReviewPanelProps & {
+  readonly resolvedRawFiles: ReadonlyArray<ProjectedChangedFile>;
+  readonly diffPending?: boolean | undefined;
+  readonly diffError?: Problem | null | undefined;
+  readonly onRetryDiff?: (() => void) | undefined;
+}) {
   const { t } = useI18n();
   const [mode, setMode] = useState<DiffViewMode>("unified");
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
-  const rawFiles = useMemo(
-    () => diffFiles ?? extractProjectedDiffFiles(work, verification),
-    [diffFiles, work, verification],
+  const computedFiles = useMemo(
+    () => computeDiffFiles(resolvedRawFiles),
+    [resolvedRawFiles],
   );
-  const computedFiles = useMemo(() => computeDiffFiles(rawFiles), [rawFiles]);
   const resolvedVerifierSummary = useMemo(
     () =>
       verifierSummary ?? extractProjectedVerifierSummary(verification, work),
@@ -253,7 +388,13 @@ export function WorkDiffReviewPanel({
         ) : null}
       </div>
 
-      {computedFiles.length === 0 ? (
+      {diffPending && computedFiles.length === 0 ? (
+        <Empty>{t("views.loading")}</Empty>
+      ) : diffError !== null &&
+        diffError !== undefined &&
+        computedFiles.length === 0 ? (
+        <ProblemCard problem={diffError} onRetry={onRetryDiff} />
+      ) : computedFiles.length === 0 ? (
         <Empty>{t("devtoolsOps.diffReview.noProjectedDiff")}</Empty>
       ) : (
         <div
@@ -433,4 +574,44 @@ export function WorkDiffReviewPanel({
   return (
     <Card title={t("devtoolsOps.diffReview.sectionTitle")}>{gridContent}</Card>
   );
+}
+
+export function WorkDiffReviewPanel(props: WorkDiffReviewPanelProps) {
+  const session = useContext(SessionContext);
+  const queryClient = useContext(QueryClientContext);
+  const projectedFiles = useMemo(
+    () =>
+      props.diffFiles ??
+      extractProjectedDiffFiles(props.work, props.verification),
+    [props.diffFiles, props.work, props.verification],
+  );
+
+  if (
+    props.diffFiles === undefined &&
+    projectedFiles.length === 0 &&
+    props.work?.workId !== undefined &&
+    session !== null &&
+    queryClient !== undefined
+  ) {
+    return (
+      <WorkDiffQueryLoader
+        workId={props.work.workId}
+        revision={props.work.revision}
+        token={session.token}
+        onUnauthenticated={session.reportUnauthenticated}
+      >
+        {({ files, pending, error, onRetry }) => (
+          <WorkDiffReviewContent
+            {...props}
+            resolvedRawFiles={files}
+            diffPending={pending}
+            diffError={error}
+            onRetryDiff={onRetry}
+          />
+        )}
+      </WorkDiffQueryLoader>
+    );
+  }
+
+  return <WorkDiffReviewContent {...props} resolvedRawFiles={projectedFiles} />;
 }

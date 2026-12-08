@@ -21,6 +21,9 @@ import {
   PROBLEM_MESSAGE_CATALOG,
   PreviewSessionDtoSchema,
   ProviderProtocolFamilySchema,
+  ProviderReasoningConfigSchema,
+  REASONING_EFFORT_LEVELS,
+  ReasoningEffortSchema,
   RebindProjectDirectoryInputSchema,
   RecordDecisionInputSchema,
   RecoveryActionDescriptorSchema,
@@ -32,6 +35,7 @@ import {
   StartPreviewInputSchema,
   SteerWorkInputSchema,
   StopPreviewInputSchema,
+  SubmitHumanMessageInputSchema,
   TestModelDeploymentResponseSchema,
   UpsertGitHttpsCredentialInputSchema,
   UpsertModelDeploymentInputSchema,
@@ -543,5 +547,83 @@ describe("@arbor/api-contracts effect/Schema runtime contracts", () => {
       formatContractMessage("auth/unauthenticated", "fr" as never),
     ).toContain("Missing or invalid local access credentials");
     expect(formatContractMessage("toString" as never, "en")).toBe("toString");
+  });
+
+  it("validates R3.4 reasoningEffort enum across SubmitHumanMessage, SteerWork, and ProviderReasoningConfig", () => {
+    for (const effort of REASONING_EFFORT_LEVELS) {
+      expect(decodeOk(ReasoningEffortSchema, effort)).toBe(effort);
+      expect(
+        decodeOk(SubmitHumanMessageInputSchema, {
+          bodyRef: "artifact:msg-1",
+          reasoningEffort: effort,
+        }),
+      ).toEqual({
+        bodyRef: "artifact:msg-1",
+        reasoningEffort: effort,
+      });
+      expect(
+        decodeOk(SteerWorkInputSchema, {
+          workId: `wrk_${UUID}`,
+          workspaceId: `ws_${UUID}`,
+          guidance: "tighten error handling",
+          severity: "Normal",
+          criticalConfirmed: false,
+          expectedWorkRevision: 1,
+          reasoningEffort: effort,
+        }).reasoningEffort,
+      ).toBe(effort);
+    }
+
+    // Backward-compatible omission
+    expect(
+      decodeOk(SubmitHumanMessageInputSchema, {
+        bodyRef: "artifact:msg-plain",
+      }),
+    ).toEqual({ bodyRef: "artifact:msg-plain" });
+
+    // Invalid effort rejected on all boundaries
+    decodeFail(ReasoningEffortSchema, "max");
+    decodeFail(SubmitHumanMessageInputSchema, {
+      bodyRef: "artifact:msg-1",
+      reasoningEffort: "turbo",
+    });
+    decodeFail(SteerWorkInputSchema, {
+      workId: `wrk_${UUID}`,
+      workspaceId: `ws_${UUID}`,
+      guidance: "tighten error handling",
+      severity: "Normal",
+      criticalConfirmed: false,
+      expectedWorkRevision: 1,
+      reasoningEffort: "max",
+    });
+    decodeFail(SteerWorkInputSchema, {
+      workId: `wrk_${UUID}`,
+      workspaceId: `ws_${UUID}`,
+      guidance: "critical without confirm",
+      severity: "Critical",
+      criticalConfirmed: false,
+      expectedWorkRevision: 1,
+      reasoningEffort: "high",
+    });
+
+    for (const dialect of [
+      "openai",
+      "deepseek",
+      "qwen",
+      "anthropic",
+      "gemini",
+    ] as const) {
+      expect(
+        decodeOk(ProviderReasoningConfigSchema, {
+          dialect,
+          effort: "xhigh",
+          enabled: true,
+        }),
+      ).toEqual({ dialect, effort: "xhigh", enabled: true });
+    }
+    decodeFail(ProviderReasoningConfigSchema, {
+      dialect: "openai",
+      effort: "invalid",
+    });
   });
 });

@@ -9,6 +9,7 @@ import type {
   WorkspaceId,
 } from "@arbor/domain";
 import { decodeExecutionEpisodeBinding } from "@arbor/domain";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
   type ReadmissionGateIntegrityFailure,
   TERMINAL_PROVIDER_FAILURE_KINDS,
@@ -25,6 +26,7 @@ import {
 import { Effect, Option } from "effect";
 import { listAnyProducerSettledWaits as listAnyProducerSettledWaitsQuery } from "../any-producer-attention.js";
 import {
+  chunkSqlParams,
   isCanonicalUtcTimestamp,
   type ProjectionQueryServices,
   recordValue,
@@ -77,21 +79,24 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
       ) {
         return yield* failClosed();
       }
-      const executionRows = yield* sql.unsafe<{
-        readonly execution_id: string;
-        readonly project_id: string;
-        readonly workspace_id: string;
-        readonly session_id: string;
-        readonly settlement_json: string | null;
-        readonly episode_json: string | null;
-      }>(
-        `SELECT e.execution_id, e.project_id, e.workspace_id, e.session_id,
-                e.settlement_json, state.episode_json
-           FROM executions AS e
-           LEFT JOIN agent_execution_state AS state
-             ON state.execution_id = e.execution_id
-          WHERE e.execution_id = ?`,
-        [error.executionId],
+      const executionRows = yield* withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{
+          readonly execution_id: string;
+          readonly project_id: string;
+          readonly workspace_id: string;
+          readonly session_id: string;
+          readonly settlement_json: string | null;
+          readonly episode_json: string | null;
+        }>(
+          `SELECT e.execution_id, e.project_id, e.workspace_id, e.session_id,
+                  e.settlement_json, state.episode_json
+             FROM executions AS e
+             LEFT JOIN agent_execution_state AS state
+               ON state.execution_id = e.execution_id
+            WHERE e.execution_id = ?`,
+          [error.executionId],
+        ),
       );
       if (
         executionRows.length !== 1 ||
@@ -134,18 +139,21 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
       ) {
         return yield* failClosed();
       }
-      const steps = yield* sql.unsafe<{
-        readonly logical_step_no: number;
-        readonly repair_attempt: number;
-        readonly provider_turn_id: string;
-        readonly settlement_json: string | null;
-      }>(
-        `SELECT logical_step_no, repair_attempt, provider_turn_id,
-                settlement_json
-           FROM agent_loop_steps
-          WHERE execution_id = ? AND state = 'SettlementProposed'
-          ORDER BY logical_step_no, repair_attempt`,
-        [error.executionId],
+      const steps = yield* withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{
+          readonly logical_step_no: number;
+          readonly repair_attempt: number;
+          readonly provider_turn_id: string;
+          readonly settlement_json: string | null;
+        }>(
+          `SELECT logical_step_no, repair_attempt, provider_turn_id,
+                  settlement_json
+             FROM agent_loop_steps
+            WHERE execution_id = ? AND state = 'SettlementProposed'
+            ORDER BY logical_step_no, repair_attempt`,
+          [error.executionId],
+        ),
       );
       const step = steps[0];
       if (
@@ -161,15 +169,18 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
       ) {
         return yield* failClosed();
       }
-      const turns = yield* sql.unsafe<{
-        readonly provider_turn_id: string;
-        readonly execution_id: string;
-        readonly session_id: string;
-        readonly finish_reason: string | null;
-      }>(
-        `SELECT provider_turn_id, execution_id, session_id, finish_reason
-           FROM provider_turns WHERE provider_turn_id = ?`,
-        [step.provider_turn_id],
+      const turns = yield* withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{
+          readonly provider_turn_id: string;
+          readonly execution_id: string;
+          readonly session_id: string;
+          readonly finish_reason: string | null;
+        }>(
+          `SELECT provider_turn_id, execution_id, session_id, finish_reason
+             FROM provider_turns WHERE provider_turn_id = ?`,
+          [step.provider_turn_id],
+        ),
       );
       const turn = turns[0];
       if (
@@ -182,19 +193,22 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
       ) {
         return yield* failClosed();
       }
-      const attempts = yield* sql.unsafe<{
-        readonly attempt_no: number;
-        readonly settled_at: string | null;
-        readonly outcome: string;
-        readonly provider_error_kind: string | null;
-        readonly retry_decision: string | null;
-      }>(
-        `SELECT attempt_no, settled_at, outcome, provider_error_kind,
-                retry_decision
-           FROM provider_attempts
-          WHERE provider_turn_id = ?
-          ORDER BY attempt_no`,
-        [turn.provider_turn_id],
+      const attempts = yield* withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{
+          readonly attempt_no: number;
+          readonly settled_at: string | null;
+          readonly outcome: string;
+          readonly provider_error_kind: string | null;
+          readonly retry_decision: string | null;
+        }>(
+          `SELECT attempt_no, settled_at, outcome, provider_error_kind,
+                  retry_decision
+             FROM provider_attempts
+            WHERE provider_turn_id = ?
+            ORDER BY attempt_no`,
+          [turn.provider_turn_id],
+        ),
       );
       const attempt = attempts.at(-1);
       const processLostWithoutFailureKind =
@@ -233,11 +247,14 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
     source: TerminalProviderFailureSource,
   ) =>
     Effect.gen(function* () {
-      const rows = yield* sql.unsafe<{ readonly settled_at: string | null }>(
-        `SELECT settled_at
-           FROM provider_attempts
-          WHERE provider_turn_id = ? AND attempt_no = ?`,
-        [source.providerTurnId, source.attemptNo],
+      const rows = yield* withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{ readonly settled_at: string | null }>(
+          `SELECT settled_at
+             FROM provider_attempts
+            WHERE provider_turn_id = ? AND attempt_no = ?`,
+          [source.providerTurnId, source.attemptNo],
+        ),
       );
       const occurredAt = rows[0]?.settled_at ?? null;
       const millis = occurredAt === null ? Number.NaN : Date.parse(occurredAt);
@@ -266,9 +283,12 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
   const listWorkspacesByProject = (projectId: ProjectId) =>
     inTx(
       Effect.gen(function* () {
-        const rows = yield* sql.unsafe<{ workspace_id: string }>(
-          "SELECT workspace_id FROM workspaces WHERE project_id = ? ORDER BY workspace_id",
-          [projectId],
+        const rows = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{ workspace_id: string }>(
+            "SELECT workspace_id FROM workspaces WHERE project_id = ? ORDER BY workspace_id",
+            [projectId],
+          ),
         );
         const out: Array<Workspace> = [];
         for (const row of rows) {
@@ -286,15 +306,18 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
   const listExecutionSettlementFacts = (projectId: ProjectId) =>
     inTx(
       Effect.gen(function* () {
-        const rows = yield* sql.unsafe<{
-          execution_id: string;
-          workspace_id: string;
-          settlement_json: string | null;
-          settled_at: string | null;
-          settlement_kind: string | null;
-        }>(
-          "SELECT execution_id, workspace_id, settlement_json, settled_at, settlement_kind FROM executions WHERE project_id = ? ORDER BY execution_id",
-          [projectId],
+        const rows = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{
+            execution_id: string;
+            workspace_id: string;
+            settlement_json: string | null;
+            settled_at: string | null;
+            settlement_kind: string | null;
+          }>(
+            "SELECT execution_id, workspace_id, settlement_json, settled_at, settlement_kind FROM executions WHERE project_id = ? ORDER BY execution_id",
+            [projectId],
+          ),
         );
         const facts: Array<ExecutionSettlementReadFact> = rows.map((row) => {
           let settlement: ExecutionSettlement | null = null;
@@ -328,24 +351,43 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
   ) =>
     inTx(
       Effect.gen(function* () {
-        if (executionIds.length === 0) {
+        const uniqueExecutionIds = [...new Set(executionIds)];
+        if (uniqueExecutionIds.length === 0) {
           return [] as ReadonlyArray<AttentionSourceExecutionBinding>;
         }
-        const executionRows = yield* sql.unsafe<{
-          readonly execution_id: string;
-          readonly binding_kind: "workspace" | "execution_bound";
-          readonly project_id: string;
-          readonly workspace_id: string;
-          readonly episode_json: string | null;
-        }>(
-          `SELECT e.execution_id, e.binding_kind, e.project_id, e.workspace_id,
-                  state.episode_json
-             FROM executions AS e
-             LEFT JOIN agent_execution_state AS state
-               ON state.execution_id = e.execution_id
-            WHERE e.execution_id IN (${executionIds.map(() => "?").join(",")})
-            ORDER BY e.execution_id`,
-          [...executionIds],
+        const executionRows = yield* withSerializedSqliteRead(
+          sql,
+          Effect.gen(function* () {
+            const collected: Array<{
+              readonly execution_id: string;
+              readonly binding_kind: "workspace" | "execution_bound";
+              readonly project_id: string;
+              readonly workspace_id: string;
+              readonly episode_json: string | null;
+            }> = [];
+            for (const chunk of chunkSqlParams(uniqueExecutionIds)) {
+              const batch = yield* sql.unsafe<{
+                readonly execution_id: string;
+                readonly binding_kind: "workspace" | "execution_bound";
+                readonly project_id: string;
+                readonly workspace_id: string;
+                readonly episode_json: string | null;
+              }>(
+                `SELECT e.execution_id, e.binding_kind, e.project_id, e.workspace_id,
+                        state.episode_json
+                   FROM executions AS e
+                   LEFT JOIN agent_execution_state AS state
+                     ON state.execution_id = e.execution_id
+                  WHERE e.execution_id IN (${chunk.map(() => "?").join(",")})
+                  ORDER BY e.execution_id`,
+                chunk,
+              );
+              collected.push(...batch);
+            }
+            return collected.sort((a, b) =>
+              a.execution_id.localeCompare(b.execution_id),
+            );
+          }),
         );
         const workIds = new Set<string>();
         for (const row of executionRows) {
@@ -368,16 +410,31 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
         const workRows =
           workIds.size === 0
             ? []
-            : yield* sql.unsafe<{
-                readonly work_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-                readonly revision: number;
-              }>(
-                `SELECT work_id, project_id, workspace_id, revision
-                   FROM works
-                  WHERE work_id IN (${[...workIds].map(() => "?").join(",")})`,
-                [...workIds],
+            : yield* withSerializedSqliteRead(
+                sql,
+                Effect.gen(function* () {
+                  const collected: Array<{
+                    readonly work_id: string;
+                    readonly project_id: string;
+                    readonly workspace_id: string;
+                    readonly revision: number;
+                  }> = [];
+                  for (const chunk of chunkSqlParams([...workIds])) {
+                    const batch = yield* sql.unsafe<{
+                      readonly work_id: string;
+                      readonly project_id: string;
+                      readonly workspace_id: string;
+                      readonly revision: number;
+                    }>(
+                      `SELECT work_id, project_id, workspace_id, revision
+                         FROM works
+                        WHERE work_id IN (${chunk.map(() => "?").join(",")})`,
+                      chunk,
+                    );
+                    collected.push(...batch);
+                  }
+                  return collected;
+                }),
               );
         const workById = new Map(workRows.map((row) => [row.work_id, row]));
         return executionRows.map((row) => {
@@ -424,7 +481,17 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
         if (last === 0) {
           return [] as ReadonlyArray<DomainEvent<unknown>>;
         }
-        return yield* journal.readAfter(projectId, 0, last);
+        const out: Array<DomainEvent<unknown>> = [];
+        let sequence = 0;
+        while (sequence < last) {
+          const batch = yield* journal.readAfter(projectId, sequence, 500);
+          if (batch.length === 0) break;
+          out.push(...batch);
+          const nextSeq = batch.at(-1)?.sequence ?? sequence;
+          if (nextSeq <= sequence) break;
+          sequence = nextSeq;
+        }
+        return out;
       }),
     );
 
@@ -435,9 +502,12 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
     workspaceId: WorkspaceId,
   ): Effect.Effect<ProjectId, unknown, TransactionScope> =>
     Effect.gen(function* () {
-      const rows = yield* sql.unsafe<{ project_id: string }>(
-        "SELECT project_id FROM workspaces WHERE workspace_id = ?",
-        [workspaceId],
+      const rows = yield* withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{ project_id: string }>(
+          "SELECT project_id FROM workspaces WHERE workspace_id = ?",
+          [workspaceId],
+        ),
       );
       return rows[0]?.project_id as ProjectId;
     });
@@ -448,13 +518,16 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
   const listUsageTurns = (projectId: ProjectId) =>
     inTx(
       Effect.gen(function* () {
-        const rows = yield* sql.unsafe<{
-          workspace_id: string;
-          usage_json: string | null;
-          settled_at: string | null;
-        }>(
-          "SELECT e.workspace_id AS workspace_id, pt.usage_json AS usage_json, pt.settled_at AS settled_at FROM provider_turns pt JOIN executions e ON e.execution_id = pt.execution_id WHERE e.project_id = ? ORDER BY pt.provider_turn_id",
-          [projectId],
+        const rows = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{
+            workspace_id: string;
+            usage_json: string | null;
+            settled_at: string | null;
+          }>(
+            "SELECT e.workspace_id AS workspace_id, pt.usage_json AS usage_json, pt.settled_at AS settled_at FROM provider_turns pt JOIN executions e ON e.execution_id = pt.execution_id WHERE e.project_id = ? ORDER BY pt.provider_turn_id",
+            [projectId],
+          ),
         );
         return rows.map((row) => ({
           workspaceId: row.workspace_id as WorkspaceId,
@@ -480,9 +553,12 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
   const listVerificationsByWorkspace = (workspaceId: WorkspaceId) =>
     inTx(
       Effect.gen(function* () {
-        const rows = yield* sql.unsafe<{ verification_id: string }>(
-          "SELECT v.verification_id FROM verifications v JOIN works w ON w.work_id = v.work_id WHERE w.workspace_id = ? ORDER BY v.verification_id",
-          [workspaceId],
+        const rows = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{ verification_id: string }>(
+            "SELECT v.verification_id FROM verifications v JOIN works w ON w.work_id = v.work_id WHERE w.workspace_id = ? ORDER BY v.verification_id",
+            [workspaceId],
+          ),
         );
         const out: Array<Verification> = [];
         for (const row of rows) {
@@ -507,9 +583,12 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
           workspaces,
           listWorkspaceIdsByProject: (projectId: ProjectId) =>
             Effect.map(
-              sql.unsafe<{ readonly workspace_id: string }>(
-                "SELECT workspace_id FROM workspaces WHERE project_id = ? ORDER BY workspace_id",
-                [projectId],
+              withSerializedSqliteRead(
+                sql,
+                sql.unsafe<{ readonly workspace_id: string }>(
+                  "SELECT workspace_id FROM workspaces WHERE project_id = ? ORDER BY workspace_id",
+                  [projectId],
+                ),
               ),
               (rows) => rows.map((row) => row.workspace_id as WorkspaceId),
             ),

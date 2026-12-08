@@ -40,8 +40,8 @@ import {
 import { Effect, Layer } from "effect";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../registry.js";
 import {
+  makeProductionToolExecutors,
   makeProductionWebSearchPort,
-  productionToolExecutors,
 } from "../runtime/production-tool-executors.js";
 import { WorkspaceKnowledgePortLive } from "../runtime/workspace-knowledge.js";
 import { WorkspacePlacementPortLive } from "../runtime/workspace-placement.js";
@@ -52,10 +52,12 @@ import {
 import { makeSandboxPolicyDecisionPreparation } from "../sandbox/sandbox-policy-decision-preparation.js";
 import {
   makeProductionChildBaselineSynchronizer,
+  makeProductionWorkspaceIsolationCleaner,
   makeProductionWorkspaceIsolationMaterializer,
 } from "../sandbox/workspace-isolation-materializer.js";
 import { makeProjectResourceProfilePort } from "../settings/project-resource-profiles.js";
 import { resolveDaemonRuntimePaths } from "../settings/runtime-context.js";
+import { isWorkspaceRootTrusted } from "../settings/workspace-customization-loader.js";
 import type {
   RuntimeLayerInjectionOptions,
   SingleWorkspaceConfig,
@@ -158,7 +160,18 @@ export const buildCommandAndToolFoundation = <
   );
   const toolRuntime = Layer.provide(
     ToolRuntimeLive(
-      config.testOnlyToolReconciliation?.executors ?? productionToolExecutors,
+      config.testOnlyToolReconciliation?.executors ??
+        makeProductionToolExecutors({
+          isWorkspaceRootTrusted: (workspaceRoot) =>
+            isWorkspaceRootTrusted(workspaceRoot, {
+              ...(config.trustedWorkspaceRoots !== undefined
+                ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+                : {}),
+              ...(config.trustRegistryPath !== undefined
+                ? { trustRegistryPath: config.trustRegistryPath }
+                : {}),
+            }),
+        }),
       {
         processExecutionMode: config.processExecutionMode ?? "Disabled",
         nativeOsSupportedTupleAvailable,
@@ -238,6 +251,7 @@ export const buildCommandAndToolFoundation = <
                 dataDir: resolveDaemonRuntimePaths(config.databaseFile).dataDir,
                 isolationMaterializer:
                   makeProductionWorkspaceIsolationMaterializer(),
+                isolationCleaner: makeProductionWorkspaceIsolationCleaner(),
                 isolationSynchronizer:
                   makeProductionChildBaselineSynchronizer(),
               }

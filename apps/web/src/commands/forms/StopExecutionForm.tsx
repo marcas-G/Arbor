@@ -82,7 +82,6 @@ export function StopExecutionForm({
     void handleSubmit((values) =>
       submit("StopExecution", projectId, {
         executionId: values.executionId,
-        reason: "human-emergency-stop",
       }),
     )();
   };

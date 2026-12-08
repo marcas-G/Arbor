@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { anthropicEndpointOf } from "@arbor/provider-anthropic";
+import { geminiEndpointOf } from "@arbor/provider-gemini";
+import { openAIResponsesEndpointOf } from "@arbor/provider-openai-responses";
 import { makeExternalServiceSettings } from "./external-service-settings.js";
+import {
+  isSafeServiceEndpoint,
+  type V1ProviderProtocolFamily,
+} from "./provider-adapters-v1.js";
 import {
   type ArborConfigFileResult,
   defaultArborConfigPath,
@@ -59,6 +66,16 @@ export const DEFAULT_MODEL_SETUP_CONNECT_TIMEOUT_MS = 45_000;
 const isLocal = (hostname: string) =>
   hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 
+const decodeProtocolFamily = (raw: unknown): V1ProviderProtocolFamily => {
+  if (raw === undefined) return "openai-responses";
+  if (raw === "openai-responses") return "openai-responses";
+  if (raw === "anthropic-messages") return "anthropic-messages";
+  if (raw === "google-gemini" || raw === "gemini-generate-content") {
+    return "gemini-generate-content";
+  }
+  throw new ModelSetupError("invalid-input");
+};
+
 const decode = (input: unknown) => {
   if (input === null || typeof input !== "object" || Array.isArray(input))
     throw new ModelSetupError("invalid-input");
@@ -69,6 +86,7 @@ const decode = (input: unknown) => {
     (data.apiKey !== undefined && typeof data.apiKey !== "string")
   )
     throw new ModelSetupError("invalid-input");
+  const protocolFamily = decodeProtocolFamily(data.protocol);
   const model = data.model.trim();
   const apiKey = typeof data.apiKey === "string" ? data.apiKey.trim() : "";
   if (
@@ -98,27 +116,65 @@ const decode = (input: unknown) => {
   if (!apiKey && !isLocal(endpoint.hostname))
     throw new ModelSetupError("invalid-input");
   endpoint.pathname = endpoint.pathname.replace(/\/+$/u, "");
-  return { endpoint: endpoint.href.replace(/\/+$/u, ""), model, apiKey };
+  return {
+    protocolFamily,
+    endpoint: endpoint.href.replace(/\/+$/u, ""),
+    model,
+    apiKey,
+  };
 };
 
 const checkConnection = async (
   input: ReturnType<typeof decode>,
 ): Promise<void> => {
   try {
-    const response = await fetch(`${input.endpoint}/responses`, {
+    const url =
+      input.protocolFamily === "anthropic-messages"
+        ? anthropicEndpointOf(input.endpoint)
+        : input.protocolFamily === "gemini-generate-content"
+          ? geminiEndpointOf(input.endpoint, input.model).replace(
+              ":streamGenerateContent?alt=sse",
+              ":generateContent",
+            )
+          : openAIResponsesEndpointOf(input.endpoint);
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      ...(input.protocolFamily === "anthropic-messages"
+        ? {
+            "anthropic-version": "2023-06-01",
+            ...(input.apiKey.length > 0 ? { "x-api-key": input.apiKey } : {}),
+          }
+        : input.protocolFamily === "gemini-generate-content"
+          ? input.apiKey.length > 0
+            ? { "x-goog-api-key": input.apiKey }
+            : {}
+          : input.apiKey.length > 0
+            ? { authorization: `Bearer ${input.apiKey}` }
+            : {}),
+    };
+    const payload =
+      input.protocolFamily === "anthropic-messages"
+        ? {
+            model: input.model,
+            max_tokens: 16,
+            messages: [{ role: "user", content: "Reply with OK." }],
+            stream: false,
+          }
+        : input.protocolFamily === "gemini-generate-content"
+          ? {
+              contents: [{ role: "user", parts: [{ text: "Reply with OK." }] }],
+              generationConfig: { maxOutputTokens: 16 },
+            }
+          : {
+              model: input.model,
+              input: "Reply with OK.",
+              max_output_tokens: 16,
+              stream: false,
+            };
+    const response = await fetch(url, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(input.apiKey.length > 0
-          ? { authorization: `Bearer ${input.apiKey}` }
-          : {}),
-      },
-      body: JSON.stringify({
-        model: input.model,
-        input: "Reply with OK.",
-        max_output_tokens: 16,
-        stream: false,
-      }),
+      headers,
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(DEFAULT_MODEL_SETUP_CONNECT_TIMEOUT_MS),
       redirect: "error",
     });
@@ -135,17 +191,42 @@ const checkConnection = async (
       }
       throw new ModelSetupError("provider-rejected", 400);
     }
-    const body = (await response.json()) as {
+    let parsedBody: unknown;
+    try {
+      parsedBody = await response.json();
+    } catch {
+      throw new ModelSetupError("invalid-provider-response");
+    }
+    if (
+      typeof parsedBody !== "object" ||
+      parsedBody === null ||
+      Array.isArray(parsedBody)
+    ) {
+      throw new ModelSetupError("invalid-provider-response");
+    }
+    const body = parsedBody as {
       id?: unknown;
       output?: unknown;
       output_text?: unknown;
+      type?: unknown;
+      content?: unknown;
+      candidates?: unknown;
+      error?: unknown;
     };
-    if (
-      typeof body.id !== "string" &&
-      !Array.isArray(body.output) &&
-      typeof body.output_text !== "string"
-    )
+    if (body.error !== undefined && body.error !== null) {
       throw new ModelSetupError("invalid-provider-response");
+    }
+    const valid =
+      input.protocolFamily === "anthropic-messages"
+        ? body.type === "message" || Array.isArray(body.content)
+        : input.protocolFamily === "gemini-generate-content"
+          ? Array.isArray(body.candidates)
+          : typeof body.id === "string" ||
+            Array.isArray(body.output) ||
+            typeof body.output_text === "string";
+    if (!valid) {
+      throw new ModelSetupError("invalid-provider-response");
+    }
   } catch (error) {
     // Never return the provider body, headers, key or fetch exception to the UI.
     if (error instanceof ModelSetupError) throw error;
@@ -165,6 +246,7 @@ export const makeModelSetup = (options: {
   readonly configPath?: string;
   readonly requestRestart: () => void;
   readonly checkConnection?: (input: {
+    readonly protocolFamily?: V1ProviderProtocolFamily;
     readonly endpoint: string;
     readonly model: string;
     readonly apiKey: string;
@@ -211,6 +293,19 @@ export const makeModelSetup = (options: {
       if (!configuredState) {
         return { configured: false, model: null };
       }
+      try {
+        const listed = settings.listModelDeployments();
+        const def =
+          listed.deployments.find((d) => d.isDefault) ?? listed.deployments[0];
+        if (def !== undefined) {
+          return {
+            configured: true,
+            model: def.wireModelName ?? def.modelRef ?? null,
+          };
+        }
+      } catch {
+        // Fall back to startup snapshot below when config file cannot be read.
+      }
       if (options.loaded?.ok === true) {
         return {
           configured: true,
@@ -220,17 +315,7 @@ export const makeModelSetup = (options: {
             null,
         };
       }
-      try {
-        const listed = settings.listModelDeployments();
-        const def =
-          listed.deployments.find((d) => d.isDefault) ?? listed.deployments[0];
-        return {
-          configured: true,
-          model: def?.wireModelName ?? def?.modelRef ?? null,
-        };
-      } catch {
-        return { configured: true, model: null };
-      }
+      return { configured: true, model: null };
     },
     requestRestart: options.requestRestart,
     save: async (value) => {
@@ -240,6 +325,7 @@ export const makeModelSetup = (options: {
       try {
         await (options.checkConnection ?? checkConnection)(input);
         settings.saveLegacyFirstRunSetup({
+          protocolFamily: input.protocolFamily,
           endpoint: input.endpoint,
           model: input.model,
           apiKey: input.apiKey,
@@ -261,9 +347,13 @@ export const makeModelSetup = (options: {
 };
 
 const isLoopbackEndpointUrl = (endpoint: string | undefined): boolean => {
-  if (!endpoint) return false;
+  if (!endpoint || !isSafeServiceEndpoint(endpoint)) return false;
   try {
-    return isLocal(new URL(endpoint).hostname);
+    const parsed = new URL(endpoint);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      isLocal(parsed.hostname)
+    );
   } catch {
     return false;
   }
@@ -280,7 +370,10 @@ export const hasConfiguredModel = (
     const key =
       process.env[process.env.ARBOR_MODEL_API_KEY_VAR ?? "ARBOR_MODEL_API_KEY"];
     return Boolean(
-      baseUrl && modelName && (key || isLoopbackEndpointUrl(baseUrl)),
+      baseUrl &&
+        modelName &&
+        isSafeServiceEndpoint(baseUrl) &&
+        (key || isLoopbackEndpointUrl(baseUrl)),
     );
   }
   const provider = loaded.config.provider;
@@ -289,7 +382,11 @@ export const hasConfiguredModel = (
     provider.modelRef === "model-testecho"
   )
     return false;
-  if (!provider.endpoint || (!provider.wireModelName && !provider.modelRef))
+  if (
+    !provider.endpoint ||
+    !isSafeServiceEndpoint(provider.endpoint) ||
+    (!provider.wireModelName && !provider.modelRef)
+  )
     return false;
   const secret = provider.secret;
   if (!secret) {

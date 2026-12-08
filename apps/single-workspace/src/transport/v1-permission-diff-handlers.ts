@@ -8,6 +8,7 @@ import {
   WorkIdSchema,
   WorkspaceIdSchema,
 } from "@arbor/api-contracts";
+import { newUuid7 } from "@arbor/application";
 import {
   DEFAULT_WORKSPACE_PERMISSION_MODE,
   isWorkspacePermissionMode,
@@ -16,10 +17,14 @@ import {
   type WorkspaceId,
   type WorkspacePermissionMode,
 } from "@arbor/domain";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { Effect, Exit, Schema } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import { LOCAL_PRINCIPAL } from "./auth.js";
 import { failureResponse, makeProblem } from "./errors.js";
 import type { HttpShell } from "./http.js";
+import { readJsonBodyResult, sendStandardJson } from "./http-standards.js";
+import { safeDecodePathSegment } from "./v1-transport-common.js";
 
 const PERMISSION_MODE_PATTERN =
   /^\/api\/v1\/workspaces\/([^/]+)\/permission-mode$/u;
@@ -72,13 +77,7 @@ const sendJson = (
   status: number,
   body: unknown,
 ): void => {
-  const bytes = Buffer.from(JSON.stringify(body));
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": bytes.byteLength,
-  });
-  response.end(bytes);
+  sendStandardJson(response, status, body);
 };
 
 const sendProblem = (response: ServerResponse, problem: Problem): void => {
@@ -86,42 +85,9 @@ const sendProblem = (response: ServerResponse, problem: Problem): void => {
   sendJson(response, res.status, res);
 };
 
-const readJsonBody = (
-  request: IncomingMessage,
-  maxBytes = MAX_V1_BODY_BYTES,
-): Promise<unknown> =>
-  new Promise((resolveBody) => {
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    request.on("data", (chunk: Buffer) => {
-      bytes += chunk.byteLength;
-      if (bytes <= maxBytes) chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (bytes > maxBytes) {
-        resolveBody(null);
-        return;
-      }
-      if (chunks.length === 0) {
-        resolveBody(undefined);
-        return;
-      }
-      try {
-        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        resolveBody(null);
-      }
-    });
-    request.on("error", () => resolveBody(null));
-  });
-
 const decodeSegment = (raw: string): string | null => {
-  try {
-    const value = decodeURIComponent(raw);
-    return value.trim().length > 0 ? value : null;
-  } catch {
-    return null;
-  }
+  const value = safeDecodePathSegment(raw);
+  return value !== null && value.trim().length > 0 ? value : null;
 };
 
 export const isWave3V1Route = (path: string, method: string): boolean => {
@@ -147,36 +113,83 @@ const handleGetPermissionMode = async (
     return;
   }
   const sql = config.sql;
-  const rows = await Effect.runPromise(
-    sql.unsafe<WorkspaceLineageRow>(
-      "SELECT workspace_id, project_id, parent_workspace_id FROM workspaces WHERE workspace_id = ?",
-      [workspaceId],
-    ),
-  );
-  const workspace = rows[0];
-  if (workspace === undefined) {
+  let workspace: WorkspaceLineageRow | undefined;
+  let projectWorkspaces: ReadonlyArray<WorkspaceLineageRow>;
+  let modeRows: ReadonlyArray<PermissionModeRow>;
+  let grantRows: ReadonlyArray<{
+    readonly permission_grant_id: string;
+    readonly subject_kind: string | null;
+    readonly subject_ref: string | null;
+    readonly capability: string | null;
+    readonly target: string | null;
+    readonly expires_at: string | null;
+    readonly revision: number | null;
+  }>;
+  try {
+    const loaded = await Effect.runPromise(
+      withSerializedSqliteRead(
+        sql,
+        Effect.gen(function* () {
+          const rows = yield* sql.unsafe<WorkspaceLineageRow>(
+            "SELECT workspace_id, project_id, parent_workspace_id FROM workspaces WHERE workspace_id = ?",
+            [workspaceId],
+          );
+          const ws = rows[0];
+          if (ws === undefined) {
+            return null;
+          }
+          const projWs = yield* sql.unsafe<WorkspaceLineageRow>(
+            "SELECT workspace_id, project_id, parent_workspace_id FROM workspaces WHERE project_id = ?",
+            [ws.project_id],
+          );
+          const modes = yield* sql.unsafe<PermissionModeRow>(
+            `SELECT workspace_id, mode, human_locked, revision, updated_at, updated_by, reason
+               FROM workspace_permission_modes
+              WHERE project_id = ?`,
+            [ws.project_id],
+          );
+          const grants = yield* sql.unsafe<{
+            readonly permission_grant_id: string;
+            readonly subject_kind: string | null;
+            readonly subject_ref: string | null;
+            readonly capability: string | null;
+            readonly target: string | null;
+            readonly expires_at: string | null;
+            readonly revision: number | null;
+          }>(
+            `SELECT permission_grant_id, subject_kind, subject_ref, capability, target, expires_at, revision
+               FROM permission_grants
+              WHERE project_id = ?
+                AND state = 'Active'
+                AND (target = ? OR (subject_kind = 'WorkspaceAgent' AND subject_ref = ?))`,
+            [ws.project_id, workspaceId, workspaceId],
+          );
+          return { ws, projWs, modes, grants };
+        }),
+      ),
+    );
+    if (loaded === null) {
+      sendProblem(
+        response,
+        makeProblem("transport/not-found", "not-found", "non-retryable", {
+          workspaceId,
+        }),
+      );
+      return;
+    }
+    workspace = loaded.ws;
+    projectWorkspaces = loaded.projWs;
+    modeRows = loaded.modes;
+    grantRows = loaded.grants;
+  } catch {
     sendProblem(
       response,
-      makeProblem("transport/not-found", "not-found", "non-retryable", {
-        workspaceId,
+      makeProblem("persistence/unavailable", "unavailable", "retryable", {
+        detail: "failed to read workspace permission mode",
       }),
     );
     return;
   }
-  const projectWorkspaces = await Effect.runPromise(
-    sql.unsafe<WorkspaceLineageRow>(
-      "SELECT workspace_id, project_id, parent_workspace_id FROM workspaces WHERE project_id = ?",
-      [workspace.project_id],
-    ),
-  );
-  const modeRows = await Effect.runPromise(
-    sql.unsafe<PermissionModeRow>(
-      `SELECT workspace_id, mode, human_locked, revision, updated_at, updated_by, reason
-         FROM workspace_permission_modes
-        WHERE project_id = ?`,
-      [workspace.project_id],
-    ),
-  );
   const byWs = new Map(projectWorkspaces.map((w) => [w.workspace_id, w]));
   const modesByWs = new Map<
     WorkspaceId,
@@ -227,6 +240,37 @@ const handleGetPermissionMode = async (
     current !== undefined && isWorkspacePermissionMode(current.mode)
       ? current.mode
       : DEFAULT_WORKSPACE_PERMISSION_MODE;
+  const permissionGrants = grantRows
+    .filter((row) => row.capability !== null && row.target !== null)
+    .map((row) => ({
+      permissionGrantId: row.permission_grant_id,
+      ...(row.subject_kind === "WorkspaceAgent" && row.subject_ref !== null
+        ? {
+            subject: {
+              _tag: "WorkspaceAgent",
+              workspaceId: row.subject_ref,
+            },
+            subjectRef: row.subject_ref,
+          }
+        : row.subject_kind === "Execution" && row.subject_ref !== null
+          ? {
+              subject: { _tag: "Execution", executionId: row.subject_ref },
+              subjectRef: row.subject_ref,
+            }
+          : row.subject_kind === "HumanPrincipal" && row.subject_ref !== null
+            ? {
+                subject: {
+                  _tag: "HumanPrincipal",
+                  principal: row.subject_ref,
+                },
+                subjectRef: row.subject_ref,
+              }
+            : { subjectRef: row.subject_ref ?? "" }),
+      capability: row.capability,
+      target: row.target,
+      expiresAt: row.expires_at,
+      ...(row.revision !== null ? { revision: Number(row.revision) } : {}),
+    }));
   sendJson(response, 200, {
     ok: true,
     status: 200,
@@ -239,6 +283,7 @@ const handleGetPermissionMode = async (
       updatedAt: current?.updated_at ?? null,
       updatedBy: current?.updated_by ?? null,
       reason: current?.reason ?? null,
+      permissionGrants,
     },
   });
 };
@@ -249,24 +294,33 @@ const handlePutPermissionMode = async (
   workspaceId: string,
   config: Wave3TransportConfig,
 ): Promise<void> => {
-  const rawBody = await readJsonBody(request);
-  if (rawBody === null) {
+  const bodyRes = await readJsonBodyResult(request, MAX_V1_BODY_BYTES);
+  if (!bodyRes.ok) {
     sendProblem(
       response,
-      makeProblem("transport/invalid-request", "validation", "non-retryable", {
-        detail: "invalid or oversized JSON body",
-      }),
+      bodyRes.reason === "payload-too-large"
+        ? makeProblem(
+            "transport/payload-too-large",
+            "payload-too-large",
+            "non-retryable",
+          )
+        : makeProblem(
+            "transport/invalid-request",
+            "validation",
+            "non-retryable",
+            { detail: "invalid JSON body" },
+          ),
     );
     return;
   }
   const decoded = Schema.decodeUnknownExit(
     SetWorkspacePermissionModeRequestSchema,
-  )(rawBody);
+  )(bodyRes.body);
   if (!Exit.isSuccess(decoded)) {
     sendProblem(
       response,
       makeProblem("transport/invalid-request", "validation", "non-retryable", {
-        detail: String(decoded.cause),
+        detail: "schema validation failed",
       }),
     );
     return;
@@ -280,12 +334,26 @@ const handlePutPermissionMode = async (
     );
     return;
   }
-  const wsRows = await Effect.runPromise(
-    config.sql.unsafe<{ readonly project_id: string }>(
-      "SELECT project_id FROM workspaces WHERE workspace_id = ?",
-      [workspaceId],
-    ),
-  );
+  let wsRows: ReadonlyArray<{ readonly project_id: string }>;
+  try {
+    wsRows = await Effect.runPromise(
+      withSerializedSqliteRead(
+        config.sql,
+        config.sql.unsafe<{ readonly project_id: string }>(
+          "SELECT project_id FROM workspaces WHERE workspace_id = ?",
+          [workspaceId],
+        ),
+      ),
+    );
+  } catch {
+    sendProblem(
+      response,
+      makeProblem("persistence/unavailable", "unavailable", "retryable", {
+        detail: "failed to resolve workspace",
+      }),
+    );
+    return;
+  }
   const ws = wsRows[0];
   if (ws === undefined) {
     sendProblem(
@@ -304,8 +372,10 @@ const handlePutPermissionMode = async (
       ...(authorization !== undefined ? { authorization } : {}),
       body: {
         commandType: "SetWorkspacePermissionMode",
-        commandId: `cmd_${randomUUID()}`,
+        commandId: `cmd_${newUuid7("v1-permission-mode", `${workspaceId}:${randomUUID()}`)}`,
         projectId: ws.project_id,
+        actor: LOCAL_PRINCIPAL,
+        issuedAt: new Date().toISOString(),
         payload: {
           workspaceId,
           permissionMode: decoded.value.permissionMode,
@@ -397,36 +467,51 @@ const handleGetWorkDiff = async (
     );
     return;
   }
-  const workRows = await Effect.runPromise(
-    config.sql.unsafe<WorkRow>(
-      "SELECT work_id, project_id, workspace_id, revision FROM works WHERE work_id = ?",
-      [workId],
-    ),
-  );
-  const work = workRows[0];
-  if (work === undefined) {
+  const sql = config.sql;
+  let work: WorkRow | undefined;
+  let changeRows: ReadonlyArray<EnvironmentChangeRow>;
+  try {
+    const loaded = await Effect.runPromise(
+      withSerializedSqliteRead(
+        sql,
+        Effect.gen(function* () {
+          const workRows = yield* sql.unsafe<WorkRow>(
+            "SELECT work_id, project_id, workspace_id, revision FROM works WHERE work_id = ?",
+            [workId],
+          );
+          const found = workRows[0];
+          if (found === undefined) return null;
+          const changes = yield* sql.unsafe<EnvironmentChangeRow>(
+            `SELECT change_id, from_revision, to_revision, changed_regions_json, cause, recorded_at
+               FROM environment_changes
+              WHERE project_id = ?
+              ORDER BY recorded_at DESC
+              LIMIT 25`,
+            [found.project_id],
+          );
+          return { found, changes };
+        }),
+      ),
+    );
+    if (loaded === null) {
+      sendProblem(
+        response,
+        makeProblem("transport/not-found", "not-found", "non-retryable", {
+          workId,
+        }),
+      );
+      return;
+    }
+    work = loaded.found;
+    changeRows = loaded.changes;
+  } catch {
     sendProblem(
       response,
-      makeProblem("transport/not-found", "not-found", "non-retryable", {
-        workId,
+      makeProblem("persistence/unavailable", "unavailable", "retryable", {
+        detail: "failed to read work diff",
       }),
     );
     return;
-  }
-  let changeRows: ReadonlyArray<EnvironmentChangeRow> = [];
-  try {
-    changeRows = await Effect.runPromise(
-      config.sql.unsafe<EnvironmentChangeRow>(
-        `SELECT change_id, from_revision, to_revision, changed_regions_json, cause, recorded_at
-           FROM environment_changes
-          WHERE project_id = ?
-          ORDER BY recorded_at DESC
-          LIMIT 25`,
-        [work.project_id],
-      ),
-    );
-  } catch {
-    changeRows = [];
   }
   const { files, truncated } = extractDiffFilesFromChanges(changeRows);
   const body: WorkDiffRes = {

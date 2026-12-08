@@ -6,18 +6,25 @@ import { ModelSetupError } from "../../settings/model-setup.js";
 import { ProjectDirectoryError } from "../../settings/project-directories.js";
 import { LOCAL_PRINCIPAL } from "../auth.js";
 import { defaultConversationProgressHub } from "../conversation-progress.js";
+import { makeProblem } from "../errors.js";
 import { resolveStatic } from "../static-assets.js";
 import {
   bearerToken,
+  DEFAULT_MAX_BODY_BYTES,
   isLoopbackListenerHost,
-  readJsonBody as readBody,
+  readStrictJsonBody,
+  runSerializedSqlRead,
   sendJson,
-} from "../v1-routes.js";
+  sendProblem,
+} from "../v1-transport-common.js";
 import {
   authenticateLocalSensitiveRead,
   sendBytes,
   type WebTransportConfig,
 } from "./boundary.js";
+
+const isTerminalJobStatus = (status: string | undefined): boolean =>
+  status === "Answered" || status === "Settled" || status === "Interrupted";
 
 export const streamConversationProgress = async (
   request: IncomingMessage,
@@ -33,12 +40,44 @@ export const streamConversationProgress = async (
     { status: 403, code: "conversation-progress/forbidden" },
   );
   if (principal === null) return;
-  const rows = await Effect.runPromise(
-    config.sql.unsafe<{ human_principal: string }>(
-      "SELECT human_principal FROM human_messages WHERE message_id = ?",
-      [messageId],
-    ),
-  );
+  let rows: ReadonlyArray<{
+    readonly human_principal: string;
+    readonly job_status?: string | null;
+    readonly execution_id?: string | null;
+  }>;
+  try {
+    rows = await runSerializedSqlRead(
+      config.sql,
+      config.sql.unsafe<{
+        readonly human_principal: string;
+        readonly job_status?: string | null;
+        readonly execution_id?: string | null;
+      }>(
+        `SELECT hm.human_principal,
+                (SELECT crj.status
+                   FROM conversation_response_jobs crj
+                  WHERE crj.message_id = hm.message_id
+                  ORDER BY crj.revision DESC
+                  LIMIT 1) AS job_status,
+                (SELECT crj.claimed_by_execution_id
+                   FROM conversation_response_jobs crj
+                  WHERE crj.message_id = hm.message_id
+                  ORDER BY crj.revision DESC
+                  LIMIT 1) AS execution_id
+           FROM human_messages hm
+          WHERE hm.message_id = ?`,
+        [messageId],
+      ),
+    );
+  } catch {
+    sendProblem(
+      response,
+      makeProblem("persistence/unavailable", "unavailable", "retryable", {
+        detail: "failed to read conversation stream metadata",
+      }),
+    );
+    return;
+  }
   const row = rows[0];
   if (row === undefined) {
     sendJson(response, 404, {
@@ -55,6 +94,10 @@ export const streamConversationProgress = async (
     return;
   }
 
+  // Long-lived SSE streams must not be killed by idle/request timeouts.
+  request.setTimeout?.(0);
+  response.setTimeout?.(0);
+
   const after = Number.parseInt(
     request.headers["last-event-id"]?.toString() ?? "0",
     10,
@@ -66,12 +109,17 @@ export const streamConversationProgress = async (
     "x-accel-buffering": "no",
   });
   response.flushHeaders();
+  config.sseResponses?.add(response);
+
+  let cleanedUp = false;
+  let sawTerminalFrame = false;
   const writeFrame = (frame: ConversationStreamFrame): void => {
-    if (response.writableEnded) return;
+    if (response.writableEnded || response.destroyed) return;
     response.write(
       `id: ${frame.sequence}\ndata: ${JSON.stringify(frame.event)}\n\n`,
     );
     if (frame.event.type === "settled" || frame.event.type === "interrupted") {
+      sawTerminalFrame = true;
       response.end();
     }
   };
@@ -81,20 +129,53 @@ export const streamConversationProgress = async (
     writeFrame,
   );
   if (subscription.terminal) {
+    config.sseResponses?.delete(response);
     response.end();
     return;
   }
+  if (
+    typeof row.job_status === "string" &&
+    isTerminalJobStatus(row.job_status) &&
+    !sawTerminalFrame
+  ) {
+    const event =
+      row.job_status === "Interrupted"
+        ? ({
+            type: "interrupted",
+            executionId: row.execution_id ?? "exe_settled",
+          } as const)
+        : ({
+            type: "settled",
+            executionId: row.execution_id ?? "exe_settled",
+          } as const);
+    const lastEventId = Number.isNaN(after) ? 0 : after;
+    const fallbackId = Math.max(1, lastEventId + 1);
+    if (!response.writableEnded && !response.destroyed) {
+      response.write(`id: ${fallbackId}\ndata: ${JSON.stringify(event)}\n\n`);
+      response.end();
+    }
+    subscription.unsubscribe();
+    config.sseResponses?.delete(response);
+    return;
+  }
+
   const heartbeat = setInterval(() => {
-    if (!response.writableEnded) {
+    if (!response.writableEnded && !response.destroyed) {
       response.write(": keep-alive\n\n");
     }
   }, 15_000);
+  heartbeat.unref();
+
   const cleanup = (): void => {
+    if (cleanedUp) return;
+    cleanedUp = true;
     clearInterval(heartbeat);
     subscription.unsubscribe();
+    config.sseResponses?.delete(response);
   };
   request.on("aborted", cleanup);
   response.on("close", cleanup);
+  response.on("finish", cleanup);
 };
 
 export const readLocalProjectDirectory = async (
@@ -110,28 +191,46 @@ export const readLocalProjectDirectory = async (
   );
   if (principal === null) return;
   const rows = await Effect.runPromise(config.projectDirectory.list());
-  const boundaries =
-    config.projectDirectories === undefined
-      ? []
-      : await Effect.runPromise(
-          config.sql.unsafe<{ project_id: string; resource_boundary: string }>(
-            "SELECT p.project_id, w.resource_boundary FROM projects p JOIN workspaces w ON w.workspace_id = p.root_workspace_id",
-          ),
-        );
-  const paths = new Map(
-    boundaries.map((row) => {
+  let boundaries: ReadonlyArray<{
+    readonly project_id: string;
+    readonly resource_boundary: string;
+  }> = [];
+  if (config.projectDirectories !== undefined) {
+    try {
+      boundaries = await runSerializedSqlRead(
+        config.sql,
+        config.sql.unsafe<{
+          readonly project_id: string;
+          readonly resource_boundary: string;
+        }>(
+          "SELECT p.project_id, w.resource_boundary FROM projects p JOIN workspaces w ON w.workspace_id = p.root_workspace_id",
+        ),
+      );
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("persistence/unavailable", "unavailable", "retryable", {
+          detail: "failed to load project boundaries",
+        }),
+      );
+      return;
+    }
+  }
+  const paths = new Map<string, string | undefined>();
+  for (const row of boundaries) {
+    try {
       const boundary = JSON.parse(row.resource_boundary) as {
-        addresses?: ReadonlyArray<{ _tag: string; path?: string }>;
+        addresses?: ReadonlyArray<{ _tag?: string; path?: string }>;
       };
-      return [
-        row.project_id,
-        boundary.addresses?.find(
-          (address) =>
-            address._tag === "FileTree" && typeof address.path === "string",
-        )?.path,
-      ];
-    }),
-  );
+      const filePath = boundary?.addresses?.find(
+        (address) =>
+          address._tag === "FileTree" && typeof address.path === "string",
+      )?.path;
+      paths.set(row.project_id, filePath);
+    } catch {
+      paths.set(row.project_id, undefined);
+    }
+  }
   sendJson(response, 200, {
     ok: true,
     status: 200,
@@ -166,7 +265,7 @@ export const readLocalProjectResourceProfiles = async (
   }
   const token = bearerToken(request.headers.authorization);
   const principal = !config.authenticatorConfigured
-    ? (LOCAL_PRINCIPAL as unknown as Principal)
+    ? (LOCAL_PRINCIPAL as Principal)
     : config.authenticator === undefined
       ? null
       : await Effect.runPromise(
@@ -226,7 +325,7 @@ export const handleProjectDirectories = async (
     return;
   }
   try {
-    if (request.method === "GET") {
+    if (request.method === "GET" || request.method === "HEAD") {
       const query = new URL(request.url ?? "/", "http://localhost")
         .searchParams;
       const listing = await directories.browse(query.get("path") ?? undefined);
@@ -246,7 +345,14 @@ export const handleProjectDirectories = async (
       });
       return;
     }
-    const body = await readBody(request);
+    const read = await readStrictJsonBody(
+      request,
+      response,
+      DEFAULT_MAX_BODY_BYTES,
+      { requireObject: true },
+    );
+    if (!read.ok) return;
+    const body = read.body;
     if (
       typeof body !== "object" ||
       body === null ||
@@ -263,7 +369,8 @@ export const handleProjectDirectories = async (
       return;
     }
     const prepared = await directories.prepare(body.path, body.create);
-    const existing = await Effect.runPromise(
+    const existing = await runSerializedSqlRead(
+      config.sql,
       config.sql.unsafe<{
         project_id: string;
         root_workspace_id: string;
@@ -316,7 +423,7 @@ export const handleModelSetupRoute = async (
     response.writeHead(404).end();
     return;
   }
-  if (method === "GET") {
+  if (method === "GET" || method === "HEAD") {
     sendJson(response, 200, setup.status());
     return;
   }
@@ -332,14 +439,22 @@ export const handleModelSetupRoute = async (
     });
     return;
   }
+  const read = await readStrictJsonBody(request, response, 65536, {
+    requireObject: true,
+  });
+  if (!read.ok) return;
   try {
-    await setup.save(await readBody(request, 65536));
+    await setup.save(read.body);
     response.once("finish", setup.requestRestart);
     sendJson(response, 200, { ok: true, restarting: true });
   } catch (error) {
-    sendJson(response, 400, {
+    const status = error instanceof ModelSetupError ? error.httpStatus : 400;
+    sendJson(response, status, {
       ok: false,
       code: `model-setup/${error instanceof ModelSetupError ? error.code : "configuration-failed"}`,
+      ...(error instanceof ModelSetupError
+        ? { message: error.userMessage }
+        : {}),
     });
   }
 };
@@ -372,7 +487,13 @@ export const handleViewsRoute = async (
     sendJson(response, authorizationFailure.status, authorizationFailure);
     return;
   }
-  const body = await readBody(request);
+  const read = await readStrictJsonBody(
+    request,
+    response,
+    DEFAULT_MAX_BODY_BYTES,
+    { requireObject: true },
+  );
+  if (!read.ok) return;
   const result = await Effect.runPromise(
     config.http.handleAuthorizedView({
       method,
@@ -380,7 +501,7 @@ export const handleViewsRoute = async (
       ...(request.headers.authorization === undefined
         ? {}
         : { authorization: request.headers.authorization }),
-      body,
+      body: read.body,
     }),
   );
   sendBytes(

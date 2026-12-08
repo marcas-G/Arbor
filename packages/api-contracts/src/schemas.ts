@@ -238,6 +238,16 @@ export const RecordDecisionInputSchema = Schema.Struct({
 });
 export type RecordDecisionInput = typeof RecordDecisionInputSchema.Type;
 
+export const REASONING_EFFORT_LEVELS = [
+  "none",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+] as const;
+export const ReasoningEffortSchema = Schema.Literals(REASONING_EFFORT_LEVELS);
+export type ReasoningEffort = typeof ReasoningEffortSchema.Type;
+
 export const SteerWorkIntentSchema = Schema.Literals([
   "DirectionGuidance",
   "ContractAmendment",
@@ -256,6 +266,7 @@ export const SteerWorkInputSchema = Schema.Struct({
   urgency: Schema.optional(SteerWorkUrgencySchema),
   criticalConfirmed: Schema.Boolean,
   expectedWorkRevision: NonNegativeInt,
+  reasoningEffort: Schema.optional(ReasoningEffortSchema),
 }).pipe(
   Schema.refine(
     (
@@ -269,6 +280,7 @@ export const SteerWorkInputSchema = Schema.Struct({
       readonly urgency?: "Normal" | "Critical" | undefined;
       readonly criticalConfirmed: boolean;
       readonly expectedWorkRevision: number;
+      readonly reasoningEffort?: ReasoningEffort | undefined;
     } =>
       (value.urgency ?? value.severity) !== "Critical" ||
       value.criticalConfirmed,
@@ -347,6 +359,7 @@ export const SubmitHumanMessageInputSchema = Schema.Struct({
   bodyRef: Schema.Trim.pipe(
     Schema.check(Schema.isMinLength(1), Schema.isMaxLength(8192)),
   ),
+  reasoningEffort: Schema.optional(ReasoningEffortSchema),
 });
 export type SubmitHumanMessageInput = typeof SubmitHumanMessageInputSchema.Type;
 

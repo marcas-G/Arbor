@@ -207,15 +207,16 @@ export const buildWorkFrontierFilters = (
                       SELECT 1 FROM session_entries AS prior_turn_call
                       WHERE prior_turn_call.session_id = session_entries.session_id
                         AND prior_turn_call.source_kind = 'ProviderTurnCall'
-                        AND substr(
-                          prior_turn_call.source_ref,
-                          1,
-                          length(session_entries.source_ref) - length(':assistant')
-                        ) = substr(
+                        AND prior_turn_call.source_ref >= substr(
                           session_entries.source_ref,
                           1,
                           length(session_entries.source_ref) - length(':assistant')
-                        )
+                        ) || ':'
+                        AND prior_turn_call.source_ref < substr(
+                          session_entries.source_ref,
+                          1,
+                          length(session_entries.source_ref) - length(':assistant')
+                        ) || ';'
                     )
                   )
                 )

@@ -1,9 +1,17 @@
 import type { ContextEpochNumber, ProviderTurnId } from "@arbor/domain";
 
+export type PortableInstructionTrust =
+  | "CanonicalInstruction"
+  | "ImportedArtifact";
+
 export interface PortableInstruction {
   readonly slotId: string;
   readonly authorityRole: string;
   readonly text: string;
+  /** Trust boundary classification (R1.4a): defaults to `"CanonicalInstruction"`
+   * when omitted; `"ImportedArtifact"` marks untrusted repository docs so
+   * adapters keep them isolated from cacheable A0 system instructions. */
+  readonly trust?: PortableInstructionTrust;
 }
 
 export interface PortableMessage {
@@ -128,6 +136,8 @@ export interface CacheHint {
   readonly cacheClass: "Stable" | "SemiStable" | "TurnDynamic";
 }
 
+export type ReasoningEffortLevel = "none" | "low" | "medium" | "high" | "xhigh";
+
 interface PortableModelRequestShared {
   readonly modelRef: string;
   readonly instructions: ReadonlyArray<PortableInstruction>;
@@ -135,6 +145,8 @@ interface PortableModelRequestShared {
   readonly outputContractRef: string;
   readonly budget: { readonly maxOutputTokens: number };
   readonly cacheHints: ReadonlyArray<CacheHint>;
+  /** Per-turn reasoning effort override (R3.4); overrides deployment default when set. */
+  readonly reasoningEffort?: ReasoningEffortLevel;
 }
 
 /** Persisted/request compatibility for pre-SCRC turns. Never emitted by the

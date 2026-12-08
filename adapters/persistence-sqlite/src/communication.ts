@@ -8,6 +8,7 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { getCachedTableColumns, hasCachedTable } from "./client.js";
 import {
   persistenceCorruption,
   repositoryFailure,
@@ -153,30 +154,20 @@ export const InboxProjectionStoreLive: Layer.Layer<
     const failure = repositoryFailure("InboxProjectionStore", "inbox");
     const run = <A>(effect: Effect.Effect<A, SqlError>) =>
       effect.pipe(Effect.mapError(failure));
-    const inboxColumns = yield* run(
-      sql.unsafe<{ name: string }>("PRAGMA table_info(inbox_entries)"),
-    ).pipe(Effect.orDie);
-    const hasRouteRevision =
-      inboxColumns.some((column) => column.name === "revision") &&
-      inboxColumns.some((column) => column.name === "updated_at");
-    let sequenceTablePresent = false;
-    const hasSequenceTable = Effect.gen(function* () {
-      if (sequenceTablePresent) return true;
-      const rows = yield* run(
-        sql.unsafe<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'inbox_workspace_sequences'",
-        ),
+    const hasRouteRevisionColumn = Effect.gen(function* () {
+      const inboxColumns = yield* run(
+        getCachedTableColumns(sql, "inbox_entries"),
       );
-      if (rows.length > 0) {
-        sequenceTablePresent = true;
-        return true;
-      }
-      return false;
+      return inboxColumns.has("revision") && inboxColumns.has("updated_at");
     });
+    const hasSequenceTable = run(
+      hasCachedTable(sql, "inbox_workspace_sequences"),
+    );
     return InboxProjectionStore.of({
       admitUpsert: (entry) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const hasRouteRevision = yield* hasRouteRevisionColumn;
           yield* run(
             sql.unsafe(
               hasRouteRevision
@@ -197,6 +188,7 @@ export const InboxProjectionStoreLive: Layer.Layer<
       admitUpsertSequenced: (entry) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const hasRouteRevision = yield* hasRouteRevisionColumn;
           const inserted = yield* run(
             sql.unsafe<{ entry_key: string }>(
               hasRouteRevision
@@ -226,6 +218,7 @@ export const InboxProjectionStoreLive: Layer.Layer<
       reconcileRetryVerificationUnboundLegacy: (entry, updatedAt) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const hasRouteRevision = yield* hasRouteRevisionColumn;
           if (!hasRouteRevision) {
             return yield* Effect.fail(
               persistenceCorruption(
@@ -335,6 +328,7 @@ export const InboxProjectionStoreLive: Layer.Layer<
       listUnconsumed: (workspaceId) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const hasRouteRevision = yield* hasRouteRevisionColumn;
           const rows = yield* run(
             sql.unsafe<InboxRow>(
               hasRouteRevision
@@ -348,6 +342,7 @@ export const InboxProjectionStoreLive: Layer.Layer<
       findByKey: (workspaceId, entryKey) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const hasRouteRevision = yield* hasRouteRevisionColumn;
           const rows = yield* run(
             sql.unsafe<InboxRow>(
               hasRouteRevision
@@ -364,6 +359,7 @@ export const InboxProjectionStoreLive: Layer.Layer<
       findStoredByKey: (workspaceId, entryKey) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const hasRouteRevision = yield* hasRouteRevisionColumn;
           const rows = yield* run(
             sql.unsafe<InboxRow>(
               hasRouteRevision

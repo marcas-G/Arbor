@@ -22,7 +22,9 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { getCachedTableColumns, hasCachedTable } from "./client.js";
 import { repositoryFailure } from "./repository-error.js";
+import { withSerializedSqliteRead } from "./transaction.js";
 
 interface ExecutionRow {
   readonly execution_id: string;
@@ -285,16 +287,10 @@ export const ExecutionRepositoryLive: Layer.Layer<
       effect.pipe(Effect.mapError(failure));
     const insertExecution = (execution: Execution) =>
       Effect.gen(function* () {
-        const columns = yield* sql.unsafe<{ name: string }>(
-          "PRAGMA table_info(executions)",
-        );
+        const columns = yield* getCachedTableColumns(sql, "executions");
         const parameters = insertParams(execution);
-        const hasEpisode = columns.some(
-          (column) => column.name === "episode_kind",
-        );
-        const hasLegacyFocus = columns.some(
-          (column) => column.name === "focus_kind",
-        );
+        const hasEpisode = columns.has("episode_kind");
+        const hasLegacyFocus = columns.has("focus_kind");
         if (hasEpisode && !hasLegacyFocus) {
           yield* sql.unsafe(
             episodeOnlyInsertSql,
@@ -537,13 +533,11 @@ export const ExecutionRepositoryLive: Layer.Layer<
           // Binding generation probe: the 0024 episode columns replaced the
           // legacy `focus_*` columns; decode per generation below so callers
           // never touch SQLite schema details.
-          const columns = yield* run(
-            sql.unsafe<{ name: string }>("PRAGMA table_info(executions)"),
-          );
+          const columns = yield* run(getCachedTableColumns(sql, "executions"));
           const usesEpisodeBinding =
-            columns.some((column) => column.name === "episode_kind") &&
-            columns.some((column) => column.name === "episode_ref") &&
-            columns.some((column) => column.name === "episode_revision");
+            columns.has("episode_kind") &&
+            columns.has("episode_ref") &&
+            columns.has("episode_revision");
           const revisionSelect = usesEpisodeBinding
             ? "episode_ref AS work_id, episode_revision AS binding_work_revision"
             : "focus_work_id AS work_id, NULL AS binding_work_revision";
@@ -592,13 +586,18 @@ export const CompletionHoldReadLive: Layer.Layer<
   CompletionHoldRead,
   Effect.gen(function* () {
     const sql = yield* SqlClient;
-    const probe = sql.unsafe<{ readonly name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('verifications', 'work_acceptances')",
+    const probe = withSerializedSqliteRead(
+      sql,
+      Effect.gen(function* () {
+        const hasVerifications = yield* hasCachedTable(sql, "verifications");
+        if (!hasVerifications) return false;
+        return yield* hasCachedTable(sql, "work_acceptances");
+      }),
     );
     return CompletionHoldRead.of({
       available: Effect.match(probe, {
         onFailure: () => false,
-        onSuccess: (rows) => rows.length === 2,
+        onSuccess: (ready) => ready,
       }),
     });
   }),

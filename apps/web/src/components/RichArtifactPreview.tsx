@@ -66,7 +66,17 @@ export function RichArtifactPreview({
   readonly code: string;
 }) {
   const { t } = useI18n();
-  const [showSource, setShowSource] = useState(false);
+  const [override, setOverride] = useState<{
+    readonly language: "mermaid" | "html" | "svg" | "math";
+    readonly code: string;
+    readonly showSource: boolean;
+  } | null>(null);
+  const showSource =
+    override !== null &&
+    override.language === language &&
+    override.code === code
+      ? override.showSource
+      : language === "html" || language === "svg";
   const mermaidGraph = useMemo(
     () => (language === "mermaid" ? parseSimpleMermaidFlow(code) : null),
     [language, code],
@@ -78,7 +88,9 @@ export function RichArtifactPreview({
         <span>Artifact · {language.toUpperCase()}</span>
         <button
           type="button"
-          onClick={() => setShowSource((prev) => !prev)}
+          onClick={() =>
+            setOverride({ language, code, showSource: !showSource })
+          }
           className="arbor-ui-ease inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/70 bg-card px-2 py-0.5 font-sans text-caption text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
         >
           <Icon name={showSource ? "eye" : "code"} size={12} />

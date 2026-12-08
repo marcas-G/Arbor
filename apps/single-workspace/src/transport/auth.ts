@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { Principal } from "@arbor/domain";
 import { Effect } from "effect";
 
@@ -24,28 +24,65 @@ export interface AuthenticatorService {
   ) => Effect.Effect<Principal, AuthenticationRejected>;
 }
 
+const sha256Digest = (value: string): Buffer =>
+  createHash("sha256").update(value, "utf8").digest();
+
+const ZERO_DIGEST = Buffer.alloc(32, 0);
+
 /** A static token -> principal map. This is the transport-boundary proof
  * mechanism; production may replace it with an external IdP adapter without
  * changing the boundary contract. */
 export const makeStaticAuthenticator = (
   principalsByToken: Readonly<Record<string, Principal>>,
-): AuthenticatorService => ({
-  authenticate: (credential) => {
-    if (credential === null || credential.token.length === 0) {
-      return Effect.fail({
-        _tag: "AuthenticationRejected",
-        reason: "missing-token",
-      } as const);
-    }
-    const principal = principalsByToken[credential.token];
-    return principal === undefined
-      ? Effect.fail({
+): AuthenticatorService => {
+  const tokenMap = new Map<string, Principal>();
+  const entries: Array<{
+    readonly token: string;
+    readonly digest: Buffer;
+    readonly principal: Principal;
+  }> = [];
+  for (const [token, principal] of Object.entries(principalsByToken)) {
+    if (token.length === 0) continue;
+    tokenMap.set(token, principal);
+    entries.push({
+      token,
+      digest: sha256Digest(token),
+      principal,
+    });
+  }
+  return {
+    authenticate: (credential) => {
+      if (credential === null || credential.token.length === 0) {
+        return Effect.fail({
           _tag: "AuthenticationRejected",
-          reason: "unknown-token",
-        } as const)
-      : Effect.succeed(principal);
-  },
-});
+          reason: "missing-token",
+        } as const);
+      }
+      const presentedDigest = sha256Digest(credential.token);
+      let matchedPrincipal: Principal | undefined;
+      if (entries.length === 0) {
+        timingSafeEqual(presentedDigest, ZERO_DIGEST);
+      } else {
+        for (const entry of entries) {
+          const digestMatch = timingSafeEqual(presentedDigest, entry.digest);
+          if (digestMatch && entry.token === credential.token) {
+            matchedPrincipal = entry.principal;
+          }
+        }
+      }
+      const principal =
+        matchedPrincipal !== undefined
+          ? tokenMap.get(credential.token)
+          : undefined;
+      return principal === undefined
+        ? Effect.fail({
+            _tag: "AuthenticationRejected",
+            reason: "unknown-token",
+          } as const)
+        : Effect.succeed(principal);
+    },
+  };
+};
 
 /** The raw submission context the transport hands to the composition root.
  * External human/parent requests are the only origin a shell produces; it

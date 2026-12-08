@@ -23,6 +23,7 @@ import {
   makeResolveExecutableApprovalHandler,
   makeResolveOutcomeUnknownActionHandler,
   makeResumeConversationResponseHandler,
+  makeRetireChildWorkspaceHandler,
   makeRetryVerificationHandler,
   makeRevokePermissionHandler,
   makeRevokeWorkspacePermissionRuleHandler,
@@ -36,6 +37,7 @@ import {
   makeWorkspaceSandboxAuthorizationHandlers,
   makeWorkspaceWorkCommandHandlers,
   type ParentUserGovernanceFacts,
+  type WorkspaceIsolationCleaner,
   type WorkspaceIsolationMaterializer,
 } from "@arbor/application";
 import type {
@@ -43,7 +45,10 @@ import type {
   SandboxPolicyAuthoritySnapshotV2,
 } from "@arbor/domain";
 import { makeExecutionLifecycleCommandHandlers } from "@arbor/execution-runtime";
-import { repositoryFailure } from "@arbor/persistence-sqlite";
+import {
+  repositoryFailure,
+  withSerializedSqliteRead,
+} from "@arbor/persistence-sqlite";
 import {
   AcceptanceRepository,
   type AcceptanceRepositoryService,
@@ -105,7 +110,10 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
-import { makeProductionChangesetMergePort } from "./sandbox/workspace-isolation-materializer.js";
+import {
+  computeChildChangesetForWorkspace,
+  makeProductionChangesetMergePort,
+} from "./sandbox/workspace-isolation-materializer.js";
 
 const executableApprovalStoreUnavailable: ExecutableApprovalStoreService = {
   findByActionKey: () => Effect.succeed(Option.none()),
@@ -160,6 +168,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
   workspaceIsolation?: {
     readonly dataDir: string;
     readonly isolationMaterializer: WorkspaceIsolationMaterializer;
+    readonly isolationCleaner?: WorkspaceIsolationCleaner;
     readonly isolationSynchronizer?: ChildWorkspaceBaselineSynchronizer;
   },
 ): Layer.Layer<
@@ -291,22 +300,23 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
       const verifierDeliverables = {
         ...deliverables,
         listArtifacts: (deliverableId: import("@arbor/domain").DeliverableId) =>
-          sql
-            .unsafe<{ readonly role: string; readonly artifact_id: string }>(
+          withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{ readonly role: string; readonly artifact_id: string }>(
               "SELECT role, artifact_id FROM deliverable_artifacts WHERE deliverable_id = ?",
               [deliverableId],
-            )
-            .pipe(
-              Effect.map((rows) =>
-                rows.map((row) => ({
-                  role: row.role,
-                  artifactId: row.artifact_id as never,
-                })),
-              ),
-              Effect.mapError(
-                repositoryFailure("DeliverableRepository", "list-artifacts"),
-              ),
             ),
+          ).pipe(
+            Effect.map((rows) =>
+              rows.map((row) => ({
+                role: row.role,
+                artifactId: row.artifact_id as never,
+              })),
+            ),
+            Effect.mapError(
+              repositoryFailure("DeliverableRepository", "list-artifacts"),
+            ),
+          ),
       };
       const verifierStart = {
         works,
@@ -452,6 +462,21 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           inbox,
           executableApprovals,
         }),
+        eraseCommandHandler(
+          makeRetireChildWorkspaceHandler({
+            workspaces,
+            executions,
+            dependencies: dependencyStore,
+            works,
+            resourceOwnership,
+            ...(workspaceIsolation?.dataDir === undefined
+              ? {}
+              : { dataDir: workspaceIsolation.dataDir }),
+            ...(workspaceIsolation?.isolationCleaner === undefined
+              ? {}
+              : { isolationCleaner: workspaceIsolation.isolationCleaner }),
+          }),
+        ),
         makeSelectCurrentWorkHandler({
           workspaces,
           works,
@@ -517,16 +542,19 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         }) as unknown as CommandHandler<unknown, unknown>,
         ...(Option.isSome(controlApprovals)
           ? [
-              makeResolveControlApprovalHandler({
-                approvals: controlApprovals.value as Pick<
-                  ControlApprovalStoreService,
-                  "findById" | "decide"
-                >,
-                inbox: inbox as Pick<
-                  InboxProjectionStoreService,
-                  "markConsumed"
-                >,
-              }) as unknown as CommandHandler<unknown, unknown>,
+              eraseCommandHandler(
+                makeResolveControlApprovalHandler({
+                  approvals: controlApprovals.value as Pick<
+                    ControlApprovalStoreService,
+                    "findById" | "decide"
+                  >,
+                  inbox: inbox as Pick<
+                    InboxProjectionStoreService,
+                    "markConsumed"
+                  >,
+                  executions,
+                }),
+              ),
             ]
           : []),
         makeResolveExecutableApprovalHandler({
@@ -550,19 +578,32 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           waits: workWaits,
           ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),
         }) as unknown as CommandHandler<unknown, unknown>,
-        makeAcceptWorkOutcomeHandler({
-          works,
-          workspaces,
-          verifications: verifications as Pick<
-            VerificationRepositoryService,
-            "findById"
-          >,
-          acceptances: acceptances as Pick<
-            AcceptanceRepositoryService,
-            "insert" | "findByWorkRevision"
-          >,
-          changesetMerge: makeProductionChangesetMergePort({ workspaces }),
-        }) as unknown as CommandHandler<unknown, unknown>,
+        eraseCommandHandler(
+          makeAcceptWorkOutcomeHandler({
+            works,
+            workspaces,
+            verifications: verifications as Pick<
+              VerificationRepositoryService,
+              "findById"
+            >,
+            acceptances: acceptances as Pick<
+              AcceptanceRepositoryService,
+              "insert" | "findByWorkRevision"
+            >,
+            changesetMerge: makeProductionChangesetMergePort({ workspaces }),
+            buildChildChangeset: ({ childWorkspaceId }) =>
+              Effect.gen(function* () {
+                const childWs = yield* workspaces.findById(childWorkspaceId);
+                if (Option.isNone(childWs)) return undefined;
+                return yield* computeChildChangesetForWorkspace({
+                  childWorkspace: childWs.value,
+                  blobs: Option.isSome(blobStoreOption)
+                    ? blobStoreOption.value
+                    : undefined,
+                });
+              }),
+          }),
+        ),
         makeCompleteWorkHandler({
           works,
           workspaces,
@@ -697,6 +738,9 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             works,
             executions,
             dispositions: outcomeUnknownDispositions,
+            workspaces,
+            waits: workWaits,
+            ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),
             clock: Option.getOrElse(clock, () => ({
               now: () => Effect.succeed(new Date().toISOString()),
             })),

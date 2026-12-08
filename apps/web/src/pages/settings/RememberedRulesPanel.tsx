@@ -7,6 +7,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
+import { fetchWorkspacePermissionMode } from "../../api/workspacePermissionMode.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { capabilityLabel } from "../../commands/forms/GrantPermissionForm.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
@@ -34,7 +35,10 @@ export interface RememberedGrantItem {
 const GRANT_ID_PATTERN = /^pgr_[A-Za-z0-9_-]+$/;
 
 function extractServerGrants(
-  detail: WorkspaceDetailRes | undefined,
+  detail:
+    | WorkspaceDetailRes
+    | { readonly permissionGrants?: unknown }
+    | undefined,
   workspaceName: string,
 ): ReadonlyArray<RememberedGrantItem> {
   if (detail == null || typeof detail !== "object") {
@@ -166,6 +170,19 @@ export function RememberedRulesPanel({
         ),
     })),
   });
+  const permissionModeQueries = useQueries({
+    queries: workspaces.map((node) => ({
+      queryKey: ["workspace-permission-mode", node.workspaceId],
+      enabled: token !== null,
+      queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+        fetchWorkspacePermissionMode(
+          node.workspaceId,
+          token,
+          signal,
+          session.reportUnauthenticated,
+        ),
+    })),
+  });
 
   const {
     state,
@@ -179,6 +196,9 @@ export function RememberedRulesPanel({
     onSubmitted: () => {
       pendingActionRef.current = null;
       void queryClient.invalidateQueries({ queryKey: ["view"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["workspace-permission-mode"],
+      });
     },
     onReleasePending: () => {
       pendingActionRef.current = null;
@@ -227,6 +247,14 @@ export function RememberedRulesPanel({
       byId.set(grant.permissionGrantId, grant);
     }
     workspaces.forEach((node, index) => {
+      const modeDto = permissionModeQueries[index]?.data;
+      if (modeDto !== null && modeDto !== undefined) {
+        for (const grant of extractServerGrants(modeDto, node.name)) {
+          if (!byId.has(grant.permissionGrantId)) {
+            byId.set(grant.permissionGrantId, grant);
+          }
+        }
+      }
       const detail = detailQueries[index]?.data;
       for (const grant of extractServerGrants(detail, node.name)) {
         if (!byId.has(grant.permissionGrantId)) {
@@ -235,7 +263,7 @@ export function RememberedRulesPanel({
       }
     });
     return [...byId.values()];
-  }, [detailQueries, explicitGrants, workspaces]);
+  }, [detailQueries, explicitGrants, permissionModeQueries, workspaces]);
 
   const workspaceNames = useMemo(
     () => new Map(workspaces.map((node) => [node.workspaceId, node.name])),
@@ -252,7 +280,9 @@ export function RememberedRulesPanel({
 
   const isLoading =
     tree.isPending ||
-    (workspaces.length > 0 && detailQueries.some((q) => q.isPending));
+    (workspaces.length > 0 &&
+      (detailQueries.some((q) => q.isPending) ||
+        permissionModeQueries.some((q) => q.isPending)));
 
   return (
     <section
@@ -506,6 +536,9 @@ export function RememberedRulesPanel({
           onAbandon={() => {
             abandonAndUnlock(() => {
               void queryClient.invalidateQueries({ queryKey: ["view"] });
+              void queryClient.invalidateQueries({
+                queryKey: ["workspace-permission-mode"],
+              });
             });
           }}
         />

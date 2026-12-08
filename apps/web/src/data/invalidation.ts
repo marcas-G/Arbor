@@ -10,11 +10,21 @@ import type { Problem } from "@arbor/api-contracts";
  * never throw; a closed socket reports onClose and schedules a reconnect.
  */
 
+export interface InvalidationScope {
+  readonly projectId?: string | undefined;
+  readonly workspaceId?: string | undefined;
+}
+
 export interface InvalidationHandlers {
-  onInvalidate(view: string, watermark: number): void;
+  onInvalidate(
+    view: string,
+    watermark: number,
+    scope?: InvalidationScope,
+  ): void;
   onOpen?(): void;
   onClose?(): void;
   onDisconnected?(): void;
+  onRecover?(): void;
   onUnauthenticated?(problem: Problem): void;
 }
 
@@ -40,13 +50,45 @@ export interface InitialViewProof {
 export interface InvalidationConnectionOptions {
   /** First normal view frame authenticates and seeds the read subscription. */
   readonly firstView: InitialViewProof;
+  readonly maxReconnectAttempts?: number | undefined;
+  readonly baseReconnectDelayMs?: number | undefined;
+  readonly maxReconnectDelayMs?: number | undefined;
 }
 
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
 
+const resolveReconnectDelayMs = (
+  attempt: number,
+  options: InvalidationConnectionOptions,
+): number | undefined => {
+  const maxAttempts =
+    options.maxReconnectAttempts ?? RECONNECT_DELAYS_MS.length;
+  if (attempt >= maxAttempts) {
+    return undefined;
+  }
+  if (
+    options.baseReconnectDelayMs === undefined &&
+    options.maxReconnectDelayMs === undefined &&
+    attempt < RECONNECT_DELAYS_MS.length
+  ) {
+    return RECONNECT_DELAYS_MS[attempt];
+  }
+  const base = options.baseReconnectDelayMs ?? RECONNECT_DELAYS_MS[0];
+  const cap = options.maxReconnectDelayMs ?? 30_000;
+  return Math.min(cap, base * 2 ** attempt);
+};
+
+interface ParsedInvalidationFrame {
+  readonly kind: "invalidate";
+  readonly view: string;
+  readonly watermark: number;
+  readonly projectId?: string | undefined;
+  readonly workspaceId?: string | undefined;
+}
+
 const isInvalidationFrame = (
   value: unknown,
-): value is { kind: "invalidate"; view: string; watermark: number } => {
+): value is ParsedInvalidationFrame => {
   if (typeof value !== "object" || value === null) {
     return false;
   }
@@ -55,9 +97,30 @@ const isInvalidationFrame = (
     record.kind === "invalidate" &&
     typeof record.view === "string" &&
     typeof record.watermark === "number" &&
-    Number.isFinite(record.watermark)
+    Number.isFinite(record.watermark) &&
+    (record.projectId === undefined || typeof record.projectId === "string") &&
+    (record.workspaceId === undefined || typeof record.workspaceId === "string")
   );
 };
+
+const scopeOfFrame = (
+  frame: Pick<ParsedInvalidationFrame, "projectId" | "workspaceId">,
+): InvalidationScope | undefined => {
+  if (frame.projectId === undefined && frame.workspaceId === undefined) {
+    return undefined;
+  }
+  return {
+    ...(frame.projectId !== undefined ? { projectId: frame.projectId } : {}),
+    ...(frame.workspaceId !== undefined
+      ? { workspaceId: frame.workspaceId }
+      : {}),
+  };
+};
+
+const scopeKeyFor = (
+  view: string,
+  scope: InvalidationScope | undefined,
+): string => `${view}::${scope?.projectId ?? ""}::${scope?.workspaceId ?? ""}`;
 
 const detach = (socket: SocketLike): void => {
   socket.onmessage = null;
@@ -74,12 +137,16 @@ export function connectInvalidation(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempt = 0;
   let closed = false;
+  let authRejectedPermanently = false;
 
   const scheduleReconnectOrDisconnect = (authRejected: boolean): void => {
+    if (authRejected) {
+      authRejectedPermanently = true;
+    }
     if (closed || authRejected || reconnectTimer !== null) {
       return;
     }
-    const delay = RECONNECT_DELAYS_MS[reconnectAttempt];
+    const delay = resolveReconnectDelayMs(reconnectAttempt, options);
     if (delay === undefined) {
       handlers.onDisconnected?.();
       return;
@@ -117,28 +184,48 @@ export function connectInvalidation(
     socket = nextSocket;
     let firstViewAccepted = false;
     let authenticationRejected = false;
-    const pendingInvalidations = new Map<string, number>();
+    const pendingInvalidations = new Map<
+      string,
+      {
+        readonly view: string;
+        readonly watermark: number;
+        readonly scope?: InvalidationScope | undefined;
+      }
+    >();
     const lastDeliveredAt = new Map<string, number>();
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     const flushInvalidations = (): void => {
       flushTimer = null;
       const queued = [...pendingInvalidations.entries()];
       pendingInvalidations.clear();
-      for (const [view, watermark] of queued) {
-        lastDeliveredAt.set(view, Date.now());
-        handlers.onInvalidate(view, watermark);
+      for (const [key, item] of queued) {
+        lastDeliveredAt.set(key, Date.now());
+        if (item.scope !== undefined) {
+          handlers.onInvalidate(item.view, item.watermark, item.scope);
+        } else {
+          handlers.onInvalidate(item.view, item.watermark);
+        }
       }
     };
-    const queueInvalidation = (view: string, watermark: number): void => {
-      const previous = pendingInvalidations.get(view) ?? -1;
+    const queueInvalidation = (
+      view: string,
+      watermark: number,
+      scope?: InvalidationScope,
+    ): void => {
+      const key = scopeKeyFor(view, scope);
+      const previous = pendingInvalidations.get(key)?.watermark ?? -1;
       if (watermark <= previous) return;
-      const last = lastDeliveredAt.get(view) ?? 0;
+      const last = lastDeliveredAt.get(key) ?? 0;
       if (flushTimer === null && Date.now() - last >= 50) {
-        lastDeliveredAt.set(view, Date.now());
-        handlers.onInvalidate(view, watermark);
+        lastDeliveredAt.set(key, Date.now());
+        if (scope !== undefined) {
+          handlers.onInvalidate(view, watermark, scope);
+        } else {
+          handlers.onInvalidate(view, watermark);
+        }
         return;
       }
-      pendingInvalidations.set(view, watermark);
+      pendingInvalidations.set(key, { view, watermark, scope });
       if (flushTimer === null) {
         flushTimer = setTimeout(
           flushInvalidations,
@@ -192,8 +279,8 @@ export function connectInvalidation(
             firstViewAccepted = true;
             reconnectAttempt = 0;
             handlers.onOpen?.();
-            for (const [view, watermark] of pendingInvalidations) {
-              queueInvalidation(view, watermark);
+            for (const item of pendingInvalidations.values()) {
+              queueInvalidation(item.view, item.watermark, item.scope);
             }
           } else {
             const record =
@@ -218,16 +305,67 @@ export function connectInvalidation(
         }
         return;
       }
+      const scope = scopeOfFrame(parsed);
       if (!firstViewAccepted) {
-        const previous = pendingInvalidations.get(parsed.view) ?? -1;
+        const key = scopeKeyFor(parsed.view, scope);
+        const previous = pendingInvalidations.get(key)?.watermark ?? -1;
         if (parsed.watermark > previous) {
-          pendingInvalidations.set(parsed.view, parsed.watermark);
+          pendingInvalidations.set(key, {
+            view: parsed.view,
+            watermark: parsed.watermark,
+            scope,
+          });
         }
         return;
       }
-      queueInvalidation(parsed.view, parsed.watermark);
+      queueInvalidation(parsed.view, parsed.watermark, scope);
     };
   };
+
+  const reconnectNow = (): void => {
+    if (closed || authRejectedPermanently) {
+      return;
+    }
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (socket !== null) {
+      detach(socket);
+      socket.close();
+      socket = null;
+    }
+    reconnectAttempt = 0;
+    openSocket();
+  };
+
+  const onRecoverSignal = (): void => {
+    if (closed || authRejectedPermanently) {
+      return;
+    }
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    ) {
+      return;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return;
+    }
+    if (socket === null) {
+      reconnectNow();
+      return;
+    }
+    handlers.onRecover?.();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", onRecoverSignal);
+    window.addEventListener("focus", onRecoverSignal);
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onRecoverSignal);
+  }
 
   openSocket();
   return {
@@ -236,6 +374,13 @@ export function connectInvalidation(
         return;
       }
       closed = true;
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", onRecoverSignal);
+        window.removeEventListener("focus", onRecoverSignal);
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onRecoverSignal);
+      }
       if (reconnectTimer !== null) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
@@ -247,20 +392,7 @@ export function connectInvalidation(
       }
     },
     reconnect() {
-      if (closed) {
-        return;
-      }
-      if (reconnectTimer !== null) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
-      if (socket !== null) {
-        detach(socket);
-        socket.close();
-        socket = null;
-      }
-      reconnectAttempt = 0;
-      openSocket();
+      reconnectNow();
     },
   };
 }

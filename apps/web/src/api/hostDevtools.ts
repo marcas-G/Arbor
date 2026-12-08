@@ -1,8 +1,7 @@
 /**
  * Controlled local host surfaces (TR-WPU-V1 §2.2):
  * - `/host-preview`: read/toggle isolated 127.0.0.1 sandbox web preview mapping
- * - `/host-maintenance/backups`: SQLite + .blobs backup inventory, manual snapshot, and targeted missing-blob restore
- * - `/host-maintenance/version-check`: explicit user-triggered release check (zero background polling)
+ * - `/api/v1/maintenance/*`: SQLite + .blobs backup inventory, manual snapshot, missing-blob scan/recover, and manual version check
  *
  * Domain state mutations continue to go exclusively through `POST /commands`.
  */
@@ -405,28 +404,29 @@ const parseBackupEntry = (raw: unknown): HostBackupEntry | null => {
   if (
     typeof raw.backupId !== "string" ||
     typeof raw.createdAt !== "string" ||
-    typeof raw.sizeBytes !== "number" ||
-    typeof raw.path !== "string"
+    typeof raw.sizeBytes !== "number"
   ) {
     return null;
   }
+  const path =
+    typeof raw.path === "string" && raw.path.trim().length > 0
+      ? raw.path
+      : raw.backupId;
   const kind: HostBackupKind = raw.kind === "manual" ? "manual" : "automatic";
   return {
     backupId: raw.backupId,
     kind,
     createdAt: raw.createdAt,
     sizeBytes: Math.max(0, raw.sizeBytes),
-    path: raw.path,
-    restoreCommand: safeCliRestoreCommand(raw.path, raw.restoreCommand),
+    path,
+    restoreCommand: safeCliRestoreCommand(path, raw.restoreCommand),
   };
 };
 
 const parseMissingBlobEntry = (
   raw: unknown,
 ): MissingBlobDiagnosticEntry | null => {
-  if (!isRecord(raw) || typeof raw.blobHash !== "string") {
-    return null;
-  }
+  if (!isRecord(raw) || typeof raw.blobHash !== "string") return null;
   const candidateBackupIds = Array.isArray(raw.candidateBackupIds)
     ? raw.candidateBackupIds.filter(
         (id): id is string => typeof id === "string",
@@ -441,12 +441,31 @@ const parseMissingBlobEntry = (
   };
 };
 
+const extractMissingBlobs = (
+  body: Record<string, unknown>,
+  backups: ReadonlyArray<HostBackupEntry>,
+): ReadonlyArray<MissingBlobDiagnosticEntry> => {
+  if (Array.isArray(body.missingBlobs)) {
+    return body.missingBlobs
+      .map(parseMissingBlobEntry)
+      .filter((item): item is MissingBlobDiagnosticEntry => item !== null);
+  }
+  if (Array.isArray(body.missingBlobRefs)) {
+    const candidateBackupIds =
+      body.recoverable === false ? [] : backups.map((b) => b.backupId);
+    return body.missingBlobRefs
+      .filter((ref): ref is string => typeof ref === "string" && ref.length > 0)
+      .map((blobHash) => ({ blobHash, candidateBackupIds }));
+  }
+  return [];
+};
+
 export const fetchHostBackups = async (
   options: ViewFetchOptions,
 ): Promise<ViewOutcome<HostBackupsDto>> => {
   let response: Response;
   try {
-    response = await fetch("/host-maintenance/backups", {
+    response = await fetch("/api/v1/maintenance/backups", {
       headers: authHeaders(options.token),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
@@ -499,11 +518,31 @@ export const fetchHostBackups = async (
   const backups = unwrapped.body.backups
     .map(parseBackupEntry)
     .filter((item): item is HostBackupEntry => item !== null);
-  const missingBlobs = Array.isArray(unwrapped.body.missingBlobs)
-    ? unwrapped.body.missingBlobs
-        .map(parseMissingBlobEntry)
-        .filter((item): item is MissingBlobDiagnosticEntry => item !== null)
-    : [];
+  let missingBlobs = extractMissingBlobs(unwrapped.body, backups);
+  if (!Array.isArray(unwrapped.body.missingBlobs)) {
+    try {
+      const scanRes = await fetch("/api/v1/maintenance/blobs/scan", {
+        method: "POST",
+        headers: authHeaders(options.token),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+      if (scanRes.ok) {
+        const scanJson = (await scanRes.json()) as unknown;
+        const scanUnwrapped = unwrapEnvelopeBody(
+          scanJson,
+          scanRes.status,
+          options,
+          "host-maintenance:backups-unauthenticated",
+          "host-maintenance:backups-invalid-response",
+        );
+        if (scanUnwrapped.kind === "body") {
+          missingBlobs = extractMissingBlobs(scanUnwrapped.body, backups);
+        }
+      }
+    } catch {
+      // Best-effort blob scan; backup inventory remains valid.
+    }
+  }
   return {
     ok: true,
     dto: { endpointMounted: true, backups, missingBlobs },
@@ -520,10 +559,10 @@ export const createHostBackupNow = async (
 > => {
   let response: Response;
   try {
-    response = await fetch("/host-maintenance/backups", {
+    response = await fetch("/api/v1/maintenance/backups", {
       method: "POST",
       headers: authHeaders(options.token, true),
-      body: JSON.stringify({ action: "create" }),
+      body: JSON.stringify({}),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
   } catch (error) {
@@ -563,7 +602,9 @@ export const createHostBackupNow = async (
   if (unwrapped.kind === "problem") {
     return { ok: false, problem: unwrapped.problem };
   }
-  const created = parseBackupEntry(unwrapped.body.created);
+  const created = parseBackupEntry(
+    isRecord(unwrapped.body.created) ? unwrapped.body.created : unwrapped.body,
+  );
   const backups = Array.isArray(unwrapped.body.backups)
     ? unwrapped.body.backups
         .map(parseBackupEntry)
@@ -571,11 +612,7 @@ export const createHostBackupNow = async (
     : created === null
       ? []
       : [created];
-  const missingBlobs = Array.isArray(unwrapped.body.missingBlobs)
-    ? unwrapped.body.missingBlobs
-        .map(parseMissingBlobEntry)
-        .filter((item): item is MissingBlobDiagnosticEntry => item !== null)
-    : [];
+  const missingBlobs = extractMissingBlobs(unwrapped.body, backups);
   return {
     ok: true,
     dto: {
@@ -597,13 +634,12 @@ export const restoreMissingHostBlobs = async (
 > => {
   let response: Response;
   try {
-    response = await fetch("/host-maintenance/backups", {
+    response = await fetch("/api/v1/maintenance/blobs/recover", {
       method: "POST",
       headers: authHeaders(options.token, true),
       body: JSON.stringify({
-        action: "restore-missing-blobs",
         backupId,
-        blobHashes,
+        blobRefs: blobHashes,
       }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
@@ -648,17 +684,15 @@ export const restoreMissingHostBlobs = async (
   const restoredCount =
     typeof unwrapped.body.restoredCount === "number"
       ? unwrapped.body.restoredCount
-      : blobHashes.length;
+      : Array.isArray(unwrapped.body.recoveredBlobRefs)
+        ? unwrapped.body.recoveredBlobRefs.length
+        : blobHashes.length;
   const backups = Array.isArray(unwrapped.body.backups)
     ? unwrapped.body.backups
         .map(parseBackupEntry)
         .filter((item): item is HostBackupEntry => item !== null)
     : [];
-  const missingBlobs = Array.isArray(unwrapped.body.missingBlobs)
-    ? unwrapped.body.missingBlobs
-        .map(parseMissingBlobEntry)
-        .filter((item): item is MissingBlobDiagnosticEntry => item !== null)
-    : [];
+  const missingBlobs = extractMissingBlobs(unwrapped.body, backups);
   return {
     ok: true,
     dto: {
@@ -673,7 +707,8 @@ export const fetchHostVersionCheck = async (
 ): Promise<ViewOutcome<HostVersionCheckDto>> => {
   let response: Response;
   try {
-    response = await fetch("/host-maintenance/version-check", {
+    response = await fetch("/api/v1/maintenance/version-check", {
+      method: "POST",
       headers: authHeaders(options.token),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });

@@ -150,10 +150,14 @@ export const publishConversationSettled = (
   if (messageId === undefined) {
     return;
   }
-  publish(hub, messageId, {
-    type: settlement._tag === "Interrupted" ? "interrupted" : "settled",
-    executionId,
-  });
+  try {
+    publish(hub, messageId, {
+      type: settlement._tag === "Interrupted" ? "interrupted" : "settled",
+      executionId,
+    });
+  } finally {
+    unregisterExecutionMessageLink(executionId);
+  }
 };
 
 /** Test seam: reset the registry between cases. */

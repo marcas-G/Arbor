@@ -147,6 +147,54 @@ export const probeLinuxBwrapHost = async (
     },
   });
 
+export const STOP_UNIT_MAX_ATTEMPTS = 150;
+export const STOP_UNIT_MAX_WAIT_MS = 10_000;
+
+export const stopSystemdUnitWithDeps = async (deps: {
+  readonly controlUnit: (
+    operation: "stop" | "show",
+  ) => Promise<{ readonly ok: boolean; readonly stdout: string }>;
+  readonly isClientFinished: () => boolean;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly now?: () => number;
+  readonly maxAttempts?: number;
+  readonly maxWaitMs?: number;
+  readonly pollIntervalMs?: number;
+}): Promise<void> => {
+  const sleep =
+    deps.sleep ??
+    ((ms: number) =>
+      new Promise<void>((resolveWait) => setTimeout(resolveWait, ms)));
+  const now = deps.now ?? (() => Date.now());
+  const maxAttempts = deps.maxAttempts ?? STOP_UNIT_MAX_ATTEMPTS;
+  const maxWaitMs = deps.maxWaitMs ?? STOP_UNIT_MAX_WAIT_MS;
+  const pollIntervalMs = deps.pollIntervalMs ?? 20;
+  const deadline = now() + maxWaitMs;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if ((await deps.controlUnit("stop")).ok) return;
+    const state = await deps.controlUnit("show");
+    const fields = state.stdout.trim().split(/\r?\n/u);
+    if (
+      fields.includes("LoadState=not-found") &&
+      fields.includes("ActiveState=inactive")
+    ) {
+      if (deps.isClientFinished()) return;
+      if (attempt + 1 >= maxAttempts || now() >= deadline) {
+        break;
+      }
+      await sleep(pollIntervalMs);
+      continue;
+    }
+    throw new NativeProcessCleanupFailure(
+      "sandbox process group cleanup could not be confirmed",
+    );
+  }
+  throw new NativeProcessCleanupFailure(
+    "sandbox process group cleanup timed out before unit could be confirmed stopped",
+  );
+};
+
 /** Actual supervisor used by runtime and the independent installer controls.
  * This is a plan executor, not a Supported capability or an authority issuer.
  * The daemon reaches it only after the SandboxProcessPort admission checks. */
@@ -222,27 +270,10 @@ export const runSystemdBwrap = (
   let clientFinished = false;
   let stopPromise: Promise<void> | undefined;
   const stopUnit = (): Promise<void> => {
-    stopPromise ??= (async () => {
-      // A cancellation can arrive before systemd-run has submitted its unit.
-      // Do not accept "not-found" while the client can still create it. Keep
-      // the client alive, stop the exact unit once it exists, and await both.
-      for (;;) {
-        if ((await controlUnit("stop")).ok) return;
-        const state = await controlUnit("show");
-        const fields = state.stdout.trim().split(/\r?\n/u);
-        if (
-          fields.includes("LoadState=not-found") &&
-          fields.includes("ActiveState=inactive")
-        ) {
-          if (clientFinished) return;
-          await new Promise<void>((resolveWait) => setTimeout(resolveWait, 20));
-          continue;
-        }
-        throw new NativeProcessCleanupFailure(
-          "sandbox process group cleanup could not be confirmed",
-        );
-      }
-    })();
+    stopPromise ??= stopSystemdUnitWithDeps({
+      controlUnit,
+      isClientFinished: () => clientFinished,
+    });
     return stopPromise;
   };
   return new Promise((resolveResult, rejectResult) => {

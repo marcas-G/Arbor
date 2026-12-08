@@ -115,6 +115,13 @@ export const preDispatchCheck = (
     const now = yield* clock.now();
     return yield* tx.transact(
       Effect.gen(function* () {
+        const execution = yield* repository.findById(executionId);
+        if (
+          Option.isNone(execution) ||
+          execution.value.state.status !== "Active"
+        ) {
+          return false;
+        }
         const lease = yield* repository.currentLease(executionId);
         if (Option.isNone(lease)) {
           return true;

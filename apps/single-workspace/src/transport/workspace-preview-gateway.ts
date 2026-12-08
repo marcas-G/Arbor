@@ -11,7 +11,7 @@ import {
   request as sendHttpRequest,
 } from "node:http";
 import { createServer as createNetServer, type Socket } from "node:net";
-import type { Duplex } from "node:stream";
+import { Duplex, PassThrough } from "node:stream";
 import type { WorkspaceId } from "@arbor/domain";
 
 export interface PreviewSessionDto {
@@ -118,18 +118,28 @@ export const createWorkspacePreviewBridgeRegistry =
         });
         socket.on("error", () => socket.destroy());
 
-        let headerBuf = "";
+        const headerChunks: Buffer[] = [];
+        let headerBytes = 0;
         const onData = (chunk: Buffer) => {
-          headerBuf += chunk.toString("utf8");
-          if (headerBuf.length > 512) {
+          headerChunks.push(chunk);
+          headerBytes += chunk.byteLength;
+          const nlInChunk = chunk.indexOf(0x0a);
+          if (nlInChunk < 0) {
+            if (headerBytes > 512) {
+              socket.destroy();
+            }
+            return;
+          }
+          const combined =
+            headerChunks.length === 1 ? chunk : Buffer.concat(headerChunks);
+          const nl = combined.indexOf(0x0a);
+          if (nl > 512) {
             socket.destroy();
             return;
           }
-          const nl = headerBuf.indexOf("\n");
-          if (nl < 0) return;
           socket.removeListener("data", onData);
-          const line = headerBuf.slice(0, nl).trim();
-          const remainder = headerBuf.slice(nl + 1);
+          const line = combined.subarray(0, nl).toString("utf8").trim();
+          const remainder = combined.subarray(nl + 1);
           if (line === "REGISTER") {
             if (entry.controlSocket !== undefined) {
               socket.destroy();
@@ -148,10 +158,17 @@ export const createWorkspacePreviewBridgeRegistry =
             }
             pending.delete(token);
             clearTimeout(waiter.timer);
-            if (remainder.length > 0) {
-              socket.unshift(Buffer.from(remainder, "utf8"));
+            const out = new PassThrough();
+            if (remainder.byteLength > 0) {
+              out.write(remainder);
             }
-            waiter.resolve(socket);
+            socket.on("error", (err) => out.destroy(err));
+            if (socket.readableEnded) {
+              out.end();
+            } else {
+              socket.pipe(out);
+            }
+            waiter.resolve(Duplex.from({ writable: socket, readable: out }));
             return;
           }
           socket.destroy();
@@ -330,6 +347,7 @@ export const makeWorkspacePreviewGateway = (dependencies: {
   readonly now?: () => string;
 }): WorkspacePreviewGateway => {
   const sessions = new Map<string, ActivePreviewSession>();
+  const pendingStarts = new Map<string, Promise<PreviewSessionDto>>();
   const nowFn = dependencies.now ?? (() => new Date().toISOString());
   const isAuthorized = dependencies.isWorkspaceAuthorized ?? (() => true);
 
@@ -370,27 +388,47 @@ export const makeWorkspacePreviewGateway = (dependencies: {
       response.end("preview/port-unavailable");
       return;
     }
-    if (session.closed) {
+    if (session.closed || request.destroyed || response.destroyed) {
       upstream.destroy();
-      response.writeHead(503).end();
+      if (!response.headersSent && !response.destroyed) {
+        response.writeHead(503).end();
+      }
       return;
     }
     session.activeSockets.add(upstream);
     upstream.once("close", () => session.activeSockets.delete(upstream));
 
+    const headOnly = request.method?.toUpperCase() === "HEAD";
     const headers = sanitizePreviewHeaders(request.headers, false);
     headers.connection = "close";
     await new Promise<void>((resolve) => {
       let settled = false;
       const oneShotAgent = new HttpAgent({ keepAlive: false });
       oneShotAgent.createConnection = () => upstream as Socket;
+      let proxyReq: ReturnType<typeof sendHttpRequest> | undefined;
+      const abortUpstream = () => {
+        if (settled) return;
+        proxyReq?.destroy();
+        if (!upstream.destroyed) upstream.destroy();
+        done();
+      };
       const done = () => {
         if (settled) return;
         settled = true;
+        request.off("aborted", abortUpstream);
+        response.off("close", onResponseClose);
         oneShotAgent.destroy();
         resolve();
       };
-      const proxyReq = sendHttpRequest(
+      const onResponseClose = () => {
+        if (!response.writableFinished) {
+          abortUpstream();
+        }
+      };
+      request.once("aborted", abortUpstream);
+      response.once("close", onResponseClose);
+
+      proxyReq = sendHttpRequest(
         {
           host: "127.0.0.1",
           port: session.sandboxPort,
@@ -403,6 +441,12 @@ export const makeWorkspacePreviewGateway = (dependencies: {
           const replyHeaders = sanitizePreviewHeaders(proxyRes.headers, false);
           replyHeaders.connection = "close";
           response.writeHead(proxyRes.statusCode ?? 502, replyHeaders);
+          if (headOnly) {
+            response.end();
+            proxyRes.resume();
+            done();
+            return;
+          }
           proxyRes.pipe(response);
           proxyRes.once("end", done);
           proxyRes.once("error", () => {
@@ -411,13 +455,17 @@ export const makeWorkspacePreviewGateway = (dependencies: {
           });
         },
       );
+      proxyReq.setTimeout(30_000, () => {
+        proxyReq?.destroy(new Error("preview/upstream-timeout"));
+      });
       proxyReq.once("error", () => {
-        if (!response.headersSent) {
-          response.writeHead(502, { "content-type": "text/plain" });
+        if (!response.headersSent && !response.destroyed) {
+          response.writeHead(504, { "content-type": "text/plain" });
           response.end("preview/port-unavailable");
         } else if (!response.destroyed) {
           response.destroy();
         }
+        if (!upstream.destroyed) upstream.destroy();
         done();
       });
       request.pipe(proxyReq);
@@ -513,79 +561,92 @@ export const makeWorkspacePreviewGateway = (dependencies: {
     if (existing !== undefined && !existing.closed) {
       return sessionDto(existing, "Active");
     }
+    const inFlight = pendingStarts.get(key);
+    if (inFlight !== undefined) {
+      return inFlight;
+    }
 
-    let probe: Duplex;
+    const startPromise = (async (): Promise<PreviewSessionDto> => {
+      let probe: Duplex;
+      try {
+        probe = await dependencies.bridge.connect(workspaceId, sandboxPort);
+      } catch (error) {
+        if (error instanceof PreviewPortUnavailableError) throw error;
+        throw new PreviewPortUnavailableError(
+          "preview/port-unavailable",
+          String(error),
+        );
+      }
+      probe.destroy();
+
+      const activeSockets = new Set<Duplex>();
+      const server = createHttpServer();
+      let session!: ActivePreviewSession;
+      server.on("connection", (socket) => {
+        activeSockets.add(socket);
+        socket.once("close", () => activeSockets.delete(socket));
+      });
+      server.on("request", (req, res) => {
+        void handlePreviewHttp(session, req, res);
+      });
+      server.on("upgrade", (req, socket, head) => {
+        void handlePreviewUpgrade(session, req, socket, head);
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+      }).catch((cause) => {
+        throw new PreviewPortUnavailableError(
+          "preview/port-unavailable",
+          String(cause),
+        );
+      });
+
+      const addr = server.address();
+      if (addr === null || typeof addr === "string") {
+        server.close();
+        throw new PreviewPortUnavailableError(
+          "preview/port-unavailable",
+          "failed to bind preview port",
+        );
+      }
+      const boundPort = addr.port;
+      const previewUrl = `http://127.0.0.1:${boundPort}`;
+      const startedAt = nowFn();
+
+      session = {
+        key,
+        workspaceId,
+        sandboxPort,
+        boundPort,
+        previewUrl,
+        startedAt,
+        server,
+        activeSockets,
+        closed: false,
+        close: async () => {
+          if (session.closed) return sessionDto(session, "Stopped");
+          session.closed = true;
+          sessions.delete(key);
+          for (const sock of activeSockets) {
+            if (!sock.destroyed) sock.destroy();
+          }
+          server.closeAllConnections();
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+          return sessionDto(session, "Stopped");
+        },
+      };
+      sessions.set(key, session);
+      return sessionDto(session, "Active");
+    })();
+
+    pendingStarts.set(key, startPromise);
     try {
-      probe = await dependencies.bridge.connect(workspaceId, sandboxPort);
-    } catch (error) {
-      if (error instanceof PreviewPortUnavailableError) throw error;
-      throw new PreviewPortUnavailableError(
-        "preview/port-unavailable",
-        String(error),
-      );
+      return await startPromise;
+    } finally {
+      pendingStarts.delete(key);
     }
-    probe.destroy();
-
-    const activeSockets = new Set<Duplex>();
-    const server = createHttpServer();
-    let session!: ActivePreviewSession;
-    server.on("connection", (socket) => {
-      activeSockets.add(socket);
-      socket.once("close", () => activeSockets.delete(socket));
-    });
-    server.on("request", (req, res) => {
-      void handlePreviewHttp(session, req, res);
-    });
-    server.on("upgrade", (req, socket, head) => {
-      void handlePreviewUpgrade(session, req, socket, head);
-    });
-
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    }).catch((cause) => {
-      throw new PreviewPortUnavailableError(
-        "preview/port-unavailable",
-        String(cause),
-      );
-    });
-
-    const addr = server.address();
-    if (addr === null || typeof addr === "string") {
-      server.close();
-      throw new PreviewPortUnavailableError(
-        "preview/port-unavailable",
-        "failed to bind preview port",
-      );
-    }
-    const boundPort = addr.port;
-    const previewUrl = `http://127.0.0.1:${boundPort}`;
-    const startedAt = nowFn();
-
-    session = {
-      key,
-      workspaceId,
-      sandboxPort,
-      boundPort,
-      previewUrl,
-      startedAt,
-      server,
-      activeSockets,
-      closed: false,
-      close: async () => {
-        if (session.closed) return sessionDto(session, "Stopped");
-        session.closed = true;
-        sessions.delete(key);
-        for (const sock of activeSockets) {
-          if (!sock.destroyed) sock.destroy();
-        }
-        server.closeAllConnections();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-        return sessionDto(session, "Stopped");
-      },
-    };
-    sessions.set(key, session);
-    return sessionDto(session, "Active");
   };
 
   const listPreviews = (

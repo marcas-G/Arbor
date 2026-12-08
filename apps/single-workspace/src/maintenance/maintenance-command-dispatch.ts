@@ -18,6 +18,8 @@ import {
   IdGenerator,
   type ProjectRepository,
   TransactionPort,
+  type TransactionPortService,
+  TransactionScope,
   type WorkContractRevisionRepository,
   type WorkRepository,
   type WorkSealingStore,
@@ -80,6 +82,7 @@ export const dispatchWave5CommandWithReceipt = <
     | DomainEventJournal
     | Clock
     | IdGenerator
+    | TransactionScope
   >;
 }) =>
   Effect.gen(function* () {
@@ -99,73 +102,93 @@ export const dispatchWave5CommandWithReceipt = <
       input.rawCommandId,
       yield* idGen.generate<string>("CommandId"),
     );
-    const projectIdOpt = yield* input.resolveProjectId;
-    if (Option.isNone(projectIdOpt)) {
-      return yield* input.execute(authorized, actor);
-    }
-    const projectId = projectIdOpt.value;
-    const fingerprint = semanticRequestFingerprint({
-      commandType: input.commandType,
-      projectId,
-      actor,
-      schemaVersion: "1",
-      payload: input.payload,
-    });
-    const existing = yield* tx.transact(commandStore.findResolution(commandId));
-    if (Option.isSome(existing)) {
-      const stored = existing.value;
-      if (
-        stored.semanticRequestFingerprint === fingerprint &&
-        stored.projectId === projectId &&
-        stored.schemaVersion === "1" &&
-        stored.fingerprintAlgorithmVersion === FINGERPRINT_ALGORITHM_VERSION
-      ) {
-        if (stored.resolution === "Committed" && stored.resultJson !== null) {
-          return {
-            ok: true as const,
-            value: JSON.parse(stored.resultJson) as TValue,
-          };
-        }
-        if (
-          stored.resolution === "TerminalRejected" &&
-          stored.terminalErrorJson !== null
-        ) {
-          return {
-            ok: false as const,
-            error: JSON.parse(stored.terminalErrorJson) as TError,
-          };
-        }
-      }
-      return {
-        ok: false as const,
-        error: { _tag: "IdempotencyConflict" as const, commandId },
-      };
-    }
-    yield* Effect.logInfo("wave5.command.dispatch", {
-      commandType: input.commandType,
-      commandId,
-      projectId,
-      principal: effectivePrincipal,
-    });
-    const outcome = yield* input.execute(authorized, actor);
-    yield* tx.transact(
-      outcome.ok
-        ? commandStore.insertCommitted(
-            commandId,
-            projectId,
-            fingerprint,
-            "1",
-            FINGERPRINT_ALGORITHM_VERSION,
-            JSON.stringify(outcome.value),
-          )
-        : commandStore.insertTerminalRejected(
-            commandId,
-            projectId,
-            fingerprint,
-            "1",
-            FINGERPRINT_ALGORITHM_VERSION,
-            JSON.stringify(outcome.error),
+    const ambientTx: TransactionPortService = {
+      transact: (body) =>
+        Effect.serviceOption(TransactionScope).pipe(
+          Effect.flatMap((scopeOpt) =>
+            Option.isSome(scopeOpt)
+              ? Effect.provideService(body, TransactionScope, scopeOpt.value)
+              : tx.transact(body),
           ),
+        ),
+    };
+    return yield* tx.transact(
+      Effect.provideService(
+        Effect.gen(function* () {
+          const projectIdOpt = yield* input.resolveProjectId;
+          if (Option.isNone(projectIdOpt)) {
+            return yield* input.execute(authorized, actor);
+          }
+          const projectId = projectIdOpt.value;
+          const fingerprint = semanticRequestFingerprint({
+            commandType: input.commandType,
+            projectId,
+            actor,
+            schemaVersion: "1",
+            payload: input.payload,
+          });
+          const existing = yield* commandStore.findResolution(commandId);
+          if (Option.isSome(existing)) {
+            const stored = existing.value;
+            if (
+              stored.semanticRequestFingerprint === fingerprint &&
+              stored.projectId === projectId &&
+              stored.schemaVersion === "1" &&
+              stored.fingerprintAlgorithmVersion ===
+                FINGERPRINT_ALGORITHM_VERSION
+            ) {
+              if (
+                stored.resolution === "Committed" &&
+                stored.resultJson !== null
+              ) {
+                return {
+                  ok: true as const,
+                  value: JSON.parse(stored.resultJson) as TValue,
+                };
+              }
+              if (
+                stored.resolution === "TerminalRejected" &&
+                stored.terminalErrorJson !== null
+              ) {
+                return {
+                  ok: false as const,
+                  error: JSON.parse(stored.terminalErrorJson) as TError,
+                };
+              }
+            }
+            return {
+              ok: false as const,
+              error: { _tag: "IdempotencyConflict" as const, commandId },
+            };
+          }
+          yield* Effect.logInfo("wave5.command.dispatch", {
+            commandType: input.commandType,
+            commandId,
+            projectId,
+            principal: effectivePrincipal,
+          });
+          const outcome = yield* input.execute(authorized, actor);
+          yield* outcome.ok
+            ? commandStore.insertCommitted(
+                commandId,
+                projectId,
+                fingerprint,
+                "1",
+                FINGERPRINT_ALGORITHM_VERSION,
+                JSON.stringify(outcome.value),
+              )
+            : commandStore.insertTerminalRejected(
+                commandId,
+                projectId,
+                fingerprint,
+                "1",
+                FINGERPRINT_ALGORITHM_VERSION,
+                JSON.stringify(outcome.error),
+              );
+          return outcome;
+        }),
+        TransactionPort,
+        ambientTx,
+      ),
     );
-    return outcome;
   });

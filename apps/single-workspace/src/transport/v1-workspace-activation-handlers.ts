@@ -1,8 +1,15 @@
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
-import { Effect } from "effect";
-import { readJsonBody, sendJson, type V1TransportConfig } from "./v1-routes.js";
+import { makeProblem } from "./errors.js";
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  readStrictJsonBody,
+  runSerializedSqlRead,
+  sendJson,
+  sendProblem,
+  type V1TransportConfig,
+} from "./v1-transport-common.js";
 
 const isWithinRoot = (rootReal: string, candidateReal: string): boolean => {
   const rel = relative(rootReal, candidateReal);
@@ -51,7 +58,8 @@ export const inspectWorkspaceHostLocation = async (
   workspaceId: string,
 ): Promise<WorkspaceHostLocation | undefined> => {
   if (config.sql === undefined) return undefined;
-  const rows = await Effect.runPromise(
+  const rows = await runSerializedSqlRead(
+    config.sql,
     config.sql.unsafe<{
       workspace_id: string;
       name: string;
@@ -175,28 +183,49 @@ export const handleWorkspaceActivationSubRoute = async (
 ): Promise<boolean> => {
   if (subRoute === "resources/activation-status" && method === "GET") {
     if (workspaceId.length === 0 || config.sql === undefined) {
-      sendJson(response, 400, {
-        ok: false,
-        problem: { code: "workspace-activation/invalid-workspace" },
-      });
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-activation/invalid-workspace",
+          "validation",
+          "non-retryable",
+        ),
+      );
       return true;
     }
-    const location = await inspectWorkspaceHostLocation(config, workspaceId);
-    if (location === undefined) {
-      sendJson(response, 404, {
-        ok: false,
-        problem: { code: "workspace-activation/not-found" },
-      });
+    let location: WorkspaceHostLocation | undefined;
+    let intentRows: ReadonlyArray<{ status: string }>;
+    try {
+      location = await inspectWorkspaceHostLocation(config, workspaceId);
+      if (location === undefined) {
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace-activation/not-found",
+            "not-found",
+            "non-retryable",
+          ),
+        );
+        return true;
+      }
+      intentRows = await runSerializedSqlRead(
+        config.sql,
+        config.sql.unsafe<{ status: string }>(
+          `SELECT status FROM workspace_resource_activation_intents
+           WHERE workspace_id = ?
+           ORDER BY resource_boundary_revision DESC LIMIT 1`,
+          [workspaceId],
+        ),
+      );
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("persistence/unavailable", "unavailable", "retryable", {
+          detail: "failed to read workspace activation status",
+        }),
+      );
       return true;
     }
-    const intentRows = await Effect.runPromise(
-      config.sql.unsafe<{ status: string }>(
-        `SELECT status FROM workspace_resource_activation_intents
-         WHERE workspace_id = ?
-         ORDER BY resource_boundary_revision DESC LIMIT 1`,
-        [workspaceId],
-      ),
-    );
     const intentStatus = intentRows[0]?.status ?? "None";
     sendJson(response, 200, {
       ok: true,
@@ -215,10 +244,19 @@ export const handleWorkspaceActivationSubRoute = async (
   }
 
   if (subRoute === "resources/activate" && method === "POST") {
-    const body = (await readJsonBody(request)) as {
-      workspaceId?: string;
-      createMissingDirectories?: boolean;
-    } | null;
+    const read = await readStrictJsonBody(
+      request,
+      response,
+      DEFAULT_MAX_BODY_BYTES,
+      { requireObject: true },
+    );
+    if (!read.ok) return true;
+    const body = read.body as
+      | {
+          workspaceId?: string;
+          createMissingDirectories?: boolean;
+        }
+      | undefined;
     const effectiveWorkspaceId =
       workspaceId.length > 0
         ? workspaceId
@@ -226,22 +264,41 @@ export const handleWorkspaceActivationSubRoute = async (
           ? body.workspaceId.trim()
           : "";
     if (effectiveWorkspaceId.length === 0 || config.sql === undefined) {
-      sendJson(response, 400, {
-        ok: false,
-        problem: { code: "workspace-activation/invalid-workspace" },
-      });
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-activation/invalid-workspace",
+          "validation",
+          "non-retryable",
+        ),
+      );
       return true;
     }
     const createMissing = body?.createMissingDirectories === true;
-    const location = await inspectWorkspaceHostLocation(
-      config,
-      effectiveWorkspaceId,
-    );
+    let location: WorkspaceHostLocation | undefined;
+    try {
+      location = await inspectWorkspaceHostLocation(
+        config,
+        effectiveWorkspaceId,
+      );
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("persistence/unavailable", "unavailable", "retryable", {
+          detail: "failed to inspect workspace host location",
+        }),
+      );
+      return true;
+    }
     if (location === undefined) {
-      sendJson(response, 404, {
-        ok: false,
-        problem: { code: "workspace-activation/not-found" },
-      });
+      sendProblem(
+        response,
+        makeProblem(
+          "workspace-activation/not-found",
+          "not-found",
+          "non-retryable",
+        ),
+      );
       return true;
     }
     if (createMissing && !location.existsOnDisk) {
@@ -249,10 +306,14 @@ export const handleWorkspaceActivationSubRoute = async (
         !location.canCreateMissingDirectory ||
         location.resolvedHostPath === undefined
       ) {
-        sendJson(response, 400, {
-          ok: false,
-          problem: { code: "workspace-activation/directory-outside-boundary" },
-        });
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace-activation/directory-outside-boundary",
+            "validation",
+            "non-retryable",
+          ),
+        );
         return true;
       }
       try {
@@ -268,12 +329,14 @@ export const handleWorkspaceActivationSubRoute = async (
             isForbiddenPathSegment(rel) ||
             !isWithinRoot(rootReal, safeTarget)
           ) {
-            sendJson(response, 403, {
-              ok: false,
-              problem: {
-                code: "workspace-activation/directory-outside-boundary",
-              },
-            });
+            sendProblem(
+              response,
+              makeProblem(
+                "workspace-activation/directory-outside-boundary",
+                "forbidden",
+                "non-retryable",
+              ),
+            );
             return true;
           }
           mkdirSync(safeTarget, { recursive: true });
@@ -281,26 +344,43 @@ export const handleWorkspaceActivationSubRoute = async (
           mkdirSync(location.resolvedHostPath, { recursive: true });
         }
       } catch {
-        sendJson(response, 500, {
-          ok: false,
-          problem: { code: "workspace-activation/mkdir-failed" },
-        });
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace-activation/mkdir-failed",
+            "unavailable",
+            "retryable",
+          ),
+        );
         return true;
       }
     }
     await config.runRecoverySweep?.();
-    const updatedLocation = await inspectWorkspaceHostLocation(
-      config,
-      effectiveWorkspaceId,
-    );
-    const intentRows = await Effect.runPromise(
-      config.sql.unsafe<{ status: string }>(
-        `SELECT status FROM workspace_resource_activation_intents
-         WHERE workspace_id = ?
-         ORDER BY resource_boundary_revision DESC LIMIT 1`,
-        [effectiveWorkspaceId],
-      ),
-    );
+    let updatedLocation: WorkspaceHostLocation | undefined;
+    let intentRows: ReadonlyArray<{ status: string }>;
+    try {
+      updatedLocation = await inspectWorkspaceHostLocation(
+        config,
+        effectiveWorkspaceId,
+      );
+      intentRows = await runSerializedSqlRead(
+        config.sql,
+        config.sql.unsafe<{ status: string }>(
+          `SELECT status FROM workspace_resource_activation_intents
+           WHERE workspace_id = ?
+           ORDER BY resource_boundary_revision DESC LIMIT 1`,
+          [effectiveWorkspaceId],
+        ),
+      );
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("persistence/unavailable", "unavailable", "retryable", {
+          detail: "failed to reload workspace activation status",
+        }),
+      );
+      return true;
+    }
     const intentStatus = intentRows[0]?.status ?? "None";
     sendJson(response, 200, {
       ok: true,

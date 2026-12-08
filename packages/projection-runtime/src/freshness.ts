@@ -1,5 +1,5 @@
 import type { FreshnessRequirement, QueryResult } from "@arbor/domain";
-import type { ProjectionStale } from "@arbor/ports";
+import type { ProjectionInvalidRequest, ProjectionStale } from "@arbor/ports";
 import { Effect } from "effect";
 import type { ProjectionReadError } from "./errors.js";
 
@@ -15,6 +15,45 @@ import type { ProjectionReadError } from "./errors.js";
 //   reader that needs it passes the barrier explicitly;
 // - sequence watermark only — no clock-based freshness, no RYW SLA.
 
+const isFiniteNonNegative = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+export const validateFreshnessRequirement = (
+  barrier: FreshnessRequirement | undefined,
+): ProjectionInvalidRequest | null => {
+  if (barrier === undefined) {
+    return null;
+  }
+  if (
+    barrier.minWatermark !== undefined &&
+    !isFiniteNonNegative(barrier.minWatermark)
+  ) {
+    return {
+      _tag: "ProjectionInvalidRequest",
+      code: "projection/invalid-request",
+      category: "invalid-request",
+      correlationId: null,
+      retryDisposition: "non-retryable",
+      safeDetails: {
+        message: "minWatermark must be a finite non-negative number",
+      },
+    };
+  }
+  if (barrier.maxLag !== undefined && !isFiniteNonNegative(barrier.maxLag)) {
+    return {
+      _tag: "ProjectionInvalidRequest",
+      code: "projection/invalid-request",
+      category: "invalid-request",
+      correlationId: null,
+      retryDisposition: "non-retryable",
+      safeDetails: {
+        message: "maxLag must be a finite non-negative number",
+      },
+    };
+  }
+  return null;
+};
+
 /** lag = L − w, clamped at zero (a watermark may never exceed the
  * canonical lastSequence; a defensive clamp keeps the contract
  * non-negative). */
@@ -28,11 +67,12 @@ export const requiredWatermark = (
   barrier: FreshnessRequirement,
   lastSequence: number,
 ): number => {
-  const byMin = barrier.minWatermark ?? 0;
-  const byLag =
-    barrier.maxLag === undefined
-      ? Number.NEGATIVE_INFINITY
-      : lastSequence - barrier.maxLag;
+  const byMin = isFiniteNonNegative(barrier.minWatermark)
+    ? barrier.minWatermark
+    : 0;
+  const byLag = isFiniteNonNegative(barrier.maxLag)
+    ? lastSequence - barrier.maxLag
+    : Number.NEGATIVE_INFINITY;
   return Math.max(0, byMin, byLag);
 };
 
@@ -45,13 +85,16 @@ export type FreshnessDecision =
       /** The bounded catch-up target (≥ required watermark). */
       readonly toSequence: number;
       readonly lag: number;
+    }
+  | {
+      readonly _tag: "Stale";
+      readonly lag: number;
     };
 
 /** Pure barrier evaluation. Satisfied ⇒ serve the read; CatchUp ⇒ the
  * runtime blocks on a bounded catch-up read (from..to) and re-reads;
- * a runtime that cannot catch up refuses with the typed staleness
- * marker below. maxLag is the same mechanism as minWatermark — both
- * reduce to a required watermark. */
+ * Stale ⇒ the required watermark already exceeds the frontier while the
+ * snapshot is at/above lastSequence (no valid catch-up range exists). */
 export const resolveBarrier = (
   barrier: FreshnessRequirement | undefined,
   watermark: number,
@@ -64,6 +107,9 @@ export const resolveBarrier = (
   const required = requiredWatermark(barrier, lastSequence);
   if (watermark >= required) {
     return { _tag: "Satisfied", lag };
+  }
+  if (watermark >= lastSequence) {
+    return { _tag: "Stale", lag };
   }
   return {
     _tag: "CatchUp",
@@ -119,8 +165,15 @@ export const enforceFreshnessBarrier = <T, E = ProjectionReadError>(input: {
     fromSequence: number,
     toSequence: number,
   ) => Effect.Effect<number, E>;
-}): Effect.Effect<QueryResult<T>, E | ProjectionStale> =>
+}): Effect.Effect<
+  QueryResult<T>,
+  E | ProjectionStale | ProjectionInvalidRequest
+> =>
   Effect.gen(function* () {
+    const invalidBarrier = validateFreshnessRequirement(input.barrier);
+    if (invalidBarrier !== null) {
+      return yield* Effect.fail(invalidBarrier);
+    }
     const first = yield* input.readSnapshot();
     const decision = resolveBarrier(
       input.barrier,
@@ -129,6 +182,19 @@ export const enforceFreshnessBarrier = <T, E = ProjectionReadError>(input: {
     );
     if (decision._tag === "Satisfied") {
       return first;
+    }
+    const required =
+      input.barrier === undefined
+        ? 0
+        : requiredWatermark(input.barrier, input.lastSequence);
+    if (decision._tag !== "CatchUp" || required > input.lastSequence) {
+      return yield* Effect.fail(
+        projectionStaleRefusal({
+          barrier: input.barrier as FreshnessRequirement,
+          watermark: first.watermark,
+          lastSequence: input.lastSequence,
+        }),
+      );
     }
     yield* input.catchUp(decision.fromSequence, decision.toSequence);
     const second = yield* input.readSnapshot();

@@ -44,7 +44,14 @@ export {
   type OpenAIResponsesSdkClient,
   OpenAIResponsesSdkError,
 } from "./sdk.js";
-export { readOpenAIResponsesSse } from "./sse.js";
+export {
+  MAX_OPENAI_RESPONSES_SSE_BUFFER_CHARS,
+  type ReadOpenAIResponsesSseOptions,
+  readOpenAIResponsesSse,
+} from "./sse.js";
+
+const CONTEXT_LIMIT_MESSAGE_RE =
+  /maximum context length|context[_\s-](?:length|window)[_\s-]exceeded|context\s+length|exceeds\s+(?:the\s+)?(?:context|maximum\s+(?:context|number\s+of\s+tokens)|token\s+limit)|too many tokens|prompt is too long|input is too long|input\s+token\s+limit/iu;
 
 const KIND_BY_CODE: Readonly<Record<string, ProviderFailureKind>> = {
   tool_arguments_truncated: "ProtocolViolation",
@@ -149,6 +156,22 @@ export const classifyOpenAIResponsesFailure = (
   }
   if (isOpenAIResponsesSdkError(error)) {
     const retryAfterMs = error.retryAfterMs;
+    if (error.code === "turn_deadline") {
+      return failed(
+        responseStarted ? "StreamInterrupted" : "TransportFailed",
+        "TurnDeadline",
+      );
+    }
+    if (
+      error.code === "context_length_exceeded" ||
+      CONTEXT_LIMIT_MESSAGE_RE.test(error.message)
+    ) {
+      return failed(
+        "ContextLimitExceeded",
+        "context_length_exceeded",
+        retryAfterMs,
+      );
+    }
     const byCode = KIND_BY_CODE[error.code];
     if (byCode !== undefined) return failed(byCode, error.code, retryAfterMs);
     if (error.status === 429)
@@ -210,6 +233,7 @@ const toCanonical = (
   chunk: Exclude<
     OpenAIResponsesSdkChunk,
     | { readonly type: "response_started" }
+    | { readonly type: "activity_heartbeat" }
     | { readonly type: "tool_call_delta" }
     | { readonly type: "tool_call_complete" }
   >,
@@ -298,6 +322,10 @@ const normalizedStream = (
             _tag: "Observation",
             delta: { responseStarted: true },
           };
+        }
+        if (chunk.type === "activity_heartbeat") {
+          yield { _tag: "ActivityHeartbeat" };
+          continue;
         }
         if (chunk.type === "tool_call_delta") {
           const prior = pendingCalls.get(chunk.callRef) ?? {

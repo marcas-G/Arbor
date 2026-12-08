@@ -5,6 +5,7 @@ import type {
   WorkRevision,
   WorkspaceId,
 } from "@arbor/domain";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
   AcceptanceRepository,
   AgentLoopStepStore,
@@ -177,16 +178,19 @@ const projectionQueryService = (
     const listTerminalProviderFailures = (projectId: ProjectId) =>
       inTxProjection(
         Effect.gen(function* () {
-          const rows = yield* sql.unsafe<{
-            work_id: string;
-            workspace_id: string;
-            revision: number;
-          }>(
-            `SELECT work_id, workspace_id, revision
-               FROM works
-              WHERE project_id = ? AND lifecycle = 'Open'
-              ORDER BY workspace_id, work_id`,
-            [projectId],
+          const rows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              work_id: string;
+              workspace_id: string;
+              revision: number;
+            }>(
+              `SELECT work_id, workspace_id, revision
+                 FROM works
+                WHERE project_id = ? AND lifecycle = 'Open'
+                ORDER BY workspace_id, work_id`,
+              [projectId],
+            ),
           );
           const out: Array<TerminalProviderFailureReadFact> = [];
           for (const row of rows) {

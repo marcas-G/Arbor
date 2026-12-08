@@ -1,3 +1,5 @@
+import type { CanonicalUsage, FinOpsBudgetSnapshot } from "@arbor/ports";
+
 /**
  * Batch 2 (#213): Versioned model pricing sheet (including cache read/write
  * discounts) and deterministic hard FinOps budget cap evaluator.
@@ -116,9 +118,16 @@ export const lookupModelPricing = (
   );
 };
 
+/**
+ * R2.4c canonical token input: `inputTokens` is always the **uncached** prompt
+ * token count (all provider adapters normalize `inputTokens` before emitting
+ * `UsageReported`). `reasoningTokens` is billed at `outputPer1MUsd` and
+ * included in `billedOutputTokens` and `totalUsageTokens`.
+ */
 export interface TurnUsageEstimateInput {
   readonly inputTokens: number;
   readonly outputTokens: number;
+  readonly reasoningTokens?: number;
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
 }
@@ -127,28 +136,63 @@ export interface CostEstimateResult {
   readonly known: boolean;
   readonly estimatedUsd: number;
   readonly cacheSavingsUsd: number;
+  readonly billedOutputTokens: number;
+  readonly totalTokens: number;
   readonly priceSheetVersion: string;
 }
+
+const sanitizeTokenCount = (value: number | undefined): number =>
+  value !== undefined && Number.isFinite(value) ? Math.max(0, value) : 0;
+
+export const billedOutputTokens = (usage: TurnUsageEstimateInput): number =>
+  sanitizeTokenCount(usage.outputTokens) +
+  sanitizeTokenCount(usage.reasoningTokens);
+
+export const totalUsageTokens = (usage: TurnUsageEstimateInput): number =>
+  sanitizeTokenCount(usage.inputTokens) +
+  billedOutputTokens(usage) +
+  sanitizeTokenCount(usage.cacheReadTokens) +
+  sanitizeTokenCount(usage.cacheWriteTokens);
+
+export const turnUsageFromCanonical = (
+  usage: CanonicalUsage,
+): TurnUsageEstimateInput => ({
+  inputTokens: sanitizeTokenCount(usage.inputTokens ?? 0),
+  outputTokens: sanitizeTokenCount(usage.outputTokens ?? 0),
+  ...(usage.reasoningTokens !== null
+    ? { reasoningTokens: sanitizeTokenCount(usage.reasoningTokens) }
+    : {}),
+  ...(usage.cacheReadTokens !== null
+    ? { cacheReadTokens: sanitizeTokenCount(usage.cacheReadTokens) }
+    : {}),
+  ...(usage.cacheWriteTokens !== null
+    ? { cacheWriteTokens: sanitizeTokenCount(usage.cacheWriteTokens) }
+    : {}),
+});
 
 export const estimateTurnCostUsd = (
   modelRef: string,
   usage: TurnUsageEstimateInput,
 ): CostEstimateResult => {
+  const uncachedInput = sanitizeTokenCount(usage.inputTokens);
+  const cacheRead = sanitizeTokenCount(usage.cacheReadTokens);
+  const cacheWrite = sanitizeTokenCount(usage.cacheWriteTokens);
+  const billedOutput = billedOutputTokens(usage);
+  const totalTokens = uncachedInput + billedOutput + cacheRead + cacheWrite;
   const entry = lookupModelPricing(modelRef);
   if (entry === undefined) {
     return {
       known: false,
       estimatedUsd: 0,
       cacheSavingsUsd: 0,
+      billedOutputTokens: billedOutput,
+      totalTokens,
       priceSheetVersion: MODEL_PRICING_SHEET_VERSION,
     };
   }
-  const cacheRead = Math.max(0, usage.cacheReadTokens ?? 0);
-  const cacheWrite = Math.max(0, usage.cacheWriteTokens ?? 0);
-  const uncachedInput = Math.max(0, usage.inputTokens - cacheRead);
   const cost =
     (uncachedInput * entry.inputPer1MUsd +
-      usage.outputTokens * entry.outputPer1MUsd +
+      billedOutput * entry.outputPer1MUsd +
       cacheRead * entry.cacheReadPer1MUsd +
       cacheWrite * entry.cacheWritePer1MUsd) /
     1_000_000;
@@ -159,17 +203,25 @@ export const estimateTurnCostUsd = (
     known: true,
     estimatedUsd: Number(cost.toFixed(6)),
     cacheSavingsUsd: Number(savings.toFixed(6)),
+    billedOutputTokens: billedOutput,
+    totalTokens,
     priceSheetVersion: MODEL_PRICING_SHEET_VERSION,
   };
 };
+
+export type FinOpsBudgetCapDimension =
+  | "workCostUsd"
+  | "dailyCostUsd"
+  | "workTokens";
 
 export interface BudgetCapEvaluation {
   readonly allowed: boolean;
   readonly warningReached: boolean;
   readonly reason?: string;
+  readonly exceededDimension?: FinOpsBudgetCapDimension;
 }
 
-export const evaluateFinOpsBudgetCap = (input: {
+export interface EvaluateFinOpsBudgetCapInput {
   readonly workCostUsd: number;
   readonly dailyCostUsd: number;
   readonly workTokens: number;
@@ -177,41 +229,83 @@ export const evaluateFinOpsBudgetCap = (input: {
   readonly maxDailyCostUsd: number | null;
   readonly maxWorkTokens: number | null;
   readonly warningRatio?: number;
-}): BudgetCapEvaluation => {
-  const ratio = Math.min(0.99, Math.max(0.5, input.warningRatio ?? 0.8));
+}
+
+export interface EvaluateFinOpsBudgetSnapshotOptions {
+  readonly pendingCostUsd?: number;
+  readonly pendingTokens?: number;
+}
+
+const isFiniteLimit = (value: number | null): value is number =>
+  value !== null && Number.isFinite(value);
+
+const sanitizeNonNegative = (value: number | undefined): number =>
+  value !== undefined && Number.isFinite(value) ? Math.max(0, value) : 0;
+
+export const evaluateFinOpsBudgetCap = (
+  input: EvaluateFinOpsBudgetCapInput,
+): BudgetCapEvaluation => {
+  const rawRatio =
+    input.warningRatio !== undefined && Number.isFinite(input.warningRatio)
+      ? input.warningRatio
+      : 0.8;
+  const ratio = Math.min(0.99, Math.max(0.5, rawRatio));
+  const workCostUsd = sanitizeNonNegative(input.workCostUsd);
+  const dailyCostUsd = sanitizeNonNegative(input.dailyCostUsd);
+  const workTokens = sanitizeNonNegative(input.workTokens);
   if (
-    input.maxWorkCostUsd !== null &&
-    input.workCostUsd >= input.maxWorkCostUsd
+    isFiniteLimit(input.maxWorkCostUsd) &&
+    workCostUsd >= input.maxWorkCostUsd
   ) {
     return {
       allowed: false,
       warningReached: true,
-      reason: `Work cost cap reached ($${input.workCostUsd.toFixed(4)} / $${input.maxWorkCostUsd.toFixed(2)})`,
+      exceededDimension: "workCostUsd",
+      reason: `Work cost cap reached ($${workCostUsd.toFixed(4)} / $${input.maxWorkCostUsd.toFixed(2)})`,
     };
   }
   if (
-    input.maxDailyCostUsd !== null &&
-    input.dailyCostUsd >= input.maxDailyCostUsd
+    isFiniteLimit(input.maxDailyCostUsd) &&
+    dailyCostUsd >= input.maxDailyCostUsd
   ) {
     return {
       allowed: false,
       warningReached: true,
-      reason: `Daily cost cap reached ($${input.dailyCostUsd.toFixed(4)} / $${input.maxDailyCostUsd.toFixed(2)})`,
+      exceededDimension: "dailyCostUsd",
+      reason: `Daily cost cap reached ($${dailyCostUsd.toFixed(4)} / $${input.maxDailyCostUsd.toFixed(2)})`,
     };
   }
-  if (input.maxWorkTokens !== null && input.workTokens >= input.maxWorkTokens) {
+  if (isFiniteLimit(input.maxWorkTokens) && workTokens >= input.maxWorkTokens) {
     return {
       allowed: false,
       warningReached: true,
-      reason: `Work token cap reached (${input.workTokens} / ${input.maxWorkTokens})`,
+      exceededDimension: "workTokens",
+      reason: `Work token cap reached (${workTokens} / ${input.maxWorkTokens})`,
     };
   }
   const warningReached =
-    (input.maxWorkCostUsd !== null &&
-      input.workCostUsd >= input.maxWorkCostUsd * ratio) ||
-    (input.maxDailyCostUsd !== null &&
-      input.dailyCostUsd >= input.maxDailyCostUsd * ratio) ||
-    (input.maxWorkTokens !== null &&
-      input.workTokens >= input.maxWorkTokens * ratio);
+    (isFiniteLimit(input.maxWorkCostUsd) &&
+      workCostUsd >= input.maxWorkCostUsd * ratio) ||
+    (isFiniteLimit(input.maxDailyCostUsd) &&
+      dailyCostUsd >= input.maxDailyCostUsd * ratio) ||
+    (isFiniteLimit(input.maxWorkTokens) &&
+      workTokens >= input.maxWorkTokens * ratio);
   return { allowed: true, warningReached };
+};
+
+export const evaluateFinOpsBudgetSnapshot = (
+  snapshot: FinOpsBudgetSnapshot,
+  options?: EvaluateFinOpsBudgetSnapshotOptions,
+): BudgetCapEvaluation => {
+  const pendingCostUsd = sanitizeNonNegative(options?.pendingCostUsd);
+  const pendingTokens = sanitizeNonNegative(options?.pendingTokens);
+  return evaluateFinOpsBudgetCap({
+    workCostUsd: snapshot.usage.workCostUsd + pendingCostUsd,
+    dailyCostUsd: snapshot.usage.dailyCostUsd + pendingCostUsd,
+    workTokens: snapshot.usage.workTokens + pendingTokens,
+    maxWorkCostUsd: snapshot.settings.maxWorkCostUsd,
+    maxDailyCostUsd: snapshot.settings.maxDailyCostUsd,
+    maxWorkTokens: snapshot.settings.maxWorkTokens,
+    warningRatio: snapshot.settings.warningRatio,
+  });
 };

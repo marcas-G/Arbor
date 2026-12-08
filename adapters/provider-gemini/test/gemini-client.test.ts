@@ -376,7 +376,7 @@ describe("provider-gemini adapter & endpoint normalization", () => {
       _tag: "Canonical",
       event: {
         _tag: "UsageReported",
-        inputTokens: 20,
+        inputTokens: 11,
         outputTokens: 15,
         reasoningTokens: 7,
         cacheReadTokens: 9,

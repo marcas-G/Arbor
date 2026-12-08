@@ -210,13 +210,15 @@ export function SideRail({
             {treeData.nodes.map((node) => {
               const depth =
                 treePresented?.depths.get(node.workspaceId as string) ?? 0;
+              const activeWorkbenchWorkspaceId =
+                studio.studioMode === "graph"
+                  ? (studio.inspectedWorkspaceId ?? studio.streamWorkspaceId)
+                  : studio.streamWorkspaceId;
               const isWorkbenchSelected =
                 route.name === "workbench" &&
                 studio.studioMode !== "inbox" &&
-                (studio.inspectedWorkspaceId === node.workspaceId ||
-                  studio.streamWorkspaceId === node.workspaceId ||
-                  (studio.inspectedWorkspaceId === null &&
-                    studio.streamWorkspaceId === null &&
+                (activeWorkbenchWorkspaceId === node.workspaceId ||
+                  (activeWorkbenchWorkspaceId === null &&
                     node.parentWorkspaceId === null));
               const isCurrent =
                 isWorkbenchSelected ||

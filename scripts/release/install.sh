@@ -42,7 +42,7 @@ Options:
   --sha256 <hex|path>   Expected SHA-256 hex digest or .sha256 file path
   --install-dir <dir>   Target installation directory (default: $XDG_DATA_HOME/arbor/app)
   --bin-dir <dir>       Target symlink directory for `arbor` (default: $HOME/.local/bin)
-  --skip-env-install    Skip running `arbor install-environment` after installation
+  --skip-env-install    Skip running `arbor sandbox setup` after installation
   --non-interactive     Do not prompt for interactive input
   --no-modify-path      Do not modify shell profile files
   --help, -h            Show this help message
@@ -412,14 +412,14 @@ main() {
   configure_path_idempotently
 
   if [[ $SKIP_ENV_INSTALL -eq 0 ]]; then
-    log "Running Arbor Linux environment qualification (arbor install-environment)..."
+    log "Running Arbor Linux environment qualification (arbor sandbox setup)..."
     if [[ $NON_INTERACTIVE -eq 1 ]]; then
-      "${BIN_DIR}/arbor" install-environment </dev/null
+      "${BIN_DIR}/arbor" sandbox setup </dev/null
     else
-      "${BIN_DIR}/arbor" install-environment
+      "${BIN_DIR}/arbor" sandbox setup
     fi
   else
-    log "Skipped environment installation (--skip-env-install). Run \`${BIN_DIR}/arbor install-environment\` before starting tasks."
+    log "Skipped environment installation (--skip-env-install). Run \`${BIN_DIR}/arbor sandbox setup\` before starting tasks."
   fi
 }
 

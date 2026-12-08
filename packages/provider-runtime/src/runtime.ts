@@ -1,5 +1,6 @@
 import {
   type CanonicalProviderEvent,
+  type CanonicalUsage,
   Clock,
   computeRetryBackoffMs,
   ExecutionRepository,
@@ -153,6 +154,43 @@ export const ProviderRuntimeLive = (
           let activeObservation = unknownAttemptObservation();
           let activeEvents: ReadonlyArray<CanonicalProviderEvent> = [];
           let activeCheckpoint: ProviderContinuationCheckpoint | null = null;
+          let activeUsage: CanonicalUsage | undefined;
+          let accumulatedNonSuccessUsage: CanonicalUsage | undefined;
+          const mergeCanonicalUsage = (
+            left: CanonicalUsage | undefined,
+            right: CanonicalUsage | undefined,
+          ): CanonicalUsage | undefined => {
+            if (left === undefined) return right;
+            if (right === undefined) return left;
+            const addOptional = (a: number | null, b: number | null) =>
+              a === null && b === null ? null : (a ?? 0) + (b ?? 0);
+            return {
+              inputTokens: (left.inputTokens ?? 0) + (right.inputTokens ?? 0),
+              outputTokens:
+                (left.outputTokens ?? 0) + (right.outputTokens ?? 0),
+              reasoningTokens: addOptional(
+                left.reasoningTokens,
+                right.reasoningTokens,
+              ),
+              cacheReadTokens: addOptional(
+                left.cacheReadTokens,
+                right.cacheReadTokens,
+              ),
+              cacheWriteTokens: addOptional(
+                left.cacheWriteTokens,
+                right.cacheWriteTokens,
+              ),
+            };
+          };
+          const settledTurnUsageJson = (
+            extraUsage?: CanonicalUsage,
+          ): string => {
+            const total = mergeCanonicalUsage(
+              accumulatedNonSuccessUsage,
+              extraUsage ?? activeUsage,
+            );
+            return total === undefined ? "{}" : JSON.stringify(total);
+          };
           let lastKnownFailure: ProviderFailure | null = null;
           let initialLease: Option.Option<LeaseRecord> = Option.none();
           const settleTurnDeadline = () =>
@@ -162,7 +200,7 @@ export const ProviderRuntimeLive = (
                 store.settleTurn(
                   input.providerTurnId,
                   "TurnDeadline",
-                  "{}",
+                  settledTurnUsageJson(),
                   settledAt,
                 ),
               );
@@ -250,7 +288,7 @@ export const ProviderRuntimeLive = (
                         yield* store.settleTurn(
                           input.providerTurnId,
                           "Cancelled",
-                          "{}",
+                          settledTurnUsageJson(),
                           settledAt,
                         );
                         turnSettled = true;
@@ -467,6 +505,7 @@ export const ProviderRuntimeLive = (
               activeObservation = initialAttemptObservation();
               activeEvents = [];
               activeCheckpoint = null;
+              activeUsage = undefined;
               // Durable InProgress is committed before ProviderPort is invoked.
               yield* tx.transact(
                 store.startAttempt(
@@ -507,8 +546,11 @@ export const ProviderRuntimeLive = (
                   () => controller.abort(),
                   (state) => {
                     activeObservation = state.observation;
-                    activeEvents = [...state.events];
+                    activeEvents = state.events;
                     activeCheckpoint = state.checkpoint;
+                    if (state.usage !== undefined) {
+                      activeUsage = state.usage;
+                    }
                   },
                 ),
               );
@@ -576,7 +618,8 @@ export const ProviderRuntimeLive = (
                       ...(activeCheckpoint === null
                         ? {}
                         : { continuationCheckpoint: activeCheckpoint }),
-                      canonicalEventPrefixJson: JSON.stringify(attempt.events),
+                      canonicalEventPrefixJson:
+                        attempt.canonicalEventPrefixJson,
                       deliveredPosition: attempt.events.length,
                     },
                     attempt.finishReason,
@@ -635,7 +678,7 @@ export const ProviderRuntimeLive = (
                   store.settleTurn(
                     input.providerTurnId,
                     attempt.phase,
-                    "{}",
+                    settledTurnUsageJson(attempt.usage),
                     settledAt,
                   ),
                 );
@@ -645,6 +688,14 @@ export const ProviderRuntimeLive = (
               }
 
               lastKnownFailure = attempt.failure;
+              if (attempt.usage !== undefined) {
+                activeUsage = attempt.usage;
+              }
+              accumulatedNonSuccessUsage = mergeCanonicalUsage(
+                accumulatedNonSuccessUsage,
+                activeUsage,
+              );
+              activeUsage = undefined;
               const cancelled = attempt.failure.kind === "Cancelled";
               const decision = decideProviderRetry({
                 cause: {
@@ -719,7 +770,7 @@ export const ProviderRuntimeLive = (
                   store.settleTurn(
                     input.providerTurnId,
                     "Cancelled",
-                    "{}",
+                    settledTurnUsageJson(),
                     settledAt,
                   ),
                 );

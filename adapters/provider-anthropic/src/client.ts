@@ -10,6 +10,52 @@ import {
 } from "./sdk.js";
 import { anthropicSdkErrorFromPayload, readAnthropicSse } from "./sse.js";
 
+const UNSIGNED_THINKING_MODEL_PATTERNS = [
+  "deepseek",
+  "glm-",
+  "qwen",
+  "kimi",
+  "minimax",
+  "doubao",
+  "ernie",
+] as const;
+
+const UNSIGNED_THINKING_COMPAT_HOSTS = [
+  "deepseek.com",
+  "bigmodel.cn",
+  "zhipuai.cn",
+  "dashscope.aliyuncs.com",
+  "dashscope-intl.aliyuncs.com",
+  "moonshot.cn",
+  "moonshot.ai",
+  "minimaxi.com",
+  "minimax.io",
+  "siliconflow.cn",
+  "openrouter.ai",
+] as const;
+
+const allowsUnsignedThinking = (baseUrl: string, model: string): boolean => {
+  const lowerModel = model.toLowerCase();
+  if (lowerModel.includes("claude")) {
+    return false;
+  }
+  if (
+    UNSIGNED_THINKING_MODEL_PATTERNS.some((pattern) =>
+      lowerModel.includes(pattern),
+    )
+  ) {
+    return true;
+  }
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    return UNSIGNED_THINKING_COMPAT_HOSTS.some(
+      (host) => hostname === host || hostname.endsWith(`.${host}`),
+    );
+  } catch {
+    return false;
+  }
+};
+
 const endpointOf = (baseUrl: string): string => {
   let end = baseUrl.length;
   while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) {
@@ -99,7 +145,9 @@ const errorFromHttpResponse = async (
     response.status,
   );
   const retryAfterMs =
-    response.status === 429 || response.status === 503
+    response.status === 429 ||
+    response.status === 503 ||
+    response.status === 529
       ? parseRetryAfterHeaderMs(response.headers?.get("retry-after"))
       : undefined;
   return retryAfterMs === undefined
@@ -169,11 +217,20 @@ export const AnthropicMessagesFetchClient = (
       throw new AnthropicSdkError(401, "authentication_error");
     }
     const controller = createAbortController();
-    const deadlineMs = Math.max(
-      1,
-      new Date(context.turnDeadlineAt).getTime() - Date.now(),
-    );
-    const timeout = setTimeout(() => controller.abort(), deadlineMs);
+    const deadlineEpochMs = new Date(context.turnDeadlineAt).getTime();
+    if (
+      !context.cancellationSignal.aborted &&
+      Number.isFinite(deadlineEpochMs) &&
+      deadlineEpochMs <= Date.now()
+    ) {
+      throw new AnthropicSdkError(408, "turn_deadline", "TurnDeadline");
+    }
+    const deadlineMs = Math.max(1, deadlineEpochMs - Date.now());
+    let deadlineTimedOut = false;
+    const timeout = setTimeout(() => {
+      deadlineTimedOut = true;
+      controller.abort();
+    }, deadlineMs);
     const relayAbort = () => controller.abort();
     context.cancellationSignal.addEventListener("abort", relayAbort, {
       once: true,
@@ -208,6 +265,9 @@ export const AnthropicMessagesFetchClient = (
           ? config.fetch(endpoint, requestInit)
           : fetchWithGlobal(endpoint, requestInit));
       } catch (error) {
+        if (deadlineTimedOut && !context.cancellationSignal.aborted) {
+          throw new AnthropicSdkError(408, "turn_deadline", "TurnDeadline");
+        }
         if (
           error instanceof AnthropicSdkError ||
           error instanceof TypeError ||
@@ -227,7 +287,20 @@ export const AnthropicMessagesFetchClient = (
         throw await errorFromHttpResponse(response);
       }
       yield { type: "response_started" };
-      yield* readAnthropicSse(response);
+      try {
+        yield* readAnthropicSse(response, {
+          allowUnsignedThinking: allowsUnsignedThinking(
+            config.baseUrl,
+            config.model ?? modelRef,
+          ),
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (deadlineTimedOut && !context.cancellationSignal.aborted) {
+          throw new AnthropicSdkError(408, "turn_deadline", "TurnDeadline");
+        }
+        throw error;
+      }
     } finally {
       clearTimeout(timeout);
       context.cancellationSignal.removeEventListener("abort", relayAbort);

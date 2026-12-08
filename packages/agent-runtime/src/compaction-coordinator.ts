@@ -12,6 +12,8 @@ import type {
   PortableInputItem,
   PortableModelRequestV2,
   PortableOperationKind,
+  ProviderCancellationSignal,
+  ProviderRunResult,
   ProviderRuntimeService,
   ProviderTurnStoreService,
   SecretRef,
@@ -73,6 +75,8 @@ export interface SummaryCompactionInput {
     readonly manifestJson: string;
     readonly request: PortableModelRequestV2;
   };
+  readonly maxInputTokens?: number;
+  readonly cancellationSignal?: ProviderCancellationSignal;
   readonly fence: SessionWriteFence;
 }
 
@@ -81,6 +85,7 @@ interface CompactionDependencies {
   readonly providerTurns?: ProviderTurnStoreService;
   readonly sessions: SessionRepositoryService;
   readonly tx: TransactionPortService;
+  readonly cancellationSignal?: ProviderCancellationSignal;
   readonly admitProviderTurn?: (
     operationKind: PortableOperationKind,
     compiledRequestHash: string,
@@ -95,6 +100,165 @@ interface CompactionDependencies {
   /** Explicit test-only crash boundary; absent in production. */
   readonly qualificationProbe?: AgentLoopQualificationProbe;
 }
+
+const DEFAULT_COMPACTION_MAX_INPUT_TOKENS = 24_000;
+const CHARS_PER_TOKEN_ESTIMATE = 4;
+const COMPACTION_TRUNCATION_SUFFIX = "\n...[truncated for compaction]";
+
+const estimateItemChars = (item: PortableInputItem): number => {
+  switch (item._tag) {
+    case "Message":
+      return item.text.length + 32;
+    case "ToolCall":
+      return item.toolName.length + item.argumentsJson.length + 48;
+    case "ToolResult":
+    case "ControlResult":
+      return item.outputText.length + 64;
+    case "ContextUpdate":
+      return item.text.length + 48;
+    case "CompactionCheckpoint":
+      return (item.summaryText?.length ?? 0) + 64;
+    case "AttachmentRef":
+      return (
+        (item.textExcerpt?.length ?? 0) + (item.base64Data?.length ?? 0) + 64
+      );
+    case "ReasoningAttachment":
+      return item.opaquePayload.length + 64;
+  }
+};
+
+const truncateText = (text: string, maxChars: number): string => {
+  if (text.length <= maxChars) return text;
+  const keep = Math.max(64, maxChars - COMPACTION_TRUNCATION_SUFFIX.length);
+  return `${text.slice(0, keep)}${COMPACTION_TRUNCATION_SUFFIX}`;
+};
+
+const trimOversizedCompactionItem = (
+  item: PortableInputItem,
+  perItemCharLimit: number,
+): PortableInputItem => {
+  switch (item._tag) {
+    case "Message":
+      return item.text.length <= perItemCharLimit
+        ? item
+        : { ...item, text: truncateText(item.text, perItemCharLimit) };
+    case "ToolCall":
+      return item.argumentsJson.length <= perItemCharLimit
+        ? item
+        : {
+            ...item,
+            argumentsJson: JSON.stringify({
+              _truncated: true,
+              preview: item.argumentsJson.slice(
+                0,
+                Math.max(64, perItemCharLimit - 32),
+              ),
+            }),
+          };
+    case "ToolResult":
+      return item.outputText.length <= perItemCharLimit
+        ? item
+        : {
+            ...item,
+            outputText: truncateText(item.outputText, perItemCharLimit),
+            truncated: true,
+          };
+    case "ControlResult":
+      return item.outputText.length <= perItemCharLimit
+        ? item
+        : {
+            ...item,
+            outputText: truncateText(item.outputText, perItemCharLimit),
+          };
+    case "ContextUpdate":
+      return item.text.length <= perItemCharLimit
+        ? item
+        : { ...item, text: truncateText(item.text, perItemCharLimit) };
+    case "AttachmentRef":
+      return item.textExcerpt !== undefined &&
+        item.textExcerpt.length > perItemCharLimit
+        ? {
+            ...item,
+            textExcerpt: truncateText(item.textExcerpt, perItemCharLimit),
+          }
+        : item;
+    case "CompactionCheckpoint":
+    case "ReasoningAttachment":
+      return item;
+  }
+};
+
+/** Deterministically trim/chunk oversized compaction input items so the
+ * compaction prompt stays within the model window without mutating
+ * normal-sized inputs or invalidating replay hashing. */
+export const boundCompactionInputItems = (
+  items: ReadonlyArray<PortableInputItem>,
+  maxInputTokens?: number,
+): ReadonlyArray<PortableInputItem> => {
+  if (items.length === 0) return items;
+  const effectiveTokens = Math.max(
+    1024,
+    maxInputTokens ?? DEFAULT_COMPACTION_MAX_INPUT_TOKENS,
+  );
+  const maxChars = effectiveTokens * CHARS_PER_TOKEN_ESTIMATE;
+  let totalChars = 0;
+  for (const item of items) {
+    totalChars += estimateItemChars(item);
+  }
+  if (totalChars <= maxChars) return items;
+
+  const perItemCap = Math.max(
+    512,
+    Math.floor(maxChars / Math.min(items.length, 16)),
+  );
+  const trimmed = items.map((item) =>
+    trimOversizedCompactionItem(item, perItemCap),
+  );
+  let trimmedChars = 0;
+  for (const item of trimmed) {
+    trimmedChars += estimateItemChars(item);
+  }
+  if (trimmedChars <= maxChars) return trimmed;
+
+  const checkpoints = trimmed.filter(
+    (item) => item._tag === "CompactionCheckpoint",
+  );
+  const nonCheckpoints = trimmed.filter(
+    (item) => item._tag !== "CompactionCheckpoint",
+  );
+  let budget = maxChars;
+  for (const cp of checkpoints) {
+    budget -= estimateItemChars(cp);
+  }
+  budget = Math.max(512, budget - 160);
+  const keptTail: PortableInputItem[] = [];
+  for (let index = nonCheckpoints.length - 1; index >= 0; index -= 1) {
+    const candidate = nonCheckpoints[index];
+    if (candidate === undefined) continue;
+    const cost = estimateItemChars(candidate);
+    if (keptTail.length > 0 && budget - cost < 0) break;
+    if (budget - cost < 0 && keptTail.length === 0) {
+      keptTail.unshift(
+        trimOversizedCompactionItem(candidate, Math.max(256, budget)),
+      );
+      break;
+    }
+    keptTail.unshift(candidate);
+    budget -= cost;
+  }
+  const omittedCount = nonCheckpoints.length - keptTail.length;
+  if (omittedCount <= 0) {
+    return [...checkpoints, ...keptTail];
+  }
+  const omissionNotice: PortableInputItem = {
+    _tag: "ContextUpdate",
+    sourceRef: "compaction:chunk-trimmed",
+    revision: 0,
+    updateKind: "Full",
+    text: `[... ${omittedCount} earlier item(s) omitted to fit compaction input budget ...]`,
+  };
+  return [...checkpoints, omissionNotice, ...keptTail];
+};
 
 const commitCheckpointEpoch = (
   input: {
@@ -168,6 +332,10 @@ export const runSummaryCompaction = (
       input.currentEpoch,
     );
     const nextEpoch = parse(ContextEpochNumber)(Number(input.currentEpoch) + 1);
+    const boundedInputItems = boundCompactionInputItems(
+      input.inputItems,
+      input.maxInputTokens,
+    );
     const request = {
       requestVersion: 2 as const,
       operationKind: "CompactionSummary" as const,
@@ -180,7 +348,7 @@ export const runSummaryCompaction = (
         },
         ...(input.pinnedInstructions ?? []),
       ],
-      inputItems: input.inputItems,
+      inputItems: boundedInputItems,
       toolDefinitions: [],
       outputContractRef: "compaction-result-v1",
       budget: { maxOutputTokens: 2048 },
@@ -219,48 +387,77 @@ export const runSummaryCompaction = (
         : yield* deps.tx.transact(
             deps.providerTurns.findSettledResult(providerTurnId),
           );
-    const providerAdmission =
-      settledReceipt?._tag === "SettledSuccess" ||
-      deps.admitProviderTurn === undefined
-        ? undefined
-        : yield* deps.admitProviderTurn(
-            manifest.operationKind,
-            manifest.compiledRequestHash,
-          );
-    if (providerAdmission?.decision === "Stop") {
+    if (
+      settledReceipt?._tag === "SettledFailure" ||
+      settledReceipt?._tag === "SettledEvidenceInvalid"
+    ) {
       return { _tag: "SafetyStop" as const };
     }
-    const providerResult = yield* Effect.match(
-      deps.providerRuntime.runTurn({
-        providerTurnId,
-        executionId: input.execution.executionId,
-        sessionId: input.execution.sessionId,
-        contextEpoch: input.currentEpoch,
-        modelRef: input.modelRef,
-        ...(input.secretRef === undefined
-          ? {}
-          : { secretRef: input.secretRef }),
-        outputContractRef: "compaction-result-v1",
-        manifestJson: JSON.stringify(manifest),
-        request,
-      }),
-      {
-        onFailure: (cause) => ({ ok: false as const, cause }),
-        onSuccess: (value) => ({ ok: true as const, value }),
-      },
-    );
-    if (
-      providerAdmission !== undefined &&
-      deps.completeProviderTurn !== undefined
-    ) {
-      const endDecision = yield* deps.completeProviderTurn(
-        providerAdmission.activity,
-        providerResult.ok ? providerResult.value.attemptNo : undefined,
+    let result: ProviderRunResult;
+    if (settledReceipt?._tag === "SettledSuccess") {
+      if (
+        settledReceipt.turn.executionId !== input.execution.executionId ||
+        settledReceipt.turn.sessionId !== input.execution.sessionId ||
+        settledReceipt.turn.contextEpoch !== input.currentEpoch ||
+        settledReceipt.turn.modelRef !== input.modelRef ||
+        settledReceipt.turn.outputContractRef !== "compaction-result-v1"
+      ) {
+        return yield* Effect.fail({
+          _tag: "SummaryCompactionInvalid" as const,
+          reason: "settled summary compaction receipt binding mismatch",
+        });
+      }
+      result = {
+        events: settledReceipt.canonicalEvents,
+        attemptNo: settledReceipt.attemptNo,
+        retryDecisions: [],
+      };
+    } else {
+      const providerAdmission =
+        deps.admitProviderTurn === undefined
+          ? undefined
+          : yield* deps.admitProviderTurn(
+              manifest.operationKind,
+              manifest.compiledRequestHash,
+            );
+      if (providerAdmission?.decision === "Stop") {
+        return { _tag: "SafetyStop" as const };
+      }
+      const cancellationSignal =
+        input.cancellationSignal ?? deps.cancellationSignal;
+      const providerResult = yield* Effect.match(
+        deps.providerRuntime.runTurn({
+          providerTurnId,
+          executionId: input.execution.executionId,
+          sessionId: input.execution.sessionId,
+          contextEpoch: input.currentEpoch,
+          modelRef: input.modelRef,
+          ...(input.secretRef === undefined
+            ? {}
+            : { secretRef: input.secretRef }),
+          ...(cancellationSignal === undefined ? {} : { cancellationSignal }),
+          outputContractRef: "compaction-result-v1",
+          manifestJson: JSON.stringify(manifest),
+          request,
+        }),
+        {
+          onFailure: (cause) => ({ ok: false as const, cause }),
+          onSuccess: (value) => ({ ok: true as const, value }),
+        },
       );
-      if (endDecision === "Stop") return { _tag: "SafetyStop" as const };
+      if (
+        providerAdmission !== undefined &&
+        deps.completeProviderTurn !== undefined
+      ) {
+        const endDecision = yield* deps.completeProviderTurn(
+          providerAdmission.activity,
+          providerResult.ok ? providerResult.value.attemptNo : undefined,
+        );
+        if (endDecision === "Stop") return { _tag: "SafetyStop" as const };
+      }
+      if (!providerResult.ok) return yield* Effect.fail(providerResult.cause);
+      result = providerResult.value;
     }
-    if (!providerResult.ok) return yield* Effect.fail(providerResult.cause);
-    const result = providerResult.value;
     const summary = result.events
       .flatMap((event) => (event._tag === "TextDelta" ? [event.text] : []))
       .join("")
@@ -306,12 +503,16 @@ export const runNativeCompaction = (
       input.currentEpoch,
     );
     const nextEpoch = parse(ContextEpochNumber)(Number(input.currentEpoch) + 1);
+    const boundedInputItems =
+      input.nativeRecovery !== undefined
+        ? input.nativeRecovery.request.inputItems
+        : boundCompactionInputItems(input.inputItems, input.maxInputTokens);
     const request = input.nativeRecovery?.request ?? {
       requestVersion: 2 as const,
       operationKind: "CompactionNative" as const,
       modelRef: input.modelRef,
       instructions: input.pinnedInstructions ?? [],
-      inputItems: input.inputItems,
+      inputItems: boundedInputItems,
       toolDefinitions: [],
       outputContractRef: "provider-native-compaction-v1",
       budget: { maxOutputTokens: 0 },
@@ -350,49 +551,78 @@ export const runNativeCompaction = (
         : yield* deps.tx.transact(
             deps.providerTurns.findSettledResult(providerTurnId),
           );
-    const providerAdmission =
-      settledReceipt?._tag === "SettledSuccess" ||
-      deps.admitProviderTurn === undefined
-        ? undefined
-        : yield* deps.admitProviderTurn(
-            manifest.operationKind,
-            manifest.compiledRequestHash,
-          );
-    if (providerAdmission?.decision === "Stop") {
+    if (
+      settledReceipt?._tag === "SettledFailure" ||
+      settledReceipt?._tag === "SettledEvidenceInvalid"
+    ) {
       return { _tag: "SafetyStop" as const };
     }
-    const providerResult = yield* Effect.match(
-      deps.providerRuntime.runTurn({
-        providerTurnId,
-        executionId: input.execution.executionId,
-        sessionId: input.execution.sessionId,
-        contextEpoch: input.currentEpoch,
-        modelRef: input.modelRef,
-        ...(input.secretRef === undefined
-          ? {}
-          : { secretRef: input.secretRef }),
-        outputContractRef: request.outputContractRef,
-        manifestJson:
-          input.nativeRecovery?.manifestJson ?? JSON.stringify(manifest),
-        request,
-      }),
-      {
-        onFailure: (cause) => ({ ok: false as const, cause }),
-        onSuccess: (value) => ({ ok: true as const, value }),
-      },
-    );
-    if (
-      providerAdmission !== undefined &&
-      deps.completeProviderTurn !== undefined
-    ) {
-      const endDecision = yield* deps.completeProviderTurn(
-        providerAdmission.activity,
-        providerResult.ok ? providerResult.value.attemptNo : undefined,
+    let result: ProviderRunResult;
+    if (settledReceipt?._tag === "SettledSuccess") {
+      if (
+        settledReceipt.turn.executionId !== input.execution.executionId ||
+        settledReceipt.turn.sessionId !== input.execution.sessionId ||
+        settledReceipt.turn.contextEpoch !== input.currentEpoch ||
+        settledReceipt.turn.modelRef !== input.modelRef ||
+        settledReceipt.turn.outputContractRef !== request.outputContractRef
+      ) {
+        return yield* Effect.fail({
+          _tag: "NativeCompactionInvalid" as const,
+          reason: "settled native compaction receipt binding mismatch",
+        });
+      }
+      result = {
+        events: settledReceipt.canonicalEvents,
+        attemptNo: settledReceipt.attemptNo,
+        retryDecisions: [],
+      };
+    } else {
+      const providerAdmission =
+        deps.admitProviderTurn === undefined
+          ? undefined
+          : yield* deps.admitProviderTurn(
+              manifest.operationKind,
+              manifest.compiledRequestHash,
+            );
+      if (providerAdmission?.decision === "Stop") {
+        return { _tag: "SafetyStop" as const };
+      }
+      const cancellationSignal =
+        input.cancellationSignal ?? deps.cancellationSignal;
+      const providerResult = yield* Effect.match(
+        deps.providerRuntime.runTurn({
+          providerTurnId,
+          executionId: input.execution.executionId,
+          sessionId: input.execution.sessionId,
+          contextEpoch: input.currentEpoch,
+          modelRef: input.modelRef,
+          ...(input.secretRef === undefined
+            ? {}
+            : { secretRef: input.secretRef }),
+          ...(cancellationSignal === undefined ? {} : { cancellationSignal }),
+          outputContractRef: request.outputContractRef,
+          manifestJson:
+            input.nativeRecovery?.manifestJson ?? JSON.stringify(manifest),
+          request,
+        }),
+        {
+          onFailure: (cause) => ({ ok: false as const, cause }),
+          onSuccess: (value) => ({ ok: true as const, value }),
+        },
       );
-      if (endDecision === "Stop") return { _tag: "SafetyStop" as const };
+      if (
+        providerAdmission !== undefined &&
+        deps.completeProviderTurn !== undefined
+      ) {
+        const endDecision = yield* deps.completeProviderTurn(
+          providerAdmission.activity,
+          providerResult.ok ? providerResult.value.attemptNo : undefined,
+        );
+        if (endDecision === "Stop") return { _tag: "SafetyStop" as const };
+      }
+      if (!providerResult.ok) return yield* Effect.fail(providerResult.cause);
+      result = providerResult.value;
     }
-    if (!providerResult.ok) return yield* Effect.fail(providerResult.cause);
-    const result = providerResult.value;
     const opaqueItemRef = result.events.find(
       (event) => event._tag === "ContinuationState",
     )?.stateRef;

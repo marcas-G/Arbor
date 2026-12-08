@@ -1,4 +1,7 @@
-import type { UploadedAttachmentDto } from "@arbor/api-contracts";
+import type {
+  ReasoningEffort,
+  UploadedAttachmentDto,
+} from "@arbor/api-contracts";
 import { type ReactNode, useRef, useState } from "react";
 import { uploadWorkspaceAttachment } from "../../api/workspaceFilesFinops.js";
 import { Icon } from "../../components/Icon.js";
@@ -13,13 +16,14 @@ import { useI18n } from "../../i18n/I18nProvider.js";
 import type { TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 
-export type ReasoningEffortLevel = "low" | "medium" | "high" | "xhigh";
+export type ReasoningEffortLevel = ReasoningEffort;
 
 export interface ComposerAttachmentItem extends UploadedAttachmentDto {
   readonly previewDataUrl?: string;
 }
 
 const EFFORT_LEVELS: ReadonlyArray<ReasoningEffortLevel> = [
+  "none",
   "low",
   "medium",
   "high",
@@ -28,6 +32,8 @@ const EFFORT_LEVELS: ReadonlyArray<ReasoningEffortLevel> = [
 
 function effortLabel(level: ReasoningEffortLevel, t: TranslateFn): string {
   switch (level) {
+    case "none":
+      return t("studio.composerEffortNone");
     case "low":
       return t("studio.composerEffortLow");
     case "medium":

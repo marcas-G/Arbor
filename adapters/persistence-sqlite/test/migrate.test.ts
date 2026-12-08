@@ -185,4 +185,74 @@ describe("sqlite adapter migration runner", () => {
     expect(result.version).toBe(0);
     expect(result.tableCount).toBe(0);
   });
+
+  it("ignores semicolons inside SQL line and block comments and skips trailing comments (R6.4)", () => {
+    const statements = splitStatements(`
+      -- leading comment; with semicolon;
+      CREATE TABLE alpha (id TEXT PRIMARY KEY); /* block; comment; */
+      /* multi-line
+         comment ; with ; semicolons */
+      CREATE TRIGGER alpha_guard BEFORE DELETE ON alpha
+      BEGIN
+        -- comment inside trigger;
+        SELECT RAISE(ABORT, 'immutable'); /* block; inside; trigger */
+      END;
+      -- trailing comment without semicolon;
+    `);
+    expect(statements).toHaveLength(2);
+    expect(statements[0]).toContain("CREATE TABLE alpha");
+    expect(statements[1]).toContain("CREATE TRIGGER alpha_guard");
+    expect(statements[1]).toContain("END");
+  });
+
+  it("rolls back user_version and DDL/DML when foreign_key_check fails inside foreignKeysOff migration (R6.4)", async () => {
+    const step1: MigrationFile = {
+      id: 1,
+      name: "parents-and-children",
+      sql: `
+        CREATE TABLE parents (id TEXT PRIMARY KEY);
+        CREATE TABLE children (id TEXT PRIMARY KEY, parent_id TEXT NOT NULL REFERENCES parents(id));
+        INSERT INTO parents (id) VALUES ('p1');
+        INSERT INTO children (id, parent_id) VALUES ('c1', 'p1');
+      `,
+    };
+    const badStep2: MigrationFile = {
+      id: 2,
+      name: "orphan-child-with-fk-off",
+      foreignKeysOff: true,
+      sql: `
+        CREATE TABLE children_new (id TEXT PRIMARY KEY, parent_id TEXT NOT NULL REFERENCES parents(id));
+        INSERT INTO children_new (id, parent_id) VALUES ('c_orphan', 'missing_parent');
+        DROP TABLE children;
+        ALTER TABLE children_new RENAME TO children;
+      `,
+    };
+    const result = await withClient(
+      Effect.gen(function* () {
+        yield* runMigrations([step1]);
+        const sql = yield* SqlClient;
+        const exit = yield* Effect.exit(runMigrations([step1, badStep2]));
+        const version = yield* sql.unsafe<{ user_version: number }>(
+          "PRAGMA user_version",
+        );
+        const childRows = yield* sql.unsafe<{ id: string }>(
+          "SELECT id FROM children ORDER BY id",
+        );
+        const fk = yield* sql.unsafe<{ foreign_keys: number }>(
+          "PRAGMA foreign_keys",
+        );
+        return {
+          exit,
+          version: Number(version[0]?.user_version ?? -1),
+          childIds: childRows.map((r) => r.id),
+          foreignKeys: Number(fk[0]?.foreign_keys ?? -1),
+        };
+      }),
+    );
+    expect(Exit.isFailure(result.exit)).toBe(true);
+    expect(JSON.stringify(result.exit)).toContain("foreign-key violations");
+    expect(result.version).toBe(1);
+    expect(result.childIds).toEqual(["c1"]);
+    expect(result.foreignKeys).toBe(1);
+  });
 });

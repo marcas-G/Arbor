@@ -26,6 +26,7 @@ import {
 } from "./assign-work.js";
 import {
   makeCreateChildWorkspaceHandler,
+  type WorkspaceIsolationCleaner,
   type WorkspaceIsolationMaterializer,
 } from "./create-child-workspace.js";
 import { makeCreateProjectHandler } from "./create-project.js";
@@ -68,6 +69,7 @@ export interface CommandExecutionDependencies {
   >;
   readonly dataDir?: string;
   readonly isolationMaterializer?: WorkspaceIsolationMaterializer;
+  readonly isolationCleaner?: WorkspaceIsolationCleaner;
   readonly isolationSynchronizer?: ChildWorkspaceBaselineSynchronizer;
 }
 

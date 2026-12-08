@@ -228,6 +228,7 @@ export const recoverUnlinkedPendingNativeCompaction = (
           contextRefs: frontier.contextRefs,
           inputItems: frontier.inputItems,
           ...(yield* phase.loadWorkCompactionPinning()),
+          maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
           fence: loopStepFence,
           nativeSupported: true,
           nativeRecovery: {
@@ -270,6 +271,7 @@ export const recoverUnlinkedPendingNativeCompaction = (
           inputFrontier: frontier.inputFrontier,
           contextRefs: frontier.contextRefs,
           inputItems: frontier.inputItems,
+          maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
           fence: loopStepFence,
         },
         phase.compactionDependencies,

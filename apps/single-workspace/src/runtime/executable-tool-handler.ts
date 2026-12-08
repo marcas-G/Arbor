@@ -148,15 +148,11 @@ export const ExecutableToolHandlerLive = (
       }) => {
         const runtimeDirectory =
           verificationRuntimeDirectory ?? resolveVerificationRuntimeDirectory();
-        const ensureParent =
-          verificationRuntimeDirectory === undefined
-            ? Effect.try({
-                try: () =>
-                  ensureVerificationRuntimeParentDirectory(runtimeDirectory),
-                catch: () =>
-                  new VerificationCommandEnvironmentError("PreparationFailed"),
-              })
-            : Effect.void;
+        const ensureParent = Effect.try({
+          try: () => ensureVerificationRuntimeParentDirectory(runtimeDirectory),
+          catch: () =>
+            new VerificationCommandEnvironmentError("PreparationFailed"),
+        });
         const preparation = makeVerificationCommandEnvironmentPreparation({
           transaction: tx,
           clock,

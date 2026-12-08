@@ -1,7 +1,13 @@
 import {
+  chmodSync,
+  closeSync,
+  constants,
   cpSync,
   existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -10,7 +16,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, posix, resolve } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import type {
   ChangesetMergePort,
   ChildWorkspaceBaselineSynchronizer,
@@ -76,11 +82,51 @@ export const resolveWorkspaceTreePath = (
   return address?.path ?? null;
 };
 
+const isContainedWithin = (rootReal: string, targetReal: string): boolean => {
+  const rel = relative(rootReal, targetReal);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+
+const safeRealpath = (targetPath: string): string | undefined => {
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    return undefined;
+  }
+};
+
+const hasSymlinkSegmentUnder = (
+  rootReal: string,
+  targetPath: string,
+): boolean => {
+  const rel = relative(rootReal, targetPath);
+  if (rel.startsWith("..") || isAbsolute(rel)) return true;
+  if (rel === "") return false;
+  let current = rootReal;
+  for (const segment of rel.split("/")) {
+    if (segment.length === 0) continue;
+    current = join(current, segment);
+    try {
+      if (lstatSync(current).isSymbolicLink()) return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return false;
+      return true;
+    }
+  }
+  return false;
+};
+
 const collectRegularFiles = (
   rootDir: string,
   excludedAbsPrefix?: string,
 ): Map<string, Uint8Array> => {
   const files = new Map<string, Uint8Array>();
+  const rootReal = safeRealpath(rootDir);
+  if (rootReal === undefined) return files;
+  const excludedReal =
+    excludedAbsPrefix !== undefined
+      ? (safeRealpath(excludedAbsPrefix) ?? resolve(excludedAbsPrefix))
+      : undefined;
 
   const walk = (absDir: string, relPrefix: string): void => {
     const entries = (() => {
@@ -94,21 +140,34 @@ const collectRegularFiles = (
     })();
     for (const entry of entries) {
       if (IGNORED_SOURCE_ENTRIES.has(entry.name)) continue;
+      if (entry.isSymbolicLink()) continue;
       const absPath = join(absDir, entry.name);
+      const absReal = safeRealpath(absPath);
+      if (absReal === undefined || !isContainedWithin(rootReal, absReal)) {
+        continue;
+      }
       if (
-        excludedAbsPrefix !== undefined &&
-        (absPath === excludedAbsPrefix ||
-          absPath.startsWith(`${excludedAbsPrefix}/`))
+        excludedReal !== undefined &&
+        isContainedWithin(excludedReal, absReal)
       ) {
         continue;
       }
       const relPath =
         relPrefix.length === 0 ? entry.name : posix.join(relPrefix, entry.name);
       if (entry.isDirectory()) {
-        walk(absPath, relPath);
+        walk(absReal, relPath);
       } else if (entry.isFile()) {
         try {
-          files.set(relPath, new Uint8Array(readFileSync(absPath)));
+          const fd = openSync(
+            absReal,
+            constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+          );
+          try {
+            if (!fstatSync(fd).isFile()) continue;
+            files.set(relPath, new Uint8Array(readFileSync(fd)));
+          } finally {
+            closeSync(fd);
+          }
         } catch {
           // Ignore disappeared or unreadable files during snapshot collection.
         }
@@ -116,7 +175,7 @@ const collectRegularFiles = (
     }
   };
 
-  walk(rootDir, "");
+  walk(rootReal, "");
   return files;
 };
 
@@ -144,7 +203,19 @@ const bytesEqual = (
   return Buffer.compare(Buffer.from(left), Buffer.from(right)) === 0;
 };
 
-const writeAtomicBytes = (targetPath: string, bytes: Uint8Array): void => {
+const statModeOrUndefined = (targetPath: string): number | undefined => {
+  try {
+    return lstatSync(targetPath).mode & 0o777;
+  } catch {
+    return undefined;
+  }
+};
+
+const writeAtomicBytes = (
+  targetPath: string,
+  bytes: Uint8Array,
+  mode?: number,
+): void => {
   const parent = dirname(targetPath);
   mkdirSync(parent, { recursive: true });
   const tempPath = join(
@@ -152,6 +223,9 @@ const writeAtomicBytes = (targetPath: string, bytes: Uint8Array): void => {
     `.arbor-merge-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
   );
   writeFileSync(tempPath, bytes);
+  if (mode !== undefined) {
+    chmodSync(tempPath, mode & 0o777);
+  }
   renameSync(tempPath, targetPath);
 };
 
@@ -278,16 +352,62 @@ export const makeProductionWorkspaceIsolationMaterializer =
           parentRootPath.length > 0 && existsSync(parentRootPath);
         if (parentExists) {
           const resolvedParent = realpathSync(parentRootPath);
+          const excludedReal = safeRealpath(resolvedDataDir) ?? resolvedDataDir;
+          const containerReal =
+            safeRealpath(workspaceContainerDir) ??
+            resolve(workspaceContainerDir);
           mkdirSync(expectedTreePath, { recursive: true, mode: 0o700 });
           cpSync(resolvedParent, expectedTreePath, {
             recursive: true,
             verbatimSymlinks: true,
             filter: (src) => {
               const resolvedSrc = resolve(src);
-              return (
-                resolvedSrc !== resolvedDataDir &&
-                !resolvedSrc.startsWith(`${resolvedDataDir}/`)
-              );
+              if (
+                isContainedWithin(excludedReal, resolvedSrc) ||
+                isContainedWithin(containerReal, resolvedSrc)
+              ) {
+                return false;
+              }
+              try {
+                const stat = lstatSync(src);
+                if (
+                  stat.isSocket() ||
+                  stat.isFIFO() ||
+                  stat.isBlockDevice() ||
+                  stat.isCharacterDevice()
+                ) {
+                  return false;
+                }
+                const relPath = relative(resolvedParent, resolvedSrc);
+                const firstSegment = relPath.split("/")[0] ?? "";
+                const isVenvSubtree =
+                  firstSegment === ".venv" || firstSegment === "venv";
+                if (stat.isSymbolicLink()) {
+                  if (isVenvSubtree) {
+                    return true;
+                  }
+                  const targetReal = safeRealpath(src);
+                  if (
+                    targetReal === undefined ||
+                    !isContainedWithin(resolvedParent, targetReal) ||
+                    isContainedWithin(excludedReal, targetReal)
+                  ) {
+                    return false;
+                  }
+                  return true;
+                }
+                const srcReal = safeRealpath(src);
+                if (
+                  srcReal === undefined ||
+                  !isContainedWithin(resolvedParent, srcReal) ||
+                  isContainedWithin(excludedReal, srcReal)
+                ) {
+                  return false;
+                }
+              } catch {
+                return false;
+              }
+              return true;
             },
           });
           const baseFiles = collectRegularFiles(
@@ -296,7 +416,11 @@ export const makeProductionWorkspaceIsolationMaterializer =
           );
           mkdirSync(baselineDir, { recursive: true, mode: 0o700 });
           for (const [relPath, bytes] of baseFiles) {
-            writeAtomicBytes(join(baselineDir, relPath), bytes);
+            writeAtomicBytes(
+              join(baselineDir, relPath),
+              bytes,
+              statModeOrUndefined(join(resolvedParent, relPath)),
+            );
           }
           return {
             _tag: "IsolatedSnapshotCopy",
@@ -361,7 +485,11 @@ export const makeProductionChangesetMergePort = (deps: {
         !existsSync(childTreePath) ||
         !existsSync(parentTreePath)
       ) {
-        return { _tag: "Merged" as const };
+        return {
+          _tag: "Conflict" as const,
+          reason: "Child or Parent workspace tree missing on disk",
+          conflictedPaths: [],
+        };
       }
 
       const baselineDir = baselineDirOf(childTreePath);
@@ -402,16 +530,35 @@ export const makeProductionChangesetMergePort = (deps: {
         };
       }
 
+      const parentReal = safeRealpath(parentTreePath);
+      const baselineReal = safeRealpath(baselineDir);
+      if (parentReal === undefined) {
+        return {
+          _tag: "Conflict" as const,
+          reason: "Parent workspace root missing or invalid",
+          conflictedPaths: [],
+        };
+      }
       for (const relPath of sortedChanged) {
         const childBytes = childFiles.get(relPath);
-        const parentTarget = join(parentTreePath, relPath);
-        const baselineTarget = join(baselineDir, relPath);
+        const parentTarget = join(parentReal, relPath);
+        const baselineTarget = join(baselineReal ?? baselineDir, relPath);
+        if (hasSymlinkSegmentUnder(parentReal, parentTarget)) {
+          continue;
+        }
+        if (
+          baselineReal !== undefined &&
+          hasSymlinkSegmentUnder(baselineReal, baselineTarget)
+        ) {
+          continue;
+        }
         if (childBytes === undefined) {
           removeFileIfExists(parentTarget);
           removeFileIfExists(baselineTarget);
         } else {
-          writeAtomicBytes(parentTarget, childBytes);
-          writeAtomicBytes(baselineTarget, childBytes);
+          const mode = statModeOrUndefined(join(childTreePath, relPath));
+          writeAtomicBytes(parentTarget, childBytes, mode);
+          writeAtomicBytes(baselineTarget, childBytes, mode);
         }
       }
 
@@ -449,42 +596,30 @@ export const makeProductionChildBaselineSynchronizer =
               removeFileIfExists(childTarget);
               removeFileIfExists(baseTarget);
             } else {
-              writeAtomicBytes(childTarget, parentBytes);
-              writeAtomicBytes(baseTarget, parentBytes);
+              const mode = statModeOrUndefined(join(parentRootPath, relPath));
+              writeAtomicBytes(childTarget, parentBytes, mode);
+              writeAtomicBytes(baseTarget, parentBytes, mode);
             }
           }
         }
       }),
   });
 
-export const buildChildChangesetForAcceptance = (input: {
-  readonly childWorkspaceId: WorkspaceId;
-  readonly tx: TransactionPortService;
-  readonly workspaces?:
-    | Pick<WorkspaceRepositoryService, "findById">
-    | undefined;
+export const computeChildChangesetForWorkspace = (input: {
+  readonly childWorkspace: import("@arbor/domain").Workspace;
   readonly blobs?: Pick<BlobStorePortService, "put"> | undefined;
 }): Effect.Effect<ChangesetDeliverable | undefined> =>
   Effect.gen(function* () {
-    if (input.workspaces === undefined) return undefined;
-    const wsRepo = input.workspaces;
-    const childWs = yield* Effect.match(
-      input.tx.transact(wsRepo.findById(input.childWorkspaceId)),
-      {
-        onFailure: () => Option.none(),
-        onSuccess: (value) => value,
-      },
-    );
-    if (Option.isNone(childWs) || childWs.value.parentWorkspaceId === null) {
+    if (input.childWorkspace.parentWorkspaceId === null) {
       return undefined;
     }
-    const childTreePath = resolveWorkspaceTreePath(childWs.value);
+    const childTreePath = resolveWorkspaceTreePath(input.childWorkspace);
     if (childTreePath === null || !existsSync(childTreePath)) {
       return undefined;
     }
     const computed = computeIsolatedWorkspaceChangeset({
       childTreePath,
-      scope: childWs.value.responsibilityScope,
+      scope: input.childWorkspace.responsibilityScope,
     });
     const diffBlobRef =
       input.blobs === undefined
@@ -508,6 +643,33 @@ export const buildChildChangesetForAcceptance = (input: {
       withinResponsibilityScope: computed.withinResponsibilityScope,
       outOfScopePaths: computed.outOfScopePaths,
     };
+  });
+
+export const buildChildChangesetForAcceptance = (input: {
+  readonly childWorkspaceId: WorkspaceId;
+  readonly tx: TransactionPortService;
+  readonly workspaces?:
+    | Pick<WorkspaceRepositoryService, "findById">
+    | undefined;
+  readonly blobs?: Pick<BlobStorePortService, "put"> | undefined;
+}): Effect.Effect<ChangesetDeliverable | undefined> =>
+  Effect.gen(function* () {
+    if (input.workspaces === undefined) return undefined;
+    const wsRepo = input.workspaces;
+    const childWs = yield* Effect.match(
+      input.tx.transact(wsRepo.findById(input.childWorkspaceId)),
+      {
+        onFailure: () => Option.none(),
+        onSuccess: (value) => value,
+      },
+    );
+    if (Option.isNone(childWs)) {
+      return undefined;
+    }
+    return yield* computeChildChangesetForWorkspace({
+      childWorkspace: childWs.value,
+      blobs: input.blobs,
+    });
   });
 
 export const makeProductionWorkspaceIsolationCleaner =

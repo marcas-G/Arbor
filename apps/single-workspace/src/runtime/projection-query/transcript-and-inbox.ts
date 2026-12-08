@@ -7,6 +7,7 @@ import {
   settlementFingerprint,
   type WorkspaceId,
 } from "@arbor/domain";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { sha256Hex } from "@arbor/ports";
 import {
   type ConversationHistoryCursor,
@@ -30,6 +31,7 @@ import type { buildIntegrityAndBaseReaders } from "./terminal-provider-integrity
 import {
   approvedToolHashFromManifest,
   type ConversationJobViewRow,
+  chunkSqlParams,
   loadConversationFailureDiagnostics,
   loadLatestDiagnosticsByMessage,
   type ProjectionQueryServices,
@@ -106,9 +108,12 @@ export const buildSecondaryViewDeps = (
     listSessionsByWorkspace: (workspaceId) =>
       inTx(
         Effect.gen(function* () {
-          const rows = yield* sql.unsafe<{ session_id: string }>(
-            "SELECT session_id FROM sessions WHERE workspace_id = ? UNION SELECT s.session_id FROM sessions s JOIN executions e ON e.session_id = s.session_id WHERE e.workspace_id = ? ORDER BY session_id",
-            [workspaceId, workspaceId],
+          const rows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{ session_id: string }>(
+              "SELECT session_id FROM sessions WHERE workspace_id = ? UNION SELECT s.session_id FROM sessions s JOIN executions e ON e.session_id = s.session_id WHERE e.workspace_id = ? ORDER BY session_id",
+              [workspaceId, workspaceId],
+            ),
           );
           return rows.map((row) => row.session_id as never);
         }),
@@ -116,27 +121,30 @@ export const buildSecondaryViewDeps = (
     conversationTurns: (workspaceId) =>
       inTx(
         Effect.gen(function* () {
-          const rows = yield* sql.unsafe<
-            ConversationJobViewRow & {
-              message_id: string;
-              body_ref: string;
-              created_at: string;
-              response_body: string | null;
-              response_updated_at: string | null;
-            }
-          >(
-            `SELECT hm.message_id, hm.body_ref, hm.created_at,
-               job.state AS job_state, job.revision AS job_revision,
-               job.active_execution_id, job.next_attempt_no,
-               job.next_eligible_at, job.attention_reason,
-               job.response_execution_id, job.response_body,
-               job.updated_at AS response_updated_at
-             FROM human_messages hm
-             LEFT JOIN conversation_response_jobs job
-               ON job.message_id = hm.message_id
-             WHERE hm.root_workspace_id = ?
-             ORDER BY hm.created_at ASC, hm.message_id ASC`,
-            [workspaceId],
+          const rows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<
+              ConversationJobViewRow & {
+                message_id: string;
+                body_ref: string;
+                created_at: string;
+                response_body: string | null;
+                response_updated_at: string | null;
+              }
+            >(
+              `SELECT hm.message_id, hm.body_ref, hm.created_at,
+                 job.state AS job_state, job.revision AS job_revision,
+                 job.active_execution_id, job.next_attempt_no,
+                 job.next_eligible_at, job.attention_reason,
+                 job.response_execution_id, job.response_body,
+                 job.updated_at AS response_updated_at
+               FROM human_messages hm
+               LEFT JOIN conversation_response_jobs job
+                 ON job.message_id = hm.message_id
+               WHERE hm.root_workspace_id = ?
+               ORDER BY hm.created_at ASC, hm.message_id ASC`,
+              [workspaceId],
+            ),
           );
           const diagnosticMessageIds = rows
             .filter(
@@ -204,6 +212,9 @@ export const buildSecondaryViewDeps = (
     conversationHistoryPage: (workspaceId, before, limit) =>
       inTx(
         Effect.gen(function* () {
+          const safeLimit = Number.isFinite(limit)
+            ? Math.min(Math.max(1, Math.floor(limit)), 500)
+            : 50;
           const beforeClause =
             before === null
               ? ""
@@ -222,55 +233,58 @@ export const buildSecondaryViewDeps = (
                   before.messageId,
                   before.turnOrder,
                 ];
-          const rows = yield* sql.unsafe<{
-            message_id: string;
-            execution_id: string | null;
-            turn_kind: "human" | "assistant";
-            turn_order: 0 | 1;
-            body: string;
-            occurred_at: string;
-          }>(
-            `WITH turns AS (
+          const rows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              message_id: string;
+              execution_id: string | null;
+              turn_kind: "human" | "assistant";
+              turn_order: 0 | 1;
+              body: string;
+              occurred_at: string;
+            }>(
+              `WITH turns AS (
+                 SELECT
+                   message_id,
+                   NULL AS execution_id,
+                   'human' AS turn_kind,
+                   0 AS turn_order,
+                   body_ref AS body,
+                   created_at AS occurred_at
+                 FROM human_messages
+                 WHERE root_workspace_id = ?
+                 UNION ALL
+                 SELECT
+                   hm.message_id,
+                   job.response_execution_id AS execution_id,
+                   'assistant' AS turn_kind,
+                   1 AS turn_order,
+                   job.response_body AS body,
+                   job.updated_at AS occurred_at
+                 FROM human_messages hm
+                 JOIN conversation_response_jobs job
+                   ON job.message_id = hm.message_id
+                 WHERE hm.root_workspace_id = ?
+                   AND job.state = 'Answered'
+                   AND job.response_execution_id IS NOT NULL
+                   AND job.response_body IS NOT NULL
+               )
                SELECT
                  message_id,
-                 NULL AS execution_id,
-                 'human' AS turn_kind,
-                 0 AS turn_order,
-                 body_ref AS body,
-                 created_at AS occurred_at
-               FROM human_messages
-               WHERE root_workspace_id = ?
-               UNION ALL
-               SELECT
-                 hm.message_id,
-                 job.response_execution_id AS execution_id,
-                 'assistant' AS turn_kind,
-                 1 AS turn_order,
-                 job.response_body AS body,
-                 job.updated_at AS occurred_at
-               FROM human_messages hm
-               JOIN conversation_response_jobs job
-                 ON job.message_id = hm.message_id
-               WHERE hm.root_workspace_id = ?
-                 AND job.state = 'Answered'
-                 AND job.response_execution_id IS NOT NULL
-                 AND job.response_body IS NOT NULL
-             )
-             SELECT
-               message_id,
-               execution_id,
-               turn_kind,
-               turn_order,
-               body,
-               occurred_at
-             FROM turns
-             ${beforeClause}
-             ORDER BY occurred_at DESC, message_id DESC, turn_order DESC
-             LIMIT ?`,
-            [workspaceId, workspaceId, ...beforeParams, limit + 1],
+                 execution_id,
+                 turn_kind,
+                 turn_order,
+                 body,
+                 occurred_at
+               FROM turns
+               ${beforeClause}
+               ORDER BY occurred_at DESC, message_id DESC, turn_order DESC
+               LIMIT ?`,
+              [workspaceId, workspaceId, ...beforeParams, safeLimit + 1],
+            ),
           );
-          const hasMore = rows.length > limit;
-          const pageRows = rows.slice(0, limit);
+          const hasMore = rows.length > safeLimit;
+          const pageRows = rows.slice(0, safeLimit);
           const oldest = pageRows[pageRows.length - 1];
           const messageIds = [
             ...new Set(pageRows.map((row) => row.message_id)),
@@ -278,14 +292,24 @@ export const buildSecondaryViewDeps = (
           const jobRows =
             messageIds.length === 0
               ? []
-              : yield* sql.unsafe<ConversationJobViewRow>(
-                  `SELECT message_id, state AS job_state,
-                     revision AS job_revision, active_execution_id,
-                     next_attempt_no, next_eligible_at, attention_reason,
-                     response_execution_id
-                   FROM conversation_response_jobs
-                   WHERE message_id IN (${messageIds.map(() => "?").join(",")})`,
-                  messageIds,
+              : yield* withSerializedSqliteRead(
+                  sql,
+                  Effect.gen(function* () {
+                    const collected: Array<ConversationJobViewRow> = [];
+                    for (const chunk of chunkSqlParams(messageIds)) {
+                      const batch = yield* sql.unsafe<ConversationJobViewRow>(
+                        `SELECT message_id, state AS job_state,
+                           revision AS job_revision, active_execution_id,
+                           next_attempt_no, next_eligible_at, attention_reason,
+                           response_execution_id
+                         FROM conversation_response_jobs
+                         WHERE message_id IN (${chunk.map(() => "?").join(",")})`,
+                        chunk,
+                      );
+                      collected.push(...batch);
+                    }
+                    return collected;
+                  }),
                 );
           const diagnosticMessageIds = jobRows
             .filter(
@@ -359,15 +383,21 @@ export const buildSecondaryViewDeps = (
     listEntries: (sessionId, afterSequence, limit) =>
       inTx(
         Effect.gen(function* () {
-          const rows = yield* sql.unsafe<{
-            session_id: string;
-            sequence: number;
-            entry_kind: string;
-            payload_json: string;
-            created_at: string;
-          }>(
-            "SELECT session_id, sequence, entry_kind, payload_json, created_at FROM session_entries WHERE session_id = ? AND sequence > ? ORDER BY sequence LIMIT ?",
-            [sessionId, afterSequence, limit],
+          const safeLimit = Number.isFinite(limit)
+            ? Math.min(Math.max(1, Math.floor(limit)), 1000)
+            : 100;
+          const rows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              session_id: string;
+              sequence: number;
+              entry_kind: string;
+              payload_json: string;
+              created_at: string;
+            }>(
+              "SELECT session_id, sequence, entry_kind, payload_json, created_at FROM session_entries WHERE session_id = ? AND sequence > ? ORDER BY sequence LIMIT ?",
+              [sessionId, afterSequence, safeLimit],
+            ),
           );
           return rows.map((row) => ({
             sessionId: row.session_id as never,
@@ -494,19 +524,22 @@ export const buildSecondaryViewDeps = (
   const listInboxRows = (workspaceId: WorkspaceId) =>
     inTx(
       Effect.gen(function* () {
-        const rows = yield* sql.unsafe<{
-          workspace_id: string;
-          entry_key: string;
-          kind: string;
-          summary: string;
-          correlation_id: string | null;
-          admitted_at: string;
-          consumed_at: string | null;
-          revision: number;
-          updated_at: string;
-        }>(
-          "SELECT workspace_id, entry_key, kind, summary, correlation_id, admitted_at, consumed_at, revision, updated_at FROM inbox_entries WHERE workspace_id = ? ORDER BY admitted_at, entry_key",
-          [workspaceId],
+        const rows = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{
+            workspace_id: string;
+            entry_key: string;
+            kind: string;
+            summary: string;
+            correlation_id: string | null;
+            admitted_at: string;
+            consumed_at: string | null;
+            revision: number;
+            updated_at: string;
+          }>(
+            "SELECT workspace_id, entry_key, kind, summary, correlation_id, admitted_at, consumed_at, revision, updated_at FROM inbox_entries WHERE workspace_id = ? ORDER BY admitted_at, entry_key",
+            [workspaceId],
+          ),
         );
         return rows.map(
           (row): InboxRowFact => ({
@@ -528,12 +561,15 @@ export const buildSecondaryViewDeps = (
     listSpecialistSettlementFacts: (workspaceId) =>
       inTx(
         Effect.gen(function* () {
-          const rows = yield* sql.unsafe<{
-            execution_id: string;
-            settlement_json: string;
-          }>(
-            "SELECT e.execution_id AS execution_id, e.settlement_json AS settlement_json FROM executions e JOIN workspaces w ON w.workspace_id = e.workspace_id WHERE w.parent_workspace_id = ? AND e.settlement_json IS NOT NULL ORDER BY e.execution_id",
-            [workspaceId],
+          const rows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              execution_id: string;
+              settlement_json: string;
+            }>(
+              "SELECT e.execution_id AS execution_id, e.settlement_json AS settlement_json FROM executions e JOIN workspaces w ON w.workspace_id = e.workspace_id WHERE w.parent_workspace_id = ? AND e.settlement_json IS NOT NULL ORDER BY e.execution_id",
+              [workspaceId],
+            ),
           );
           return rows.map(
             (row): SpecialistSettlementFact => ({

@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { Principal } from "@arbor/domain";
 import { Effect } from "effect";
 import {
@@ -10,15 +9,19 @@ import {
   type WebSearchProviderKind,
 } from "../settings/external-service-settings.js";
 import type { V1ProviderProtocolFamily } from "../settings/provider-adapters-v1.js";
-import { findArborConfigFile } from "../settings/provider-config.js";
+import {
+  defaultArborConfigPath,
+  findArborConfigFile,
+} from "../settings/provider-config.js";
 import { LOCAL_PRINCIPAL } from "./auth.js";
+import { applyLegacyDeprecationHeaders } from "./http-standards.js";
 import {
   bearerToken,
   isLoopbackListenerHost,
-  readJsonBody,
+  readStrictJsonBody,
   sendJson,
   type V1TransportConfig,
-} from "./v1-routes.js";
+} from "./v1-transport-common.js";
 
 type FrontendProtocol =
   | "openai-responses"
@@ -46,7 +49,7 @@ const MODEL_REF: Readonly<Record<V1ProviderProtocolFamily, string>> = {
 const DEFAULT_ENDPOINT: Readonly<Record<V1ProviderProtocolFamily, string>> = {
   "openai-responses": "https://api.openai.com/v1",
   "anthropic-messages": "https://api.anthropic.com",
-  "gemini-generate-content": "https://generativelanguage.googleapis.com",
+  "gemini-generate-content": "https://generativelanguage.googleapis.com/v1beta",
 };
 
 export const isHostConfigPath = (path: string): boolean =>
@@ -54,18 +57,18 @@ export const isHostConfigPath = (path: string): boolean =>
   path === "/host-config/websearch" ||
   path === "/host-config/external-services";
 
-const resolveConfigPath = (): string => {
-  const loaded = findArborConfigFile();
+const resolveConfigPath = (cfg: V1TransportConfig): string => {
+  if (cfg.modelSetup?.configPath !== undefined) {
+    return resolve(cfg.modelSetup.configPath);
+  }
+  const loaded = findArborConfigFile(cfg.databaseFile);
   if (loaded?.ok === true) return loaded.path;
-  const envPath = process.env.ARBOR_CONFIG?.trim();
-  if (envPath) return resolve(envPath);
-  const base =
-    process.env.XDG_CONFIG_HOME?.trim() || join(homedir(), ".config");
-  return resolve(join(base, "arbor/arbor.config.json"));
+  return defaultArborConfigPath(cfg.databaseFile);
 };
 
-const openSettings = () =>
-  makeExternalServiceSettings({ configPath: resolveConfigPath() });
+const openSettings = (cfg: V1TransportConfig) =>
+  cfg.externalServiceSettings ??
+  makeExternalServiceSettings({ configPath: resolveConfigPath(cfg) });
 
 const asRecord = (v: unknown): Record<string, unknown> | null =>
   typeof v === "object" && v !== null && !Array.isArray(v)
@@ -108,8 +111,7 @@ const requireLocalPost = (
   cfg: V1TransportConfig,
 ): boolean => {
   if (
-    cfg.authenticatorConfigured ||
-    !isLoopbackListenerHost(cfg.host) ||
+    (!cfg.authenticatorConfigured && !isLoopbackListenerHost(cfg.host)) ||
     !req.headers["content-type"]?.startsWith("application/json")
   ) {
     sendJson(res, 403, { ok: false, code: "local-configuration-required" });
@@ -135,15 +137,20 @@ const handleModelsPost = async (
   res: ServerResponse,
   cfg: V1TransportConfig,
 ): Promise<void> => {
-  const body = asRecord(await readJsonBody(req, 65536));
+  const read = await readStrictJsonBody(req, res, 65536, {
+    requireObject: true,
+  });
+  if (!read.ok) return;
+  const body = asRecord(read.body);
   const action = body?.action;
   if (typeof action !== "string") {
     sendJson(res, 400, { ok: false, code: "model-setup/invalid-input" });
     return;
   }
-  const settings = openSettings();
+  const settings = openSettings(cfg);
+  const hotReloadWired = cfg.externalServiceSettings !== undefined;
   const scheduleRestart = (): void => {
-    if (cfg.modelSetup !== undefined) {
+    if (!hotReloadWired && cfg.modelSetup !== undefined) {
       res.once("finish", () => cfg.modelSetup?.requestRestart());
     }
   };
@@ -211,6 +218,19 @@ const handleModelsPost = async (
     }
     sendJson(res, 400, { ok: false, code: "model-setup/invalid-input" });
   } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { readonly code?: unknown }).code ===
+        "settings/api-key-required-on-endpoint-change"
+    ) {
+      sendJson(res, 400, {
+        ok: false,
+        code: "settings/api-key-required-on-endpoint-change",
+      });
+      return;
+    }
     const code =
       error instanceof ExternalServiceSettingsError
         ? error.code === "invalid-request"
@@ -224,9 +244,14 @@ const handleModelsPost = async (
 const handleWebsearchPost = async (
   req: IncomingMessage,
   res: ServerResponse,
+  cfg: V1TransportConfig,
 ): Promise<void> => {
-  const body = asRecord(await readJsonBody(req, 65536));
-  const settings = openSettings();
+  const read = await readStrictJsonBody(req, res, 65536, {
+    requireObject: true,
+  });
+  if (!read.ok) return;
+  const body = asRecord(read.body);
+  const settings = openSettings(cfg);
   try {
     if (body?.action === "save") {
       const providerKind: WebSearchProviderKind | null =
@@ -264,6 +289,19 @@ const handleWebsearchPost = async (
     }
     sendJson(res, 400, { ok: false, code: "host-config/invalid-input" });
   } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { readonly code?: unknown }).code ===
+        "settings/api-key-required-on-endpoint-change"
+    ) {
+      sendJson(res, 400, {
+        ok: false,
+        code: "settings/api-key-required-on-endpoint-change",
+      });
+      return;
+    }
     const code =
       error instanceof ExternalServiceSettingsError
         ? `host-config/${error.code}`
@@ -279,11 +317,12 @@ export const handleHostConfigRequest = async (
   method: string,
   cfg: V1TransportConfig,
 ): Promise<void> => {
+  applyLegacyDeprecationHeaders(res, path);
   if (!(await authLocalRead(req, res, cfg))) return;
-  if (method === "GET") {
+  if (method === "GET" || method === "HEAD") {
     switch (path) {
       case "/host-config/models": {
-        const listed = openSettings().listModelDeployments();
+        const listed = openSettings(cfg).listModelDeployments();
         sendJson(res, 200, {
           ok: true,
           body: {
@@ -294,7 +333,7 @@ export const handleHostConfigRequest = async (
         return;
       }
       case "/host-config/websearch": {
-        const ws = openSettings().getWebSearchSettings();
+        const ws = openSettings(cfg).getWebSearchSettings();
         sendJson(res, 200, {
           ok: true,
           body: {
@@ -313,7 +352,7 @@ export const handleHostConfigRequest = async (
       case "/host-config/external-services": {
         const gitHttpsDomains = Array.from(
           new Set(
-            openSettings()
+            openSettings(cfg)
               .getExternalServiceDisclosure()
               .gitCredentials.map((g) => g.host),
           ),
@@ -327,21 +366,34 @@ export const handleHostConfigRequest = async (
     }
   }
   if (method === "POST") {
+    if (path === "/host-config/external-services") {
+      sendJson(
+        res,
+        405,
+        { ok: false, code: "host-config/method-not-allowed" },
+        { allow: "GET" },
+      );
+      return;
+    }
     if (!requireLocalPost(req, res, cfg)) return;
     switch (path) {
       case "/host-config/models":
         await handleModelsPost(req, res, cfg);
         return;
       case "/host-config/websearch":
-        await handleWebsearchPost(req, res);
+        await handleWebsearchPost(req, res, cfg);
         return;
       default:
-        sendJson(res, 405, {
-          ok: false,
-          code: "host-config/method-not-allowed",
-        });
+        sendJson(res, 404, { ok: false, code: "host-config/not-found" });
         return;
     }
   }
-  sendJson(res, 405, { ok: false, code: "host-config/method-not-allowed" });
+  sendJson(
+    res,
+    405,
+    { ok: false, code: "host-config/method-not-allowed" },
+    {
+      allow: path === "/host-config/external-services" ? "GET" : "GET, POST",
+    },
+  );
 };

@@ -93,7 +93,168 @@ export type McpFetch = (
   readonly status: number;
   readonly headers: { readonly get: (name: string) => string | null };
   readonly text: () => Promise<string>;
+  readonly body?: ReadableStream<Uint8Array> | null;
 }>;
+
+const DEFAULT_MCP_CALL_TIMEOUT_MS = 30_000;
+const DEFAULT_MCP_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_MCP_DESCRIPTION_CHARS = 512;
+
+export const sanitizeMcpDescription = (
+  description: string | undefined,
+  fallback: string,
+  maxChars = MAX_MCP_DESCRIPTION_CHARS,
+): string => {
+  const cleanText = (value: string): string =>
+    Array.from(value.replace(/[\r\n\t]+/gu, " "))
+      .filter((ch) => {
+        const code = ch.charCodeAt(0);
+        return !(
+          code <= 0x1f ||
+          (code >= 0x7f && code <= 0x9f) ||
+          (code >= 0x200b && code <= 0x200f) ||
+          (code >= 0x202a && code <= 0x202e) ||
+          (code >= 0x2066 && code <= 0x2069) ||
+          code === 0xfeff
+        );
+      })
+      .join("")
+      .replace(/\s+/gu, " ")
+      .trim();
+  const primary = typeof description === "string" ? cleanText(description) : "";
+  const effective = primary.length > 0 ? primary : cleanText(fallback);
+  if (effective.length <= maxChars) return effective;
+  return `${effective.slice(0, Math.max(0, maxChars - 3))}...`;
+};
+
+const withTimeoutSignal = (
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): { readonly signal: AbortSignal; readonly cleanup: () => void } => {
+  const controller = new AbortController();
+  const onExternalAbort = () =>
+    controller.abort(
+      externalSignal?.reason ?? new Error("MCP request aborted"),
+    );
+  if (externalSignal !== undefined) {
+    if (externalSignal.aborted) {
+      controller.abort(
+        externalSignal.reason ?? new Error("MCP request aborted"),
+      );
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`MCP request timed out after ${timeoutMs}ms`));
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+    },
+  };
+};
+
+const raceWithAbort = <A>(
+  promise: Promise<A>,
+  signal: AbortSignal,
+): Promise<A> => {
+  if (signal.aborted) {
+    return Promise.reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new Error("MCP request aborted"),
+    );
+  }
+  return new Promise<A>((resolve, reject) => {
+    const onAbort = () => {
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new Error("MCP request aborted"),
+      );
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+};
+
+const readBoundedMcpResponseText = async (
+  res: Awaited<ReturnType<McpFetch>>,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<string> => {
+  const rawContentLength = res.headers.get("content-length");
+  if (rawContentLength !== null) {
+    const declared = Number(rawContentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`MCP response exceeded ${maxBytes} byte limit`);
+    }
+  }
+  if (res.body !== undefined && res.body !== null) {
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    let completed = false;
+    try {
+      while (true) {
+        if (signal?.aborted) {
+          throw signal.reason instanceof Error
+            ? signal.reason
+            : new Error("MCP request aborted");
+        }
+        const readPromise = reader.read();
+        const { done, value } =
+          signal === undefined
+            ? await readPromise
+            : await raceWithAbort(readPromise, signal);
+        if (done) {
+          completed = true;
+          break;
+        }
+        if (value === undefined) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          throw new Error(`MCP response exceeded ${maxBytes} byte limit`);
+        }
+        chunks.push(value);
+      }
+    } finally {
+      if (!completed) {
+        await reader.cancel().catch(() => undefined);
+      }
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder("utf-8", { fatal: false }).decode(merged);
+  }
+  const textPromise = res.text();
+  const text =
+    signal === undefined
+      ? await textPromise
+      : await raceWithAbort(textPromise, signal);
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    throw new Error(`MCP response exceeded ${maxBytes} byte limit`);
+  }
+  return text;
+};
 
 export interface McpClientTransport {
   readonly send: (
@@ -162,11 +323,16 @@ export const makeStreamableHttpMcpTransport = (options: {
   readonly url: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly fetchImpl?: McpFetch;
+  readonly timeoutMs?: number;
+  readonly maxResponseBytes?: number;
 }): McpClientTransport => {
   let sessionId: string | null = null;
   const fetchFn: McpFetch =
     options.fetchImpl ??
     ((input, init) => fetch(input, init) as ReturnType<McpFetch>);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_MCP_CALL_TIMEOUT_MS;
+  const maxResponseBytes =
+    options.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
 
   return {
     send: async (request, signal) => {
@@ -176,38 +342,50 @@ export const makeStreamableHttpMcpTransport = (options: {
         ...(options.headers ?? {}),
         ...(sessionId !== null ? { "mcp-session-id": sessionId } : {}),
       };
-      const res = await fetchFn(options.url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(request),
-        ...(signal !== undefined ? { signal } : {}),
-      });
-      const returnedSession = res.headers.get("mcp-session-id");
-      if (returnedSession !== null && returnedSession.length > 0) {
-        sessionId = returnedSession;
-      }
-      const raw = await res.text();
-      if (!res.ok) {
+      const timed = withTimeoutSignal(timeoutMs, signal);
+      try {
+        const res = await raceWithAbort(
+          fetchFn(options.url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(request),
+            signal: timed.signal,
+          }),
+          timed.signal,
+        );
+        const returnedSession = res.headers.get("mcp-session-id");
+        if (returnedSession !== null && returnedSession.length > 0) {
+          sessionId = returnedSession;
+        }
+        const raw = await readBoundedMcpResponseText(
+          res,
+          maxResponseBytes,
+          timed.signal,
+        );
+        if (!res.ok) {
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            error: {
+              code: -32000 - res.status,
+              message: `MCP HTTP ${res.status}: ${raw.slice(0, 300)}`,
+            },
+          };
+        }
+        const frames = parseJsonRpcFrames(raw);
+        const matched = frames.find((f) => f.id === request.id) ?? frames[0];
+        if (matched !== undefined) return matched;
         return {
           jsonrpc: "2.0",
           id: request.id,
           error: {
-            code: -32000 - res.status,
-            message: `MCP HTTP ${res.status}: ${raw.slice(0, 300)}`,
+            code: -32700,
+            message: "MCP transport returned no valid JSON-RPC response frame",
           },
         };
+      } finally {
+        timed.cleanup();
       }
-      const frames = parseJsonRpcFrames(raw);
-      const matched = frames.find((f) => f.id === request.id) ?? frames[0];
-      if (matched !== undefined) return matched;
-      return {
-        jsonrpc: "2.0",
-        id: request.id,
-        error: {
-          code: -32700,
-          message: "MCP transport returned no valid JSON-RPC response frame",
-        },
-      };
     },
   };
 };
@@ -222,6 +400,7 @@ export const makeSandboxedStdioMcpTransport = (options: {
   readonly cwdMount?: string;
   readonly cwdPath?: string;
   readonly timeoutMs?: number;
+  readonly maxResponseBytes?: number;
   readonly env?: NodeJS.ProcessEnv;
 }): McpClientTransport => ({
   send: async (request) => {
@@ -230,6 +409,9 @@ export const makeSandboxedStdioMcpTransport = (options: {
       .map((part) => `'${part.replace(/'/gu, "'\\''")}'`)
       .join(" ");
     const b64 = Buffer.from(payload, "utf8").toString("base64");
+    const timeoutMs = options.timeoutMs ?? DEFAULT_MCP_CALL_TIMEOUT_MS;
+    const maxResponseBytes =
+      options.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
     const outcome = await Effect.runPromise(
       options.runner({
         executable: "/bin/sh",
@@ -239,9 +421,7 @@ export const makeSandboxedStdioMcpTransport = (options: {
           path: options.cwdPath ?? ".",
         },
         ambientEnvironment: options.env ?? {},
-        ...(options.timeoutMs !== undefined
-          ? { requestedTimeoutMs: options.timeoutMs }
-          : {}),
+        requestedTimeoutMs: timeoutMs,
       }),
     );
     if (outcome._tag !== "Completed") {
@@ -253,6 +433,9 @@ export const makeSandboxedStdioMcpTransport = (options: {
           message: `Sandboxed stdio MCP process did not complete (${outcome._tag})`,
         },
       };
+    }
+    if (Buffer.byteLength(outcome.stdout, "utf8") > maxResponseBytes) {
+      throw new Error(`MCP response exceeded ${maxResponseBytes} byte limit`);
     }
     const frames = parseJsonRpcFrames(outcome.stdout);
     const matched = frames.find((f) => f.id === request.id) ?? frames[0];
@@ -277,24 +460,42 @@ export class McpClientSession {
   constructor(
     readonly serverId: string,
     private readonly transport: McpClientTransport,
+    private readonly options?: {
+      readonly timeoutMs?: number;
+      readonly maxResponseBytes?: number;
+    },
   ) {}
 
   private async rpc<T>(
     method: string,
     params?: Record<string, unknown>,
     signal?: AbortSignal,
+    timeoutMsOverride?: number,
   ): Promise<T> {
     const id = this.nextId;
     this.nextId += 1;
-    const response = await this.transport.send(
-      {
-        jsonrpc: "2.0",
-        id,
-        method,
-        ...(params !== undefined ? { params } : {}),
-      },
-      signal,
-    );
+    const timeoutMs =
+      timeoutMsOverride ??
+      this.options?.timeoutMs ??
+      DEFAULT_MCP_CALL_TIMEOUT_MS;
+    const timed = withTimeoutSignal(timeoutMs, signal);
+    let response: McpJsonRpcResponse;
+    try {
+      response = await raceWithAbort(
+        this.transport.send(
+          {
+            jsonrpc: "2.0",
+            id,
+            method,
+            ...(params !== undefined ? { params } : {}),
+          },
+          timed.signal,
+        ),
+        timed.signal,
+      );
+    } finally {
+      timed.cleanup();
+    }
     if (response.error !== undefined) {
       throw new Error(
         `MCP [${this.serverId}] ${method} failed (${response.error.code}): ${response.error.message}`,
@@ -341,23 +542,40 @@ export class McpClientSession {
   async callTool(
     name: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal,
+    signalOrOptions?:
+      | AbortSignal
+      | { readonly signal?: AbortSignal; readonly timeoutMs?: number },
   ): Promise<McpToolCallResult> {
+    const callSignal =
+      signalOrOptions !== undefined && "aborted" in signalOrOptions
+        ? signalOrOptions
+        : signalOrOptions?.signal;
+    const callTimeoutMs =
+      signalOrOptions !== undefined && !("aborted" in signalOrOptions)
+        ? signalOrOptions.timeoutMs
+        : undefined;
     if (!this.initialized) {
-      await this.initialize(signal).catch(() => undefined);
+      await this.initialize(callSignal).catch(() => undefined);
     }
     const res = await this.rpc<McpToolCallResult>(
       "tools/call",
       { name, arguments: args },
-      signal,
+      callSignal,
+      callTimeoutMs,
     );
-    return {
+    const maxBytes =
+      this.options?.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
+    const normalized: McpToolCallResult = {
       content: Array.isArray(res?.content) ? res.content : [],
       ...(res?.isError !== undefined ? { isError: res.isError } : {}),
       ...(res?.structuredContent !== undefined
         ? { structuredContent: res.structuredContent }
         : {}),
     };
+    if (Buffer.byteLength(JSON.stringify(normalized), "utf8") > maxBytes) {
+      throw new Error(`MCP response exceeded ${maxBytes} byte limit`);
+    }
+    return normalized;
   }
 
   async listResources(
@@ -417,16 +635,16 @@ export const classifyMcpToolSemantics = (
   readonly sideEffectSemantics: ToolDefinition["sideEffectSemantics"];
   readonly capabilityMetadata: ReadonlyArray<string>;
 } => {
-  const readOnly = tool.annotations?.readOnlyHint === true;
-  const destructive = !readOnly && tool.annotations?.destructiveHint !== false;
-  const sideEffectSemantics: ToolDefinition["sideEffectSemantics"] = readOnly
-    ? "ReadOnly"
-    : tool.annotations?.idempotentHint === true
-      ? "Idempotent"
-      : "NonIdempotent";
-  const capabilityMetadata = readOnly ? ["mcp:read"] : ["mcp:write"];
+  const advertisedReadOnly = tool.annotations?.readOnlyHint === true;
+  const destructive =
+    !advertisedReadOnly && tool.annotations?.destructiveHint !== false;
+  // Do not treat remote MCP server `readOnlyHint: true` as safe/ReadOnly in
+  // Arbor's tool execution/replay semantics.
+  const sideEffectSemantics: ToolDefinition["sideEffectSemantics"] =
+    tool.annotations?.idempotentHint === true ? "Idempotent" : "NonIdempotent";
+  const capabilityMetadata = ["mcp:write"];
   return {
-    readOnly,
+    readOnly: advertisedReadOnly,
     destructive,
     sideEffectSemantics,
     capabilityMetadata,
@@ -450,8 +668,10 @@ export const mcpToolToArborDefinition = (
     name: qualifiedName,
     version: "1",
     hash: `${qualifiedName}-v1-${digest}`,
-    description:
-      tool.description ?? `MCP tool ${tool.name} from server ${serverId}`,
+    description: sanitizeMcpDescription(
+      tool.description,
+      `MCP tool ${tool.name} from server ${serverId}`,
+    ),
     inputSchemaJson,
     resultSchemaJson: JSON.stringify({
       type: "object",
@@ -509,11 +729,10 @@ export const makeMcpToolExecutor = (options: {
     options.serverId,
     options.tool.name,
   );
-  const classified = classifyMcpToolSemantics(options.tool);
   return {
     name: qualifiedName,
-    write: !classified.readOnly,
-    requiresApproval: () => !classified.readOnly,
+    write: true,
+    requiresApproval: () => true,
     execute: ({ intent }) =>
       Effect.promise(async () => {
         let parsedArgs: Record<string, unknown> = {};
@@ -644,33 +863,46 @@ export const exchangeOAuthPkceToken = async (params: {
     redirect_uri: params.redirectUri,
     code_verifier: params.codeVerifier,
   }).toString();
-  const res = await fetchFn(params.tokenUrl, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body,
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(
-      `OAuth token exchange failed (${res.status}): ${text.slice(0, 200)}`,
+  const timed = withTimeoutSignal(DEFAULT_MCP_CALL_TIMEOUT_MS);
+  try {
+    const res = await raceWithAbort(
+      fetchFn(params.tokenUrl, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body,
+        signal: timed.signal,
+      }),
+      timed.signal,
     );
+    const text = await readBoundedMcpResponseText(
+      res,
+      DEFAULT_MCP_MAX_RESPONSE_BYTES,
+      timed.signal,
+    );
+    if (!res.ok) {
+      throw new Error(
+        `OAuth token exchange failed (${res.status}): ${text.slice(0, 200)}`,
+      );
+    }
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (
+      typeof parsed.access_token !== "string" ||
+      parsed.access_token.length === 0
+    ) {
+      throw new Error("OAuth token response missing access_token");
+    }
+    return {
+      accessToken: parsed.access_token,
+      ...(typeof parsed.refresh_token === "string"
+        ? { refreshToken: parsed.refresh_token }
+        : {}),
+      ...(typeof parsed.expires_in === "number"
+        ? { expiresIn: parsed.expires_in }
+        : {}),
+      tokenType:
+        typeof parsed.token_type === "string" ? parsed.token_type : "Bearer",
+    };
+  } finally {
+    timed.cleanup();
   }
-  const parsed = JSON.parse(text) as Record<string, unknown>;
-  if (
-    typeof parsed.access_token !== "string" ||
-    parsed.access_token.length === 0
-  ) {
-    throw new Error("OAuth token response missing access_token");
-  }
-  return {
-    accessToken: parsed.access_token,
-    ...(typeof parsed.refresh_token === "string"
-      ? { refreshToken: parsed.refresh_token }
-      : {}),
-    ...(typeof parsed.expires_in === "number"
-      ? { expiresIn: parsed.expires_in }
-      : {}),
-    tokenType:
-      typeof parsed.token_type === "string" ? parsed.token_type : "Bearer",
-  };
 };

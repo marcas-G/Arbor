@@ -9,6 +9,7 @@ import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
 import { MarkdownContent } from "../components/MarkdownContent.js";
+import { ErrorBoundary } from "../ErrorBoundary.js";
 import {
   resolveEnumLabel,
   TRANSCRIPT_EVENT_KIND_MAP,
@@ -124,7 +125,9 @@ export function TranscriptView({
                       "min-w-0 leading-[1.65] wrap-anywhere",
                     )}
                   >
-                    <MarkdownContent content={entry.body} />
+                    <ErrorBoundary variant="inline" resetKey={turnKey}>
+                      <MarkdownContent content={entry.body} />
+                    </ErrorBoundary>
                   </div>
                 </li>
               );

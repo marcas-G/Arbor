@@ -4,12 +4,14 @@ import {
   type WorkContractSnapshot,
   type WorkId,
   type WorkRevision,
+  type Workspace,
   type WorkspaceId,
 } from "@arbor/domain";
 import type {
   ExecutionRepositoryService,
   InboxProjectionStoreService,
   PendingDomainEvent,
+  ReasoningEffortLevel,
   WorkBlockerStoreService,
   WorkContractRevisionRepositoryService,
   WorkRepositoryService,
@@ -17,17 +19,14 @@ import type {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
-import type { CommandHandler } from "../gateway.js";
+import { type CommandHandler, withPostCommitEffect } from "../gateway.js";
 import {
   emitHumanIntervention,
   isHumanOriginatedPrincipal,
 } from "../human-intervention.js";
 import { invalidVerificationMissionReason } from "../verification-mission-validation.js";
 import type { ChildWorkspaceBaselineSynchronizer } from "./assign-work.js";
-import {
-  authorizeParentWorkspaceOrigin,
-  syncChildBaselineFromParent,
-} from "./assign-work-helpers.js";
+import { authorizeParentWorkspaceOrigin } from "./assign-work-helpers.js";
 
 /** P6 `04` §2. Human steer payload; the guidance ContentRef enters the
  * target Workspace Inbox (bounded view), never a Session write. The base
@@ -39,6 +38,28 @@ export type SteerProvenance =
       readonly source: "ParentWorkspace";
       readonly parentWorkspaceId: WorkspaceId;
     };
+
+const VALID_REASONING_EFFORTS: ReadonlySet<string> =
+  new Set<ReasoningEffortLevel>(["none", "low", "medium", "high", "xhigh"]);
+
+const resolveWorkspaceIsolationTreePath = (ws: Workspace): string | null => {
+  if (ws.isolationRoot?._tag === "ProjectRootDirect") {
+    return ws.isolationRoot.hostRealPath;
+  }
+  if (ws.isolationRoot?._tag === "IsolatedGitWorktree") {
+    return ws.isolationRoot.worktreePath;
+  }
+  if (ws.isolationRoot?._tag === "IsolatedSnapshotCopy") {
+    return ws.isolationRoot.copyPath;
+  }
+  const addresses = Array.isArray(ws.resourceBoundary?.addresses)
+    ? ws.resourceBoundary.addresses
+    : [];
+  const addr = addresses.find(
+    (entry) => entry._tag === "FileTree" || entry._tag === "GitWorktree",
+  );
+  return addr?.path ?? null;
+};
 
 export interface SteerWorkPayload {
   readonly workId: WorkId;
@@ -58,6 +79,7 @@ export interface SteerWorkPayload {
       };
   readonly expectedWorkRevision: WorkRevision;
   readonly provenance: SteerProvenance;
+  readonly reasoningEffort?: ReasoningEffortLevel;
 }
 
 export type SteerOperation =
@@ -112,6 +134,15 @@ export const makeSteerWorkHandler = (
   execute: (envelope, context) =>
     Effect.gen(function* () {
       const payload = envelope.payload;
+      if (
+        payload.reasoningEffort !== undefined &&
+        !VALID_REASONING_EFFORTS.has(payload.reasoningEffort)
+      ) {
+        return commandErr({
+          _tag: "AuthorityDenied",
+          reason: "SteerWork reasoningEffort invalid",
+        });
+      }
       const existing = yield* dependencies.works.findById(payload.workId);
       if (Option.isNone(existing)) {
         return commandErr({ _tag: "WorkNotFound", workId: payload.workId });
@@ -262,6 +293,9 @@ export const makeSteerWorkHandler = (
                 fromRevision: work.revision,
                 toRevision: next.revision,
                 severity: effectiveSeverity,
+                ...(payload.reasoningEffort === undefined
+                  ? {}
+                  : { reasoningEffort: payload.reasoningEffort }),
               },
             }
           : {
@@ -277,6 +311,9 @@ export const makeSteerWorkHandler = (
                 fromRevision: work.revision,
                 toRevision: next.revision,
                 severity: effectiveSeverity,
+                ...(payload.reasoningEffort === undefined
+                  ? {}
+                  : { reasoningEffort: payload.reasoningEffort }),
               },
             };
 
@@ -332,6 +369,13 @@ export const makeSteerWorkHandler = (
         }
       }
 
+      let pendingBaselineSync:
+        | {
+            readonly workspaceId: WorkspaceId;
+            readonly parentRootPath: string;
+            readonly childTreePath: string;
+          }
+        | undefined;
       if (
         dependencies.workspaces !== undefined &&
         dependencies.isolationSynchronizer !== undefined
@@ -339,12 +383,28 @@ export const makeSteerWorkHandler = (
         const targetWorkspace = yield* dependencies.workspaces.findById(
           payload.workspaceId,
         );
-        if (Option.isSome(targetWorkspace)) {
-          yield* syncChildBaselineFromParent(
-            dependencies.workspaces,
-            dependencies.isolationSynchronizer,
-            targetWorkspace.value,
+        if (
+          Option.isSome(targetWorkspace) &&
+          targetWorkspace.value.parentWorkspaceId !== null
+        ) {
+          const parentOpt = yield* dependencies.workspaces.findById(
+            targetWorkspace.value.parentWorkspaceId,
           );
+          if (Option.isSome(parentOpt)) {
+            const parentRootPath = resolveWorkspaceIsolationTreePath(
+              parentOpt.value,
+            );
+            const childTreePath = resolveWorkspaceIsolationTreePath(
+              targetWorkspace.value,
+            );
+            if (parentRootPath !== null && childTreePath !== null) {
+              pendingBaselineSync = {
+                workspaceId: targetWorkspace.value.workspaceId,
+                parentRootPath,
+                childTreePath,
+              };
+            }
+          }
         }
       }
 
@@ -382,16 +442,25 @@ export const makeSteerWorkHandler = (
         yield* dependencies.inbox.admitUpsert(inboxEntry);
       }
 
-      return commandOk({
+      const outcome = {
         result: {
           workId: payload.workId,
           workspaceId: payload.workspaceId,
-          lifecycle: "Open",
+          lifecycle: "Open" as const,
           fromRevision: work.revision,
           toRevision: next.revision,
           severity: effectiveSeverity,
         },
         events,
-      });
+      };
+      if (
+        pendingBaselineSync !== undefined &&
+        dependencies.isolationSynchronizer !== undefined
+      ) {
+        const synchronizer = dependencies.isolationSynchronizer;
+        const syncInput = pendingBaselineSync;
+        withPostCommitEffect(outcome, synchronizer.syncFromParent(syncInput));
+      }
+      return commandOk(outcome);
     }),
 });

@@ -22,6 +22,7 @@ import { TransactionScope, type WorkWait } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 import { verifyBlockedActionRefs } from "../src/blocked-action-evidence.js";
+import { makeAcceptWorkOutcomeHandler } from "../src/commands/accept-complete.js";
 import { makeCancelWorkHandler } from "../src/commands/cancel-work.js";
 import { makeSteerWorkHandler } from "../src/commands/steer-work.js";
 import { makeAuthorizeWorkspaceSandboxHandler } from "../src/commands/workspace-sandbox-authorization.js";
@@ -605,5 +606,157 @@ describe("W2W Exp3 regression guards: escalate blocked evidence & ExecutionOrigi
     if (!cancelMismatch.ok) {
       expect(cancelMismatch.error._tag).toBe("AuthorityDenied");
     }
+  });
+
+  it("wakes recipient Workspace on Reply, Query, and Report messages with inboxSequence", async () => {
+    const woke: Array<{ ws: WorkspaceId; seq: unknown }> = [];
+    let currentSeq = 40;
+    const kinds = ["Reply", "Query", "Report"] as const;
+    for (const [idx, kind] of kinds.entries()) {
+      const msgId = `msg_018f2b3c-4d5e-7abc-8def-0123456789b${idx}`;
+      const res = await Effect.runPromise(
+        runWorkflowSignalConsumer(
+          [
+            {
+              eventId: `evt_msg_${idx}` as never,
+              eventType: "MessageSent",
+              occurredAt: "2026-12-03T12:00:00.000Z",
+              payload: { messageId: msgId },
+            },
+          ],
+          {
+            tx: {
+              transact: <A, E>(eff: Effect.Effect<A, E, TransactionScope>) =>
+                eff.pipe(
+                  Effect.provideService(TransactionScope, {
+                    session: {} as never,
+                  }),
+                ),
+            },
+            messages: {
+              findById: () =>
+                Effect.succeed(
+                  Option.some({
+                    message: {
+                      messageId: msgId,
+                      kind,
+                      recipientWorkspaceId: parentId,
+                      senderWorkspaceId: childId,
+                    },
+                  } as never),
+                ),
+            },
+            inbox: {
+              currentSequence: () => Effect.succeed(++currentSeq),
+              listUnconsumed: () => Effect.succeed([]),
+            },
+            waits: {
+              findByWork: () => Effect.succeed(Option.none()),
+              listActive: () => Effect.succeed([]),
+              clear: () => Effect.void,
+            },
+            works: { listByWorkspace: () => Effect.succeed([]) },
+            scheduler: {
+              reevaluate: (ws: WorkspaceId) =>
+                Effect.sync(() => {
+                  woke.push({ ws, seq: currentSeq });
+                }).pipe(Effect.as({ _tag: "Idle" as const })),
+            },
+            dependencies: {} as never,
+            workspaces: {} as never,
+            executions: {} as never,
+          } as never,
+        ),
+      );
+      expect(res[0]).toMatchObject({
+        _tag: "Delivered",
+        kind: "MessageArrived",
+        workspaceId: parentId,
+      });
+    }
+    expect(woke).toHaveLength(3);
+  });
+
+  it("invokes buildChildChangeset fallback during AcceptWorkOutcome when payload.changeset is omitted", async () => {
+    const childWork = makeWork(2);
+    const childWs = makeWorkspace(childId, parentId, workId);
+    const mergedInputs: unknown[] = [];
+    const fallbackChangeset = {
+      baseSnapshotRef: "sha256:base",
+      headSnapshotRef: "sha256:head",
+      changedPaths: ["src/index.ts"],
+      diffBlobRef: "sha256:diff",
+      withinResponsibilityScope: true,
+      outOfScopePaths: [],
+    };
+    const handler = makeAcceptWorkOutcomeHandler({
+      works: {
+        findById: () => Effect.succeed(Option.some(childWork)),
+        completeIfRevision: () => Effect.succeed(true),
+      },
+      workspaces: {
+        findById: () => Effect.succeed(Option.some(childWs)),
+        clearCurrentWorkIfRevision: () => Effect.succeed(true),
+      },
+      verifications: {
+        findById: () =>
+          Effect.succeed(
+            Option.some({
+              verificationId,
+              workId,
+              targetWorkRevision: childWork.revision,
+              state: { status: "Concluded", verdict: "Pass" },
+            } as never),
+          ),
+      },
+      acceptances: {
+        findByWorkRevision: () => Effect.succeed(Option.none()),
+        insert: () => Effect.void,
+      },
+      changesetMerge: {
+        applyChangeset: (input) =>
+          Effect.sync(() => {
+            mergedInputs.push(input);
+            return { _tag: "Merged" as const };
+          }),
+      },
+      buildChildChangeset: () => Effect.succeed(fallbackChangeset),
+    });
+
+    const outcome = await runInTx(
+      handler.execute(
+        {
+          commandType: "AcceptWorkOutcome",
+          commandId,
+          projectId,
+          actor: humanActor,
+          issuedAt: "2026-12-03T12:00:00.000Z",
+          payload: {
+            acceptanceId: "acc_018f2b3c-4d5e-7abc-8def-0123456789a1" as never,
+            workId,
+            targetWorkRevision: childWork.revision,
+            verificationId,
+          },
+          resolvedAuthority: {
+            _tag: "AcceptanceAuthority",
+            principal: humanPrincipal,
+            commandId,
+            semanticRequestFingerprint: "f".repeat(64) as never,
+            projectId,
+            targetWorkspaceId: childId,
+            workId,
+            verificationId,
+          },
+        },
+        { _tag: "External", principal: humanPrincipal },
+      ),
+    );
+    expect(outcome.ok).toBe(true);
+    expect(mergedInputs).toHaveLength(1);
+    expect(mergedInputs[0]).toMatchObject({
+      childWorkspaceId: childId,
+      parentWorkspaceId: parentId,
+      changeset: fallbackChangeset,
+    });
   });
 });

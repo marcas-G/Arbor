@@ -21,6 +21,45 @@ describe("Batch 4 (Issue 218): Sandboxed CDP browser automation", () => {
       }).ok,
     ).toBe(true);
     expect(validateBrowserNavigationUrl("https://example.com").ok).toBe(true);
+
+    // R8.2: [::1] bracket stripping, strict private/IPv4-mapped IPv6 blocking
+    expect(validateBrowserNavigationUrl("http://[::1]:3000/").ok).toBe(false);
+    expect(
+      validateBrowserNavigationUrl("http://[::1]:3000/", {
+        allowLoopback: true,
+      }).ok,
+    ).toBe(true);
+    for (const blocked of [
+      "http://[::ffff:7f00:1]:3000/",
+      "http://[::ffff:127.0.0.1]:3000/",
+      "http://[::ffff:a9fe:a9fe]/latest/meta-data/",
+      "http://10.0.0.1/",
+      "http://172.16.0.1/",
+      "http://192.168.1.1/",
+      "http://100.64.0.1/",
+      "http://[fc00::1]/",
+      "http://[fe80::1]/",
+    ]) {
+      expect(
+        validateBrowserNavigationUrl(blocked, { allowLoopback: true }).ok,
+        blocked,
+      ).toBe(false);
+    }
+  });
+
+  it("R8.2: enforces bounded timeout on discoverCdpTargets", async () => {
+    await expect(
+      discoverCdpTargets(
+        "http://127.0.0.1:9222",
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(init.signal?.reason ?? new Error("aborted"));
+            });
+          }),
+        { timeoutMs: 25 },
+      ),
+    ).rejects.toThrow(/timed out/i);
   });
 
   it("discovers CDP targets and executes navigate, screenshot, evaluate & DOM summary", async () => {

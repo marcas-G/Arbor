@@ -22,7 +22,11 @@ import { deriveProjectAttention } from "./attention-loader.js";
 import type { EffectiveFactsDeps } from "./effective-facts.js";
 import { deriveEffectiveFacts } from "./effective-facts.js";
 import type { ProjectionReadError } from "./errors.js";
-import { enforceFreshnessBarrier, withFreshnessEnvelope } from "./freshness.js";
+import {
+  enforceFreshnessBarrier,
+  validateFreshnessRequirement,
+  withFreshnessEnvelope,
+} from "./freshness.js";
 import type {
   InboxReconcileDeps,
   InboxReconcileReport,
@@ -31,7 +35,7 @@ import { reconcileInbox } from "./inbox-reconcile.js";
 import type { InboxViewDeps } from "./inbox-view.js";
 import { deriveInboxView } from "./inbox-view.js";
 import type { TranscriptDeps, TranscriptRequest } from "./transcript.js";
-import { deriveTranscriptPage } from "./transcript.js";
+import { deriveTranscriptPage, MAX_TRANSCRIPT_LIMIT } from "./transcript.js";
 import type { TreeViewDeps, TreeViewNode } from "./tree.js";
 import { buildTreeView } from "./tree.js";
 import type { UsageDeps } from "./usage.js";
@@ -189,6 +193,16 @@ const planView = (
       if (typeof req.projectId !== "string") {
         return Effect.fail(
           invalidRequest({ view, message: "projectId required" }),
+        );
+      }
+      if (
+        req.depth !== undefined &&
+        (typeof req.depth !== "number" ||
+          !Number.isSafeInteger(req.depth) ||
+          req.depth < 1)
+      ) {
+        return Effect.fail(
+          invalidRequest({ view, message: "depth must be a positive integer" }),
         );
       }
       const projectId = req.projectId as ProjectId;
@@ -373,25 +387,44 @@ const planView = (
       }
       if (
         typeof req.limit !== "number" ||
-        !Number.isInteger(req.limit) ||
-        req.limit <= 0
+        !Number.isSafeInteger(req.limit) ||
+        req.limit <= 0 ||
+        req.limit > MAX_TRANSCRIPT_LIMIT
       ) {
         return Effect.fail(
-          invalidRequest({ view, message: "limit must be a positive integer" }),
+          invalidRequest({
+            view,
+            message: `limit must be a positive integer <= ${MAX_TRANSCRIPT_LIMIT}`,
+          }),
+        );
+      }
+      if (req.sessionId !== undefined && typeof req.sessionId !== "string") {
+        return Effect.fail(
+          invalidRequest({ view, message: "sessionId must be a string" }),
+        );
+      }
+      if (req.cursor !== undefined && typeof req.cursor !== "string") {
+        return Effect.fail(
+          invalidRequest({ view, message: "cursor must be a string" }),
+        );
+      }
+      if (
+        req.conversationOnly !== undefined &&
+        typeof req.conversationOnly !== "boolean"
+      ) {
+        return Effect.fail(
+          invalidRequest({
+            view,
+            message: "conversationOnly must be a boolean",
+          }),
         );
       }
       const transcriptRequest: TranscriptRequest = {
         workspaceId: req.workspaceId as WorkspaceId,
-        sessionId: isRecord(request)
-          ? (req.sessionId as TranscriptRequest["sessionId"])
-          : undefined,
-        cursor: isRecord(request)
-          ? (req.cursor as TranscriptRequest["cursor"])
-          : undefined,
+        sessionId: req.sessionId as TranscriptRequest["sessionId"],
+        cursor: req.cursor as TranscriptRequest["cursor"],
         limit: req.limit,
-        ...(isRecord(request) && req.conversationOnly === true
-          ? { conversationOnly: true }
-          : {}),
+        ...(req.conversationOnly === true ? { conversationOnly: true } : {}),
       };
       return Effect.succeed({
         projectId: deps.projectIdOfWorkspace(transcriptRequest.workspaceId),
@@ -468,8 +501,12 @@ const serveView = (
   deps: ProjectionQueryRuntimeDeps,
   barrier: FreshnessRequirement | undefined,
   plan: ViewPlan,
-): Effect.Effect<QueryResult<unknown>, ProjectionQueryError> =>
-  Effect.mapError(
+): Effect.Effect<QueryResult<unknown>, ProjectionQueryError> => {
+  const invalidBarrier = validateFreshnessRequirement(barrier);
+  if (invalidBarrier !== null) {
+    return Effect.fail(invalidBarrier);
+  }
+  return Effect.mapError(
     Effect.flatMap(plan.projectId, (projectId) =>
       Effect.flatMap(deps.journalLastSequence(projectId), (last) =>
         enforceFreshnessBarrier({
@@ -495,6 +532,7 @@ const serveView = (
     ),
     toQueryError,
   );
+};
 
 /** Build the ProjectionQueryPortService over the injected read faces.
  * The `<Req, Res>` generics are the frozen ViewId ↔ request/response
@@ -540,51 +578,44 @@ export interface EffectiveFactsQueryFace {
 
 export const makeEffectiveFactsQueryFace = (
   deps: ProjectionQueryRuntimeDeps,
-): EffectiveFactsQueryFace => {
-  const derive = (workspaceId: WorkspaceId) =>
-    Effect.flatMap(deps.projectIdOfWorkspace(workspaceId), (projectId) =>
-      Effect.map(
-        deriveEffectiveFacts(workspaceId, deps.effectiveFacts),
-        (
-          snapshot,
-        ): {
-          readonly projectId: ProjectId;
-          readonly snapshot: import("./effective-facts.js").EffectiveFactsSnapshot;
-        } => ({ projectId, snapshot }),
-      ),
-    );
-  return {
-    read: (workspaceId) =>
-      Effect.map(derive(workspaceId), (loaded) => loaded.snapshot),
-    query: (workspaceId, barrier) =>
-      Effect.flatMap(derive(workspaceId), (loaded) =>
-        Effect.mapError(
-          Effect.flatMap(deps.journalLastSequence(loaded.projectId), (last) =>
-            enforceFreshnessBarrier({
-              barrier,
-              lastSequence: last,
-              readSnapshot: () =>
-                Effect.gen(function* () {
-                  const watermark = yield* (
-                    deps.snapshotWatermark ?? deps.journalLastSequence
-                  )(loaded.projectId);
-                  return withFreshnessEnvelope(
-                    loaded.snapshot,
-                    watermark,
-                    last,
-                  );
-                }),
-              catchUp: (fromSequence, toSequence) =>
-                deps.catchUp !== undefined
-                  ? deps.catchUp(loaded.projectId, fromSequence, toSequence)
-                  : Effect.succeed(0),
+): EffectiveFactsQueryFace => ({
+  read: (workspaceId) =>
+    Effect.flatMap(deps.projectIdOfWorkspace(workspaceId), () =>
+      deriveEffectiveFacts(workspaceId, deps.effectiveFacts),
+    ),
+  query: (workspaceId, barrier) => {
+    const invalidBarrier = validateFreshnessRequirement(barrier);
+    if (invalidBarrier !== null) {
+      return Effect.fail(invalidBarrier);
+    }
+    return Effect.mapError(
+      Effect.gen(function* () {
+        const projectId = yield* deps.projectIdOfWorkspace(workspaceId);
+        const last = yield* deps.journalLastSequence(projectId);
+        return yield* enforceFreshnessBarrier({
+          barrier,
+          lastSequence: last,
+          readSnapshot: () =>
+            Effect.gen(function* () {
+              const watermark = yield* (
+                deps.snapshotWatermark ?? deps.journalLastSequence
+              )(projectId);
+              const snapshot = yield* deriveEffectiveFacts(
+                workspaceId,
+                deps.effectiveFacts,
+              );
+              return withFreshnessEnvelope(snapshot, watermark, last);
             }),
-          ),
-          toQueryError,
-        ),
-      ),
-  };
-};
+          catchUp: (fromSequence, toSequence) =>
+            deps.catchUp !== undefined
+              ? deps.catchUp(projectId, fromSequence, toSequence)
+              : Effect.succeed(0),
+        });
+      }),
+      toQueryError,
+    );
+  },
+});
 
 // --- Inbox reconciliation audit face (P10 `04` §2) -----------------------
 //

@@ -184,18 +184,46 @@ describe("S-03 & f40d4889 #2: stream idle timeout, delta batching, and Retry-Aft
     expect(parseRetryAfterHeaderMs("invalid-date", now)).toBeUndefined();
     expect(parseRetryAfterHeaderMs(null, now)).toBeUndefined();
 
-    expect(computeRetryBackoffMs({ retryBackoffMs: 100 }, 0, undefined)).toBe(
-      100,
-    );
-    expect(computeRetryBackoffMs({ retryBackoffMs: 100 }, 2, undefined)).toBe(
-      400,
-    );
-    expect(computeRetryBackoffMs({ retryBackoffMs: 100 }, 0, 2_500)).toBe(
-      2_500,
-    );
-    expect(computeRetryBackoffMs({ retryBackoffMs: 1_000 }, 2, 500)).toBe(
-      4_000,
-    );
+    expect(
+      computeRetryBackoffMs({ retryBackoffMs: 100 }, 0, undefined, {
+        jitterRatio: 0,
+      }),
+    ).toBe(100);
+    expect(
+      computeRetryBackoffMs({ retryBackoffMs: 100 }, 2, undefined, {
+        jitterRatio: 0,
+      }),
+    ).toBe(400);
+    expect(
+      computeRetryBackoffMs({ retryBackoffMs: 100 }, 0, 2_500, {
+        jitterRatio: 0,
+      }),
+    ).toBe(2_500);
+    expect(
+      computeRetryBackoffMs({ retryBackoffMs: 1_000 }, 2, 500, {
+        jitterRatio: 0,
+      }),
+    ).toBe(4_000);
+
+    // Bounded default additive jitter in [base, base + Math.trunc(base * 0.25)].
+    expect(
+      computeRetryBackoffMs({ retryBackoffMs: 1_000 }, 2, 500, {
+        random: () => 0,
+      }),
+    ).toBe(4_000);
+    expect(
+      computeRetryBackoffMs({ retryBackoffMs: 1_000 }, 2, 500, {
+        random: () => 0.5,
+      }),
+    ).toBe(4_500);
+    expect(
+      computeRetryBackoffMs({ retryBackoffMs: 1_000 }, 2, 500, {
+        random: () => 1,
+      }),
+    ).toBe(5_000);
+    const jittered = computeRetryBackoffMs({ retryBackoffMs: 1_000 }, 2, 500);
+    expect(jittered).toBeGreaterThanOrEqual(4_000);
+    expect(jittered).toBeLessThanOrEqual(4_000 + Math.trunc(4_000 * 0.25));
   });
 
   it("extracts Retry-After header on 429 and 503 across all 3 native adapters", async () => {

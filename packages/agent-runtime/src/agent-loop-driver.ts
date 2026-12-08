@@ -351,6 +351,7 @@ export const AgentLoopDriverLive = (
               preparedTurn,
               decodedOutput,
               turn,
+              maxTurns,
               ...(currentLoopStep === undefined ? {} : { currentLoopStep }),
               ...(loopSteps === undefined ? {} : { loopSteps }),
               ...(providerTurns === undefined ? {} : { providerTurns }),

@@ -13,6 +13,7 @@ import type {
   ConversationResponseJob,
   ExecutionDriverError,
   PortableInputItem,
+  ReasoningEffortLevel,
   SessionRepositoryService,
 } from "@arbor/ports";
 import {
@@ -41,6 +42,7 @@ import {
 } from "../checkpoint/conversation/projection.js";
 import type { ModelDecisionDependencies } from "./contract.js";
 import type { ConversationDecisionContextError } from "./errors.js";
+import { resolveExecutionReasoningEffort } from "./reasoning-effort.js";
 
 type ConversationDecisionDependencies = Pick<
   ModelDecisionDependencies,
@@ -52,6 +54,7 @@ type ConversationDecisionDependencies = Pick<
   | "providerTurns"
   | "conversationCheckpoints"
   | "blobs"
+  | "journal"
   | "options"
   | "failure"
   | "now"
@@ -76,6 +79,7 @@ export type ConversationDecisionContextResult =
         | undefined;
       readonly conversationCurrentJob: ConversationResponseJob | undefined;
       readonly placementExecution: boolean;
+      readonly reasoningEffort?: ReasoningEffortLevel;
     }
   | { readonly _tag: "Restart" }
   | { readonly _tag: "Complete"; readonly outcome: ModelDecisionOutcome };
@@ -616,6 +620,15 @@ export const loadConversationDecisionContext = (
         }
       }
     }
+    const reasoningEffort = conversationExecution
+      ? yield* resolveExecutionReasoningEffort({
+          execution: input.execution,
+          tx,
+          ...(dependencies.journal === undefined
+            ? {}
+            : { journal: dependencies.journal }),
+        })
+      : undefined;
     return {
       _tag: "Ready" as const,
       conversationMessages,
@@ -627,6 +640,7 @@ export const loadConversationDecisionContext = (
       conversationProjection,
       conversationCurrentJob,
       placementExecution,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     };
   });
 };

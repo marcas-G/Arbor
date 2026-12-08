@@ -373,4 +373,69 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
       expect(websearchPayloads[1]).toEqual({ action: "clear" }),
     );
   });
+
+  it("allows adding a keyless loopback deployment without requiring an API key", async () => {
+    const modelPosts: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/host-config/models") {
+          if (init?.method === "POST") {
+            modelPosts.push(JSON.parse(String(init.body)));
+            return Promise.resolve(json({ ok: true }));
+          }
+          return Promise.resolve(
+            json({
+              ok: true,
+              body: {
+                activeDeploymentId: null,
+                deployments: [],
+              },
+            }),
+          );
+        }
+        if (url === "/host-config/websearch") {
+          return Promise.resolve(
+            json({
+              ok: true,
+              body: { configured: false, provider: null, endpoint: null },
+            }),
+          );
+        }
+        if (url === "/host-config/external-services") {
+          return Promise.resolve(
+            json({ ok: true, body: { gitHttpsDomains: [] } }),
+          );
+        }
+        return Promise.resolve(new Response("", { status: 404 }));
+      }),
+    );
+
+    renderPanel("en");
+    fireEvent.click(await screen.findByRole("button", { name: "Add Model" }));
+    fireEvent.change(screen.getByLabelText("Endpoint URL"), {
+      target: { value: "http://127.0.0.1:11434/v1" },
+    });
+    fireEvent.change(screen.getByLabelText("Model Name"), {
+      target: { value: "qwen2.5-coder" },
+    });
+    expect(
+      (screen.getByLabelText("API Key") as HTMLInputElement).required,
+    ).toBe(false);
+    const ackCheckbox = screen.queryByRole("checkbox", {
+      name: /experimental/i,
+    });
+    if (ackCheckbox !== null) {
+      fireEvent.click(ackCheckbox);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Verify & Save" }));
+
+    await waitFor(() => expect(modelPosts).toHaveLength(1));
+    expect(modelPosts[0]).toMatchObject({
+      action: "upsert",
+      endpoint: "http://127.0.0.1:11434/v1",
+      model: "qwen2.5-coder",
+    });
+  });
 });

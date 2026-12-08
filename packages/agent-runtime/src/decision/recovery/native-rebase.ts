@@ -386,6 +386,7 @@ export const recoverNativeCheckpointContext = (
             contextRefs: portableContextRefs,
             inputItems: portableItems,
             ...(yield* loadWorkCompactionPinning()),
+            maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
             fence: loopStepFence,
           },
           compactionDependencies,

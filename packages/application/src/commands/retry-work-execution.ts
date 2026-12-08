@@ -18,9 +18,10 @@ import type {
   WorkRepositoryService,
   WorkspaceRepositoryService,
 } from "@arbor/ports";
+import { TransactionPort } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
-import type { CommandHandler } from "../gateway.js";
+import { type CommandHandler, withPostCommitEffect } from "../gateway.js";
 import {
   emitHumanIntervention,
   isHumanOriginatedPrincipal,
@@ -88,6 +89,13 @@ export interface RetryWorkExecutionDependencies {
   readonly clock?: Pick<ClockService, "now">;
 }
 
+interface PreparedRetryRecoveryCheck {
+  readonly blockingSource: ReadmissionBlockingSource;
+  readonly check:
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string };
+}
+
 export const makeRetryWorkExecutionHandler = (
   dependencies: RetryWorkExecutionDependencies,
 ): CommandHandler<RetryWorkExecutionPayload, RetryWorkExecutionResult> => ({
@@ -101,7 +109,83 @@ export const makeRetryWorkExecutionHandler = (
       authority.workId === payload.workId,
   },
   stopAdmission: { _tag: "NormalExecutionMutation" },
-  execute: (envelope, context) =>
+  prepare: (envelope, context) =>
+    Effect.gen(function* () {
+      if (
+        dependencies.verifyEnvironmentRecovered === undefined ||
+        context._tag !== "External" ||
+        !isHumanOriginatedPrincipal(context.principal)
+      ) {
+        return undefined;
+      }
+      const txOpt = yield* Effect.serviceOption(TransactionPort);
+      if (Option.isNone(txOpt)) {
+        return undefined;
+      }
+      const payload = envelope.payload;
+      const blockingSource = yield* txOpt.value.transact(
+        Effect.gen(function* () {
+          const workOpt = yield* dependencies.works.findById(payload.workId);
+          if (
+            Option.isNone(workOpt) ||
+            workOpt.value.projectId !== envelope.projectId ||
+            workOpt.value.workspaceId !== payload.workspaceId ||
+            isWorkSealed(workOpt.value) ||
+            workOpt.value.lifecycle !== "Open" ||
+            workOpt.value.revision !== payload.expectedWorkRevision
+          ) {
+            return undefined;
+          }
+          const workspaceOpt = yield* dependencies.workspaces.findById(
+            payload.workspaceId,
+          );
+          if (
+            Option.isNone(workspaceOpt) ||
+            workspaceOpt.value.projectId !== envelope.projectId ||
+            workspaceOpt.value.lifecycle !== "Active"
+          ) {
+            return undefined;
+          }
+          const activeMain =
+            yield* dependencies.executions.findActiveMainByWorkspace(
+              payload.workspaceId,
+            );
+          if (Option.isSome(activeMain)) {
+            return undefined;
+          }
+          const holdOpt = yield* dependencies.readmissionGate.hasBlockingSource(
+            {
+              projectId: envelope.projectId,
+              workspaceId: payload.workspaceId,
+              workId: workOpt.value.workId,
+              workRevision: workOpt.value.revision,
+            },
+          );
+          if (
+            Option.isNone(holdOpt) ||
+            holdOpt.value.sourceKind === "OutcomeUnknownSettlement"
+          ) {
+            return undefined;
+          }
+          return holdOpt.value;
+        }),
+      );
+      if (blockingSource === undefined) {
+        return undefined;
+      }
+      const check = yield* dependencies.verifyEnvironmentRecovered({
+        projectId: envelope.projectId,
+        workspaceId: payload.workspaceId,
+        workId: payload.workId,
+        workRevision: payload.expectedWorkRevision,
+        blockingSource,
+      });
+      return {
+        blockingSource,
+        check,
+      } satisfies PreparedRetryRecoveryCheck;
+    }),
+  execute: (envelope, context, prepared) =>
     Effect.gen(function* () {
       const payload = envelope.payload;
       if (
@@ -203,13 +287,21 @@ export const makeRetryWorkExecutionHandler = (
           });
         }
         if (dependencies.verifyEnvironmentRecovered !== undefined) {
-          const check = yield* dependencies.verifyEnvironmentRecovered({
-            projectId: envelope.projectId,
-            workspaceId: payload.workspaceId,
-            workId: work.workId,
-            workRevision: work.revision,
-            blockingSource,
-          });
+          const preparedCheck = prepared as
+            | PreparedRetryRecoveryCheck
+            | undefined;
+          const check =
+            preparedCheck !== undefined &&
+            JSON.stringify(preparedCheck.blockingSource) ===
+              JSON.stringify(blockingSource)
+              ? preparedCheck.check
+              : yield* dependencies.verifyEnvironmentRecovered({
+                  projectId: envelope.projectId,
+                  workspaceId: payload.workspaceId,
+                  workId: work.workId,
+                  workRevision: work.revision,
+                  blockingSource,
+                });
           if (!check.ok) {
             return commandErr({
               _tag: "AuthorityDenied",
@@ -243,24 +335,28 @@ export const makeRetryWorkExecutionHandler = (
         }),
       ];
 
-      if (dependencies.wake !== undefined) {
-        yield* dependencies.wake({
-          projectId: envelope.projectId,
-          workspaceId: payload.workspaceId,
-          workId: work.workId,
-          workRevision: work.revision,
-        });
-      }
-
-      return commandOk({
+      const outcome = {
         result: {
           workId: work.workId,
           workspaceId: payload.workspaceId,
           workRevision: work.revision,
           clearedSourceKind,
-          state: "ReadmissionHoldCleared",
+          state: "ReadmissionHoldCleared" as const,
         },
         events,
-      });
+      };
+      if (dependencies.wake !== undefined) {
+        const wake = dependencies.wake;
+        withPostCommitEffect(
+          outcome,
+          wake({
+            projectId: envelope.projectId,
+            workspaceId: payload.workspaceId,
+            workId: work.workId,
+            workRevision: work.revision,
+          }),
+        );
+      }
+      return commandOk(outcome);
     }),
 });

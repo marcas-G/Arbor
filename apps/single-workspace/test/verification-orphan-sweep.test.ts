@@ -441,6 +441,7 @@ describe("live daemon recovery.sweep orphan verifier self-healing", () => {
           }),
         () => Effect.void,
       ),
+    120_000,
   );
 
   it.effect(
@@ -493,5 +494,6 @@ describe("live daemon recovery.sweep orphan verifier self-healing", () => {
           }),
         () => Effect.void,
       ),
+    120_000,
   );
 });

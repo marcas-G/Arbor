@@ -21,6 +21,7 @@ type WorkReadmissionGateInput = Parameters<
 import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { chunkSqlParams } from "../client.js";
 import {
   decodeJson,
   type ExecutionRow,
@@ -39,6 +40,75 @@ type SqlRunner = <A>(
   effect: Effect.Effect<A, SqlError>,
 ) => Effect.Effect<A, ReadmissionGateFailure>;
 
+const loadStepsByExecution = (
+  sql: SqlClient,
+  run: SqlRunner,
+  executionIds: ReadonlyArray<string>,
+): Effect.Effect<
+  ReadonlyMap<string, ReadonlyArray<TerminalStepRow>>,
+  ReadmissionGateFailure
+> =>
+  Effect.gen(function* () {
+    const map = new Map<string, Array<TerminalStepRow>>();
+    for (const chunk of chunkSqlParams(executionIds)) {
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = yield* run(
+        sql.unsafe<TerminalStepRow & { readonly execution_id: string }>(
+          `SELECT execution_id, logical_step_no, repair_attempt,
+                  provider_turn_id, manifest_id, state, settlement_json
+             FROM agent_loop_steps
+            WHERE execution_id IN (${placeholders})
+              AND state = 'SettlementProposed'
+            ORDER BY execution_id, logical_step_no, repair_attempt`,
+          chunk,
+        ),
+      );
+      for (const row of rows) {
+        let list = map.get(row.execution_id);
+        if (list === undefined) {
+          list = [];
+          map.set(row.execution_id, list);
+        }
+        list.push(row);
+      }
+    }
+    return map;
+  });
+
+const loadAttemptsByTurn = (
+  sql: SqlClient,
+  run: SqlRunner,
+  providerTurnIds: ReadonlyArray<string>,
+): Effect.Effect<
+  ReadonlyMap<string, ReadonlyArray<TerminalAttemptRow>>,
+  ReadmissionGateFailure
+> =>
+  Effect.gen(function* () {
+    const map = new Map<string, Array<TerminalAttemptRow>>();
+    for (const chunk of chunkSqlParams(providerTurnIds)) {
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = yield* run(
+        sql.unsafe<TerminalAttemptRow & { readonly provider_turn_id: string }>(
+          `SELECT provider_turn_id, attempt_no, settled_at, outcome,
+                  provider_error_kind, failure_taxonomy_version, retry_decision
+             FROM provider_attempts
+            WHERE provider_turn_id IN (${placeholders})
+            ORDER BY provider_turn_id, attempt_no`,
+          chunk,
+        ),
+      );
+      for (const row of rows) {
+        let list = map.get(row.provider_turn_id);
+        if (list === undefined) {
+          list = [];
+          map.set(row.provider_turn_id, list);
+        }
+        list.push(row);
+      }
+    }
+    return map;
+  });
+
 const collectTerminalCandidates = (
   sql: SqlClient,
   run: SqlRunner,
@@ -51,6 +121,7 @@ const collectTerminalCandidates = (
       readonly execution: ExecutionRow;
       readonly failureKind: TerminalProviderFailureKind;
     }> = [];
+    const unknownFailureExecutions: Array<ExecutionRow> = [];
     for (const execution of executions) {
       if (
         execution.project_id !== input.projectId ||
@@ -80,16 +151,29 @@ const collectTerminalCandidates = (
       if (failureKind !== null) {
         terminalCandidates.push({ execution, failureKind });
       } else if (isUnknownFailure) {
-        const steps = yield* run(
-          sql.unsafe<TerminalStepRow>(
-            `SELECT logical_step_no, repair_attempt, provider_turn_id,
-                    manifest_id, state, settlement_json
-               FROM agent_loop_steps
-              WHERE execution_id = ? AND state = 'SettlementProposed'
-              ORDER BY logical_step_no, repair_attempt`,
-            [execution.execution_id],
-          ),
-        );
+        unknownFailureExecutions.push(execution);
+      }
+    }
+    if (unknownFailureExecutions.length > 0) {
+      const stepsByExecution = yield* loadStepsByExecution(
+        sql,
+        run,
+        unknownFailureExecutions.map((execution) => execution.execution_id),
+      );
+      const turnIds: Array<string> = [];
+      for (const execution of unknownFailureExecutions) {
+        const steps = stepsByExecution.get(execution.execution_id) ?? [];
+        if (steps.length === 1 && steps[0] !== undefined) {
+          turnIds.push(steps[0].provider_turn_id);
+        }
+      }
+      const attemptsByTurn = yield* loadAttemptsByTurn(
+        sql,
+        run,
+        Array.from(new Set(turnIds)),
+      );
+      for (const execution of unknownFailureExecutions) {
+        const steps = stepsByExecution.get(execution.execution_id) ?? [];
         if (steps.length !== 1 || steps[0] === undefined) {
           return yield* Effect.fail(
             makeIntegrity(
@@ -101,16 +185,7 @@ const collectTerminalCandidates = (
             ),
           );
         }
-        const attempts = yield* run(
-          sql.unsafe<TerminalAttemptRow>(
-            `SELECT attempt_no, settled_at, outcome, provider_error_kind,
-                    failure_taxonomy_version, retry_decision
-               FROM provider_attempts
-              WHERE provider_turn_id = ?
-              ORDER BY attempt_no`,
-            [steps[0].provider_turn_id],
-          ),
-        );
+        const attempts = attemptsByTurn.get(steps[0].provider_turn_id) ?? [];
         const finalAttempt = attempts.at(-1);
         if (finalAttempt === undefined) {
           return yield* Effect.fail(
@@ -351,6 +426,16 @@ export const findTerminalProviderFailureSource = (
       makeIntegrity,
     );
     const terminalSources: Array<TerminalProviderFailureSource> = [];
+    const stepsByExecution =
+      terminalCandidates.length === 0
+        ? new Map<string, ReadonlyArray<TerminalStepRow>>()
+        : yield* loadStepsByExecution(
+            sql,
+            run,
+            terminalCandidates.map(
+              (candidate) => candidate.execution.execution_id,
+            ),
+          );
     for (const candidate of terminalCandidates) {
       const execution = candidate.execution;
       if (execution.episode_json === null) {
@@ -389,16 +474,7 @@ export const findTerminalProviderFailureSource = (
           ),
         );
       }
-      const stepRows = yield* run(
-        sql.unsafe<TerminalStepRow>(
-          `SELECT logical_step_no, repair_attempt, provider_turn_id,
-                  manifest_id, state, settlement_json
-             FROM agent_loop_steps
-            WHERE execution_id = ? AND state = 'SettlementProposed'
-            ORDER BY logical_step_no, repair_attempt`,
-          [execution.execution_id],
-        ),
-      );
+      const stepRows = stepsByExecution.get(execution.execution_id) ?? [];
       if (stepRows.length === 0) {
         return yield* Effect.fail(
           makeIntegrity(
