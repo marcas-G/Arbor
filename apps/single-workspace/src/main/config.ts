@@ -49,7 +49,7 @@ const authenticatorFromEnv = () => {
         password: serverPassword,
         ...(principal !== undefined ? { principal } : {}),
       }),
-      humanPrincipal: principal ?? parse(Principal)("user:local"),
+      humanPrincipals: [principal ?? parse(Principal)("user:local")],
     };
   }
   const raw = process.env.ARBOR_AUTH_TOKENS;
@@ -57,6 +57,7 @@ const authenticatorFromEnv = () => {
     return undefined;
   }
   const map: Record<string, Principal> = {};
+  const humanSet = new Map<string, Principal>();
   for (const pair of raw.split(",")) {
     const eq = pair.indexOf("=");
     if (eq <= 0) {
@@ -65,14 +66,18 @@ const authenticatorFromEnv = () => {
     const token = pair.slice(0, eq).trim();
     const principal = pair.slice(eq + 1).trim();
     if (token.length > 0 && principal.length > 0) {
-      map[token] = parse(Principal)(principal);
+      const parsedPrincipal = parse(Principal)(principal);
+      map[token] = parsedPrincipal;
+      if (principal.startsWith("user:")) {
+        humanSet.set(principal, parsedPrincipal);
+      }
     }
   }
   return Object.keys(map).length === 0
     ? undefined
     : {
         authenticator: makeStaticAuthenticator(map),
-        humanPrincipal: undefined,
+        humanPrincipals: [...humanSet.values()],
       };
 };
 
@@ -126,10 +131,10 @@ export const productionSingleWorkspaceConfig = (
       ? { projectId: process.env.ARBOR_PROJECT_ID as never }
       : {}),
     ...(authenticator !== undefined ? { authenticator } : {}),
-    ...(authFromEnv?.humanPrincipal !== undefined
+    ...(authFromEnv !== undefined && authFromEnv.humanPrincipals.length > 0
       ? {
           governance: {
-            authenticatedHumans: [authFromEnv.humanPrincipal],
+            authenticatedHumans: [...authFromEnv.humanPrincipals],
             directParentOf: [],
           },
         }

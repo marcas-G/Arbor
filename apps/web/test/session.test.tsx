@@ -189,6 +189,67 @@ describe("LoginCard", () => {
       history.replaceState(null, "", "/");
     }
   });
+
+  it("exchanges #token= and setSession credentials for HttpOnly cookie and posts /auth/logout on clearSession", async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(jsonResponse(200, { ok: true })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const ephemeralToken = "c".repeat(64);
+    history.replaceState(null, "", `/#token=${ephemeralToken}`);
+    function Controls() {
+      const session = useSession();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => session.setSession("next-tok", "user:alice")}
+          >
+            login
+          </button>
+          <button type="button" onClick={() => session.clearSession()}>
+            logout
+          </button>
+        </>
+      );
+    }
+    try {
+      render(
+        <SessionProvider>
+          <Controls />
+        </SessionProvider>,
+      );
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          "/auth/exchange",
+          expect.objectContaining({
+            method: "POST",
+            credentials: "same-origin",
+            body: JSON.stringify({ token: ephemeralToken }),
+          }),
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "login" }));
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/auth/exchange",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "same-origin",
+          body: JSON.stringify({ token: "next-tok" }),
+        }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "logout" }));
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/auth/logout",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "same-origin",
+        }),
+      );
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
 });
 
 describe("memory-only session (frozen contract 01 §4)", () => {

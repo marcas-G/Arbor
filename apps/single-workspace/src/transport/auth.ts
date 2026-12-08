@@ -152,14 +152,56 @@ export const parseAuthorizationHeader = (
  * authenticates as the configured single principal. Loopback + no
  * password = the local single-user form; the OS user + loopback isolation
  * is the security boundary there (same model as `opencode`). */
+const constantTimeEqualUtf8 = (a: string, b: string): boolean => {
+  const bufferA = Buffer.from(a, "utf8");
+  const bufferB = Buffer.from(b, "utf8");
+  return bufferA.length === bufferB.length && timingSafeEqual(bufferA, bufferB);
+};
+
 export const makeBasicAuthenticator = (options: {
   readonly username: string;
   readonly password: string;
   readonly principal?: Principal;
 }): AuthenticatorService => ({
   authenticate: (credential) => {
-    const parsed = parseAuthorizationHeader(credential?.token);
-    if (parsed === null || parsed.scheme !== "Basic") {
+    const rawToken = credential?.token;
+    if (
+      rawToken === undefined ||
+      rawToken.includes("\r") ||
+      rawToken.includes("\n") ||
+      rawToken.trim().length === 0
+    ) {
+      return Effect.fail({
+        _tag: "AuthenticationRejected",
+        reason: "missing-token",
+      });
+    }
+    const parsed = parseAuthorizationHeader(rawToken);
+    if (parsed === null) {
+      if (
+        rawToken === "Basic" ||
+        rawToken === "Bearer" ||
+        rawToken.startsWith("Basic ") ||
+        rawToken.startsWith("Basic\t") ||
+        rawToken.startsWith("Bearer ") ||
+        rawToken.startsWith("Bearer\t")
+      ) {
+        return Effect.fail({
+          _tag: "AuthenticationRejected",
+          reason: "missing-token",
+        });
+      }
+      if (constantTimeEqualUtf8(rawToken, options.password)) {
+        return Effect.succeed(
+          options.principal ?? (LOCAL_PRINCIPAL as Principal),
+        );
+      }
+      return Effect.fail({
+        _tag: "AuthenticationRejected",
+        reason: "unknown-token",
+      });
+    }
+    if (parsed.scheme !== "Basic") {
       return Effect.fail({
         _tag: "AuthenticationRejected",
         reason: "missing-token",
@@ -177,18 +219,9 @@ export const makeBasicAuthenticator = (options: {
     const separator = decoded.indexOf(":");
     const username = decoded.slice(0, separator);
     const password = decoded.slice(separator + 1);
-    // Constant-time comparison: a remote exposure of the Basic gate must
-    // not leak username/password bytes through response timing.
-    const safeEqual = (a: string, b: string): boolean => {
-      const bufferA = Buffer.from(a, "utf8");
-      const bufferB = Buffer.from(b, "utf8");
-      return (
-        bufferA.length === bufferB.length && timingSafeEqual(bufferA, bufferB)
-      );
-    };
     if (
-      safeEqual(username, options.username) &&
-      safeEqual(password, options.password)
+      constantTimeEqualUtf8(username, options.username) &&
+      constantTimeEqualUtf8(password, options.password)
     ) {
       return Effect.succeed(
         options.principal ?? (LOCAL_PRINCIPAL as Principal),

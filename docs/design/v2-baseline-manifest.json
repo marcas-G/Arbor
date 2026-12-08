@@ -1,8 +1,8 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
   "version": "2.0",
-  "decisionRecord": "docs/decisions/2026-12-08-drp-1-2-5-trust-token-git-bridge.md",
-  "decisionSha256": "6f53ae21e6512bdc1046738036a620162fe87184364854669f742b08c52f51e2",
+  "decisionRecord": "docs/decisions/2026-12-08-drp-6-httponly-session-cookie-and-auth-fix.md",
+  "decisionSha256": "ae1559eca2b805057f9ef9aef40896e53d1aeee360a76166509c89451190205f",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "139fc4acc02830acd8f3ab21805876ccb0131badffd5e3c211d18f6def5bc009"
+      "sha256": "04c82884d3288d96c53376a4dea9bada5d3e87783c6f4aaab0a7ad4b06471a86"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -54,7 +54,7 @@
     },
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
-      "sha256": "6112192d99c010c8e436242515f1ac331225b2789af1dc1b964c5b21322bf726"
+      "sha256": "58a1a275013163f653eed2dd2b3ac6f7de565e80c90494e6910ef1dc8fa9ac26"
     },
     {
       "path": "docs/design/implementation/domains/08-inter-workspace-protocol.md",

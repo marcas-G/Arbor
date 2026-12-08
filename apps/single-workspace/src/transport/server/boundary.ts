@@ -21,6 +21,7 @@ import {
   type V1TransportConfig,
 } from "../v1-transport-common.js";
 import type { WebSocketShell } from "../websocket.js";
+import type { SessionCookieStore } from "./session-cookie.js";
 import type { WebSocketGuardOptions } from "./websocket-upgrade.js";
 
 export interface WebTransportConfig extends V1TransportConfig {
@@ -37,6 +38,7 @@ export interface WebTransportConfig extends V1TransportConfig {
   readonly port?: number | undefined;
   readonly pollIntervalMs?: number | undefined;
   readonly webSocketGuards?: WebSocketGuardOptions | undefined;
+  readonly sessionCookieStore?: SessionCookieStore | undefined;
 }
 
 export interface WebTransportHandle {
@@ -50,6 +52,8 @@ export interface WebTransportHandle {
 }
 
 export const isApiPath = (path: string): boolean =>
+  path === "/auth/exchange" ||
+  path === "/auth/logout" ||
   path === "/api/v1" ||
   path.startsWith("/api/v1/") ||
   path === "/model-setup" ||

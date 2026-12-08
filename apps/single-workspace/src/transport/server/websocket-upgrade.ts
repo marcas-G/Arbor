@@ -87,9 +87,13 @@ export const attachWebSocketUpgradeHandler = (
       socket.destroy();
       return;
     }
+    const cookieSession = config.authenticatorConfigured
+      ? (config.sessionCookieStore?.resolve(request.headers.cookie) ?? null)
+      : null;
     if (
       allSockets.size >= maxConnections ||
       (config.authenticatorConfigured &&
+        cookieSession === null &&
         unauthenticatedSockets.size >= maxUnauthenticated)
     ) {
       socket.write(
@@ -107,11 +111,12 @@ export const attachWebSocketUpgradeHandler = (
       ws.on("pong", () => {
         options.wsAlive?.set(ws, true);
       });
-      let viewAuthenticated = !config.authenticatorConfigured;
+      let viewAuthenticated =
+        !config.authenticatorConfigured || cookieSession !== null;
       let authenticatedPrincipal: Principal | undefined =
         !config.authenticatorConfigured
           ? (LOCAL_PRINCIPAL as Principal)
-          : undefined;
+          : cookieSession?.principal;
       let connectionClosed = false;
       let firstViewAuthenticationInFlight = false;
       let connWindowStart = Date.now();
@@ -247,8 +252,13 @@ export const attachWebSocketUpgradeHandler = (
               ),
             );
           } else if (frame.kind === "command") {
+            const effectiveFrame =
+              cookieSession !== null &&
+              (frame.token === undefined || frame.token.trim() === "local")
+                ? { ...frame, token: cookieSession.credentialToken }
+                : frame;
             response = await Effect.runPromise(
-              config.webSocket.handleFrame(frame),
+              config.webSocket.handleFrame(effectiveFrame),
             );
             if (!viewAuthenticated && !response.ok && response.status === 401) {
               sendSafe(response);

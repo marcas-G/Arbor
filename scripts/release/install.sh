@@ -423,11 +423,15 @@ main() {
     if [[ $was_upgrade -eq 1 ]] && "${BIN_DIR}/arbor" sandbox status >/dev/null 2>&1; then
       log "Arbor Linux environment qualification is already configured; skipping setup."
     else
-      log "Running Arbor Linux environment qualification (arbor sandbox setup)..."
+      local -a setup_args=(sandbox setup)
+      if [[ $was_upgrade -eq 1 ]]; then
+        setup_args+=(--force)
+      fi
+      log "Running Arbor Linux environment qualification (arbor ${setup_args[*]})..."
       if [[ $NON_INTERACTIVE -eq 1 ]]; then
-        "${BIN_DIR}/arbor" sandbox setup </dev/null
+        "${BIN_DIR}/arbor" "${setup_args[@]}" </dev/null
       else
-        "${BIN_DIR}/arbor" sandbox setup
+        "${BIN_DIR}/arbor" "${setup_args[@]}"
       fi
     fi
   else

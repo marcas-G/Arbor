@@ -338,6 +338,24 @@ describe("foreground mode logging clarity", () => {
       const status = JSON.parse(out.join(""));
       assert.equal(status.running, true);
       assert.equal(status.mode, "foreground");
+
+      const textOut = [];
+      const textCode = await runStatusCli({
+        runtimeContext: ctx,
+        port,
+        url,
+        locale: "en",
+        json: false,
+        stdout: (s) => textOut.push(s),
+      });
+      assert.equal(textCode, EXIT_CODES.SUCCESS);
+      const rendered = textOut.join("");
+      assert.match(rendered, /Arbor is running/u);
+      assert.match(
+        rendered,
+        new RegExp(url.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"),
+      );
+      assert.match(rendered, new RegExp(String(process.pid), "u"));
     } finally {
       await new Promise((resolveClose) => server.close(resolveClose));
     }
@@ -368,7 +386,12 @@ describe("install.sh sandbox setup invocation", () => {
     mkdirSync(join(bundle, "runtime/bin"), { recursive: true });
     writeFileSync(
       join(bundle, "bin/arbor"),
-      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > "${argsLog}"\n`,
+      `#!/usr/bin/env bash
+if [[ "$1" == "sandbox" && "$2" == "status" ]]; then
+  exit 1
+fi
+printf '%s\\n' "$*" > "${argsLog}"
+`,
       { mode: 0o755 },
     );
     writeFileSync(join(bundle, "runtime/bin/node"), "#!/bin/sh\nexit 0\n", {
@@ -414,6 +437,27 @@ describe("install.sh sandbox setup invocation", () => {
     );
 
     assert.equal(readFileSync(argsLog, "utf8").trim(), "sandbox setup");
+
+    // Upgrade when `arbor sandbox status` reports drift -> invokes `sandbox setup --force`.
+    execFileSync(
+      "bash",
+      [
+        installShPath,
+        "--archive",
+        archive,
+        "--sha256",
+        sha256,
+        "--install-dir",
+        installDir,
+        "--bin-dir",
+        binDir,
+        "--non-interactive",
+        "--no-modify-path",
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+
+    assert.equal(readFileSync(argsLog, "utf8").trim(), "sandbox setup --force");
     chmodSync(join(installDir, "bin/arbor"), 0o755);
   });
 });

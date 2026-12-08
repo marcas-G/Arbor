@@ -40,6 +40,12 @@ import {
   streamConversationProgress,
 } from "./server/local-routes.js";
 import {
+  handleAuthExchangeRoute,
+  handleAuthLogoutRoute,
+  makeSessionCookieStore,
+  shouldFallbackToSessionCookie,
+} from "./server/session-cookie.js";
+import {
   attachWebSocketUpgradeHandler,
   MAX_WS_BUFFERED_BYTES,
 } from "./server/websocket-upgrade.js";
@@ -94,9 +100,11 @@ export const startWebTransport = async (
   const fanout = makeInvalidationFanout();
   const lastWatermark = { value: 0 };
   const sseResponses = new Set<ServerResponse>();
+  const sessionCookieStore = makeSessionCookieStore();
   const runtimeConfig: WebTransportConfig = {
     ...config,
     sseResponses,
+    sessionCookieStore,
   };
 
   const server = createServer((request, response) => {
@@ -158,6 +166,34 @@ export const startWebTransport = async (
             sendJson(response, 200, runtimeConfig.runtimeInfo);
           }
           return;
+        }
+
+        if (path === "/auth/exchange") {
+          await handleAuthExchangeRoute(
+            request,
+            response,
+            method,
+            runtimeConfig,
+            sessionCookieStore,
+          );
+          return;
+        }
+
+        if (path === "/auth/logout") {
+          handleAuthLogoutRoute(request, response, method, sessionCookieStore);
+          return;
+        }
+
+        if (
+          runtimeConfig.authenticatorConfigured &&
+          shouldFallbackToSessionCookie(request.headers.authorization)
+        ) {
+          const cookieSession = sessionCookieStore.resolve(
+            request.headers.cookie,
+          );
+          if (cookieSession !== null) {
+            request.headers.authorization = cookieSession.authorization;
+          }
         }
 
         if (path === "/model-setup") {
@@ -547,6 +583,7 @@ export const startWebTransport = async (
         }
       }
       sseResponses.clear();
+      sessionCookieStore.clear();
       stopAllSharedBackgroundProcesses();
       await new Promise<void>((resolveClosed) => {
         wss.close(() => {

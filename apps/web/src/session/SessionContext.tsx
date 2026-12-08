@@ -1,10 +1,9 @@
 /**
- * P13-007 session state: token/actor/projectId live in React memory ONLY
- * (frozen contract `01` §4 — no web storage, no cookies; the mechanical scan
- * lives in test/session.test.tsx). There is no principal lookup endpoint, so
- * the actor is explicit user input remembered in memory. Any transport that
- * reports a problem with category "unauthenticated" escalates here to drive
- * the global unauthorized gate (EC-4).
+ * P13-007 session state: in-memory React token/actor/projectId paired with
+ * server-set HttpOnly session exchange (DRP-6) so browser JS never reads or
+ * writes browser storage or cookies while reloads keep the authenticated
+ * session. Any transport problem with category "unauthenticated" escalates
+ * here to drive the global unauthorized gate (EC-4).
  */
 import type { Problem } from "@arbor/api-contracts";
 import type { ReactNode } from "react";
@@ -51,16 +50,50 @@ const stripBootstrapTokenFromLocation = (): void => {
   window.history.replaceState(null, "", nextUrl);
 };
 
+const postSessionCookieExchange = (candidateToken: string): void => {
+  const trimmed = candidateToken.trim();
+  if (trimmed.length === 0 || typeof fetch !== "function") return;
+  try {
+    void Promise.resolve(
+      fetch("/auth/exchange", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: trimmed }),
+      }),
+    ).catch(() => {});
+  } catch {
+    // Ignore transport unavailability when updating client session state.
+  }
+};
+
+const postSessionCookieLogout = (): void => {
+  if (typeof fetch !== "function") return;
+  try {
+    void Promise.resolve(
+      fetch("/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      }),
+    ).catch(() => {});
+  } catch {
+    // Ignore transport unavailability during client logout.
+  }
+};
+
 export function SessionProvider({
   children,
 }: {
   readonly children: ReactNode;
 }) {
-  // Local single-user form: capture any ephemeral CLI #token= fragment into
-  // React memory on boot (defaulting to "local" when absent so tests keep
-  // working), then strip it immediately via history.replaceState.
+  // Capture any ephemeral CLI #token= fragment into React memory on boot
+  // (defaulting to "local" when absent so tests keep working), strip it via
+  // history.replaceState, and exchange it for a server-set HttpOnly cookie.
+  const [initialBootstrapToken] = useState<string | null>(() =>
+    readBootstrapTokenFromLocationHash(),
+  );
   const [token, setToken] = useState<string | null>(
-    () => readBootstrapTokenFromLocationHash() ?? "local",
+    () => initialBootstrapToken ?? "local",
   );
   const [actor, setActor] = useState<string | null>("user:local");
   const [projectId, setProjectIdState] = useState<string | null>(null);
@@ -69,13 +102,17 @@ export function SessionProvider({
 
   useEffect(() => {
     stripBootstrapTokenFromLocation();
-  }, []);
+    if (initialBootstrapToken !== null) {
+      postSessionCookieExchange(initialBootstrapToken);
+    }
+  }, [initialBootstrapToken]);
 
   const setSession = useCallback(
     (nextToken: string, nextActor: string): void => {
       setToken(nextToken);
       setActor(nextActor);
       setUnauthenticatedProblem(null);
+      postSessionCookieExchange(nextToken);
     },
     [],
   );
@@ -83,6 +120,7 @@ export function SessionProvider({
   const clearSession = useCallback((): void => {
     setToken(null);
     setUnauthenticatedProblem(null);
+    postSessionCookieLogout();
   }, []);
 
   const setProjectId = useCallback((nextProjectId: string | null): void => {

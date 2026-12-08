@@ -629,4 +629,58 @@ describe("ModelSetupGate — non-blocking entry, first-install-only guide, and p
       within(dialog).getByLabelText(/I understand this model is Experimental/),
     ).toBeTruthy();
   });
+
+  it("allows loopback vLLM endpoints without an API key and surfaces server authentication errors", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/model-setup" && init?.method === "POST") {
+        return Promise.resolve(
+          json(
+            {
+              ok: false,
+              status: 401,
+              problem: {
+                code: "auth/unauthenticated",
+                category: "unauthenticated",
+                message: "本地会话已失效，请重新登录。",
+                correlationId: null,
+                retryDisposition: "non-retryable",
+                safeDetails: {},
+              },
+            },
+            401,
+          ),
+        );
+      }
+      return Promise.resolve(json({ configured: false }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    localStorage.setItem(MODEL_ONBOARDING_STORAGE_KEY, "1");
+    renderGate("zh-CN");
+    requestModelSetupDialog("manual");
+    const dialog = await screen.findByRole("dialog", {}, { timeout: 5000 });
+    fireEvent.change(within(dialog).getByLabelText("接口地址"), {
+      target: { value: "http://127.0.0.1:8000/v1" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("模型名称"), {
+      target: { value: "gpt-4.1" },
+    });
+    const apiKeyInput = within(dialog).getByLabelText(
+      "API Key",
+    ) as HTMLInputElement;
+    expect(apiKeyInput.required).toBe(false);
+    const ackCheckbox =
+      within(dialog).queryByLabelText(/我已知悉该模型属于实验性支持/);
+    if (ackCheckbox !== null) {
+      fireEvent.click(ackCheckbox);
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: "连接并保存" }));
+
+    const alert = await within(dialog).findByRole(
+      "alert",
+      {},
+      { timeout: 5000 },
+    );
+    expect(alert.textContent).toContain("本地会话已失效");
+  });
 });

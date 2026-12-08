@@ -1,3 +1,4 @@
+import type { Problem } from "@arbor/api-contracts";
 import type {
   ModelProtocolFamily,
   ProviderPresetId,
@@ -39,4 +40,68 @@ export const modelErrorKey: Readonly<Record<string, MessageKey>> = {
     "settings.modelServices.gate.localConfigurationRequired",
   "local-configuration-required":
     "settings.modelServices.gate.localConfigurationRequired",
+};
+
+export interface ModelSetupSubmitPayload {
+  readonly ok?: boolean;
+  readonly code?: string;
+  readonly message?: string;
+  readonly restarting?: boolean;
+  readonly problem?: Partial<Problem>;
+}
+
+export const resolveModelSetupFailure = (input: {
+  readonly status: number;
+  readonly body: ModelSetupSubmitPayload | null;
+  readonly extraMessageKeys: Readonly<Record<string, MessageKey>>;
+  readonly t: (key: MessageKey) => string;
+}): {
+  readonly unauthenticatedProblem?: Problem;
+  readonly message: string;
+} => {
+  const body = input.body ?? {};
+  const problem = body.problem;
+  if (input.status === 401 || problem?.category === "unauthenticated") {
+    const authMessage =
+      typeof problem?.message === "string" && problem.message.trim().length > 0
+        ? problem.message
+        : typeof body.message === "string" && body.message.trim().length > 0
+          ? body.message
+          : input.t("shell.modelSetup.errors.authenticationFailed");
+    return {
+      ...(problem?.code
+        ? {
+            unauthenticatedProblem: {
+              code: problem.code,
+              category: "unauthenticated",
+              message: authMessage,
+              correlationId: problem.correlationId ?? null,
+              retryDisposition: problem.retryDisposition ?? "non-retryable",
+              safeDetails: problem.safeDetails ?? {},
+            },
+          }
+        : {}),
+      message: authMessage,
+    };
+  }
+  const errorCode = body.code ?? problem?.code ?? "";
+  if (errorCode === "model-setup/invalid-provider-response") {
+    return {
+      message: input.t("settings.modelServices.gate.invalidProtocolResponse"),
+    };
+  }
+  const key = input.extraMessageKeys[errorCode];
+  if (key !== undefined) {
+    return { message: input.t(key) };
+  }
+  if (typeof body.message === "string" && body.message.trim().length > 0) {
+    return { message: body.message };
+  }
+  if (
+    typeof problem?.message === "string" &&
+    problem.message.trim().length > 0
+  ) {
+    return { message: problem.message };
+  }
+  return { message: input.t("shell.modelSetup.saveFailed") };
 };
