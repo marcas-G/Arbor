@@ -169,7 +169,7 @@ export const upsertDep = (
   return toDto(dep, defId, c.opts.manifest);
 };
 
-export const testDep = async (
+export const testDep = (
   c: ExternalServiceCtx,
   id: string | undefined,
   i: V1TestModelDeploymentInput = {},
@@ -213,7 +213,17 @@ export const testDep = async (
       : endpointChanged
         ? undefined
         : readSecret(saved?.secret);
-  const probe = await (c.opts.probeConnection ?? probeV1DeploymentConnection)(
+  const testedSavedInPlace =
+    id !== undefined &&
+    saved !== undefined &&
+    id !== "env-default" &&
+    i.protocolFamily === undefined &&
+    i.modelRef === undefined &&
+    i.endpoint === undefined &&
+    i.wireModelName === undefined &&
+    i.apiKey === undefined &&
+    i.reasoning === undefined;
+  return (c.opts.probeConnection ?? probeV1DeploymentConnection)(
     clean({
       deploymentId: id ?? saved?.deploymentId ?? "draft",
       protocolFamily: pf as V1ProviderProtocolFamily,
@@ -227,34 +237,25 @@ export const testDep = async (
       fetch: c.opts.fetch,
       manifest: c.opts.manifest,
     }),
-  );
-  const testedSavedInPlace =
-    id !== undefined &&
-    saved !== undefined &&
-    id !== "env-default" &&
-    i.protocolFamily === undefined &&
-    i.modelRef === undefined &&
-    i.endpoint === undefined &&
-    i.wireModelName === undefined &&
-    i.apiKey === undefined &&
-    i.reasoning === undefined;
-  if (testedSavedInPlace) {
-    const latest = readState(
-      c.configPath,
-      c.servicesPath,
-      c.legacyServicesPath,
-    );
-    if (latest.deployments.some((d) => d.deploymentId === id)) {
-      const nextStatus: "ok" | "failed" = probe.ok ? "ok" : "failed";
-      saveConfigState(c, {
-        ...latest,
-        deployments: latest.deployments.map((d) =>
-          d.deploymentId === id ? { ...d, lastCheckStatus: nextStatus } : d,
-        ),
-      });
+  ).then((probe) => {
+    if (testedSavedInPlace) {
+      const latest = readState(
+        c.configPath,
+        c.servicesPath,
+        c.legacyServicesPath,
+      );
+      if (latest.deployments.some((d) => d.deploymentId === id)) {
+        const nextStatus: "ok" | "failed" = probe.ok ? "ok" : "failed";
+        saveConfigState(c, {
+          ...latest,
+          deployments: latest.deployments.map((d) =>
+            d.deploymentId === id ? { ...d, lastCheckStatus: nextStatus } : d,
+          ),
+        });
+      }
     }
-  }
-  return probe;
+    return probe;
+  });
 };
 
 const defaultWsEndpoint = (
