@@ -75,11 +75,11 @@ export const queryGlobalSearch = async (
           readonly created_at: string;
         }>(
           options?.projectId !== undefined
-            ? "SELECT message_id, project_id, workspace_id, body, created_at FROM human_messages WHERE project_id = ? AND body LIKE ? ESCAPE '\\' LIMIT ?"
-            : "SELECT message_id, project_id, workspace_id, body, created_at FROM human_messages WHERE body LIKE ? ESCAPE '\\' LIMIT ?",
+            ? "SELECT message_id, project_id, root_workspace_id AS workspace_id, COALESCE(response_body, '') AS body, created_at FROM human_messages WHERE project_id = ? AND (response_body LIKE ? ESCAPE '\\' OR message_id LIKE ? ESCAPE '\\') LIMIT ?"
+            : "SELECT message_id, project_id, root_workspace_id AS workspace_id, COALESCE(response_body, '') AS body, created_at FROM human_messages WHERE response_body LIKE ? ESCAPE '\\' OR message_id LIKE ? ESCAPE '\\' LIMIT ?",
           options?.projectId !== undefined
-            ? [options.projectId, like, limit]
-            : [like, limit],
+            ? [options.projectId, like, like, limit]
+            : [like, like, limit],
         );
         return {
           projects: projectsRows,

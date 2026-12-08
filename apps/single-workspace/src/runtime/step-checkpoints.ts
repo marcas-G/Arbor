@@ -80,6 +80,9 @@ const hasSymlinkComponent = (rootReal: string, targetPath: string): boolean => {
   return false;
 };
 
+const MAX_CHECKPOINT_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_RETAINED_CHECKPOINTS = 64;
+
 const readContainedRegularFile = (
   rootReal: string,
   fullPath: string,
@@ -94,7 +97,7 @@ const readContainedRegularFile = (
     );
     try {
       const stat = fstatSync(fd);
-      if (!stat.isFile()) return null;
+      if (!stat.isFile() || stat.size > MAX_CHECKPOINT_FILE_BYTES) return null;
       return readFileSync(fd);
     } finally {
       closeSync(fd);
@@ -181,6 +184,11 @@ export const makeWorkspaceCheckpointAndBridgeManager =
           files: snapshots.map((s) => s.relativePath),
         };
         checkpoints.set(checkpointId, { dto, snapshots });
+        while (checkpoints.size > MAX_RETAINED_CHECKPOINTS) {
+          const oldestKey = checkpoints.keys().next().value;
+          if (oldestKey === undefined) break;
+          checkpoints.delete(oldestKey);
+        }
         return dto;
       },
 

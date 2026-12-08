@@ -324,7 +324,7 @@ describe("M3B Transport WS, SSE & Preview Hardening Regression Suite", () => {
           return Effect.succeed([
             {
               human_principal: "user:local",
-              job_status: "Settled",
+              job_status: "Answered",
               execution_id: "exe_done",
             },
           ]);

@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   ModelRoutingConfigDto,
@@ -57,7 +64,7 @@ export const makeModelRoutingStore = (
   return {
     read,
     save: (next) => {
-      mkdirSync(dirname(filePath), { recursive: true });
+      mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
       const normalized: ModelRoutingConfigDto = {
         roleBindings: next.roleBindings ?? {},
         ...(typeof next.apiKeyHelperCommand === "string" &&
@@ -67,10 +74,12 @@ export const makeModelRoutingStore = (
         ollamaBaseUrl:
           next.ollamaBaseUrl?.trim() || DEFAULT_ROUTING_CONFIG.ollamaBaseUrl,
       };
-      writeFileSync(filePath, `${JSON.stringify(normalized, null, 2)}\n`, {
+      const tmp = `${filePath}.tmp.${randomUUID()}`;
+      writeFileSync(tmp, `${JSON.stringify(normalized, null, 2)}\n`, {
         encoding: "utf8",
         mode: 0o600,
       });
+      renameSync(tmp, filePath);
       return normalized;
     },
     resolveModelForRole: (role, fallbackModelRef) => {

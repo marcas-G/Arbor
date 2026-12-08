@@ -351,7 +351,14 @@ export const runConfigCli = ({
           }
         }
       }
-      const cfgPerm = checkMode(runtimeContext.configFile, 0o022, false);
+      const hasInlineSecret = deps.some(
+        (dep) => dep?.secret?.kind === "inline",
+      );
+      const cfgPerm = checkMode(
+        runtimeContext.configFile,
+        hasInlineSecret ? 0o077 : 0o022,
+        false,
+      );
       if (!cfgPerm.ok) {
         issues.push({
           field: "configFile.mode",

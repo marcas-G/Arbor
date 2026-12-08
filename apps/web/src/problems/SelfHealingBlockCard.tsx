@@ -1,3 +1,4 @@
+import type { Problem } from "@arbor/api-contracts";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useRef, useState } from "react";
 import { requestModelSetupDialog } from "../api/modelConfigurationEvents.js";
@@ -133,7 +134,7 @@ export function SelfHealingBlockCard({
         });
         let parsed: {
           readonly ok?: boolean;
-          readonly problem?: { readonly category?: string };
+          readonly problem?: Problem;
           readonly body?: {
             readonly sandboxStatus?: string;
             readonly processExecutionMode?: string;
@@ -142,7 +143,7 @@ export function SelfHealingBlockCard({
         try {
           parsed = (await response.json()) as {
             readonly ok?: boolean;
-            readonly problem?: { readonly category?: string };
+            readonly problem?: Problem;
             readonly body?: {
               readonly sandboxStatus?: string;
               readonly processExecutionMode?: string;
@@ -155,7 +156,20 @@ export function SelfHealingBlockCard({
           response.status === 401 ||
           parsed?.problem?.category === "unauthenticated"
         ) {
-          session?.reportUnauthenticated(parsed?.problem as never);
+          session?.reportUnauthenticated(
+            parsed?.problem &&
+              typeof parsed.problem.code === "string" &&
+              typeof parsed.problem.message === "string"
+              ? parsed.problem
+              : {
+                  code: "auth/unauthenticated",
+                  category: "unauthenticated",
+                  retryDisposition: "non-retryable",
+                  correlationId: "",
+                  message: "Authentication required",
+                  safeDetails: {},
+                },
+          );
           setReprobing(false);
           return;
         }

@@ -35,12 +35,16 @@ export const uploadWorkspaceAttachment = async (
   },
   token?: string | null,
 ): Promise<UploadedAttachmentDto | null> => {
-  const response = await fetch("/host-workspace/attachments/upload", {
-    method: "POST",
-    headers: headersOf(token, true),
-    body: JSON.stringify(input),
-  });
-  return unwrap<UploadedAttachmentDto>(response);
+  try {
+    const response = await fetch("/host-workspace/attachments/upload", {
+      method: "POST",
+      headers: headersOf(token, true),
+      body: JSON.stringify(input),
+    });
+    return unwrap<UploadedAttachmentDto>(response);
+  } catch {
+    return null;
+  }
 };
 
 export const fetchWorkspaceFileTree = async (
@@ -49,12 +53,19 @@ export const fetchWorkspaceFileTree = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<WorkspaceFileTreeResponse | null> => {
-  const qs = new URLSearchParams({ workspaceId, path });
-  const response = await fetch(`/host-workspace/files/tree?${qs.toString()}`, {
-    headers: headersOf(token),
-    ...(signal !== undefined ? { signal } : {}),
-  });
-  return unwrap<WorkspaceFileTreeResponse>(response);
+  try {
+    const qs = new URLSearchParams({ workspaceId, path });
+    const response = await fetch(
+      `/host-workspace/files/tree?${qs.toString()}`,
+      {
+        headers: headersOf(token),
+        ...(signal !== undefined ? { signal } : {}),
+      },
+    );
+    return unwrap<WorkspaceFileTreeResponse>(response);
+  } catch {
+    return null;
+  }
 };
 
 export const readWorkspaceFileApi = async (
@@ -63,12 +74,19 @@ export const readWorkspaceFileApi = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<WorkspaceFileReadResponse | null> => {
-  const qs = new URLSearchParams({ workspaceId, path });
-  const response = await fetch(`/host-workspace/files/read?${qs.toString()}`, {
-    headers: headersOf(token),
-    ...(signal !== undefined ? { signal } : {}),
-  });
-  return unwrap<WorkspaceFileReadResponse>(response);
+  try {
+    const qs = new URLSearchParams({ workspaceId, path });
+    const response = await fetch(
+      `/host-workspace/files/read?${qs.toString()}`,
+      {
+        headers: headersOf(token),
+        ...(signal !== undefined ? { signal } : {}),
+      },
+    );
+    return unwrap<WorkspaceFileReadResponse>(response);
+  } catch {
+    return null;
+  }
 };
 
 export const writeWorkspaceFileApi = async (
@@ -77,12 +95,44 @@ export const writeWorkspaceFileApi = async (
   content: string,
   token?: string | null,
 ): Promise<boolean> => {
-  const response = await fetch("/host-workspace/files/write", {
-    method: "POST",
-    headers: headersOf(token, true),
-    body: JSON.stringify({ workspaceId, path, content }),
-  });
-  return response.ok;
+  try {
+    const response = await fetch("/host-workspace/files/write", {
+      method: "POST",
+      headers: headersOf(token, true),
+      body: JSON.stringify({ workspaceId, path, content }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+};
+
+export const downloadWorkspaceBinary = async (
+  url: string,
+  fallbackFilename: string,
+  token?: string | null,
+): Promise<boolean> => {
+  try {
+    const response = await fetch(url, {
+      headers: headersOf(token),
+    });
+    if (!response.ok) return false;
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = fallbackFilename;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 export const buildWorkspaceFileDownloadUrl = (

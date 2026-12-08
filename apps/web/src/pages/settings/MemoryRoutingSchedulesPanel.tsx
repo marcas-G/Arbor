@@ -1,7 +1,6 @@
 import type {
   ConfigMigrationResultDto,
   CronScheduleRuleDto,
-  EvalBenchmarkScorecardDto,
   ModelRoutingConfigDto,
   ModelRoutingRole,
   OllamaModelInfoDto,
@@ -13,7 +12,6 @@ import {
   fetchCronSchedules,
   fetchModelRouting,
   fetchProjectMemories,
-  runEvalBenchmarksApi,
   runExternalConfigMigration,
   saveCronSchedule,
   saveModelRouting,
@@ -49,9 +47,11 @@ const ROLE_LABELS_EN: Readonly<Record<ModelRoutingRole, string>> = {
 
 export function MemoryRoutingSchedulesPanel({
   token,
+  workspaceId,
   defaultExpanded = false,
 }: {
   readonly token?: string | null;
+  readonly workspaceId?: string | null | undefined;
   readonly defaultExpanded?: boolean | undefined;
 }) {
   const { locale, t } = useI18n();
@@ -80,8 +80,6 @@ export function MemoryRoutingSchedulesPanel({
   >([]);
   const [cronExpr, setCronExpr] = useState("0 9 * * 1-5");
   const [cronPrompt, setCronPrompt] = useState("");
-  const [evalScorecard, setEvalScorecard] =
-    useState<EvalBenchmarkScorecardDto | null>(null);
 
   useEffect(() => {
     if (!expanded) return;
@@ -111,9 +109,11 @@ export function MemoryRoutingSchedulesPanel({
       },
       token,
     );
-    setMemories(next);
-    setMemTitle("");
-    setMemContent("");
+    if (next !== null) {
+      setMemories(next);
+      setMemTitle("");
+      setMemContent("");
+    }
   };
 
   const handleDiscoverOllama = async (): Promise<void> => {
@@ -131,8 +131,11 @@ export function MemoryRoutingSchedulesPanel({
   };
 
   const persistRouting = async (next: ModelRoutingConfigDto): Promise<void> => {
-    await saveModelRouting(next, token);
-    setRoutingSavedHint(true);
+    const saved = await saveModelRouting(next, token);
+    if (saved !== null) {
+      setRouting(saved);
+      setRoutingSavedHint(true);
+    }
   };
 
   const handleSaveSchedule = async (): Promise<void> => {
@@ -140,14 +143,16 @@ export function MemoryRoutingSchedulesPanel({
     const next = await saveCronSchedule(
       {
         name: cronPrompt.trim().slice(0, 32),
-        workspaceId: "root",
+        workspaceId: workspaceId?.trim() || "root",
         cronExpression: cronExpr,
         prompt: cronPrompt.trim(),
       },
       token,
     );
-    setSchedules(next);
-    setCronPrompt("");
+    if (next !== null) {
+      setSchedules(next);
+      setCronPrompt("");
+    }
   };
 
   return (
@@ -307,18 +312,9 @@ export function MemoryRoutingSchedulesPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="m-0 font-sans text-small font-semibold text-foreground">
                 {isEn
-                  ? `Scheduled Jobs (${schedules.length}) & Benchmarks`
-                  : `周期任务 (${schedules.length}) 与基准评测`}
+                  ? `Scheduled Jobs (${schedules.length})`
+                  : `周期任务 (${schedules.length})`}
               </h3>
-              <Button
-                type="button"
-                variant="quiet"
-                onClick={() =>
-                  void runEvalBenchmarksApi(token).then(setEvalScorecard)
-                }
-              >
-                {isEn ? "Run benchmark" : "运行基准评测"}
-              </Button>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[9rem_1fr_auto]">
               <Input
@@ -347,10 +343,22 @@ export function MemoryRoutingSchedulesPanel({
                 {isEn ? "Add schedule" : "添加定时任务"}
               </Button>
             </div>
-            {evalScorecard !== null ? (
-              <pre className="m-0 max-h-40 overflow-auto rounded-lg bg-surface-subtle p-3 font-mono text-caption text-foreground">
-                {evalScorecard.markdownSummary}
-              </pre>
+            {schedules.length > 0 ? (
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                {schedules.map((s) => (
+                  <li
+                    key={s.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-solid border-border/60 bg-surface-subtle px-2.5 py-2 text-caption"
+                  >
+                    <span className="truncate font-medium text-foreground">
+                      {s.name}
+                    </span>
+                    <span className="shrink-0 font-mono text-muted-foreground">
+                      {s.cronExpression}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </div>
         </div>

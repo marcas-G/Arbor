@@ -1,5 +1,9 @@
 import type { TranscriptRes, ViewRequestMap } from "@arbor/api-contracts";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
   fetchHostModelsConfig,
@@ -121,11 +125,14 @@ export function StudioStreamPane({
   });
   const cachedHostModels = hostModelsQuery.data;
 
+  const queryClient = useQueryClient();
   useEffect(() => {
     return subscribeModelConfigured(() => {
-      void hostModelsQuery.refetch();
+      void queryClient.invalidateQueries({
+        queryKey: ["host-config", "models"],
+      });
     });
-  }, [hostModelsQuery]);
+  }, [queryClient]);
 
   const showContextualHeader =
     (isChildStream && activeNode !== undefined) || subMode === "transcript";

@@ -122,14 +122,14 @@ const requireLocalPost = (
 
 const mapDep = (d: V1ModelDeploymentDto) => ({
   deploymentId: d.deploymentId,
-  label: null,
+  label: d.label ?? null,
   protocol: TO_FRONTEND[d.protocolFamily],
   endpoint: d.endpoint.trim() || DEFAULT_ENDPOINT[d.protocolFamily],
   model: d.wireModelName ?? d.modelRef,
   isDefault: d.isDefault,
   qualification: d.qualificationBadge,
   hasConfiguredKey: d.secretConfigured,
-  lastCheckStatus: "untested" as const,
+  lastCheckStatus: d.lastCheckStatus ?? ("untested" as const),
 });
 
 const handleModelsPost = async (
@@ -162,6 +162,12 @@ const handleModelsPost = async (
           : null;
       const endpoint = trimStr(body?.endpoint);
       const model = trimStr(body?.model);
+      const label =
+        body?.label === null
+          ? null
+          : typeof body?.label === "string"
+            ? body.label.trim()
+            : undefined;
       const apiKey = trimStr(body?.apiKey) || undefined;
       const depId = trimStr(body?.deploymentId) || undefined;
       const setAsDefault = body?.setAsDefault === true;
@@ -175,6 +181,7 @@ const handleModelsPost = async (
         modelRef: MODEL_REF[pf],
         endpoint,
         wireModelName: model,
+        ...(label !== undefined ? { label } : {}),
         ...(apiKey !== undefined ? { apiKey } : {}),
         setAsDefault,
       };

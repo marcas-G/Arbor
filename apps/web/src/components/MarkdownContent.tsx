@@ -228,12 +228,7 @@ const MARKDOWN_COMPONENTS: Components = {
         firstChild.props.className ?? "",
       );
       const language = (langMatch?.[1] ?? "").toLowerCase();
-      if (
-        language === "mermaid" ||
-        language === "html" ||
-        language === "svg" ||
-        language === "math"
-      ) {
+      if (language === "html" || language === "svg") {
         return (
           <RichArtifactPreview
             key={`${language}:${rawCode}`}

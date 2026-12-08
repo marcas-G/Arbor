@@ -54,6 +54,9 @@ const isLoopbackEndpoint = (endpoint: string): boolean => {
   }
 };
 
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 const readErrorBody = async (
   response: GeminiFetchResponse,
 ): Promise<unknown> => {
@@ -62,7 +65,13 @@ const readErrorBody = async (
   }
   if (typeof response.text === "function") {
     const raw = await response.text().catch(() => undefined);
-    if (raw === undefined || raw.length === 0) return undefined;
+    if (
+      raw === undefined ||
+      raw.length === 0 ||
+      raw.length > MAX_ERROR_BODY_BYTES
+    ) {
+      return undefined;
+    }
     try {
       return JSON.parse(raw) as unknown;
     } catch {
@@ -73,9 +82,17 @@ const readErrorBody = async (
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let raw = "";
+  let totalBytes = 0;
   try {
     while (true) {
       const read = await reader.read();
+      if (read.value !== undefined) {
+        totalBytes += read.value.byteLength;
+        if (totalBytes > MAX_ERROR_BODY_BYTES) {
+          void reader.cancel().catch(() => undefined);
+          return undefined;
+        }
+      }
       raw += decoder.decode(read.value, { stream: !read.done });
       if (read.done) break;
     }
@@ -139,12 +156,20 @@ export const GeminiGenerateContentFetchClient = (
     ) {
       throw new GeminiSdkError(408, "turn_deadline", "TurnDeadline");
     }
-    const deadlineMs = Math.max(1, deadlineEpochMs - Date.now());
     let deadlineTimedOut = false;
-    const timeout = setTimeout(() => {
-      deadlineTimedOut = true;
-      controller.abort();
-    }, deadlineMs);
+    const timeout = Number.isFinite(deadlineEpochMs)
+      ? setTimeout(
+          () => {
+            deadlineTimedOut = true;
+            controller.abort();
+          },
+          Math.min(
+            Math.max(1, deadlineEpochMs - Date.now()),
+            MAX_TIMER_DELAY_MS,
+          ),
+        )
+      : undefined;
+    timeout?.unref?.();
     const relayAbort = () => controller.abort();
     context.cancellationSignal.addEventListener("abort", relayAbort, {
       once: true,
@@ -214,7 +239,7 @@ export const GeminiGenerateContentFetchClient = (
         throw error;
       }
     } finally {
-      clearTimeout(timeout);
+      if (timeout !== undefined) clearTimeout(timeout);
       context.cancellationSignal.removeEventListener("abort", relayAbort);
     }
   },

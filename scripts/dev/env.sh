@@ -12,7 +12,7 @@
 #   arbor pnpm check
 #   arbor-shell        # interactive shell inside the container
 
-ARBOR_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ARBOR_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARBOR_IMAGE="${ARBOR_IMAGE:-arbor-node24:24.21.0}"
 ARBOR_PNPM_STORE="${ARBOR_PNPM_STORE:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm/store}"
 

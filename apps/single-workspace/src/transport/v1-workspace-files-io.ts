@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -9,6 +9,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   writeFileSync,
@@ -219,6 +220,40 @@ export const readBoundedRegularFile = (
   }
 };
 
+const readViewerSlice = (
+  targetPath: string,
+): { readonly bytes: Buffer; readonly byteSize: number } | null => {
+  let fd: number;
+  try {
+    fd = openSync(
+      targetPath,
+      constants.O_RDONLY |
+        (constants.O_NONBLOCK ?? 0) |
+        (constants.O_NOFOLLOW ?? 0),
+    );
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return null;
+    const limit = Math.min(stat.size, MAX_VIEWER_BYTES);
+    const buf = Buffer.allocUnsafe(limit);
+    let offset = 0;
+    while (offset < limit) {
+      const readNow = readSync(fd, buf, offset, limit - offset, offset);
+      if (readNow === 0) break;
+      offset += readNow;
+    }
+    return {
+      bytes: offset === buf.byteLength ? buf : buf.subarray(0, offset),
+      byteSize: stat.size,
+    };
+  } finally {
+    closeSync(fd);
+  }
+};
+
 export const readWorkspaceFileForViewer = (
   workspaceId: string,
   workspaceRoot: string,
@@ -244,16 +279,14 @@ export const readWorkspaceFileForViewer = (
   const relReal = relative(rootReal, targetReal).replaceAll("\\", "/");
   if (isForbiddenPathSegment(relReal)) return null;
 
-  const read = readBoundedRegularFile(targetReal);
+  const read = readViewerSlice(targetReal);
   if (read === null) return null;
   const ext = extname(targetReal).toLowerCase();
   const mediaType = MIME_BY_EXT[ext] ?? "text/plain; charset=utf-8";
   const isBinary =
     mediaType.startsWith("image/") || mediaType === "application/pdf";
   const truncated = read.byteSize > MAX_VIEWER_BYTES;
-  const slice = truncated
-    ? read.bytes.subarray(0, MAX_VIEWER_BYTES)
-    : read.bytes;
+  const slice = read.bytes;
   return {
     workspaceId,
     path: relReal,
@@ -291,7 +324,7 @@ export const storeUploadedAttachment = (
   mkdirSync(blobDir, { recursive: true, mode: 0o700 });
   const target = join(blobDir, sha);
   if (!existsSync(target)) {
-    const tmp = `${target}.tmp.${process.pid}.${Date.now()}`;
+    const tmp = `${target}.tmp.${randomUUID()}`;
     writeFileSync(tmp, bytes, { mode: 0o600 });
     renameSync(tmp, target);
   }

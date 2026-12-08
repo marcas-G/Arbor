@@ -1,13 +1,17 @@
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
   existsSync,
   fstatSync,
-  ftruncateSync,
+  fsyncSync,
   lstatSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -270,27 +274,18 @@ export const handleFilesWrite = async (
     );
     return true;
   }
-  const safeTarget = join(parentReal, basename(target));
+  const targetName = basename(target);
+  const safeTarget = join(parentReal, targetName);
+  const tempTarget = join(parentReal, `.arbor-write-${randomUUID()}`);
+  let fd: number | undefined;
   try {
-    const fd = openSync(
-      safeTarget,
-      constants.O_WRONLY |
-        constants.O_CREAT |
-        (constants.O_NOFOLLOW ?? 0) |
-        (constants.O_NONBLOCK ?? 0),
-      0o644,
+    const existingEntry = readdirSync(parentReal, { withFileTypes: true }).find(
+      (entry) => entry.name === targetName,
     );
-    let written = false;
-    try {
-      if (fstatSync(fd).isFile()) {
-        ftruncateSync(fd, 0);
-        writeFileSync(fd, body.content, "utf8");
-        written = true;
-      }
-    } finally {
-      closeSync(fd);
-    }
-    if (!written) {
+    if (
+      existingEntry !== undefined &&
+      (existingEntry.isSymbolicLink() || !existingEntry.isFile())
+    ) {
       sendProblem(
         response,
         makeProblem(
@@ -301,7 +296,33 @@ export const handleFilesWrite = async (
       );
       return true;
     }
+    fd = openSync(
+      tempTarget,
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        constants.O_EXCL |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
+      0o644,
+    );
+    writeFileSync(fd, body.content, "utf8");
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(tempTarget, safeTarget);
   } catch {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Best-effort descriptor cleanup.
+      }
+    }
+    try {
+      unlinkSync(tempTarget);
+    } catch {
+      // Temp file was not created or already renamed.
+    }
     sendProblem(
       response,
       makeProblem(

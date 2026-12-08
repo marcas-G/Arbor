@@ -336,15 +336,20 @@ export const stopDaemonProcess = async ({
   daemon,
 }) => {
   const { record } = readDaemonPidRecord(runtimeContext, port);
+  const expectedFingerprint = databaseFingerprint(runtimeContext.databaseFile);
   const info = await readRuntime(url, runtimeContext.databaseFile);
   if (info === null) {
-    removeDaemonPidFiles(runtimeContext, port);
-    return { stopped: true, wasRunning: false };
-  }
-  if (
+    const aliveHungManaged =
+      record !== null &&
+      record.databaseFingerprint === expectedFingerprint &&
+      matchesManagedProcess(record, null, daemon);
+    if (!aliveHungManaged) {
+      removeDaemonPidFiles(runtimeContext, port);
+      return { stopped: true, wasRunning: false };
+    }
+  } else if (
     record === null ||
-    record.databaseFingerprint !==
-      databaseFingerprint(runtimeContext.databaseFile) ||
+    record.databaseFingerprint !== expectedFingerprint ||
     !matchesManagedProcess(record, info, daemon)
   ) {
     return { stopped: false, wasRunning: true, unmanaged: true };

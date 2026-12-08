@@ -160,27 +160,26 @@ const handleMcpCollectionRoute = async (
 ): Promise<boolean> => {
   if (method === "GET") {
     const servers = mcpStore.read();
-    const discoveredTools: McpToolDescriptorDto[] = [];
-    for (const srv of servers) {
-      if (
-        !srv.enabled ||
-        (srv.transport !== "streamable-http" && srv.transport !== "sse") ||
-        !(await isSafeMcpHttpUrlWithDns(srv.url, {
-          resolveHost: config.resolveMcpHost,
-          requireResolvedAddress: true,
-        }))
-      ) {
-        continue;
-      }
-      try {
+    const probeResults = await Promise.allSettled(
+      servers.map(async (srv) => {
+        if (
+          !srv.enabled ||
+          (srv.transport !== "streamable-http" && srv.transport !== "sse") ||
+          !(await isSafeMcpHttpUrlWithDns(srv.url, {
+            resolveHost: config.resolveMcpHost,
+            requireResolvedAddress: true,
+          }))
+        ) {
+          return [];
+        }
         const session = new McpClientSession(
           srv.id,
           makeStreamableHttpMcpTransport({ url: srv.url as string }),
         );
         const tools = await session.listTools(AbortSignal.timeout(3000));
-        for (const t of tools) {
+        return tools.map((t): McpToolDescriptorDto => {
           const c = classifyMcpToolSemantics(t);
-          discoveredTools.push({
+          return {
             serverId: srv.id,
             name: t.name,
             qualifiedName: sanitizeMcpQualifiedName(srv.id, t.name),
@@ -191,10 +190,14 @@ const handleMcpCollectionRoute = async (
             ...(t._meta?.ui?.resourceUri !== undefined
               ? { uiResourceUri: t._meta.ui.resourceUri }
               : {}),
-          });
-        }
-      } catch {
-        // keep server listed even if currently offline
+          };
+        });
+      }),
+    );
+    const discoveredTools: McpToolDescriptorDto[] = [];
+    for (const outcome of probeResults) {
+      if (outcome.status === "fulfilled") {
+        discoveredTools.push(...outcome.value);
       }
     }
     sendJson(response, 200, {

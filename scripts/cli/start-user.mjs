@@ -184,7 +184,21 @@ const schemaOperator = resolve(
   "dist",
   "schema-upgrade.js",
 );
-const url = `http://127.0.0.1:${port}/`;
+const buildProbeUrl = (rawHost, port) => {
+  const trimmed = typeof rawHost === "string" ? rawHost.trim() : "";
+  const host =
+    trimmed.length === 0 || trimmed === "0.0.0.0"
+      ? "127.0.0.1"
+      : trimmed === "::" || trimmed === "[::]"
+        ? "::1"
+        : trimmed.startsWith("[") && trimmed.endsWith("]")
+          ? trimmed.slice(1, -1)
+          : trimmed;
+  const formattedHost = host.includes(":") ? `[${host}]` : host;
+  return `http://${formattedHost}:${port}/`;
+};
+
+const url = buildProbeUrl(process.env.ARBOR_HTTP_HOST, port);
 const pnpm = "pnpm";
 const daemonFiles = resolveDaemonFiles(runtimeContext, port);
 
@@ -725,8 +739,14 @@ const run = async () => {
     return EXIT_CODES.RUNTIME_ERROR;
   }
   if (command === "restart") {
+    const { record } = readDaemonPidRecord(runtimeContext, port);
     const info = await isRunning();
-    if (info !== null) {
+    const shouldStop =
+      info !== null ||
+      (record !== null &&
+        record.databaseFingerprint === databaseFingerprint(databaseFile) &&
+        matchesManagedProcess(record, null, daemon));
+    if (shouldStop) {
       const stopped = await stopManagedDaemon();
       if (!stopped) {
         const msg =

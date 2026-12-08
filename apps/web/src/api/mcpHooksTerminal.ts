@@ -195,14 +195,14 @@ export const stopBackgroundProcess = async (
   workspaceId: string,
   processId: string,
   token?: string | null,
-): Promise<ReadonlyArray<BackgroundProcessDto>> => {
+): Promise<ReadonlyArray<BackgroundProcessDto> | null> => {
   try {
     const res = await fetch("/host-workspace/background-processes", {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify({ workspaceId, action: "stop", processId }),
     });
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const json = (await res.json()) as {
       readonly ok?: boolean;
       readonly body?: {
@@ -211,9 +211,9 @@ export const stopBackgroundProcess = async (
     };
     return json.ok === true && Array.isArray(json.body?.processes)
       ? json.body.processes
-      : [];
+      : null;
   } catch {
-    return [];
+    return null;
   }
 };
 

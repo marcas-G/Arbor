@@ -95,6 +95,9 @@ const stringField = (value: unknown, key: string): string | undefined => {
   return typeof field === "string" ? field : undefined;
 };
 
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 const readJsonErrorPayload = async (
   response: AnthropicFetchResponse,
 ): Promise<unknown> => {
@@ -103,15 +106,27 @@ const readJsonErrorPayload = async (
   }
   let text: string | undefined;
   if (typeof response.text === "function") {
-    text = await response.text().catch(() => undefined);
+    const rawText = await response.text().catch(() => undefined);
+    text =
+      rawText !== undefined && rawText.length > MAX_ERROR_BODY_BYTES
+        ? rawText.slice(0, MAX_ERROR_BODY_BYTES)
+        : rawText;
   } else if (response.body !== null && response.body !== undefined) {
     const decoder = new TextDecoder();
     let raw = "";
+    let totalBytes = 0;
     try {
       const reader = response.body.getReader();
       try {
         while (true) {
           const read = await reader.read();
+          if (read.value !== undefined) {
+            totalBytes += read.value.byteLength;
+            if (totalBytes > MAX_ERROR_BODY_BYTES) {
+              void reader.cancel().catch(() => undefined);
+              break;
+            }
+          }
           raw += decoder.decode(read.value, { stream: !read.done });
           if (read.done) break;
         }
@@ -225,12 +240,20 @@ export const AnthropicMessagesFetchClient = (
     ) {
       throw new AnthropicSdkError(408, "turn_deadline", "TurnDeadline");
     }
-    const deadlineMs = Math.max(1, deadlineEpochMs - Date.now());
     let deadlineTimedOut = false;
-    const timeout = setTimeout(() => {
-      deadlineTimedOut = true;
-      controller.abort();
-    }, deadlineMs);
+    const timeout = Number.isFinite(deadlineEpochMs)
+      ? setTimeout(
+          () => {
+            deadlineTimedOut = true;
+            controller.abort();
+          },
+          Math.min(
+            Math.max(1, deadlineEpochMs - Date.now()),
+            MAX_TIMER_DELAY_MS,
+          ),
+        )
+      : undefined;
+    timeout?.unref?.();
     const relayAbort = () => controller.abort();
     context.cancellationSignal.addEventListener("abort", relayAbort, {
       once: true,
@@ -302,7 +325,7 @@ export const AnthropicMessagesFetchClient = (
         throw error;
       }
     } finally {
-      clearTimeout(timeout);
+      if (timeout !== undefined) clearTimeout(timeout);
       context.cancellationSignal.removeEventListener("abort", relayAbort);
     }
   },
