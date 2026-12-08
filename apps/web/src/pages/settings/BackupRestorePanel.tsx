@@ -136,8 +136,8 @@ export function BackupRestorePanel() {
   );
   const offlineBlobCli =
     selectedBackupForCli === undefined
-      ? 'arbor restore-blobs --from "<backup-archive-path>"'
-      : `arbor restore-blobs --from "${selectedBackupForCli.path.replace(/(["\\$`])/g, "\\$1")}"`;
+      ? 'arbor backup restore "<backup-dir>" --data-dir "<new-dir>"'
+      : selectedBackupForCli.restoreCommand;
 
   return (
     <section

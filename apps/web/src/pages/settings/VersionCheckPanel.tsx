@@ -49,7 +49,7 @@ export function VersionCheckPanel({
 }: {
   readonly buildInfo?: HostBuildInfo | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const session = useSession();
 
   const [checking, setChecking] = useState(false);
@@ -152,7 +152,9 @@ export function VersionCheckPanel({
             <dd>
               {commitSha === undefined ? (
                 <span className="text-muted-foreground">
-                  {t("devtoolsOps.versionCheck.pendingHostRead")}
+                  {checkResult !== null
+                    ? "—"
+                    : t("devtoolsOps.versionCheck.pendingHostRead")}
                 </span>
               ) : (
                 <MonoText>{commitSha}</MonoText>
@@ -164,7 +166,9 @@ export function VersionCheckPanel({
             <dd>
               {sandboxQualification === undefined ? (
                 <span className="text-muted-foreground">
-                  {t("devtoolsOps.versionCheck.pendingHostRead")}
+                  {checkResult !== null
+                    ? "—"
+                    : t("devtoolsOps.versionCheck.pendingHostRead")}
                 </span>
               ) : (
                 <span>{sandboxQualification}</span>
@@ -202,6 +206,16 @@ export function VersionCheckPanel({
                   </span>
                   <MonoText>{checkResult.latestVersion}</MonoText>
                 </span>
+              )}
+              {checkResult.releaseUrl === undefined ? null : (
+                <a
+                  href={checkResult.releaseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-caption font-medium text-primary underline underline-offset-2"
+                >
+                  {locale === "en" ? "View release notes" : "查看发行说明"}
+                </a>
               )}
             </div>
 

@@ -60,11 +60,13 @@ export function ChildWorkspaceActivationBar({
       workspaceId,
       session?.token,
       controller.signal,
-    ).then((info) => {
-      if (!controller.signal.aborted && info !== null) {
-        setStatusInfo(info);
-      }
-    });
+    )
+      .then((info) => {
+        if (!controller.signal.aborted && info !== null) {
+          setStatusInfo(info);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       controller.abort();
     };
@@ -74,22 +76,27 @@ export function ChildWorkspaceActivationBar({
     if (busy) return;
     setBusy(true);
     setActionFailed(false);
-    const updated = await activateWorkspaceResourcesApi(
-      workspaceId,
-      createMissing,
-      session?.token,
-    );
-    setBusy(false);
-    if (updated !== null) {
-      setStatusInfo(updated);
-      if (createMissing && updated.status !== "Active") {
+    try {
+      const updated = await activateWorkspaceResourcesApi(
+        workspaceId,
+        createMissing,
+        session?.token,
+      );
+      if (updated !== null) {
+        setStatusInfo(updated);
+        if (createMissing && updated.status !== "Active") {
+          setActionFailed(true);
+        }
+      } else if (createMissing) {
         setActionFailed(true);
       }
-    } else if (createMissing) {
+      onRefresh();
+      void queryClient.invalidateQueries({ queryKey: ["view"] });
+    } catch {
       setActionFailed(true);
+    } finally {
+      setBusy(false);
     }
-    onRefresh();
-    void queryClient.invalidateQueries({ queryKey: ["view"] });
   };
 
   const bannerText =
@@ -180,11 +187,13 @@ export function InlineWorkspaceActivateButton({
       workspaceId,
       session?.token,
       controller.signal,
-    ).then((info) => {
-      if (!controller.signal.aborted && info !== null) {
-        setStatusInfo(info);
-      }
-    });
+    )
+      .then((info) => {
+        if (!controller.signal.aborted && info !== null) {
+          setStatusInfo(info);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       controller.abort();
     };
@@ -210,16 +219,22 @@ export function InlineWorkspaceActivateButton({
             workspaceId,
             statusInfo?.existsOnDisk !== true,
             session?.token,
-          ).then((updated) => {
-            setBusy(false);
-            if (updated !== null && updated.status === "Active") {
-              onActivated();
-            } else {
-              if (updated !== null) setStatusInfo(updated);
+          )
+            .then((updated) => {
+              if (updated !== null && updated.status === "Active") {
+                onActivated();
+              } else {
+                if (updated !== null) setStatusInfo(updated);
+                setFailed(true);
+                onActivated();
+              }
+            })
+            .catch(() => {
               setFailed(true);
-              onActivated();
-            }
-          });
+            })
+            .finally(() => {
+              setBusy(false);
+            });
         }}
       >
         {busy

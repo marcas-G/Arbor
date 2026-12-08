@@ -37,9 +37,44 @@ interface SocketLike {
   send(data: string): void;
   onmessage: ((event: { data: unknown }) => void) | null;
   onopen: (() => void) | null;
-  onclose: ((event?: { readonly code: number }) => void) | null;
+  onclose:
+    | ((event?: { readonly code: number; readonly reason?: string }) => void)
+    | null;
   close(): void;
 }
+
+const isPermanentAuthClose = (
+  event: { readonly code: number; readonly reason?: string } | undefined,
+  state: {
+    readonly firstViewAccepted: boolean;
+    readonly authenticationRejected: boolean;
+  },
+): boolean => {
+  if (event?.code !== 1008) {
+    return false;
+  }
+  const reason = (event.reason ?? "").trim().toLowerCase();
+  if (
+    reason.includes("backpressure") ||
+    reason.includes("rate limit") ||
+    reason.includes("timeout")
+  ) {
+    return false;
+  }
+  if (
+    reason.includes("authentication required") ||
+    reason.includes("authentication failed") ||
+    reason.includes("unauthorized") ||
+    reason.includes("forbidden")
+  ) {
+    return true;
+  }
+  return (
+    reason.length === 0 &&
+    !state.firstViewAccepted &&
+    state.authenticationRejected
+  );
+};
 
 export interface InitialViewProof {
   readonly token: string;
@@ -245,7 +280,29 @@ export function connectInvalidation(
       );
     };
     nextSocket.onclose = (event) => {
-      if (event?.code === 1008) authenticationRejected = true;
+      const authClose = isPermanentAuthClose(event, {
+        firstViewAccepted,
+        authenticationRejected,
+      });
+      if (authClose) {
+        if (!authenticationRejected && !firstViewAccepted) {
+          handlers.onUnauthenticated?.({
+            code: "auth/ws-rejected",
+            category: "unauthenticated",
+            message:
+              typeof event?.reason === "string" &&
+              event.reason.trim().length > 0
+                ? event.reason.trim()
+                : "WebSocket authentication rejected",
+            correlationId: null,
+            retryDisposition: "non-retryable",
+            safeDetails: {
+              reason: event?.reason ?? "authentication failed",
+            },
+          });
+        }
+        authenticationRejected = true;
+      }
       detach(nextSocket);
       if (flushTimer !== null) {
         clearTimeout(flushTimer);

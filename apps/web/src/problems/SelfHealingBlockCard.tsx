@@ -111,7 +111,7 @@ export function SelfHealingBlockCard({
   });
 
   if (scenario.kind === "sandbox-missing") {
-    const installCmd = "arbor install-environment";
+    const installCmd = "arbor sandbox setup";
     const copyCommand = async (): Promise<void> => {
       try {
         await navigator.clipboard?.writeText(installCmd);

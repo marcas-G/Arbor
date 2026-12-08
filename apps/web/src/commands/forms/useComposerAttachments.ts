@@ -14,19 +14,28 @@ export function useComposerAttachments(token: string | undefined) {
     ReadonlyArray<ComposerAttachmentItem>
   >([]);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const clearUploadError = useCallback(() => {
+    setUploadError(null);
+  }, []);
 
   const attachFilesFromList = useCallback(
     async (files: ReadonlyArray<File>) => {
+      const failedNames: string[] = [];
       for (const file of files) {
         try {
           const uploaded = await uploadComposerAttachmentFile(file, token);
           if (uploaded !== null) {
             setAttachments((prev) => [...prev, uploaded]);
+          } else {
+            failedNames.push(file.name);
           }
         } catch {
-          // Ignore individual failed file upload so remaining items still attach.
+          failedNames.push(file.name);
         }
       }
+      setUploadError(failedNames.length > 0 ? failedNames.join(", ") : null);
     },
     [token],
   );
@@ -76,6 +85,8 @@ export function useComposerAttachments(token: string | undefined) {
     attachments,
     setAttachments,
     isDragOver,
+    uploadError,
+    clearUploadError,
     handlePaste,
     handleDragOver,
     handleDragLeave,

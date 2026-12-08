@@ -341,6 +341,14 @@ export const handleFilesWrite = async (
   return true;
 };
 
+export const buildAttachmentContentDisposition = (
+  rawFilename: string,
+): string => {
+  const clean = rawFilename.replace(/[\r\n"\\]/gu, "").trim() || "download";
+  const asciiFallback = clean.replace(/[^a-zA-Z0-9._-]/gu, "_") || "download";
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(clean)}`;
+};
+
 export const handleFilesDownload = async (
   response: ServerResponse,
   parsedUrl: URL,
@@ -451,12 +459,13 @@ export const handleFilesDownload = async (
       return true;
     }
     const bytes = readFileSync(fd);
-    const safeFilename = basename(targetReal).replace(/[^a-zA-Z0-9._-]/gu, "_");
     response.writeHead(200, {
       "content-type":
         MIME_BY_EXT[extname(targetReal).toLowerCase()] ??
         "application/octet-stream",
-      "content-disposition": `attachment; filename="${safeFilename}"`,
+      "content-disposition": buildAttachmentContentDisposition(
+        basename(targetReal),
+      ),
       ...SECURITY_RESPONSE_HEADERS,
       "cache-control": "no-store",
       "content-length": bytes.byteLength,
@@ -546,10 +555,10 @@ export const handleFilesArchive = async (
   }
   const files = collectWorkspaceArchiveFiles(rootReal, startReal);
   const archive = createTarGzBuffer(files);
-  const archiveName = `${(basename(startReal) || "workspace").replace(/[^a-zA-Z0-9._-]/gu, "_")}.tar.gz`;
+  const archiveName = `${basename(startReal) || "workspace"}.tar.gz`;
   response.writeHead(200, {
     "content-type": "application/gzip",
-    "content-disposition": `attachment; filename="${archiveName}"`,
+    "content-disposition": buildAttachmentContentDisposition(archiveName),
     ...SECURITY_RESPONSE_HEADERS,
     "cache-control": "no-store",
     "content-length": archive.byteLength,

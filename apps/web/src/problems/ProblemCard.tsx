@@ -194,11 +194,17 @@ function NotFoundTreatment({
 }
 
 function InvalidRequestTreatment({
+  problem,
   safetyFooter,
 }: {
+  readonly problem: Problem;
   readonly safetyFooter?: ReactNode;
 }) {
   const { t } = useI18n();
+  const detailMessage =
+    typeof problem.message === "string" && problem.message.trim().length > 0
+      ? problem.message.trim()
+      : null;
   return (
     <div
       className={cn(
@@ -216,7 +222,10 @@ function InvalidRequestTreatment({
         <Badge tone="attention">{t("problems.invalidRequest.badge")}</Badge>
       </div>
       <p className="m-0 text-small leading-relaxed text-muted-foreground">
-        {t("problems.invalidRequest.description")}
+        {detailMessage !== null &&
+        detailMessage !== t("problems.invalidRequest.title")
+          ? detailMessage
+          : t("problems.invalidRequest.description")}
       </p>
       {safetyFooter}
     </div>
@@ -339,8 +348,10 @@ function UnavailableTreatment({
 }
 
 function UnknownTreatment({
+  problem,
   safetyFooter,
 }: {
+  readonly problem: Problem;
   readonly safetyFooter?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -360,6 +371,13 @@ function UnknownTreatment({
         </h2>
         <Badge tone="muted">{t("problems.unknown.badge")}</Badge>
       </div>
+      {typeof problem.message === "string" &&
+      problem.message.trim().length > 0 ? (
+        <p className="m-0 text-small leading-relaxed text-muted-foreground">
+          {problem.message.trim()}
+        </p>
+      ) : null}
+      <ProblemDetail problem={problem} />
       {safetyFooter}
     </div>
   );
@@ -397,7 +415,14 @@ export function ProblemCard({
     case "not-found":
       return <NotFoundTreatment onBack={onBack} safetyFooter={safetyFooter} />;
     case "invalid-request":
-      return <InvalidRequestTreatment safetyFooter={safetyFooter} />;
+    case "validation":
+    case "payload-too-large":
+      return (
+        <InvalidRequestTreatment
+          problem={problem}
+          safetyFooter={safetyFooter}
+        />
+      );
     case "stale":
       return (
         <StaleTreatment
@@ -407,6 +432,7 @@ export function ProblemCard({
         />
       );
     case "unavailable":
+    case "internal-error":
       return (
         <UnavailableTreatment
           problem={problem}
@@ -416,6 +442,6 @@ export function ProblemCard({
         />
       );
     default:
-      return <UnknownTreatment safetyFooter={safetyFooter} />;
+      return <UnknownTreatment problem={problem} safetyFooter={safetyFooter} />;
   }
 }

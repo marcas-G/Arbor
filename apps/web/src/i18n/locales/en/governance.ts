@@ -50,6 +50,7 @@ export const governanceEn: GovernanceMessages = {
     policyExpiresFuture: "Policy expiration time must be in the future",
     tooManyDestinations: "Too many network destinations",
     messageRequired: "Message cannot be empty",
+    messageTooLong: "Message must be 8,192 characters or fewer",
     decisionRequired: "Please choose Approve or Reject",
     customExpiryInvalid: "Please choose a valid expiration date and time",
   },
