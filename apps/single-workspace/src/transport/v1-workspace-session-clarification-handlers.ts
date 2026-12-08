@@ -1,0 +1,459 @@
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  type ClarificationQuestionItem,
+  UpsertNotificationSettingsInputSchema,
+  WorkspaceSessionActionInputSchema,
+  type WorkspaceSessionActionResponse,
+} from "@arbor/api-contracts";
+import { newUuid7 } from "@arbor/application";
+import { Effect, Schema } from "effect";
+import { makeClarificationStore } from "../runtime/clarification-store.js";
+import { makeNotificationSettingsStore } from "../settings/notification-settings.js";
+import { makeWorkspaceSessionActionStore } from "../settings/workspace-session-actions.js";
+import { LOCAL_PRINCIPAL } from "./auth.js";
+import { makeProblem } from "./errors.js";
+import { sendMethodNotAllowed } from "./http-standards.js";
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  readStrictJsonBody,
+  runSerializedSqlRead,
+  safeDecodePathSegment,
+  sendJson,
+  sendProblem,
+  type V1TransportConfig,
+} from "./v1-transport-common.js";
+
+export const handleNotificationSettingsRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  method: string,
+  dataDir: string,
+): Promise<boolean> => {
+  const store = makeNotificationSettingsStore(dataDir);
+  if (method === "GET") {
+    sendJson(response, 200, { ok: true, status: 200, body: store.read() });
+    return true;
+  }
+  if (method === "POST" || method === "PUT") {
+    const read = await readStrictJsonBody(
+      request,
+      response,
+      DEFAULT_MAX_BODY_BYTES,
+      { requireObject: true },
+    );
+    if (!read.ok) return true;
+    const decoded = Schema.decodeUnknownOption(
+      UpsertNotificationSettingsInputSchema,
+    )(read.body);
+    if (decoded._tag === "None") {
+      sendProblem(
+        response,
+        makeProblem(
+          "notifications/invalid-input",
+          "validation",
+          "non-retryable",
+        ),
+      );
+      return true;
+    }
+    try {
+      const updated = store.update(decoded.value);
+      sendJson(response, 200, { ok: true, status: 200, body: updated });
+    } catch {
+      sendProblem(
+        response,
+        makeProblem(
+          "notifications/invalid-webhook-url",
+          "validation",
+          "non-retryable",
+        ),
+      );
+    }
+    return true;
+  }
+  sendMethodNotAllowed(response, ["GET", "POST", "PUT"]);
+  return true;
+};
+
+export const handlePermissionModeRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  workspaceId: string,
+  config: V1TransportConfig,
+): Promise<boolean> => {
+  const read = await readStrictJsonBody(
+    request,
+    response,
+    DEFAULT_MAX_BODY_BYTES,
+    { requireObject: true },
+  );
+  if (!read.ok) return true;
+  const body = read.body as
+    | {
+        workspaceId?: string;
+        permissionMode?: "Plan" | "Ask" | "Bypass";
+      }
+    | undefined;
+  const targetWsId =
+    workspaceId.length > 0 ? workspaceId : (body?.workspaceId ?? "");
+  const mode = body?.permissionMode;
+  if (
+    targetWsId.length === 0 ||
+    (mode !== "Plan" && mode !== "Ask" && mode !== "Bypass")
+  ) {
+    sendProblem(
+      response,
+      makeProblem(
+        "permission-mode/invalid-input",
+        "validation",
+        "non-retryable",
+      ),
+    );
+    return true;
+  }
+  if (config.http === undefined) {
+    sendProblem(
+      response,
+      makeProblem(
+        "permission-mode/gateway-unavailable",
+        "unavailable",
+        "retryable",
+      ),
+    );
+    return true;
+  }
+  let projectRows: ReadonlyArray<{ project_id: string }> = [];
+  if (config.sql !== undefined) {
+    try {
+      projectRows = await runSerializedSqlRead(
+        config.sql,
+        config.sql.unsafe<{ project_id: string }>(
+          "SELECT project_id FROM workspaces WHERE workspace_id = ?",
+          [targetWsId],
+        ),
+      );
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("persistence/unavailable", "unavailable", "retryable", {
+          detail: "failed to resolve workspace project",
+        }),
+      );
+      return true;
+    }
+  }
+  const projectId = projectRows[0]?.project_id;
+  if (typeof projectId !== "string" || projectId.length === 0) {
+    sendProblem(
+      response,
+      makeProblem(
+        "permission-mode/workspace-not-found",
+        "not-found",
+        "non-retryable",
+      ),
+    );
+    return true;
+  }
+  const authorization = request.headers.authorization;
+  const forwarded = await Effect.runPromise(
+    config.http.handle({
+      method: "POST",
+      path: "/commands",
+      ...(authorization !== undefined ? { authorization } : {}),
+      body: {
+        commandType: "SetWorkspacePermissionMode",
+        commandId: `cmd_${newUuid7("host-permission-mode", `${targetWsId}:${randomUUID()}`)}`,
+        projectId,
+        actor: LOCAL_PRINCIPAL,
+        issuedAt: new Date().toISOString(),
+        payload: {
+          workspaceId: targetWsId,
+          permissionMode: mode,
+          reason: `Slash command /${mode.toLowerCase()}`,
+        },
+      },
+    }),
+  );
+  sendJson(response, forwarded.status, forwarded);
+  return true;
+};
+
+export const handleSessionActionRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  workspaceId: string,
+  config: V1TransportConfig,
+  dataDir: string,
+): Promise<boolean> => {
+  const read = await readStrictJsonBody(
+    request,
+    response,
+    DEFAULT_MAX_BODY_BYTES,
+    { requireObject: true },
+  );
+  if (!read.ok) return true;
+  const body = read.body;
+  const merged =
+    typeof body === "object" && body !== null && workspaceId.length > 0
+      ? { ...(body as Record<string, unknown>), workspaceId }
+      : body;
+  const decoded = Schema.decodeUnknownOption(WorkspaceSessionActionInputSchema)(
+    merged,
+  );
+  if (decoded._tag === "None") {
+    sendProblem(
+      response,
+      makeProblem(
+        "session-action/invalid-input",
+        "validation",
+        "non-retryable",
+      ),
+    );
+    return true;
+  }
+  const { workspaceId: targetWsId, action, focusHint } = decoded.value;
+  const trimmedHint =
+    focusHint !== undefined && focusHint.trim().length > 0
+      ? focusHint.trim()
+      : undefined;
+  const checkpointRef = `chk_${action}_${randomUUID().slice(0, 12)}`;
+  const nowIso = new Date().toISOString();
+  let ownerEpoch = 0;
+  let cutoffCreatedAt: string | undefined;
+  let cutoffMessageId: string | undefined;
+  if (config.sql !== undefined) {
+    const sql = config.sql;
+    try {
+      const snapshot = await runSerializedSqlRead(
+        sql,
+        Effect.gen(function* () {
+          const wsRows = yield* sql.unsafe<{
+            readonly workspace_id: string;
+          }>(
+            "SELECT workspace_id FROM workspaces WHERE workspace_id = ? LIMIT 1",
+            [targetWsId],
+          );
+          if (wsRows.length === 0) return null;
+          const ownerRows = yield* sql.unsafe<{
+            readonly context_epoch: number;
+          }>(
+            "SELECT context_epoch FROM conversation_checkpoint_owners WHERE root_workspace_id = ? LIMIT 1",
+            [targetWsId],
+          );
+          const msgRows = yield* sql.unsafe<{
+            readonly message_id: string;
+            readonly created_at: string;
+          }>(
+            "SELECT message_id, created_at FROM human_messages WHERE root_workspace_id = ? ORDER BY created_at DESC, message_id DESC LIMIT 1",
+            [targetWsId],
+          );
+          return { ownerRows, msgRows };
+        }),
+      );
+      if (snapshot === null) {
+        sendProblem(
+          response,
+          makeProblem(
+            "session-action/workspace-not-found",
+            "not-found",
+            "non-retryable",
+          ),
+        );
+        return true;
+      }
+      if (snapshot.ownerRows[0] !== undefined) {
+        ownerEpoch = Math.max(
+          0,
+          Number(snapshot.ownerRows[0].context_epoch ?? 0),
+        );
+      }
+      if (snapshot.msgRows[0] !== undefined) {
+        cutoffMessageId = snapshot.msgRows[0].message_id;
+        cutoffCreatedAt = snapshot.msgRows[0].created_at;
+      }
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("persistence/unavailable", "unavailable", "retryable", {
+          detail: "failed to read workspace session state",
+        }),
+      );
+      return true;
+    }
+  }
+  const actionStore = makeWorkspaceSessionActionStore(dataDir);
+  const priorEpoch = actionStore.get(targetWsId)?.epoch ?? 0;
+  const newEpoch = Math.max(ownerEpoch, priorEpoch) + 1;
+  actionStore.save({
+    workspaceId: targetWsId,
+    epoch: newEpoch,
+    action,
+    checkpointRef,
+    ...(trimmedHint !== undefined ? { focusHint: trimmedHint } : {}),
+    ...(cutoffCreatedAt !== undefined ? { cutoffCreatedAt } : {}),
+    ...(cutoffMessageId !== undefined ? { cutoffMessageId } : {}),
+    updatedAt: nowIso,
+  });
+  const summary =
+    action === "clear"
+      ? `Started fresh conversation epoch #${newEpoch} (durable audit history preserved).`
+      : trimmedHint !== undefined
+        ? `Compacted conversation to epoch #${newEpoch} (focus: ${trimmedHint}).`
+        : `Compacted conversation to epoch #${newEpoch}.`;
+  const result: WorkspaceSessionActionResponse = {
+    ok: true,
+    workspaceId: targetWsId,
+    action,
+    checkpointRef,
+    newEpoch,
+    ...(trimmedHint !== undefined ? { focusHint: trimmedHint } : {}),
+    summary: `${summary} (${nowIso})`,
+  };
+  sendJson(response, 200, { ok: true, status: 200, body: result });
+  return true;
+};
+
+export const handleClarificationsRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  subRoute: string,
+  method: string,
+  workspaceId: string,
+  dataDir: string,
+): Promise<boolean> => {
+  const clarificationStore = makeClarificationStore(dataDir);
+  if (subRoute === "clarifications" && method === "GET") {
+    sendJson(response, 200, {
+      ok: true,
+      status: 200,
+      body: {
+        workspaceId,
+        requests:
+          workspaceId.length > 0
+            ? clarificationStore.listForWorkspace(workspaceId)
+            : [],
+      },
+    });
+    return true;
+  }
+
+  if (subRoute === "clarifications" && method === "POST") {
+    const read = await readStrictJsonBody(
+      request,
+      response,
+      DEFAULT_MAX_BODY_BYTES,
+      { requireObject: true },
+    );
+    if (!read.ok) return true;
+    const body = read.body as
+      | {
+          workspaceId?: string;
+          executionId?: string;
+          questions?: ReadonlyArray<ClarificationQuestionItem>;
+        }
+      | undefined;
+    if (
+      workspaceId.length > 0 &&
+      typeof body?.workspaceId === "string" &&
+      body.workspaceId.length > 0 &&
+      body.workspaceId !== workspaceId
+    ) {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/invalid-request",
+          "validation",
+          "non-retryable",
+          { detail: "workspaceId in body does not match path" },
+        ),
+      );
+      return true;
+    }
+    const wsId =
+      workspaceId.length > 0 ? workspaceId : (body?.workspaceId ?? "");
+    if (wsId.length === 0 || !Array.isArray(body?.questions)) {
+      sendProblem(
+        response,
+        makeProblem(
+          "clarification/invalid-input",
+          "validation",
+          "non-retryable",
+        ),
+      );
+      return true;
+    }
+    const created = clarificationStore.create({
+      workspaceId: wsId,
+      ...(typeof body.executionId === "string"
+        ? { executionId: body.executionId }
+        : {}),
+      questions: body.questions,
+    });
+    sendJson(response, 200, { ok: true, status: 200, body: created });
+    return true;
+  }
+
+  const clarificationAnswerMatch = /^clarifications\/([^/]+)\/answer$/u.exec(
+    subRoute,
+  );
+  if (
+    (subRoute === "clarifications/answer" ||
+      clarificationAnswerMatch !== null) &&
+    method === "POST"
+  ) {
+    const read = await readStrictJsonBody(
+      request,
+      response,
+      DEFAULT_MAX_BODY_BYTES,
+      { requireObject: true },
+    );
+    if (!read.ok) return true;
+    const body = read.body as
+      | {
+          workspaceId?: string;
+          requestId?: string;
+          answers?: Readonly<Record<string, ReadonlyArray<string>>>;
+        }
+      | undefined;
+    const wsId =
+      workspaceId.length > 0 ? workspaceId : (body?.workspaceId ?? "");
+    const requestId =
+      clarificationAnswerMatch !== null
+        ? safeDecodePathSegment(clarificationAnswerMatch[1] ?? "")
+        : body?.requestId;
+    if (
+      wsId.length === 0 ||
+      typeof requestId !== "string" ||
+      requestId.length === 0 ||
+      typeof body?.answers !== "object" ||
+      body.answers === null
+    ) {
+      sendProblem(
+        response,
+        makeProblem(
+          "clarification/invalid-answer",
+          "validation",
+          "non-retryable",
+        ),
+      );
+      return true;
+    }
+    const updated = clarificationStore.answer({
+      workspaceId: wsId,
+      requestId,
+      answers: body.answers,
+    });
+    if (updated === null) {
+      sendProblem(
+        response,
+        makeProblem("clarification/not-found", "not-found", "non-retryable"),
+      );
+      return true;
+    }
+    sendJson(response, 200, { ok: true, status: 200, body: updated });
+    return true;
+  }
+
+  return false;
+};

@@ -8,14 +8,10 @@
  */
 import type {
   ResolvedContextMentionBlock,
-  WorkspaceContextMention,
-  WorkspaceCustomizationsResponse,
   WorkspaceMentionCandidate,
 } from "@arbor/api-contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  type ClipboardEvent,
-  type DragEvent,
   type FormEvent,
   type ReactNode,
   useCallback,
@@ -25,18 +21,9 @@ import {
   useState,
 } from "react";
 import { type Resolver, useForm } from "react-hook-form";
-import type { HostModelsSnapshot } from "../../api/hostConfig.js";
+import { estimateContextPercent } from "../../api/modelCatalog.js";
+import { subscribeModelConfigured } from "../../api/modelConfigurationEvents.js";
 import {
-  estimateContextPercent,
-  resolveModelContextWindow,
-} from "../../api/modelCatalog.js";
-import {
-  readBootModelName,
-  subscribeModelConfigured,
-} from "../../api/modelConfigurationEvents.js";
-import {
-  fetchWorkspaceCustomizations,
-  fetchWorkspaceMentions,
   resolveWorkspaceMentionsApi,
   runWorkspaceSessionAction,
 } from "../../api/workspaceInteractions.js";
@@ -57,197 +44,26 @@ import {
 } from "./ComposerFloatingAccessories.js";
 import {
   ComposerAttachmentChips,
-  type ComposerAttachmentItem,
   ComposerMediaToolbar,
   type ReasoningEffortLevel,
-  uploadComposerAttachmentFile,
 } from "./ComposerMediaToolbar.js";
-import { buildComposerCommandCatalog } from "./slashCommandParser.js";
+import {
+  clearWorkspaceDraft,
+  composeHumanMessageBody,
+  getWorkspacePromptHistory,
+  pushWorkspacePromptHistory,
+  readWorkspaceDraft,
+  writeWorkspaceDraft,
+} from "./composerDraftAndBody.js";
+import { useComposerAttachments } from "./useComposerAttachments.js";
+import {
+  useComposerQueriesAndMentions,
+  useResolvedContextWindow,
+} from "./useComposerQueriesAndMentions.js";
+
+export { composeHumanMessageBody };
 
 type MessageValues = { bodyRef: string };
-
-const MAX_PROMPT_HISTORY = 30;
-const MAX_COMPOSER_BODY_CHARS = 8192;
-const DRAFT_STORAGE_PREFIX = "arbor.composer.draft.v1:";
-const draftByWorkspace = new Map<string, string>();
-const promptHistoryByWorkspace = new Map<string, ReadonlyArray<string>>();
-
-function readWorkspaceDraft(workspaceId: string): string {
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(
-        `${DRAFT_STORAGE_PREFIX}${workspaceId}`,
-      );
-      if (stored !== null) {
-        draftByWorkspace.set(workspaceId, stored);
-        return stored;
-      }
-      if (draftByWorkspace.has(workspaceId)) {
-        // localStorage was cleared (e.g. between tests) -> drop stale map entry
-        draftByWorkspace.delete(workspaceId);
-      }
-    } catch {
-      // Ignore storage access errors in restricted environments
-    }
-  }
-  return draftByWorkspace.get(workspaceId) ?? "";
-}
-
-function writeWorkspaceDraft(workspaceId: string, text: string): void {
-  if (text.length > 0) {
-    draftByWorkspace.set(workspaceId, text);
-  } else {
-    draftByWorkspace.delete(workspaceId);
-  }
-  if (typeof window !== "undefined") {
-    try {
-      const key = `${DRAFT_STORAGE_PREFIX}${workspaceId}`;
-      if (text.length > 0) {
-        window.localStorage.setItem(key, text);
-      } else {
-        window.localStorage.removeItem(key);
-      }
-    } catch {
-      // Ignore storage quota/access errors
-    }
-  }
-}
-
-function clearWorkspaceDraft(workspaceId: string): void {
-  writeWorkspaceDraft(workspaceId, "");
-}
-
-export function composeHumanMessageBody(input: {
-  readonly rawText: string;
-  readonly attachments: ReadonlyArray<ComposerAttachmentItem>;
-  readonly resolvedBlocks: ReadonlyArray<ResolvedContextMentionBlock>;
-  readonly maxLength?: number | undefined;
-}): string {
-  const maxLength = input.maxLength ?? MAX_COMPOSER_BODY_CHARS;
-  const attachmentHeader =
-    input.attachments.length > 0
-      ? input.attachments
-          .map(
-            (att) =>
-              `[Attachment ${att.filename} (${att.mediaType}, ${att.ref})]`,
-          )
-          .join("\n")
-      : "";
-  const userText = input.rawText;
-
-  const baseParts = [
-    ...(attachmentHeader.length > 0 ? [attachmentHeader] : []),
-    ...(userText.length > 0 ? [userText] : []),
-  ];
-  const baseBody = baseParts.join("\n\n");
-  if (input.resolvedBlocks.length === 0) {
-    if (baseBody.length <= maxLength) return baseBody;
-    if (attachmentHeader.length > 0 && userText.length > 0) {
-      const remainingForPrompt = Math.max(
-        0,
-        maxLength - attachmentHeader.length - 2,
-      );
-      if (remainingForPrompt > 0) {
-        return `${attachmentHeader}\n\n${userText.slice(0, remainingForPrompt)}`;
-      }
-    }
-    return baseBody.slice(0, maxLength);
-  }
-
-  const separatorOverhead =
-    (attachmentHeader.length > 0 ? 2 : 0) + (userText.length > 0 ? 2 : 0);
-  const fixedLen =
-    attachmentHeader.length + userText.length + separatorOverhead;
-  const remainingForContext = maxLength - fixedLen;
-
-  if (remainingForContext <= 0) {
-    if (baseBody.length <= maxLength) return baseBody;
-    if (attachmentHeader.length > 0 && userText.length > 0) {
-      const remainingForPrompt = Math.max(
-        0,
-        maxLength - attachmentHeader.length - 2,
-      );
-      if (remainingForPrompt > 0) {
-        return `${attachmentHeader}\n\n${userText.slice(0, remainingForPrompt)}`;
-      }
-    }
-    return baseBody.slice(0, maxLength);
-  }
-
-  const formattedBlocks = input.resolvedBlocks.map(
-    (block) => `[Context ${block.mention.label}]\n${block.content}`,
-  );
-  const fullContext = formattedBlocks.join("\n\n");
-  let contextSection: string;
-  if (fullContext.length <= remainingForContext) {
-    contextSection = fullContext;
-  } else {
-    const fitted: string[] = [];
-    let budget = remainingForContext;
-    for (const block of input.resolvedBlocks) {
-      const prefix = `[Context ${block.mention.label}]\n`;
-      const sepCost = fitted.length > 0 ? 2 : 0;
-      if (budget <= sepCost + prefix.length) {
-        break;
-      }
-      const availableContent = budget - sepCost - prefix.length;
-      if (block.content.length <= availableContent) {
-        fitted.push(`${prefix}${block.content}`);
-        budget -= sepCost + prefix.length + block.content.length;
-      } else {
-        const truncated =
-          availableContent > 1
-            ? `${block.content.slice(0, availableContent - 1)}…`
-            : block.content.slice(0, availableContent);
-        fitted.push(`${prefix}${truncated}`);
-        break;
-      }
-    }
-    contextSection = fitted.join("\n\n");
-  }
-
-  const allParts = [
-    ...(attachmentHeader.length > 0 ? [attachmentHeader] : []),
-    ...(contextSection.length > 0 ? [contextSection] : []),
-    ...(userText.length > 0 ? [userText] : []),
-  ];
-  return allParts.join("\n\n").slice(0, maxLength);
-}
-
-function resolveContextWindowFromModels(
-  hostModels: HostModelsSnapshot | undefined,
-): number {
-  if (hostModels?.ok === true) {
-    if (hostModels.mode === "multi-model") {
-      const active =
-        hostModels.deployments.find((d) => d.isDefault) ??
-        hostModels.deployments[0];
-      if (active !== undefined) {
-        return resolveModelContextWindow(
-          active.model,
-          active.protocol,
-          active.contextWindow,
-        );
-      }
-    } else if (hostModels.configured) {
-      return resolveModelContextWindow(
-        hostModels.activeModel,
-        hostModels.protocol,
-        hostModels.contextWindow,
-      );
-    }
-  }
-  return resolveModelContextWindow(readBootModelName());
-}
-
-function pushWorkspacePromptHistory(workspaceId: string, text: string): void {
-  const clean = text.trim();
-  if (clean.length === 0) return;
-  const current = promptHistoryByWorkspace.get(workspaceId) ?? [];
-  if (current[current.length - 1] === clean) return;
-  const next = [...current, clean].slice(-MAX_PROMPT_HISTORY);
-  promptHistoryByWorkspace.set(workspaceId, next);
-}
 
 export interface ComposerStopAction {
   readonly onStop: () => void;
@@ -265,11 +81,6 @@ export interface ActiveWorkSteerTarget {
   readonly expectedWorkRevision: number;
   readonly activeExecutionPresent: boolean;
 }
-
-const extractMentionToken = (text: string): string | null => {
-  const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
-  return match !== null ? (match[1] ?? "") : null;
-};
 
 export function SubmitHumanMessageForm({
   actor,
@@ -329,61 +140,44 @@ export function SubmitHumanMessageForm({
     });
   const bodyRef = watch("bodyRef");
 
-  const [modelCacheEpoch, setModelCacheEpoch] = useState(0);
-  useEffect(() => {
-    const unsubConfig = subscribeModelConfigured(() => {
-      setModelCacheEpoch((n) => n + 1);
-    });
-    const unsubCache = queryClient.getQueryCache().subscribe((event) => {
-      const key = event.query.queryKey;
-      if (key[0] === "host-config" && key[1] === "models") {
-        setModelCacheEpoch((n) => n + 1);
-      }
-    });
-    return () => {
-      unsubConfig();
-      unsubCache();
-    };
-  }, [queryClient]);
-
-  const resolvedContextWindow = useMemo(() => {
-    if (
-      contextWindowTokens !== undefined &&
-      Number.isFinite(contextWindowTokens) &&
-      contextWindowTokens > 0
-    ) {
-      return contextWindowTokens;
-    }
-    void modelCacheEpoch;
-    const cachedModels = queryClient.getQueryData<HostModelsSnapshot>([
-      "host-config",
-      "models",
-      token ?? null,
-    ]);
-    return resolveContextWindowFromModels(cachedModels);
-  }, [contextWindowTokens, modelCacheEpoch, queryClient, token]);
-
-  const [customizations, setCustomizations] =
-    useState<WorkspaceCustomizationsResponse | null>(null);
-  const [selectedMentions, setSelectedMentions] = useState<
-    WorkspaceContextMention[]
-  >([]);
-  const [mentionCandidates, setMentionCandidates] = useState<
-    ReadonlyArray<WorkspaceMentionCandidate>
-  >([]);
-  const [slashDismissedFor, setSlashDismissedFor] = useState<string | null>(
-    null,
+  const resolvedContextWindow = useResolvedContextWindow(
+    contextWindowTokens,
+    token,
   );
+
+  const {
+    customizations,
+    setCustomizations,
+    selectedMentions,
+    setSelectedMentions,
+    mentionCandidates,
+    setMentionCandidates,
+    setSlashDismissedFor,
+    ensureCustomizations,
+    slashItems,
+  } = useComposerQueriesAndMentions({
+    bodyRef,
+    targetWorkspaceId,
+    token,
+    locale,
+  });
+
+  const {
+    attachments,
+    setAttachments,
+    isDragOver,
+    handlePaste,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+  } = useComposerAttachments(token);
+
   const [commandBanner, setCommandBanner] = useState<string | null>(null);
   const [queuedMessages, setQueuedMessages] = useState<
     ReadonlyArray<{ readonly id: string; readonly text: string }>
   >([]);
-  const [attachments, setAttachments] = useState<
-    ReadonlyArray<ComposerAttachmentItem>
-  >([]);
   const [effort, setEffort] = useState<ReasoningEffortLevel>("medium");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isDragOver, setIsDragOver] = useState(false);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
   const [urgentSteer, setUrgentSteer] = useState(false);
   const lastSubmittedSteerSeverityRef = useRef<"Normal" | "Critical" | null>(
@@ -408,7 +202,13 @@ export function SubmitHumanMessageForm({
     setCustomizations(null);
     setCommandBanner(null);
     setUrgentSteer(false);
-  }, [reset, targetWorkspaceId]);
+  }, [
+    reset,
+    setAttachments,
+    setCustomizations,
+    setSelectedMentions,
+    targetWorkspaceId,
+  ]);
 
   const updateBodyText = useCallback(
     (next: string, preserveHistoryCursor = false) => {
@@ -420,74 +220,6 @@ export function SubmitHumanMessageForm({
     },
     [setValue, targetWorkspaceId],
   );
-
-  const slashQuery = useMemo(() => {
-    if (slashDismissedFor === bodyRef) return null;
-    const trimmed = bodyRef.trimStart();
-    if (!trimmed.startsWith("/") || /\s/u.test(trimmed)) return null;
-    return trimmed.slice(1).toLowerCase();
-  }, [bodyRef, slashDismissedFor]);
-
-  const mentionQuery = useMemo(
-    () => (slashQuery === null ? extractMentionToken(bodyRef) : null),
-    [bodyRef, slashQuery],
-  );
-
-  const ensureCustomizations =
-    useCallback(async (): Promise<WorkspaceCustomizationsResponse | null> => {
-      if (customizations !== null) return customizations;
-      try {
-        const loaded = await fetchWorkspaceCustomizations(
-          targetWorkspaceId,
-          token,
-        );
-        if (loaded !== null) setCustomizations(loaded);
-        return loaded;
-      } catch {
-        return null;
-      }
-    }, [customizations, targetWorkspaceId, token]);
-
-  useEffect(() => {
-    if (slashQuery === null || customizations !== null) return;
-    void ensureCustomizations();
-  }, [slashQuery, customizations, ensureCustomizations]);
-
-  useEffect(() => {
-    if (mentionQuery === null) {
-      setMentionCandidates([]);
-      return;
-    }
-    const controller = new AbortController();
-    void fetchWorkspaceMentions(
-      targetWorkspaceId,
-      mentionQuery,
-      token,
-      controller.signal,
-    )
-      .then((res) => {
-        setMentionCandidates(res?.candidates ?? []);
-      })
-      .catch(() => {
-        setMentionCandidates([]);
-      });
-    return () => controller.abort();
-  }, [mentionQuery, targetWorkspaceId, token]);
-
-  const slashItems = useMemo(() => {
-    if (slashQuery === null) return [];
-    const catalog = buildComposerCommandCatalog(
-      customizations?.skills ?? [],
-      customizations?.customCommands ?? [],
-      locale,
-    );
-    return catalog.filter(
-      (item) =>
-        slashQuery.length === 0 ||
-        item.name.toLowerCase().includes(slashQuery) ||
-        item.description.toLowerCase().includes(slashQuery),
-    );
-  }, [slashQuery, customizations, locale]);
 
   const {
     state,
@@ -598,59 +330,6 @@ export function SubmitHumanMessageForm({
       void queryClient.invalidateQueries({ queryKey: ["view"] });
     },
     [locale, queryClient, targetWorkspaceId, token],
-  );
-
-  const attachFilesFromList = useCallback(
-    async (files: ReadonlyArray<File>) => {
-      for (const file of files) {
-        const uploaded = await uploadComposerAttachmentFile(file, token);
-        if (uploaded !== null) {
-          setAttachments((prev) => [...prev, uploaded]);
-        }
-      }
-    },
-    [token],
-  );
-
-  const handlePaste = useCallback(
-    (event: ClipboardEvent<HTMLFormElement>) => {
-      const items = Array.from(event.clipboardData?.items ?? []);
-      const fileItems = items
-        .filter((item) => item.kind === "file")
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => file !== null);
-      if (fileItems.length === 0) return;
-      event.preventDefault();
-      void attachFilesFromList(fileItems);
-    },
-    [attachFilesFromList],
-  );
-
-  const handleDragOver = useCallback((event: DragEvent<HTMLFormElement>) => {
-    if (!event.dataTransfer?.types.includes("Files")) return;
-    event.preventDefault();
-    setIsDragOver(true);
-  }, []);
-
-  const handleDragLeave = useCallback((event: DragEvent<HTMLFormElement>) => {
-    if (
-      event.relatedTarget instanceof Node &&
-      event.currentTarget.contains(event.relatedTarget)
-    ) {
-      return;
-    }
-    setIsDragOver(false);
-  }, []);
-
-  const handleDrop = useCallback(
-    (event: DragEvent<HTMLFormElement>) => {
-      setIsDragOver(false);
-      const dropped = Array.from(event.dataTransfer?.files ?? []);
-      if (dropped.length === 0) return;
-      event.preventDefault();
-      void attachFilesFromList(dropped);
-    },
-    [attachFilesFromList],
   );
 
   const submitFinalText = useCallback(
@@ -899,7 +578,7 @@ export function SubmitHumanMessageForm({
               setMentionCandidates([]);
               setSlashDismissedFor(bodyRef);
             },
-            history: promptHistoryByWorkspace.get(targetWorkspaceId) ?? [],
+            history: getWorkspacePromptHistory(targetWorkspaceId),
             historyCursor,
             setHistoryCursor,
             getSavedDraft: () => savedDraftBeforeHistoryRef.current,

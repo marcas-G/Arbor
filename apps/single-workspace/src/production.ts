@@ -1,12 +1,6 @@
 import {
   CommandGateway,
-  type ConsumerLoopStores,
-  type DependencyCoordinatorDependencies,
-  type FormationConsumerDependencies,
   recoverConversationResponseAdmission,
-  runAttentionPollOnce,
-  runVerificationConsumer,
-  type VerificationConsumerDependencies,
   WorkflowSignalConsumer,
 } from "@arbor/application";
 import type { ExecutionId, WakeReason } from "@arbor/domain";
@@ -20,10 +14,7 @@ import {
 import {
   CURRENT_MIGRATIONS,
   checkpointWalTruncateForClient,
-  makeProjectAttentionProjectionStore,
   runMigrations,
-  V10_ATTENTION_CONSUMER_ID,
-  withSerializedSqliteRead,
 } from "@arbor/persistence-sqlite";
 import {
   AttentionPollStore,
@@ -79,7 +70,6 @@ import {
   makeOrphanVerificationRecovery,
   makeVerificationSignalReconciler,
   processConversationProjectsTick,
-  spawnOpenVerifiersEffect,
 } from "./production/daemon-sweeps.js";
 import {
   type ConversationResponseQualificationProbe,
@@ -90,6 +80,7 @@ import {
   type ProductionDaemonServiceShape,
   type ProductionDaemonServices,
 } from "./production/daemon-types.js";
+import { makeProductionConsumers } from "./production/project-consumers.js";
 import {
   SnapshotRetention,
   SnapshotRetentionLive,
@@ -103,13 +94,9 @@ import {
 } from "./production/transport-boundary.js";
 import { makeResponseBodyOf } from "./runtime/response-body.js";
 import {
-  type ConsumerLoopDaemon,
-  dependencyCoordinatorDaemon,
   driftWatcherFromDeps,
-  formationConsumerDaemon,
   makeProductionDaemon,
   type RecoveryDaemon,
-  verificationConsumerDaemon,
   workflowSignalConsumerDaemon,
 } from "./transport/daemons.js";
 
@@ -195,22 +182,6 @@ export const ProductionDaemonServiceLive = (
       const MAINTENANCE_SWEEP_INTERVAL_MS = 60_000;
       let lastMaintenanceSweepAtMs = 0;
 
-      const formationDeps: FormationConsumerDependencies = {
-        gateway,
-        workspaces: {
-          findById: (workspaceId) =>
-            tx.transact(workspaces.findById(workspaceId)),
-        },
-        proposals: {
-          findById: (proposalId) => tx.transact(proposals.findById(proposalId)),
-        },
-        fulfillments: {
-          put: (record) => tx.transact(formationFulfillments.put(record)),
-        },
-        ownershipWrite,
-        environment: projectEnvironment,
-      };
-
       const reconcileVerificationSignals = makeVerificationSignalReconciler({
         config,
         verificationSignalReconciliation,
@@ -236,279 +207,44 @@ export const ProductionDaemonServiceLive = (
         executableApprovals,
       });
 
-      const stores: ConsumerLoopStores = {
+      const leaseOwner = yield* ids.generate<string>("AttentionPollOwner");
+      const { formationDeps, consumers } = makeProductionConsumers({
+        config,
+        sql,
         tx,
+        clock,
+        leaseOwner,
+        gateway,
         journal,
         offsets,
         deadLetters,
         projection,
-      };
-
-      const attentionPollPolicy = {
-        leaseOwner: yield* ids.generate<string>("AttentionPollOwner"),
-        leaseTtlMs: config.attentionPollPolicy?.leaseTtlMs ?? 30_000,
-        eventBatchSize: config.batchSize ?? 50,
-        queueBatchSize: config.attentionPollPolicy?.queueBatchSize ?? 64,
-        baseBackoffMs: config.attentionPollPolicy?.baseBackoffMs ?? 1_000,
-        maxBackoffMs: config.attentionPollPolicy?.maxBackoffMs ?? 60_000,
-        backoffExponentCap: config.attentionPollPolicy?.backoffExponentCap ?? 6,
-      };
-
-      const consumers: Array<ConsumerLoopDaemon<ProductionDaemonServices>> = [];
-      const seenConsumerProjects = new Set<string>();
-      const reconciledLegacyClaims = new Set<string>();
-      const dynamicConsumers: Array<
-        ConsumerLoopDaemon<ProductionDaemonServices>
-      > = [];
-      const verificationDeps: VerificationConsumerDependencies<never> = {
-        gateway,
-        verifications: {
-          findOpenByWorkRevision: (workId, workRevision) =>
-            tx.transact(
-              verifications.findOpenByWorkRevision(workId, workRevision),
-            ),
-          findById: (verificationId) =>
-            tx.transact(verifications.findById(verificationId)),
-          listByWork: (workId) => tx.transact(verifications.listByWork(workId)),
-        },
-        works: { findById: (workId) => tx.transact(works.findById(workId)) },
-        workspaces: {
-          findById: (workspaceId) =>
-            tx.transact(workspaces.findById(workspaceId)),
-        },
-        executions: {
-          findById: (executionId) =>
-            tx.transact(executions.findById(executionId)),
-        },
-      };
-      const dependencyDeps: DependencyCoordinatorDependencies<never> = {
-        gateway,
-        dependencies: {
-          listUnsatisfiedByProject: (targetProjectId) =>
-            tx.transact(dependencies.listUnsatisfiedByProject(targetProjectId)),
-        },
-        deliverables: {
-          findById: (deliverableId) =>
-            tx.transact(deliverables.findById(deliverableId)),
-          listArtifactRoles: (deliverableId) =>
-            tx.transact(deliverables.listArtifactRoles(deliverableId)),
-          deliverablesByProject: (targetProjectId) =>
-            Effect.gen(function* () {
-              const rows = yield* tx.transact(
-                deliverables.listByProject(targetProjectId),
-              );
-              return yield* Effect.forEach(
-                rows,
-                (row) =>
-                  Effect.map(
-                    tx.transact(
-                      deliverables.listArtifactRoles(row.deliverableId),
-                    ),
-                    (artifactRoles) => ({
-                      deliverableId: row.deliverableId,
-                      sourceWorkId: row.sourceWorkId,
-                      sourceWorkRevision: row.sourceWorkRevision,
-                      kind: row.kind,
-                      artifactRoles,
-                    }),
-                  ),
-                { concurrency: 1 },
-              );
-            }),
-        },
-        works: {
-          findById: (workId) => tx.transact(works.findById(workId)),
-        },
-      };
-
-      const registerProjectConsumers = Effect.gen(function* () {
-        const consumerSql = yield* SqlClient;
-        const projectRows = yield* withSerializedSqliteRead(
-          consumerSql,
-          consumerSql.unsafe<{ project_id: string; lifecycle: string }>(
-            "SELECT project_id, lifecycle FROM projects",
-          ),
-        );
-        const openProjects = new Set<string>(
-          projectRows
-            .filter((row) => row.lifecycle === "Open")
-            .map((row) => row.project_id),
-        );
-        const closedProjects = new Set<string>(
-          projectRows
-            .filter((row) => row.lifecycle !== "Open")
-            .map((row) => row.project_id),
-        );
-        if (
-          config.projectId !== undefined &&
-          !closedProjects.has(String(config.projectId))
-        ) {
-          openProjects.add(String(config.projectId));
-        }
-        // R2.4b: Evict consumers and tracking state for closed/disposed projects.
-        for (const trackedId of [...seenConsumerProjects]) {
-          if (!openProjects.has(trackedId)) {
-            seenConsumerProjects.delete(trackedId);
-            reconciledLegacyClaims.delete(trackedId);
-          }
-        }
-        for (let i = dynamicConsumers.length - 1; i >= 0; i -= 1) {
-          const consumer = dynamicConsumers[i];
-          if (
-            consumer !== undefined &&
-            !openProjects.has(String(consumer.projectId))
-          ) {
-            dynamicConsumers.splice(i, 1);
-          }
-        }
-        for (const projectIdValue of openProjects) {
-          seenConsumerProjects.add(projectIdValue);
-        }
-        for (const projectIdValue of seenConsumerProjects) {
-          const projectId = projectIdValue as never;
-          if (!reconciledLegacyClaims.has(projectIdValue)) {
-            let sequence = 0;
-            while (true) {
-              const historical = yield* tx.transact(
-                journal.readAfter(projectId, sequence, 500),
-              );
-              if (historical.length === 0) break;
-              const claimEvents = historical.filter(
-                (event) => event.eventType === "ExecutionSettled",
-              );
-              if (claimEvents.length > 0) {
-                yield* runVerificationConsumer(
-                  claimEvents.map((event) => ({
-                    eventType: event.eventType,
-                    payload: event.payload,
-                    eventId: String(event.eventId),
-                    occurredAt: event.occurredAt,
-                  })),
-                  verificationDeps,
-                  projectId,
-                  config.principal,
-                );
-              }
-              sequence = historical.at(-1)?.sequence ?? sequence;
-              if (historical.length < 500) break;
-            }
-            reconciledLegacyClaims.add(projectIdValue);
-          }
-          if (
-            dynamicConsumers.some(
-              (consumer) => String(consumer.projectId) === projectIdValue,
-            )
-          ) {
-            continue;
-          }
-          dynamicConsumers.push(
-            dependencyCoordinatorDaemon({
-              consumerId: "dependency-coordinator",
-              projectId,
-              principal: config.principal,
-              batchSize: config.batchSize ?? 50,
-              stores,
-              dependencies: dependencyDeps,
-            }),
-            formationConsumerDaemon({
-              consumerId: "formation",
-              projectId,
-              batchSize: config.batchSize ?? 50,
-              stores,
-              dependencies: formationDeps,
-            }),
-            verificationConsumerDaemon({
-              consumerId: "verification",
-              projectId,
-              batchSize: config.batchSize ?? 50,
-              stores,
-              principal: config.principal,
-              dependencies: verificationDeps as never,
-            }),
-            // v2.0 BE-P0-16: completionConsumerDaemon retired — AcceptWorkOutcome
-            // atomically completes Work within a single SQLite transaction.
-            workflowSignalConsumerDaemon({
-              consumerId: "workflow-signals",
-              projectId,
-              batchSize: config.batchSize ?? 50,
-              stores,
-              consumer: workflowSignals,
-            }),
-          );
-        }
-      }).pipe(Effect.asVoid);
-
-      const spawnOpenVerifiers = spawnOpenVerifiersEffect({
-        sql,
-        tx,
+        attentionPoll,
+        attentionProjection,
+        activationIntents,
+        ownershipWrite,
+        projectEnvironment,
+        recoveryAttentionFacts,
+        verificationSignalReconciliation,
+        sandboxUnavailableQueue,
+        sandboxUnavailableFacts,
+        toolObservationReplayAttentionFacts,
         verifications,
+        dependencies,
+        deliverables,
+        works,
+        proposals,
+        formationFulfillments,
+        workspaces,
         executions,
-        gateway,
-        clock,
-        principal: config.principal,
-      });
-
-      consumers.push({
-        consumerId: "dynamic-project-consumers",
-        projectId: config.projectId ?? ("" as never),
-        batchSize: config.batchSize ?? 50,
-        poll: Effect.flatMap(registerProjectConsumers, () =>
-          Effect.flatMap(
-            Effect.forEach(dynamicConsumers, (consumer) => consumer.poll, {
-              concurrency: 1,
-            }),
-            () => spawnOpenVerifiers,
-          ),
-        ) as never,
-      });
-
-      consumers.push({
-        consumerId: V10_ATTENTION_CONSUMER_ID,
-        batchSize: attentionPollPolicy.eventBatchSize,
-        poll: runAttentionPollOnce(
-          V10_ATTENTION_CONSUMER_ID,
-          attentionPollPolicy,
-          {
-            tx,
-            clock,
-            journal,
-            offsets,
-            deadLetters,
-            pollStore: attentionPoll,
-            recoveryFacts: recoveryAttentionFacts,
-            attentionRows: attentionProjection,
-            ...(Option.isNone(verificationSignalReconciliation)
-              ? {}
-              : {
-                  verificationReconciliationQueue:
-                    verificationSignalReconciliation.value,
-                }),
-            ...(Option.isNone(sandboxUnavailableQueue)
-              ? {}
-              : { sandboxUnavailableQueue: sandboxUnavailableQueue.value }),
-            projectionForProject: (projectId) =>
-              makeProjectAttentionProjectionStore(
-                projectId,
-                recoveryAttentionFacts,
-                attentionProjection,
-                activationIntents,
-                Option.isSome(toolObservationReplayAttentionFacts)
-                  ? toolObservationReplayAttentionFacts.value
-                  : undefined,
-                Option.isSome(sandboxUnavailableFacts)
-                  ? sandboxUnavailableFacts.value
-                  : undefined,
-                Option.isSome(sandboxUnavailableQueue)
-                  ? sandboxUnavailableQueue.value
-                  : undefined,
-              ),
-            ...(config.attentionPollQualificationProbe === undefined
-              ? {}
-              : {
-                  qualificationProbe: config.attentionPollQualificationProbe,
-                }),
-          },
-        ),
+        createWorkflowSignalConsumer: (projectId, stores) =>
+          workflowSignalConsumerDaemon({
+            consumerId: "workflow-signals",
+            projectId,
+            batchSize: config.batchSize ?? 50,
+            stores,
+            consumer: workflowSignals,
+          }),
       });
 
       const driftDeps = makeDriftWatcherDeps({

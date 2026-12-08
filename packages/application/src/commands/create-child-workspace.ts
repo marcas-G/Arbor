@@ -2,14 +2,8 @@ import {
   type ContextEpochNumber,
   createSession,
   createWorkspace,
-  DEFAULT_RESPONSIBILITY_SCOPE,
   type GrantedWorkspaceSandboxAuthorization,
-  type IncomingDependencyFact,
-  incrementOrdinal,
-  isWithinResponsibilityScope,
   MAX_WORKSPACE_DEPTH,
-  matchesResponsibilityGlob,
-  normalizeWorkspaceRelativePath,
   Principal,
   type ProjectId,
   parse,
@@ -19,22 +13,15 @@ import {
   type ResponsibilityDefinition,
   type ResponsibilityRevision,
   type ResponsibilityScope,
-  Revision,
-  retireWorkspace,
+  type Revision,
   type SessionId,
-  validateWorkspaceIsolationRoot,
   type WorkspaceId,
   type WorkspaceIsolationRoot,
   type WorkspacePolicy,
   workspaceIsolationTreePath,
 } from "@arbor/domain";
 import type {
-  DependencyRepositoryService,
-  ExecutionRepositoryService,
-  PendingDomainEvent,
-  ResourceOwnershipRepositoryService,
   SessionRepositoryService,
-  WorkRepositoryService,
   WorkspaceRepositoryService,
   WorkspaceResourceActivationStoreService,
   WorkspaceSandboxAuthorizationInitializationPortService,
@@ -44,13 +31,29 @@ import { TransactionPort } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
 import type { FormationDelegationApproval } from "../formation-plan.js";
-import {
-  type CommandHandler,
-  withPostCommitEffect,
-  withPreparedCompensation,
-} from "../gateway.js";
-import type { CommandRejection } from "../rejection.js";
+import { type CommandHandler, withPreparedCompensation } from "../gateway.js";
 import { resolveCurrentWorkspaceSandboxAuthorization } from "../workspace-sandbox-authorization.js";
+import {
+  buildWorkspaceCreatedEvents,
+  extractIsolationTreePath,
+  isResponsibilityScopeWithinCeiling,
+  isValidDelegationApproval,
+  type PreparedChildIsolation,
+  resolveChildResponsibilityScope,
+  resolveEffectiveResourceBoundary,
+  resolveParentRootPath,
+  validateChildIsolationPath,
+  type WorkspaceIsolationCleaner,
+  type WorkspaceIsolationMaterializer,
+} from "./create-child-workspace-helpers.js";
+
+export {
+  makeRetireChildWorkspaceHandler,
+  type RetireChildWorkspaceDependencies,
+  type RetireChildWorkspacePayload,
+  type RetireChildWorkspaceResult,
+} from "./retire-child-workspace.js";
+export type { WorkspaceIsolationCleaner, WorkspaceIsolationMaterializer };
 
 export interface CreateChildWorkspacePayload {
   readonly parentWorkspaceId: WorkspaceId;
@@ -72,23 +75,6 @@ export interface CreateChildWorkspacePayload {
   readonly responsibilityScope?: ResponsibilityScope;
   /** @deprecated Legacy S3 ownership carve-out; superseded by isolationRoot + responsibilityScope in v2.0. */
   readonly ownershipDelegationApproval?: FormationDelegationApproval;
-}
-
-export interface WorkspaceIsolationMaterializer {
-  readonly materialize: (input: {
-    readonly dataDir: string;
-    readonly workspaceId: WorkspaceId;
-    readonly parentRootPath: string;
-    readonly expectedTreePath: string;
-  }) => Effect.Effect<WorkspaceIsolationRoot, never>;
-}
-
-export interface WorkspaceIsolationCleaner {
-  readonly cleanup: (input: {
-    readonly dataDir: string;
-    readonly workspaceId: WorkspaceId;
-    readonly isolationRoot?: WorkspaceIsolationRoot;
-  }) => Effect.Effect<void, never>;
 }
 
 export interface CreateChildWorkspaceResult {
@@ -119,188 +105,55 @@ export interface CreateChildWorkspaceDependencies {
   readonly isolationCleaner?: WorkspaceIsolationCleaner;
 }
 
-const normalizeScopeGlob = (raw: string): string | null => {
-  const normalized = raw
-    .trim()
-    .replaceAll("\\", "/")
-    .replace(/^(?:\.\/|\/)+/u, "")
-    .replace(/\/+$/u, "");
-  if (normalized.length === 0) return null;
-  const segments = normalized.split("/");
-  if (
-    segments.some(
-      (segment) => segment.length === 0 || segment === "." || segment === "..",
-    )
-  ) {
-    return null;
-  }
-  return segments.join("/");
-};
-
-const generateGlobWitnesses = (
-  normalizedGlob: string,
-): ReadonlyArray<string> => {
-  const candidates = [
-    normalizedGlob
-      .replaceAll("**/", "__w1__/")
-      .replaceAll("**", "__w1__/__w2__")
-      .replaceAll("*", "__w__")
-      .replaceAll("?", "x"),
-    normalizedGlob
-      .replaceAll("**/", "")
-      .replaceAll("**", "__w1__")
-      .replaceAll("*", "__w__")
-      .replaceAll("?", "x"),
-    normalizedGlob
-      .replaceAll("**/", "x/")
-      .replaceAll("**", "x")
-      .replaceAll("*", "x")
-      .replaceAll("?", "x"),
-    normalizedGlob
-      .replaceAll("**/", "")
-      .replaceAll("**", "__w1__")
-      .replaceAll("*", "")
-      .replaceAll("?", "x"),
-    normalizedGlob
-      .replaceAll("**/", "__w1__/__w2__/__w3__/")
-      .replaceAll("**", "__w1__/__w2__/__w3__")
-      .replaceAll("*", "__w__.ext")
-      .replaceAll("?", "_"),
-  ];
-  const valid: string[] = [];
-  for (const candidate of candidates) {
-    const normalized = normalizeWorkspaceRelativePath(candidate);
+const resolveParentAuthorizationForChild = (
+  dependencies: CreateChildWorkspaceDependencies,
+  projectId: ProjectId,
+  parentWorkspaceId: WorkspaceId,
+) =>
+  Effect.gen(function* () {
+    if (dependencies.workspaceAuthorizationInitialization === undefined) {
+      return {
+        canInitialize: true,
+        parentAuthorization: undefined as
+          | GrantedWorkspaceSandboxAuthorization
+          | undefined,
+      };
+    }
     if (
-      normalized !== null &&
-      matchesResponsibilityGlob(normalized, normalizedGlob)
+      dependencies.workspaceAuthorizations === undefined ||
+      dependencies.clock === undefined
     ) {
-      valid.push(normalized);
+      return {
+        canInitialize: false,
+        parentAuthorization: undefined as
+          | GrantedWorkspaceSandboxAuthorization
+          | undefined,
+      };
     }
-  }
-  return [...new Set(valid)];
-};
-
-const isResponsibilityScopeWithinCeiling = (
-  childScope: ResponsibilityScope,
-  parentScope: ResponsibilityScope,
-): boolean => {
-  const normalizedParentGlobs = parentScope.allowedWriteGlobs
-    .map(normalizeScopeGlob)
-    .filter((g): g is string => g !== null);
-  const parentAllowsAll = normalizedParentGlobs.includes("**");
-  for (const rawChildGlob of childScope.allowedWriteGlobs) {
-    const normalizedChild = normalizeScopeGlob(rawChildGlob);
-    if (normalizedChild === null) {
-      return false;
+    const resolved = yield* resolveCurrentWorkspaceSandboxAuthorization(
+      {
+        workspaces: dependencies.workspaces,
+        authorizations: dependencies.workspaceAuthorizations,
+      },
+      {
+        projectId,
+        workspaceId: parentWorkspaceId,
+        now: yield* dependencies.clock.now(),
+      },
+    );
+    if (resolved._tag === "Authorized") {
+      return {
+        canInitialize: true,
+        parentAuthorization: resolved.authorization,
+      };
     }
-    if (parentAllowsAll || normalizedParentGlobs.includes(normalizedChild)) {
-      continue;
-    }
-    const witnesses = generateGlobWitnesses(normalizedChild);
-    if (
-      witnesses.length === 0 ||
-      !isWithinResponsibilityScope(witnesses, parentScope)
-    ) {
-      return false;
-    }
-  }
-  return true;
-};
-
-const deriveScopeFromIncludes = (
-  includes: ReadonlyArray<string>,
-): ResponsibilityScope | undefined => {
-  const globs: string[] = [];
-  for (const raw of includes) {
-    const trimmed = raw
-      .trim()
-      .replaceAll("\\", "/")
-      .replace(/^\.?\//u, "")
-      .replace(/\/+$/u, "");
-    if (trimmed.length === 0 || trimmed === "." || trimmed.includes("..")) {
-      continue;
-    }
-    if (trimmed.includes("*")) {
-      globs.push(trimmed);
-    } else {
-      globs.push(trimmed);
-      const lastSegment = trimmed.split("/").at(-1) ?? "";
-      if (!lastSegment.includes(".")) {
-        globs.push(`${trimmed}/**`);
-      }
-    }
-  }
-  return globs.length > 0
-    ? { allowedWriteGlobs: [...new Set(globs)] }
-    : undefined;
-};
-
-const isValidDelegationApproval = (
-  payload: CreateChildWorkspacePayload,
-  parentWorkspace: {
-    readonly revision: Revision;
-    readonly resourceBoundaryRevision: ResourceBoundaryRevision;
-  },
-  activations: CreateChildWorkspaceDependencies["activations"],
-): boolean => {
-  const delegation = payload.ownershipDelegationApproval;
-  if (delegation === undefined) return true;
-  const identity = (address: unknown): string | null => {
-    if (
-      typeof address !== "object" ||
-      address === null ||
-      Array.isArray(address)
-    )
-      return null;
-    const value = address as Record<string, unknown>;
-    switch (value._tag) {
-      case "FileTree":
-        return typeof value.path === "string" ? `FileTree:${value.path}` : null;
-      case "GitWorktree":
-        return typeof value.path === "string"
-          ? `GitWorktree:${value.path}:${String(value.repositoryRef ?? "")}:${String(value.branch ?? "")}`
-          : null;
-      case "DatabaseNamespace":
-        return typeof value.namespace === "string"
-          ? `DatabaseNamespace:${value.namespace}`
-          : null;
-      case "ExternalResource":
-        return typeof value.address === "string"
-          ? `ExternalResource:${value.address}`
-          : null;
-      default:
-        return null;
-    }
-  };
-  const delegatedIdentities = delegation.addresses.map(identity);
-  return !(
-    activations === undefined ||
-    delegation.delegationSourceId !==
-      `formation:${delegation.formationProposalId}:${delegation.formationProposalRevision}` ||
-    delegation.parentWorkspaceId !== payload.parentWorkspaceId ||
-    delegation.expectedParentWorkspaceRevision !== parentWorkspace.revision ||
-    delegation.expectedParentBoundaryRevision !==
-      parentWorkspace.resourceBoundaryRevision ||
-    delegation.expectedChildWorkspaceRevision !== payload.revision ||
-    delegation.expectedParentOwnershipRevision < 0 ||
-    !Number.isSafeInteger(delegation.expectedParentOwnershipRevision) ||
-    delegation.expectedChildOwnershipRevision !== 0 ||
-    delegation.addresses.length === 0 ||
-    delegation.addresses.length > 16 ||
-    delegatedIdentities.some((value) => value === null) ||
-    new Set(delegatedIdentities).size !== delegatedIdentities.length
-  );
-};
-
-type PreparedChildIsolation =
-  | {
-      readonly _tag: "Materialized";
-      readonly isolationRoot: WorkspaceIsolationRoot;
-    }
-  | {
-      readonly _tag: "Invalid";
-      readonly error: CommandRejection;
+    return {
+      canInitialize: false,
+      parentAuthorization: undefined as
+        | GrantedWorkspaceSandboxAuthorization
+        | undefined,
     };
+  });
 
 export const makeCreateChildWorkspaceHandler = (
   dependencies: CreateChildWorkspaceDependencies,
@@ -357,13 +210,11 @@ export const makeCreateChildWorkspaceHandler = (
           if (Option.isSome(existingChild)) {
             return undefined;
           }
-          const resolvedScope =
-            payload.responsibilityScope ??
-            deriveScopeFromIncludes(
-              payload.responsibilityDefinition.includes,
-            ) ??
-            parentWorkspace.responsibilityScope ??
-            DEFAULT_RESPONSIBILITY_SCOPE;
+          const resolvedScope = resolveChildResponsibilityScope({
+            payloadScope: payload.responsibilityScope,
+            responsibilityDefinition: payload.responsibilityDefinition,
+            parentScope: parentWorkspace.responsibilityScope,
+          });
           if (
             parentWorkspace.responsibilityScope !== undefined &&
             !isResponsibilityScopeWithinCeiling(
@@ -382,20 +233,8 @@ export const makeCreateChildWorkspaceHandler = (
           ) {
             return undefined;
           }
-          const parentFileAddress =
-            parentWorkspace.resourceBoundary.addresses.find(
-              (addr) => addr._tag === "FileTree" || addr._tag === "GitWorktree",
-            );
-          const parentRootPath =
-            parentWorkspace.isolationRoot?._tag === "ProjectRootDirect"
-              ? parentWorkspace.isolationRoot.hostRealPath
-              : parentWorkspace.isolationRoot?._tag === "IsolatedGitWorktree"
-                ? parentWorkspace.isolationRoot.worktreePath
-                : parentWorkspace.isolationRoot?._tag === "IsolatedSnapshotCopy"
-                  ? parentWorkspace.isolationRoot.copyPath
-                  : (parentFileAddress?.path ?? "");
           return {
-            parentRootPath,
+            parentRootPath: resolveParentRootPath(parentWorkspace),
             expectedTreePath: workspaceIsolationTreePath(
               dataDir,
               payload.workspaceId,
@@ -421,28 +260,15 @@ export const makeCreateChildWorkspaceHandler = (
               workspaceId: payload.workspaceId,
               isolationRoot: materialized,
             });
-      const validated = validateWorkspaceIsolationRoot(false, materialized);
-      if (!validated.ok) {
+      const pathRejection = validateChildIsolationPath(
+        materialized,
+        prepInputs.expectedTreePath,
+      );
+      if (pathRejection !== undefined) {
         yield* cleanupEffect;
         return {
           _tag: "Invalid",
-          error: validated.error,
-        } satisfies PreparedChildIsolation;
-      }
-      const actualTreePath =
-        materialized._tag === "IsolatedGitWorktree"
-          ? materialized.worktreePath
-          : materialized._tag === "IsolatedSnapshotCopy"
-            ? materialized.copyPath
-            : "";
-      if (actualTreePath !== prepInputs.expectedTreePath) {
-        yield* cleanupEffect;
-        return {
-          _tag: "Invalid",
-          error: {
-            _tag: "AuthorityDenied",
-            reason: `child workspace isolation tree must be materialized at ${prepInputs.expectedTreePath}`,
-          },
+          error: pathRejection,
         } satisfies PreparedChildIsolation;
       }
       const prepared: PreparedChildIsolation = {
@@ -495,11 +321,11 @@ export const makeCreateChildWorkspaceHandler = (
         });
       }
 
-      const resolvedScope =
-        payload.responsibilityScope ??
-        deriveScopeFromIncludes(payload.responsibilityDefinition.includes) ??
-        parentWorkspace.responsibilityScope ??
-        DEFAULT_RESPONSIBILITY_SCOPE;
+      const resolvedScope = resolveChildResponsibilityScope({
+        payloadScope: payload.responsibilityScope,
+        responsibilityDefinition: payload.responsibilityDefinition,
+        parentScope: parentWorkspace.responsibilityScope,
+      });
       if (
         parentWorkspace.responsibilityScope !== undefined &&
         !isResponsibilityScopeWithinCeiling(
@@ -543,18 +369,6 @@ export const makeCreateChildWorkspaceHandler = (
           dependencies.isolationMaterializer !== undefined &&
           dependencies.dataDir !== undefined
         ) {
-          const parentFileAddress =
-            parentWorkspace.resourceBoundary.addresses.find(
-              (addr) => addr._tag === "FileTree" || addr._tag === "GitWorktree",
-            );
-          const parentRootPath =
-            parentWorkspace.isolationRoot?._tag === "ProjectRootDirect"
-              ? parentWorkspace.isolationRoot.hostRealPath
-              : parentWorkspace.isolationRoot?._tag === "IsolatedGitWorktree"
-                ? parentWorkspace.isolationRoot.worktreePath
-                : parentWorkspace.isolationRoot?._tag === "IsolatedSnapshotCopy"
-                  ? parentWorkspace.isolationRoot.copyPath
-                  : (parentFileAddress?.path ?? "");
           const expectedTreePath = workspaceIsolationTreePath(
             dependencies.dataDir,
             payload.workspaceId,
@@ -563,7 +377,7 @@ export const makeCreateChildWorkspaceHandler = (
             yield* dependencies.isolationMaterializer.materialize({
               dataDir: dependencies.dataDir,
               workspaceId: payload.workspaceId,
-              parentRootPath,
+              parentRootPath: resolveParentRootPath(parentWorkspace),
               expectedTreePath,
             });
           materializedInExecute = true;
@@ -584,87 +398,37 @@ export const makeCreateChildWorkspaceHandler = (
           : Effect.void;
 
       if (resolvedIsolationRoot !== undefined) {
-        const validated = validateWorkspaceIsolationRoot(
-          false,
+        const expectedTreePath =
+          dependencies.dataDir === undefined
+            ? undefined
+            : workspaceIsolationTreePath(
+                dependencies.dataDir,
+                payload.workspaceId,
+              );
+        const pathRejection = validateChildIsolationPath(
           resolvedIsolationRoot,
+          expectedTreePath,
         );
-        if (!validated.ok) {
+        if (pathRejection !== undefined) {
           yield* cleanupDirectMaterialized;
-          return commandErr(validated.error);
-        }
-        if (dependencies.dataDir !== undefined) {
-          const expectedTreePath = workspaceIsolationTreePath(
-            dependencies.dataDir,
-            payload.workspaceId,
-          );
-          const actualTreePath =
-            resolvedIsolationRoot._tag === "IsolatedGitWorktree"
-              ? resolvedIsolationRoot.worktreePath
-              : resolvedIsolationRoot._tag === "IsolatedSnapshotCopy"
-                ? resolvedIsolationRoot.copyPath
-                : "";
-          if (actualTreePath !== expectedTreePath) {
-            yield* cleanupDirectMaterialized;
-            return commandErr({
-              _tag: "AuthorityDenied",
-              reason: `child workspace isolation tree must be materialized at ${expectedTreePath}`,
-            });
-          }
+          return commandErr(pathRejection);
         }
       }
 
-      let parentAuthorization: GrantedWorkspaceSandboxAuthorization | undefined;
-      let canInitializeAuthorization =
-        dependencies.workspaceAuthorizationInitialization === undefined;
-      if (dependencies.workspaceAuthorizationInitialization !== undefined) {
-        if (
-          dependencies.workspaceAuthorizations === undefined ||
-          dependencies.clock === undefined
-        ) {
-          canInitializeAuthorization = false;
-        } else {
-          const resolved = yield* resolveCurrentWorkspaceSandboxAuthorization(
-            {
-              workspaces: dependencies.workspaces,
-              authorizations: dependencies.workspaceAuthorizations,
-            },
-            {
-              projectId: envelope.projectId,
-              workspaceId: payload.parentWorkspaceId,
-              now: yield* dependencies.clock.now(),
-            },
-          );
-          if (resolved._tag === "Authorized") {
-            parentAuthorization = resolved.authorization;
-            canInitializeAuthorization = true;
-          } else {
-            canInitializeAuthorization = false;
-          }
-        }
-      }
+      const { canInitialize, parentAuthorization } =
+        yield* resolveParentAuthorizationForChild(
+          dependencies,
+          envelope.projectId,
+          payload.parentWorkspaceId,
+        );
 
-      const isolationTreePath =
-        resolvedIsolationRoot?._tag === "IsolatedGitWorktree"
-          ? resolvedIsolationRoot.worktreePath
-          : resolvedIsolationRoot?._tag === "IsolatedSnapshotCopy"
-            ? resolvedIsolationRoot.copyPath
-            : undefined;
-      const nonFsAddresses = payload.resourceBoundary.addresses.filter(
-        (addr) => addr._tag !== "FileTree" && addr._tag !== "GitWorktree",
-      );
-      const effectiveResourceBoundary: ResourceBoundary =
-        delegation === undefined &&
-        payload.isolationRoot === undefined &&
-        isolationTreePath !== undefined
-          ? {
-              basisResponsibilityRevision:
-                payload.resourceBoundary.basisResponsibilityRevision,
-              addresses: [
-                { _tag: "FileTree", path: isolationTreePath },
-                ...nonFsAddresses,
-              ],
-            }
-          : payload.resourceBoundary;
+      const isolationTreePath = extractIsolationTreePath(resolvedIsolationRoot);
+      const effectiveResourceBoundary = resolveEffectiveResourceBoundary({
+        resourceBoundary: payload.resourceBoundary,
+        hasDelegation: delegation !== undefined,
+        hasPayloadIsolationRoot: payload.isolationRoot !== undefined,
+        isolationTreePath,
+      });
 
       yield* Effect.gen(function* () {
         yield* dependencies.workspaces.create(
@@ -700,9 +464,10 @@ export const makeCreateChildWorkspaceHandler = (
           }),
         );
       }).pipe(Effect.onError(() => cleanupDirectMaterialized));
+
       const initialization =
         dependencies.workspaceAuthorizationInitialization === undefined ||
-        !canInitializeAuthorization
+        !canInitialize
           ? undefined
           : yield* dependencies.workspaceAuthorizationInitialization
               .initialize({
@@ -724,6 +489,7 @@ export const makeCreateChildWorkspaceHandler = (
                   : { parentAuthorization }),
               })
               .pipe(Effect.onError(() => cleanupDirectMaterialized));
+
       if (delegation !== undefined) {
         const activationStore = dependencies.activations;
         if (activationStore === undefined) {
@@ -741,9 +507,7 @@ export const makeCreateChildWorkspaceHandler = (
             createdAt: envelope.issuedAt,
             updatedAt: envelope.issuedAt,
             activatedAt: null,
-            delegation: {
-              ...delegation,
-            },
+            delegation: { ...delegation },
           })
           .pipe(Effect.onError(() => cleanupDirectMaterialized));
       } else if (
@@ -763,46 +527,24 @@ export const makeCreateChildWorkspaceHandler = (
           .pipe(Effect.onError(() => cleanupDirectMaterialized));
       }
 
-      const events: PendingDomainEvent[] = [
-        {
-          projectId: envelope.projectId,
-          eventType: "WorkspaceCreated",
-          eventVersion: 1,
-          occurredAt: envelope.issuedAt,
-          aggregateRef: payload.workspaceId,
-          actor: envelope.actor,
-          causedByCommandId: envelope.commandId,
-          payload: {
-            workspaceId: payload.workspaceId,
-            projectId: envelope.projectId,
-            parentWorkspaceId: payload.parentWorkspaceId,
-            name: payload.name,
-            responsibilityScope: resolvedScope,
-            ...(resolvedIsolationRoot === undefined
-              ? {}
-              : { isolationRoot: resolvedIsolationRoot }),
-          },
-        },
-        ...(initialization?._tag === "Initialized"
-          ? [
-              {
-                projectId: envelope.projectId,
-                eventType: "WorkspaceSandboxAuthorizationChanged" as const,
-                eventVersion: 1,
-                occurredAt: envelope.issuedAt,
-                aggregateRef: payload.workspaceId,
-                actor: envelope.actor,
-                causedByCommandId: envelope.commandId,
-                payload: {
-                  workspaceId: payload.workspaceId,
-                  authorizationRevision:
-                    initialization.authorization.authorizationRevision,
-                  state: initialization.authorization.state,
-                },
-              },
-            ]
-          : []),
-      ];
+      const initializedAuthorization =
+        initialization?._tag === "Initialized"
+          ? initialization.authorization
+          : undefined;
+      const events = buildWorkspaceCreatedEvents({
+        projectId: envelope.projectId,
+        workspaceId: payload.workspaceId,
+        parentWorkspaceId: payload.parentWorkspaceId,
+        name: payload.name,
+        responsibilityScope: resolvedScope,
+        ...(resolvedIsolationRoot === undefined
+          ? {}
+          : { isolationRoot: resolvedIsolationRoot }),
+        actor: envelope.actor,
+        commandId: envelope.commandId,
+        occurredAt: envelope.issuedAt,
+        initializedAuthorization,
+      });
 
       return commandOk({
         result: {
@@ -816,204 +558,11 @@ export const makeCreateChildWorkspaceHandler = (
           ...(resolvedIsolationRoot === undefined
             ? {}
             : { isolationRoot: resolvedIsolationRoot }),
-          ...(initialization?._tag === "Initialized"
-            ? { workspaceAuthorization: initialization.authorization }
-            : {}),
+          ...(initializedAuthorization === undefined
+            ? {}
+            : { workspaceAuthorization: initializedAuthorization }),
         },
         events,
       });
-    }),
-});
-
-// --- RetireChildWorkspace (v2.0 domains/01 §3.3) ----------------------------
-
-export interface RetireChildWorkspacePayload {
-  readonly workspaceId: WorkspaceId;
-  readonly expectedRevision: Revision;
-}
-
-export interface RetireChildWorkspaceResult {
-  readonly workspaceId: WorkspaceId;
-  readonly parentWorkspaceId: WorkspaceId;
-  readonly lifecycle: "Retired";
-  readonly revision: Revision;
-  readonly isolationCleaned: boolean;
-}
-
-export interface RetireChildWorkspaceDependencies {
-  readonly workspaces: Pick<
-    WorkspaceRepositoryService,
-    "findById" | "retireIfRevision" | "hasOpenWork" | "countActiveChildren"
-  >;
-  readonly executions?: Pick<
-    ExecutionRepositoryService,
-    "findActiveMainByWorkspace"
-  >;
-  readonly dependencies?: Pick<
-    DependencyRepositoryService,
-    "listUnsatisfiedByProject"
-  >;
-  readonly works?: Pick<WorkRepositoryService, "findById">;
-  readonly resourceOwnership?: Pick<
-    ResourceOwnershipRepositoryService,
-    "listActiveByWorkspace"
-  >;
-  readonly dataDir?: string;
-  readonly isolationCleaner?: WorkspaceIsolationCleaner;
-}
-
-export const makeRetireChildWorkspaceHandler = (
-  dependencies: RetireChildWorkspaceDependencies,
-): CommandHandler<RetireChildWorkspacePayload, RetireChildWorkspaceResult> => ({
-  commandType: "RetireChildWorkspace",
-  schemaVersion: "1",
-  authority: {
-    tag: "RetireWorktreeAuthority",
-    targetMatches: (authority, payload) =>
-      authority._tag === "RetireWorktreeAuthority" &&
-      authority.worktreeId === payload.workspaceId,
-  },
-  stopAdmission: { _tag: "NormalExecutionMutation" },
-  execute: (envelope) =>
-    Effect.gen(function* () {
-      const payload = envelope.payload;
-      const existing = yield* dependencies.workspaces.findById(
-        payload.workspaceId,
-      );
-      if (Option.isNone(existing)) {
-        return commandErr({
-          _tag: "WorkspaceNotFound",
-          workspaceId: payload.workspaceId,
-        });
-      }
-      const workspace = existing.value;
-      if (workspace.projectId !== envelope.projectId) {
-        return commandErr({
-          _tag: "AuthorityDenied",
-          reason: "workspace belongs to another project",
-        });
-      }
-      const activeMain =
-        dependencies.executions === undefined
-          ? Option.none()
-          : yield* dependencies.executions.findActiveMainByWorkspace(
-              workspace.workspaceId,
-            );
-      const hasOpenWork = yield* dependencies.workspaces.hasOpenWork(
-        workspace.workspaceId,
-      );
-      const activeChildren = yield* dependencies.workspaces.countActiveChildren(
-        workspace.workspaceId,
-      );
-      const activeClaims =
-        dependencies.resourceOwnership === undefined
-          ? []
-          : yield* dependencies.resourceOwnership.listActiveByWorkspace(
-              workspace.workspaceId,
-            );
-      const incomingDependencies: IncomingDependencyFact[] = [];
-      if (dependencies.dependencies !== undefined) {
-        const unsatisfied =
-          yield* dependencies.dependencies.listUnsatisfiedByProject(
-            envelope.projectId,
-          );
-        for (const dep of unsatisfied) {
-          let producerWorkWorkspaceId: WorkspaceId | null = null;
-          if (
-            dep.producerBinding._tag === "WorkBound" &&
-            dependencies.works !== undefined
-          ) {
-            const producerWork = yield* dependencies.works.findById(
-              dep.producerBinding.workId,
-            );
-            if (Option.isSome(producerWork)) {
-              producerWorkWorkspaceId = producerWork.value.workspaceId;
-            }
-          }
-          incomingDependencies.push({
-            producerBinding: dep.producerBinding,
-            producerWorkWorkspaceId,
-            unresolved: true,
-            resolvedOrReplacedInSameGovernanceChange: false,
-          });
-        }
-      }
-      const retired = retireWorkspace(workspace, {
-        authorized: true,
-        expectedRevision: payload.expectedRevision,
-        isRoot: workspace.parentWorkspaceId === null,
-        hasActiveMainExecution: Option.isSome(activeMain),
-        hasOpenWork,
-        hasActiveChildWorkspace: activeChildren > 0,
-        hasActiveResourceOwnershipClaim: activeClaims.length > 0,
-        incomingDependencies,
-      });
-      if (!retired.ok) {
-        return commandErr(retired.error);
-      }
-      const nextRevision = incrementOrdinal(Revision)(workspace.revision);
-      yield* dependencies.workspaces.retireIfRevision(
-        workspace.workspaceId,
-        workspace.revision,
-        nextRevision,
-      );
-      const shouldCleanIsolation =
-        dependencies.isolationCleaner !== undefined &&
-        dependencies.dataDir !== undefined;
-      const isolationCleaned = shouldCleanIsolation;
-      const parentWorkspaceId = workspace.parentWorkspaceId;
-      if (parentWorkspaceId === null) {
-        return commandErr({
-          _tag: "RetirePreconditionFailed",
-          workspaceId: workspace.workspaceId,
-          reason: "root workspace",
-        });
-      }
-      const events: PendingDomainEvent[] = [
-        {
-          projectId: envelope.projectId,
-          eventType: "WorkspaceRetired",
-          eventVersion: 1,
-          occurredAt: envelope.issuedAt,
-          aggregateRef: workspace.workspaceId,
-          actor: envelope.actor,
-          causedByCommandId: envelope.commandId,
-          payload: {
-            workspaceId: workspace.workspaceId,
-            parentWorkspaceId,
-            revision: nextRevision,
-            isolationCleaned,
-          },
-        },
-      ];
-      const outcome = {
-        result: {
-          workspaceId: workspace.workspaceId,
-          parentWorkspaceId,
-          lifecycle: "Retired" as const,
-          revision: nextRevision,
-          isolationCleaned,
-        },
-        events,
-      };
-      if (
-        shouldCleanIsolation &&
-        dependencies.isolationCleaner !== undefined &&
-        dependencies.dataDir !== undefined
-      ) {
-        const cleaner = dependencies.isolationCleaner;
-        const dataDir = dependencies.dataDir;
-        withPostCommitEffect(
-          outcome,
-          cleaner.cleanup({
-            dataDir,
-            workspaceId: workspace.workspaceId,
-            ...(workspace.isolationRoot === undefined
-              ? {}
-              : { isolationRoot: workspace.isolationRoot }),
-          }),
-        );
-      }
-      return commandOk(outcome);
     }),
 });
