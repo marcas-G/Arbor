@@ -373,7 +373,21 @@ export const invokePreparedProviderTurn = (
                 contextRefs: messageContextRefs,
                 inputItems,
                 ...compactionWorkPinning,
-                maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
+                maxInputTokens: (() => {
+                  const windowBudget = Math.max(
+                    1024,
+                    capability.contextWindow - 3072,
+                  );
+                  let actualChars = 0;
+                  for (const item of inputItems) {
+                    actualChars += JSON.stringify(item).length;
+                  }
+                  const reactiveCap = Math.max(
+                    2048,
+                    Math.floor(actualChars / 8),
+                  );
+                  return Math.min(windowBudget, reactiveCap);
+                })(),
                 fence: overflowFence,
                 nativeSupported,
               },

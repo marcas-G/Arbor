@@ -106,6 +106,7 @@ const isAnthropicStopReason = (
 
 type ActiveBlock =
   | { readonly kind: "text" }
+  | { readonly kind: "ignored" }
   | {
       readonly kind: "thinking";
       thinking: string;
@@ -309,7 +310,8 @@ export const readAnthropicSse = async function* (
           return [];
         }
         default:
-          throw new AnthropicProtocolError("unsupported-content-block-type");
+          blocks.set(index, { kind: "ignored" });
+          return [{ type: "activity_heartbeat" }];
       }
     }
 
@@ -324,6 +326,9 @@ export const readAnthropicSse = async function* (
       }
       const delta = asRecord(root.delta);
       const deltaType = stringField(delta, "type");
+      if (block.kind === "ignored") {
+        return [{ type: "activity_heartbeat" }];
+      }
       switch (deltaType) {
         case "text_delta": {
           if (block.kind !== "text") {
@@ -381,6 +386,7 @@ export const readAnthropicSse = async function* (
       blocks.delete(index);
       switch (block.kind) {
         case "text":
+        case "ignored":
           return [];
         case "thinking": {
           const isSigned = block.signature.trim().length > 0;

@@ -49,7 +49,7 @@ export const writeExecutor: ToolExecutor = {
             true,
             (parent, name) => {
               const target = join(parent, name);
-              let mode = 0o600;
+              let mode = 0o644;
               let existed = false;
               try {
                 const info = lstatSync(target);

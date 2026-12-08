@@ -13,6 +13,7 @@ import { sendMethodNotAllowed } from "./http-standards.js";
 import { queryGlobalSearch } from "./v1-global-search.js";
 import {
   DEFAULT_MAX_BODY_BYTES,
+  extractWorkspaceBoundaryPath,
   readStrictJsonBody,
   runSerializedSqlRead,
   sendJson,
@@ -36,24 +37,7 @@ export const resolveWorkspaceRoot = async (
     ),
   );
   const raw = rows[0]?.resource_boundary;
-  if (typeof raw !== "string") return null;
-  try {
-    const parsed = JSON.parse(raw) as {
-      readonly addresses?: ReadonlyArray<{
-        readonly _tag?: string;
-        readonly path?: string;
-      }>;
-    };
-    const found = parsed.addresses?.find(
-      (a) =>
-        (a._tag === "FileTree" || a._tag === "GitWorktree") &&
-        typeof a.path === "string" &&
-        a.path.length > 0,
-    );
-    return found?.path ?? null;
-  } catch {
-    return null;
-  }
+  return extractWorkspaceBoundaryPath(raw) ?? null;
 };
 
 export const readPlatformJsonObject = async (

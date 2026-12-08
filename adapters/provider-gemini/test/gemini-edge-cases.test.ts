@@ -134,4 +134,32 @@ describe("BE-P1-13 Gemini adapter edge cases", () => {
     expect(turn2Chunks[0]?.callRef).toBe("gemini_turn_b_1");
     expect(turn1Chunks[0]?.callRef).not.toBe(turn2Chunks[0]?.callRef);
   });
+
+  it("handles extended Gemini finishReason values without throwing protocol errors", async () => {
+    const { readGeminiSse } = await import("../src/sse.js");
+    for (const [wireReason, expected] of [
+      ["OTHER", "stop"],
+      ["PAUSE_TURN", "stop"],
+      ["PROHIBITED_CONTENT", "content_filter"],
+    ] as const) {
+      const sseText = `data: {"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"${wireReason}"}]}\n\n`;
+      const chunks: Array<{ type: string; finishReason?: string }> = [];
+      for await (const chunk of readGeminiSse(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(new TextEncoder().encode(sseText));
+              c.close();
+            },
+          }),
+        ),
+      )) {
+        chunks.push(chunk as { type: string; finishReason?: string });
+      }
+      expect(chunks.at(-1)).toEqual({
+        type: "completed",
+        finishReason: expected,
+      });
+    }
+  });
 });

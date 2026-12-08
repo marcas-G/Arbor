@@ -562,7 +562,10 @@ const verifyProbe = async (
     family === "openai-responses"
       ? readOpenAIResponsesSse(body)
       : family === "anthropic-messages"
-        ? readAnthropicSse({ ok: true, status: response.status, body })
+        ? readAnthropicSse(
+            { ok: true, status: response.status, body },
+            { allowUnsignedThinking: true },
+          )
         : readGeminiSse({ ok: true, status: response.status, body });
   let saw = false;
   for await (const chunk of iter)

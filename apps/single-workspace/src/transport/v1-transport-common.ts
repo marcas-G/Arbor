@@ -211,6 +211,46 @@ export const isLoopbackListenerHost = (host: string | undefined): boolean => {
   );
 };
 
+export const extractWorkspaceBoundaryPath = (
+  rawBoundary: string | null | undefined,
+): string | undefined => {
+  if (typeof rawBoundary !== "string") return undefined;
+  try {
+    const parsed = JSON.parse(rawBoundary) as {
+      readonly isolationRoot?: {
+        readonly _tag?: string;
+        readonly worktreePath?: string;
+        readonly copyPath?: string;
+        readonly hostRealPath?: string;
+      };
+      readonly addresses?: ReadonlyArray<{
+        readonly _tag?: string;
+        readonly path?: string;
+      }>;
+    };
+    const iso = parsed.isolationRoot;
+    const isoPath =
+      iso?._tag === "IsolatedGitWorktree"
+        ? iso.worktreePath
+        : iso?._tag === "IsolatedSnapshotCopy"
+          ? iso.copyPath
+          : iso?._tag === "ProjectRootDirect"
+            ? iso.hostRealPath
+            : undefined;
+    if (typeof isoPath === "string" && isoPath.length > 0) {
+      return isoPath;
+    }
+    return parsed.addresses?.find(
+      (entry) =>
+        (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
+        typeof entry.path === "string" &&
+        entry.path.length > 0,
+    )?.path;
+  } catch {
+    return undefined;
+  }
+};
+
 export const authorizeV1 = async (
   request: IncomingMessage,
   response: ServerResponse,

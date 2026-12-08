@@ -195,6 +195,16 @@ export const stopSystemdUnitWithDeps = async (deps: {
   );
 };
 
+const SYSTEMD_SUPERVISOR_LINE =
+  /^(?:Running as unit: arbor-sandbox-\S+|Finished with result: \S+|Main processes terminated with: .*|Service runtime: .*|CPU time consumed: .*|Memory peak: .*)$/u;
+
+export const stripSystemdSupervisorStderr = (rawStderr: string): string => {
+  if (rawStderr.length === 0) return "";
+  const lines = rawStderr.split(/\r?\n/u);
+  const kept = lines.filter((line) => !SYSTEMD_SUPERVISOR_LINE.test(line));
+  return kept.join("\n").replace(/^\n+|\n+$/gu, "");
+};
+
 /** Actual supervisor used by runtime and the independent installer controls.
  * This is a plan executor, not a Supported capability or an authority issuer.
  * The daemon reaches it only after the SandboxProcessPort admission checks. */
@@ -237,7 +247,7 @@ export const runSystemdBwrap = (
     "--property=MemorySwapMax=0",
     "--property=OOMPolicy=kill",
     `--property=TasksMax=${plan.requestedLimits.processCount}`,
-    "--property=CPUQuota=100%",
+    "--property=CPUQuota=400%",
     `--property=LimitCPU=${cpuSeconds}s`,
     `--property=RuntimeMaxSec=${wallTimeout}ms`,
     "--property=KillMode=control-group",
@@ -308,13 +318,18 @@ export const runSystemdBwrap = (
         const err = Buffer.isBuffer(stderr)
           ? stderr
           : Buffer.from(stderr ?? "");
+        const rawErrText = err.toString("utf8");
         // systemd-run normally returns before the host-side safety timer when
         // RuntimeMaxSec terminates the unit. Its structured stderr is the
         // authoritative signal for that boundary; relying only on the local
         // timer would misclassify a supervised timeout as an ordinary exit.
         const supervisorTimedOut = /Finished with result: timeout\b/u.test(
-          err.toString("utf8"),
+          rawErrText,
         );
+        const sanitizedStderrText = stripSystemdSupervisorStderr(rawErrText);
+        const stderrTruncated =
+          Buffer.byteLength(sanitizedStderrText, "utf8") >
+          plan.requestedLimits.stderrBytes;
         const effectiveTimedOut = timedOut || supervisorTimedOut;
         const truncated =
           typeof error === "object" &&
@@ -324,6 +339,7 @@ export const runSystemdBwrap = (
         const launchError =
           error !== null &&
           !timedOut &&
+          !signal.aborted &&
           !truncated &&
           !(
             typeof error === "object" &&
@@ -345,14 +361,14 @@ export const runSystemdBwrap = (
           stdout: out
             .subarray(0, plan.requestedLimits.stdoutBytes)
             .toString("utf8"),
-          stderr: err
+          stderr: Buffer.from(sanitizedStderrText, "utf8")
             .subarray(0, plan.requestedLimits.stderrBytes)
             .toString("utf8"),
           timedOut: effectiveTimedOut,
           truncated:
             truncated ||
             out.byteLength > plan.requestedLimits.stdoutBytes ||
-            err.byteLength > plan.requestedLimits.stderrBytes,
+            stderrTruncated,
         };
         const finish = async () => {
           // maxBuffer/execFile timeout can kill only the supervisor client.

@@ -104,6 +104,13 @@ const DEFAULT_IGNORED_VERIFICATION_ENTRIES: ReadonlySet<string> = new Set([
   ".tox",
   ".eggs",
   "target",
+  "dist",
+  "build",
+  ".next",
+  "coverage",
+  ".cache",
+  ".turbo",
+  ".direnv",
 ]);
 
 const isExcludedPath = (

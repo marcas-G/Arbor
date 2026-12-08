@@ -76,9 +76,11 @@ const parseResponse = async (
     const snippet =
       typeof item.snippet === "string"
         ? item.snippet
-        : typeof item.content === "string"
-          ? item.content
-          : "";
+        : typeof item.description === "string"
+          ? item.description
+          : typeof item.content === "string"
+            ? item.content
+            : "";
     return url !== undefined && title !== undefined
       ? [{ title, url, snippet }]
       : [];

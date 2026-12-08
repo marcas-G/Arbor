@@ -134,6 +134,7 @@ export const inspectDatabaseLineage = (
     };
   }
   const db = new DatabaseSync(target, { readOnly: true });
+  db.exec("PRAGMA busy_timeout = 5000;");
   try {
     const versionRow = db.prepare("PRAGMA user_version").get() as {
       user_version: number;
@@ -192,6 +193,7 @@ const stampFreshLineage = (
   establishedAt: string,
 ): void => {
   const db = new DatabaseSync(databaseFile);
+  db.exec("PRAGMA busy_timeout = 5000;");
   try {
     db.exec("PRAGMA foreign_keys = ON; BEGIN IMMEDIATE");
     db.prepare(
@@ -281,6 +283,7 @@ const applyStagedMigrations = async (input: {
   const stagingDb = join(dir, `.pending-migrate-${randomUUID()}.db`);
   try {
     const source = new DatabaseSync(input.databaseFile, { readOnly: true });
+    source.exec("PRAGMA busy_timeout = 5000;");
     try {
       await backup(source, stagingDb);
     } finally {
@@ -303,6 +306,7 @@ const applyStagedMigrations = async (input: {
     }
 
     const db = new DatabaseSync(stagingDb);
+    db.exec("PRAGMA busy_timeout = 5000;");
     try {
       db.exec(
         "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; BEGIN IMMEDIATE",

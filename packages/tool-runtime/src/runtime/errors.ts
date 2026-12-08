@@ -45,18 +45,22 @@ export const truncateHeadTail = (
   text: string,
   maxChars: number,
   options: { readonly headRatio?: number } = {},
-): { readonly text: string; readonly truncated: boolean } => {
+): {
+  readonly text: string;
+  readonly truncated: boolean;
+  readonly headChars: number;
+} => {
   const limit = Math.max(0, Math.floor(maxChars));
   if (text.length <= limit) {
-    return { text, truncated: false };
+    return { text, truncated: false, headChars: text.length };
   }
   if (limit === 0) {
-    return { text: "", truncated: true };
+    return { text: "", truncated: true, headChars: 0 };
   }
   const headRatio = Math.min(Math.max(options.headRatio ?? 0.5, 0), 1);
   const sampleMarker = `\n...[truncated ${text.length} chars]...\n`;
   if (limit <= sampleMarker.length) {
-    return { text: text.slice(0, limit), truncated: true };
+    return { text: text.slice(0, limit), truncated: true, headChars: limit };
   }
   const available = limit - sampleMarker.length;
   const headChars = Math.floor(available * headRatio);
@@ -68,6 +72,7 @@ export const truncateHeadTail = (
   return {
     text: `${head}${marker}${tail}`,
     truncated: true,
+    headChars,
   };
 };
 

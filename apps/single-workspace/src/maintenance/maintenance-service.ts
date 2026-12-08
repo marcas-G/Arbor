@@ -204,6 +204,7 @@ export const scanMissingBlobs = (input: {
   const checkedAt = new Date().toISOString();
 
   const db = new DatabaseSync(databaseFile, { readOnly: true });
+  db.exec("PRAGMA busy_timeout = 5000;");
   let refs: Set<string>;
   try {
     refs = referencedBlobs(db);

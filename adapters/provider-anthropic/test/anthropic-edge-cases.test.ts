@@ -267,4 +267,44 @@ describe("BE-P1-13 Anthropic adapter edge cases", () => {
       finishReason: "model_context_window_exceeded",
     });
   });
+
+  it("ignores unknown server/future content_block_start types and deltas gracefully", async () => {
+    const { readAnthropicSse } = await import("../src/sse.js");
+    const sse = [
+      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":2,"output_tokens":0}}}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1"}}\n\n',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"server_tool_delta","text":"ignore"}}\n\n',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":"hello"}}\n\n',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+      'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\n\n',
+      'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+    ].join("");
+    const chunks: Array<{
+      type: string;
+      text?: string;
+      finishReason?: string;
+    }> = [];
+    for await (const chunk of readAnthropicSse({
+      ok: true,
+      status: 200,
+      body: new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(sse));
+          c.close();
+        },
+      }),
+    })) {
+      chunks.push(
+        chunk as { type: string; text?: string; finishReason?: string },
+      );
+    }
+    expect(chunks.some((c) => c.type === "text" && c.text === "hello")).toBe(
+      true,
+    );
+    expect(chunks.at(-1)).toEqual({
+      type: "completed",
+      finishReason: "end_turn",
+    });
+  });
 });

@@ -15,6 +15,12 @@ const stripHtml = (value: string): string =>
   value
     .replace(/<!--[\s\S]*?-->/gu, " ")
     .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, " ")
+    .replace(/<br\s*\/?>/giu, "\n")
+    .replace(
+      /<\/(?:p|div|li|tr|h[1-6]|pre|blockquote|section|article)>/giu,
+      "\n",
+    )
+    .replace(/<(?:pre|li)\b[^>]*>/giu, "\n")
     .replace(/<[^>]+>/gu, " ")
     .replace(
       /&(nbsp|amp|lt|gt|quot);/giu,
@@ -22,8 +28,15 @@ const stripHtml = (value: string): string =>
         htmlEntities[entity.toLowerCase() as keyof typeof htmlEntities] ??
         `&${entity};`,
     )
-    .replace(/\s+/gu, " ")
+    .replace(/[ \t\r\f\v]+/gu, " ")
+    .replace(/\n[ ]+/gu, "\n")
+    .replace(/\n{3,}/gu, "\n\n")
     .trim();
+
+const stripUrlFragment = (rawUrl: string): string => {
+  const hashIndex = rawUrl.indexOf("#");
+  return hashIndex >= 0 ? rawUrl.slice(0, hashIndex) : rawUrl;
+};
 
 const decodeText = (bytes: Uint8Array): string =>
   new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -55,7 +68,7 @@ export const makeFetchExecutor = (
         if (!Number.isSafeInteger(maxChars) || maxChars < 1)
           throw new Error("invalid fetch character limit");
         const downloadInput = {
-          url: args.url,
+          url: stripUrlFragment(args.url),
           maxBytes: 2 * 1024 * 1024,
           ...(args.timeoutMs === undefined
             ? {}

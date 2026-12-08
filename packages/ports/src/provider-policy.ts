@@ -16,12 +16,12 @@ import {
 
 export const DEFAULT_PROVIDER_EXECUTION_POLICY: ProviderRuntimeExecutionPolicy =
   {
-    connectTimeoutMs: 15_000,
+    connectTimeoutMs: 45_000,
     firstEventTimeoutMs: 60_000,
-    streamIdleTimeoutMs: 30_000,
+    streamIdleTimeoutMs: 90_000,
     turnTimeoutMs: 300_000,
     maxAttempts: 3,
-    retryBackoffMs: 100,
+    retryBackoffMs: 500,
   };
 
 export const MAX_RETRY_AFTER_MS = 60_000;

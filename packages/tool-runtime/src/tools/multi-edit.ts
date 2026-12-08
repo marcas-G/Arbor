@@ -19,6 +19,7 @@ import { executeFilesystemTool } from "./filesystem-result.js";
 import {
   assertWritableTargetNotGit,
   readRegularText,
+  replaceTextHunk,
   withSandboxParent,
 } from "./filesystem-walk.js";
 
@@ -49,35 +50,31 @@ const applySequentialHunks = (
     if (
       hunk === undefined ||
       typeof hunk.oldString !== "string" ||
-      typeof hunk.newString !== "string" ||
-      hunk.oldString.length === 0 ||
-      hunk.oldString === hunk.newString
+      typeof hunk.newString !== "string"
     ) {
       throw new Error(`multi_edit hunk #${idx + 1} is invalid`);
     }
-    let count = 0;
-    let offset = 0;
-    while (true) {
-      const found = current.indexOf(hunk.oldString, offset);
-      if (found < 0) break;
-      count += 1;
-      offset = found + hunk.oldString.length;
-    }
-    if (count === 0) {
+    const applied = replaceTextHunk(
+      current,
+      hunk.oldString,
+      hunk.newString,
+      hunk.replaceAll === true,
+    );
+    if (!applied.ok) {
+      if (applied.reason === "empty-or-noop") {
+        throw new Error(`multi_edit hunk #${idx + 1} is invalid`);
+      }
+      if (applied.reason === "not-found") {
+        throw new Error(
+          `multi_edit hunk #${idx + 1} oldString not found (all hunks rolled back)`,
+        );
+      }
       throw new Error(
-        `multi_edit hunk #${idx + 1} oldString not found (all hunks rolled back)`,
+        `multi_edit hunk #${idx + 1} matched ${applied.matchCount} times without replaceAll (all hunks rolled back)`,
       );
     }
-    if (count > 1 && hunk.replaceAll !== true) {
-      throw new Error(
-        `multi_edit hunk #${idx + 1} matched ${count} times without replaceAll (all hunks rolled back)`,
-      );
-    }
-    current =
-      hunk.replaceAll === true
-        ? current.replaceAll(hunk.oldString, () => hunk.newString)
-        : current.replace(hunk.oldString, () => hunk.newString);
-    totalReplacements += count;
+    current = applied.content;
+    totalReplacements += applied.count;
   }
   return { content: current, totalReplacements };
 };

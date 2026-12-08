@@ -28,6 +28,7 @@ import {
   type WorkspaceTrustOptions,
 } from "../settings/workspace-customization-loader.js";
 import {
+  extractWorkspaceBoundaryPath,
   runSerializedSqlRead,
   type V1TransportConfig,
 } from "./v1-transport-common.js";
@@ -77,34 +78,20 @@ export const resolveWorkspaceHostRoot = async (
   if (rows.length === 0) return { exists: false, root: undefined };
   const raw = rows[0]?.resource_boundary;
   if (typeof raw !== "string") return { exists: true, root: undefined };
-  try {
-    const extractPath = (jsonText: string | null | undefined) => {
-      if (typeof jsonText !== "string") return undefined;
-      const parsed = JSON.parse(jsonText) as {
-        addresses?: ReadonlyArray<{ _tag?: string; path?: string }>;
-      };
-      return parsed.addresses?.find(
-        (entry) =>
-          (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
-          typeof entry.path === "string" &&
-          entry.path.length > 0,
-      )?.path;
-    };
-    const rawPath = extractPath(raw);
-    if (rawPath === undefined) return { exists: true, root: undefined };
-    if (isAbsolute(rawPath)) return { exists: true, root: resolve(rawPath) };
-    const rootPath = extractPath(rows[0]?.root_resource_boundary);
-    if (rootPath !== undefined && isAbsolute(rootPath)) {
-      const resolvedRoot = resolve(rootPath);
-      const candidate = resolve(resolvedRoot, rawPath);
-      if (isWithinRoot(resolvedRoot, candidate)) {
-        return { exists: true, root: candidate };
-      }
+  const rawPath = extractWorkspaceBoundaryPath(raw);
+  if (rawPath === undefined) return { exists: true, root: undefined };
+  if (isAbsolute(rawPath)) return { exists: true, root: resolve(rawPath) };
+  const rootPath = extractWorkspaceBoundaryPath(
+    rows[0]?.root_resource_boundary,
+  );
+  if (rootPath !== undefined && isAbsolute(rootPath)) {
+    const resolvedRoot = resolve(rootPath);
+    const candidate = resolve(resolvedRoot, rawPath);
+    if (isWithinRoot(resolvedRoot, candidate)) {
+      return { exists: true, root: candidate };
     }
-    return { exists: true, root: undefined };
-  } catch {
-    return { exists: true, root: undefined };
   }
+  return { exists: true, root: undefined };
 };
 
 export const collectWorkspaceMentionCandidates = (

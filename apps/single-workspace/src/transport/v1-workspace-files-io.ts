@@ -100,15 +100,44 @@ const truncateUtf8Bytes = (input: string, maxBytes: number): string => {
   return buf.subarray(0, end).toString("utf8");
 };
 
+const splitUstarPath = (
+  rawPath: string,
+): { readonly name: string; readonly prefix: string } => {
+  const cleaned = rawPath.replace(/^\/+/u, "");
+  if (Buffer.byteLength(cleaned, "utf8") <= 99) {
+    return { name: cleaned, prefix: "" };
+  }
+  const slashIndices: number[] = [];
+  for (let i = 0; i < cleaned.length; i += 1) {
+    if (cleaned[i] === "/") slashIndices.push(i);
+  }
+  for (let idx = slashIndices.length - 1; idx >= 0; idx -= 1) {
+    const pos = slashIndices[idx] ?? 0;
+    const prefix = cleaned.slice(0, pos);
+    const name = cleaned.slice(pos + 1);
+    if (
+      Buffer.byteLength(prefix, "utf8") <= 155 &&
+      Buffer.byteLength(name, "utf8") <= 99 &&
+      name.length > 0
+    ) {
+      return { name, prefix };
+    }
+  }
+  return { name: truncateUtf8Bytes(cleaned, 99), prefix: "" };
+};
+
 /** Pure-JS POSIX ustar tar builder + gzip compression (zero child_process). */
 export const createTarGzBuffer = (
   entries: ReadonlyArray<{ readonly name: string; readonly content: Buffer }>,
 ): Buffer => {
   const chunks: Buffer[] = [];
   for (const entry of entries) {
-    const cleanName = truncateUtf8Bytes(entry.name.replace(/^\/+/u, ""), 99);
+    const { name: cleanName, prefix } = splitUstarPath(entry.name);
     const header = Buffer.alloc(512, 0);
     header.write(cleanName, 0, "utf8");
+    if (prefix.length > 0) {
+      header.write(prefix, 345, "utf8");
+    }
     header.write("0000644\0", 100, "ascii");
     header.write("0000000\0", 108, "ascii");
     header.write("0000000\0", 116, "ascii");

@@ -49,12 +49,12 @@ import {
 // Qualification runs outside the daemon, never through a forged Supported
 // capability. These are fixed installer controls, not model-supplied commands.
 export const LINUX_SETUP_LIMITS = Object.freeze({
-  wallTimeMs: 120_000,
-  stdoutBytes: 65_536,
-  stderrBytes: 65_536,
-  processCount: 128,
-  memoryBytes: 1_073_741_824,
-  cpuTimeMs: 60_000,
+  wallTimeMs: 300_000,
+  stdoutBytes: 2 * 1024 * 1024,
+  stderrBytes: 2 * 1024 * 1024,
+  processCount: 512,
+  memoryBytes: 4 * 1024 * 1024 * 1024,
+  cpuTimeMs: 300_000,
 });
 
 type Completed = Extract<SandboxProcessOutcome, { readonly _tag: "Completed" }>;
