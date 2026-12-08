@@ -86,7 +86,11 @@ export function SteerWorkForm({
         workspaceId: values.workspaceId,
         steer: {
           severity: values.severity,
-          guidance: values.guidance,
+          urgency: values.severity,
+          operation: {
+            kind: "DirectionGuidance",
+            guidance: values.guidance,
+          },
         },
         expectedWorkRevision: values.expectedWorkRevision,
         provenance: { source: "HumanInput" },

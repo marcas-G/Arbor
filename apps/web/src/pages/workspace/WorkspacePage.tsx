@@ -497,6 +497,7 @@ function TranscriptTab({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
     queryKey: ["view", "transcript", "timeline", workspaceId],
     enabled: session.token !== null,
     initialPageParam: undefined as string | undefined,
+    maxPages: 10,
     queryFn: ({ pageParam, signal }) =>
       fetchView(
         "transcript",

@@ -9,6 +9,21 @@ import {
   validatePortableRequestCompatibility,
   validatePortableToolPairing,
 } from "@arbor/ports";
+import {
+  type AnthropicContentBlock,
+  type AnthropicMessage,
+  coalesceMessages,
+  EPHEMERAL_CACHE_CONTROL,
+  formatUntrustedInstructions,
+  isPlainObject,
+  isUntrustedInstruction,
+  lowerToolCallBlock,
+  parseJsonObject,
+  parseReasoningBlocks,
+  resultContent,
+  verifyContiguousToolPairing,
+  verifyStrictToolPairing,
+} from "./request-helpers.js";
 import { AnthropicSdkError } from "./sdk.js";
 
 const ANTHROPIC_MESSAGES_COMPATIBILITY = {
@@ -23,328 +38,6 @@ const ANTHROPIC_MESSAGES_COMPATIBILITY = {
     "ReasoningAttachment",
   ],
 } as const satisfies PortableRequestCompatibility;
-
-type AnthropicCacheControl = { readonly type: "ephemeral" };
-
-const EPHEMERAL_CACHE_CONTROL: AnthropicCacheControl = { type: "ephemeral" };
-
-type AnthropicContentBlock =
-  | {
-      readonly type: "text";
-      readonly text: string;
-      readonly cache_control?: AnthropicCacheControl;
-    }
-  | {
-      readonly type: "thinking";
-      readonly thinking: string;
-      readonly signature: string;
-    }
-  | { readonly type: "redacted_thinking"; readonly data: string }
-  | {
-      readonly type: "tool_use";
-      readonly id: string;
-      readonly name: string;
-      readonly input: Record<string, unknown>;
-      readonly cache_control?: AnthropicCacheControl;
-    }
-  | {
-      readonly type: "tool_result";
-      readonly tool_use_id: string;
-      readonly content: string;
-      readonly is_error?: true;
-      readonly cache_control?: AnthropicCacheControl;
-    }
-  | {
-      readonly type: "image";
-      readonly source: {
-        readonly type: "base64";
-        readonly media_type: string;
-        readonly data: string;
-      };
-    }
-  | {
-      readonly type: "document";
-      readonly source: {
-        readonly type: "base64";
-        readonly media_type: "application/pdf";
-        readonly data: string;
-      };
-      readonly title?: string;
-    };
-
-interface AnthropicMessage {
-  readonly role: "user" | "assistant";
-  readonly content: ReadonlyArray<AnthropicContentBlock>;
-}
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const parseJsonObject = (
-  rawJson: string,
-  errorCode: string,
-): Record<string, unknown> => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    throw new AnthropicSdkError(400, errorCode);
-  }
-  if (!isPlainObject(parsed)) {
-    throw new AnthropicSdkError(400, errorCode);
-  }
-  return parsed;
-};
-
-const resultContent = (
-  item: Extract<
-    PortableInputItem,
-    { readonly _tag: "ToolResult" | "ControlResult" }
-  >,
-): string => {
-  const base =
-    item.status === "Succeeded"
-      ? item.outputText
-      : `[${item.status}] ${item.outputText}`;
-  if (item._tag === "ToolResult" && item.artifactRefs.length > 0) {
-    return `${base}\n[Artifacts] ${JSON.stringify(item.artifactRefs)}`;
-  }
-  if (item._tag === "ControlResult" && item.canonicalRefs.length > 0) {
-    return `${base}\n[CanonicalRefs] ${JSON.stringify(item.canonicalRefs)}`;
-  }
-  return base;
-};
-
-const parseReasoningBlocks = (
-  attachment: Extract<
-    PortableInputItem,
-    { readonly _tag: "ReasoningAttachment" }
-  >,
-): ReadonlyArray<AnthropicContentBlock> => {
-  if (
-    attachment.protocolFamily !== "anthropic-messages" ||
-    !/^p16fp_[0-9a-f]{64}$/.test(attachment.bindingFingerprint)
-  ) {
-    throw new AnthropicSdkError(
-      400,
-      "portable_reasoning_attachment_binding_invalid",
-    );
-  }
-  const lines = attachment.opaquePayload
-    .split(/\r?\n/u)
-    .filter((line) => line.length > 0);
-  if (lines.length === 0) {
-    throw new AnthropicSdkError(400, "portable_reasoning_attachment_malformed");
-  }
-  const blocks: AnthropicContentBlock[] = [];
-  for (const line of lines) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      throw new AnthropicSdkError(
-        400,
-        "portable_reasoning_attachment_malformed",
-      );
-    }
-    if (!isPlainObject(parsed)) {
-      throw new AnthropicSdkError(
-        400,
-        "portable_reasoning_attachment_malformed",
-      );
-    }
-    if (parsed.type === "thinking") {
-      if (
-        typeof parsed.thinking !== "string" ||
-        typeof parsed.signature !== "string" ||
-        parsed.signature.trim().length === 0
-      ) {
-        throw new AnthropicSdkError(
-          400,
-          "portable_reasoning_attachment_malformed",
-        );
-      }
-      blocks.push({
-        type: "thinking",
-        thinking: parsed.thinking,
-        signature: parsed.signature,
-      });
-      continue;
-    }
-    if (parsed.type === "redacted_thinking") {
-      if (typeof parsed.data !== "string" || parsed.data.length === 0) {
-        throw new AnthropicSdkError(
-          400,
-          "portable_reasoning_attachment_malformed",
-        );
-      }
-      blocks.push({
-        type: "redacted_thinking",
-        data: parsed.data,
-      });
-      continue;
-    }
-    throw new AnthropicSdkError(400, "portable_reasoning_attachment_malformed");
-  }
-  return blocks;
-};
-
-const lowerToolCallBlock = (
-  call: Extract<PortableInputItem, { readonly _tag: "ToolCall" }>,
-): AnthropicContentBlock => ({
-  type: "tool_use",
-  id: call.callRef,
-  name: call.toolName,
-  input: parseJsonObject(
-    call.argumentsJson,
-    "portable_tool_call_arguments_invalid",
-  ),
-});
-
-const coalesceMessages = (
-  rawMessages: ReadonlyArray<AnthropicMessage>,
-): ReadonlyArray<AnthropicMessage> => {
-  const coalesced: AnthropicMessage[] = [];
-  for (const msg of rawMessages) {
-    const previous = coalesced.at(-1);
-    if (previous === undefined || previous.role !== msg.role) {
-      coalesced.push(msg);
-      continue;
-    }
-    const merged = [...previous.content, ...msg.content];
-    if (msg.role === "assistant") {
-      const thinkingBlocks = merged.filter(
-        (b) => b.type === "thinking" || b.type === "redacted_thinking",
-      );
-      const otherBlocks = merged.filter(
-        (b) => b.type !== "thinking" && b.type !== "redacted_thinking",
-      );
-      coalesced[coalesced.length - 1] = {
-        role: "assistant",
-        content: [...thinkingBlocks, ...otherBlocks],
-      };
-    } else {
-      const resultBlocks = merged.filter((b) => b.type === "tool_result");
-      const otherBlocks = merged.filter((b) => b.type !== "tool_result");
-      coalesced[coalesced.length - 1] = {
-        role: "user",
-        content: [...resultBlocks, ...otherBlocks],
-      };
-    }
-  }
-  return coalesced;
-};
-
-const verifyStrictToolPairing = (
-  messages: ReadonlyArray<AnthropicMessage>,
-): void => {
-  for (let index = 0; index < messages.length; index += 1) {
-    const message = messages[index] as AnthropicMessage;
-    const toolUseIds = message.content
-      .filter(
-        (
-          block,
-        ): block is Extract<AnthropicContentBlock, { type: "tool_use" }> =>
-          block.type === "tool_use",
-      )
-      .map((block) => block.id);
-    const toolResultIds = message.content
-      .filter(
-        (
-          block,
-        ): block is Extract<AnthropicContentBlock, { type: "tool_result" }> =>
-          block.type === "tool_result",
-      )
-      .map((block) => block.tool_use_id);
-
-    if (message.role === "assistant" && toolResultIds.length > 0) {
-      throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-    }
-    if (message.role === "user" && toolUseIds.length > 0) {
-      throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-    }
-
-    if (toolResultIds.length > 0) {
-      if (index === 0) {
-        throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-      }
-      const prev = messages[index - 1] as AnthropicMessage;
-      const prevUseIds = new Set(
-        prev.content
-          .filter(
-            (
-              block,
-            ): block is Extract<AnthropicContentBlock, { type: "tool_use" }> =>
-              block.type === "tool_use",
-          )
-          .map((block) => block.id),
-      );
-      const seenResults = new Set<string>();
-      for (const id of toolResultIds) {
-        if (!prevUseIds.has(id) || seenResults.has(id)) {
-          throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-        }
-        seenResults.add(id);
-      }
-    }
-
-    if (toolUseIds.length > 0) {
-      const next = messages[index + 1];
-      if (next === undefined || next.role !== "user") {
-        throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-      }
-      const nextResultIds = new Set(
-        next.content
-          .filter(
-            (
-              block,
-            ): block is Extract<
-              AnthropicContentBlock,
-              { type: "tool_result" }
-            > => block.type === "tool_result",
-          )
-          .map((block) => block.tool_use_id),
-      );
-      for (const id of toolUseIds) {
-        if (!nextResultIds.has(id)) {
-          throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-        }
-      }
-    }
-  }
-};
-
-const verifyContiguousToolPairing = (
-  items: ReadonlyArray<PortableInputItem>,
-): void => {
-  const pendingCallRefs = new Set<string>();
-  let acceptingCalls = false;
-  for (const item of items) {
-    if (item._tag === "ToolCall") {
-      if (pendingCallRefs.size > 0 && !acceptingCalls) {
-        throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-      }
-      acceptingCalls = true;
-      pendingCallRefs.add(item.callRef);
-      continue;
-    }
-    if (item._tag === "ToolResult" || item._tag === "ControlResult") {
-      acceptingCalls = false;
-      if (!pendingCallRefs.has(item.callRef)) {
-        throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-      }
-      pendingCallRefs.delete(item.callRef);
-      continue;
-    }
-    if (pendingCallRefs.size > 0) {
-      throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-    }
-    acceptingCalls = false;
-  }
-  if (pendingCallRefs.size > 0) {
-    throw new AnthropicSdkError(400, "portable_tool_pairing_invalid");
-  }
-};
 
 const lowerMessagesAndSystem = (
   request: PortableModelRequest,
@@ -366,10 +59,28 @@ const lowerMessagesAndSystem = (
   }
   verifyContiguousToolPairing(items);
 
-  const systemParts: string[] = request.instructions
-    .map((instruction) => instruction.text)
-    .filter((text) => text.length > 0);
+  const systemParts: string[] = [];
+  const untrustedParts: string[] = [];
+  for (const instruction of request.instructions) {
+    if (instruction.text.length === 0) continue;
+    if (isUntrustedInstruction(instruction)) {
+      untrustedParts.push(instruction.text);
+    } else {
+      systemParts.push(instruction.text);
+    }
+  }
   const rawMessages: AnthropicMessage[] = [];
+  if (untrustedParts.length > 0) {
+    rawMessages.push({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: formatUntrustedInstructions(untrustedParts),
+        },
+      ],
+    });
+  }
 
   for (let index = 0; index < items.length; ) {
     const item = items[index] as PortableInputItem;
@@ -554,7 +265,23 @@ const lowerMessagesAndSystem = (
 
   const messages = coalesceMessages(rawMessages);
   if (messages.length === 0) {
-    throw new AnthropicSdkError(400, "invalid_request_error");
+    if (systemParts.length === 0) {
+      throw new AnthropicSdkError(400, "invalid_request_error");
+    }
+    messages.push({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "Proceed with the instructions and context above for this turn.",
+        },
+      ],
+    });
+  } else if (messages[0]?.role === "assistant") {
+    messages.unshift({
+      role: "user",
+      content: [{ type: "text", text: "Continue." }],
+    });
   }
   verifyStrictToolPairing(messages);
 
@@ -667,8 +394,20 @@ const thinkingConfigOf = (
   // Read dialect as string | undefined so it stays compatible before and after
   // ports widens ProviderReasoningConfig.dialect to include "anthropic".
   const dialect: string | undefined = reasoning.dialect;
-  if (dialect !== "anthropic" && reasoning.enabled !== true) {
-    return undefined;
+  if (dialect !== "anthropic") {
+    if (reasoning.enabled === false) {
+      return undefined;
+    }
+    if (
+      reasoning.enabled !== true &&
+      !(
+        (dialect === "deepseek" || dialect === "qwen") &&
+        reasoning.effort !== undefined &&
+        reasoning.effort !== "none"
+      )
+    ) {
+      return undefined;
+    }
   }
   if (
     reasoning.enabled === false ||
@@ -694,13 +433,41 @@ const thinkingConfigOf = (
   return { type: "enabled", budget_tokens: budgetTokens };
 };
 
+const mergeReasoningConfig = (
+  configReasoning: ProviderReasoningConfig | undefined,
+  effortOverride: PortableModelRequest["reasoningEffort"],
+): ProviderReasoningConfig | undefined => {
+  if (effortOverride === undefined) {
+    return configReasoning;
+  }
+  if (configReasoning === undefined) {
+    return {
+      dialect: "anthropic",
+      effort: effortOverride,
+      enabled: effortOverride !== "none",
+    };
+  }
+  return {
+    ...configReasoning,
+    effort: effortOverride,
+    enabled: effortOverride !== "none",
+  };
+};
+
 export const anthropicRequestBody = (
   modelRef: string,
   request: PortableModelRequest,
   reasoning?: ProviderReasoningConfig,
 ): Record<string, unknown> => {
   const { systemText, messages } = lowerMessagesAndSystem(request);
-  const thinking = thinkingConfigOf(request.budget.maxOutputTokens, reasoning);
+  const effectiveReasoning = mergeReasoningConfig(
+    reasoning,
+    request.reasoningEffort,
+  );
+  const thinking = thinkingConfigOf(
+    request.budget.maxOutputTokens,
+    effectiveReasoning,
+  );
   const cachedMessages = withTailCacheBreakpoint(messages);
 
   return {

@@ -19,13 +19,30 @@ describe("Batch 2 (Issue 213) Web UI: rich artifacts & inline diff comments", ()
     expect(screen.getByText(/flowchart LR/)).toBeTruthy();
   });
 
-  it("renders sandboxed iframe for HTML artifacts", () => {
-    const { container } = render(
+  it("defaults HTML and SVG artifacts to source and renders sandboxed iframe only after explicit preview click", () => {
+    const { container, unmount } = render(
       <RichArtifactPreview language="html" code="<h1>Preview</h1>" />,
     );
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(screen.getByText("<h1>Preview</h1>")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /预览|Preview/ }));
     const iframe = container.querySelector("iframe");
     expect(iframe).not.toBeNull();
     expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts");
+    unmount();
+
+    const svgRender = render(
+      <RichArtifactPreview
+        language="svg"
+        code='<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>'
+      />,
+    );
+    expect(svgRender.container.querySelector("iframe")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /预览|Preview/ }));
+    const svgIframe = svgRender.container.querySelector("iframe");
+    expect(svgIframe).not.toBeNull();
+    expect(svgIframe?.getAttribute("sandbox")).toBe("allow-scripts");
   });
 
   it("adds line-anchored inline diff review comments and dispatches formatted guidance", () => {

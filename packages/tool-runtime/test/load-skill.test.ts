@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   BUILTIN_TOOLS,
   LOAD_SKILL_DEFINITION,
+  loadSkillExecutor,
   makeLoadSkillExecutor,
 } from "../src/index.js";
 
@@ -47,7 +48,10 @@ describe("Batch 1 (#209): load_skill@1 built-in read-only tool", () => {
     );
     writeFileSync(join(skillDir, "references", "checklist.md"), "# Checklist");
 
-    const executor = makeLoadSkillExecutor({ extraSkillRoots: [] });
+    const executor = makeLoadSkillExecutor({
+      extraSkillRoots: [],
+      isWorkspaceRootTrusted: () => true,
+    });
     const sandbox = {
       rootPath: root,
       mounts: [
@@ -91,5 +95,58 @@ describe("Batch 1 (#209): load_skill@1 built-in read-only tool", () => {
       } as never),
     );
     expect(traversalRes.observation.text).toContain("invalid skillId");
+  });
+
+  it("R1.2b: fails closed on untrusted workspace .arbor/skills and .claude/skills by default", async () => {
+    const root = makeTmp();
+    const arborSkill = join(root, ".arbor", "skills", "repo-arbor-skill");
+    const claudeSkill = join(root, ".claude", "skills", "repo-claude-skill");
+    const globalSkillRoot = makeTmp();
+    const globalSkill = join(globalSkillRoot, "global-skill");
+    mkdirSync(arborSkill, { recursive: true });
+    mkdirSync(claudeSkill, { recursive: true });
+    mkdirSync(globalSkill, { recursive: true });
+    writeFileSync(join(arborSkill, "SKILL.md"), "untrusted arbor skill");
+    writeFileSync(join(claudeSkill, "SKILL.md"), "untrusted claude skill");
+    writeFileSync(join(globalSkill, "SKILL.md"), "trusted global skill");
+
+    const sandbox = {
+      rootPath: root,
+      mounts: [
+        {
+          ref: "workspace",
+          rootPath: root,
+          access: "ReadOnly" as const,
+        },
+      ],
+    } as never;
+
+    const untrustedDenied = makeLoadSkillExecutor({
+      extraSkillRoots: [globalSkillRoot],
+      isWorkspaceRootTrusted: () => false,
+    });
+    for (const executor of [loadSkillExecutor, untrustedDenied]) {
+      for (const skillId of ["repo-arbor-skill", "repo-claude-skill"]) {
+        const res = await Effect.runPromise(
+          executor.execute({
+            intent: { argumentsJson: JSON.stringify({ skillId }) } as never,
+            sandbox,
+          } as never),
+        );
+        expect(res.observation.text).toContain(`skill not found: ${skillId}`);
+      }
+    }
+
+    const globalRes = await Effect.runPromise(
+      untrustedDenied.execute({
+        intent: {
+          argumentsJson: JSON.stringify({ skillId: "global-skill" }),
+        } as never,
+        sandbox,
+      } as never),
+    );
+    expect(JSON.parse(globalRes.observation.text).content).toBe(
+      "trusted global skill",
+    );
   });
 });

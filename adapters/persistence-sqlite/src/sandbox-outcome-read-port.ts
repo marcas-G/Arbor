@@ -16,6 +16,7 @@ import {
   repositoryFailure,
 } from "./repository-error.js";
 import { decodeToolObservationEvidence } from "./tool-observation-evidence-codec.js";
+import { withSerializedSqliteRead } from "./transaction.js";
 
 const SUMMARY =
   "required sandbox capability was unavailable or could not be verified; execution did not start" as const;
@@ -57,7 +58,7 @@ const makeLayer = () =>
     SandboxOutcomeReadPort,
     Effect.gen(function* () {
       const sql = yield* SqlClient;
-      const run = <A>(effect: Effect.Effect<A, SqlError>) =>
+      const run = <A, E>(effect: Effect.Effect<A, SqlError | E>) =>
         effect.pipe(
           Effect.mapError(
             repositoryFailure(
@@ -80,8 +81,10 @@ const makeLayer = () =>
               );
             }
             const rows = yield* run(
-              sql.unsafe<SandboxOutcomeRow>(
-                `SELECT i.invocation_id, i.execution_id, i.workspace_id,
+              withSerializedSqliteRead(
+                sql,
+                sql.unsafe<SandboxOutcomeRow>(
+                  `SELECT i.invocation_id, i.execution_id, i.workspace_id,
                         i.effect_admission_state, i.settled_at, i.settlement_kind,
                         i.result_ref, i.observation_format_version,
                         i.observation_json, i.observation_sha256,
@@ -122,7 +125,8 @@ const makeLayer = () =>
                     AND json_extract(CAST(observation_json AS TEXT),
                          '$.sandboxProviderUnavailable.policyRevision') = ?
                   ORDER BY i.settled_at, i.invocation_id`,
-                [executionId, policyRevision],
+                  [executionId, policyRevision],
+                ),
               ),
             );
             const result: SandboxUnavailableObservationV1[] = [];

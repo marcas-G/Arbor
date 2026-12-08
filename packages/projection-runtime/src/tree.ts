@@ -179,10 +179,18 @@ const validateResponsibilityHierarchy = (
 
     // Follow every parent chain so a disconnected cycle cannot hide behind
     // the one valid root. Parent existence was already checked above.
+    // Memoize verified nodes so cycle checking stays O(N).
+    const verified = new Set<WorkspaceId>();
     for (const workspace of workspaces) {
+      if (verified.has(workspace.workspaceId)) {
+        continue;
+      }
       const path = new Set<WorkspaceId>();
       let cursor = workspace;
       while (cursor.parentWorkspaceId !== null) {
+        if (verified.has(cursor.workspaceId)) {
+          break;
+        }
         if (path.has(cursor.workspaceId)) {
           return yield* Effect.fail({
             _tag: "ProjectionReadFailure" as const,
@@ -191,6 +199,9 @@ const validateResponsibilityHierarchy = (
         }
         path.add(cursor.workspaceId);
         cursor = byId.get(cursor.parentWorkspaceId) as Workspace;
+      }
+      for (const id of path) {
+        verified.add(id);
       }
     }
 
@@ -216,7 +227,18 @@ export const buildTreeView = (
     });
     const ownAttention = attentionCountsByWorkspace(rows);
     const activeWaits = yield* deps.listActiveWaits();
+    const activeWaitWorkIds = new Set(activeWaits.map((wait) => wait.workId));
     const openVerifications = yield* deps.listOpenVerifications();
+    const openVerificationsByWork = new Map<WorkId, Set<number>>();
+    for (const verification of openVerifications) {
+      if (verification.state.status !== "Open") continue;
+      let revisions = openVerificationsByWork.get(verification.workId);
+      if (revisions === undefined) {
+        revisions = new Set<number>();
+        openVerificationsByWork.set(verification.workId, revisions);
+      }
+      revisions.add(verification.targetWorkRevision);
+    }
     const usageByWorkspace = aggregateUsageByWorkspace(
       yield* deps.listUsageTurns(request.projectId),
     );
@@ -245,18 +267,14 @@ export const buildTreeView = (
               classified.current.value === work.workId
             ),
         );
-        const ownedWorkIds = new Set(works.map((work) => work.workId));
         const hasWaitOrBlocking =
           hasWaitingOpenWork ||
-          activeWaits.some((wait) => ownedWorkIds.has(wait.workId));
+          works.some((work) => activeWaitWorkIds.has(work.workId));
 
-        const openVerification = works.some((work) =>
-          openVerifications.some(
-            (verification) =>
-              verification.state.status === "Open" &&
-              verification.workId === work.workId &&
-              verification.targetWorkRevision === work.revision,
-          ),
+        const openVerification = works.some(
+          (work) =>
+            openVerificationsByWork.get(work.workId)?.has(work.revision) ??
+            false,
         );
 
         const status = deriveWorkspaceStatus({
@@ -277,7 +295,13 @@ export const buildTreeView = (
 
         let currentWork: CurrentWorkView | null = null;
         if (workspace.currentWorkId !== null) {
-          const work = yield* deps.findWork(workspace.currentWorkId);
+          const workFromList = works.find(
+            (work) => work.workId === workspace.currentWorkId,
+          );
+          const work =
+            workFromList !== undefined
+              ? Option.some(workFromList)
+              : yield* deps.findWork(workspace.currentWorkId);
           if (Option.isSome(work)) {
             currentWork = {
               workId: work.value.workId,

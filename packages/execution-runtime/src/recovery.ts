@@ -241,6 +241,10 @@ export const runRecovery = (
           }
           return yield* Effect.fail(receipt.error);
         }
+        if (receipt.value?.resolution?._tag === "TerminalRejected") {
+          escalated.push(execution.executionId);
+          continue;
+        }
         settled.push(execution.executionId);
         continue;
       }
@@ -434,6 +438,16 @@ export const runRecovery = (
             return yield* Effect.fail(acquired.error);
           }
           const lease = acquired.lease;
+          const releaseNoEffectLease = tx
+            .transact(
+              leases.release(
+                execution.executionId,
+                lease.workerId,
+                lease.workerIncarnationId,
+                lease.generation,
+              ),
+            )
+            .pipe(Effect.ignore);
           const interrupted = yield* Effect.match(
             tx.transact(
               Effect.gen(function* () {
@@ -476,15 +490,7 @@ export const runRecovery = (
               onFailure: (error) => ({ ok: false as const, error }),
               onSuccess: (value) => ({ ok: true as const, value }),
             },
-          );
-          yield* tx.transact(
-            leases.release(
-              execution.executionId,
-              lease.workerId,
-              lease.workerIncarnationId,
-              lease.generation,
-            ),
-          );
+          ).pipe(Effect.ensuring(releaseNoEffectLease));
           if (!interrupted.ok) {
             if (fencedTakeover(interrupted.error)) {
               escalated.push(execution.executionId);
@@ -573,6 +579,19 @@ export const runRecovery = (
         submittedBindingRecoveryLease = closed.lease;
         settlement = closed.settlement;
       }
+      const releaseSubmittedBindingLease =
+        submittedBindingRecoveryLease === undefined
+          ? Effect.void
+          : tx
+              .transact(
+                leases.release(
+                  execution.executionId,
+                  submittedBindingRecoveryLease.workerId,
+                  submittedBindingRecoveryLease.workerIncarnationId,
+                  submittedBindingRecoveryLease.generation,
+                ),
+              )
+              .pipe(Effect.ignore);
       const payload = { executionId: execution.executionId, settlement };
       // Crash-restart edge (observed live): the previous daemon died
       // mid-flight holding the lease. A fenced settle means the lease is
@@ -596,34 +615,51 @@ export const runRecovery = (
         commandKind: "SettleExecution",
         executionId: execution.executionId,
       };
-      const stopReceipt = yield* gateway.execute(
-        {
-          commandType: "SettleExecution",
-          commandId,
-          projectId: execution.projectId,
-          actor: principal as never,
-          issuedAt: now,
-          payload,
-        },
-        { _tag: "RecoveryController", principal, causationRef: "recovery" },
-        authority,
-      );
-      if (submittedDecisionBindingFact !== undefined) {
-        yield* reportSubmittedDecisionQualification({
-          boundary: "AH10P41StopSettlement",
-          executionId: String(execution.executionId),
-          resolution: stopReceipt.resolution._tag,
-        });
-      }
-      if (submittedBindingRecoveryLease !== undefined) {
-        yield* tx.transact(
-          leases.release(
-            execution.executionId,
-            submittedBindingRecoveryLease.workerId,
-            submittedBindingRecoveryLease.workerIncarnationId,
-            submittedBindingRecoveryLease.generation,
+      const stopOutcome = yield* Effect.gen(function* () {
+        const stopReceipt = yield* Effect.match(
+          gateway.execute(
+            {
+              commandType: "SettleExecution",
+              commandId,
+              projectId: execution.projectId,
+              actor: principal as never,
+              issuedAt: now,
+              payload,
+            },
+            { _tag: "RecoveryController", principal, causationRef: "recovery" },
+            authority,
           ),
+          {
+            onFailure: (error) => ({ ok: false as const, error }),
+            onSuccess: (value) => ({ ok: true as const, value }),
+          },
         );
+        if (!stopReceipt.ok) {
+          if (fencedTakeover(stopReceipt.error)) {
+            return "fenced" as const;
+          }
+          return yield* Effect.fail(stopReceipt.error);
+        }
+        if (submittedDecisionBindingFact !== undefined) {
+          yield* reportSubmittedDecisionQualification({
+            boundary: "AH10P41StopSettlement",
+            executionId: String(execution.executionId),
+            resolution: String(
+              stopReceipt.value?.resolution?._tag ?? "Committed",
+            ),
+          });
+        }
+        if (stopReceipt.value?.resolution?._tag === "TerminalRejected") {
+          return "rejected" as const;
+        }
+        return "settled" as const;
+      }).pipe(Effect.ensuring(releaseSubmittedBindingLease));
+      if (stopOutcome === "fenced") {
+        continue;
+      }
+      if (stopOutcome === "rejected") {
+        escalated.push(execution.executionId);
+        continue;
       }
       settled.push(execution.executionId);
     }

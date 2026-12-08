@@ -40,12 +40,14 @@ export type AnthropicSdkFinishReason =
   | "stop_sequence"
   | "pause_turn"
   | "max_tokens"
+  | "model_context_window_exceeded"
   | "tool_use"
   | "refusal";
 
 /** SDK-neutral input to the Anthropic Provider Adapter. */
 export type AnthropicSdkChunk =
   | { readonly type: "response_started" }
+  | { readonly type: "activity_heartbeat" }
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "reasoning"; readonly text: string }
   | {

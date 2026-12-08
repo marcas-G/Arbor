@@ -1,5 +1,22 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+} from "node:fs";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  normalize,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import {
   decodeNetworkBrokerControlsV2,
   decodeNetworkPolicyV1,
@@ -14,6 +31,7 @@ import {
 } from "@arbor/ports";
 import {
   brokerEnvironmentVariables,
+  findHostSocketInDirectories,
   findHostSocketInMounts,
   validateBrokerExtraSockets,
 } from "./host-mount-socket-guard.js";
@@ -52,6 +70,11 @@ const hostToolchainRoots = [
 ] as const;
 
 const hostExecutableRoots = ["/usr/bin", "/bin", "/usr/local/bin"] as const;
+
+const pathDepth = (targetPath: string): number =>
+  normalize(targetPath)
+    .split(/[/\\]+/u)
+    .filter((segment) => segment.length > 0).length;
 
 const within = (root: string, candidate: string): boolean => {
   const path = relative(root, candidate);
@@ -393,6 +416,88 @@ const appendNetworkBrokerMounts = (
   return networkNodeHost;
 };
 
+const readRegularTextNoFollow = (
+  filePath: string,
+  maxBytes = 4096,
+): string | undefined => {
+  const fd = openSync(
+    filePath,
+    constants.O_RDONLY |
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0),
+  );
+  try {
+    if (!fstatSync(fd).isFile()) return undefined;
+    const buffer = Buffer.allocUnsafe(maxBytes);
+    const bytesRead = readSync(fd, buffer, 0, maxBytes, 0);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+};
+
+const resolveWorktreeGitDirs = (
+  mountRoot: string,
+): ReadonlyArray<{
+  readonly path: string;
+  readonly access: "ReadWrite" | "ReadOnly";
+}> => {
+  const dotGitPath = resolve(mountRoot, ".git");
+  try {
+    const raw = readRegularTextNoFollow(dotGitPath);
+    if (raw === undefined) return [];
+    const canonicalDotGit = realpathSync.native(dotGitPath);
+    const match = /^gitdir:\s*(.+)$/mu.exec(raw);
+    if (match === null) return [];
+    const target = match[1]?.trim();
+    if (target === undefined || target.length === 0) return [];
+    const canonicalGitDir = realpathSync.native(resolve(mountRoot, target));
+    if (!lstatSync(canonicalGitDir).isDirectory()) return [];
+    // Mutual validation: genuine `git worktree` admin dirs live at
+    // `<repo>/.git/worktrees/<name>`, point back to `<worktree>/.git` via a
+    // `gitdir` file, and belong to a real `<repo>/.git` containing `HEAD`.
+    const worktreesParent = dirname(canonicalGitDir);
+    if (basename(worktreesParent) !== "worktrees") return [];
+    const backPointerFile = resolve(canonicalGitDir, "gitdir");
+    const backPointerRaw = readRegularTextNoFollow(backPointerFile)?.trim();
+    if (backPointerRaw === undefined || backPointerRaw.length === 0) return [];
+    const resolvedBackPointer = realpathSync.native(
+      resolve(canonicalGitDir, backPointerRaw),
+    );
+    if (resolvedBackPointer !== canonicalDotGit) return [];
+    const parentGitDir = realpathSync.native(dirname(worktreesParent));
+    if (
+      !lstatSync(parentGitDir).isDirectory() ||
+      !lstatSync(resolve(parentGitDir, "HEAD")).isFile()
+    ) {
+      return [];
+    }
+    const resolvedDirs: Array<{
+      readonly path: string;
+      readonly access: "ReadWrite" | "ReadOnly";
+    }> = [{ path: canonicalGitDir, access: "ReadWrite" }];
+    const commonDirPath = resolve(canonicalGitDir, "commondir");
+    try {
+      const commonRel = readRegularTextNoFollow(commonDirPath)?.trim();
+      if (commonRel !== undefined && commonRel.length > 0) {
+        const canonicalCommonDir = realpathSync.native(
+          resolve(canonicalGitDir, commonRel),
+        );
+        if (canonicalCommonDir === parentGitDir) {
+          // Mount the shared parent `.git` strictly ReadOnly so a child
+          // worktree cannot overwrite `.git/hooks/*` or `.git/config`.
+          resolvedDirs.push({ path: canonicalCommonDir, access: "ReadOnly" });
+        }
+      }
+    } catch {
+      // Optional commondir file absent or unreadable; still bind gitdir.
+    }
+    return resolvedDirs;
+  } catch {
+    return [];
+  }
+};
+
 /** Build the closed bubblewrap argv. It never spawns. */
 export const buildBwrapPlanWithRuntime = (
   input: PlanInput,
@@ -450,6 +555,42 @@ export const buildBwrapPlanWithRuntime = (
       mount.root,
       `/arbor/mounts/${mount.ref}`,
     );
+  }
+  const extraGitDirAccess = new Map<string, "ReadOnly" | "ReadWrite">();
+  for (const mount of validated.roots) {
+    for (const gitEntry of resolveWorktreeGitDirs(mount.root)) {
+      if (
+        validated.roots.some((rootMount) =>
+          within(rootMount.root, gitEntry.path),
+        )
+      ) {
+        continue;
+      }
+      const effectiveAccess =
+        mount.access === "ReadWrite" && gitEntry.access === "ReadWrite"
+          ? "ReadWrite"
+          : "ReadOnly";
+      const prev = extraGitDirAccess.get(gitEntry.path);
+      if (prev === undefined || effectiveAccess === "ReadWrite") {
+        extraGitDirAccess.set(gitEntry.path, effectiveAccess);
+      }
+    }
+  }
+  const sortedExtraGitDirs = [...extraGitDirAccess.entries()].sort(
+    ([leftPath], [rightPath]) =>
+      pathDepth(leftPath) - pathDepth(rightPath) ||
+      leftPath.length - rightPath.length ||
+      leftPath.localeCompare(rightPath),
+  );
+  for (const [gitDir, access] of sortedExtraGitDirs) {
+    if (
+      findHostSocketInDirectories([gitDir], {
+        failClosedOnUnreadable: true,
+      }) !== undefined
+    ) {
+      return { _tag: "Unavailable", failureCode: "HostSocketInMount" };
+    }
+    argv.push(access === "ReadWrite" ? "--bind" : "--ro-bind", gitDir, gitDir);
   }
   // The project mounts are the only writable user resources. A process still
   // needs the host's read-only ELF loader and ordinary developer tools such as

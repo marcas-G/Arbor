@@ -30,6 +30,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import type { AdmitExecutionPayload } from "./commands/admit-execution.js";
+import type { LeaseLost } from "./execution/lease.js";
 import {
   type ExecutionLeaseQualificationProbe,
   type ExecutionSettlementQualificationProbe,
@@ -60,6 +61,7 @@ export const selectWorkspaceInboxEpisode = (
 
 type FencingRejection =
   | LeaseFencingRejected
+  | LeaseLost
   | Extract<CommandRejection, { readonly _tag: "FencingRejected" }>;
 
 /** A worker that lost its lease must stop this wake without failing the daemon. */
@@ -68,6 +70,7 @@ export const containFencingRejection = <A, E, R>(
 ): Effect.Effect<A | undefined, E, R> =>
   effect.pipe(
     Effect.catchTag("LeaseFencingRejected", () => Effect.succeed(undefined)),
+    Effect.catchTag("LeaseLost", () => Effect.succeed(undefined)),
     Effect.catchTag("FencingRejected", () => Effect.succeed(undefined)),
   );
 

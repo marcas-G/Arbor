@@ -240,4 +240,45 @@ describe("v1 (Schema 59) to v2 (5-table lean Event Log) migrator", () => {
         }
       }),
   );
+
+  it.effect(
+    "configures busy_timeout and reads a consistent snapshot transaction on WAL sourceDb (R8.2)",
+    () =>
+      Effect.gen(function* () {
+        const dir = mkdtempSync(join(tmpdir(), "arbor-v2-migrator-wal-"));
+        const sourceDbPath = join(dir, "v1-wal.sqlite");
+        const targetDbPath = join(dir, "v2-wal.sqlite");
+        try {
+          createRealisticSchema59Fixture(sourceDbPath);
+          const writer = new DatabaseSync(sourceDbPath);
+          writer.exec("PRAGMA journal_mode = WAL;");
+          writer.exec("BEGIN IMMEDIATE;");
+          // Hold a write lock briefly while sourceDb is opened readOnly; wait
+          // — release before timeout to confirm busy_timeout + snapshot works.
+          setTimeout(() => {
+            try {
+              writer.exec(
+                `INSERT INTO works VALUES (
+                  'wrk_open_2', 'prj_1', 'ws_child', 'Concurrent work',
+                  'Open', '2026-12-04T03:00:00.000Z', '2026-12-04T03:00:00.000Z'
+                )`,
+              );
+              writer.exec("COMMIT;");
+            } finally {
+              writer.close();
+            }
+          }, 30);
+
+          const report = yield* migrateV1ToV2Database({
+            sourceDbPath,
+            targetDbPath,
+            now: "2026-12-04T03:05:00.000Z",
+          });
+          expect(report.workspacesMigrated).toBe(2);
+          expect(report.worksMigrated).toBeGreaterThanOrEqual(1);
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      }),
+  );
 });

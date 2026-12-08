@@ -450,4 +450,138 @@ describe("prepareTurn", () => {
         });
       }),
   );
+
+  it.effect(
+    "R3.4: forwards reasoningEffort from PrepareTurnInput onto PortableModelRequest",
+    () =>
+      Effect.gen(function* () {
+        const result = (yield* prepare(
+          input({
+            reasoningEffort: "xhigh",
+          }),
+        )) as {
+          _tag: string;
+          turn?: { request: { reasoningEffort?: string } };
+        };
+        expect(result._tag).toBe("Ready");
+        expect(result.turn?.request.reasoningEffort).toBe("xhigh");
+      }),
+  );
+
+  it.effect(
+    "R8.2: includes compressible conversation history and calibrationFactor in budgetEvidence.estimatedTokens",
+    () =>
+      Effect.gen(function* () {
+        const historyItem = {
+          _tag: "Message" as const,
+          role: "user" as const,
+          text: "history ".repeat(40),
+        };
+        const currentItem = {
+          _tag: "Message" as const,
+          role: "user" as const,
+          text: "current question",
+        };
+        const uncalibratedHistory = projectCompressibleHistory({
+          inputItems: [historyItem, currentItem],
+          sourceRefs: ["session:1", "session:2"],
+          compressibleIndexes: [0],
+        });
+        const calibratedHistory = projectCompressibleHistory({
+          inputItems: [historyItem, currentItem],
+          sourceRefs: ["session:1", "session:2"],
+          compressibleIndexes: [0],
+          calibrationFactor: 2,
+        });
+        expect(calibratedHistory.contextFragments[0]?.tokens).toBeGreaterThan(
+          uncalibratedHistory.contextFragments[0]?.tokens ?? 0,
+        );
+
+        const withoutHistory = (yield* prepare(
+          input({
+            inputItems: [currentItem],
+          }),
+        )) as {
+          _tag: string;
+          turn?: {
+            manifest: {
+              budgetEvidence?: {
+                estimatedTokens: number;
+                calibrationFactor?: number;
+              };
+            };
+          };
+        };
+        const withHistory = (yield* prepare(
+          input({
+            inputItems: [historyItem, currentItem],
+            ...uncalibratedHistory,
+          }),
+        )) as typeof withoutHistory;
+        const withCalibratedHistory = (yield* prepare(
+          input({
+            inputItems: [historyItem, currentItem],
+            ...calibratedHistory,
+            budgetCalibration: { calibrationFactor: 2 },
+          }),
+        )) as typeof withoutHistory;
+
+        expect(withoutHistory._tag).toBe("Ready");
+        expect(withHistory._tag).toBe("Ready");
+        expect(withCalibratedHistory._tag).toBe("Ready");
+        const baseTokens =
+          withoutHistory.turn?.manifest.budgetEvidence?.estimatedTokens ?? 0;
+        const historyTokens =
+          withHistory.turn?.manifest.budgetEvidence?.estimatedTokens ?? 0;
+        const calibratedTokens =
+          withCalibratedHistory.turn?.manifest.budgetEvidence
+            ?.estimatedTokens ?? 0;
+        expect(historyTokens).toBe(
+          baseTokens + (uncalibratedHistory.contextFragments[0]?.tokens ?? 0),
+        );
+        expect(calibratedTokens).toBeGreaterThan(historyTokens);
+        expect(
+          withCalibratedHistory.turn?.manifest.budgetEvidence
+            ?.calibrationFactor,
+        ).toBe(2);
+      }),
+  );
+
+  it.effect(
+    "R8.2: passes calibrationFactor into RootConversation minimalFixedTokens compaction fallback",
+    () =>
+      Effect.gen(function* () {
+        // Available budget = 1000 - 200 - 100 - 100 = 600.
+        // Latest message is 220 tokens uncalibrated (fits 600), 440 tokens at 2x (fits 600) -> NeedsCompaction.
+        // When calibrationFactor is 3x, minimalFixedTokens alone exceeds 600 -> ContextUnsatisfiable!
+        const oversizedLatest = {
+          role: "user" as const,
+          text: "a".repeat(880),
+        };
+        const older = {
+          role: "user" as const,
+          text: "b".repeat(1600),
+        };
+        const recoverable = (yield* prepare(
+          input({
+            conversationMessages: [older, oversizedLatest],
+            budgetCalibration: { calibrationFactor: 2 },
+          }),
+        )) as { _tag: string; reason?: string };
+        expect(recoverable).toEqual({
+          _tag: "NeedsCompaction",
+          reason: "BudgetPressure",
+        });
+
+        const exit = yield* Effect.exit(
+          prepare(
+            input({
+              conversationMessages: [older, oversizedLatest],
+              budgetCalibration: { calibrationFactor: 3 },
+            }),
+          ),
+        );
+        expect(exit._tag).toBe("Failure");
+      }),
+  );
 });

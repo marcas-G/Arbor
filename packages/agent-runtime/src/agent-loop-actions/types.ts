@@ -64,6 +64,7 @@ export interface AgentActionTurnInput {
   readonly preparedTurn: PreparedModelTurn;
   readonly decodedOutput: ModelOutput;
   readonly turn: number;
+  readonly maxTurns?: number;
   readonly recoverExactNotAdmittedAction?: {
     readonly executionId: string;
     readonly logicalStepNo: number;

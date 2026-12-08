@@ -12,6 +12,7 @@ import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
 import { PermissionModeSwitch } from "../components/PermissionModeSwitch.js";
+import { ErrorBoundary } from "../ErrorBoundary.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { presentResponsibilityTree } from "../pages/tree/treePresentation.js";
 import { ConversationTab } from "../pages/workspace/ConversationTab.js";
@@ -39,7 +40,10 @@ export function StudioStreamPane({
 }) {
   const { t } = useI18n();
   const { token, reportUnauthenticated } = useSession();
-  const [subMode, setSubMode] = useState<"chat" | "transcript">("chat");
+  const [subModeState, setSubModeState] = useState<{
+    readonly workspaceId: string | null;
+    readonly mode: "chat" | "transcript";
+  }>({ workspaceId: null, mode: "chat" });
 
   const tree = useViewQuery("responsibility-tree", {
     projectId: projectId as ProjectId,
@@ -50,10 +54,24 @@ export function StudioStreamPane({
       : presentResponsibilityTree(tree.data.nodes);
 
   const rootWorkspace = presented?.root;
-  const activeNode =
-    (streamWorkspaceId !== null
+  const matchedStreamNode =
+    streamWorkspaceId !== null
       ? tree.data?.nodes.find((n) => n.workspaceId === streamWorkspaceId)
-      : undefined) ?? rootWorkspace;
+      : undefined;
+  const waitingForStreamNode =
+    streamWorkspaceId !== null &&
+    matchedStreamNode === undefined &&
+    tree.isFetching;
+  const activeNode = waitingForStreamNode
+    ? undefined
+    : (matchedStreamNode ?? rootWorkspace);
+  const subMode: "chat" | "transcript" =
+    subModeState.workspaceId === (activeNode?.workspaceId ?? null)
+      ? subModeState.mode
+      : "chat";
+  const setSubMode = (mode: "chat" | "transcript"): void => {
+    setSubModeState({ workspaceId: activeNode?.workspaceId ?? null, mode });
+  };
   const isChildStream =
     activeNode !== undefined &&
     rootWorkspace !== undefined &&
@@ -68,6 +86,7 @@ export function StudioStreamPane({
     enabled:
       subMode === "transcript" && activeNode !== undefined && token !== null,
     initialPageParam: undefined as string | undefined,
+    maxPages: 10,
     queryFn: async ({ pageParam, signal }): Promise<TranscriptRes> => {
       const outcome = await fetchView(
         "transcript",
@@ -162,7 +181,7 @@ export function StudioStreamPane({
         </header>
       ) : null}
 
-      {tree.isPending ? (
+      {tree.isPending || waitingForStreamNode ? (
         <div className="p-ui-3">
           <Empty>{t("views.workbench.preparingChat")}</Empty>
         </div>
@@ -192,60 +211,71 @@ export function StudioStreamPane({
                 onRetry={() => void transcriptQuery.refetch()}
               />
             ) : (
-              <TranscriptView
-                res={{
-                  entries: transcriptEntries,
-                  ...(transcriptQuery.hasNextPage
-                    ? { nextCursor: "more" }
-                    : {}),
-                }}
-                isLoadingMore={transcriptQuery.isFetchingNextPage}
-                onLoadMore={() => {
-                  if (transcriptQuery.hasNextPage) {
-                    void transcriptQuery.fetchNextPage();
-                  }
-                }}
-              />
+              <ErrorBoundary
+                variant="inline"
+                resetKey={`transcript:${activeNode.workspaceId}`}
+              >
+                <TranscriptView
+                  res={{
+                    entries: transcriptEntries,
+                    ...(transcriptQuery.hasNextPage
+                      ? { nextCursor: "more" }
+                      : {}),
+                  }}
+                  isLoadingMore={transcriptQuery.isFetchingNextPage}
+                  onLoadMore={() => {
+                    if (transcriptQuery.hasNextPage) {
+                      void transcriptQuery.fetchNextPage();
+                    }
+                  }}
+                />
+              </ErrorBoundary>
             )}
           </div>
         </div>
       ) : (
-        <ConversationTab
-          projectId={projectId}
-          workspaceId={activeNode.workspaceId}
-          flush
-          dockLeadingToolbar={
-            onOpenModelSettings !== undefined ? (
-              <StudioModelSwitcher
-                token={token}
-                hostModels={cachedHostModels}
-                loading={hostModelsQuery.isPending}
-                onUnauthenticated={reportUnauthenticated}
-                onOpenModelSettings={onOpenModelSettings}
+        <ErrorBoundary
+          variant="inline"
+          resetKey={`chat:${activeNode.workspaceId}`}
+        >
+          <ConversationTab
+            key={activeNode.workspaceId}
+            projectId={projectId}
+            workspaceId={activeNode.workspaceId}
+            flush
+            dockLeadingToolbar={
+              onOpenModelSettings !== undefined ? (
+                <StudioModelSwitcher
+                  token={token}
+                  hostModels={cachedHostModels}
+                  loading={hostModelsQuery.isPending}
+                  onUnauthenticated={reportUnauthenticated}
+                  onOpenModelSettings={onOpenModelSettings}
+                />
+              ) : undefined
+            }
+            dockTrailingToolbar={
+              <PermissionModeSwitch
+                projectId={projectId}
+                workspaceId={activeNode.workspaceId}
+                variant="dropdown"
               />
-            ) : undefined
-          }
-          dockTrailingToolbar={
-            <PermissionModeSwitch
-              projectId={projectId}
-              workspaceId={activeNode.workspaceId}
-              variant="dropdown"
-            />
-          }
-          onOpenTranscript={() => setSubMode("transcript")}
-          childExtraControls={
-            <button
-              type="button"
-              onClick={() => setSubMode("transcript")}
-              title={t("studio.streamTranscript")}
-              className="arbor-ui-ease inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2.5 py-0.5 font-sans text-small text-subtle hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <Icon name="activity" size={12} className="shrink-0" />
-              <span>{t("studio.streamTranscript")}</span>
-            </button>
-          }
-          onOpenInspector={onOpenInspector}
-        />
+            }
+            onOpenTranscript={() => setSubMode("transcript")}
+            childExtraControls={
+              <button
+                type="button"
+                onClick={() => setSubMode("transcript")}
+                title={t("studio.streamTranscript")}
+                className="arbor-ui-ease inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2.5 py-0.5 font-sans text-small text-subtle hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <Icon name="activity" size={12} className="shrink-0" />
+                <span>{t("studio.streamTranscript")}</span>
+              </button>
+            }
+            onOpenInspector={onOpenInspector}
+          />
+        </ErrorBoundary>
       )}
     </section>
   );

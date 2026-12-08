@@ -101,6 +101,7 @@ export const studioEn: StudioMessages = {
   composerExecutionLog: "Execution log",
   composerExportMarkdown: "Export Markdown",
   composerThinking: "Thinking",
+  composerEffortNone: "None",
   composerEffortLow: "Low",
   composerEffortStandard: "Standard",
   composerEffortHigh: "High",

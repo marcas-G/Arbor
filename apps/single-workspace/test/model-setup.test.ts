@@ -9,9 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  hasConfiguredModel,
   ModelSetupError,
   makeModelSetup,
 } from "../src/settings/model-setup.js";
+import { deploymentFromEnv } from "../src/settings/runtime-context.js";
 
 const directories: string[] = [];
 const configuration = () => {
@@ -240,5 +242,88 @@ describe("first-run model configuration", () => {
     await service.save({ ...input, model: "gpt-5-mini" });
     expect(capturedBody?.max_output_tokens).toBe(16);
     expect(capturedBody?.max_tokens).toBeUndefined();
+  });
+
+  it("supports anthropic-messages and google-gemini first-run setup through /model-setup", async () => {
+    const ant = configuration();
+    const antFetch = vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ id: "msg_1", type: "message", content: [] }),
+          { status: 200 },
+        ),
+      ),
+    );
+    vi.stubGlobal("fetch", antFetch);
+    await ant.service.save({
+      protocol: "anthropic-messages",
+      endpoint: "https://api.anthropic.com",
+      model: "claude-sonnet-4-5",
+      apiKey: "ant-test-key",
+    });
+    expect(antFetch).toHaveBeenCalledWith(
+      "https://api.anthropic.com/v1/messages",
+      expect.objectContaining({ redirect: "error" }),
+    );
+    const antCfg = JSON.parse(readFileSync(ant.configPath, "utf8"));
+    expect(antCfg.provider.protocolFamily).toBe("anthropic-messages");
+    expect(antCfg.provider.modelRef).toBe("model-anthropic");
+
+    const gem = configuration();
+    const gemFetch = vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ candidates: [{ content: {} }] }), {
+          status: 200,
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", gemFetch);
+    await gem.service.save({
+      protocol: "google-gemini",
+      endpoint: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-2.5-pro",
+      apiKey: "gem-test-key",
+    });
+    expect(gemFetch).toHaveBeenCalledWith(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
+      expect.objectContaining({ redirect: "error" }),
+    );
+    const gemCfg = JSON.parse(readFileSync(gem.configPath, "utf8"));
+    expect(gemCfg.provider.protocolFamily).toBe("gemini-generate-content");
+    expect(gemCfg.provider.modelRef).toBe("model-gemini");
+  });
+
+  it("omits secretRef on keyless loopback deploymentFromEnv and rejects unsafe schemes or testecho", () => {
+    vi.stubEnv("ARBOR_MODEL_BASE_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("ARBOR_MODEL_NAME", "qwen2.5-coder");
+    vi.stubEnv("ARBOR_MODEL_API_KEY", "");
+    const dep = deploymentFromEnv();
+    expect(dep).toBeDefined();
+    expect(dep?.secretRef).toBeUndefined();
+
+    vi.stubEnv("ARBOR_MODEL_BASE_URL", "file://localhost/etc/passwd");
+    expect(deploymentFromEnv()).toBeUndefined();
+    expect(hasConfiguredModel(undefined)).toBe(false);
+
+    vi.stubEnv("ARBOR_MODEL_BASE_URL", "http://remote.example.com/v1");
+    vi.stubEnv("ARBOR_MODEL_API_KEY", "sk-test");
+    expect(hasConfiguredModel(undefined)).toBe(false);
+    vi.unstubAllEnvs();
+
+    expect(
+      hasConfiguredModel({
+        ok: true,
+        path: "/tmp/arbor.config.json",
+        config: {
+          version: 1,
+          provider: {
+            deploymentId: "dep_1",
+            modelRef: "model-testecho",
+            endpoint: "http://127.0.0.1:8080/v1",
+            wireModelName: "echo",
+          },
+        } as never,
+      }),
+    ).toBe(false);
   });
 });

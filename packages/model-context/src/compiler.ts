@@ -9,13 +9,20 @@ import type {
   ModelFacingControlToolDefinition,
   ModelFacingToolDefinition,
   PortableInputItem,
+  PortableInstructionTrust,
   PortableLegacyMessage,
   PortableModelRequest,
   PortableModelRequestV2,
+  ReasoningEffortLevel,
   SkillRef,
 } from "@arbor/ports";
 import type { ContextFragment } from "./context.js";
+import {
+  PROJECT_INSTRUCTION_AUTHORITY_ROLE,
+  PROJECT_INSTRUCTION_SCOPE,
+} from "./project-instructions.js";
 import type { InstructionFragment } from "./prompt.js";
+import { estimateFixedRequestTokens } from "./request-budget.js";
 import type { ResolvedInstructionSet } from "./resolver.js";
 
 /** DID v1.7 §8.19/§7.5; P3 `02` §6, `05` §5. */
@@ -41,7 +48,9 @@ export interface ModelContextPlan {
     readonly version: string;
     readonly fingerprint: string;
     readonly contextPolicyRef: string;
+    readonly reasoningEffort?: ReasoningEffortLevel;
   };
+  readonly reasoningEffort?: ReasoningEffortLevel;
   readonly skills: ReadonlyArray<SkillRef>;
   readonly outputContract: string;
   /** P14 conversation context (user/assistant turns); absent on Work. */
@@ -139,6 +148,7 @@ export interface ModelContextManifest {
     readonly estimatedTokens: number;
     readonly observedTokens: number | null;
     readonly threshold: number;
+    readonly calibrationFactor?: number;
   };
 }
 
@@ -163,18 +173,40 @@ const fnv = (input: string): string => {
   return value.toString(16).padStart(8, "0");
 };
 
+const isImportedArtifactFragment = (fragment: InstructionFragment): boolean =>
+  fragment.provenance.provenanceKind === "ImportedArtifact" ||
+  fragment.scope === PROJECT_INSTRUCTION_SCOPE ||
+  fragment.semanticKind === "ProjectInstruction";
+
+const instructionTrustFor = (
+  fragment: InstructionFragment,
+): PortableInstructionTrust =>
+  isImportedArtifactFragment(fragment)
+    ? "ImportedArtifact"
+    : "CanonicalInstruction";
+
 const compile = (
   instructions: ReadonlyArray<InstructionFragment>,
   contents?: ReadonlyMap<string, string>,
 ): ReadonlyArray<PortableModelRequest["instructions"][number]> =>
-  instructions.map((fragment) => ({
-    slotId: fragment.scope,
-    authorityRole: fragment.authorityRole,
-    text:
-      contents?.get(fragment.contentRef) !== undefined
-        ? (contents.get(fragment.contentRef) as string)
-        : fragment.contentRef,
-  }));
+  instructions.map((fragment) => {
+    const imported = isImportedArtifactFragment(fragment);
+    return {
+      slotId:
+        imported && fragment.scope === "project-instruction"
+          ? PROJECT_INSTRUCTION_SCOPE
+          : fragment.scope,
+      authorityRole:
+        imported && fragment.authorityRole === "A0"
+          ? PROJECT_INSTRUCTION_AUTHORITY_ROLE
+          : fragment.authorityRole,
+      text:
+        contents?.get(fragment.contentRef) !== undefined
+          ? (contents.get(fragment.contentRef) as string)
+          : fragment.contentRef,
+      trust: instructionTrustFor(fragment),
+    };
+  });
 
 /**
  * Compile a plan into a portable request + manifest. The compiler may reorder/
@@ -200,6 +232,9 @@ export const compileTurn = (input: {
     readonly bindingFingerprint: string;
   };
   readonly estimatedInputTokens?: number;
+  readonly calibrationFactor?: number;
+  readonly compressibleInputItemIndexes?: ReadonlyArray<number>;
+  readonly reasoningEffort?: ReasoningEffortLevel;
 }): PreparedModelTurn => {
   const controlTools = [...(input.plan.controlTools ?? [])];
   const names = [
@@ -228,6 +263,10 @@ export const compileTurn = (input: {
       hash: tool.hash,
     })),
   ];
+  const reasoningEffort =
+    input.reasoningEffort ??
+    input.plan.reasoningEffort ??
+    input.plan.turnProfile?.reasoningEffort;
   const request: PortableModelRequestV2 = {
     requestVersion: 2,
     operationKind: "Inference",
@@ -262,7 +301,35 @@ export const compileTurn = (input: {
     cacheHints: input.plan.context.map((fragment) => ({
       cacheClass: fragment.cacheClass,
     })),
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
   };
+
+  const estimatedInputTokens =
+    input.estimatedInputTokens ??
+    estimateFixedRequestTokens({
+      instructions: input.plan.instructions.effective,
+      ...(input.plan.instructionContents === undefined
+        ? {}
+        : { instructionContents: input.plan.instructionContents }),
+      messages: input.plan.messages ?? input.plan.conversationMessages ?? [],
+      ...(input.plan.inputItems === undefined
+        ? {}
+        : { inputItems: input.plan.inputItems }),
+      ...(input.compressibleInputItemIndexes === undefined
+        ? {}
+        : {
+            excludedInputItemIndexes: input.compressibleInputItemIndexes,
+          }),
+      tools: input.plan.tools,
+      controlTools,
+      ...(input.calibrationFactor === undefined
+        ? {}
+        : { calibrationFactor: input.calibrationFactor }),
+    }) +
+      input.plan.context.reduce(
+        (sum, fragment) => sum + Math.max(0, fragment.tokens),
+        0,
+      );
 
   const manifest: ModelContextManifest = {
     ...(input.plan.providerRef !== undefined
@@ -333,9 +400,12 @@ export const compileTurn = (input: {
       : { turnProfile: input.plan.turnProfile }),
     budgetEvidence: {
       kind: "CharsPerFourFallback",
-      estimatedTokens: input.estimatedInputTokens ?? 0,
+      estimatedTokens: estimatedInputTokens,
       observedTokens: null,
       threshold: input.capability.contextWindow,
+      ...(input.calibrationFactor === undefined
+        ? {}
+        : { calibrationFactor: input.calibrationFactor }),
     },
   };
 

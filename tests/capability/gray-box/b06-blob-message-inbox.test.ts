@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Layer, Option } from "effect";
@@ -93,11 +93,7 @@ describe("B06 L2 — BlobStore body to durable Message and Inbox", () => {
     metadataFor("B06", "L2"),
     "stores exact body bytes before committing the Message and Inbox reference",
     async () => {
-      const databaseDirectory = join(
-        tmpdir(),
-        `arbor-b06-blob-${randomUUID()}`,
-      );
-      mkdirSync(databaseDirectory, { recursive: true });
+      const databaseDirectory = mkdtempSync(join(tmpdir(), "arbor-b06-blob-"));
       const databaseFile = join(databaseDirectory, "slice.db");
       const body = `${bodyPrefix}${randomUUID()}`;
       const bytes = new TextEncoder().encode(body);

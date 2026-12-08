@@ -1,7 +1,27 @@
 import type { ConversationStreamEvent } from "@arbor/api-contracts";
-import { useEffect, useMemo, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useSession } from "../session/SessionContext.js";
 import type { InlineToolEventSummary } from "./InlineToolActivityCard.js";
+
+export const SSE_RECONNECT_DELAYS_MS = [150, 300, 600] as const;
+
+const sleepWithSignal = (ms: number, signal: AbortSignal): Promise<boolean> =>
+  new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(!signal.aborted);
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 
 export interface ConversationProgressState {
   readonly text: string;
@@ -55,6 +75,7 @@ export function useConversationProgress(
   enabled: boolean,
 ): ConversationProgressState | null {
   const { token, reportUnauthenticated } = useSession();
+  const queryClient = useContext(QueryClientContext);
   const [state, setState] = useState<ConversationProgressState | null>(null);
 
   useEffect(() => {
@@ -67,214 +88,287 @@ export function useConversationProgress(
     let active = true;
     let lastEventId = 0;
     let terminalEventReceived = false;
+    let reconnectAttempt = 0;
+
+    const apply = (event: ConversationStreamEvent): void => {
+      if (!active) return;
+      if (
+        event.type === "ready" ||
+        event.type === "settled" ||
+        event.type === "interrupted"
+      ) {
+        terminalEventReceived = true;
+      } else if (event.type === "reset") {
+        terminalEventReceived = false;
+      }
+      if (
+        event.type === "tool-started" ||
+        event.type === "tool-finished" ||
+        event.type === "ready" ||
+        event.type === "settled" ||
+        event.type === "interrupted"
+      ) {
+        void queryClient?.invalidateQueries({
+          queryKey: ["workspace-clarifications"],
+        });
+      }
+      setState((previous) => {
+        const current = previous ?? initialState();
+        switch (event.type) {
+          case "started":
+            return {
+              ...current,
+              stage: "thinking",
+              attemptNo: event.attemptNo,
+              toolEvents: markRunningToolsDone(current.toolEvents),
+            };
+          case "thinking":
+            return {
+              ...current,
+              stage: "thinking",
+              hasReasoning: true,
+              attemptNo: event.attemptNo,
+            };
+          case "delta":
+            return {
+              ...current,
+              stage: "answering",
+              attemptNo: event.attemptNo,
+              text: current.text + event.text,
+              toolEvents: markRunningToolsDone(current.toolEvents),
+            };
+          case "tool-started":
+            return {
+              ...current,
+              stage: "tool",
+              attemptNo: event.attemptNo,
+              toolNames: current.toolNames.includes(event.toolName)
+                ? current.toolNames
+                : [...current.toolNames, event.toolName],
+              toolEvents: [
+                ...current.toolEvents,
+                {
+                  toolName: event.toolName,
+                  status: "running",
+                  ...(event.summary === undefined
+                    ? {}
+                    : { summary: event.summary }),
+                  ...(event.argumentsPreview === undefined
+                    ? {}
+                    : { argumentsPreview: event.argumentsPreview }),
+                },
+              ],
+            };
+          case "tool-finished": {
+            const updatedEvents = current.toolEvents.map((item, idx) =>
+              idx === current.toolEvents.length - 1 &&
+              item.toolName === event.toolName &&
+              item.status === "running"
+                ? {
+                    ...item,
+                    status: event.ok ? ("done" as const) : ("error" as const),
+                    ...(event.durationMs !== undefined
+                      ? { durationMs: event.durationMs }
+                      : {}),
+                    ...(event.summary !== undefined
+                      ? { summary: event.summary }
+                      : {}),
+                  }
+                : item,
+            );
+            return {
+              ...current,
+              attemptNo: event.attemptNo,
+              toolEvents: updatedEvents,
+            };
+          }
+          case "reasoning-summary": {
+            const prevSummaries = current.reasoningSummaries;
+            const nextSummaries =
+              prevSummaries.length === 0
+                ? [event.summary]
+                : [
+                    ...prevSummaries.slice(0, -1),
+                    `${prevSummaries[prevSummaries.length - 1] ?? ""}${event.summary}`,
+                  ];
+            return {
+              ...current,
+              stage: "thinking",
+              hasReasoning: true,
+              attemptNo: event.attemptNo,
+              reasoningSummaries: nextSummaries,
+            };
+          }
+          case "retrying":
+            return {
+              ...current,
+              stage: "retrying",
+              attemptNo: event.attemptNo,
+            };
+          case "ready":
+          case "settled":
+            return {
+              ...current,
+              stage: "done",
+              toolEvents: markRunningToolsDone(current.toolEvents),
+            };
+          case "interrupted":
+            return { ...current, stage: "error" };
+          case "reset":
+            return {
+              ...current,
+              text: "",
+              hasReasoning: false,
+              toolNames: [],
+              toolEvents: [],
+              reasoningSummaries: [],
+              stage: "thinking",
+            };
+          default:
+            return current;
+        }
+      });
+    };
 
     const consume = async (): Promise<void> => {
-      try {
-        const headers: Record<string, string> = {
-          Accept: "text/event-stream",
-          Authorization: `Bearer ${token}`,
-        };
-        if (lastEventId > 0) headers["Last-Event-ID"] = String(lastEventId);
-        const response = await fetch(
-          `/conversation-progress/${encodeURIComponent(messageId)}`,
-          {
-            headers,
-            signal: controller.signal,
-          },
-        );
-        if (!response.ok || response.body === null) {
-          if (response.status === 401) {
-            reportUnauthenticated({
-              code: "conversation-progress/unauthenticated",
-              category: "unauthenticated",
-              message: "conversation-progress/unauthenticated",
-              correlationId: null,
-              retryDisposition: "non-retryable",
-              safeDetails: {},
-            });
+      while (active && !controller.signal.aborted && !terminalEventReceived) {
+        let nonRetryable = false;
+        try {
+          const headers: Record<string, string> = {
+            Accept: "text/event-stream",
+            Authorization: `Bearer ${token}`,
+          };
+          if (lastEventId > 0) headers["Last-Event-ID"] = String(lastEventId);
+          const response = await fetch(
+            `/conversation-progress/${encodeURIComponent(messageId)}`,
+            {
+              headers,
+              signal: controller.signal,
+            },
+          );
+          if (!response.ok || response.body === null) {
+            if (response.status === 401) {
+              reportUnauthenticated({
+                code: "conversation-progress/unauthenticated",
+                category: "unauthenticated",
+                message: "conversation-progress/unauthenticated",
+                correlationId: null,
+                retryDisposition: "non-retryable",
+                safeDetails: {},
+              });
+              nonRetryable = true;
+            } else if (
+              response.status >= 400 &&
+              response.status < 500 &&
+              response.status !== 408 &&
+              response.status !== 429
+            ) {
+              nonRetryable = true;
+            }
+            if (nonRetryable) {
+              if (active) {
+                setState((previous) => ({
+                  ...(previous ?? initialState()),
+                  stage: "error",
+                }));
+              }
+              return;
+            }
+          } else {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            try {
+              const processFrame = (frame: string): void => {
+                if (frame.trim().length === 0) return;
+                let id: number | null = null;
+                let data = "";
+                for (const line of frame.split(/\r?\n/)) {
+                  if (line.startsWith("id:")) {
+                    const parsedId = Number(line.slice(3).trim());
+                    if (Number.isFinite(parsedId)) {
+                      id = parsedId;
+                    }
+                  } else if (line.startsWith("data:")) {
+                    data += line.slice(5).trim();
+                  }
+                }
+                if (data.length > 0) {
+                  try {
+                    const parsed: unknown = JSON.parse(data);
+                    if (isStreamEvent(parsed)) {
+                      const isSyntheticTerminalFallback =
+                        id !== null &&
+                        id <= 0 &&
+                        (parsed.type === "settled" ||
+                          parsed.type === "interrupted" ||
+                          parsed.type === "ready");
+                      if (id !== null && !isSyntheticTerminalFallback) {
+                        if (id <= lastEventId) {
+                          return;
+                        }
+                        lastEventId = id;
+                      }
+                      reconnectAttempt = 0;
+                      apply(parsed);
+                    }
+                  } catch {
+                    /* ignore malformed preview frame */
+                  }
+                }
+              };
+
+              while (!controller.signal.aborted && !terminalEventReceived) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                buffer += decoder.decode(chunk.value, { stream: true });
+                const frames = buffer.split(/\r?\n\r?\n/);
+                buffer = frames.pop() ?? "";
+                for (const frame of frames) {
+                  processFrame(frame);
+                  if (terminalEventReceived || controller.signal.aborted) break;
+                }
+              }
+              if (
+                !controller.signal.aborted &&
+                !terminalEventReceived &&
+                buffer.trim().length > 0
+              ) {
+                processFrame(buffer);
+              }
+            } finally {
+              void reader.cancel().catch(() => undefined);
+            }
           }
-          if (active) {
-            setState((previous) => ({
-              ...(previous ?? initialState()),
-              stage: "error",
-            }));
+        } catch (error) {
+          if (
+            !active ||
+            controller.signal.aborted ||
+            (error instanceof DOMException && error.name === "AbortError")
+          ) {
+            return;
           }
+        }
+
+        if (!active || controller.signal.aborted || terminalEventReceived) {
           return;
         }
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        const apply = (event: ConversationStreamEvent): void => {
-          if (!active) return;
-          if (
-            event.type === "ready" ||
-            event.type === "settled" ||
-            event.type === "interrupted"
-          ) {
-            terminalEventReceived = true;
-          } else if (event.type === "reset") {
-            terminalEventReceived = false;
-          }
-          setState((previous) => {
-            const current = previous ?? initialState();
-            switch (event.type) {
-              case "started":
-                return {
-                  ...current,
-                  stage: "thinking",
-                  attemptNo: event.attemptNo,
-                  toolEvents: markRunningToolsDone(current.toolEvents),
-                };
-              case "thinking":
-                return {
-                  ...current,
-                  stage: "thinking",
-                  hasReasoning: true,
-                  attemptNo: event.attemptNo,
-                };
-              case "delta":
-                return {
-                  ...current,
-                  stage: "answering",
-                  attemptNo: event.attemptNo,
-                  text: current.text + event.text,
-                  toolEvents: markRunningToolsDone(current.toolEvents),
-                };
-              case "tool-started":
-                return {
-                  ...current,
-                  stage: "tool",
-                  attemptNo: event.attemptNo,
-                  toolNames: current.toolNames.includes(event.toolName)
-                    ? current.toolNames
-                    : [...current.toolNames, event.toolName],
-                  toolEvents: [
-                    ...current.toolEvents,
-                    {
-                      toolName: event.toolName,
-                      status: "running",
-                      ...(event.summary === undefined
-                        ? {}
-                        : { summary: event.summary }),
-                      ...(event.argumentsPreview === undefined
-                        ? {}
-                        : { argumentsPreview: event.argumentsPreview }),
-                    },
-                  ],
-                };
-              case "tool-finished": {
-                const updatedEvents = current.toolEvents.map((item, idx) =>
-                  idx === current.toolEvents.length - 1 &&
-                  item.toolName === event.toolName &&
-                  item.status === "running"
-                    ? {
-                        ...item,
-                        status: event.ok
-                          ? ("done" as const)
-                          : ("error" as const),
-                        ...(event.durationMs !== undefined
-                          ? { durationMs: event.durationMs }
-                          : {}),
-                        ...(event.summary !== undefined
-                          ? { summary: event.summary }
-                          : {}),
-                      }
-                    : item,
-                );
-                return {
-                  ...current,
-                  attemptNo: event.attemptNo,
-                  toolEvents: updatedEvents,
-                };
-              }
-              case "reasoning-summary": {
-                const prevSummaries = current.reasoningSummaries;
-                const nextSummaries =
-                  prevSummaries.length === 0
-                    ? [event.summary]
-                    : [
-                        ...prevSummaries.slice(0, -1),
-                        `${prevSummaries[prevSummaries.length - 1] ?? ""}${event.summary}`,
-                      ];
-                return {
-                  ...current,
-                  stage: "thinking",
-                  hasReasoning: true,
-                  attemptNo: event.attemptNo,
-                  reasoningSummaries: nextSummaries,
-                };
-              }
-              case "retrying":
-                return {
-                  ...current,
-                  stage: "retrying",
-                  attemptNo: event.attemptNo,
-                };
-              case "ready":
-              case "settled":
-                return {
-                  ...current,
-                  stage: "done",
-                  toolEvents: markRunningToolsDone(current.toolEvents),
-                };
-              case "interrupted":
-                return { ...current, stage: "error" };
-              case "reset":
-                return {
-                  ...current,
-                  text: "",
-                  hasReasoning: false,
-                  toolNames: [],
-                  toolEvents: [],
-                  reasoningSummaries: [],
-                  stage: "thinking",
-                };
-              default:
-                return current;
-            }
-          });
-        };
-        while (!controller.signal.aborted) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          buffer += decoder.decode(chunk.value, { stream: true });
-          const frames = buffer.split(/\r?\n\r?\n/);
-          buffer = frames.pop() ?? "";
-          for (const frame of frames) {
-            let id: number | null = null;
-            let data = "";
-            for (const line of frame.split(/\r?\n/)) {
-              if (line.startsWith("id:")) id = Number(line.slice(3).trim());
-              if (line.startsWith("data:")) data += line.slice(5).trim();
-            }
-            if (id !== null && Number.isFinite(id)) lastEventId = id;
-            if (data.length > 0) {
-              try {
-                const parsed: unknown = JSON.parse(data);
-                if (isStreamEvent(parsed)) {
-                  apply(parsed);
-                }
-              } catch {
-                /* ignore malformed preview frame */
-              }
-            }
-          }
-        }
-        if (active && !controller.signal.aborted && !terminalEventReceived) {
+        const delay = SSE_RECONNECT_DELAYS_MS[reconnectAttempt];
+        if (delay === undefined) {
           setState((previous) => ({
             ...(previous ?? initialState()),
             stage: "error",
           }));
+          return;
         }
-      } catch (error) {
-        if (
-          active &&
-          !(error instanceof DOMException && error.name === "AbortError")
-        ) {
-          setState((previous) => ({
-            ...(previous ?? initialState()),
-            stage: "error",
-          }));
+        reconnectAttempt += 1;
+        setState((previous) => ({
+          ...(previous ?? initialState()),
+          stage: "retrying",
+        }));
+        const shouldContinue = await sleepWithSignal(delay, controller.signal);
+        if (!shouldContinue || !active || terminalEventReceived) {
+          return;
         }
       }
     };
@@ -283,7 +377,7 @@ export function useConversationProgress(
       active = false;
       controller.abort();
     };
-  }, [enabled, messageId, reportUnauthenticated, token]);
+  }, [enabled, messageId, queryClient, reportUnauthenticated, token]);
 
   return useMemo(() => state, [state]);
 }

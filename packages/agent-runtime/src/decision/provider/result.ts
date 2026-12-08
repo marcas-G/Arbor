@@ -146,9 +146,36 @@ export const processSuccessfulProviderResult = (
         providerRun.attemptNo,
       );
       if (endDecision === "Stop") {
+        const settlement = safetyStop("RuntimeSafetyStop");
+        if (
+          loopStep !== undefined &&
+          loopSteps !== undefined &&
+          loopStepFence !== undefined &&
+          (loopStep.state === "ProviderResultAvailable" ||
+            loopStep.state === "Prepared")
+        ) {
+          const stoppedStep = loopStep;
+          loopStep = yield* tx.transact(
+            loopSteps.transition(
+              {
+                identity: stoppedStep.identity,
+                expectedRevision: stoppedStep.revision,
+                expectedState: stoppedStep.state,
+                next: {
+                  ...stoppedStep,
+                  state: "SettlementProposed",
+                  settlement,
+                  revision: stoppedStep.revision + 1,
+                  updatedAt: yield* now(),
+                },
+              },
+              loopStepFence,
+            ),
+          );
+        }
         return {
           _tag: "Settle" as const,
-          settlement: safetyStop("RuntimeSafetyStop"),
+          settlement,
         };
       }
     }

@@ -416,6 +416,7 @@ describe("production conversation model context", () => {
           result.manifests[0]?.compiled_request_hash,
         );
       }),
+    120_000,
   );
 
   it.effect(

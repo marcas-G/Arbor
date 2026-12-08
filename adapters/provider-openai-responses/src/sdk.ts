@@ -42,6 +42,7 @@ export type OpenAIResponsesFinishReason =
 /** SDK-neutral input to the Provider Adapter. */
 export type OpenAIResponsesSdkChunk =
   | { readonly type: "response_started" }
+  | { readonly type: "activity_heartbeat" }
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "reasoning"; readonly text: string }
   | {

@@ -1,4 +1,10 @@
-import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readFileSync,
+} from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 
 /**
@@ -37,7 +43,10 @@ const contentTypeFor = (filePath: string): string => {
 const readIfFile = (absolute: string): Buffer | null => {
   let descriptor: number;
   try {
-    descriptor = openSync(absolute, "r");
+    descriptor = openSync(
+      absolute,
+      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),
+    );
   } catch {
     return null;
   }

@@ -15,7 +15,11 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
-import { readRegularText, withSandboxParent } from "./filesystem-walk.js";
+import {
+  assertWritableTargetNotGit,
+  readRegularText,
+  withSandboxParent,
+} from "./filesystem-walk.js";
 
 const MAX_WRITE_BYTES = 5_000_000;
 
@@ -37,6 +41,7 @@ export const writeExecutor: ToolExecutor = {
           const byteSize = Buffer.byteLength(args.content);
           if (byteSize > MAX_WRITE_BYTES)
             throw new Error("content exceeds write limit");
+          assertWritableTargetNotGit(args.target.path, "write");
           return withSandboxParent(
             sandbox,
             args.target,

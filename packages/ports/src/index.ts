@@ -16,6 +16,7 @@ export * from "./environment-resolver.js";
 export * from "./errors.js";
 export * from "./executable-approval.js";
 export * from "./execution.js";
+export * from "./finops-budget.js";
 export * from "./formation.js";
 export * from "./formation-fulfillment.js";
 export * from "./health.js";

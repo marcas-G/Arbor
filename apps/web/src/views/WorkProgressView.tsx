@@ -191,6 +191,7 @@ function isWorkSealedReadOnly(work: WorkDetailRes): boolean {
   const sealed: unknown = Reflect.get(work, "sealed");
   const disposition: unknown = Reflect.get(work, "disposition");
   return (
+    work.sealedReadOnly === true ||
     sealed === true ||
     disposition === "ReadOnlySealed" ||
     disposition === "UnboundLegacy" ||

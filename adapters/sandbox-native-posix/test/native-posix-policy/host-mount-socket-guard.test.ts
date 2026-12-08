@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,4 +79,63 @@ describe("host mount socket guard", () => {
       }
     },
   );
+
+  it("allows git-fsmonitor--daemon sockets while still rejecting other sockets", () => {
+    const dir = makeTempDir();
+    const gitDir = join(dir, ".git");
+    mkdirSync(gitDir);
+    createUnixSocketInode(join(gitDir, "fsmonitor--daemon.ipc"));
+    createUnixSocketInode(join(gitDir, "git-fsmonitor--daemon.sock"));
+    expect(
+      findHostSocketInDirectories([dir], { failClosedOnUnreadable: true }),
+    ).toBeUndefined();
+
+    const suspicious = join(gitDir, "other-daemon.sock");
+    createUnixSocketInode(suspicious);
+    expect(
+      findHostSocketInDirectories([dir], { failClosedOnUnreadable: true }),
+    ).toBe(suspicious);
+  });
+
+  it("bounds directory traversal by maxDepth and maxEntries using breadth-first order", () => {
+    const dir = makeTempDir();
+    // Wide sibling directory with many regular files plus a shallow socket in sibling b.
+    const wide = join(dir, "a-wide");
+    mkdirSync(wide);
+    for (let i = 0; i < 10; i += 1) {
+      writeFileSync(join(wide, `file-${i}.txt`), "ok");
+    }
+    const deep1 = join(dir, "d1");
+    const deep2 = join(deep1, "d2");
+    const deep3 = join(deep2, "d3");
+    mkdirSync(deep3, { recursive: true });
+    createUnixSocketInode(join(deep3, "deep.sock"));
+
+    // Depth cap of 1 stops before d1/d2/d3.
+    expect(
+      findHostSocketInDirectories([dir], {
+        failClosedOnUnreadable: true,
+        maxDepth: 1,
+      }),
+    ).toBeUndefined();
+
+    // Entry cap terminates cleanly without hanging.
+    expect(
+      findHostSocketInDirectories([dir], {
+        failClosedOnUnreadable: true,
+        maxEntries: 5,
+      }),
+    ).toBeUndefined();
+
+    // Shallow socket in another root is still detected before a wide sibling's deep files.
+    const shallowDir = makeTempDir();
+    const shallowSock = join(shallowDir, "shallow.sock");
+    createUnixSocketInode(shallowSock);
+    expect(
+      findHostSocketInDirectories([wide, shallowDir], {
+        failClosedOnUnreadable: true,
+        maxEntries: 20,
+      }),
+    ).toBe(shallowSock);
+  });
 });

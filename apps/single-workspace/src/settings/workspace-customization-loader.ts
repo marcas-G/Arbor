@@ -28,6 +28,17 @@ const MAX_INSTRUCTION_FILE_BYTES = 32 * 1024;
 const MAX_SKILL_FILE_BYTES = 64 * 1024;
 const REFERENCE_SUBDIRS = ["references", "examples", "scripts"] as const;
 
+export interface WorkspaceTrustOptions {
+  /** Explicit opt-in for trusted callers or test fixtures. */
+  readonly trusted?: boolean;
+  /** Custom host trust predicate receiving the canonical workspace root. */
+  readonly isWorkspaceTrusted?: (workspaceRootReal: string) => boolean;
+  /** Explicit list of trusted workspace root directories. */
+  readonly trustedWorkspaceRoots?: ReadonlyArray<string>;
+  /** Optional explicit host trust registry JSON file path. */
+  readonly trustRegistryPath?: string;
+}
+
 export interface DiscoveredSkill {
   readonly skillId: string;
   readonly name: string;
@@ -181,10 +192,123 @@ export const defaultGlobalCustomizationRoots = (): {
   };
 };
 
+const defaultTrustRegistryPaths = (): ReadonlyArray<string> => {
+  const paths: string[] = [];
+  if (process.env.ARBOR_DATA_DIR && process.env.ARBOR_DATA_DIR.trim() !== "") {
+    paths.push(
+      join(resolve(process.env.ARBOR_DATA_DIR), "trusted-workspaces.json"),
+    );
+  }
+  const xdgConfig =
+    process.env.XDG_CONFIG_HOME && process.env.XDG_CONFIG_HOME.trim() !== ""
+      ? resolve(process.env.XDG_CONFIG_HOME)
+      : join(homedir(), ".config");
+  paths.push(join(xdgConfig, "arbor", "trusted-workspaces.json"));
+  return paths;
+};
+
+const readTrustRegistryRoots = (filePath: string): ReadonlyArray<string> => {
+  try {
+    const fd = openSync(
+      filePath,
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
+    );
+    let raw: string;
+    try {
+      const fdStat = fstatSync(fd);
+      if (
+        !fdStat.isFile() ||
+        (process.getuid !== undefined && fdStat.uid !== process.getuid()) ||
+        (fdStat.mode & 0o022) !== 0 ||
+        fdStat.size > 1024 * 1024
+      ) {
+        return [];
+      }
+      raw = readFileSync(fd, "utf8");
+    } finally {
+      closeSync(fd);
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    const candidates = Array.isArray(parsed)
+      ? parsed
+      : typeof parsed === "object" && parsed !== null
+        ? ((
+            parsed as {
+              readonly trustedRoots?: unknown;
+              readonly directories?: unknown;
+            }
+          ).trustedRoots ??
+          (parsed as { readonly directories?: unknown }).directories)
+        : undefined;
+    if (!Array.isArray(candidates)) return [];
+    return candidates.filter(
+      (entry): entry is string =>
+        typeof entry === "string" && entry.trim().length > 0,
+    );
+  } catch {
+    return [];
+  }
+};
+
+/** R1.2b Workspace Trust guard: fail-closed unless the workspace root is
+ * explicitly trusted via options, predicate, or host trust registry. */
+export const isWorkspaceRootTrusted = (
+  workspaceRoot: string,
+  options: WorkspaceTrustOptions = {},
+): boolean => {
+  let rootReal: string;
+  try {
+    rootReal = realpathSync(workspaceRoot);
+  } catch {
+    return false;
+  }
+  if (options.trusted === true) return true;
+  if (options.isWorkspaceTrusted !== undefined) {
+    try {
+      if (options.isWorkspaceTrusted(rootReal)) return true;
+    } catch {
+      return false;
+    }
+  }
+  const matchesAnyRoot = (roots: ReadonlyArray<string>): boolean => {
+    for (const candidate of roots) {
+      try {
+        const candidateReal = realpathSync(candidate);
+        if (isContainedWithin(candidateReal, rootReal)) {
+          return true;
+        }
+      } catch {
+        // Ignore missing/unresolvable root entries
+      }
+    }
+    return false;
+  };
+  if (
+    options.trustedWorkspaceRoots !== undefined &&
+    matchesAnyRoot(options.trustedWorkspaceRoots)
+  ) {
+    return true;
+  }
+  const registryPaths =
+    options.trustRegistryPath !== undefined
+      ? [options.trustRegistryPath]
+      : defaultTrustRegistryPaths();
+  for (const registryPath of registryPaths) {
+    if (matchesAnyRoot(readTrustRegistryRoots(registryPath))) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** Discover target-repository `AGENTS.md`, `CLAUDE.md`, and `.arbor/rules/*.md`
- * strictly confined within `workspaceRoot`. */
+ * strictly confined within `workspaceRoot`. Repository `.arbor/rules/*.md` are
+ * gated behind Workspace Trust (`R1.2b`, fail-closed when untrusted). */
 export const discoverProjectInstructionsFromRoot = (
   workspaceRoot: string,
+  options: WorkspaceTrustOptions = {},
 ): ReadonlyArray<ProjectInstructionDocument> => {
   if (!existsSync(workspaceRoot)) return [];
   let rootReal: string;
@@ -193,6 +317,7 @@ export const discoverProjectInstructionsFromRoot = (
   } catch {
     return [];
   }
+  const trusted = isWorkspaceRootTrusted(rootReal, options);
 
   const docs: ProjectInstructionDocument[] = [];
   const seenRealPaths = new Set<string>();
@@ -234,7 +359,7 @@ export const discoverProjectInstructionsFromRoot = (
   tryTopLevel("CLAUDE.md", "ClaudeMd");
 
   const rulesDir = join(rootReal, ".arbor", "rules");
-  if (existsSync(rulesDir)) {
+  if (trusted && existsSync(rulesDir)) {
     try {
       const rulesDirReal = realpathSync(rulesDir);
       if (isContainedWithin(rootReal, rulesDirReal)) {
@@ -448,7 +573,7 @@ export const discoverCustomSlashCommandsFromRoots = (
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 };
 
-export interface FilesystemCustomizationOptions {
+export interface FilesystemCustomizationOptions extends WorkspaceTrustOptions {
   readonly resolveWorkspaceRoot?: (
     workspaceId: WorkspaceId,
   ) => Effect.Effect<string | undefined>;
@@ -479,16 +604,20 @@ export const buildFilesystemSkillRegistryLayer = (
 ): Layer.Layer<SkillRegistry> => {
   const defaults = defaultGlobalCustomizationRoots();
   const globalRoots = options.globalSkillRoots ?? defaults.skillRoots;
-  let lastDiscovered: ReadonlyMap<string, DiscoveredSkill> = new Map();
+  const fiberDiscovered = new WeakMap<
+    object,
+    ReadonlyMap<string, DiscoveredSkill>
+  >();
 
   const rootsForWorkspace = (
-    workspaceRoot?: string,
+    workspaceRoot: string | undefined,
+    trusted: boolean,
   ): ReadonlyArray<{
     readonly rootDir: string;
     readonly scope: "global" | "workspace";
   }> => [
     ...globalRoots.map((rootDir) => ({ rootDir, scope: "global" as const })),
-    ...(workspaceRoot !== undefined
+    ...(workspaceRoot !== undefined && trusted
       ? [
           {
             rootDir: join(workspaceRoot, ".claude", "skills"),
@@ -504,36 +633,49 @@ export const buildFilesystemSkillRegistryLayer = (
 
   return Layer.succeed(SkillRegistry, {
     available: (_binding, workspaceId) =>
-      Effect.gen(function* () {
-        const workspaceRoot =
-          options.resolveWorkspaceRoot !== undefined
-            ? yield* options.resolveWorkspaceRoot(workspaceId)
-            : undefined;
-        const discovered = discoverSkillsFromRoots(
-          rootsForWorkspace(workspaceRoot),
-        );
-        lastDiscovered = new Map(discovered.map((s) => [s.skillId, s]));
-        return discovered.map((skill) => toSkillRef(skill, "Summary"));
-      }),
+      Effect.withFiber((fiber) =>
+        Effect.gen(function* () {
+          const workspaceRoot =
+            options.resolveWorkspaceRoot !== undefined
+              ? yield* options.resolveWorkspaceRoot(workspaceId)
+              : undefined;
+          const trusted =
+            workspaceRoot !== undefined &&
+            isWorkspaceRootTrusted(workspaceRoot, options);
+          const discovered = discoverSkillsFromRoots(
+            rootsForWorkspace(workspaceRoot, trusted),
+          );
+          fiberDiscovered.set(
+            fiber,
+            new Map(discovered.map((s) => [s.skillId, s])),
+          );
+          return discovered.map((skill) => toSkillRef(skill, "Summary"));
+        }),
+      ),
     load: (skillId, tier) =>
-      Effect.gen(function* () {
-        let found = lastDiscovered.get(skillId);
-        if (found === undefined) {
-          const fallback = discoverSkillsFromRoots(rootsForWorkspace());
-          found = fallback.find((skill) => skill.skillId === skillId);
-        }
-        if (found === undefined) {
-          return yield* Effect.fail({
-            _tag: "SkillRegistryError" as const,
-            cause: `skill not available: ${skillId}`,
-          });
-        }
-        const loaded: LoadedSkill = {
-          skillRef: toSkillRef(found, tier),
-          content: tier === "Summary" ? found.description : found.body,
-        };
-        return loaded;
-      }),
+      Effect.withFiber((fiber) =>
+        Effect.gen(function* () {
+          const scoped = fiberDiscovered.get(fiber);
+          let found = scoped?.get(skillId);
+          if (found === undefined && scoped === undefined) {
+            const fallback = discoverSkillsFromRoots(
+              rootsForWorkspace(undefined, false),
+            );
+            found = fallback.find((skill) => skill.skillId === skillId);
+          }
+          if (found === undefined) {
+            return yield* Effect.fail({
+              _tag: "SkillRegistryError" as const,
+              cause: `skill not available: ${skillId}`,
+            });
+          }
+          const loaded: LoadedSkill = {
+            skillRef: toSkillRef(found, tier),
+            content: tier === "Summary" ? found.description : found.body,
+          };
+          return loaded;
+        }),
+      ),
   });
 };
 
@@ -551,7 +693,7 @@ export const buildProjectInstructionLoaderLayer = (
             ? yield* options.resolveWorkspaceRoot(workspaceId)
             : undefined;
         if (workspaceRoot === undefined) return [];
-        return discoverProjectInstructionsFromRoot(workspaceRoot);
+        return discoverProjectInstructionsFromRoot(workspaceRoot, options);
       }),
     loadSubagentProfiles: (workspaceId) =>
       Effect.gen(function* () {
@@ -559,9 +701,12 @@ export const buildProjectInstructionLoaderLayer = (
           options.resolveWorkspaceRoot !== undefined
             ? yield* options.resolveWorkspaceRoot(workspaceId)
             : undefined;
+        const trusted =
+          workspaceRoot !== undefined &&
+          isWorkspaceRootTrusted(workspaceRoot, options);
         const roots = [
           ...globalAgentRoots,
-          ...(workspaceRoot !== undefined
+          ...(workspaceRoot !== undefined && trusted
             ? [join(workspaceRoot, ".arbor", "agents")]
             : []),
         ];

@@ -6,6 +6,7 @@ import type {
   ConversationAttemptStoreError,
   ConversationCheckpointStoreError,
   ConversationJobStoreError,
+  DomainEventJournalError,
   ExecutionDriverError,
   ExecutionRepositoryError,
   HumanMessageStoreError,
@@ -153,6 +154,7 @@ export type ConversationDecisionContextError =
   | ConversationResponseJobNotCurrent
   | Effect.Error<ReturnType<typeof runConversationCheckpointCompaction>>
   | ConversationJobStoreError
+  | DomainEventJournalError
   | ExecutionDriverError
   | ExecutionRepositoryError
   | HumanMessageStoreError

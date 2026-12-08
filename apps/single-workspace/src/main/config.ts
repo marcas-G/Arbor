@@ -1,14 +1,11 @@
-import { Principal, parse, WorkspaceId } from "@arbor/domain";
+import { Principal, parse } from "@arbor/domain";
 import {
   buildSingleWorkspaceLayer,
   type SingleWorkspaceConfig,
 } from "../composition.js";
 import { defaultSandboxAuthoritySource } from "../sandbox/sandbox-authority-default.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "../sandbox/sandbox-linux-qualification.js";
-import {
-  hasConfiguredModel,
-  type ModelSetup,
-} from "../settings/model-setup.js";
+import { hasConfiguredModel } from "../settings/model-setup.js";
 import {
   findArborConfigFile,
   providerDeploymentOfConfig,
@@ -22,65 +19,21 @@ import {
   makeBasicAuthenticator,
   makeStaticAuthenticator,
 } from "../transport/auth.js";
-import type { WorkspacePreviewLifecycle } from "../transport/v1-runtime-preview-handlers.js";
+import {
+  isTransientSqliteLock,
+  type ProductionDaemonRunConfig,
+  reportStartupPhase,
+  type SchedulerQualificationEvent,
+  schedulerWorkspaceTargets,
+} from "./daemon-helpers.js";
 
-export interface SchedulerQualificationEvent {
-  readonly boundary:
-    | "SchedulerTickEnter"
-    | "WorkspaceScanComplete"
-    | "ActiveCandidateSummary"
-    | "ActiveExecutionSelected"
-    | "PreDispatchLeaseCheck";
-  readonly tickSequence: number;
-  readonly workspaceId?: string;
-  readonly workspaceIds?: ReadonlyArray<string>;
-  readonly executionId?: string;
-  readonly lease?: {
-    readonly workerId: string;
-    readonly workerIncarnationId: string;
-    readonly generation: number;
-    readonly expiresAt: string;
-  };
-  readonly dispatchable?: boolean;
-  readonly candidate?: {
-    readonly executionId: string;
-    readonly workspaceId: string;
-    readonly episodeType: string;
-    readonly episodeRef?: string;
-    readonly episodeRevision?: number;
-    readonly executionStatus: string;
-    readonly workId?: string;
-    readonly workLifecycle?: string;
-    readonly workRevision?: number;
-    readonly currentWorkId?: string | null;
-    readonly currentWorkMatchesEpisode?: boolean;
-  };
-  readonly selectionRejectionReason?: "NoActiveMainExecution";
-}
-
-export interface ProductionDaemonRunConfig
-  extends Partial<SingleWorkspaceConfig> {
-  readonly modelSetup?: ModelSetup;
-  /** The workspace whose scheduler/loop is evaluated each tick. Absent means
-   * only the recovery/consumer daemons run. */
-  readonly workspaceId?: WorkspaceId;
-  readonly principalRef?: string;
-  readonly tickIntervalMs?: number;
-  /** When set, the daemon serves the web transport same-origin. */
-  readonly webTransport?: {
-    readonly staticRoot?: string | undefined;
-    readonly port?: number | undefined;
-    readonly host?: string | undefined;
-  };
-  /** Optional process-local observer for the successful Web transport bind. */
-  readonly onWebTransportListening?: (port: number) => void;
-  /** Optional preview gateway + bridge lifecycle cleaned up on daemon exit. */
-  readonly previewLifecycle?: WorkspacePreviewLifecycle;
-  /** Test-only scheduler trace; absent in ordinary production composition. */
-  readonly schedulerQualificationProbe?: (
-    event: SchedulerQualificationEvent,
-  ) => void;
-}
+export {
+  isTransientSqliteLock,
+  type ProductionDaemonRunConfig,
+  reportStartupPhase,
+  type SchedulerQualificationEvent,
+  schedulerWorkspaceTargets,
+};
 
 const authenticatorFromEnv = () => {
   const serverPassword = process.env.ARBOR_SERVER_PASSWORD;
@@ -117,10 +70,15 @@ const authenticatorFromEnv = () => {
 /** The production composition entry: build the single-workspace slice layer
  * with every frozen production capability assembled. */
 export const productionSingleWorkspaceConfig = (
-  overrides: Partial<SingleWorkspaceConfig> = {},
+  overrides: Partial<SingleWorkspaceConfig> & {
+    readonly explicitConfigPath?: string;
+  } = {},
 ): SingleWorkspaceConfig => {
   const authenticator = authenticatorFromEnv();
-  const configFile = findArborConfigFile(overrides.databaseFile);
+  const configFile = findArborConfigFile(
+    overrides.databaseFile,
+    overrides.explicitConfigPath,
+  );
   if (configFile !== undefined && configFile.ok === false) {
     throw new Error(
       `invalid provider config ${configFile.error.path}: ${configFile.error.reason}`,
@@ -158,6 +116,9 @@ export const productionSingleWorkspaceConfig = (
       ? {
           deployment,
           modelRef: deployment.modelRef,
+          ...(fromConfig?.protocolFamily !== undefined
+            ? { providerProtocolFamily: fromConfig.protocolFamily }
+            : {}),
           secretRef: deployment.secretRef,
           ...(fromConfig?.secretStore !== undefined
             ? { secretStore: fromConfig.secretStore }
@@ -174,59 +135,8 @@ export const productionSingleWorkspaceConfig = (
 };
 
 export const main = (
-  overrides: Partial<SingleWorkspaceConfig> = {},
+  overrides: Partial<SingleWorkspaceConfig> & {
+    readonly explicitConfigPath?: string;
+  } = {},
 ): ReturnType<typeof buildSingleWorkspaceLayer> =>
   buildSingleWorkspaceLayer(productionSingleWorkspaceConfig(overrides));
-
-export const reportStartupPhase = (
-  probe: ((phase: string) => void) | undefined,
-  phase: string,
-): void => {
-  try {
-    probe?.(phase);
-  } catch {
-    // Test-only startup diagnostics are non-authoritative.
-  }
-};
-
-export const isTransientSqliteLock = (cause: unknown): boolean => {
-  let current: unknown = cause;
-  for (let depth = 0; depth < 10; depth += 1) {
-    if (
-      typeof current === "object" &&
-      current !== null &&
-      "_tag" in current &&
-      current._tag === "LockTimeoutError"
-    ) {
-      return true;
-    }
-    if (
-      typeof current !== "object" ||
-      current === null ||
-      !("cause" in current)
-    ) {
-      return false;
-    }
-    current = current.cause;
-  }
-  return false;
-};
-
-const isWorkspaceId = (value: string): boolean =>
-  /^ws_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-    value,
-  );
-
-/** The default daemon re-discovers durable Open-work targets on every tick.
- * A configured workspace intentionally narrows scheduling authority to that
- * workspace; Parent Inbox rows are processed only by their owning/global
- * scheduler, never by a child-scoped daemon. */
-export const schedulerWorkspaceTargets = (
-  rows: ReadonlyArray<{ readonly workspace_id: string }>,
-  configuredWorkspaceId?: WorkspaceId,
-): ReadonlyArray<WorkspaceId> => {
-  if (configuredWorkspaceId !== undefined) return [configuredWorkspaceId];
-  return [...new Set(rows.map((row) => row.workspace_id))]
-    .filter(isWorkspaceId)
-    .map((id) => parse(WorkspaceId)(id));
-};

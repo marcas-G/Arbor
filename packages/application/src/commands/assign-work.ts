@@ -4,6 +4,7 @@ import {
   type VerificationMission,
   type WorkId,
   type WorkRevision,
+  type Workspace,
   type WorkspaceId,
 } from "@arbor/domain";
 import type {
@@ -22,10 +23,9 @@ import type {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
-import type { CommandHandler } from "../gateway.js";
+import { type CommandHandler, withPostCommitEffect } from "../gateway.js";
 import {
   consumeAssignWorkApproval,
-  syncChildBaselineFromParent,
   verifyCurrentWorkspaceApprovalEvidence,
   verifyInboxChildAssignWorkEvidence,
   verifyParentAssignWorkEvidence,
@@ -61,6 +61,25 @@ export interface ChildWorkspaceBaselineSynchronizer {
     readonly childTreePath: string;
   }) => Effect.Effect<void>;
 }
+
+const resolveWorkspaceIsolationTreePath = (ws: Workspace): string | null => {
+  if (ws.isolationRoot?._tag === "ProjectRootDirect") {
+    return ws.isolationRoot.hostRealPath;
+  }
+  if (ws.isolationRoot?._tag === "IsolatedGitWorktree") {
+    return ws.isolationRoot.worktreePath;
+  }
+  if (ws.isolationRoot?._tag === "IsolatedSnapshotCopy") {
+    return ws.isolationRoot.copyPath;
+  }
+  const addresses = Array.isArray(ws.resourceBoundary?.addresses)
+    ? ws.resourceBoundary.addresses
+    : [];
+  const addr = addresses.find(
+    (entry) => entry._tag === "FileTree" || entry._tag === "GitWorktree",
+  );
+  return addr?.path ?? null;
+};
 
 export interface AssignWorkDependencies {
   readonly clock?: Pick<ClockService, "now">;
@@ -242,11 +261,35 @@ export const makeAssignWorkHandler = (
         );
         if (!consumed.ok) return consumed.error;
       }
-      yield* syncChildBaselineFromParent(
-        dependencies.workspaces,
-        dependencies.isolationSynchronizer,
-        currentWorkspace,
-      );
+      let pendingBaselineSync:
+        | {
+            readonly workspaceId: WorkspaceId;
+            readonly parentRootPath: string;
+            readonly childTreePath: string;
+          }
+        | undefined;
+      if (
+        dependencies.isolationSynchronizer !== undefined &&
+        currentWorkspace.parentWorkspaceId !== null
+      ) {
+        const parentOpt = yield* dependencies.workspaces.findById(
+          currentWorkspace.parentWorkspaceId,
+        );
+        if (Option.isSome(parentOpt)) {
+          const parentRootPath = resolveWorkspaceIsolationTreePath(
+            parentOpt.value,
+          );
+          const childTreePath =
+            resolveWorkspaceIsolationTreePath(currentWorkspace);
+          if (parentRootPath !== null && childTreePath !== null) {
+            pendingBaselineSync = {
+              workspaceId: currentWorkspace.workspaceId,
+              parentRootPath,
+              childTreePath,
+            };
+          }
+        }
+      }
 
       yield* dependencies.works.create(assigned.value);
       if (dependencies.revisions !== undefined) {
@@ -286,7 +329,7 @@ export const makeAssignWorkHandler = (
         },
       ];
 
-      return commandOk({
+      const outcome = {
         result: {
           workId: payload.workId,
           workspaceId: payload.workspaceId,
@@ -299,6 +342,15 @@ export const makeAssignWorkHandler = (
           : dependencies.bindings === undefined
             ? {}
             : { afterReceipt: dependencies.bindings.insert(binding) }),
-      });
+      };
+      if (
+        pendingBaselineSync !== undefined &&
+        dependencies.isolationSynchronizer !== undefined
+      ) {
+        const synchronizer = dependencies.isolationSynchronizer;
+        const syncInput = pendingBaselineSync;
+        withPostCommitEffect(outcome, synchronizer.syncFromParent(syncInput));
+      }
+      return commandOk(outcome);
     }),
 });

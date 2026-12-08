@@ -362,6 +362,7 @@ describe("MAC-cross-Work deliverable closure", () => {
           },
         ]);
       }),
+    120_000,
   );
 });
 

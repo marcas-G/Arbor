@@ -2,6 +2,7 @@ import type { ExecutionId } from "@arbor/domain";
 import {
   type ExecutionActivity,
   RuntimeSafetyGate,
+  type RuntimeSafetyGateService,
   type RuntimeSafetyObservation,
   type SafetyDecision,
 } from "@arbor/ports";
@@ -44,6 +45,41 @@ export const DEFAULT_RUNTIME_SAFETY_POLICY: RuntimeSafetyPolicy = {
   rateWindowMs: 60_000,
 };
 
+export const DEFAULT_MAX_TRACKED_EXECUTIONS = 1_024;
+export const DEFAULT_EXECUTION_STATE_TTL_MS = 60 * 60 * 1_000;
+
+export interface RuntimeSafetyGateOptions {
+  readonly maxTrackedExecutions?: number;
+  readonly stateTtlMs?: number;
+  readonly nowMs?: () => number;
+}
+
+interface SafetyGateController {
+  readonly evict: (executionId: ExecutionId) => void;
+  readonly size: () => number;
+}
+
+const safetyGateControllers = new WeakMap<
+  RuntimeSafetyGateService,
+  SafetyGateController
+>();
+
+/**
+ * Evicts any in-memory safety tracking state for a settled or terminated
+ * execution so long-running daemons do not retain unbounded map entries.
+ */
+export const evictExecutionSafetyState = (
+  gate: RuntimeSafetyGateService,
+  executionId: ExecutionId,
+): void => {
+  safetyGateControllers.get(gate)?.evict(executionId);
+};
+
+/** Returns the current number of tracked execution entries for a gate instance. */
+export const trackedExecutionSafetyStateCount = (
+  gate: RuntimeSafetyGateService,
+): number => safetyGateControllers.get(gate)?.size() ?? 0;
+
 /**
  * In-process, per-Execution gate state (P9 `03` §4 / RG-11): never
  * persisted, reset on daemon restart. `agent_execution_state` is not used.
@@ -63,9 +99,11 @@ interface ExecutionSafetyState {
   leaseGeneration: string | null;
   /** D6: observedAt timestamps (epoch ms) inside the rate window. */
   rate: Array<number>;
+  /** Wall-clock timestamp (epoch ms) of the latest observation for TTL eviction. */
+  lastAccessedAtMs: number;
 }
 
-const freshState = (): ExecutionSafetyState => ({
+const freshState = (lastAccessedAtMs: number): ExecutionSafetyState => ({
   retry: 0,
   fingerprints: new Map(),
   chainDepth: 0,
@@ -73,19 +111,58 @@ const freshState = (): ExecutionSafetyState => ({
   inFlight: new Map(),
   leaseGeneration: null,
   rate: [],
+  lastAccessedAtMs,
 });
+
+const normalizeLimit = (
+  value: number | undefined,
+  fallback: number,
+): number => {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value) || value < 0) return fallback;
+  return Math.floor(value);
+};
+
+const pruneExpiredStates = (
+  states: Map<string, ExecutionSafetyState>,
+  now: number,
+  stateTtlMs: number,
+): void => {
+  for (const [key, entry] of states) {
+    if (now - entry.lastAccessedAtMs < stateTtlMs) {
+      break;
+    }
+    states.delete(key);
+  }
+};
 
 const stateFor = (
   states: Map<string, ExecutionSafetyState>,
   executionId: ExecutionId,
+  nowMs: () => number,
+  maxTrackedExecutions: number,
+  stateTtlMs: number,
 ): ExecutionSafetyState => {
+  const now = nowMs();
+  pruneExpiredStates(states, now, stateTtlMs);
   const key = String(executionId);
   const existing = states.get(key);
   if (existing !== undefined) {
+    existing.lastAccessedAtMs = now;
+    // Refresh insertion order for LRU eviction.
+    states.delete(key);
+    states.set(key, existing);
     return existing;
   }
-  const state = freshState();
-  states.set(key, state);
+  while (maxTrackedExecutions > 0 && states.size >= maxTrackedExecutions) {
+    const oldestKey = states.keys().next().value;
+    if (oldestKey === undefined) break;
+    states.delete(oldestKey);
+  }
+  const state = freshState(now);
+  if (maxTrackedExecutions > 0) {
+    states.set(key, state);
+  }
   return state;
 };
 
@@ -201,12 +278,22 @@ const evaluate = (
  */
 export const RuntimeSafetyGateLive = (
   policy: RuntimeSafetyPolicy = DEFAULT_RUNTIME_SAFETY_POLICY,
-): Layer.Layer<RuntimeSafetyGate> =>
-  Layer.effect(
+  options: RuntimeSafetyGateOptions = {},
+): Layer.Layer<RuntimeSafetyGate> => {
+  const maxTrackedExecutions = normalizeLimit(
+    options.maxTrackedExecutions,
+    DEFAULT_MAX_TRACKED_EXECUTIONS,
+  );
+  const stateTtlMs = normalizeLimit(
+    options.stateTtlMs,
+    DEFAULT_EXECUTION_STATE_TTL_MS,
+  );
+  const nowMs = options.nowMs ?? Date.now;
+  return Layer.effect(
     RuntimeSafetyGate,
     Effect.sync(() => {
       const states = new Map<string, ExecutionSafetyState>();
-      return RuntimeSafetyGate.of({
+      const gate = RuntimeSafetyGate.of({
         admitActivity: (
           executionId: ExecutionId,
           activity: ExecutionActivity,
@@ -215,11 +302,25 @@ export const RuntimeSafetyGateLive = (
           Effect.sync(() =>
             evaluate(
               policy,
-              stateFor(states, executionId),
+              stateFor(
+                states,
+                executionId,
+                nowMs,
+                maxTrackedExecutions,
+                stateTtlMs,
+              ),
               activity,
               observation,
             ),
           ),
       });
+      safetyGateControllers.set(gate, {
+        evict: (executionId) => {
+          states.delete(String(executionId));
+        },
+        size: () => states.size,
+      });
+      return gate;
     }),
   );
+};

@@ -1,4 +1,7 @@
-import { CURRENT_SCHEMA_VERSION } from "@arbor/persistence-sqlite";
+import {
+  CURRENT_SCHEMA_VERSION,
+  withSerializedSqliteRead,
+} from "@arbor/persistence-sqlite";
 import {
   HealthPort,
   PersistenceHealthProbe,
@@ -61,7 +64,10 @@ export const PersistenceHealthProbeSqliteLive: Layer.Layer<
       probe: () =>
         Effect.gen(function* () {
           const userVersion = yield* Effect.match(
-            sql.unsafe<{ user_version: number }>("PRAGMA user_version"),
+            withSerializedSqliteRead(
+              sql,
+              sql.unsafe<{ user_version: number }>("PRAGMA user_version"),
+            ),
             {
               onFailure: () => null,
               onSuccess: (rows) => Number(rows[0]?.user_version ?? -1),

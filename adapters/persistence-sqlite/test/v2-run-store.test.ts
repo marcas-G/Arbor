@@ -1,18 +1,23 @@
-import { V2RunStore } from "@arbor/ports";
+import { TransactionPort, V2RunStore } from "@arbor/ports";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Deferred, Duration, Effect, Fiber, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect } from "vitest";
 import {
   initializeV2LeanSchema,
   layer,
+  TransactionPortLive,
   V2_CORE_TABLE_NAMES,
   V2RunStoreLive,
 } from "../src/index.js";
 
 const makeTestLayer = () => {
   const base = layer({ filename: ":memory:" });
-  return Layer.mergeAll(Layer.provide(V2RunStoreLive, base), base);
+  return Layer.mergeAll(
+    Layer.provide(V2RunStoreLive, base),
+    Layer.provide(TransactionPortLive, base),
+    base,
+  );
 };
 
 describe("v2 lean 5-table run store (SQLite)", () => {
@@ -182,6 +187,92 @@ describe("v2 lean 5-table run store (SQLite)", () => {
 
         const openAfter = yield* store.listOpenAttentions();
         expect(openAfter).toHaveLength(0);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.live(
+    "atomically serializes concurrent updateRun and TransactionPort access without lost updates or transaction interleaving (R6.1, R8.2)",
+    () =>
+      Effect.gen(function* () {
+        yield* initializeV2LeanSchema;
+        const store = yield* V2RunStore;
+        const tx = yield* TransactionPort;
+        const sql = yield* SqlClient;
+
+        yield* store.upsertWorkspace({
+          workspaceId: "ws_conc",
+          projectId: "prj_conc",
+          parentWorkspaceId: null,
+          name: "Concurrent",
+          lifecycle: "Active",
+          currentWorkId: null,
+          createdAt: "2026-12-06T00:00:00.000Z",
+          updatedAt: "2026-12-06T00:00:00.000Z",
+        });
+        yield* store.createRun({
+          runId: "run_conc",
+          workspaceId: "ws_conc",
+          workId: null,
+          mode: "GoalDirected",
+          status: "running",
+          stepCount: 0,
+          continuationCount: 0,
+          maxSteps: 10,
+          maxContinuations: 2,
+          createdAt: "2026-12-06T00:00:00.000Z",
+          updatedAt: "2026-12-06T00:00:00.000Z",
+        });
+
+        // Concurrent disjoint field updates must not lose either field.
+        yield* Effect.all(
+          [
+            store.updateRun({
+              runId: "run_conc",
+              stepCount: 7,
+              updatedAt: "2026-12-06T00:01:00.000Z",
+            }),
+            store.updateRun({
+              runId: "run_conc",
+              continuationCount: 2,
+              maxSteps: 32,
+              updatedAt: "2026-12-06T00:01:01.000Z",
+            }),
+          ],
+          { concurrency: "unbounded" },
+        );
+
+        const afterConcurrentUpdates = yield* store.getRun("run_conc");
+        expect(Option.isSome(afterConcurrentUpdates)).toBe(true);
+        if (Option.isSome(afterConcurrentUpdates)) {
+          expect(afterConcurrentUpdates.value.stepCount).toBe(7);
+          expect(afterConcurrentUpdates.value.continuationCount).toBe(2);
+          expect(afterConcurrentUpdates.value.maxSteps).toBe(32);
+        }
+
+        // Concurrent V2RunStore read must wait for an active TransactionPort tx
+        // and never observe rolled-back dirty state.
+        const insideTx = yield* Deferred.make<void>();
+        const writerFiber = yield* Effect.forkChild(
+          tx
+            .transact(
+              Effect.gen(function* () {
+                yield* sql.unsafe(
+                  "UPDATE arbor_v2_runs SET status = 'cancelled' WHERE run_id = 'run_conc'",
+                );
+                yield* Deferred.succeed(insideTx, undefined);
+                yield* Effect.sleep(Duration.millis(40));
+                return yield* Effect.fail(new Error("rollback-me"));
+              }),
+            )
+            .pipe(Effect.exit),
+        );
+        yield* Deferred.await(insideTx);
+        const readDuringTx = yield* store.getRun("run_conc");
+        yield* Fiber.await(writerFiber);
+        expect(Option.isSome(readDuringTx)).toBe(true);
+        if (Option.isSome(readDuringTx)) {
+          expect(readDuringTx.value.status).toBe("running");
+        }
       }).pipe(Effect.provide(makeTestLayer())),
   );
 });

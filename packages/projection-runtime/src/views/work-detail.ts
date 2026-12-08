@@ -43,6 +43,7 @@ export interface WorkDetailView extends WorkDetailRequest {
   readonly completionExpectation: string;
   readonly lifecycle: Work["lifecycle"];
   readonly revision: Work["revision"];
+  readonly sealedReadOnly?: boolean;
   readonly acceptedResult?: AcceptedWorkResultView;
   readonly blockedEpisode?: BlockedWorkEpisodeView;
   readonly terminalProviderFailure?:
@@ -328,6 +329,9 @@ export const deriveWorkDetail = (
       completionExpectation: work.completionExpectation,
       lifecycle: work.lifecycle,
       revision: work.revision,
+      ...(work.sealing?.sealedReadOnly === true
+        ? { sealedReadOnly: true }
+        : {}),
       ...(acceptedResult === undefined ? {} : { acceptedResult }),
       ...(blockedEpisode === undefined ? {} : { blockedEpisode }),
       ...(Option.isNone(terminalProviderFailure)

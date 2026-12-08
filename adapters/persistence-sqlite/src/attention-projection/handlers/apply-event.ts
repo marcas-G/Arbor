@@ -545,6 +545,7 @@ export const applyAttentionProjectionEvent = (
 ): Effect.Effect<void, ConsumerOffsetStoreError, TransactionScope> => {
   switch (event.eventType) {
     case "WorkSteered":
+    case "WorkAmended":
       return applyWorkSteered(projectId, event, attentionRows);
     case "WorkspaceResourceActivationChanged":
       return applyWorkspaceActivationChanged(

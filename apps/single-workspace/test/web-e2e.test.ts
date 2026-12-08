@@ -321,12 +321,22 @@ describe("EC-11 e2e — real composition, story path", () => {
         (frame as { kind?: string }).kind === "invalidate",
     );
     expect(invalidations.length).toBeGreaterThan(0);
+    const allowedKeys = new Set([
+      "kind",
+      "view",
+      "watermark",
+      "projectId",
+      "workspaceId",
+    ]);
     for (const frame of invalidations) {
-      expect(Object.keys(frame as object).sort()).toEqual([
-        "kind",
-        "view",
-        "watermark",
-      ]);
+      expect(frame).toMatchObject({
+        kind: "invalidate",
+        view: expect.any(String),
+        watermark: expect.any(Number),
+      });
+      for (const key of Object.keys(frame as object)) {
+        expect(allowedKeys.has(key)).toBe(true);
+      }
       expect((frame as { watermark: number }).watermark).toBeGreaterThan(0);
     }
     ws.close();

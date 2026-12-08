@@ -131,11 +131,20 @@ export const GeminiGenerateContentFetchClient = (
     const wireModel = config.model ?? modelRef;
     const endpoint = geminiEndpointOf(config.baseUrl, wireModel);
     const controller = createAbortController();
-    const deadlineMs = Math.max(
-      1,
-      new Date(context.turnDeadlineAt).getTime() - Date.now(),
-    );
-    const timeout = setTimeout(() => controller.abort(), deadlineMs);
+    const deadlineEpochMs = new Date(context.turnDeadlineAt).getTime();
+    if (
+      !context.cancellationSignal.aborted &&
+      Number.isFinite(deadlineEpochMs) &&
+      deadlineEpochMs <= Date.now()
+    ) {
+      throw new GeminiSdkError(408, "turn_deadline", "TurnDeadline");
+    }
+    const deadlineMs = Math.max(1, deadlineEpochMs - Date.now());
+    let deadlineTimedOut = false;
+    const timeout = setTimeout(() => {
+      deadlineTimedOut = true;
+      controller.abort();
+    }, deadlineMs);
     const relayAbort = () => controller.abort();
     context.cancellationSignal.addEventListener("abort", relayAbort, {
       once: true,
@@ -163,6 +172,9 @@ export const GeminiGenerateContentFetchClient = (
           ? config.fetch(endpoint, requestInit)
           : fetchWithGlobal(endpoint, requestInit));
       } catch (error) {
+        if (deadlineTimedOut && !context.cancellationSignal.aborted) {
+          throw new GeminiSdkError(408, "turn_deadline", "TurnDeadline");
+        }
         if (
           error instanceof GeminiSdkError ||
           error instanceof TypeError ||
@@ -190,7 +202,17 @@ export const GeminiGenerateContentFetchClient = (
           : new GeminiSdkError(err.status, err.code, err.message, retryAfterMs);
       }
       yield { type: "response_started" };
-      yield* readGeminiSse(response);
+      try {
+        yield* readGeminiSse(response, {
+          callRefPrefix: `gemini_${context.providerTurnId}`,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (deadlineTimedOut && !context.cancellationSignal.aborted) {
+          throw new GeminiSdkError(408, "turn_deadline", "TurnDeadline");
+        }
+        throw error;
+      }
     } finally {
       clearTimeout(timeout);
       context.cancellationSignal.removeEventListener("abort", relayAbort);

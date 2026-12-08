@@ -206,10 +206,14 @@ describe("Inbox input promotion process crash", () => {
               .map((tool) => tool.function?.name)
               .filter((name): name is string => name !== undefined),
           );
+          // Match only the Child WorkEpisode initial decision turn (`claim_completion`
+          // is WorkEpisode-only and absent from Parent InboxEpisode, which also exposes `escalate`).
           const isChildSendDecision =
             !childSendDecisionHeld &&
             context.includes(childMarker) &&
+            available.has("claim_completion") &&
             available.has("escalate") &&
+            !context.includes("W2W Escalate:NeedClarification") &&
             !call.messages.some((message) => message.role === "tool");
           if (!isChildSendDecision) return Promise.resolve(undefined);
           childSendDecisionHeld = true;
@@ -275,14 +279,18 @@ describe("Inbox input promotion process crash", () => {
           }
           if (
             context.includes(childMarker) &&
+            available.has("claim_completion") &&
             available.has("escalate") &&
+            !context.includes("W2W Escalate:NeedClarification") &&
             !call.messages.some((message) => message.role === "tool")
           ) {
             childInitialDecisionRequests += 1;
           }
           if (
             context.includes(childMarker) &&
+            available.has("claim_completion") &&
             available.has("escalate") &&
+            !context.includes("W2W Escalate:NeedClarification") &&
             !childActionIssued
           ) {
             childDecisionRequests += 1;

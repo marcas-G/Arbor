@@ -7,14 +7,11 @@
  * non-blocking queued follow-up messages.
  */
 import type {
-  WorkspaceContextMention,
-  WorkspaceCustomizationsResponse,
+  ResolvedContextMentionBlock,
   WorkspaceMentionCandidate,
 } from "@arbor/api-contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  type ClipboardEvent,
-  type DragEvent,
   type FormEvent,
   type ReactNode,
   useCallback,
@@ -24,10 +21,9 @@ import {
   useState,
 } from "react";
 import { type Resolver, useForm } from "react-hook-form";
+import { estimateContextPercent } from "../../api/modelCatalog.js";
 import { subscribeModelConfigured } from "../../api/modelConfigurationEvents.js";
 import {
-  fetchWorkspaceCustomizations,
-  fetchWorkspaceMentions,
   resolveWorkspaceMentionsApi,
   runWorkspaceSessionAction,
 } from "../../api/workspaceInteractions.js";
@@ -48,27 +44,26 @@ import {
 } from "./ComposerFloatingAccessories.js";
 import {
   ComposerAttachmentChips,
-  type ComposerAttachmentItem,
   ComposerMediaToolbar,
   type ReasoningEffortLevel,
-  uploadComposerAttachmentFile,
 } from "./ComposerMediaToolbar.js";
-import { buildComposerCommandCatalog } from "./slashCommandParser.js";
+import {
+  clearWorkspaceDraft,
+  composeHumanMessageBody,
+  getWorkspacePromptHistory,
+  pushWorkspacePromptHistory,
+  readWorkspaceDraft,
+  writeWorkspaceDraft,
+} from "./composerDraftAndBody.js";
+import { useComposerAttachments } from "./useComposerAttachments.js";
+import {
+  useComposerQueriesAndMentions,
+  useResolvedContextWindow,
+} from "./useComposerQueriesAndMentions.js";
+
+export { composeHumanMessageBody };
 
 type MessageValues = { bodyRef: string };
-
-const MAX_PROMPT_HISTORY = 30;
-const draftByWorkspace = new Map<string, string>();
-const promptHistoryByWorkspace = new Map<string, ReadonlyArray<string>>();
-
-function pushWorkspacePromptHistory(workspaceId: string, text: string): void {
-  const clean = text.trim();
-  if (clean.length === 0) return;
-  const current = promptHistoryByWorkspace.get(workspaceId) ?? [];
-  if (current[current.length - 1] === clean) return;
-  const next = [...current, clean].slice(-MAX_PROMPT_HISTORY);
-  promptHistoryByWorkspace.set(workspaceId, next);
-}
 
 export interface ComposerStopAction {
   readonly onStop: () => void;
@@ -87,11 +82,6 @@ export interface ActiveWorkSteerTarget {
   readonly activeExecutionPresent: boolean;
 }
 
-const extractMentionToken = (text: string): string | null => {
-  const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
-  return match !== null ? (match[1] ?? "") : null;
-};
-
 export function SubmitHumanMessageForm({
   actor,
   token,
@@ -99,6 +89,8 @@ export function SubmitHumanMessageForm({
   targetWorkspaceId,
   isResponseRunning = false,
   activeWorkSteerTarget,
+  conversationCharCount = 0,
+  contextWindowTokens,
   onOpenInspector,
   leadingToolbar,
   trailingToolbar,
@@ -115,6 +107,8 @@ export function SubmitHumanMessageForm({
   readonly targetWorkspaceId: string;
   readonly isResponseRunning?: boolean | undefined;
   readonly activeWorkSteerTarget?: ActiveWorkSteerTarget | undefined;
+  readonly conversationCharCount?: number | undefined;
+  readonly contextWindowTokens?: number | undefined;
   readonly onOpenInspector?: (() => void) | undefined;
   readonly leadingToolbar?: ReactNode | undefined;
   readonly trailingToolbar?: ReactNode | undefined;
@@ -132,39 +126,58 @@ export function SubmitHumanMessageForm({
   const schema = useMemo(() => makeSubmitHumanMessageSchema(t), [t]);
   const queryClient = useQueryClient();
   const idsRef = useRef<{
+    readonly targetWorkspaceId: string;
     readonly messageId: string;
     readonly bodyRef: string;
   } | null>(null);
+  const submittedWorkspaceIdRef = useRef<string | null>(null);
   const { handleSubmit, setValue, watch, reset, formState, clearErrors } =
     useForm<MessageValues>({
       resolver: zodResolver(schema) as Resolver<MessageValues>,
       defaultValues: {
-        bodyRef: draftByWorkspace.get(targetWorkspaceId) ?? "",
+        bodyRef: readWorkspaceDraft(targetWorkspaceId),
       },
     });
   const bodyRef = watch("bodyRef");
 
-  const [customizations, setCustomizations] =
-    useState<WorkspaceCustomizationsResponse | null>(null);
-  const [selectedMentions, setSelectedMentions] = useState<
-    WorkspaceContextMention[]
-  >([]);
-  const [mentionCandidates, setMentionCandidates] = useState<
-    ReadonlyArray<WorkspaceMentionCandidate>
-  >([]);
-  const [slashDismissedFor, setSlashDismissedFor] = useState<string | null>(
-    null,
+  const resolvedContextWindow = useResolvedContextWindow(
+    contextWindowTokens,
+    token,
   );
+
+  const {
+    customizations,
+    setCustomizations,
+    selectedMentions,
+    setSelectedMentions,
+    mentionCandidates,
+    setMentionCandidates,
+    setSlashDismissedFor,
+    ensureCustomizations,
+    slashItems,
+  } = useComposerQueriesAndMentions({
+    bodyRef,
+    targetWorkspaceId,
+    token,
+    locale,
+  });
+
+  const {
+    attachments,
+    setAttachments,
+    isDragOver,
+    handlePaste,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+  } = useComposerAttachments(token);
+
   const [commandBanner, setCommandBanner] = useState<string | null>(null);
   const [queuedMessages, setQueuedMessages] = useState<
     ReadonlyArray<{ readonly id: string; readonly text: string }>
   >([]);
-  const [attachments, setAttachments] = useState<
-    ReadonlyArray<ComposerAttachmentItem>
-  >([]);
   const [effort, setEffort] = useState<ReasoningEffortLevel>("medium");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isDragOver, setIsDragOver] = useState(false);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
   const [urgentSteer, setUrgentSteer] = useState(false);
   const lastSubmittedSteerSeverityRef = useRef<"Normal" | "Critical" | null>(
@@ -172,98 +185,41 @@ export function SubmitHumanMessageForm({
   );
   const savedDraftBeforeHistoryRef = useRef<string>("");
 
-  // Restore saved draft when switching workspaces
+  // Restore saved draft and clear per-workspace transient composer state
   const prevWorkspaceRef = useRef<string>(targetWorkspaceId);
   useEffect(() => {
     if (prevWorkspaceRef.current === targetWorkspaceId) return;
     prevWorkspaceRef.current = targetWorkspaceId;
-    const saved = draftByWorkspace.get(targetWorkspaceId) ?? "";
+    idsRef.current = null;
+    submittedWorkspaceIdRef.current = null;
+    lastSubmittedSteerSeverityRef.current = null;
+    const saved = readWorkspaceDraft(targetWorkspaceId);
     reset({ bodyRef: saved });
     setHistoryCursor(null);
-  }, [reset, targetWorkspaceId]);
+    setQueuedMessages([]);
+    setSelectedMentions([]);
+    setAttachments([]);
+    setCustomizations(null);
+    setCommandBanner(null);
+    setUrgentSteer(false);
+  }, [
+    reset,
+    setAttachments,
+    setCustomizations,
+    setSelectedMentions,
+    targetWorkspaceId,
+  ]);
 
   const updateBodyText = useCallback(
     (next: string, preserveHistoryCursor = false) => {
       setValue("bodyRef", next);
-      if (next.length > 0) {
-        draftByWorkspace.set(targetWorkspaceId, next);
-      } else {
-        draftByWorkspace.delete(targetWorkspaceId);
-      }
+      writeWorkspaceDraft(targetWorkspaceId, next);
       if (!preserveHistoryCursor) {
         setHistoryCursor(null);
       }
     },
     [setValue, targetWorkspaceId],
   );
-
-  const slashQuery = useMemo(() => {
-    if (slashDismissedFor === bodyRef) return null;
-    const trimmed = bodyRef.trimStart();
-    if (!trimmed.startsWith("/") || /\s/u.test(trimmed)) return null;
-    return trimmed.slice(1).toLowerCase();
-  }, [bodyRef, slashDismissedFor]);
-
-  const mentionQuery = useMemo(
-    () => (slashQuery === null ? extractMentionToken(bodyRef) : null),
-    [bodyRef, slashQuery],
-  );
-
-  const ensureCustomizations =
-    useCallback(async (): Promise<WorkspaceCustomizationsResponse | null> => {
-      if (customizations !== null) return customizations;
-      try {
-        const loaded = await fetchWorkspaceCustomizations(
-          targetWorkspaceId,
-          token,
-        );
-        if (loaded !== null) setCustomizations(loaded);
-        return loaded;
-      } catch {
-        return null;
-      }
-    }, [customizations, targetWorkspaceId, token]);
-
-  useEffect(() => {
-    if (slashQuery === null || customizations !== null) return;
-    void ensureCustomizations();
-  }, [slashQuery, customizations, ensureCustomizations]);
-
-  useEffect(() => {
-    if (mentionQuery === null) {
-      setMentionCandidates([]);
-      return;
-    }
-    const controller = new AbortController();
-    void fetchWorkspaceMentions(
-      targetWorkspaceId,
-      mentionQuery,
-      token,
-      controller.signal,
-    )
-      .then((res) => {
-        setMentionCandidates(res?.candidates ?? []);
-      })
-      .catch(() => {
-        setMentionCandidates([]);
-      });
-    return () => controller.abort();
-  }, [mentionQuery, targetWorkspaceId, token]);
-
-  const slashItems = useMemo(() => {
-    if (slashQuery === null) return [];
-    const catalog = buildComposerCommandCatalog(
-      customizations?.skills ?? [],
-      customizations?.customCommands ?? [],
-      locale,
-    );
-    return catalog.filter(
-      (item) =>
-        slashQuery.length === 0 ||
-        item.name.toLowerCase().includes(slashQuery) ||
-        item.description.toLowerCase().includes(slashQuery),
-    );
-  }, [slashQuery, customizations, locale]);
 
   const {
     state,
@@ -291,8 +247,10 @@ export function SubmitHumanMessageForm({
         );
         setUrgentSteer(false);
       }
+      const targetWs = submittedWorkspaceIdRef.current ?? targetWorkspaceId;
+      submittedWorkspaceIdRef.current = null;
       idsRef.current = null;
-      draftByWorkspace.delete(targetWorkspaceId);
+      clearWorkspaceDraft(targetWs);
       setHistoryCursor(null);
       reset({ bodyRef: "" });
       setSelectedMentions([]);
@@ -303,6 +261,7 @@ export function SubmitHumanMessageForm({
     },
     onReleasePending: () => {
       idsRef.current = null;
+      submittedWorkspaceIdRef.current = null;
       lastSubmittedSteerSeverityRef.current = null;
     },
   });
@@ -373,122 +332,71 @@ export function SubmitHumanMessageForm({
     [locale, queryClient, targetWorkspaceId, token],
   );
 
-  const attachFilesFromList = useCallback(
-    async (files: ReadonlyArray<File>) => {
-      for (const file of files) {
-        const uploaded = await uploadComposerAttachmentFile(file, token);
-        if (uploaded !== null) {
-          setAttachments((prev) => [...prev, uploaded]);
-        }
-      }
-    },
-    [token],
-  );
-
-  const handlePaste = useCallback(
-    (event: ClipboardEvent<HTMLFormElement>) => {
-      const items = Array.from(event.clipboardData?.items ?? []);
-      const fileItems = items
-        .filter((item) => item.kind === "file")
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => file !== null);
-      if (fileItems.length === 0) return;
-      event.preventDefault();
-      void attachFilesFromList(fileItems);
-    },
-    [attachFilesFromList],
-  );
-
-  const handleDragOver = useCallback((event: DragEvent<HTMLFormElement>) => {
-    if (!event.dataTransfer?.types.includes("Files")) return;
-    event.preventDefault();
-    setIsDragOver(true);
-  }, []);
-
-  const handleDragLeave = useCallback((event: DragEvent<HTMLFormElement>) => {
-    if (
-      event.relatedTarget instanceof Node &&
-      event.currentTarget.contains(event.relatedTarget)
-    ) {
-      return;
-    }
-    setIsDragOver(false);
-  }, []);
-
-  const handleDrop = useCallback(
-    (event: DragEvent<HTMLFormElement>) => {
-      setIsDragOver(false);
-      const dropped = Array.from(event.dataTransfer?.files ?? []);
-      if (dropped.length === 0) return;
-      event.preventDefault();
-      void attachFilesFromList(dropped);
-    },
-    [attachFilesFromList],
-  );
-
   const submitFinalText = useCallback(
     async (rawText: string): Promise<void> => {
-      let finalBody = rawText;
-      if (attachments.length > 0) {
-        const attachmentHeader = attachments
-          .map(
-            (att) =>
-              `[Attachment ${att.filename} (${att.mediaType}, ${att.ref})]`,
-          )
-          .join("\n");
-        finalBody = `${attachmentHeader}\n\n${finalBody}`.slice(0, 8192);
-      }
+      let resolvedBlocks: ReadonlyArray<ResolvedContextMentionBlock> = [];
       if (selectedMentions.length > 0) {
         try {
-          const blocks = await resolveWorkspaceMentionsApi(
+          resolvedBlocks = await resolveWorkspaceMentionsApi(
             targetWorkspaceId,
             selectedMentions,
             token,
           );
-          if (blocks.length > 0) {
-            const contextPrefix = blocks
-              .map(
-                (block) => `[Context ${block.mention.label}]\n${block.content}`,
-              )
-              .join("\n\n");
-            finalBody = `${contextPrefix}\n\n${rawText}`.slice(0, 8192);
-          }
         } catch {
           // Proceed with user message even if mention resolution fails
         }
       }
+      const finalBody = composeHumanMessageBody({
+        rawText,
+        attachments,
+        resolvedBlocks,
+      });
       if (activeWorkSteerTarget !== undefined) {
         const severity: "Normal" | "Critical" = urgentSteer
           ? "Critical"
           : "Normal";
         lastSubmittedSteerSeverityRef.current = severity;
+        submittedWorkspaceIdRef.current = targetWorkspaceId;
         void submit("SteerWork", projectId, {
           workId: activeWorkSteerTarget.workId,
           workspaceId: targetWorkspaceId,
           steer: {
             severity,
-            guidance: finalBody,
+            urgency: severity,
+            operation: {
+              kind: "DirectionGuidance",
+              guidance: finalBody,
+            },
           },
           expectedWorkRevision: activeWorkSteerTarget.expectedWorkRevision,
           provenance: { source: "HumanInput" },
+          reasoningEffort: effort,
         });
         return;
       }
       lastSubmittedSteerSeverityRef.current = null;
-      const ids = idsRef.current ?? {
-        messageId: `msg_${uuidv7()}`,
-        bodyRef: finalBody,
-      };
+      const ids =
+        idsRef.current !== null &&
+        idsRef.current.targetWorkspaceId === targetWorkspaceId
+          ? idsRef.current
+          : {
+              targetWorkspaceId,
+              messageId: `msg_${uuidv7()}`,
+              bodyRef: finalBody,
+            };
       idsRef.current = ids;
+      submittedWorkspaceIdRef.current = targetWorkspaceId;
       void submit("SubmitHumanMessage", projectId, {
         messageId: ids.messageId,
         targetWorkspaceId,
         bodyRef: finalBody,
+        reasoningEffort: effort,
       });
     },
     [
       activeWorkSteerTarget,
       attachments,
+      effort,
       projectId,
       selectedMentions,
       submit,
@@ -523,11 +431,14 @@ export function SubmitHumanMessageForm({
           locale,
         });
         if (slashRes.kind === "banner") {
-          draftByWorkspace.delete(targetWorkspaceId);
+          clearWorkspaceDraft(targetWorkspaceId);
           reset({ bodyRef: "" });
           setCommandBanner(slashRes.message);
           if (slashRes.invalidate) {
             void queryClient.invalidateQueries({ queryKey: ["view"] });
+            void queryClient.invalidateQueries({
+              queryKey: ["workspace-permission-mode"],
+            });
           }
           return;
         }
@@ -536,7 +447,7 @@ export function SubmitHumanMessageForm({
             ...prev,
             { id: uuidv7(), text: slashRes.text },
           ]);
-          draftByWorkspace.delete(targetWorkspaceId);
+          clearWorkspaceDraft(targetWorkspaceId);
           reset({ bodyRef: "" });
           return;
         }
@@ -549,7 +460,7 @@ export function SubmitHumanMessageForm({
           ...prev,
           { id: uuidv7(), text: values.bodyRef },
         ]);
-        draftByWorkspace.delete(targetWorkspaceId);
+        clearWorkspaceDraft(targetWorkspaceId);
         reset({ bodyRef: "" });
         return;
       }
@@ -667,7 +578,7 @@ export function SubmitHumanMessageForm({
               setMentionCandidates([]);
               setSlashDismissedFor(bodyRef);
             },
-            history: promptHistoryByWorkspace.get(targetWorkspaceId) ?? [],
+            history: getWorkspacePromptHistory(targetWorkspaceId),
             historyCursor,
             setHistoryCursor,
             getSavedDraft: () => savedDraftBeforeHistoryRef.current,
@@ -713,10 +624,11 @@ export function SubmitHumanMessageForm({
           onOpenSearch={onOpenSearch}
           onCompactContext={() => void runDirectSessionAction("compact")}
           onClearSession={() => void runDirectSessionAction("clear")}
-          contextPercent={Math.min(
-            100,
-            Math.round((bodyRef.length / 8192) * 100),
-          )}
+          contextPercent={estimateContextPercent({
+            conversationChars: conversationCharCount,
+            draftChars: bodyRef.length,
+            contextWindowTokens: resolvedContextWindow,
+          })}
         />
         <ComposerActionButtons
           trailingToolbar={trailingToolbar}

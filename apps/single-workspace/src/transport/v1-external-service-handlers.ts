@@ -22,6 +22,8 @@ import {
   type V1ProbeDeploymentResult,
 } from "../settings/provider-adapters-v1.js";
 import { failureResponse, makeProblem } from "./errors.js";
+import { readJsonBodyResult, sendStandardJson } from "./http-standards.js";
+import { currentRequestId, runWithRequestTrace } from "./request-context.js";
 
 const MAX_V1_BODY_BYTES = 1024 * 1024;
 const NonEmptyTrimmed = Schema.Trim.pipe(Schema.check(Schema.isMinLength(1)));
@@ -147,17 +149,20 @@ export const makeV1Wave4Handlers = (
   getExternalServices: () => settings.getExternalServiceDisclosure(),
 });
 
-const sendJson = (res: ServerResponse, status: number, body: unknown) => {
-  const bytes = Buffer.from(JSON.stringify(body));
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": bytes.byteLength,
-  });
-  res.end(bytes);
+const sendJson = (
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  extraHeaders?: Readonly<Record<string, string>>,
+) => {
+  sendStandardJson(res, status, body, extraHeaders);
 };
-const sendOk = (res: ServerResponse, status: number, body: unknown) =>
-  sendJson(res, status, { ok: true, status, body });
+const sendOk = (
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  extraHeaders?: Readonly<Record<string, string>>,
+) => sendJson(res, status, { ok: true, status, body }, extraHeaders);
 const sendProblem = (res: ServerResponse, problem: Problem) => {
   const r = failureResponse(problem);
   sendJson(res, r.status, r);
@@ -170,34 +175,30 @@ const badReq = (res: ServerResponse, detail: string) =>
     }),
   );
 
-const readJsonBody = (
+const readStrictJsonBody = async (
   request: IncomingMessage,
-  maxBytes = MAX_V1_BODY_BYTES,
-): Promise<unknown> =>
-  new Promise((resolveBody) => {
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    request.on("data", (chunk: Buffer) => {
-      bytes += chunk.byteLength;
-      if (bytes <= maxBytes) chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (bytes > maxBytes) {
-        resolveBody(null);
-        return;
-      }
-      if (chunks.length === 0) {
-        resolveBody(undefined);
-        return;
-      }
-      try {
-        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        resolveBody(null);
-      }
-    });
-    request.on("error", () => resolveBody(null));
-  });
+  response: ServerResponse,
+): Promise<
+  { readonly ok: true; readonly body: unknown } | { readonly ok: false }
+> => {
+  const res = await readJsonBodyResult(request, MAX_V1_BODY_BYTES);
+  if (!res.ok) {
+    if (res.reason === "payload-too-large") {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/payload-too-large",
+          "payload-too-large",
+          "non-retryable",
+        ),
+      );
+    } else {
+      badReq(response, "invalid JSON body");
+    }
+    return { ok: false };
+  }
+  return { ok: true, body: res.body };
+};
 
 const readDecoded = async <A>(
   req: IncomingMessage,
@@ -205,9 +206,11 @@ const readDecoded = async <A>(
   schema: Schema.Decoder<A>,
   allowEmpty = false,
 ): Promise<A | null> => {
-  const raw = await readJsonBody(req);
+  const read = await readStrictJsonBody(req, res);
+  if (!read.ok) return null;
+  const raw = read.body;
   if (raw === null) {
-    badReq(res, "invalid or oversized JSON body");
+    badReq(res, "invalid JSON body");
     return null;
   }
   const exit = Schema.decodeUnknownExit(schema)(
@@ -220,14 +223,53 @@ const readDecoded = async <A>(
 
 const safeDecodeSegment = (raw: string): string | null => {
   try {
-    const d = decodeURIComponent(raw);
-    return d.trim().length > 0 ? d : null;
+    const trimmed = decodeURIComponent(raw).trim();
+    return trimmed.length > 0 ? trimmed : null;
   } catch {
     return null;
   }
 };
 
+const endpointOriginKey = (raw: string | undefined): string | null => {
+  if (raw === undefined) return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  try {
+    return new URL(trimmed).origin.toLowerCase();
+  } catch {
+    return trimmed.toLowerCase();
+  }
+};
+
+const hasFreshApiKey = (apiKey: string | undefined): boolean =>
+  typeof apiKey === "string" && apiKey.trim().length > 0;
+
+const apiKeyRequiredOnEndpointChangeProblem = (
+  detail = "apiKey is required when changing endpoint",
+): Problem =>
+  makeProblem(
+    "settings/api-key-required-on-endpoint-change",
+    "validation",
+    "non-retryable",
+    { detail },
+  );
+
 const problemForSettingsError = (error: unknown, path: string): Problem => {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { readonly code?: unknown }).code ===
+      "settings/api-key-required-on-endpoint-change"
+  ) {
+    const detail =
+      "detail" in error && typeof error.detail === "string"
+        ? error.detail
+        : "message" in error && typeof error.message === "string"
+          ? error.message
+          : "apiKey is required when changing endpoint";
+    return apiKeyRequiredOnEndpointChangeProblem(detail);
+  }
   if (error instanceof ExternalServiceSettingsError) {
     if (error.code === "not-found")
       return makeProblem("transport/not-found", "not-found", "non-retryable", {
@@ -270,7 +312,9 @@ export const isPreSetupWave4SettingsPath = (
 ): boolean => {
   const m = method.toUpperCase();
   return (
-    (m === "GET" && path === MODELS) ||
+    (m === "GET" &&
+      (path === MODELS ||
+        /^\/api\/v1\/settings\/models\/[^/]+$/u.test(path))) ||
     (m === "POST" &&
       (path === MODELS ||
         /^\/api\/v1\/settings\/models\/[^/]+\/test$/u.test(path)))
@@ -278,11 +322,11 @@ export const isPreSetupWave4SettingsPath = (
 };
 
 export const isWave4V1Route = (path: string, method: string): boolean => {
-  const m = method.toUpperCase();
+  const m = method.toUpperCase() === "HEAD" ? "GET" : method.toUpperCase();
   return (
     (path === MODELS && (m === "GET" || m === "POST")) ||
     (/^\/api\/v1\/settings\/models\/[^/]+$/u.test(path) &&
-      (m === "PUT" || m === "DELETE")) ||
+      (m === "GET" || m === "PUT" || m === "DELETE")) ||
     (/^\/api\/v1\/settings\/models\/[^/]+\/test$/u.test(path) &&
       m === "POST") ||
     (path === SEARCH && (m === "GET" || m === "PUT" || m === "DELETE")) ||
@@ -299,7 +343,8 @@ export const handleWave4SettingsRequest = async (
   handlers: V1Wave4Handlers,
   options?: { readonly isConfigured?: () => boolean },
 ): Promise<boolean> => {
-  const m = method.toUpperCase();
+  const rawMethod = method.toUpperCase();
+  const m = rawMethod === "HEAD" ? "GET" : rawMethod;
   if (!isWave4V1Route(path, m)) return false;
   if (
     options?.isConfigured?.() === false &&
@@ -322,7 +367,12 @@ export const handleWave4SettingsRequest = async (
         response,
         UpsertModelDeploymentSchema,
       );
-      if (body !== null) sendOk(response, 201, handlers.createModel(body));
+      if (body !== null) {
+        const created = handlers.createModel(body);
+        sendOk(response, 201, created, {
+          location: `/api/v1/settings/models/${encodeURIComponent(created.deploymentId)}`,
+        });
+      }
       return true;
     }
     const testMatch = /^\/api\/v1\/settings\/models\/([^/]+)\/test$/u.exec(
@@ -345,14 +395,53 @@ export const handleWave4SettingsRequest = async (
         badReq(response, "deploymentId mismatch");
         return true;
       }
+      const existing = handlers
+        .listModels()
+        .deployments.find((d) => d.deploymentId === id);
+      if (
+        existing?.secretConfigured &&
+        body.endpoint !== undefined &&
+        endpointOriginKey(existing.endpoint) !==
+          endpointOriginKey(body.endpoint) &&
+        !hasFreshApiKey(body.apiKey)
+      ) {
+        sendProblem(
+          response,
+          apiKeyRequiredOnEndpointChangeProblem(
+            "apiKey is required when testing a saved deployment against a different endpoint",
+          ),
+        );
+        return true;
+      }
       sendOk(response, 200, await handlers.testModel(id, body));
       return true;
     }
     const itemMatch = /^\/api\/v1\/settings\/models\/([^/]+)$/u.exec(path);
-    if (itemMatch !== null && (m === "PUT" || m === "DELETE")) {
+    if (itemMatch !== null && (m === "GET" || m === "PUT" || m === "DELETE")) {
       const id = safeDecodeSegment(itemMatch[1] ?? "");
       if (id === null) {
         badReq(response, "invalid deployment id");
+        return true;
+      }
+      if (m === "GET") {
+        const found = handlers
+          .listModels()
+          .deployments.find((d) => d.deploymentId === id);
+        if (found === undefined) {
+          sendProblem(
+            response,
+            makeProblem(
+              "settings/model-not-found",
+              "not-found",
+              "non-retryable",
+              {
+                deploymentId: id,
+              },
+            ),
+          );
+          return true;
+        }
+        sendOk(response, 200, found);
         return true;
       }
       if (m === "DELETE") {
@@ -369,6 +458,23 @@ export const handleWave4SettingsRequest = async (
         badReq(response, "deploymentId mismatch");
         return true;
       }
+      const existing = handlers
+        .listModels()
+        .deployments.find((d) => d.deploymentId === id);
+      if (
+        existing?.secretConfigured &&
+        endpointOriginKey(existing.endpoint) !==
+          endpointOriginKey(body.endpoint) &&
+        !hasFreshApiKey(body.apiKey)
+      ) {
+        sendProblem(
+          response,
+          apiKeyRequiredOnEndpointChangeProblem(
+            "apiKey is required when changing deployment endpoint",
+          ),
+        );
+        return true;
+      }
       sendOk(response, 200, handlers.updateModel(id, body));
       return true;
     }
@@ -382,7 +488,27 @@ export const handleWave4SettingsRequest = async (
         response,
         UpsertWebSearchSettingsSchema,
       );
-      if (body !== null) sendOk(response, 200, handlers.upsertSearch(body));
+      if (body !== null) {
+        const existingSearch = handlers.getSearch();
+        if (
+          existingSearch?.secretConfigured &&
+          !hasFreshApiKey(body.apiKey) &&
+          (endpointOriginKey(existingSearch.endpoint) !==
+            endpointOriginKey(body.endpoint) ||
+            (existingSearch.endpoint === undefined &&
+              body.endpoint === undefined &&
+              existingSearch.providerKind !== body.providerKind))
+        ) {
+          sendProblem(
+            response,
+            apiKeyRequiredOnEndpointChangeProblem(
+              "apiKey is required when changing search endpoint or provider",
+            ),
+          );
+          return true;
+        }
+        sendOk(response, 200, handlers.upsertSearch(body));
+      }
       return true;
     }
     if (path === SEARCH && m === "DELETE") {
@@ -409,9 +535,11 @@ export const handleWave4SettingsRequest = async (
       const qHost = url.searchParams.get("host");
       let rawBody: unknown;
       if (qPid === null || qHost === null) {
-        rawBody = await readJsonBody(request);
+        const read = await readStrictJsonBody(request, response);
+        if (!read.ok) return true;
+        rawBody = read.body;
         if (rawBody === null) {
-          badReq(response, "invalid or oversized JSON body");
+          badReq(response, "invalid JSON body");
           return true;
         }
       }
@@ -452,27 +580,52 @@ export const startWave4SettingsServer = async (
   },
 ): Promise<{ readonly port: number; readonly close: () => Promise<void> }> => {
   const server = createServer((req, res) => {
-    void (async () => {
-      const url = req.url ?? "/";
-      const path = url.split("?")[0] ?? url;
-      const method = (req.method ?? "GET").toUpperCase();
-      const handled = await handleWave4SettingsRequest(
-        req,
-        res,
-        path,
-        method,
-        handlers,
-        options,
-      );
-      if (!handled)
-        sendProblem(
+    runWithRequestTrace(req, res, () => {
+      void (async () => {
+        const url = req.url ?? "/";
+        const path = url.split("?")[0] ?? url;
+        const method = (req.method ?? "GET").toUpperCase();
+        const handled = await handleWave4SettingsRequest(
+          req,
           res,
-          makeProblem("transport/not-found", "not-found", "non-retryable", {
-            path,
-            method,
+          path,
+          method,
+          handlers,
+          options,
+        );
+        if (!handled)
+          sendProblem(
+            res,
+            makeProblem("transport/not-found", "not-found", "non-retryable", {
+              path,
+              method,
+            }),
+          );
+      })().catch((error) => {
+        console.error(
+          JSON.stringify({
+            event: "http.internal_error",
+            requestId: currentRequestId(),
+            method: req.method,
+            path: req.url,
+            error: error instanceof Error ? error.message : String(error),
           }),
         );
-    })();
+        if (!res.headersSent) {
+          sendJson(res, 500, {
+            ok: false,
+            status: 500,
+            problem: makeProblem(
+              "transport/internal-error",
+              "internal-error",
+              "non-retryable",
+            ),
+          });
+        } else {
+          res.end();
+        }
+      });
+    });
   });
   await new Promise<void>((resolveListen) =>
     server.listen(

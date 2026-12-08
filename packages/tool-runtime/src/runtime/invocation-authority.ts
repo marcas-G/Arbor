@@ -20,6 +20,7 @@ import {
   type TransactionPortService,
   type WorkspacePermissionStoreService,
   type WorkspaceRepositoryService,
+  type WorkspaceSandboxAuthorizationStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { actionDigestOf, matchApproval } from "../approval.js";
@@ -48,13 +49,59 @@ const resolveEffectivePermissionAndRules = (input: {
   readonly tx: TransactionPortService;
   readonly workspaces: Option.Option<WorkspaceRepositoryService>;
   readonly workspacePermissions: Option.Option<WorkspacePermissionStoreService>;
+  readonly sandboxAuthorizations: Option.Option<WorkspaceSandboxAuthorizationStoreService>;
   readonly invocationId: string;
 }) =>
   Effect.gen(function* () {
+    const isSandboxRevokedFor = (wsId: WorkspaceId) =>
+      Option.isNone(input.sandboxAuthorizations)
+        ? Effect.succeed(false)
+        : input.sandboxAuthorizations.value
+            .findCurrent(input.context.projectId, wsId)
+            .pipe(
+              Effect.map(
+                (found) =>
+                  Option.isSome(found) && found.value.state === "Revoked",
+              ),
+            );
     if (Option.isNone(input.workspacePermissions)) {
+      if (Option.isNone(input.sandboxAuthorizations)) {
+        return {
+          effectiveMode:
+            DEFAULT_WORKSPACE_PERMISSION_MODE as WorkspacePermissionMode,
+          rememberedShellPatterns: [] as ReadonlyArray<string>,
+        };
+      }
+      const revoked = yield* input.tx
+        .transact(
+          Effect.gen(function* () {
+            if (Option.isNone(input.workspaces)) {
+              return yield* isSandboxRevokedFor(input.context.workspaceId);
+            }
+            const visited = new Set<WorkspaceId>();
+            let cursor: WorkspaceId | null = input.context.workspaceId;
+            while (cursor !== null && !visited.has(cursor)) {
+              visited.add(cursor);
+              if (yield* isSandboxRevokedFor(cursor)) {
+                return true;
+              }
+              const ws: Option.Option<Workspace> =
+                yield* input.workspaces.value.findById(cursor);
+              if (Option.isNone(ws)) break;
+              cursor = ws.value.parentWorkspaceId ?? null;
+            }
+            return false;
+          }),
+        )
+        .pipe(
+          Effect.mapError(
+            operationalFailure("AuthorityResolution", input.invocationId),
+          ),
+        );
       return {
-        effectiveMode:
-          DEFAULT_WORKSPACE_PERMISSION_MODE as WorkspacePermissionMode,
+        effectiveMode: (revoked
+          ? "Plan"
+          : DEFAULT_WORKSPACE_PERMISSION_MODE) as WorkspacePermissionMode,
         rememberedShellPatterns: [] as ReadonlyArray<string>,
       };
     }
@@ -71,10 +118,15 @@ const resolveEffectivePermissionAndRules = (input: {
             .map((rule) => rule.commandPattern as string);
           if (Option.isNone(input.workspaces)) {
             const direct = yield* store.getMode(input.context.workspaceId);
+            const revoked = yield* isSandboxRevokedFor(
+              input.context.workspaceId,
+            );
             return {
-              effectiveMode: Option.isSome(direct)
-                ? direct.value.mode
-                : DEFAULT_WORKSPACE_PERMISSION_MODE,
+              effectiveMode: revoked
+                ? ("Plan" as const)
+                : Option.isSome(direct)
+                  ? direct.value.mode
+                  : DEFAULT_WORKSPACE_PERMISSION_MODE,
               rememberedShellPatterns,
             };
           }
@@ -94,20 +146,26 @@ const resolveEffectivePermissionAndRules = (input: {
             if (Option.isNone(ws)) break;
             const parentWorkspaceId: WorkspaceId | null =
               ws.value.parentWorkspaceId ?? null;
+            const revoked = yield* isSandboxRevokedFor(ws.value.workspaceId);
             lineage.push({
               workspaceId: ws.value.workspaceId,
               parentWorkspaceId,
               mode:
                 modesByWorkspace.get(ws.value.workspaceId) ??
                 DEFAULT_WORKSPACE_PERMISSION_MODE,
+              ...(revoked ? { sandboxRevoked: true } : {}),
             });
             cursor = parentWorkspaceId;
           }
           if (lineage.length === 0) {
+            const revoked = yield* isSandboxRevokedFor(
+              input.context.workspaceId,
+            );
             return {
-              effectiveMode:
-                modesByWorkspace.get(input.context.workspaceId) ??
-                DEFAULT_WORKSPACE_PERMISSION_MODE,
+              effectiveMode: revoked
+                ? ("Plan" as const)
+                : (modesByWorkspace.get(input.context.workspaceId) ??
+                  DEFAULT_WORKSPACE_PERMISSION_MODE),
               rememberedShellPatterns,
             };
           }
@@ -116,8 +174,13 @@ const resolveEffectivePermissionAndRules = (input: {
             workspaceId: input.context.workspaceId,
             lineage,
           });
+          const revokedInLineage =
+            resolved.sandboxRevoked ||
+            lineage.some((entry) => entry.sandboxRevoked === true);
           return {
-            effectiveMode: resolved.effectiveMode,
+            effectiveMode: revokedInLineage
+              ? ("Plan" as const)
+              : resolved.effectiveMode,
             rememberedShellPatterns,
           };
         }),
@@ -149,6 +212,7 @@ export const resolveInvocationAuthority = (
   >["recordNoEffectDenial"],
   workspaces: Option.Option<WorkspaceRepositoryService> = Option.none(),
   workspacePermissions: Option.Option<WorkspacePermissionStoreService> = Option.none(),
+  sandboxAuthorizations: Option.Option<WorkspaceSandboxAuthorizationStoreService> = Option.none(),
 ) =>
   Effect.gen(function* () {
     const resolvedAuthorityFromCurrent = Option.isSome(authorityResolver)
@@ -226,6 +290,7 @@ export const resolveInvocationAuthority = (
         tx,
         workspaces,
         workspacePermissions,
+        sandboxAuthorizations,
         invocationId: String(intent.invocationId),
       });
     if (

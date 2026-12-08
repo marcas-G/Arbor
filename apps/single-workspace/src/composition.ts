@@ -36,6 +36,7 @@ import {
   V20_MIGRATIONS,
   V21_MIGRATIONS,
   V22_MIGRATIONS,
+  withSerializedSqliteRead,
 } from "@arbor/persistence-sqlite";
 import {
   resolvedModelBindingFingerprint,
@@ -143,27 +144,42 @@ const buildSingleWorkspaceLayerInternal = (
     nativeOsSupportedTupleAvailable,
     allowTrustedLocalForFunctionalTests,
   );
-  const nativePosixSandbox = buildNativePosixSandboxPort(config, blobStore);
-  const nativeSandboxProcessPort = Layer.succeed(
-    SandboxProcessPort,
-    nativePosixSandbox,
+  const nativeSandboxProcessPort = Layer.provide(
+    Layer.effect(
+      SandboxProcessPort,
+      Effect.map(SqlClient, (sql) =>
+        buildNativePosixSandboxPort(config, blobStore, sql),
+      ),
+    ),
+    infra,
   );
   const fence = Layer.provide(
     FenceStopCheckLive,
     Layer.merge(infra, baseRepoBundle.repo),
   );
   const secretStore = buildSecretStoreLayer(config);
-  const { catalog, modelRef, modelAdapter, deploymentBinding, provider } =
-    resolveProviderSelection(config, options);
+  const {
+    catalog,
+    modelRef,
+    modelAdapter,
+    deploymentBinding,
+    keylessLoopback,
+    provider,
+  } = resolveProviderSelection(config, options);
   const deploymentFingerprint =
     deploymentBinding === undefined
       ? undefined
       : resolvedModelBindingFingerprint(deploymentBinding);
   const resolveProviderRuntimeConfig = () => {
+    const isUnconfigured =
+      config.providerHotReload?.isUnconfigured?.() === true;
     const live = config.providerHotReload?.getActiveSelection?.();
-    const activeBinding = live?.deploymentBinding ?? deploymentBinding;
-    const activeFingerprint =
-      live?.deploymentFingerprint ?? deploymentFingerprint;
+    const activeBinding = isUnconfigured
+      ? undefined
+      : (live?.deploymentBinding ?? deploymentBinding);
+    const activeFingerprint = isUnconfigured
+      ? undefined
+      : (live?.deploymentFingerprint ?? deploymentFingerprint);
     return {
       ...(config.providerQualificationProbe !== undefined
         ? { qualificationProbe: config.providerQualificationProbe }
@@ -218,6 +234,12 @@ const buildSingleWorkspaceLayerInternal = (
         const tx = yield* TransactionPort;
         const workspaces = yield* WorkspaceRepository;
         return buildFilesystemSkillRegistryLayer({
+          ...(config.trustedWorkspaceRoots !== undefined
+            ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+            : {}),
+          ...(config.trustRegistryPath !== undefined
+            ? { trustRegistryPath: config.trustRegistryPath }
+            : {}),
           resolveWorkspaceRoot: (workspaceId) =>
             Effect.match(tx.transact(workspaces.findById(workspaceId)), {
               onFailure: () => undefined,
@@ -283,6 +305,7 @@ const buildSingleWorkspaceLayerInternal = (
     modelRef,
     modelAdapter,
     deploymentBinding,
+    keylessLoopback,
     deploymentFingerprint,
     infra,
     repos,
@@ -325,8 +348,9 @@ const buildSingleWorkspaceLayerInternal = (
           }
         }
         const sql = yield* SqlClient;
-        const versions = yield* sql.unsafe<{ user_version: number }>(
-          "PRAGMA user_version",
+        const versions = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{ user_version: number }>("PRAGMA user_version"),
         );
         const current = Number(versions[0]?.user_version ?? 0);
         if (current > latestSupportedSchema) {

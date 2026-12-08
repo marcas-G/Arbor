@@ -30,25 +30,72 @@ const UNSAFE_ENV_NAMES = new Set([
   "DYLD_LIBRARY_PATH",
   "EDITOR",
   "ENV",
+  "GIT_ASKPASS",
+  "GIT_CONFIG",
+  "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_PARAMETERS",
+  "GIT_CONFIG_SYSTEM",
   "GIT_EXEC_PATH",
   "GIT_EXTERNAL_DIFF",
+  "GIT_PAGER",
   "GIT_SSH",
   "GIT_SSH_COMMAND",
+  "GIT_TEMPLATE_DIR",
   "IFS",
   "LD_AUDIT",
   "LD_LIBRARY_PATH",
   "LD_PRELOAD",
   "NODE_OPTIONS",
+  "NPM_CONFIG_GLOBALCONFIG",
+  "NPM_CONFIG_SCRIPT_SHELL",
+  "NPM_CONFIG_USERCONFIG",
   "PAGER",
   "PATH",
   "PERL5OPT",
   "PROMPT_COMMAND",
   "PS4",
   "PYTHONPATH",
+  "PYTHONSTARTUP",
   "RUBYOPT",
+  "RUSTC_WRAPPER",
   "SHELLOPTS",
   "VISUAL",
 ]);
+
+const isUnsafeEnvName = (name: string): boolean => {
+  const upper = name.toUpperCase();
+  return (
+    UNSAFE_ENV_NAMES.has(upper) ||
+    upper.startsWith("GIT_CONFIG_KEY_") ||
+    upper.startsWith("GIT_CONFIG_VALUE_")
+  );
+};
+
+const UNSAFE_NODE_LONG_FLAGS = new Set([
+  "--eval",
+  "--print",
+  "--import",
+  "--require",
+  "--loader",
+  "--experimental-loader",
+  "--input-type",
+  "--interactive",
+  "--env-file",
+  "--env-file-if-exists",
+]);
+
+const hasUnsafeNodeArg = (args: ReadonlyArray<string>): boolean =>
+  args.some((arg) => {
+    if (arg === "-") return true;
+    const eq = arg.indexOf("=");
+    const flagName = (eq >= 0 ? arg.slice(0, eq) : arg).toLowerCase();
+    if (UNSAFE_NODE_LONG_FLAGS.has(flagName)) return true;
+    if (arg.startsWith("-") && !arg.startsWith("--") && arg.length > 1) {
+      return /[epri]/u.test(arg.slice(1).toLowerCase());
+    }
+    return false;
+  });
 
 const UNSAFE_FIND_FLAGS = new Set([
   "-delete",
@@ -387,7 +434,7 @@ const parseSafeSimpleCommand = (
   while (index < tokens.length) {
     const envName = isEnvAssignmentToken(tokens[index] as string);
     if (envName === null) break;
-    if (UNSAFE_ENV_NAMES.has(envName.toUpperCase())) return null;
+    if (isUnsafeEnvName(envName)) return null;
     index += 1;
   }
   const head = tokens[index];
@@ -474,7 +521,7 @@ const isSafeLocalBuildOrTestCommand = (command: string): boolean => {
     return args[0] !== undefined && ["test", "build", "vet"].includes(args[0]);
   }
   if (executable === "node") {
-    return args[0] === "--test";
+    return args[0] === "--test" && !hasUnsafeNodeArg(args);
   }
   return false;
 };

@@ -161,14 +161,18 @@ export interface ProviderPolicySources {
 }
 
 /** Internal adapter/runtime event. Runtime persists observations before it
- * accepts later events or crosses the corresponding transport boundary. */
+ * accepts later events or crosses the corresponding transport boundary.
+ * `ActivityHeartbeat` is a lightweight non-content keepalive emitted on SSE
+ * pings, thinking deltas, or tool-argument deltas to refresh stream idle timers
+ * without persisting an Observation row or emitting a Canonical event (R5.4). */
 export type ProviderPortEvent =
   | { readonly _tag: "Canonical"; readonly event: CanonicalProviderEvent }
   | {
       readonly _tag: "Observation";
       readonly delta: ProviderObservationDelta;
       readonly continuationCheckpoint?: ProviderContinuationCheckpoint;
-    };
+    }
+  | { readonly _tag: "ActivityHeartbeat" };
 
 export type CanonicalProviderEvent =
   | {
@@ -187,6 +191,15 @@ export type CanonicalProviderEvent =
     }
   | {
       readonly _tag: "UsageReported";
+      /**
+       * Canonical uncached prompt token count (R2.4c invariant).
+       * Protocol adapters MUST normalize vendor payloads so `inputTokens`
+       * excludes `cacheReadTokens` (Anthropic `input_tokens` already excludes
+       * cache reads; OpenAI `input_tokens - cached_tokens` clamped >= 0;
+       * Gemini `promptTokenCount - cachedContentTokenCount` clamped >= 0).
+       * Consumers (`pricing-and-budget.ts`, `projection-runtime/src/usage.ts`)
+       * MUST NOT subtract `cacheReadTokens` from `inputTokens` again.
+       */
       readonly inputTokens: number;
       readonly outputTokens: number;
       /** Gate C `03` §1.7 (authorized minimal change): provider-reported

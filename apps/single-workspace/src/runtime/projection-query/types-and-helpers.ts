@@ -7,6 +7,7 @@ import {
   type ProjectId,
   type SandboxPolicyAuthoritySnapshotV2,
 } from "@arbor/domain";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
   type AcceptanceRepository,
   type AgentLoopStepStore,
@@ -89,26 +90,56 @@ export const extractSafeDiagnosticFromAttempt = (
   return sanitizeSafeDiagnostic(providerErrorKind);
 };
 
+export const SQLITE_IN_CHUNK_SIZE = 500;
+
+export const chunkSqlParams = <T>(
+  items: ReadonlyArray<T>,
+  chunkSize = SQLITE_IN_CHUNK_SIZE,
+): ReadonlyArray<ReadonlyArray<T>> => {
+  if (items.length === 0) return [];
+  const size = Math.max(1, chunkSize);
+  const chunks: Array<ReadonlyArray<T>> = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+};
+
 export const loadLatestDiagnosticsByMessage = (
   sql: Effect.Success<typeof SqlClient>,
   messageIds: ReadonlyArray<string>,
 ) =>
   Effect.gen(function* () {
     const diagnostics = new Map<string, string>();
-    if (messageIds.length === 0) return diagnostics;
-    const attemptRows = yield* sql.unsafe<{
-      message_id: string;
-      provider_error_kind: string | null;
-      transport_metadata_json: string | null;
-    }>(
-      `SELECT ca.message_id, pa.provider_error_kind, pa.transport_metadata_json
-       FROM conversation_attempts ca
-       JOIN provider_turns pt ON pt.execution_id = ca.execution_id
-       JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
-       WHERE ca.message_id IN (${messageIds.map(() => "?").join(",")})
-         AND pa.outcome IN ('TerminalFailure', 'RetryableFailure', 'TimedOut')
-       ORDER BY ca.attempt_no DESC, pt.created_at DESC, pa.attempt_no DESC`,
-      messageIds,
+    const uniqueIds = [...new Set(messageIds)];
+    if (uniqueIds.length === 0) return diagnostics;
+    const attemptRows = yield* withSerializedSqliteRead(
+      sql,
+      Effect.gen(function* () {
+        const collected: Array<{
+          message_id: string;
+          provider_error_kind: string | null;
+          transport_metadata_json: string | null;
+        }> = [];
+        for (const chunk of chunkSqlParams(uniqueIds)) {
+          const batch = yield* sql.unsafe<{
+            message_id: string;
+            provider_error_kind: string | null;
+            transport_metadata_json: string | null;
+          }>(
+            `SELECT ca.message_id, pa.provider_error_kind, pa.transport_metadata_json
+             FROM conversation_attempts ca
+             JOIN provider_turns pt ON pt.execution_id = ca.execution_id
+             JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+             WHERE ca.message_id IN (${chunk.map(() => "?").join(",")})
+               AND pa.outcome IN ('TerminalFailure', 'RetryableFailure', 'TimedOut')
+             ORDER BY ca.attempt_no DESC, pt.created_at DESC, pa.attempt_no DESC`,
+            chunk,
+          );
+          collected.push(...batch);
+        }
+        return collected;
+      }),
     );
     for (const attemptRow of attemptRows) {
       if (diagnostics.has(attemptRow.message_id)) continue;
@@ -244,66 +275,83 @@ export const loadConversationFailureDiagnostics = (
     if (targetIds.length === 0) {
       return new Map<string, ConversationFailureDiagnostic>();
     }
-    const diagRows = yield* sql.unsafe<{
-      readonly message_id: string;
-      readonly settlement_json: string | null;
-      readonly model_ref: string | null;
-      readonly provider_error_kind: string | null;
-      readonly transport_metadata_json: string | null;
-      readonly provider_attempts: number | null;
-    }>(
-      `WITH target_jobs AS (
-         SELECT
-           job.message_id,
-           COALESCE(
-             job.active_execution_id,
-             (
-               SELECT ca.execution_id
-               FROM conversation_attempts ca
-               WHERE ca.message_id = job.message_id
-               ORDER BY ca.attempt_no DESC
-               LIMIT 1
+    const diagRows = yield* withSerializedSqliteRead(
+      sql,
+      Effect.gen(function* () {
+        const collected: Array<{
+          readonly message_id: string;
+          readonly settlement_json: string | null;
+          readonly model_ref: string | null;
+          readonly provider_error_kind: string | null;
+          readonly transport_metadata_json: string | null;
+          readonly provider_attempts: number | null;
+        }> = [];
+        for (const chunk of chunkSqlParams(targetIds)) {
+          const batch = yield* sql.unsafe<{
+            readonly message_id: string;
+            readonly settlement_json: string | null;
+            readonly model_ref: string | null;
+            readonly provider_error_kind: string | null;
+            readonly transport_metadata_json: string | null;
+            readonly provider_attempts: number | null;
+          }>(
+            `WITH target_jobs AS (
+               SELECT
+                 job.message_id,
+                 COALESCE(
+                   job.active_execution_id,
+                   (
+                     SELECT ca.execution_id
+                     FROM conversation_attempts ca
+                     WHERE ca.message_id = job.message_id
+                     ORDER BY ca.attempt_no DESC
+                     LIMIT 1
+                   )
+                 ) AS last_execution_id
+               FROM conversation_response_jobs job
+               WHERE job.message_id IN (${chunk.map(() => "?").join(",")})
              )
-           ) AS last_execution_id
-         FROM conversation_response_jobs job
-         WHERE job.message_id IN (${targetIds.map(() => "?").join(",")})
-       )
-       SELECT
-         tj.message_id,
-         e.settlement_json,
-         (
-           SELECT pt.model_ref
-           FROM provider_turns pt
-           WHERE pt.execution_id = tj.last_execution_id
-           ORDER BY pt.created_at DESC, pt.provider_turn_id DESC
-           LIMIT 1
-         ) AS model_ref,
-         (
-           SELECT pa.provider_error_kind
-           FROM provider_turns pt
-           JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
-           WHERE pt.execution_id = tj.last_execution_id
-           ORDER BY pt.created_at DESC, pa.attempt_no DESC
-           LIMIT 1
-         ) AS provider_error_kind,
-         (
-           SELECT pa.transport_metadata_json
-           FROM provider_turns pt
-           JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
-           WHERE pt.execution_id = tj.last_execution_id
-           ORDER BY pt.created_at DESC, pa.attempt_no DESC
-           LIMIT 1
-         ) AS transport_metadata_json,
-         (
-           SELECT COUNT(*)
-           FROM conversation_attempts ca
-           JOIN provider_turns pt ON pt.execution_id = ca.execution_id
-           JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
-           WHERE ca.message_id = tj.message_id
-         ) AS provider_attempts
-       FROM target_jobs tj
-       LEFT JOIN executions e ON e.execution_id = tj.last_execution_id`,
-      targetIds,
+             SELECT
+               tj.message_id,
+               e.settlement_json,
+               (
+                 SELECT pt.model_ref
+                 FROM provider_turns pt
+                 WHERE pt.execution_id = tj.last_execution_id
+                 ORDER BY pt.created_at DESC, pt.provider_turn_id DESC
+                 LIMIT 1
+               ) AS model_ref,
+               (
+                 SELECT pa.provider_error_kind
+                 FROM provider_turns pt
+                 JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+                 WHERE pt.execution_id = tj.last_execution_id
+                 ORDER BY pt.created_at DESC, pa.attempt_no DESC
+                 LIMIT 1
+               ) AS provider_error_kind,
+               (
+                 SELECT pa.transport_metadata_json
+                 FROM provider_turns pt
+                 JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+                 WHERE pt.execution_id = tj.last_execution_id
+                 ORDER BY pt.created_at DESC, pa.attempt_no DESC
+                 LIMIT 1
+               ) AS transport_metadata_json,
+               (
+                 SELECT COUNT(*)
+                 FROM conversation_attempts ca
+                 JOIN provider_turns pt ON pt.execution_id = ca.execution_id
+                 JOIN provider_attempts pa ON pa.provider_turn_id = pt.provider_turn_id
+                 WHERE ca.message_id = tj.message_id
+               ) AS provider_attempts
+             FROM target_jobs tj
+             LEFT JOIN executions e ON e.execution_id = tj.last_execution_id`,
+            chunk,
+          );
+          collected.push(...batch);
+        }
+        return collected;
+      }),
     );
     const out = new Map<string, ConversationFailureDiagnostic>();
     for (const row of diagRows) {

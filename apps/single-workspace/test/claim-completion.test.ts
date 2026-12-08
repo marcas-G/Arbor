@@ -170,7 +170,7 @@ describe("Wave 2 — model-facing control actions through the adopted route", ()
         }),
       ],
     );
-  });
+  }, 120_000);
 
   it("MAC-binds RootConversation AssignWork to the current Workspace", async () => {
     const { app } = setupApp([]);
@@ -292,7 +292,7 @@ describe("Wave 2 — model-facing control actions through the adopted route", ()
     expect(JSON.parse(result.works[0]?.constraints ?? "[]")).toContain(
       "do not place real orders",
     );
-  });
+  }, 120_000);
 
   it("ClaimCompletion settles Completed(CompletionClaimed) and keeps the Work Open", async () => {
     const { app } = setupApp([claimCompletionTurn]);

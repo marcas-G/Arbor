@@ -41,6 +41,7 @@ import {
   type ExecutionDriverPort,
   type ExecutionRepository,
   type ExecutionScheduler,
+  type FinOpsBudgetReadPort,
   type HealthPort,
   type HumanMessageStore,
   type IdGenerator,
@@ -171,6 +172,7 @@ export interface ProviderHotReloadController {
     | ModelCapabilityPortService
     | undefined;
   readonly getActiveSelection?: () => ProviderHotReloadSelection | undefined;
+  readonly isUnconfigured?: () => boolean;
 }
 
 /** Composition-Root registry (single construction site). */
@@ -209,6 +211,13 @@ export interface SingleWorkspaceConfig {
   readonly startupDiagnosticProbe?: (phase: string) => void;
   /** Test-only pre-BEGIN barrier; ordinary production composition leaves it absent. */
   readonly transactionBeginQualificationProbe?: TransactionBeginQualificationProbe;
+  /** Optional explicit config file path (`--config` CLI flag / `ARBOR_CONFIG`). */
+  readonly explicitConfigPath?: string;
+  /** Optional explicit list of workspace root directories trusted to load
+   * `.arbor/rules` and repo skills (`R1.2b`). */
+  readonly trustedWorkspaceRoots?: ReadonlyArray<string>;
+  /** Optional explicit host trust registry file path (`R1.2b`). */
+  readonly trustRegistryPath?: string;
   /** The runtime project whose committed Project-tool registrations are unioned
    * into the model-facing catalog. Absent => builtins only. */
   readonly projectId?: ProjectId;
@@ -337,6 +346,7 @@ export type SingleWorkspaceServices =
   | ProjectDirectory
   | ToolCatalogPort
   | HealthPort
+  | FinOpsBudgetReadPort
   | PersistenceHealthProbe
   | UsageService
   | TransportBoundary

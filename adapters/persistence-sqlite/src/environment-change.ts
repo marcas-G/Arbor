@@ -168,7 +168,7 @@ export const RecordEnvironmentChangeLive: Layer.Layer<
         // NoChange: same content identity at the current basis -> never advance.
         const latest = yield* run(
           sql.unsafe<{ next_fingerprint: string }>(
-            "SELECT next_fingerprint FROM environment_changes WHERE project_id = ? ORDER BY to_revision DESC LIMIT 1",
+            "SELECT next_fingerprint FROM environment_changes WHERE project_id = ? ORDER BY CAST(to_revision AS INTEGER) DESC, to_revision DESC LIMIT 1",
             [observation.projectId],
           ),
         );
@@ -190,13 +190,6 @@ export const RecordEnvironmentChangeLive: Layer.Layer<
 
         // -- strict CAS: successor derived internally (P11-001 primitive) --
         const to = String(Number(currentRevision) + 1);
-        const cas = yield* run(
-          sql.unsafe<{ revision: string | null }>(
-            "SELECT revision FROM environment_revisions WHERE project_id = ?",
-            [observation.projectId],
-          ),
-        );
-        void cas;
         const updated = yield* run(
           sql.unsafe(
             "UPDATE environment_revisions SET revision = ?, updated_at = ? WHERE project_id = ? AND revision = ? RETURNING revision",
@@ -282,23 +275,40 @@ export const RecordEnvironmentChangeLive: Layer.Layer<
           ),
         );
 
-        // -- wake targets: broad scan of EnvironmentChanged waits (GQ5) --
+        // -- wake targets: project-scoped scan of EnvironmentChanged waits --
         // P7 wake-sink precedent: same boundary; the actual clear+wake is the
         // caller's post-commit step driven by these facts (wakeSink below).
         const waitRows = yield* run(
-          sql.unsafe<{ work_id: string; conditions_json: string }>(
-            "SELECT work_id, conditions_json FROM work_waits",
+          sql.unsafe<{
+            readonly work_id: string;
+            readonly workspace_id: string;
+            readonly conditions_json: string;
+          }>(
+            `SELECT ww.work_id, w.workspace_id, ww.conditions_json
+               FROM work_waits ww
+               JOIN works w ON w.work_id = ww.work_id
+              WHERE w.project_id = ?`,
+            [observation.projectId],
           ),
         );
         const wakeTargets = waitRows
           .filter((row) => {
-            const conditions = JSON.parse(
-              row.conditions_json,
-            ) as ReadonlyArray<{
+            let conditions: ReadonlyArray<{
               _tag?: string;
               environmentRef?: string;
               observedRevision?: string;
             }>;
+            try {
+              const parsed: unknown = JSON.parse(row.conditions_json);
+              if (!Array.isArray(parsed)) return false;
+              conditions = parsed as ReadonlyArray<{
+                _tag?: string;
+                environmentRef?: string;
+                observedRevision?: string;
+              }>;
+            } catch {
+              return false;
+            }
             return conditions.some(
               (condition) =>
                 condition._tag === "EnvironmentChanged" &&
@@ -307,7 +317,7 @@ export const RecordEnvironmentChangeLive: Layer.Layer<
           })
           .map((row) => ({
             workId: row.work_id,
-            workspaceId: row.work_id, // resolved by the caller via works lookup
+            workspaceId: row.workspace_id,
             fromRevision: currentRevision,
             toRevision: to,
           }));
@@ -379,7 +389,7 @@ export const RecordEnvironmentChangeLive: Layer.Layer<
           yield* TransactionScope;
           const rows = yield* run(
             sql.unsafe<ChangeRow>(
-              "SELECT change_id, project_id, from_revision, to_revision, previous_fingerprint, next_fingerprint, snapshot_blob_ref, changed_regions_json, cause, recorded_at FROM environment_changes WHERE project_id = ? ORDER BY to_revision DESC LIMIT 1",
+              "SELECT change_id, project_id, from_revision, to_revision, previous_fingerprint, next_fingerprint, snapshot_blob_ref, changed_regions_json, cause, recorded_at FROM environment_changes WHERE project_id = ? ORDER BY CAST(to_revision AS INTEGER) DESC, to_revision DESC LIMIT 1",
               [projectId],
             ),
           );

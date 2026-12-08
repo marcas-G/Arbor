@@ -24,6 +24,7 @@ import {
   decodeCommandPayload,
   makeRetryWorkExecutionHandler,
   makeSteerWorkHandler,
+  runPostCommitEffect,
 } from "../src/index.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
@@ -311,6 +312,8 @@ describe("BE-P1-03: RetryWorkExecution command", () => {
       workRevision: 3,
       clearedByCommandId: commandId,
     });
+    expect(woke).toBeNull();
+    await Effect.runPromise(runPostCommitEffect(outcome.value));
     expect(woke).toEqual({
       projectId,
       workspaceId: childWorkspaceId,

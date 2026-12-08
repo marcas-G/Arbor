@@ -9,6 +9,7 @@ export type SelfHealingScenario =
   | {
       readonly kind: "outcome-unknown";
       readonly executionId?: string | undefined;
+      readonly actionId?: string | undefined;
       readonly actionSummary?: string | undefined;
     }
   | {
@@ -33,11 +34,13 @@ export function deriveWorkSelfHealingScenario(
   work: WorkDetailRes,
 ): SelfHealingScenario | null {
   const sealed: unknown = Reflect.get(work, "sealed");
+  const sealedReadOnly: unknown = Reflect.get(work, "sealedReadOnly");
   const disposition: unknown = Reflect.get(work, "disposition");
   const stage: unknown = Reflect.get(work, "stage");
   const outcomeUnknown: unknown = Reflect.get(work, "outcomeUnknown");
   if (
     sealed === true ||
+    sealedReadOnly === true ||
     disposition === "ReadOnlySealed" ||
     disposition === "UnboundLegacy" ||
     work.terminalProviderFailure?.kind === "TerminalProviderFailureIntegrity"
@@ -65,10 +68,16 @@ export function deriveWorkSelfHealingScenario(
       typeof outcomeUnknown === "object" && outcomeUnknown !== null
         ? (outcomeUnknown as Record<string, unknown>)
         : undefined;
+    const refs = Array.isArray(ou?.invocationRefs)
+      ? ou.invocationRefs.filter(
+          (ref): ref is string => typeof ref === "string" && ref.length > 0,
+        )
+      : [];
     return {
       kind: "outcome-unknown",
       executionId:
         typeof ou?.executionId === "string" ? ou.executionId : undefined,
+      actionId: typeof ou?.actionId === "string" ? ou.actionId : refs[0],
       actionSummary:
         typeof ou?.actionSummary === "string" ? ou.actionSummary : undefined,
     };

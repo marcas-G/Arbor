@@ -16,6 +16,7 @@ import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { Sheet } from "../../components/Sheet.js";
 import { useCompactLayout } from "../../components/useCompactLayout.js";
+import { ErrorBoundary } from "../../ErrorBoundary.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useStudio } from "../../studio/StudioContext.js";
@@ -102,7 +103,11 @@ export function RootWorkbenchPage({
 
   const selectWorkspace = (id: string): void => {
     if (studio.hasProvider) {
-      studio.setInspectedWorkspaceId(id);
+      if (studio.studioMode === "split") {
+        studio.setStreamWorkspaceId(id);
+      } else {
+        studio.setInspectedWorkspaceId(id);
+      }
     } else {
       setLocalSelectedId(id);
     }
@@ -214,33 +219,39 @@ export function RootWorkbenchPage({
   };
 
   const workspacePane = (
-    <StudioWorkspacePane
-      key="tree"
-      projectId={route.projectId}
-      hiddenOnMobile={mobilePane !== "tree"}
-      selectedId={selectedWorkspaceId}
-      onSelectWorkspace={selectWorkspace}
-      onDiveWorkspace={diveWorkspace}
-      onOpenInspector={openInspector}
-    />
+    <ErrorBoundary key="tree" variant="inline" resetKey={route.projectId}>
+      <StudioWorkspacePane
+        projectId={route.projectId}
+        hiddenOnMobile={mobilePane !== "tree"}
+        selectedId={selectedWorkspaceId}
+        onSelectWorkspace={selectWorkspace}
+        onDiveWorkspace={diveWorkspace}
+        onOpenInspector={openInspector}
+      />
+    </ErrorBoundary>
   );
 
   const streamPane = (
-    <StudioStreamPane
+    <ErrorBoundary
       key="conversation"
-      projectId={route.projectId}
-      hiddenOnMobile={mobilePane !== "conversation"}
-      streamWorkspaceId={activeStreamWorkspaceId}
-      onExitChildStream={() => {
-        if (studio.hasProvider) {
-          studio.setStreamWorkspaceId(null);
-        } else {
-          setLocalStreamId(null);
-        }
-      }}
-      onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
-      onOpenInspector={openInspector}
-    />
+      variant="inline"
+      resetKey={`${route.projectId}:${activeStreamWorkspaceId ?? ""}`}
+    >
+      <StudioStreamPane
+        projectId={route.projectId}
+        hiddenOnMobile={mobilePane !== "conversation"}
+        streamWorkspaceId={activeStreamWorkspaceId}
+        onExitChildStream={() => {
+          if (studio.hasProvider) {
+            studio.setStreamWorkspaceId(null);
+          } else {
+            setLocalStreamId(null);
+          }
+        }}
+        onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
+        onOpenInspector={openInspector}
+      />
+    </ErrorBoundary>
   );
 
   const panes =
@@ -656,20 +667,25 @@ export function RootWorkbenchPage({
             minSize={360}
             className="flex min-h-0 flex-col"
           >
-            <StudioStreamPane
-              projectId={route.projectId}
-              hiddenOnMobile={false}
-              streamWorkspaceId={activeStreamWorkspaceId}
-              onExitChildStream={() => {
-                if (studio.hasProvider) {
-                  studio.setStreamWorkspaceId(null);
-                } else {
-                  setLocalStreamId(null);
-                }
-              }}
-              onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
-              onOpenInspector={openInspector}
-            />
+            <ErrorBoundary
+              variant="inline"
+              resetKey={`stream:${route.projectId}:${activeStreamWorkspaceId ?? ""}`}
+            >
+              <StudioStreamPane
+                projectId={route.projectId}
+                hiddenOnMobile={false}
+                streamWorkspaceId={activeStreamWorkspaceId}
+                onExitChildStream={() => {
+                  if (studio.hasProvider) {
+                    studio.setStreamWorkspaceId(null);
+                  } else {
+                    setLocalStreamId(null);
+                  }
+                }}
+                onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
+                onOpenInspector={openInspector}
+              />
+            </ErrorBoundary>
           </Panel>
           {effectiveInspectorOpen && !compact ? (
             <>

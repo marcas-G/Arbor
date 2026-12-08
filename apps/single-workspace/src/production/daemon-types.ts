@@ -61,7 +61,7 @@ import type {
   WorkspaceResourceActivationStore,
   WorkWaitStore,
 } from "@arbor/ports";
-import { Context } from "effect";
+import { Context, type Effect, type Scope } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { T1RecoveryState } from "../health.js";
 import type {
@@ -71,11 +71,19 @@ import type {
   RecoveryDaemon,
 } from "../transport/daemons.js";
 
+export interface ConversationTickDispatchOptions {
+  readonly executionScope?: Scope.Scope;
+  readonly inFlightExecutions?: Set<string>;
+}
+
 export interface ProductionDaemonServiceShape<R = never> {
   readonly daemon: ProductionDaemon<R>;
   readonly recovery: RecoveryDaemon<R>;
   readonly consumers: ReadonlyArray<ConsumerLoopDaemon<R>>;
   readonly driftWatcher: DriftWatcherTrigger;
+  readonly runConversationTick?: (
+    options?: ConversationTickDispatchOptions,
+  ) => Effect.Effect<void, unknown, R>;
 }
 
 export class ProductionDaemonService extends Context.Service<
@@ -115,6 +123,7 @@ export interface ProductionDaemonConfig {
   /** Deployment-pinned Attention poll lease, queue and backoff profile. */
   readonly attentionPollPolicy?: AttentionPollPolicyConfig;
   readonly bindingFingerprint: string;
+  readonly getBindingFingerprint?: () => string;
   readonly configurationRevision: string;
   readonly executionSettlementQualificationProbe?: ExecutionSettlementQualificationProbe;
   readonly executionLeaseQualificationProbe?: ExecutionLeaseQualificationProbe;
@@ -124,6 +133,7 @@ export interface ProductionDaemonConfig {
   /** Process-local test seam for the durable Deliver Attention poll boundary. */
   readonly attentionPollQualificationProbe?: AttentionPollQualificationProbe;
   readonly verificationSignalReconciliationQualificationProbe?: VerificationSignalReconciliationQualificationProbe;
+  readonly verificationRuntimeDirectory?: string;
 }
 
 export type ProductionDaemonServices =

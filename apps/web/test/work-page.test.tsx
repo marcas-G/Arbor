@@ -54,6 +54,12 @@ const installViews = (
     vi.fn(async (input: unknown): Promise<Response> => {
       const url = String(input);
       urls.push(url);
+      if (url.includes("/api/v1/works/") && url.endsWith("/diff")) {
+        return new Response(
+          JSON.stringify({ ok: true, status: 200, body: { files: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
       const view = url.split("/views/")[1] ?? "unknown-view";
       const handler = handlers[view];
       const outcome: MockOutcome =
@@ -222,7 +228,13 @@ describe("W-06 Work Detail 页", () => {
     }) as HTMLButtonElement;
     expect(accept.disabled).toBe(true);
     expect(steer.disabled).toBe(false);
-    expect(urls.every((url) => url.startsWith("/views/"))).toBe(true);
+    expect(
+      urls.every(
+        (url) =>
+          url.startsWith("/views/") ||
+          (url.startsWith("/api/v1/works/") && url.endsWith("/diff")),
+      ),
+    ).toBe(true);
   });
 
   it("仅 PASS、未验收且 exact target revision 一致时暴露冻结验收 identity", async () => {

@@ -26,6 +26,7 @@ import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeCancelWorkHandler } from "../src/commands/cancel-work.js";
 import { makeSteerWorkHandler } from "../src/commands/steer-work.js";
+import { runPostCommitEffect } from "../src/gateway.js";
 
 const projectId = parse(ProjectId)("prj_018f2b3c-4d5e-7abc-8def-0123456789a1");
 const rootId = parse(WorkspaceId)("ws_018f2b3c-4d5e-7abc-8def-0123456789a0");
@@ -449,12 +450,14 @@ describe("W2W SteerWork parent guidance, rework amendment, and sequenced inbox",
     );
 
     expect(parentOutcome.ok).toBe(true);
+    expect(baselineSyncedCount).toBe(0);
     if (parentOutcome.ok) {
       expect(parentOutcome.value.result.fromRevision).toBe(2);
       expect(parentOutcome.value.result.toRevision).toBe(2);
       expect(parentOutcome.value.events.map((e) => e.eventType)).toContain(
         "WorkBlockerSuperseded",
       );
+      await Effect.runPromise(runPostCommitEffect(parentOutcome.value));
     }
     expect(baselineSyncedCount).toBe(1);
     expect(supersededCalls).toBe(1);

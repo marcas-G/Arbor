@@ -44,4 +44,18 @@ export const ProviderTurnStoreLive: Layer.Layer<
   }),
 );
 
+export {
+  extractUsageFromCanonicalEventsJson,
+  mergePersistedUsage,
+  type PersistedAttemptUsage,
+  parsePersistedUsageObject,
+} from "./provider-attempt-store.js";
+export {
+  listAttemptUsageByProject,
+  type ProviderAttemptUsageRow,
+  type ProviderProjectUsageSummary,
+  type ProviderUsageTotals,
+  summarizeAttemptUsageByProject,
+} from "./provider-turn-project-store.js";
+
 export type { ProjectId, ProviderTurnId };

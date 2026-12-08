@@ -407,12 +407,22 @@ describe("web transport server (TR-W1/W2 binding)", () => {
         (frame as { kind?: string }).kind === "invalidate",
     );
     expect(invalidations.length).toBeGreaterThan(0);
+    const allowedKeys = new Set([
+      "kind",
+      "view",
+      "watermark",
+      "projectId",
+      "workspaceId",
+    ]);
     for (const frame of invalidations) {
-      expect(Object.keys(frame as object).sort()).toEqual([
-        "kind",
-        "view",
-        "watermark",
-      ]);
+      expect(frame).toMatchObject({
+        kind: "invalidate",
+        view: expect.any(String),
+        watermark: expect.any(Number),
+      });
+      for (const key of Object.keys(frame as object)) {
+        expect(allowedKeys.has(key)).toBe(true);
+      }
     }
     ws.close();
   });

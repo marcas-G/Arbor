@@ -96,6 +96,7 @@ export interface StudioMessages {
   readonly composerExecutionLog: string;
   readonly composerExportMarkdown: string;
   readonly composerThinking: string;
+  readonly composerEffortNone: string;
   readonly composerEffortLow: string;
   readonly composerEffortStandard: string;
   readonly composerEffortHigh: string;

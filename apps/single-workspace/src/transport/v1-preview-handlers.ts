@@ -1,18 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Problem } from "@arbor/api-contracts";
-import {
-  Principal,
-  type Principal as PrincipalType,
-  parse,
-  WorkspaceId,
-} from "@arbor/domain";
-import { Effect, Exit, Schema } from "effect";
-import { type AuthenticatorService, LOCAL_PRINCIPAL } from "./auth.js";
-import {
-  failureResponse,
-  makeProblem,
-  unauthenticatedProblem,
-} from "./errors.js";
+import { parse, WorkspaceId } from "@arbor/domain";
+import { Exit, Schema } from "effect";
+import type { AuthenticatorService } from "./auth.js";
+import { failureResponse, makeProblem } from "./errors.js";
+import { readJsonBodyResult, sendStandardJson } from "./http-standards.js";
+import { authorizeV1, safeDecodePathSegment } from "./v1-transport-common.js";
 import {
   PreviewForbiddenError,
   PreviewPortUnavailableError,
@@ -55,139 +48,12 @@ const sendJson = (
   status: number,
   body: unknown,
 ): void => {
-  const bytes = Buffer.from(JSON.stringify(body));
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": bytes.byteLength,
-  });
-  response.end(bytes);
+  sendStandardJson(response, status, body);
 };
 
 const sendProblem = (response: ServerResponse, problem: Problem): void => {
   const res = failureResponse(problem);
   sendJson(response, res.status, res);
-};
-
-const isLoopbackHost = (host: string | undefined): boolean => {
-  const normalized = (host ?? "127.0.0.1")
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/gu, "");
-  if (normalized === "localhost" || normalized === "::1") return true;
-  if (normalized.startsWith("::ffff:")) {
-    return isLoopbackHost(normalized.slice("::ffff:".length));
-  }
-  const octets = normalized.split(".");
-  if (octets.length !== 4 || octets.some((octet) => !/^\d+$/u.test(octet))) {
-    return false;
-  }
-  const first = Number(octets[0]);
-  return (
-    first === 127 &&
-    octets.every((octet) => {
-      const value = Number(octet);
-      return value >= 0 && value <= 255;
-    })
-  );
-};
-
-const bearerToken = (authorization: string | undefined): string | null => {
-  const value = (authorization ?? "").trim();
-  let separator = 0;
-  while (
-    separator < value.length &&
-    value.charCodeAt(separator) !== 32 &&
-    value.charCodeAt(separator) !== 9
-  ) {
-    separator += 1;
-  }
-  if (separator === 0 || separator === value.length) return null;
-  const scheme = value.slice(0, separator);
-  while (
-    separator < value.length &&
-    (value.charCodeAt(separator) === 32 || value.charCodeAt(separator) === 9)
-  ) {
-    separator += 1;
-  }
-  if (separator === value.length) return null;
-  if (scheme === "Basic") return value;
-  return scheme === "Bearer" ? value.slice(separator) : null;
-};
-
-const readJsonBody = (
-  request: IncomingMessage,
-  maxBytes = MAX_BODY_BYTES,
-): Promise<unknown> =>
-  new Promise((resolveBody) => {
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    request.on("data", (chunk: Buffer) => {
-      bytes += chunk.byteLength;
-      if (bytes <= maxBytes) chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (bytes > maxBytes) {
-        resolveBody(null);
-        return;
-      }
-      if (chunks.length === 0) {
-        resolveBody(undefined);
-        return;
-      }
-      try {
-        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        resolveBody(null);
-      }
-    });
-    request.on("error", () => resolveBody(null));
-  });
-
-const safeDecodeSegment = (raw: string): string | null => {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
-};
-
-const authorizeLocal = async (
-  request: IncomingMessage,
-  response: ServerResponse,
-  config: Wave2PreviewRouteConfig,
-): Promise<PrincipalType | null> => {
-  if (!config.authenticatorConfigured && !isLoopbackHost(config.host)) {
-    sendProblem(
-      response,
-      makeProblem(
-        "auth/local-listener-required",
-        "unavailable",
-        "non-retryable",
-      ),
-    );
-    return null;
-  }
-  const token = bearerToken(request.headers.authorization);
-  const principal = !config.authenticatorConfigured
-    ? parse(Principal)(LOCAL_PRINCIPAL)
-    : config.authenticator === undefined
-      ? null
-      : await Effect.runPromise(
-          config.authenticator.authenticate(token === null ? null : { token }),
-        ).catch(() => null);
-  if (principal === null) {
-    sendProblem(response, unauthenticatedProblem());
-    return null;
-  }
-  if (String(principal) !== LOCAL_PRINCIPAL) {
-    sendProblem(
-      response,
-      makeProblem("api/forbidden", "forbidden", "non-retryable"),
-    );
-    return null;
-  }
-  return principal;
 };
 
 const parseWorkspaceId = (raw: string): WorkspaceId | null => {
@@ -212,7 +78,7 @@ const decodeBody = <A>(
       "transport/invalid-request",
       "validation",
       "non-retryable",
-      { detail: String(exit.cause) },
+      { detail: "schema validation failed" },
     ),
   };
 };
@@ -230,10 +96,10 @@ export const handleWave2PreviewRoute = async (
     return false;
   }
 
-  const principal = await authorizeLocal(request, response, config);
+  const principal = await authorizeV1(request, response, config);
   if (principal === null) return true;
 
-  const decodedSegment = safeDecodeSegment(match[1] ?? "");
+  const decodedSegment = safeDecodePathSegment(match[1] ?? "");
   const workspaceId =
     decodedSegment === null ? null : parseWorkspaceId(decodedSegment);
   if (workspaceId === null) {
@@ -267,19 +133,45 @@ export const handleWave2PreviewRoute = async (
     return true;
   }
 
-  const rawBody = await readJsonBody(request);
-  if (rawBody === null) {
+  const bodyRes = await readJsonBodyResult(request, MAX_BODY_BYTES);
+  if (!bodyRes.ok) {
+    sendProblem(
+      response,
+      bodyRes.reason === "payload-too-large"
+        ? makeProblem(
+            "transport/payload-too-large",
+            "payload-too-large",
+            "non-retryable",
+          )
+        : makeProblem(
+            "transport/invalid-request",
+            "validation",
+            "non-retryable",
+            { detail: "invalid JSON body" },
+          ),
+    );
+    return true;
+  }
+  const rawBody = bodyRes.body;
+
+  const baseCandidate =
+    rawBody === undefined && method === "DELETE" ? {} : rawBody;
+  if (
+    typeof baseCandidate === "object" &&
+    baseCandidate !== null &&
+    !Array.isArray(baseCandidate) &&
+    "workspaceId" in baseCandidate &&
+    baseCandidate.workspaceId !== undefined &&
+    baseCandidate.workspaceId !== workspaceId
+  ) {
     sendProblem(
       response,
       makeProblem("transport/invalid-request", "validation", "non-retryable", {
-        detail: "invalid or oversized JSON body",
+        detail: "workspaceId in body does not match path",
       }),
     );
     return true;
   }
-
-  const baseCandidate =
-    rawBody === undefined && method === "DELETE" ? {} : rawBody;
   const candidate =
     typeof baseCandidate === "object" &&
     baseCandidate !== null &&

@@ -405,6 +405,48 @@ jobs:
           BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
         run: node scripts/governance/check-source-lines.mjs --baseline "$BASE_SHA"
 
+      - name: Circular dependency check (rev-dep)
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: pnpm check:revdep
+
+      - name: Reachability check
+        if: ${{ needs.plan.outputs.static_profile != 'docs' }}
+        run: |
+          set -euo pipefail
+          pnpm check:reachability | node -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync(0, "utf8");
+            const jsonStart = raw.indexOf("{");
+            const report = JSON.parse(jsonStart >= 0 ? raw.slice(jsonStart) : raw);
+            console.log(JSON.stringify(report, null, 2));
+            const errors = [];
+            if (report.diagnostics?.parseErrorCount > 0) {
+              errors.push(`parseErrorCount=${report.diagnostics.parseErrorCount}`);
+            }
+            if (report.coverage?.missingProdEntrypoints > 0) {
+              errors.push(`missingProdEntrypoints=${report.coverage.missingProdEntrypoints}`);
+            }
+            if (report.summary?.unusedDependencies > 0) {
+              errors.push(`unusedDependencies=${report.summary.unusedDependencies}`);
+            }
+            if (report.summary?.unusedProdFiles > 1) {
+              errors.push(`unusedProdFiles=${report.summary.unusedProdFiles} (baseline max 1)`);
+            }
+            if (report.summary?.unwiredEffectPorts > 1) {
+              errors.push(`unwiredEffectPorts=${report.summary.unwiredEffectPorts} (baseline max 1)`);
+            }
+            if (errors.length > 0) {
+              console.error("Reachability gate failed:", errors.join(", "));
+              process.exit(1);
+            }
+          '
+
+      - name: Unused code and exports check (knip)
+        if: ${{ needs.plan.outputs.static_profile != 'docs' && inputs.runner_pool != 'local' }}
+        # Pre-existing dead-code baseline on master (~700 knip findings); keep advisory until dedicated cleanup PR.
+        continue-on-error: true
+        run: pnpm check:knip
+
   unit:
     # Run the selected core inventory using prebuilt dist artifacts.
     # Full unit runs shard 4-way across isolated containers; L1 impacted
@@ -663,6 +705,18 @@ jobs:
           ARBOR_TEST_RESULT_DIRECTORY: ${{ github.workspace }}/.test-results
         run: pnpm exec playwright test --config tests/configs/playwright.functional.config.ts --retries=0
 
+      - name: Upload Playwright failure artifacts
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arbor-playwright-failures-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            .functional-test-results/
+            .test-results/
+          retention-days: 7
+          overwrite: true
+
   web:
     # Independent web verification (typecheck + jsdom unit tests; web build
     # already verified and packaged in the `build` job).
@@ -702,7 +756,17 @@ jobs:
         run: pnpm --filter @arbor/web typecheck
 
       - name: Web unit tests
-        run: pnpm --filter @arbor/web test
+        run: pnpm --filter @arbor/web exec vitest run --coverage --coverage.reporter=text --coverage.reporter=json-summary --coverage.reportsDirectory=coverage
+
+      - name: Upload web coverage
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arbor-web-coverage-${{ github.sha }}
+          if-no-files-found: warn
+          path: apps/web/coverage/
+          retention-days: 1
+          overwrite: true
 
   health:
     # Full health snapshot (coverage merge, jscpd duplication, AST complexity,

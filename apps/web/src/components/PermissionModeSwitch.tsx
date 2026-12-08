@@ -1,5 +1,5 @@
 import type { WorkspaceDetailRes } from "@arbor/api-contracts";
-import { QueryClientContext } from "@tanstack/react-query";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   type KeyboardEvent,
   useContext,
@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useViewQuery } from "../api/useViewQuery.js";
+import { fetchWorkspacePermissionMode } from "../api/workspacePermissionMode.js";
 import { FormFeedback } from "../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../commands/useCommandSubmission.js";
 import { useI18n } from "../i18n/I18nProvider.js";
@@ -140,6 +141,18 @@ export function PermissionModeSwitch({
     shouldFetchDetail ? { workspaceId: workspaceId as never } : null,
   );
   const detail = providedDetail ?? detailQuery.data;
+  const modeQuery = useQuery({
+    queryKey: ["workspace-permission-mode", workspaceId],
+    enabled:
+      session !== null && session.token !== null && queryClient !== undefined,
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+      fetchWorkspacePermissionMode(
+        workspaceId,
+        session?.token ?? null,
+        signal,
+        session?.reportUnauthenticated,
+      ),
+  });
 
   const [bypassDialogOpen, setBypassDialogOpen] = useState(false);
   const [committedOverride, setCommittedOverride] = useState<{
@@ -155,7 +168,10 @@ export function PermissionModeSwitch({
   });
 
   const effectiveCeiling = resolveProjectedCeiling(detail, ceilingMode);
-  const baseMode = resolveWorkspacePermissionMode(detail);
+  const baseMode =
+    modeQuery.data?.effectiveMode ??
+    modeQuery.data?.permissionMode ??
+    resolveWorkspacePermissionMode(detail);
 
   const activeMode: PermissionMode = useMemo(() => {
     const useOverride =
@@ -196,6 +212,9 @@ export function PermissionModeSwitch({
         onModeCommitted?.(committedTarget);
       }
       void queryClient?.invalidateQueries({ queryKey: ["view"] });
+      void queryClient?.invalidateQueries({
+        queryKey: ["workspace-permission-mode"],
+      });
     },
     onReleasePending: () => {
       pendingTargetRef.current = null;
@@ -409,6 +428,9 @@ export function PermissionModeSwitch({
           onAbandon={() => {
             abandonAndUnlock(() => {
               void queryClient?.invalidateQueries({ queryKey: ["view"] });
+              void queryClient?.invalidateQueries({
+                queryKey: ["workspace-permission-mode"],
+              });
             });
           }}
         />

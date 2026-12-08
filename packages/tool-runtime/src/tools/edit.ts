@@ -16,7 +16,11 @@ import { Effect } from "effect";
 import type { ToolExecutionResult } from "../runtime/types.js";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
-import { readRegularText, withSandboxParent } from "./filesystem-walk.js";
+import {
+  assertWritableTargetNotGit,
+  readRegularText,
+  withSandboxParent,
+} from "./filesystem-walk.js";
 
 const MAX_EDIT_BYTES = 5_000_000;
 
@@ -38,8 +42,8 @@ const replaceText = (
   if (count === 0 || (count > 1 && !replaceAll)) return undefined;
   return {
     content: replaceAll
-      ? content.replaceAll(oldString, newString)
-      : content.replace(oldString, newString),
+      ? content.replaceAll(oldString, () => newString)
+      : content.replace(oldString, () => newString),
     count,
   };
 };
@@ -59,6 +63,7 @@ export const editExecutor: ToolExecutor = {
             newString: string;
             replaceAll?: boolean;
           };
+          assertWritableTargetNotGit(args.target.path, "edit");
           return withSandboxParent(
             sandbox,
             args.target,

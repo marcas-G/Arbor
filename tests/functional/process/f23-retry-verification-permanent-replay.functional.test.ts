@@ -57,7 +57,7 @@ const handoffSnapshot = (
   input: {
     readonly commandId: string;
     readonly workId: string;
-    readonly successorExecutionId?: string;
+    readonly verificationId: string;
   },
 ) => ({
   receipt: db
@@ -73,23 +73,17 @@ const handoffSnapshot = (
          FROM verifications WHERE work_id = ? ORDER BY verification_id`,
     )
     .all(input.workId),
-  verificationExecutions: db
+  // Scope verification_executions to the source verification and omit the
+  // successor execution row: ensureVerifierSpawned admits/binds the
+  // preallocated successor asynchronously on the background daemon sweep after
+  // RetryVerification commits.
+  sourceVerificationExecutions: db
     .prepare(
       `SELECT verification_id, execution_id FROM verification_executions
-        WHERE verification_id IN (SELECT verification_id FROM verifications WHERE work_id = ?)
+        WHERE verification_id = ?
         ORDER BY verification_id, execution_id`,
     )
-    .all(input.workId),
-  successorExecution:
-    input.successorExecutionId === undefined
-      ? undefined
-      : db
-          .prepare(
-            `SELECT execution_id, project_id, workspace_id, binding_kind,
-                    settlement_kind, settled_at
-               FROM executions WHERE execution_id = ?`,
-          )
-          .get(input.successorExecutionId),
+    .all(input.verificationId),
   events: db
     .prepare(
       `SELECT event_type, aggregate_ref, actor, caused_by_command_id, payload_json
@@ -158,6 +152,7 @@ describe("F23 P8 RetryVerification permanent exact replay", () => {
     };
     const db = new DatabaseSync(fixture.databaseFile);
     try {
+      db.exec("PRAGMA busy_timeout = 5000");
       db.exec("BEGIN IMMEDIATE");
       db.prepare(
         `INSERT INTO works (
@@ -246,12 +241,18 @@ describe("F23 P8 RetryVerification permanent exact replay", () => {
           },
         },
       });
-      const snapshotKey = { commandId, workId, successorExecutionId };
+      const snapshotKey = { commandId, workId, verificationId };
       const afterCommit = handoffSnapshot(db, snapshotKey);
 
       const exactReplay = await postRetry(fixture.baseUrl, input);
       expect(exactReplay.body).toEqual(first.body);
       expect(handoffSnapshot(db, snapshotKey)).toEqual(afterCommit);
+      expect(afterCommit.sourceVerificationExecutions).toEqual([
+        {
+          verification_id: verificationId,
+          execution_id: oldVerifierExecutionId,
+        },
+      ]);
       expect(afterCommit.origin).toMatchObject({
         command_id: commandId,
         project_id: project.projectId,

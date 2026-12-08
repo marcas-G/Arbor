@@ -1,19 +1,18 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Problem } from "@arbor/api-contracts";
-import { Principal, parse, type SealedRecordReasonCode } from "@arbor/domain";
-import { Effect, Exit, Schema } from "effect";
+import type { SealedRecordReasonCode } from "@arbor/domain";
+import { Exit, Schema } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
   type MaintenanceService,
   makeMaintenanceService,
 } from "../maintenance/maintenance-service.js";
 import type { HostProjectDirectories } from "../settings/project-directories.js";
-import { type AuthenticatorService, LOCAL_PRINCIPAL } from "./auth.js";
-import {
-  failureResponse,
-  makeProblem,
-  unauthenticatedProblem,
-} from "./errors.js";
+import type { AuthenticatorService } from "./auth.js";
+import { failureResponse, makeProblem } from "./errors.js";
+import { readJsonBodyResult, sendStandardJson } from "./http-standards.js";
+import { currentRequestId } from "./request-context.js";
+import { authorizeV1, safeDecodePathSegment } from "./v1-transport-common.js";
 
 export interface Wave5TransportConfig {
   readonly authenticator?: AuthenticatorService | undefined;
@@ -76,13 +75,7 @@ export const sendJson = (
   status: number,
   body: unknown,
 ): void => {
-  const bytes = Buffer.from(JSON.stringify(body));
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": bytes.byteLength,
-  });
-  response.end(bytes);
+  sendStandardJson(response, status, body);
 };
 
 const sendProblem = (response: ServerResponse, problem: Problem): void => {
@@ -90,120 +83,56 @@ const sendProblem = (response: ServerResponse, problem: Problem): void => {
   sendJson(response, res.status, res);
 };
 
-export const readJsonBody = (
+export const readJsonBody = async (
   request: IncomingMessage,
   maxBytes = MAX_V1_BODY_BYTES,
-): Promise<unknown> =>
-  new Promise((resolveBody) => {
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    request.on("data", (chunk: Buffer) => {
-      bytes += chunk.byteLength;
-      if (bytes <= maxBytes) chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (bytes > maxBytes) {
-        resolveBody(null);
-        return;
-      }
-      if (chunks.length === 0) {
-        resolveBody(undefined);
-        return;
-      }
-      try {
-        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        resolveBody(null);
-      }
-    });
-    request.on("error", () => resolveBody(null));
-  });
-
-export const bearerToken = (
-  authorization: string | undefined,
-): string | null => {
-  if (authorization === undefined) return null;
-
-  const separatorIndex = authorization.search(/[ \t]/u);
-  if (separatorIndex < 0) return null;
-  const scheme = authorization.slice(0, separatorIndex);
-  if (scheme !== "Basic" && scheme !== "Bearer") return null;
-
-  let credentialStart = separatorIndex;
-  while (
-    credentialStart < authorization.length &&
-    (authorization[credentialStart] === " " ||
-      authorization[credentialStart] === "\t")
-  ) {
-    credentialStart += 1;
-  }
-  if (credentialStart === authorization.length) return null;
-
-  const credential = authorization.slice(credentialStart);
-  if (
-    credential.includes("\r") ||
-    credential.includes("\n") ||
-    credential.trim().length === 0
-  ) {
-    return null;
-  }
-  return scheme === "Basic" ? authorization : credential;
+): Promise<unknown> => {
+  const res = await readJsonBodyResult(request, maxBytes);
+  return res.ok ? res.body : null;
 };
 
-export const isLoopbackListenerHost = (host: string | undefined): boolean => {
-  const normalized = (host ?? "127.0.0.1")
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/gu, "");
-  if (normalized === "localhost" || normalized === "::1") return true;
-  if (normalized.startsWith("::ffff:")) {
-    return isLoopbackListenerHost(normalized.slice("::ffff:".length));
-  }
-  const octets = normalized.split(".");
-  return (
-    octets.length === 4 &&
-    octets.every((octet) => /^(0|[1-9][0-9]{0,2})$/u.test(octet)) &&
-    octets.every((octet) => Number(octet) <= 255) &&
-    Number(octets[0]) === 127
-  );
-};
-
-const authorizeLocalV1 = async (
+const extractSingleIdempotencyHeader = (
   request: IncomingMessage,
-  response: ServerResponse,
-  config: Wave5TransportConfig,
-): Promise<Principal | null> => {
-  if (!config.authenticatorConfigured && !isLoopbackListenerHost(config.host)) {
-    sendProblem(
-      response,
-      makeProblem(
-        "auth/local-listener-required",
-        "unavailable",
-        "non-retryable",
-      ),
-    );
-    return null;
+):
+  | { readonly ok: true; readonly value: string | undefined }
+  | { readonly ok: false; readonly detail: string } => {
+  if (Array.isArray(request.rawHeaders)) {
+    let idempotencyCount = 0;
+    let commandIdCount = 0;
+    for (let i = 0; i < request.rawHeaders.length; i += 2) {
+      const name = request.rawHeaders[i]?.toLowerCase();
+      if (name === "idempotency-key") idempotencyCount += 1;
+      if (name === "x-arbor-command-id") commandIdCount += 1;
+    }
+    if (idempotencyCount > 1) {
+      return { ok: false, detail: "duplicate Idempotency-Key header" };
+    }
+    if (commandIdCount > 1) {
+      return { ok: false, detail: "duplicate X-Arbor-Command-Id header" };
+    }
   }
-  const token = bearerToken(request.headers.authorization);
-  const principal = !config.authenticatorConfigured
-    ? parse(Principal)(LOCAL_PRINCIPAL)
-    : config.authenticator === undefined
-      ? null
-      : await Effect.runPromise(
-          config.authenticator.authenticate(token === null ? null : { token }),
-        ).catch(() => null);
-  if (principal === null) {
-    sendProblem(response, unauthenticatedProblem());
-    return null;
+  const rawIdempotency = request.headers["idempotency-key"];
+  if (rawIdempotency !== undefined && Array.isArray(rawIdempotency)) {
+    return { ok: false, detail: "multi-value Idempotency-Key header" };
   }
-  if (String(principal) !== LOCAL_PRINCIPAL) {
-    sendProblem(
-      response,
-      makeProblem("api/forbidden", "forbidden", "non-retryable"),
-    );
-    return null;
+  if (typeof rawIdempotency === "string") {
+    const trimmed = rawIdempotency.trim();
+    if (trimmed.length === 0) {
+      return { ok: false, detail: "empty Idempotency-Key header" };
+    }
+    if (trimmed.includes(",") || /[\r\n\0]/u.test(trimmed)) {
+      return { ok: false, detail: "multi-value Idempotency-Key header" };
+    }
+    return { ok: true, value: trimmed };
   }
-  return principal;
+  const rawCmdId = request.headers["x-arbor-command-id"];
+  if (Array.isArray(rawCmdId)) {
+    return { ok: false, detail: "multi-value X-Arbor-Command-Id header" };
+  }
+  if (typeof rawCmdId === "string" && rawCmdId.trim().length > 0) {
+    return { ok: true, value: rawCmdId.trim() };
+  }
+  return { ok: true, value: undefined };
 };
 
 const decodeBody = <A>(
@@ -222,17 +151,9 @@ const decodeBody = <A>(
       "transport/invalid-request",
       "validation",
       "non-retryable",
-      { detail: String(exit.cause) },
+      { detail: "schema validation failed" },
     ),
   };
-};
-
-const safeDecodePathSegment = (raw: string): string | null => {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
 };
 
 const problemForCommandFailure = (failure: {
@@ -291,17 +212,27 @@ const readAndDecode = async <A>(
   schema: Schema.Decoder<A>,
   allowEmptyBody: boolean,
 ): Promise<A | null> => {
-  const rawBody = await readJsonBody(request, MAX_V1_BODY_BYTES);
-  if (rawBody === null) {
+  const bodyRes = await readJsonBodyResult(request, MAX_V1_BODY_BYTES);
+  if (!bodyRes.ok) {
     sendProblem(
       response,
-      makeProblem("transport/invalid-request", "validation", "non-retryable", {
-        detail: "invalid or oversized JSON body",
-      }),
+      bodyRes.reason === "payload-too-large"
+        ? makeProblem(
+            "transport/payload-too-large",
+            "payload-too-large",
+            "non-retryable",
+          )
+        : makeProblem(
+            "transport/invalid-request",
+            "validation",
+            "non-retryable",
+            { detail: "invalid JSON body" },
+          ),
     );
     return null;
   }
-  const candidate = rawBody === undefined && allowEmptyBody ? {} : rawBody;
+  const candidate =
+    bodyRes.body === undefined && allowEmptyBody ? {} : bodyRes.body;
   const decoded = decodeBody(schema, candidate);
   if (!decoded.ok) {
     sendProblem(response, decoded.problem);
@@ -337,15 +268,20 @@ export const handleWave5V1Request = async (
   try {
     await handleWave5V1RequestInner(request, response, path, method, config);
   } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "http.wave5_error",
+        requestId: currentRequestId(),
+        method,
+        path,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
     if (!response.headersSent) {
-      const detail =
-        error instanceof Error
-          ? `${error.name}: ${error.message}`
-          : String(error);
       sendProblem(
         response,
         makeProblem("transport/unavailable", "unavailable", "retryable", {
-          detail,
+          detail: "maintenance operation failed",
         }),
       );
     }
@@ -359,7 +295,7 @@ const handleWave5V1RequestInner = async (
   method: string,
   config: Wave5TransportConfig,
 ): Promise<void> => {
-  const principal = await authorizeLocalV1(request, response, config);
+  const principal = await authorizeV1(request, response, config);
   if (principal === null) return;
 
   for (const segment of path.split("/")) {
@@ -476,12 +412,29 @@ const handleWave5V1RequestInner = async (
   }
 
   const sealMatch = /^\/api\/v1\/works\/([^/]+)\/seal$/u.exec(path);
-  const rawIdempotencyKey =
-    request.headers["idempotency-key"] ?? request.headers["x-arbor-command-id"];
-  const commandIdHeader =
-    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim().length > 0
-      ? rawIdempotencyKey.trim()
-      : undefined;
+  const replaceMatch = /^\/api\/v1\/works\/([^/]+)\/replacement$/u.exec(path);
+  const rebindMatch = /^\/api\/v1\/projects\/([^/]+)\/rebind$/u.exec(path);
+
+  let commandIdHeader: string | undefined;
+  if (
+    method === "POST" &&
+    (sealMatch !== null || replaceMatch !== null || rebindMatch !== null)
+  ) {
+    const idempotency = extractSingleIdempotencyHeader(request);
+    if (!idempotency.ok) {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/invalid-request",
+          "validation",
+          "non-retryable",
+          { detail: idempotency.detail },
+        ),
+      );
+      return;
+    }
+    commandIdHeader = idempotency.value;
+  }
 
   if (method === "POST" && sealMatch !== null) {
     const workId = safeDecodePathSegment(sealMatch[1] ?? "");
@@ -522,7 +475,6 @@ const handleWave5V1RequestInner = async (
     return;
   }
 
-  const replaceMatch = /^\/api\/v1\/works\/([^/]+)\/replacement$/u.exec(path);
   if (method === "POST" && replaceMatch !== null) {
     const pathWorkId = safeDecodePathSegment(replaceMatch[1] ?? "");
     const body = await readAndDecode(
@@ -561,7 +513,6 @@ const handleWave5V1RequestInner = async (
     return;
   }
 
-  const rebindMatch = /^\/api\/v1\/projects\/([^/]+)\/rebind$/u.exec(path);
   if (method === "POST" && rebindMatch !== null) {
     const projectId = safeDecodePathSegment(rebindMatch[1] ?? "");
     if (projectId === null || !/^prj_[A-Za-z0-9_-]+$/u.test(projectId)) {

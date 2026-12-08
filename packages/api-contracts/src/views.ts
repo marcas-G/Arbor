@@ -384,6 +384,7 @@ export interface WorkDetailRes {
   readonly completionExpectation: string;
   readonly lifecycle: WorkLifecycle;
   readonly revision: WorkRevision;
+  readonly sealedReadOnly?: boolean | undefined;
   readonly acceptedResult?: AcceptedWorkResult | undefined;
   readonly blockedEpisode?: BlockedWorkEpisode | undefined;
   readonly terminalProviderFailure?: TerminalProviderFailureView | undefined;

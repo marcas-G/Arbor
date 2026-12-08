@@ -9,6 +9,7 @@ import {
   workEpisode,
 } from "@arbor/domain";
 import {
+  evaluateFinOpsBudgetSnapshot,
   type InstructionFragment,
   type ModelContext,
   SESSION_TIMELINE_ENTRY_LIMIT,
@@ -20,6 +21,7 @@ import type {
   DecisionRequestStore,
   ExecutionDriverError,
   ExecutionRepository,
+  FinOpsUsageScopeQuery,
   HumanMessageStore,
   LocalPlanStore,
   RecoveryAttentionFactStore,
@@ -27,9 +29,12 @@ import type {
   WorkspaceKnowledgePort,
   WorkspacePlacementPort,
 } from "@arbor/ports";
-import { PROVIDER_REASONING_ATTACHMENT_MEDIA_TYPE } from "@arbor/ports";
+import {
+  FinOpsBudgetReadPort,
+  PROVIDER_REASONING_ATTACHMENT_MEDIA_TYPE,
+} from "@arbor/ports";
 import { Effect, Option } from "effect";
-import type { ModelDecisionOutcome } from "./agent-loop-policy.js";
+import { type ModelDecisionOutcome, safetyStop } from "./agent-loop-policy.js";
 import {
   foldDecisionSessionContextError,
   foldDecisionWorkspaceContextError,
@@ -126,6 +131,9 @@ export const runModelDecision = (
     ...(providerTurns === undefined ? {} : { providerTurns }),
     admitProviderTurn,
     completeProviderTurn,
+    ...(options.cancellationSignal === undefined
+      ? {}
+      : { cancellationSignal: options.cancellationSignal }),
     ...(options.qualificationProbe === undefined
       ? {}
       : { qualificationProbe: options.qualificationProbe }),
@@ -182,6 +190,13 @@ export const runModelDecision = (
   const isConversationResponseExecution =
     conversationResponseEpisode(input.execution) !== null;
   return Effect.gen(function* () {
+    const optionalFinOpsBudget =
+      yield* Effect.serviceOption(FinOpsBudgetReadPort);
+    const finOpsBudget =
+      dependencies.finOpsBudget ??
+      (Option.isSome(optionalFinOpsBudget)
+        ? optionalFinOpsBudget.value
+        : undefined);
     let repairAttempt = initialRepairAttempt;
     let compactionAttempts = 0;
     let overflow: OverflowRecoveryState = {
@@ -419,6 +434,42 @@ export const runModelDecision = (
         compactionAttempts = planRebase.compactionAttempts;
         overflow = planRebase.overflow;
         continue;
+      }
+      if (finOpsBudget !== undefined && !overflow.replayPersistedContextLimit) {
+        const settledForBudget =
+          providerTurns === undefined
+            ? undefined
+            : yield* tx
+                .transact(providerTurns.findSettledResult(providerTurnId))
+                .pipe(Effect.mapError(failure));
+        const alreadySettledTurn =
+          settledForBudget?._tag === "SettledSuccess" ||
+          settledForBudget?._tag === "SettledFailure";
+        if (!alreadySettledTurn) {
+          const boundWork = workEpisode(input.execution);
+          const query: FinOpsUsageScopeQuery = {
+            projectId: input.execution.projectId,
+            workspaceId: input.execution.workspaceId,
+            ...(boundWork === null ? {} : { workId: boundWork.workId }),
+          };
+          const snapshot = yield* finOpsBudget
+            .readBudgetSnapshot(query)
+            .pipe(Effect.mapError(failure));
+          const evaluation = evaluateFinOpsBudgetSnapshot(snapshot);
+          if (!evaluation.allowed) {
+            const budgetSettlement: ExecutionSettlement =
+              isConversationResponseExecution
+                ? {
+                    _tag: "Failed",
+                    failure: {
+                      _tag: "ExecutionFailure",
+                      reason: `FinOpsBudgetExceeded:${evaluation.exceededDimension ?? "cap"}:${evaluation.reason ?? "budget cap reached"}`,
+                    },
+                  }
+                : safetyStop("RuntimeSafetyStop");
+            return yield* proposeSettlement(budgetSettlement);
+          }
+        }
       }
       const turnPreparation = yield* prepareTurnForDecision(dependencies, {
         turn,

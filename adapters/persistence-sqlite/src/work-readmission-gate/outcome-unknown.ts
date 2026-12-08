@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { hasCachedTable } from "../client.js";
 
 export const extractOutcomeUnknownInvocationRefs = (
   settlementKind: string | null,
@@ -55,11 +56,8 @@ export const listOutcomeUnknownDispositionsByExecution = (
   workspaceId: string,
 ): Effect.Effect<ReadonlyMap<string, ReadonlyMap<string, string>>, SqlError> =>
   Effect.gen(function* () {
-    const tables = yield* sql.unsafe<{ readonly name: string }>(
-      `SELECT name FROM sqlite_schema
-        WHERE type = 'table' AND name = 'outcome_unknown_dispositions'`,
-    );
-    if (tables.length === 0) {
+    const exists = yield* hasCachedTable(sql, "outcome_unknown_dispositions");
+    if (!exists) {
       return new Map();
     }
     const rows = yield* sql.unsafe<{

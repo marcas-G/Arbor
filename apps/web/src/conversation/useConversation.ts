@@ -70,6 +70,8 @@ const toMessage = (
   };
 };
 
+export const MAX_CONVERSATION_PAGES = 10;
+
 /** Root-first pages return newest history. Reversing the loaded page sequence
  * produces one chronological list without locally changing any entry. */
 export const useConversation = (workspaceId: string) => {
@@ -78,6 +80,7 @@ export const useConversation = (workspaceId: string) => {
     queryKey: ["view", "transcript", "conversation", workspaceId],
     enabled: token !== null,
     initialPageParam: undefined as string | undefined,
+    maxPages: MAX_CONVERSATION_PAGES,
     queryFn: ({ pageParam, signal }) =>
       fetchView(
         "transcript",

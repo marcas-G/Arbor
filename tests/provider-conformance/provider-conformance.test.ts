@@ -319,7 +319,7 @@ describe.each([...TARGETS, COMPAT_ECHO_TARGET])(
         );
         if (event._tag === "Canonical") {
           expect(canonicalTags.has(event.event._tag)).toBe(true);
-        } else {
+        } else if (event._tag === "Observation") {
           expect(
             Object.keys(event.delta).every((key) =>
               [

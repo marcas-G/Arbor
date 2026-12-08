@@ -353,7 +353,11 @@ describe("conversation tab", () => {
         workspaceId: "ws_1",
         steer: {
           severity: "Normal",
-          guidance: "优先使用标准库 net/http，不引入额外框架",
+          urgency: "Normal",
+          operation: {
+            kind: "DirectionGuidance",
+            guidance: "优先使用标准库 net/http，不引入额外框架",
+          },
         },
         expectedWorkRevision: 3,
         provenance: { source: "HumanInput" },

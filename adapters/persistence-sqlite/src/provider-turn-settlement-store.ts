@@ -7,6 +7,7 @@ import type {
 } from "@arbor/ports";
 import { PROVIDER_FAILURE_KINDS, TransactionScope } from "@arbor/ports";
 import { Effect } from "effect";
+import { hasCachedTableColumn } from "./client.js";
 import {
   decodeJson,
   mergeObservation,
@@ -79,11 +80,12 @@ export const makeProviderTurnSettlementStore = (
             safeDiagnostic: "provider-settlement-observation-not-monotonic",
           });
         }
-        const columns = yield* run(
-          sql.unsafe<{ name: string }>("PRAGMA table_info(provider_attempts)"),
-        );
-        const hasEvidenceVersion = columns.some(
-          (column) => column.name === "success_evidence_version",
+        const hasEvidenceVersion = yield* run(
+          hasCachedTableColumn(
+            sql,
+            "provider_attempts",
+            "success_evidence_version",
+          ),
         );
         const attemptRows = hasEvidenceVersion
           ? yield* run(
@@ -165,11 +167,12 @@ export const makeProviderTurnSettlementStore = (
         if (row.settled_at === null || row.finish_reason === null) {
           return { _tag: "Unsettled" as const, turn };
         }
-        const columns = yield* run(
-          sql.unsafe<{ name: string }>("PRAGMA table_info(provider_attempts)"),
-        );
-        const hasEvidenceVersion = columns.some(
-          (column) => column.name === "success_evidence_version",
+        const hasEvidenceVersion = yield* run(
+          hasCachedTableColumn(
+            sql,
+            "provider_attempts",
+            "success_evidence_version",
+          ),
         );
         const attempts = hasEvidenceVersion
           ? yield* run(

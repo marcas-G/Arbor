@@ -201,7 +201,8 @@ test("a user creates a project, chats, and sees the answer after restart", async
         mobileNav.getByRole("button", { name: /^待办/u }),
       ).toBeVisible();
       await mobileNav.getByRole("button", { name: /^待办/u }).click();
-      await expect(page).toHaveURL(projectUrl);
+      // R3.2 StudioContext URL sync persists the active studioMode (`?mode=inbox`) in the URL.
+      await expect(page).toHaveURL(`${projectUrl}?mode=inbox`);
       await expect(
         page.getByRole("heading", { name: "待办", exact: true }),
       ).toBeVisible();

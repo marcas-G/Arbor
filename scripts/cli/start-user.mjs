@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import {
   closeSync,
   mkdirSync,
-  openSync,
   readFileSync,
   statSync,
   writeFileSync,
@@ -16,13 +15,17 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { EXIT_CODES, parseCliArgs } from "./cli-parser.mjs";
 import { runConfigCli } from "./config-cli.mjs";
 import {
+  createRotatingLogWriter,
+  openDaemonLogDescriptor,
   readDaemonPidRecord,
   removeDaemonPidFiles,
   resolveDaemonFiles,
+  resolveDaemonLogOptions,
   runDoctorCli,
   runLogsCli,
   runStatusCli,
   stopDaemonProcess,
+  waitForDaemonReady,
 } from "./daemon-cli.mjs";
 import {
   formatCliHelp,
@@ -453,89 +456,124 @@ const launchDaemon = async ({ background }) => {
   };
 
   const logFile = daemonFiles.primaryLog;
-  const logDescriptor = background ? openSync(logFile, "a", 0o600) : undefined;
+  const logOptions = resolveDaemonLogOptions(process.env);
+  const logDescriptor = background
+    ? openDaemonLogDescriptor(logFile, logOptions)
+    : undefined;
+  let foregroundLogWriter;
+  if (!background) {
+    try {
+      foregroundLogWriter = createRotatingLogWriter(logFile, logOptions);
+    } catch {
+      foregroundLogWriter = undefined;
+    }
+  }
   const daemonProcess = spawn(process.execPath, [daemon], {
     cwd: root,
     env: environment,
     stdio:
-      logDescriptor === undefined
-        ? "inherit"
-        : ["ignore", logDescriptor, logDescriptor],
+      logDescriptor !== undefined
+        ? ["ignore", logDescriptor, logDescriptor]
+        : foregroundLogWriter !== undefined
+          ? ["inherit", "pipe", "pipe"]
+          : "inherit",
     detached: background,
   });
   if (logDescriptor !== undefined) closeSync(logDescriptor);
+  if (foregroundLogWriter !== undefined) {
+    daemonProcess.stdout?.on("data", (chunk) => {
+      process.stdout.write(chunk);
+      foregroundLogWriter.write(chunk);
+    });
+    daemonProcess.stderr?.on("data", (chunk) => {
+      process.stderr.write(chunk);
+      foregroundLogWriter.write(chunk);
+    });
+  }
   let startupError;
   daemonProcess.once("error", (error) => {
     startupError = error;
   });
   if (background) daemonProcess.unref();
 
-  let started = false;
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    if (
+  const started = await waitForDaemonReady({
+    isRunning,
+    hasExited: () =>
       startupError !== undefined ||
       daemonProcess.exitCode !== null ||
-      daemonProcess.signalCode !== null
-    )
-      break;
-    try {
-      const info = await isRunning();
-      if (
-        info === null ||
-        info.pid !== daemonProcess.pid ||
-        info.buildId !== build.buildId ||
-        info.instanceId !== instanceId
-      ) {
-        throw new Error("waiting for this Arbor instance");
-      }
-      const pidRecord = {
-        product: "Arbor",
-        protocolVersion: 1,
-        instanceId,
-        pid: daemonProcess.pid,
-        processStart: readLinuxProcessStart(daemonProcess.pid),
-        databaseFingerprint: databaseFingerprint(databaseFile),
-        buildId: build.buildId,
-      };
-      writeFileSync(daemonFiles.primaryPid, `${JSON.stringify(pidRecord)}\n`, {
-        mode: 0o600,
-      });
-      if (command === "open") openBrowser();
-      if (flags.json) {
-        process.stdout.write(
-          `${JSON.stringify({ ok: true, url, pid: daemonProcess.pid, logFile })}\n`,
-        );
-      } else if (!flags.quiet) {
-        process.stdout.write(
-          startupLocale === "zh-CN"
-            ? "Arbor 已启动\n"
-            : `Arbor started at ${url}\n`,
-        );
-      }
-      started = true;
-      break;
-    } catch {
-      await new Promise((resolveWait) => setTimeout(resolveWait, 500));
+      daemonProcess.signalCode !== null,
+    pid: daemonProcess.pid,
+    buildId: build.buildId,
+    instanceId,
+  });
+  if (started) {
+    const pidRecord = {
+      product: "Arbor",
+      protocolVersion: 1,
+      instanceId,
+      pid: daemonProcess.pid,
+      mode: background ? "daemon" : "foreground",
+      processStart: readLinuxProcessStart(daemonProcess.pid),
+      databaseFingerprint: databaseFingerprint(databaseFile),
+      buildId: build.buildId,
+    };
+    writeFileSync(daemonFiles.primaryPid, `${JSON.stringify(pidRecord)}\n`, {
+      mode: 0o600,
+    });
+    if (command === "open") openBrowser();
+    if (flags.json) {
+      process.stdout.write(
+        `${JSON.stringify({ ok: true, url, pid: daemonProcess.pid, mode: pidRecord.mode, logFile })}\n`,
+      );
+    } else if (!flags.quiet) {
+      process.stdout.write(
+        startupLocale === "zh-CN"
+          ? "Arbor 已启动\n"
+          : `Arbor started at ${url}\n`,
+      );
     }
   }
 
   if (!started) {
     const msg =
       locale === "zh-CN"
-        ? `Arbor 服务未能在 ${url} 启动。${background ? `诊断日志：${logFile}` : "请检查上方诊断。"}`
-        : `Arbor failed to start at ${url}.${background ? ` Log: ${logFile}` : ""}`;
+        ? `Arbor 服务未能在 ${url} 启动。${background || foregroundLogWriter !== undefined ? `诊断日志：${logFile}` : "请检查上方诊断。"}`
+        : `Arbor failed to start at ${url}.${background || foregroundLogWriter !== undefined ? ` Log: ${logFile}` : ""}`;
     if (flags.json)
       process.stdout.write(
         `${JSON.stringify({ ok: false, error: msg, logFile })}\n`,
       );
     else process.stderr.write(`${msg}\n`);
     daemonProcess.kill();
+    foregroundLogWriter?.close();
     removeDaemonPidFiles(runtimeContext, port);
     return EXIT_CODES.RUNTIME_ERROR;
   }
 
   if (!background) {
-    await new Promise((resolveExit) => daemonProcess.once("exit", resolveExit));
+    const forwardSigint = () => {
+      try {
+        daemonProcess.kill("SIGINT");
+      } catch {
+        // Process already exited.
+      }
+    };
+    const forwardSigterm = () => {
+      try {
+        daemonProcess.kill("SIGTERM");
+      } catch {
+        // Process already exited.
+      }
+    };
+    process.on("SIGINT", forwardSigint);
+    process.on("SIGTERM", forwardSigterm);
+    await new Promise((resolveExit) =>
+      daemonProcess.once("close", resolveExit),
+    );
+    process.off("SIGINT", forwardSigint);
+    process.off("SIGTERM", forwardSigterm);
+    foregroundLogWriter?.close();
+    removeDaemonPidFiles(runtimeContext, port);
   }
   return EXIT_CODES.SUCCESS;
 };

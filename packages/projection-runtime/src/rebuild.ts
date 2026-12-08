@@ -1,7 +1,7 @@
 import type { ProjectId, WorkspaceId } from "@arbor/domain";
 import { Effect } from "effect";
 import type { AttentionRow } from "./attention.js";
-import type { ProjectionReadError } from "./errors.js";
+import { type ProjectionReadError, projectionReadError } from "./errors.js";
 import type { InboxReconcileReport } from "./inbox-reconcile.js";
 
 // --- P10 `04` §1 (GQ2 handover from P9): rebuild-at-scale orchestration ----
@@ -127,6 +127,7 @@ export interface RebuildOrchestrationDeps {
 }
 
 const DEFAULT_BATCH_SIZE = 100;
+export const MAX_REBUILD_CATCH_UP_ITERATIONS = 10_000;
 
 /** Detected drift (P10 `04` §1.3): any materialized stage whose persisted
  * watermark sits below the pruned floor. */
@@ -158,19 +159,45 @@ const drainCatchUp = (
   Effect.gen(function* () {
     let replayed = 0;
     let watermark = fromWatermark;
-    for (;;) {
+    for (
+      let iteration = 0;
+      iteration < MAX_REBUILD_CATCH_UP_ITERATIONS;
+      iteration += 1
+    ) {
       const result = yield* deps.catchUpView(
         stage,
         projectId,
         DEFAULT_BATCH_SIZE,
       );
+      if (
+        !Number.isSafeInteger(result.lastSequence) ||
+        result.lastSequence < watermark
+      ) {
+        return yield* Effect.fail(
+          projectionReadError(
+            `rebuild catch-up watermark regressed for stage ${stage} (${watermark} -> ${result.lastSequence})`,
+          ),
+        );
+      }
+      if (result.applied + result.quarantined === 0) {
+        watermark = result.lastSequence;
+        return { replayed, toWatermark: watermark };
+      }
+      if (result.lastSequence <= watermark) {
+        return yield* Effect.fail(
+          projectionReadError(
+            `rebuild catch-up stalled for stage ${stage} at watermark ${watermark}`,
+          ),
+        );
+      }
       replayed += result.applied;
       watermark = result.lastSequence;
-      if (result.applied + result.quarantined === 0) {
-        break;
-      }
     }
-    return { replayed, toWatermark: watermark };
+    return yield* Effect.fail(
+      projectionReadError(
+        `rebuild catch-up exceeded ${MAX_REBUILD_CATCH_UP_ITERATIONS} iterations for stage ${stage}`,
+      ),
+    );
   });
 
 /** The rebuild orchestrator (P10 `04` §1.3). Per stage, in the frozen

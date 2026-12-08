@@ -236,7 +236,11 @@ const listManagedBackups = (dataDir) => {
       if (!entry.isDirectory()) continue;
       const fullPath = join(dir, entry.name);
       let manifest = null;
-      for (const name of ["backup-manifest.json", "manifest.json"]) {
+      for (const name of [
+        "backup.json",
+        "backup-manifest.json",
+        "manifest.json",
+      ]) {
         try {
           manifest = JSON.parse(readFileSync(join(fullPath, name), "utf8"));
           break;
@@ -250,7 +254,7 @@ const listManagedBackups = (dataDir) => {
           category,
           path: fullPath,
           createdAt: manifest.createdAt ?? manifest.timestamp ?? null,
-          schemaVersion: manifest.schemaVersion ?? null,
+          schemaVersion: manifest.schemaVersion ?? manifest.schema ?? null,
           fileCount: Array.isArray(manifest.files)
             ? manifest.files.length
             : null,

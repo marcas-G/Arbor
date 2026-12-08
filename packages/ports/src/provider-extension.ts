@@ -4,6 +4,7 @@ import type {
   ProviderExecutionPolicyOverrides,
   ProviderPort,
   ProviderRuntimeExecutionPolicy,
+  ReasoningEffortLevel,
   SecretRef,
 } from "./provider.js";
 import {
@@ -65,9 +66,9 @@ export interface AdapterDeploymentBinding {
 
 export interface ProviderReasoningConfig {
   /** Provider wire dialect used to enable reasoning on compatible endpoints. */
-  readonly dialect: "openai" | "deepseek" | "qwen";
-  /** OpenAI-compatible reasoning effort, when supported by the model. */
-  readonly effort?: "none" | "low" | "medium" | "high" | "xhigh";
+  readonly dialect: "openai" | "deepseek" | "qwen" | "anthropic" | "gemini";
+  /** Reasoning effort level, when supported by the model. */
+  readonly effort?: ReasoningEffortLevel;
   /** Explicit thinking-mode switch for providers that expose one. */
   readonly enabled?: boolean;
 }
@@ -384,6 +385,9 @@ export const sha256Hex = (text: string): string => {
  * The single provider-neutral usage vocabulary (P16 Gate C C1, FROZEN).
  * Every field is `number | null`: null = unknown / not reported. Zero is a
  * *reported* measurement (INV-C1-1: unknown must never be forged as 0).
+ *
+ * R2.4c invariant: `inputTokens` is always the **uncached** prompt token count
+ * (never includes `cacheReadTokens`).
  */
 export interface CanonicalUsage {
   readonly inputTokens: number | null;

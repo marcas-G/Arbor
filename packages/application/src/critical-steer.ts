@@ -21,11 +21,13 @@ import type {
   SteerWorkResult,
 } from "./commands/steer-work.js";
 import { semanticRequestFingerprint } from "./fingerprint.js";
-import type {
-  CommandHandler,
-  CommandHandlerError,
-  CommandOutcome,
-  GatewayEnvelope,
+import {
+  type CommandHandler,
+  type CommandHandlerError,
+  type CommandOutcome,
+  type GatewayEnvelope,
+  getPostCommitEffect,
+  withPostCommitEffect,
 } from "./gateway.js";
 import type { CommandRejection } from "./rejection.js";
 
@@ -174,7 +176,10 @@ export const submitCriticalSteer = <StopPayload, StopResult>(
   TransactionScope
 > =>
   Effect.gen(function* () {
-    if (args.steerEnvelope.payload.steer.severity !== "Critical") {
+    if (
+      (args.steerEnvelope.payload.steer.urgency ??
+        args.steerEnvelope.payload.steer.severity) !== "Critical"
+    ) {
       return yield* Effect.die(
         new Error(
           "submitCriticalSteer requires steer.severity=Critical; submit Normal steer via SteerWork directly",
@@ -205,9 +210,14 @@ export const makeCriticalSteerCommandHandler = <StopResult>(
   args: MakeCriticalSteerCommandHandlerArgs<StopResult>,
 ): CommandHandler<SteerWorkPayload, SteerWorkResult> => ({
   ...args.steerHandler,
-  prepare: (envelope, context) => {
-    if (envelope.payload.steer.severity !== "Critical") {
-      return Effect.succeed({ _tag: "Unavailable" });
+  prepare: (envelope, context, authority) => {
+    if (
+      (envelope.payload.steer.urgency ?? envelope.payload.steer.severity) !==
+      "Critical"
+    ) {
+      return args.steerHandler.prepare !== undefined
+        ? args.steerHandler.prepare(envelope, context, authority)
+        : Effect.succeed({ _tag: "Unavailable" });
     }
     if (envelope.prepareCriticalSteerStop === undefined) {
       return Effect.succeed({ _tag: "Unavailable" });
@@ -215,7 +225,10 @@ export const makeCriticalSteerCommandHandler = <StopResult>(
     return envelope.prepareCriticalSteerStop(envelope.payload, context);
   },
   execute: (envelope, context, prepared) => {
-    if (envelope.payload.steer.severity !== "Critical") {
+    if (
+      (envelope.payload.steer.urgency ?? envelope.payload.steer.severity) !==
+      "Critical"
+    ) {
       return args.steerHandler.execute(envelope, context);
     }
     return Effect.gen(function* () {
@@ -268,6 +281,16 @@ export const makeCriticalSteerCommandHandler = <StopResult>(
             reason: refreshed.reason,
           });
         }
+        if (refreshed._tag === "Unavailable") {
+          return yield* Effect.fail({
+            _tag: "PersistenceUnavailable" as const,
+            repository: "ExecutionRepository" as const,
+            operation: "prepare-critical-steer-stop",
+            retryDisposition: "retryable" as const,
+            sourceTag: "CriticalSteerStopAuthorityUnavailable",
+            cause: "CriticalSteer stop authority preparation unavailable",
+          });
+        }
         if (
           refreshed._tag !== "Ready" ||
           refreshed.executionId !== currentMain.executionId ||
@@ -297,7 +320,7 @@ export const makeCriticalSteerCommandHandler = <StopResult>(
         payload: stopPayload,
         resolvedAuthority: stopAuthority,
       };
-      const committed = yield* submitCriticalSteer({
+      const steerAttempt = yield* submitCriticalSteer({
         steerEnvelope: envelope,
         steerContext: context,
         steerAuthority: steerAuthority as VerifiedCommandAuthority,
@@ -309,21 +332,43 @@ export const makeCriticalSteerCommandHandler = <StopResult>(
           stopHandler: args.stopHandler,
         },
       }).pipe(
+        Effect.map((value) => ({ ok: true as const, value })),
         Effect.catchTag("CriticalSteerRejected", (failure) =>
-          Effect.die(
-            new Error(
-              `CriticalSteerCompositeRejected:${failure.stage}:${failure.rejection._tag}`,
-            ),
-          ),
+          failure.stage === "SteerWork"
+            ? Effect.succeed({
+                ok: false as const,
+                rejection: failure.rejection,
+              })
+            : Effect.die(
+                new Error(
+                  `CriticalSteerCompositeRejected:${failure.stage}:${failure.rejection._tag}`,
+                ),
+              ),
         ),
       );
-      return commandOk({
+      if (!steerAttempt.ok) {
+        return commandErr(steerAttempt.rejection);
+      }
+      const committed = steerAttempt.value;
+      const combinedOutcome: CommandOutcome<SteerWorkResult> = {
         result: committed.steer.result,
         events: [...committed.steer.events, ...committed.stop.events],
         ...(committed.steer.afterReceipt === undefined
           ? {}
           : { afterReceipt: committed.steer.afterReceipt }),
-      });
+      };
+      const steerPostCommit = getPostCommitEffect(committed.steer);
+      const stopPostCommit = getPostCommitEffect(committed.stop);
+      if (steerPostCommit !== undefined || stopPostCommit !== undefined) {
+        withPostCommitEffect(
+          combinedOutcome,
+          Effect.gen(function* () {
+            if (steerPostCommit !== undefined) yield* steerPostCommit;
+            if (stopPostCommit !== undefined) yield* stopPostCommit;
+          }),
+        );
+      }
+      return commandOk(combinedOutcome);
     });
   },
 });

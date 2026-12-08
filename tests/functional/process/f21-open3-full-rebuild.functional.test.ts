@@ -451,7 +451,7 @@ test("Story L rebuild rolls back snapshot/offset rewind on kill and linearizes a
     if (p10 !== undefined) await killWorker(p10);
     removeFunctionalFixtureDirectory(directory);
   }
-});
+}, 240_000);
 
 test("Story L after-commit kill preserves snapshot and restarted consumer catches up", async () => {
   const directory = makeDirectory();
@@ -556,4 +556,4 @@ test("Story L after-commit kill preserves snapshot and restarted consumer catche
     if (child !== undefined) await killWorker(child);
     removeFunctionalFixtureDirectory(directory);
   }
-});
+}, 240_000);

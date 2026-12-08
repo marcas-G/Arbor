@@ -44,6 +44,8 @@ export {
 export {
   type GeminiSseResponseLike,
   geminiErrorFromWire,
+  MAX_GEMINI_SSE_BUFFER_CHARS,
+  type ReadGeminiSseOptions,
   readGeminiSse,
 } from "./sse.js";
 
@@ -151,6 +153,12 @@ export const classifyGeminiFailure = (
     );
   }
   if (isGeminiSdkError(error)) {
+    if (error.code === "turn_deadline") {
+      return failed(
+        responseStarted ? "StreamInterrupted" : "TransportFailed",
+        "TurnDeadline",
+      );
+    }
     const retryAfterMs = error.retryAfterMs;
     const byCode = KIND_BY_CODE[error.code];
     if (byCode !== undefined) return failed(byCode, error.code, retryAfterMs);
@@ -208,7 +216,11 @@ const FINISH_REASON: Record<GeminiSdkFinishReason, ProviderFinishReason> = {
 };
 
 const toCanonical = (
-  chunk: Exclude<GeminiSdkChunk, { readonly type: "response_started" }>,
+  chunk: Exclude<
+    GeminiSdkChunk,
+    | { readonly type: "response_started" }
+    | { readonly type: "activity_heartbeat" }
+  >,
 ): CanonicalProviderEvent => {
   switch (chunk.type) {
     case "text":
@@ -279,6 +291,10 @@ const normalizedStream = (
             _tag: "Observation",
             delta: { responseStarted: true },
           };
+        }
+        if (chunk.type === "activity_heartbeat") {
+          yield { _tag: "ActivityHeartbeat" };
+          continue;
         }
         yield { _tag: "Canonical", event: toCanonical(chunk) };
       }

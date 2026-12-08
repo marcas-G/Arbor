@@ -12,7 +12,8 @@ import type {
   LeaseRecord,
   RuntimeSafetyGateService,
 } from "@arbor/ports";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
+import { evictExecutionSafetyState } from "../runtime-safety.js";
 import {
   type ExecutionLeaseQualificationProbe,
   leaseRenewalLoop,
@@ -70,8 +71,24 @@ export const driveWithLease = (
         lease.generation,
         renewIntervalMs,
         leaseQualificationProbe,
+      ).pipe(
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            stopController.abort();
+          }),
+        ),
       ),
     ).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (Exit.isFailure(exit)) {
+            stopController.abort();
+          }
+          if (Exit.isFailure(exit) || exit.value._tag !== "ApprovalRequired") {
+            evictExecutionSafetyState(safety, executionId);
+          }
+        }),
+      ),
       Effect.catchTag(
         "ExecutionDriverOwnershipLost",
         (lost: ExecutionDriverOwnershipLost) =>

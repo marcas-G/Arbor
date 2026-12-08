@@ -17,8 +17,10 @@ import type {
   TransactionScope,
   VerificationRepositoryService,
   WorkRepositoryService,
+  WorkspaceRepositoryError,
   WorkspaceRepositoryService,
 } from "@arbor/ports";
+import { TransactionPort } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
 import type { CommandHandler } from "../gateway.js";
@@ -87,6 +89,19 @@ export interface AcceptWorkOutcomeDependencies {
     "insert" | "findByWorkRevision"
   >;
   readonly changesetMerge?: ChangesetMergePort;
+  readonly buildChildChangeset?: (input: {
+    readonly childWorkspaceId: WorkspaceId;
+    readonly parentWorkspaceId: WorkspaceId;
+  }) => Effect.Effect<
+    ChangesetDeliverable | undefined,
+    WorkspaceRepositoryError,
+    TransactionScope
+  >;
+}
+
+interface PreparedChildChangeset {
+  readonly _tag: "PreparedChildChangeset";
+  readonly changeset: ChangesetDeliverable | undefined;
 }
 
 export const makeAcceptWorkOutcomeHandler = (
@@ -106,7 +121,90 @@ export const makeAcceptWorkOutcomeHandler = (
       authority.verificationId === payload.verificationId,
   },
   stopAdmission: { _tag: "NormalExecutionMutation" },
-  execute: (envelope, context) =>
+  prepare: (envelope) =>
+    Effect.gen(function* () {
+      const payload = envelope.payload;
+      if (
+        payload.changeset !== undefined ||
+        dependencies.buildChildChangeset === undefined ||
+        dependencies.workspaces === undefined
+      ) {
+        return undefined;
+      }
+      const txOpt = yield* Effect.serviceOption(TransactionPort);
+      if (Option.isNone(txOpt)) {
+        return undefined;
+      }
+      const childWorkspaceRepo = dependencies.workspaces;
+      const buildChildChangeset = dependencies.buildChildChangeset;
+      const targetPair = yield* txOpt.value.transact(
+        Effect.gen(function* () {
+          const existing = yield* dependencies.works.findById(payload.workId);
+          if (Option.isNone(existing) || existing.value.lifecycle !== "Open") {
+            return undefined;
+          }
+          const work = existing.value;
+          const verificationOption = yield* dependencies.verifications.findById(
+            payload.verificationId,
+          );
+          if (Option.isNone(verificationOption)) {
+            return undefined;
+          }
+          const verification = verificationOption.value;
+          if (
+            verification.workId !== payload.workId ||
+            verification.targetWorkRevision !== payload.targetWorkRevision ||
+            payload.targetWorkRevision !== work.revision ||
+            verification.state.status !== "Concluded" ||
+            verification.state.verdict !== "Pass"
+          ) {
+            return undefined;
+          }
+          const prior = yield* dependencies.acceptances.findByWorkRevision(
+            payload.workId,
+            payload.targetWorkRevision,
+          );
+          if (Option.isSome(prior)) {
+            return undefined;
+          }
+          const workspaceOption = yield* childWorkspaceRepo.findById(
+            work.workspaceId,
+          );
+          if (
+            Option.isNone(workspaceOption) ||
+            workspaceOption.value.parentWorkspaceId === null
+          ) {
+            return undefined;
+          }
+          const completed = completeWork(work, verification, {
+            acceptanceId: payload.acceptanceId,
+            workId: payload.workId,
+            targetWorkRevision: payload.targetWorkRevision,
+            verificationId: payload.verificationId,
+            actor: envelope.actor,
+            acceptedAt: envelope.issuedAt,
+          });
+          if (!completed.ok) {
+            return undefined;
+          }
+          return {
+            childWorkspaceId: workspaceOption.value.workspaceId,
+            parentWorkspaceId: workspaceOption.value.parentWorkspaceId,
+          };
+        }),
+      );
+      if (targetPair === undefined) {
+        return undefined;
+      }
+      const changeset = yield* txOpt.value.transact(
+        buildChildChangeset(targetPair),
+      );
+      return {
+        _tag: "PreparedChildChangeset",
+        changeset,
+      } satisfies PreparedChildChangeset;
+    }),
+  execute: (envelope, context, prepared) =>
     Effect.gen(function* () {
       const payload = envelope.payload;
       const existing = yield* dependencies.works.findById(payload.workId);
@@ -181,75 +279,6 @@ export const makeAcceptWorkOutcomeHandler = (
         });
       }
 
-      // v2.0 domains/01 §3.2: Child Workspace changeset scope guard + atomic merge.
-      let changesetMerged: boolean | undefined;
-      if (
-        Option.isSome(workspaceOption) &&
-        workspaceOption.value.parentWorkspaceId !== null &&
-        payload.changeset !== undefined
-      ) {
-        const workspace = workspaceOption.value;
-        const parentWorkspaceId = workspace.parentWorkspaceId;
-        if (parentWorkspaceId === null) {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason: "Root Workspace cannot merge a child changeset",
-          });
-        }
-        const scopeMatches =
-          payload.changeset.withinResponsibilityScope &&
-          (workspace.responsibilityScope === undefined ||
-            isWithinResponsibilityScope(
-              payload.changeset.changedPaths,
-              workspace.responsibilityScope,
-            ));
-        if (!scopeMatches && payload.allowOutOfScopeIntegration !== true) {
-          return commandErr({
-            _tag: "AuthorityDenied",
-            reason:
-              "Child changeset modifies paths outside ResponsibilityScope; explicit allowOutOfScopeIntegration: true governance confirmation required",
-          });
-        }
-        if (
-          !scopeMatches &&
-          payload.allowOutOfScopeIntegration === true &&
-          !isHumanOriginatedPrincipal(context.principal) &&
-          dependencies.workspaces !== undefined
-        ) {
-          const parentOption =
-            yield* dependencies.workspaces.findById(parentWorkspaceId);
-          if (
-            Option.isSome(parentOption) &&
-            parentOption.value.responsibilityScope !== undefined &&
-            !isWithinResponsibilityScope(
-              payload.changeset.changedPaths,
-              parentOption.value.responsibilityScope,
-            )
-          ) {
-            return commandErr({
-              _tag: "AuthorityDenied",
-              reason:
-                "Parent Workspace cannot approve out-of-scope Child changes exceeding Parent's own ResponsibilityScope ceiling",
-            });
-          }
-        }
-        if (dependencies.changesetMerge !== undefined) {
-          const mergeOutcome =
-            yield* dependencies.changesetMerge.applyChangeset({
-              childWorkspaceId: workspace.workspaceId,
-              parentWorkspaceId,
-              changeset: payload.changeset,
-            });
-          if (mergeOutcome._tag === "Conflict") {
-            return commandErr({
-              _tag: "AuthorityDenied",
-              reason: `ChangesetMergeConflict: ${mergeOutcome.reason} (${mergeOutcome.conflictedPaths.join(", ")})`,
-            });
-          }
-          changesetMerged = true;
-        }
-      }
-
       const acceptanceRecord = {
         acceptanceId: payload.acceptanceId,
         workId: payload.workId,
@@ -261,6 +290,102 @@ export const makeAcceptWorkOutcomeHandler = (
       const completed = completeWork(work, verification, acceptanceRecord);
       if (!completed.ok) {
         return commandErr(completed.error);
+      }
+
+      // v2.0 domains/01 §3.2: Child Workspace changeset scope guard + atomic merge
+      // runs ONLY after completeWork invariants succeed so rejected acceptances
+      // never mutate the parent workspace on disk.
+      let changesetMerged: boolean | undefined;
+      if (
+        Option.isSome(workspaceOption) &&
+        workspaceOption.value.parentWorkspaceId !== null
+      ) {
+        const workspace = workspaceOption.value;
+        const parentWorkspaceId = workspace.parentWorkspaceId;
+        if (parentWorkspaceId === null) {
+          return commandErr({
+            _tag: "AuthorityDenied",
+            reason: "Root Workspace cannot merge a child changeset",
+          });
+        }
+        const preparedChangeset = prepared as
+          | PreparedChildChangeset
+          | undefined;
+        const effectiveChangeset =
+          payload.changeset ??
+          (preparedChangeset?._tag === "PreparedChildChangeset"
+            ? preparedChangeset.changeset
+            : dependencies.buildChildChangeset !== undefined
+              ? yield* dependencies.buildChildChangeset({
+                  childWorkspaceId: workspace.workspaceId,
+                  parentWorkspaceId,
+                })
+              : undefined);
+        if (
+          effectiveChangeset === undefined &&
+          workspace.isolationRoot !== undefined &&
+          (dependencies.buildChildChangeset !== undefined ||
+            dependencies.changesetMerge !== undefined)
+        ) {
+          return commandErr({
+            _tag: "AuthorityDenied",
+            reason:
+              "Isolated Child Workspace acceptance requires a resolvable changeset",
+          });
+        }
+        if (effectiveChangeset !== undefined) {
+          const scopeMatches =
+            effectiveChangeset.withinResponsibilityScope &&
+            (workspace.responsibilityScope === undefined ||
+              isWithinResponsibilityScope(
+                effectiveChangeset.changedPaths,
+                workspace.responsibilityScope,
+              ));
+          if (!scopeMatches && payload.allowOutOfScopeIntegration !== true) {
+            return commandErr({
+              _tag: "AuthorityDenied",
+              reason:
+                "Child changeset modifies paths outside ResponsibilityScope; explicit allowOutOfScopeIntegration: true governance confirmation required",
+            });
+          }
+          if (
+            !scopeMatches &&
+            payload.allowOutOfScopeIntegration === true &&
+            dependencies.workspaces !== undefined
+          ) {
+            const parentOption =
+              yield* dependencies.workspaces.findById(parentWorkspaceId);
+            if (
+              Option.isSome(parentOption) &&
+              parentOption.value.responsibilityScope !== undefined &&
+              !isWithinResponsibilityScope(
+                effectiveChangeset.changedPaths,
+                parentOption.value.responsibilityScope,
+              )
+            ) {
+              return commandErr({
+                _tag: "AuthorityDenied",
+                reason:
+                  "Parent Workspace cannot approve out-of-scope Child changes exceeding Parent's own ResponsibilityScope ceiling",
+              });
+            }
+          }
+          if (dependencies.changesetMerge !== undefined) {
+            const mergeOutcome =
+              yield* dependencies.changesetMerge.applyChangeset({
+                childWorkspaceId: workspace.workspaceId,
+                parentWorkspaceId,
+                changeset: effectiveChangeset,
+              });
+            if (mergeOutcome._tag === "Conflict") {
+              return commandErr({
+                _tag: "AuthorityDenied",
+                reason: `ChangesetMergeConflict: ${mergeOutcome.reason} (${mergeOutcome.conflictedPaths.join(", ")})`,
+              });
+            }
+            changesetMerged = true;
+          }
+        }
       }
 
       yield* dependencies.acceptances.insert(

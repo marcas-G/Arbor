@@ -16,6 +16,11 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import {
+  chunkSqlParams,
+  getCachedTableColumns,
+  hasCachedTableColumn,
+} from "./client.js";
 import { repositoryFailure } from "./repository-error.js";
 import {
   buildWorkFrontierFilters,
@@ -39,24 +44,15 @@ export const SessionRepositoryLive: Layer.Layer<
     const failure = repositoryFailure("SessionRepository", "session");
     const run = <A>(effect: Effect.Effect<A, SqlError>) =>
       effect.pipe(Effect.mapError(failure));
-    const hasTimelineColumns = Effect.gen(function* () {
-      const columns = yield* run(
-        sql.unsafe<{ name: string }>("PRAGMA table_info(session_entries)"),
-      );
-      return columns.some((column) => column.name === "item_type");
-    });
-    const hasExecutionEpisodeColumns = Effect.gen(function* () {
-      const columns = yield* run(
-        sql.unsafe<{ name: string }>("PRAGMA table_info(executions)"),
-      );
-      return columns.some((column) => column.name === "episode_kind");
-    });
-    const hasCausalBindingColumn = Effect.gen(function* () {
-      const columns = yield* run(
-        sql.unsafe<{ name: string }>("PRAGMA table_info(session_entries)"),
-      );
-      return columns.some((column) => column.name === "causal_binding_json");
-    });
+    const hasTimelineColumns = run(
+      hasCachedTableColumn(sql, "session_entries", "item_type"),
+    );
+    const hasExecutionEpisodeColumns = run(
+      hasCachedTableColumn(sql, "executions", "episode_kind"),
+    );
+    const hasCausalBindingColumn = run(
+      hasCachedTableColumn(sql, "session_entries", "causal_binding_json"),
+    );
     const checkFence = (fence: SessionWriteFence) =>
       Effect.gen(function* () {
         const fenceNow = yield* clock.now();
@@ -583,14 +579,10 @@ export const SessionRepositoryLive: Layer.Layer<
         Effect.gen(function* () {
           yield* TransactionScope;
           const columns = yield* run(
-            sql.unsafe<{ name: string }>("PRAGMA table_info(session_entries)"),
+            getCachedTableColumns(sql, "session_entries"),
           );
-          const hasSources = columns.some(
-            (column) => column.name === "source_kind",
-          );
-          const hasTimeline = columns.some(
-            (column) => column.name === "item_type",
-          );
+          const hasSources = columns.has("source_kind");
+          const hasTimeline = columns.has("item_type");
           const selection = hasSources
             ? "session_id, sequence, entry_kind, payload_json, created_at, source_kind, source_ref, content_hash"
             : "session_id, sequence, entry_kind, payload_json, created_at, NULL AS source_kind, NULL AS source_ref, NULL AS content_hash";
@@ -656,48 +648,86 @@ export const SessionRepositoryLive: Layer.Layer<
               : [checkpointEntry, ...frontier];
           if (recent.length === 0) return withCheckpoint(recent);
           let causalFloor = recent[0]?.sequence ?? checkpointFloor;
-          let closed = recent;
-          while (closed.length > 0) {
-            const resultRefs = closed.flatMap((entry) => {
-              if (
-                entry.entryKind !== "Observation" ||
-                typeof entry.payload !== "object" ||
-                entry.payload === null
-              ) {
-                return [];
+          let closed: ReadonlyArray<SessionEntryRecord> = recent;
+          let frontierBatch: ReadonlyArray<SessionEntryRecord> = recent;
+          const presentCallRefs = new Set<string>();
+          const checkedCallRefs = new Set<string>();
+          const collectRefs = (entries: ReadonlyArray<SessionEntryRecord>) => {
+            const resultRefs: Array<string> = [];
+            for (const entry of entries) {
+              if (typeof entry.payload !== "object" || entry.payload === null) {
+                continue;
               }
               const payload = entry.payload as {
                 readonly _tag?: unknown;
                 readonly callRef?: unknown;
               };
-              return (payload._tag === "ToolResult" ||
-                payload._tag === "ControlResult") &&
-                typeof payload.callRef === "string"
-                ? [payload.callRef]
-                : [];
-            });
+              if (typeof payload.callRef !== "string") continue;
+              if (payload._tag === "ToolCall") {
+                presentCallRefs.add(payload.callRef);
+              } else if (
+                entry.entryKind === "Observation" &&
+                (payload._tag === "ToolResult" ||
+                  payload._tag === "ControlResult")
+              ) {
+                resultRefs.push(payload.callRef);
+              }
+            }
+            return resultRefs;
+          };
+          while (closed.length > 0) {
+            const batchResultRefs = collectRefs(frontierBatch);
+            const unresolvedRefs = Array.from(new Set(batchResultRefs)).filter(
+              (ref) => !presentCallRefs.has(ref) && !checkedCallRefs.has(ref),
+            );
+            if (unresolvedRefs.length === 0) {
+              return withCheckpoint(closed);
+            }
+            for (const ref of unresolvedRefs) {
+              checkedCallRefs.add(ref);
+            }
             let expandedFloor = causalFloor;
-            for (const callRef of new Set(resultRefs)) {
-              const callRows = yield* run(
-                sql.unsafe<{ sequence: number }>(
-                  `SELECT sequence FROM session_entries WHERE session_id = ? AND sequence ${checkpointEntry === undefined ? ">=" : ">"} ? AND item_type = 'ToolCall' AND json_extract(payload_json, '$.callRef') = ? ORDER BY sequence DESC LIMIT 1`,
-                  [sessionId, checkpointFloor, callRef],
-                ),
-              );
-              const callSequence = callRows[0]?.sequence;
-              if (callSequence !== undefined) {
-                expandedFloor = Math.min(expandedFloor, Number(callSequence));
+            if (hasTimeline) {
+              const floorOperator = checkpointEntry === undefined ? ">=" : ">";
+              for (const chunk of chunkSqlParams(unresolvedRefs)) {
+                const placeholders = chunk.map(() => "?").join(",");
+                const callRows = yield* run(
+                  sql.unsafe<{
+                    readonly call_ref: string;
+                    readonly sequence: number;
+                  }>(
+                    `SELECT json_extract(payload_json, '$.callRef') AS call_ref,
+                            MAX(sequence) AS sequence
+                       FROM session_entries
+                      WHERE session_id = ?
+                        AND sequence ${floorOperator} ?
+                        AND item_type = 'ToolCall'
+                        AND json_extract(payload_json, '$.callRef') IN (${placeholders})
+                      GROUP BY call_ref`,
+                    [sessionId, checkpointFloor, ...chunk],
+                  ),
+                );
+                for (const callRow of callRows) {
+                  if (callRow.sequence !== undefined) {
+                    expandedFloor = Math.min(
+                      expandedFloor,
+                      Number(callRow.sequence),
+                    );
+                  }
+                }
               }
             }
             if (expandedFloor >= causalFloor) return withCheckpoint(closed);
-            causalFloor = expandedFloor;
-            const closedRows = yield* run(
+            const prefixRows = yield* run(
               sql.unsafe<SessionEntryRow>(
-                `SELECT ${selection} FROM session_entries WHERE session_id = ? AND sequence >= ? ORDER BY sequence`,
-                [sessionId, causalFloor],
+                `SELECT ${selection} FROM session_entries WHERE session_id = ? AND sequence >= ? AND sequence < ? ORDER BY sequence`,
+                [sessionId, expandedFloor, causalFloor],
               ),
             );
-            closed = closedRows.map(toSessionEntry);
+            const prefixEntries = prefixRows.map(toSessionEntry);
+            causalFloor = expandedFloor;
+            frontierBatch = prefixEntries;
+            closed = [...prefixEntries, ...closed];
           }
           return withCheckpoint(closed);
         }),

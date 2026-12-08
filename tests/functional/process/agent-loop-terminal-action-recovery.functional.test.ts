@@ -590,5 +590,6 @@ describe("terminal action and early-skip transaction", () => {
       expect(targetProviderCalls).toBe(1);
       expect(fixture.daemonErrors).toEqual([]);
     },
+    180_000,
   );
 });

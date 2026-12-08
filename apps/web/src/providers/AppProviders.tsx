@@ -34,6 +34,7 @@ import {
 import {
   connectInvalidation,
   type InvalidationConnection,
+  type InvalidationScope,
 } from "../data/invalidation.js";
 import { SessionProvider, useSession } from "../session/SessionContext.js";
 
@@ -272,17 +273,32 @@ function WSInvalidationProvider({
       disconnected: false,
       reconnecting: false,
     }));
+    let lastRecoveryAt = 0;
     const channel = connectInvalidation(
       wsUrl(),
       {
         onOpen: () => {
           void client.invalidateQueries({ queryKey: ["view"] });
+          void client.invalidateQueries({
+            queryKey: ["workspace-clarifications"],
+          });
           setFreshnessState((previous) => ({
             ...previous,
             state: "fresh",
             disconnected: false,
             reconnecting: false,
           }));
+        },
+        onRecover: () => {
+          const now = Date.now();
+          if (now - lastRecoveryAt < 1000) {
+            return;
+          }
+          lastRecoveryAt = now;
+          void client.invalidateQueries({ queryKey: ["view"] });
+          void client.invalidateQueries({
+            queryKey: ["workspace-clarifications"],
+          });
         },
         onClose: () => {
           setFreshnessState((previous) => ({
@@ -300,16 +316,76 @@ function WSInvalidationProvider({
           }));
         },
         onUnauthenticated: session.reportUnauthenticated,
-        onInvalidate: (view: ViewId, watermark: number) => {
+        onInvalidate: (
+          view: ViewId,
+          watermark: number,
+          scope?: InvalidationScope,
+        ) => {
+          if (
+            scope?.projectId !== undefined &&
+            scope.projectId !== session.projectId
+          ) {
+            return;
+          }
           setFreshnessState({
             state: "fresh",
             lastWatermark: watermark,
             disconnected: false,
             reconnecting: false,
           });
+          const targetWorkspaceId = scope?.workspaceId;
+          const targetProjectId = scope?.projectId;
           void client.invalidateQueries({
             queryKey: ["view", view],
+            ...(targetWorkspaceId !== undefined
+              ? {
+                  predicate: (query) =>
+                    query.queryKey.some((part) => {
+                      if (part === targetWorkspaceId) return true;
+                      if (typeof part === "object" && part !== null) {
+                        return (
+                          (part as { readonly workspaceId?: unknown })
+                            .workspaceId === targetWorkspaceId
+                        );
+                      }
+                      return false;
+                    }),
+                }
+              : targetProjectId !== undefined
+                ? {
+                    predicate: (query) => {
+                      let hasProjectField = false;
+                      for (const part of query.queryKey) {
+                        if (part === targetProjectId) return true;
+                        if (typeof part === "object" && part !== null) {
+                          const rec = part as { readonly projectId?: unknown };
+                          if (rec.projectId !== undefined) {
+                            hasProjectField = true;
+                            if (rec.projectId === targetProjectId) {
+                              return true;
+                            }
+                          }
+                        }
+                      }
+                      return !hasProjectField;
+                    },
+                  }
+                : {}),
           });
+          if (
+            view === "inbox-view" ||
+            view === "attention" ||
+            view === "current-work" ||
+            view === "workspace-detail" ||
+            view === "transcript"
+          ) {
+            void client.invalidateQueries({
+              queryKey:
+                targetWorkspaceId !== undefined
+                  ? ["workspace-clarifications", targetWorkspaceId]
+                  : ["workspace-clarifications"],
+            });
+          }
         },
       },
       {

@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundProcessDto } from "@arbor/api-contracts";
-import type { SandboxProcessRunner } from "@arbor/ports";
-import { Effect } from "effect";
+import type {
+  SandboxProcessRunner,
+  SandboxProcessRunnerOutcome,
+} from "@arbor/ports";
+import { Effect, Exit, Fiber } from "effect";
 
 /**
  * Managed Background Process & Interactive Terminal registry (Issue 216).
@@ -22,9 +25,11 @@ interface TrackedProcessEntry {
   readonly startedAt: string;
   endedAt: string | null;
   outputTail: string;
+  readonly abortController: AbortController;
 }
 
 const MAX_OUTPUT_TAIL_CHARS = 16_000;
+const MAX_RETAINED_FINISHED_PER_WORKSPACE = 100;
 
 const appendTail = (current: string, chunk: string): string => {
   const combined = current + chunk;
@@ -51,6 +56,7 @@ export interface WorkspaceBackgroundProcessManager {
     readonly stderr: string;
     readonly truncated: boolean;
     readonly background: boolean;
+    readonly unavailable?: boolean;
   }>;
   readonly stopProcess: (
     workspaceId: string,
@@ -62,6 +68,18 @@ export interface WorkspaceBackgroundProcessManager {
 export const makeWorkspaceBackgroundProcessManager =
   (): WorkspaceBackgroundProcessManager => {
     const entries = new Map<string, TrackedProcessEntry>();
+
+    const pruneFinishedForWorkspace = (workspaceId: string): void => {
+      const finished = [...entries.values()]
+        .filter((e) => e.workspaceId === workspaceId && e.status !== "running")
+        .sort((a, b) =>
+          (a.endedAt ?? a.startedAt).localeCompare(b.endedAt ?? b.startedAt),
+        );
+      while (finished.length > MAX_RETAINED_FINISHED_PER_WORKSPACE) {
+        const oldest = finished.shift();
+        if (oldest !== undefined) entries.delete(oldest.processId);
+      }
+    };
 
     const toDto = (entry: TrackedProcessEntry): BackgroundProcessDto => ({
       processId: entry.processId,
@@ -85,6 +103,7 @@ export const makeWorkspaceBackgroundProcessManager =
       runCommand: async (input) => {
         const processId = `proc_${randomUUID().slice(0, 12)}`;
         const cwd = input.cwd?.trim() || ".";
+        const abortController = new AbortController();
         const entry: TrackedProcessEntry = {
           processId,
           workspaceId: input.workspaceId,
@@ -95,6 +114,7 @@ export const makeWorkspaceBackgroundProcessManager =
           startedAt: new Date().toISOString(),
           endedAt: null,
           outputTail: "",
+          abortController,
         };
         entries.set(processId, entry);
 
@@ -112,10 +132,11 @@ export const makeWorkspaceBackgroundProcessManager =
             stderr: msg,
             truncated: false,
             background: input.background === true,
+            unavailable: true,
           };
         }
 
-        const executePromise = Effect.runPromise(
+        const fiber = Effect.runFork(
           input.runner({
             executable: "/bin/sh",
             args: ["-c", input.command],
@@ -124,6 +145,24 @@ export const makeWorkspaceBackgroundProcessManager =
             requestedTimeoutMs: input.timeoutMs ?? 30_000,
           }),
         );
+        const onAbort = () => {
+          void Effect.runPromise(Fiber.interrupt(fiber)).catch(() => undefined);
+        };
+        abortController.signal.addEventListener("abort", onAbort, {
+          once: true,
+        });
+
+        const executePromise: Promise<SandboxProcessRunnerOutcome> =
+          Effect.runPromise(Fiber.await(fiber)).then((exit) => {
+            abortController.signal.removeEventListener("abort", onAbort);
+            if (Exit.isSuccess(exit)) {
+              return exit.value;
+            }
+            return {
+              _tag: "Rejected" as const,
+              failureCode: "ExecutionBindingMismatch" as const,
+            };
+          });
 
         if (input.background === true) {
           void executePromise
@@ -138,12 +177,13 @@ export const makeWorkspaceBackgroundProcessManager =
                   [outcome.stdout, outcome.stderr].filter(Boolean).join("\n"),
                 );
               } else {
-                entry.exitCode = 1;
+                entry.exitCode = 126;
                 entry.outputTail = appendTail(
                   entry.outputTail,
                   `Process ${outcome._tag}`,
                 );
               }
+              pruneFinishedForWorkspace(input.workspaceId);
             })
             .catch((error) => {
               if (entry.status === "stopped") return;
@@ -167,8 +207,21 @@ export const makeWorkspaceBackgroundProcessManager =
         }
 
         const outcome = await executePromise;
-        entry.status = "exited";
-        entry.endedAt = new Date().toISOString();
+        if ((entry.status as TrackedProcessEntry["status"]) !== "stopped") {
+          entry.status = "exited";
+          entry.endedAt = new Date().toISOString();
+        }
+        pruneFinishedForWorkspace(input.workspaceId);
+        if ((entry.status as TrackedProcessEntry["status"]) === "stopped") {
+          return {
+            processId,
+            exitCode: 143,
+            stdout: "",
+            stderr: "Process stopped",
+            truncated: false,
+            background: false,
+          };
+        }
         if (outcome._tag === "Completed") {
           entry.exitCode = outcome.exitCode;
           entry.outputTail = appendTail(
@@ -184,16 +237,17 @@ export const makeWorkspaceBackgroundProcessManager =
             background: false,
           };
         }
-        const errMsg = `Sandbox process did not complete (${outcome._tag})`;
-        entry.exitCode = 1;
+        const errMsg = `Sandbox process unavailable or rejected (${outcome._tag})`;
+        entry.exitCode = 126;
         entry.outputTail = appendTail(entry.outputTail, errMsg);
         return {
           processId,
-          exitCode: 1,
+          exitCode: 126,
           stdout: "",
           stderr: errMsg,
           truncated: false,
           background: false,
+          unavailable: true,
         };
       },
 
@@ -205,6 +259,7 @@ export const makeWorkspaceBackgroundProcessManager =
         if (entry.status === "running") {
           entry.status = "stopped";
           entry.endedAt = new Date().toISOString();
+          entry.abortController.abort();
         }
         return toDto(entry);
       },
@@ -216,6 +271,7 @@ export const makeWorkspaceBackgroundProcessManager =
           if (entry.workspaceId === workspaceId && entry.status === "running") {
             entry.status = "stopped";
             entry.endedAt = now;
+            entry.abortController.abort();
             count += 1;
           }
         }

@@ -29,11 +29,12 @@ import {
   FINGERPRINT_ALGORITHM_VERSION,
   semanticRequestFingerprint,
 } from "./fingerprint.js";
-import {
-  CommandGateway,
-  type CommandGatewayError,
-  type GatewayEnvelope,
+import type {
+  CommandGatewayError,
+  CommandOutcome,
+  GatewayEnvelope,
 } from "./gateway-contracts.js";
+import { CommandGateway } from "./gateway-contracts.js";
 import { projectAdmissionOf } from "./project-admission.js";
 import type { CommandRejection } from "./rejection.js";
 
@@ -42,6 +43,49 @@ export * from "./command-receipt.js";
 export * from "./fence-stop.js";
 export * from "./gateway-contracts.js";
 export * from "./project-admission.js";
+
+const postCommitEffects = new WeakMap<
+  CommandOutcome<unknown>,
+  Effect.Effect<void, never, never>
+>();
+
+export const withPostCommitEffect = <R>(
+  outcome: CommandOutcome<R>,
+  afterCommit: Effect.Effect<void, never, never>,
+): CommandOutcome<R> => {
+  postCommitEffects.set(outcome as CommandOutcome<unknown>, afterCommit);
+  return outcome;
+};
+
+export const getPostCommitEffect = <R>(
+  outcome: CommandOutcome<R>,
+): Effect.Effect<void, never, never> | undefined =>
+  postCommitEffects.get(outcome as CommandOutcome<unknown>);
+
+export const runPostCommitEffect = <R>(
+  outcome: CommandOutcome<R>,
+): Effect.Effect<void, never, never> =>
+  getPostCommitEffect(outcome) ?? Effect.void;
+
+const preparedCompensators = new WeakMap<
+  object,
+  Effect.Effect<void, never, never>
+>();
+
+export const withPreparedCompensation = <T extends object>(
+  prepared: T,
+  compensate: Effect.Effect<void, never, never>,
+): T => {
+  preparedCompensators.set(prepared, compensate);
+  return prepared;
+};
+
+export const getPreparedCompensation = (
+  prepared: unknown,
+): Effect.Effect<void, never, never> | undefined =>
+  typeof prepared === "object" && prepared !== null
+    ? preparedCompensators.get(prepared)
+    : undefined;
 
 /** Process-local crash qualification seam. Product composition leaves it
  * absent; only an explicitly injected test child can pause this transaction. */
@@ -233,7 +277,9 @@ export const makeCommandGatewayLive = (
             );
             if (Option.isNone(advisory)) {
               const preparation = yield* Effect.match(
-                handler.prepare(envelope, context, authority),
+                handler
+                  .prepare(envelope, context, authority)
+                  .pipe(Effect.provideService(TransactionPort, tx)),
                 {
                   onFailure: (error) => ({ _tag: "Failure" as const, error }),
                   onSuccess: (value) => ({ _tag: "Prepared" as const, value }),
@@ -265,7 +311,11 @@ export const makeCommandGatewayLive = (
             }
           }
 
+          const preparedCompensation = getPreparedCompensation(prepared);
+          let postCommitEffect: Effect.Effect<void, never, never> | undefined;
+
           const body = Effect.gen(function* () {
+            postCommitEffect = undefined;
             const existing = yield* store.findResolution(envelope.commandId);
             if (Option.isSome(existing)) {
               return yield* replayStored(existing.value);
@@ -487,6 +537,7 @@ export const makeCommandGatewayLive = (
             if (outcome.value.afterReceipt !== undefined) {
               yield* outcome.value.afterReceipt;
             }
+            postCommitEffect = getPostCommitEffect(outcome.value);
             if (
               qualificationProbe !== undefined &&
               envelope.commandType === "AssignWork" &&
@@ -548,7 +599,10 @@ export const makeCommandGatewayLive = (
             );
           });
 
-          return yield* tx.transact(body).pipe(
+          const runPreparedCompensation = preparedCompensation ?? Effect.void;
+
+          const receipt = yield* tx.transact(body).pipe(
+            Effect.onError(() => runPreparedCompensation),
             Effect.catchTag("TransactionOperationalFailure", (failure) =>
               Effect.gen(function* () {
                 const settledAt = yield* clock.now();
@@ -584,6 +638,14 @@ export const makeCommandGatewayLive = (
               }),
             ),
           );
+
+          if (receipt.resolution._tag !== "Committed") {
+            yield* runPreparedCompensation;
+          } else if (postCommitEffect !== undefined) {
+            yield* postCommitEffect;
+          }
+
+          return receipt;
         }).pipe(Effect.provideService(IdGenerator, idGenerator));
 
       return CommandGateway.of({ execute });

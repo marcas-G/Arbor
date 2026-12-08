@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { RE2JS } from "re2js";
@@ -16,26 +16,60 @@ import {
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+const MAX_GITIGNORE_BYTES = 64 * 1024;
 
-const globToRegExp = (pattern: string): RegExp => {
-  const escaped = pattern
-    .trim()
-    .replace(/[.+^${}()|[\]\\]/gu, "\\$&")
-    .replace(/\*\*/gu, "§§DOUBLESTAR§§")
-    .replace(/\*/gu, "[^/]*")
-    .replace(/§§DOUBLESTAR§§/gu, ".*")
-    .replace(/\?/gu, "[^/]");
-  return new RegExp(`(^|/)${escaped}$`, "u");
+const escapeRe2Literal = (value: string): string =>
+  value.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
+
+const globToRe2Pattern = (
+  pattern: string,
+  options: { readonly matchDirectoryPrefix?: boolean } = {},
+): string => {
+  const trimmed = pattern.trim();
+  let body = "";
+  let i = 0;
+  while (i < trimmed.length) {
+    const ch = trimmed[i] as string;
+    if (ch === "*") {
+      let starCount = 1;
+      while (trimmed[i + starCount] === "*") starCount += 1;
+      if (starCount >= 2 && trimmed[i + starCount] === "/") {
+        body += "(?:.*/)?";
+        i += starCount + 1;
+      } else {
+        body += starCount >= 2 ? ".*" : "[^/]*";
+        i += starCount;
+      }
+      continue;
+    }
+    if (ch === "?") {
+      body += "[^/]";
+      i += 1;
+      continue;
+    }
+    body += "\\^$.|+()[]{}".includes(ch) ? `\\${ch}` : ch;
+    i += 1;
+  }
+  const suffix = options.matchDirectoryPrefix === true ? "($|/)" : "$";
+  return `(^|/)${body}${suffix}`;
+};
+
+const compileLinearGlobMatcher = (
+  pattern: string,
+  options: { readonly matchDirectoryPrefix?: boolean } = {},
+): ((candidate: string) => boolean) => {
+  const compiled = RE2JS.compile(globToRe2Pattern(pattern, options));
+  return (candidate: string) => compiled.matcher(candidate).find();
 };
 
 const loadGitignoreMatchers = (
   rootPath: string | undefined,
-): ReadonlyArray<RegExp> => {
+): ReadonlyArray<(candidate: string) => boolean> => {
   if (rootPath === undefined) return [];
   const ignoreFile = join(rootPath, ".gitignore");
-  if (!existsSync(ignoreFile)) return [];
   try {
-    const raw = readFileSync(ignoreFile, "utf8");
+    const raw = readRegularText(ignoreFile, MAX_GITIGNORE_BYTES);
+    if (raw === undefined) return [];
     return raw
       .split(/\r?\n/u)
       .map((line) => line.trim())
@@ -46,7 +80,16 @@ const loadGitignoreMatchers = (
       .slice(0, 128)
       .map((pattern) => {
         const cleaned = pattern.replace(/^\/+|\/+$/gu, "");
-        return globToRegExp(cleaned.includes("*") ? cleaned : `${cleaned}**`);
+        if (cleaned.length === 0) return () => false;
+        if (!cleaned.includes("*") && !cleaned.includes("?")) {
+          const compiled = RE2JS.compile(
+            `(^|/)${escapeRe2Literal(cleaned)}($|/)`,
+          );
+          return (candidate: string) => compiled.matcher(candidate).find();
+        }
+        return compileLinearGlobMatcher(cleaned, {
+          matchDirectoryPrefix: true,
+        });
       });
   } catch {
     return [];
@@ -91,7 +134,7 @@ export const grepExecutor: ToolExecutor = {
           ? args.includeGlobs
               .filter((g): g is string => typeof g === "string" && g.length > 0)
               .slice(0, 20)
-              .map(globToRegExp)
+              .map((glob) => compileLinearGlobMatcher(glob))
           : [];
         const mountRoot = sandbox.mounts?.find(
           (m) => m.ref === args.target.mount,
@@ -122,13 +165,17 @@ export const grepExecutor: ToolExecutor = {
         const searchFile = (file: WalkedFile): boolean => {
           if (
             includeMatchers.length > 0 &&
-            !includeMatchers.some((re) => re.test(file.mountRelativePath))
+            !includeMatchers.some((matchesGlob) =>
+              matchesGlob(file.mountRelativePath),
+            )
           ) {
             return true;
           }
           if (
             gitignoreMatchers.length > 0 &&
-            gitignoreMatchers.some((re) => re.test(file.mountRelativePath))
+            gitignoreMatchers.some((matchesIgnore) =>
+              matchesIgnore(file.mountRelativePath),
+            )
           ) {
             return true;
           }

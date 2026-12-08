@@ -602,7 +602,7 @@ export const ToolDefinitionStoreLive: Layer.Layer<ToolDefinitionStore> =
  * Composition Root; absent means the catalogued set is the builtins only. */
 export interface ToolCatalogConfig {
   readonly projectId?: ProjectId;
-  readonly webSearchConfigured?: boolean;
+  readonly webSearchConfigured?: boolean | (() => boolean);
   readonly processExecutionMode?: "Disabled" | "NativeOsSupportedOnly";
   /** True only when composition verified the exact release-qualified tuple. */
   readonly nativeOsSupportedTupleAvailable?: boolean;
@@ -644,9 +644,13 @@ export const ToolCatalogPortLive = (
         config.testOnlyAllowTrustedLocalProcessExecution === true ||
         (config.processExecutionMode === "NativeOsSupportedOnly" &&
           config.nativeOsSupportedTupleAvailable === true);
-      const webSearchAvailable = config.webSearchConfigured === true;
-      const releaseTools = (tools: ReadonlyArray<ToolDefinition>) =>
-        tools.filter(
+      const isWebSearchConfigured = (): boolean =>
+        typeof config.webSearchConfigured === "function"
+          ? config.webSearchConfigured() === true
+          : config.webSearchConfigured === true;
+      const releaseTools = (tools: ReadonlyArray<ToolDefinition>) => {
+        const webSearchAvailable = isWebSearchConfigured();
+        return tools.filter(
           (tool) =>
             (shellAvailable || tool.name !== "shell") &&
             (webSearchAvailable || tool.name !== "websearch") &&
@@ -662,6 +666,7 @@ export const ToolCatalogPortLive = (
                 "move",
               ].includes(tool.name)),
         );
+      };
 
       const catalogued = (): Effect.Effect<ReadonlyArray<ToolDefinition>> =>
         Effect.gen(function* () {

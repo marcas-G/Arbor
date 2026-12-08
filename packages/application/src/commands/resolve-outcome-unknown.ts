@@ -1,7 +1,10 @@
 import {
   type ExecutionId,
+  incrementOrdinal,
   isOutcomeUnknownDisposition,
+  isWorkCurrent,
   type OutcomeUnknownDisposition,
+  Revision,
   type WorkId,
 } from "@arbor/domain";
 import type {
@@ -9,7 +12,10 @@ import type {
   ExecutionRepositoryService,
   OutcomeUnknownDispositionStoreService,
   PendingDomainEvent,
+  WorkBlockerStoreService,
   WorkRepositoryService,
+  WorkspaceRepositoryService,
+  WorkWaitStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
@@ -38,6 +44,12 @@ export interface ResolveOutcomeUnknownActionDependencies {
   readonly executions: Pick<ExecutionRepositoryService, "findById">;
   readonly dispositions: Pick<OutcomeUnknownDispositionStoreService, "record"> &
     Partial<Pick<OutcomeUnknownDispositionStoreService, "findByExecution">>;
+  readonly workspaces?: Pick<
+    WorkspaceRepositoryService,
+    "findById" | "clearCurrentWorkIfRevision"
+  >;
+  readonly waits?: Pick<WorkWaitStoreService, "clear">;
+  readonly blockers?: Pick<WorkBlockerStoreService, "supersede">;
   readonly clock: Pick<ClockService, "now">;
 }
 
@@ -175,6 +187,7 @@ export const makeResolveOutcomeUnknownActionHandler = (
       );
 
       let workCancelled = false;
+      let clearedCurrentWork = false;
       if (
         recorded.disposition === "Abandon" &&
         workOpt.value.lifecycle === "Open" &&
@@ -185,6 +198,31 @@ export const makeResolveOutcomeUnknownActionHandler = (
           workOpt.value.revision,
         );
         workCancelled = true;
+        if (dependencies.workspaces !== undefined) {
+          const workspaceOpt = yield* dependencies.workspaces.findById(
+            workOpt.value.workspaceId,
+          );
+          if (
+            Option.isSome(workspaceOpt) &&
+            isWorkCurrent(workOpt.value, workspaceOpt.value.currentWorkId)
+          ) {
+            yield* dependencies.workspaces.clearCurrentWorkIfRevision(
+              workspaceOpt.value.workspaceId,
+              workspaceOpt.value.revision,
+              incrementOrdinal(Revision)(workspaceOpt.value.revision),
+            );
+            clearedCurrentWork = true;
+          }
+        }
+        if (dependencies.waits !== undefined) {
+          yield* dependencies.waits.clear(workOpt.value.workId);
+        }
+        if (dependencies.blockers !== undefined) {
+          yield* dependencies.blockers.supersede(
+            workOpt.value.workId,
+            workOpt.value.revision,
+          );
+        }
       }
 
       const events: PendingDomainEvent[] = [
@@ -221,7 +259,9 @@ export const makeResolveOutcomeUnknownActionHandler = (
           payload: {
             workId: workOpt.value.workId,
             workspaceId: workOpt.value.workspaceId,
+            revision: workOpt.value.revision,
             reason: "OutcomeUnknownAbandoned",
+            clearedCurrentWork,
             executionId: recorded.executionId,
             actionId: recorded.actionId,
             dispositionId: recorded.dispositionId,

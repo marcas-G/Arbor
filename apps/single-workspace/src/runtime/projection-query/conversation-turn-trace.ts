@@ -2,9 +2,10 @@ import type {
   ConversationToolCallTrace,
   ConversationTurnTrace,
 } from "@arbor/api-contracts";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
-import { recordValue } from "./types-and-helpers.js";
+import { chunkSqlParams, recordValue } from "./types-and-helpers.js";
 
 const MAX_REASONING_CHARS = 8_000;
 const MAX_SUMMARY_CHARS = 88;
@@ -208,61 +209,101 @@ export const loadConversationTurnTraces = (
     if (uniqueIds.length === 0) {
       return new Map<string, ConversationTurnTrace>();
     }
-    const placeholders = uniqueIds.map(() => "?").join(",");
 
-    const turnRows = yield* sql.unsafe<{
-      readonly execution_id: string;
-      readonly provider_turn_id: string;
-      readonly started_at: string | null;
-      readonly settled_at: string | null;
-      readonly canonical_event_prefix_json: string | null;
-    }>(
-      `SELECT
-         pt.execution_id,
-         pt.provider_turn_id,
-         pt.started_at,
-         pt.settled_at,
-         (
-           SELECT pa.canonical_event_prefix_json
-           FROM provider_attempts pa
-           WHERE pa.provider_turn_id = pt.provider_turn_id
-             AND pa.outcome = 'Success'
-           ORDER BY pa.attempt_no DESC
-           LIMIT 1
-         ) AS canonical_event_prefix_json
-       FROM provider_turns pt
-       WHERE pt.execution_id IN (${placeholders})
-       ORDER BY pt.created_at ASC, pt.provider_turn_id ASC`,
-      uniqueIds,
-    );
+    const { turnRows, actionRows, invocationRows } =
+      yield* withSerializedSqliteRead(
+        sql,
+        Effect.gen(function* () {
+          const collectedTurns: Array<{
+            readonly execution_id: string;
+            readonly provider_turn_id: string;
+            readonly started_at: string | null;
+            readonly settled_at: string | null;
+            readonly canonical_event_prefix_json: string | null;
+          }> = [];
+          const collectedActions: Array<{
+            readonly execution_id: string;
+            readonly call_ref: string;
+            readonly action_kind: string;
+            readonly state: string;
+          }> = [];
+          const collectedInvocations: Array<{
+            readonly execution_id: string;
+            readonly tool_name: string;
+            readonly arguments_json: string;
+            readonly intent_at: string | null;
+            readonly settled_at: string | null;
+            readonly settlement_kind: string | null;
+          }> = [];
 
-    const actionRows = yield* sql.unsafe<{
-      readonly execution_id: string;
-      readonly call_ref: string;
-      readonly action_kind: string;
-      readonly state: string;
-    }>(
-      `SELECT execution_id, call_ref, action_kind, state
-       FROM agent_loop_step_actions
-       WHERE execution_id IN (${placeholders})
-       ORDER BY logical_step_no ASC, repair_attempt DESC, action_index ASC`,
-      uniqueIds,
-    );
+          for (const chunk of chunkSqlParams(uniqueIds)) {
+            const placeholders = chunk.map(() => "?").join(",");
+            collectedTurns.push(
+              ...(yield* sql.unsafe<{
+                readonly execution_id: string;
+                readonly provider_turn_id: string;
+                readonly started_at: string | null;
+                readonly settled_at: string | null;
+                readonly canonical_event_prefix_json: string | null;
+              }>(
+                `SELECT
+                   pt.execution_id,
+                   pt.provider_turn_id,
+                   pt.started_at,
+                   pt.settled_at,
+                   (
+                     SELECT pa.canonical_event_prefix_json
+                     FROM provider_attempts pa
+                     WHERE pa.provider_turn_id = pt.provider_turn_id
+                       AND pa.outcome = 'Success'
+                     ORDER BY pa.attempt_no DESC
+                     LIMIT 1
+                   ) AS canonical_event_prefix_json
+                 FROM provider_turns pt
+                 WHERE pt.execution_id IN (${placeholders})
+                 ORDER BY pt.created_at ASC, pt.provider_turn_id ASC`,
+                chunk,
+              )),
+            );
+            collectedActions.push(
+              ...(yield* sql.unsafe<{
+                readonly execution_id: string;
+                readonly call_ref: string;
+                readonly action_kind: string;
+                readonly state: string;
+              }>(
+                `SELECT execution_id, call_ref, action_kind, state
+                 FROM agent_loop_step_actions
+                 WHERE execution_id IN (${placeholders})
+                 ORDER BY logical_step_no ASC, repair_attempt DESC, action_index ASC`,
+                chunk,
+              )),
+            );
+            collectedInvocations.push(
+              ...(yield* sql.unsafe<{
+                readonly execution_id: string;
+                readonly tool_name: string;
+                readonly arguments_json: string;
+                readonly intent_at: string | null;
+                readonly settled_at: string | null;
+                readonly settlement_kind: string | null;
+              }>(
+                `SELECT execution_id, tool_name, arguments_json, intent_at, settled_at, settlement_kind
+                 FROM tool_invocations
+                 WHERE execution_id IN (${placeholders})
+                 ORDER BY intent_at ASC, rowid ASC`,
+                chunk,
+              )),
+            );
+          }
 
-    const invocationRows = yield* sql.unsafe<{
-      readonly execution_id: string;
-      readonly tool_name: string;
-      readonly arguments_json: string;
-      readonly intent_at: string | null;
-      readonly settled_at: string | null;
-      readonly settlement_kind: string | null;
-    }>(
-      `SELECT execution_id, tool_name, arguments_json, intent_at, settled_at, settlement_kind
-       FROM tool_invocations
-       WHERE execution_id IN (${placeholders})
-       ORDER BY intent_at ASC, rowid ASC`,
-      uniqueIds,
-    );
+          return {
+            turnRows: collectedTurns,
+            actionRows: collectedActions,
+            invocationRows: collectedInvocations,
+          };
+        }),
+      );
 
     const actionStateByCall = new Map<string, string>();
     for (const action of actionRows) {

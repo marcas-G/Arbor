@@ -399,6 +399,7 @@ export const recoverSettledNativeOverflowCompaction = (
           contextRefs: nativeFrontier.contextRefs,
           inputItems: nativeFrontier.inputItems,
           ...(yield* loadWorkCompactionPinning()),
+          maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
           fence: loopStepFence,
         },
         compactionDependencies,

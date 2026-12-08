@@ -1,15 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
 import type { makeBlobStorePortLive } from "@arbor/blob-local";
-import type { ProjectId } from "@arbor/domain";
 import {
   EnvironmentResolverLocalLive,
   ProjectEnvironmentPortFromResolverLive,
 } from "@arbor/environment-resolver-local";
-import {
-  DEFAULT_MODEL_CATALOG,
-  ModelCapabilityPortLive,
-  resolveModelCatalogEntry,
-} from "@arbor/model-context";
 import {
   AcceptanceRepositoryLive,
   AgentExecutionStateStoreLive,
@@ -74,469 +67,42 @@ import {
   WorkWaitStoreLive,
 } from "@arbor/persistence-sqlite";
 import {
-  BlobStorePort,
   type Clock,
   type IdGenerator,
-  ModelCapabilityPort,
-  type ModelCapabilityPortService,
-  ProviderPort,
-  type ProviderPortService,
-  type ResolvedModelBinding,
   type RuntimeClock,
-  resolvedModelBindingFingerprint,
-  resolveModelBinding,
-  SecretMaterial,
-  SecretStorePort,
-  type SecretStorePortService,
   SkillRegistry,
-  secretRef,
 } from "@arbor/ports";
 import { SandboxPortLive } from "@arbor/sandbox-local";
-import { makeNativePosixSandboxProcessPort } from "@arbor/sandbox-native-posix";
-import { SecretEnvLive } from "@arbor/secret-env";
-import { SecretFileLive } from "@arbor/secret-file";
 import {
   ToolCatalogPortLive,
   ToolDefinitionStoreLive,
 } from "@arbor/tool-runtime";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer } from "effect";
 import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClient";
 import type { RuntimeIdentity } from "../runtime/runtime-info.js";
 import { CurrentSandboxAuthoritySnapshotPortLive } from "../sandbox/current-sandbox-authority-snapshot-port.js";
 import { SandboxAuthoritySnapshotLive } from "../sandbox/sandbox-authority-bundle.js";
-import { probeInstalledLinuxSandbox } from "../sandbox/sandbox-linux-capability.js";
 import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox/sandbox-policy-candidate-boundary-read-port.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
-import {
-  adapterIdForV1ProtocolFamily,
-  isLoopbackHost,
-  type V1ProviderProtocolFamily,
-  v1ProtocolFamilyFromModelRef,
-} from "../settings/provider-adapters-v1.js";
-import {
-  type ArborProviderConfigFile,
-  defaultArborConfigPath,
-  INLINE_SECRET_REF,
-  providerDeploymentOfConfig,
-} from "../settings/provider-config.js";
-import { openNetworkProxyBrokerV2 } from "../transport/network-proxy-broker-v2.js";
-import {
-  type ProviderHotReloadController,
-  type ProviderHotReloadSelection,
-  providerRegistry,
-  type RuntimeLayerInjectionOptions,
-  type SecretStoreConfig,
-  type SingleWorkspaceConfig,
-  selectProviderLayer,
-} from "./config.js";
+import { defaultArborConfigPath } from "../settings/provider-config.js";
+import type { SingleWorkspaceConfig } from "./config.js";
+
+export { makeProviderHotReloadController } from "./provider-hot-reload.js";
+export {
+  buildSecretStoreLayer,
+  resolveProviderSelection,
+  wrapModelCapabilityHotReload,
+} from "./provider-selection.js";
+export {
+  buildNativePosixSandboxPort,
+  createProjectGitCredentialConfig,
+  isAuthorizedGitRemoteOperation,
+} from "./sandbox-git-credentials.js";
 
 export type InfraLayer = Layer.Layer<
   SqlClientService | RuntimeIdentity | Clock | RuntimeClock | IdGenerator,
   unknown
 >;
-
-const buildRawSecretStoreLayer = (
-  secretStore: SecretStoreConfig | undefined,
-): Layer.Layer<SecretStorePort> => {
-  if (secretStore?._tag === "File") {
-    return SecretFileLive({ root: secretStore.root });
-  }
-  if (secretStore?._tag === "Inline") {
-    const material = secretStore.material;
-    return Layer.succeed(SecretStorePort, {
-      resolve: (ref) =>
-        ref === INLINE_SECRET_REF
-          ? Effect.succeed(SecretMaterial.of(material))
-          : Effect.fail({
-              _tag: "SecretNotFound" as const,
-              secretRef: ref,
-            }),
-    });
-  }
-  return SecretEnvLive();
-};
-
-export const buildSecretStoreLayer = (config: SingleWorkspaceConfig) => {
-  const baseLayer = buildRawSecretStoreLayer(config.secretStore);
-  const hotReload = config.providerHotReload;
-  if (hotReload === undefined) return baseLayer;
-  return Layer.provide(
-    Layer.effect(
-      SecretStorePort,
-      Effect.gen(function* () {
-        const initial = yield* SecretStorePort;
-        return SecretStorePort.of({
-          resolve: (ref) =>
-            (hotReload.getSecretStorePort() ?? initial).resolve(ref),
-        });
-      }),
-    ),
-    baseLayer,
-  );
-};
-
-const isKeylessLoopbackDeployment = (
-  endpoint: string | undefined,
-  secretRefValue: unknown,
-): boolean => {
-  if (secretRefValue !== undefined || endpoint === undefined) return false;
-  try {
-    return isLoopbackHost(new URL(endpoint).hostname);
-  } catch {
-    return false;
-  }
-};
-
-export const resolveProviderSelection = (
-  config: SingleWorkspaceConfig,
-  options: RuntimeLayerInjectionOptions,
-) => {
-  let catalog = config.modelCatalog ?? DEFAULT_MODEL_CATALOG;
-  const modelRef = config.modelRef ?? catalog.defaultModelRef;
-  let modelEntry = resolveModelCatalogEntry(catalog, modelRef);
-  if (
-    modelEntry === undefined &&
-    modelRef !== "model-fake" &&
-    modelRef !== "model-testecho"
-  ) {
-    const inferredFamily: V1ProviderProtocolFamily | undefined =
-      config.providerProtocolFamily ?? v1ProtocolFamilyFromModelRef(modelRef);
-    const fallbackAdapterId =
-      inferredFamily !== undefined
-        ? adapterIdForV1ProtocolFamily(inferredFamily)
-        : config.provider !== undefined
-          ? config.provider.adapterId
-          : config.deployment?.endpoint !== undefined
-            ? "provider-openai-responses"
-            : undefined;
-    if (fallbackAdapterId !== undefined) {
-      const base = catalog.entries.find(
-        (entry) => entry.adapterId === fallbackAdapterId,
-      );
-      if (base !== undefined) {
-        const synthesized = {
-          ...base,
-          modelRef,
-          capability: { ...base.capability, modelRef },
-        };
-        catalog = { ...catalog, entries: [...catalog.entries, synthesized] };
-        modelEntry = synthesized;
-      }
-    }
-  }
-  if (modelEntry === undefined) {
-    throw new Error(`model catalog: unknown modelRef "${modelRef}"`);
-  }
-  const modelAdapter = providerRegistry.find(modelEntry.adapterId);
-  if (modelAdapter === undefined) {
-    throw new Error(
-      `provider registry: unknown catalog adapterId "${modelEntry.adapterId}"`,
-    );
-  }
-  if (
-    config.provider !== undefined &&
-    config.provider.adapterId !== modelEntry.adapterId
-  ) {
-    throw new Error(
-      `provider adapter "${config.provider.adapterId}" does not serve modelRef "${modelRef}" (catalog adapter: "${modelEntry.adapterId}")`,
-    );
-  }
-  let deploymentBinding: ResolvedModelBinding | undefined;
-  let keylessLoopback = false;
-  if (config.deployment !== undefined) {
-    keylessLoopback = isKeylessLoopbackDeployment(
-      config.deployment.endpoint,
-      config.deployment.secretRef,
-    );
-    const deploymentForBinding = keylessLoopback
-      ? {
-          ...config.deployment,
-          secretRef: secretRef("arbor:loopback-unauthenticated"),
-        }
-      : config.deployment;
-    const resolved = resolveModelBinding(
-      providerRegistry,
-      catalog,
-      deploymentForBinding,
-    );
-    if ("_tag" in resolved) {
-      throw new Error(
-        `provider deployment resolution failed: ${JSON.stringify(resolved)}`,
-      );
-    }
-    deploymentBinding = resolved;
-    if (deploymentBinding.deployment.modelRef !== modelRef) {
-      throw new Error(
-        `provider deployment "${config.deployment.deploymentId}" serves modelRef "${config.deployment.modelRef}" but the slice selects "${modelRef}"`,
-      );
-    }
-  }
-  const baseProvider =
-    options.providerLayer !== undefined && config.requireRealProvider !== true
-      ? options.providerLayer
-      : deploymentBinding !== undefined
-        ? deploymentBinding.adapter.layerFor(
-            keylessLoopback
-              ? {
-                  ...deploymentBinding.deployment,
-                  transportOverride: { allowUnauthenticated: true },
-                }
-              : deploymentBinding.deployment,
-          )
-        : config.provider !== undefined
-          ? selectProviderLayer(config.provider)
-          : Layer.succeed(ProviderPort, {
-              runTurn: () =>
-                Stream.fail({
-                  _tag: "ProviderFailure" as const,
-                  kind: "RequestRejected" as const,
-                }),
-            });
-  const hotReload = config.providerHotReload;
-  const provider =
-    hotReload !== undefined &&
-    (options.providerLayer === undefined || config.requireRealProvider === true)
-      ? Layer.provide(
-          Layer.effect(
-            ProviderPort,
-            Effect.gen(function* () {
-              const initial = yield* ProviderPort;
-              return ProviderPort.of({
-                runTurn: (turnInput) =>
-                  (hotReload.getProviderPort() ?? initial).runTurn(turnInput),
-              });
-            }),
-          ),
-          baseProvider,
-        )
-      : baseProvider;
-  return {
-    catalog,
-    modelRef,
-    modelAdapter,
-    deploymentBinding,
-    keylessLoopback,
-    provider,
-  };
-};
-
-export const wrapModelCapabilityHotReload = (
-  config: SingleWorkspaceConfig,
-  baseLayer: Layer.Layer<ModelCapabilityPort>,
-): Layer.Layer<ModelCapabilityPort> => {
-  const hotReload = config.providerHotReload;
-  if (hotReload?.getModelCapabilityPort === undefined) return baseLayer;
-  return Layer.provide(
-    Layer.effect(
-      ModelCapabilityPort,
-      Effect.gen(function* () {
-        const initial = yield* ModelCapabilityPort;
-        return ModelCapabilityPort.of({
-          resolve: (request) =>
-            (hotReload.getModelCapabilityPort?.() ?? initial).resolve(request),
-        });
-      }),
-    ),
-    baseLayer,
-  );
-};
-
-export const makeProviderHotReloadController =
-  (): ProviderHotReloadController => {
-    let activeProvider: ProviderPortService | undefined;
-    let activeSecretStore: SecretStorePortService | undefined;
-    let activeCapabilityPort: ModelCapabilityPortService | undefined;
-    let activeSelection: ProviderHotReloadSelection | undefined;
-    return {
-      reloadFromConfigPath: (configPath) => {
-        const targetPath = configPath ?? defaultArborConfigPath();
-        if (!existsSync(targetPath)) {
-          activeProvider = undefined;
-          activeSecretStore = undefined;
-          activeCapabilityPort = undefined;
-          activeSelection = undefined;
-          return false;
-        }
-        try {
-          const parsed = JSON.parse(
-            readFileSync(targetPath, "utf8"),
-          ) as ArborProviderConfigFile;
-          if (
-            typeof parsed !== "object" ||
-            parsed === null ||
-            typeof parsed.provider !== "object" ||
-            parsed.provider === null ||
-            typeof parsed.provider.deploymentId !== "string" ||
-            typeof parsed.provider.modelRef !== "string"
-          ) {
-            return false;
-          }
-          const rawPf: unknown = parsed.provider.protocolFamily;
-          if (
-            rawPf !== undefined &&
-            rawPf !== "openai-responses" &&
-            rawPf !== "anthropic-messages" &&
-            rawPf !== "gemini-generate-content"
-          ) {
-            return false;
-          }
-          const loaded = providerDeploymentOfConfig(parsed);
-          const selection = resolveProviderSelection(
-            {
-              databaseFile: ":memory:",
-              deployment: loaded.deployment,
-              modelRef: loaded.deployment.modelRef,
-              ...(loaded.protocolFamily !== undefined
-                ? { providerProtocolFamily: loaded.protocolFamily }
-                : {}),
-              secretStore: loaded.secretStore,
-              requireRealProvider: true,
-            },
-            {},
-          );
-          const deploymentFingerprint =
-            selection.deploymentBinding === undefined
-              ? undefined
-              : resolvedModelBindingFingerprint(selection.deploymentBinding);
-          activeProvider = Effect.runSync(
-            Effect.provide(
-              Effect.gen(function* () {
-                return yield* ProviderPort;
-              }),
-              selection.provider,
-            ),
-          );
-          activeSecretStore = Effect.runSync(
-            Effect.provide(
-              Effect.gen(function* () {
-                return yield* SecretStorePort;
-              }),
-              buildRawSecretStoreLayer(loaded.secretStore),
-            ),
-          );
-          activeCapabilityPort = Effect.runSync(
-            Effect.provide(
-              Effect.gen(function* () {
-                return yield* ModelCapabilityPort;
-              }),
-              ModelCapabilityPortLive(
-                selection.catalog,
-                selection.deploymentBinding?.deployment.modelRef ??
-                  selection.modelRef,
-                deploymentFingerprint,
-                selection.deploymentBinding?.adapter.profile.capabilityFlags
-                  .supportsContinuation ?? false,
-              ),
-            ),
-          );
-          activeSelection = {
-            catalog: selection.catalog,
-            modelRef: selection.modelRef,
-            protocolFamily: selection.modelAdapter.profile.protocolFamily,
-            providerRef:
-              selection.deploymentBinding?.adapter.adapterId ??
-              selection.modelAdapter.adapterId,
-            deploymentBinding: selection.deploymentBinding,
-            deploymentFingerprint,
-            secretRef: selection.keylessLoopback
-              ? undefined
-              : selection.deploymentBinding?.deployment.secretRef,
-            executionPolicyOverrides:
-              selection.deploymentBinding?.deployment.executionPolicyOverrides,
-          };
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      getProviderPort: () => activeProvider,
-      getSecretStorePort: () => activeSecretStore,
-      getModelCapabilityPort: () => activeCapabilityPort,
-      getActiveSelection: () => activeSelection,
-    };
-  };
-
-export const buildNativePosixSandboxPort = (
-  config: SingleWorkspaceConfig,
-  blobStore: ReturnType<typeof makeBlobStorePortLive>,
-) =>
-  makeNativePosixSandboxProcessPort({
-    networkBrokerFactory: (networkPolicy, protocol = "V2") => {
-      if (protocol !== "V2") {
-        throw new Error("sandbox/network-v1-retired");
-      }
-      const settings = makeExternalServiceSettings({
-        configPath: defaultArborConfigPath(config.databaseFile),
-      });
-      const configured = settings
-        .getExternalServiceDisclosure()
-        .gitCredentials.find((entry) => entry.secretConfigured);
-      const gitCredentials =
-        configured === undefined
-          ? undefined
-          : {
-              projectId: configured.projectId as ProjectId,
-              resolveCredential: async ({
-                projectId,
-                host,
-              }: {
-                readonly projectId: ProjectId;
-                readonly host: string;
-              }) => {
-                const direct = settings.resolveGitCredential(
-                  String(projectId),
-                  host,
-                );
-                if (direct !== undefined) {
-                  return {
-                    username: direct.username ?? "x-access-token",
-                    password: direct.token,
-                  };
-                }
-                const fallback = settings
-                  .getExternalServiceDisclosure()
-                  .gitCredentials.find(
-                    (entry) =>
-                      entry.secretConfigured &&
-                      entry.host.toLowerCase() === host.toLowerCase(),
-                  );
-                const resolved =
-                  fallback === undefined
-                    ? undefined
-                    : settings.resolveGitCredential(fallback.projectId, host);
-                return resolved === undefined
-                  ? null
-                  : {
-                      username: resolved.username ?? "x-access-token",
-                      password: resolved.token,
-                    };
-              },
-            };
-      return openNetworkProxyBrokerV2(
-        networkPolicy,
-        gitCredentials === undefined ? {} : { gitCredentials },
-      );
-    },
-    linuxProbe: () =>
-      probeInstalledLinuxSandbox(config.trustedHostConfigurationSource),
-    readVerificationQualificationEvidence: async (ref) => {
-      const digest = ref.slice("blob:sha256:".length);
-      try {
-        const bytes = await Effect.runPromise(
-          Effect.provide(
-            Effect.gen(function* () {
-              const blobs = yield* BlobStorePort;
-              return yield* blobs.get(digest);
-            }),
-            blobStore,
-          ),
-        );
-        return new TextDecoder().decode(bytes);
-      } catch {
-        return undefined;
-      }
-    },
-  });
 
 export const buildEmptySkillRegistryLayer = () =>
   Layer.succeed(SkillRegistry, {
@@ -597,6 +163,13 @@ export const buildBaseRepositoryLayers = (
       ...(config.projectId !== undefined
         ? { projectId: config.projectId }
         : {}),
+      webSearchConfigured: () =>
+        makeExternalServiceSettings({
+          configPath: defaultArborConfigPath(
+            config.databaseFile,
+            config.explicitConfigPath,
+          ),
+        }).getWebSearchSettings()?.enabled === true,
       processExecutionMode:
         config.processExecutionMode ??
         (nativeOsSupportedTupleAvailable

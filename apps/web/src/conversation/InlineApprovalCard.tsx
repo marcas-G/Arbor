@@ -31,111 +31,19 @@ import {
 import { SessionContext } from "../session/SessionContext.js";
 import { EnumBadge, TimeText } from "../views/shared.js";
 
-export interface TransparentApprovalDetails {
-  readonly command: string;
-  readonly cwd: string | null;
-  readonly targets: ReadonlyArray<string>;
-  readonly maskedSecret: boolean;
-}
+import {
+  extractTransparentApprovalDetails,
+  maskKnownSecrets,
+  type TransparentApprovalDetails,
+} from "./inline-approval-details.js";
 
-const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\b(Bearer\s+)[^\s"'`]+/gi, "$1***"],
-  [/\bsk-[A-Za-z0-9_-]{12,}\b/g, "sk-***"],
-  [/\bgh[pousr]_[A-Za-z0-9]{12,}\b/g, "gh_***"],
-  [/\bgithub_pat_[A-Za-z0-9_]{12,}\b/g, "github_pat_***"],
-  [/\bAIza[0-9A-Za-z_-]{20,}\b/g, "AIza***"],
-  [/(https?:\/\/)([^/\s:@]+):([^/\s@]+)@/gi, "$1$2:***@"],
-  [
-    /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY|AUTH_KEY)[A-Z0-9_]*\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s"'&;]+)/gi,
-    "$1***",
-  ],
-];
+export {
+  extractTransparentApprovalDetails,
+  maskKnownSecrets,
+  type TransparentApprovalDetails,
+};
 
-export function maskKnownSecrets(raw: string): string {
-  let current = raw;
-  for (const [pattern, replacement] of SECRET_PATTERNS) {
-    current = current.replace(pattern, replacement);
-  }
-  return current;
-}
-
-export function extractTransparentApprovalDetails(
-  target: ExecutableApprovalInboxTarget,
-): TransparentApprovalDetails {
-  const extraCommand: unknown = Reflect.get(target, "command");
-  const extraCwd: unknown = Reflect.get(target, "cwd");
-  const extraExternalTargets: unknown = Reflect.get(target, "externalTargets");
-  let rawCommand =
-    typeof extraCommand === "string" && extraCommand.length > 0
-      ? extraCommand
-      : null;
-  let rawCwd =
-    typeof extraCwd === "string" && extraCwd.length > 0 ? extraCwd : null;
-  const collectedTargets = new Set<string>();
-
-  for (const spaceId of target.targetResourceSpaceIds) {
-    const normalized = spaceId.startsWith("network:")
-      ? spaceId.slice("network:".length)
-      : spaceId;
-    if (normalized.length > 0) {
-      collectedTargets.add(maskKnownSecrets(normalized));
-    }
-  }
-  if (Array.isArray(extraExternalTargets)) {
-    for (const entry of extraExternalTargets) {
-      if (typeof entry === "string" && entry.length > 0) {
-        collectedTargets.add(maskKnownSecrets(entry));
-      }
-    }
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(target.validatedArgumentsPreview);
-    if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      !Array.isArray(parsed)
-    ) {
-      const args = parsed as Record<string, unknown>;
-      if (rawCommand === null) {
-        const candidateCmd =
-          args.command ?? args.cmd ?? args.script ?? args.path ?? args.url;
-        if (typeof candidateCmd === "string" && candidateCmd.length > 0) {
-          rawCommand = candidateCmd;
-        } else if (Array.isArray(args.argv)) {
-          rawCommand = args.argv.map(String).join(" ");
-        }
-      }
-      if (rawCwd === null) {
-        const candidateCwd = args.cwd ?? args.workdir ?? args.workingDirectory;
-        if (typeof candidateCwd === "string" && candidateCwd.length > 0) {
-          rawCwd = candidateCwd;
-        }
-      }
-      for (const field of ["destination", "url", "endpoint", "host"]) {
-        const val = args[field];
-        if (typeof val === "string" && val.length > 0) {
-          collectedTargets.add(maskKnownSecrets(val));
-        }
-      }
-    }
-  } catch {
-    // Non-JSON preview strings are rendered directly after secret masking.
-  }
-
-  const unmaskedCommand = rawCommand ?? target.validatedArgumentsPreview;
-  const maskedCommand = maskKnownSecrets(unmaskedCommand);
-  const maskedCwd = rawCwd === null ? null : maskKnownSecrets(rawCwd);
-
-  return {
-    command: maskedCommand,
-    cwd: maskedCwd,
-    targets: [...collectedTargets],
-    maskedSecret:
-      maskedCommand !== unmaskedCommand ||
-      (rawCwd !== null && maskedCwd !== rawCwd),
-  };
-}
+const PERSISTENT_GRANTABLE_CAPABILITIES = new Set(["fs:write", "shell:exec"]);
 
 type PendingApprovalItem =
   | {
@@ -175,12 +83,14 @@ function ProposalDecisionItemCard({
   projectId,
   actor,
   token,
+  onUnauthenticated,
   onSettled,
 }: {
   readonly item: Extract<PendingApprovalItem, { readonly kind: "decision" }>;
   readonly projectId: string;
   readonly actor: string;
   readonly token?: string | undefined;
+  readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
   readonly onSettled: () => void;
 }) {
   const { t } = useI18n();
@@ -220,6 +130,14 @@ function ProposalDecisionItemCard({
     );
     setSubmitting(false);
     if (!res.ok) {
+      if (res.problem.category === "unauthenticated") {
+        pendingStepRef.current = null;
+        onUnauthenticated?.(res.problem);
+        return;
+      }
+      if (res.problem.retryDisposition !== "retryable") {
+        pendingStepRef.current = null;
+      }
       setProblem(res.problem);
       return;
     }
@@ -293,6 +211,7 @@ function ApprovalItemCard({
   workspaceId,
   actor,
   token,
+  onUnauthenticated,
   onSettled,
 }: {
   readonly item: Exclude<PendingApprovalItem, { readonly kind: "decision" }>;
@@ -300,6 +219,7 @@ function ApprovalItemCard({
   readonly workspaceId: string;
   readonly actor: string;
   readonly token?: string | undefined;
+  readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
   readonly onSettled: () => void;
 }) {
   const { locale, t } = useI18n();
@@ -319,10 +239,18 @@ function ApprovalItemCard({
     readonly feedbackReason: string | null;
   } | null>(null);
 
+  const persistentCapability =
+    item.kind === "executable"
+      ? item.target.capabilities.find((cap) =>
+          PERSISTENT_GRANTABLE_CAPABILITIES.has(cap),
+        )
+      : undefined;
+
   const runAction = async (
     mode: "once" | "always" | "reject",
   ): Promise<void> => {
     if (submitting) return;
+    if (mode === "always" && persistentCapability === undefined) return;
     const existing =
       pendingStepRef.current?.mode === mode ? pendingStepRef.current : null;
     const step = existing ?? {
@@ -345,12 +273,10 @@ function ApprovalItemCard({
       step.mode === "always" &&
       !step.grantCommitted &&
       step.grantId !== null &&
-      step.grantCommandId !== null
+      step.grantCommandId !== null &&
+      persistentCapability !== undefined
     ) {
-      const capability =
-        item.kind === "executable"
-          ? (item.target.capabilities[0] ?? item.target.toolName)
-          : "ResolveControlApproval";
+      const capability = persistentCapability;
       const grantRes = await submitCommand(
         buildEnvelope({
           commandType: "GrantPermission",
@@ -370,6 +296,14 @@ function ApprovalItemCard({
       );
       if (!grantRes.ok) {
         setSubmitting(false);
+        if (grantRes.problem.category === "unauthenticated") {
+          pendingStepRef.current = null;
+          onUnauthenticated?.(grantRes.problem);
+          return;
+        }
+        if (grantRes.problem.retryDisposition !== "retryable") {
+          pendingStepRef.current = null;
+        }
         setProblem(grantRes.problem);
         return;
       }
@@ -421,6 +355,14 @@ function ApprovalItemCard({
     );
     setSubmitting(false);
     if (!resolveRes.ok) {
+      if (resolveRes.problem.category === "unauthenticated") {
+        pendingStepRef.current = null;
+        onUnauthenticated?.(resolveRes.problem);
+        return;
+      }
+      if (resolveRes.problem.retryDisposition !== "retryable") {
+        pendingStepRef.current = null;
+      }
       setProblem(resolveRes.problem);
       return;
     }
@@ -449,7 +391,7 @@ function ApprovalItemCard({
           t,
         )
       : null;
-  const locked = submitting || problem !== null;
+  const locked = submitting;
 
   return (
     <section
@@ -587,18 +529,20 @@ function ApprovalItemCard({
             >
               {t("governance.permissionsSelfHeal.inlineApproval.approveOnce")}
             </Button>
-            <Button
-              type="button"
-              variant="quiet"
-              disabled={locked}
-              onClick={() => {
-                void runAction("always");
-              }}
-            >
-              {t(
-                "governance.permissionsSelfHeal.inlineApproval.alwaysAllowWorkspace",
-              )}
-            </Button>
+            {persistentCapability !== undefined ? (
+              <Button
+                type="button"
+                variant="quiet"
+                disabled={locked}
+                onClick={() => {
+                  void runAction("always");
+                }}
+              >
+                {t(
+                  "governance.permissionsSelfHeal.inlineApproval.alwaysAllowWorkspace",
+                )}
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="danger"
@@ -777,8 +721,12 @@ export function InlineApprovalCard({
             projectId={projectId}
             actor={session?.actor ?? "user:local"}
             token={session?.token ?? undefined}
+            onUnauthenticated={session?.reportUnauthenticated}
             onSettled={() => {
               void queryClient?.invalidateQueries({ queryKey: ["view"] });
+              void queryClient?.invalidateQueries({
+                queryKey: ["workspace-permission-mode"],
+              });
             }}
           />
         ) : (
@@ -789,8 +737,12 @@ export function InlineApprovalCard({
             workspaceId={workspaceId}
             actor={session?.actor ?? "user:local"}
             token={session?.token ?? undefined}
+            onUnauthenticated={session?.reportUnauthenticated}
             onSettled={() => {
               void queryClient?.invalidateQueries({ queryKey: ["view"] });
+              void queryClient?.invalidateQueries({
+                queryKey: ["workspace-permission-mode"],
+              });
             }}
           />
         ),

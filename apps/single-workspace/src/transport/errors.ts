@@ -1,6 +1,7 @@
 import type { Problem } from "@arbor/api-contracts";
 import type { ProjectionQueryError } from "@arbor/ports";
 import type { TransportResponse } from "./contracts.js";
+import { currentClientCorrelationId } from "./request-context.js";
 
 /**
  * P12 `10` §2/§8: error presentation uses the frozen `Problem` DTO (DID
@@ -67,7 +68,7 @@ export const makeProblem = (
   code,
   category,
   message: code,
-  correlationId: null,
+  correlationId: currentClientCorrelationId(),
   retryDisposition,
   safeDetails: sanitizeSafeDetails(safeDetails),
 });
@@ -99,14 +100,39 @@ export const statusForCategory = (category: string): number => {
       return 403;
     case "not-found":
       return 404;
+    case "method-not-allowed":
+      return 405;
     case "stale":
+    case "conflict":
       return 409;
+    case "payload-too-large":
+      return 413;
+    case "unsupported-media-type":
+      return 415;
     case "not-implemented":
       return 501;
     default:
       return 503;
   }
 };
+
+export const methodNotAllowedProblem = (
+  allowedMethods: ReadonlyArray<string>,
+): Problem =>
+  makeProblem(
+    "transport/method-not-allowed",
+    "method-not-allowed",
+    "non-retryable",
+    { allowedMethods: [...allowedMethods] },
+  );
+
+export const unsupportedMediaTypeProblem = (contentType: string): Problem =>
+  makeProblem(
+    "transport/unsupported-media-type",
+    "unsupported-media-type",
+    "non-retryable",
+    { contentType },
+  );
 
 export const failureResponse = (
   problem: Problem,

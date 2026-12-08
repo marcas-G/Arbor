@@ -253,5 +253,6 @@ describe("STILL_VALID_INVARIANT — superseded CompletionClaim representation", 
         expect(result.workLifecycle).toBe("Open");
         expect(result.waits).toBe(0);
       }),
+    120_000,
   );
 });

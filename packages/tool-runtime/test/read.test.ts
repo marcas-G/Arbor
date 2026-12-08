@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -121,6 +122,28 @@ describe("read tool", () => {
         expect(parsed.entries).toContain("src/app.py");
         expect(parsed.entries.some((e) => e.startsWith(".venv"))).toBe(false);
         expect(parsed.entries).not.toContain("external-symlink");
+      }),
+  );
+
+  it.effect(
+    "R1.5c: fails fast without hanging when target is a FIFO (O_NONBLOCK + !isFile())",
+    () =>
+      Effect.gen(function* () {
+        if (process.platform !== "linux") return;
+        const fifoRoot = mkdtempSync(join(tmpdir(), "arbor-read-fifo-"));
+        execFileSync("mkfifo", [join(fifoRoot, "pipe.fifo")]);
+        const result = yield* executeFsTool(
+          readExecutor,
+          {
+            toolName: "read",
+            toolVersion: "2",
+            argumentsJson: JSON.stringify({
+              target: { mount: "workspace", path: "pipe.fifo" },
+            }),
+          },
+          fsToolSandbox(fifoRoot, "ReadOnly"),
+        );
+        expect(result.settlement._tag).toBe("ExpectedFailure");
       }),
   );
 });

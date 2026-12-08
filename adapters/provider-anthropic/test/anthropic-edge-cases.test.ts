@@ -6,7 +6,9 @@ import {
   classifyAnthropicFailure,
 } from "../src/index.js";
 
-const baseRequest = (maxOutputTokens: number): PortableModelRequest => ({
+const baseRequest = (
+  maxOutputTokens: number,
+): Extract<PortableModelRequest, { readonly requestVersion: 2 }> => ({
   requestVersion: 2,
   operationKind: "Inference",
   modelRef: "claude-sonnet-4-5",
@@ -173,5 +175,96 @@ describe("BE-P1-13 Anthropic adapter edge cases", () => {
       // drain
     }
     expect(capturedHeaders[1]?.["anthropic-beta"]).toBeUndefined();
+  });
+
+  it("synthesizes Turn-0 user message, maps HTTP 402 to QuotaExceeded, accepts unsigned thinking blocks, and recognizes model_context_window_exceeded", async () => {
+    const turn0 = anthropicRequestBody("claude-sonnet-4-5", {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "model-anthropic",
+      instructions: [
+        { slotId: "sys", authorityRole: "A0", text: "Verify project." },
+      ],
+      inputItems: [],
+      toolDefinitions: [],
+      outputContractRef: "oc-v1",
+      budget: { maxOutputTokens: 1024 },
+      cacheHints: [],
+    });
+    expect(Array.isArray(turn0.messages)).toBe(true);
+    expect((turn0.messages as unknown[]).length).toBe(1);
+    expect(
+      classifyAnthropicFailure(
+        new AnthropicSdkError(402, "insufficient_balance"),
+      ).kind,
+    ).toBe("QuotaExceeded");
+
+    const { readAnthropicSse } = await import("../src/sse.js");
+    const sse = [
+      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":0}}}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}\n\n',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"reasoning step"}}\n\n',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+      'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"model_context_window_exceeded"},"usage":{"output_tokens":1}}\n\n',
+      'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+    ].join("");
+    const chunks: Array<{
+      type: string;
+      text?: string;
+      finishReason?: string;
+    }> = [];
+    const makeUnsignedResponse = () => ({
+      ok: true,
+      status: 200,
+      body: new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(sse));
+          c.close();
+        },
+      }),
+    });
+    const strictIter = readAnthropicSse(makeUnsignedResponse());
+    await expect(
+      (async () => {
+        for await (const _chunk of strictIter) {
+          // drain heartbeats until content_block_stop enforces signature
+        }
+      })(),
+    ).rejects.toMatchObject({
+      safeCode: "thinking-signature-missing",
+    });
+    for await (const chunk of readAnthropicSse(makeUnsignedResponse(), {
+      allowUnsignedThinking: true,
+    })) {
+      chunks.push(
+        chunk as { type: string; text?: string; finishReason?: string },
+      );
+    }
+    const reasoning = chunks.find((c) => c.type === "reasoning");
+    expect(reasoning?.text).toContain("unsigned_thinking");
+    const replayed = anthropicRequestBody("deepseek-reasoner", {
+      ...baseRequest(4096),
+      inputItems: [
+        { _tag: "Message" as const, role: "user" as const, text: "hi" },
+        {
+          _tag: "Message" as const,
+          role: "assistant" as const,
+          text: "answer",
+        },
+        {
+          _tag: "ReasoningAttachment" as const,
+          providerTurnId: "ptn_1" as never,
+          modelRef: "model-anthropic",
+          protocolFamily: "anthropic-messages" as const,
+          bindingFingerprint: `p16fp_${"a".repeat(64)}`,
+          opaquePayload: reasoning?.text ?? "",
+        },
+      ],
+    });
+    expect((replayed.messages as Array<{ role: string }>).length).toBe(2);
+    expect(chunks.at(-1)).toEqual({
+      type: "completed",
+      finishReason: "model_context_window_exceeded",
+    });
   });
 });

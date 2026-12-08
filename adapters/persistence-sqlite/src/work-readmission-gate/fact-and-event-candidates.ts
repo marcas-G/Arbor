@@ -1,28 +1,21 @@
 import { type ExecutionId, encodeExecutionEpisodeBinding } from "@arbor/domain";
 import type {
   ReadmissionBlockingSource,
-  ReadmissionGateIntegrityFailure,
-  ReadmissionGateStoreError,
-  ReadmissionSourceKind,
-  ReadmissionTargetMismatch,
   SandboxProviderUnavailableStoreService,
   TransactionScope,
-  WorkReadmissionGateStoreService,
 } from "@arbor/ports";
-
-type ReadmissionGateFailure =
-  | ReadmissionTargetMismatch
-  | ReadmissionGateIntegrityFailure
-  | ReadmissionGateStoreError;
-
-type WorkReadmissionGateInput = Parameters<
-  WorkReadmissionGateStoreService["hasBlockingSource"]
->[0];
-
 import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
-import type { SqlError } from "effect/unstable/sql/SqlError";
 import { repositoryFailure } from "../repository-error.js";
+import {
+  type Candidate,
+  collectReconciliationEventCandidates,
+  loadFactAndEventCandidatesInputs,
+  loadWorksByIdForCandidates,
+  type ReadmissionGateFailure,
+  type SqlRunner,
+  type WorkReadmissionGateInput,
+} from "./event-candidate-queries.js";
 import {
   areAllInvocationRefsResolvedForReadmission,
   extractOutcomeUnknownInvocationRefs,
@@ -33,30 +26,15 @@ import {
   decodeJson,
   type EventRow,
   type ExecutionRow,
-  type ExecutionScopeRow,
   exactEpisode,
   type FactRow,
   type IntegrityMaker,
   isFailureCode,
+  isTurnBudgetHandoff,
   outcomeUnknown,
   record,
   runtimeSafetyStop,
-  type TargetRow,
 } from "./predicates.js";
-
-type SqlRunner = <A>(
-  effect: Effect.Effect<A, SqlError>,
-) => Effect.Effect<A, ReadmissionGateFailure>;
-
-type Candidate = {
-  readonly executionId: ExecutionId;
-  readonly kind: Exclude<
-    ReadmissionSourceKind,
-    "TerminalProviderFailureSettlement"
-  >;
-  readonly fact?: FactRow;
-  readonly event?: EventRow;
-};
 
 export const findSandboxUnavailableBlockingSource = (
   sandboxUnavailable: SandboxProviderUnavailableStoreService,
@@ -166,6 +144,8 @@ export const findSandboxUnavailableBlockingSource = (
     return Option.none();
   });
 
+const MAX_TURN_BUDGET_HANDOFFS_PER_REVISION = 5;
+
 const collectSettlementCandidates = (
   input: WorkReadmissionGateInput,
   executions: ReadonlyArray<ExecutionRow>,
@@ -173,6 +153,7 @@ const collectSettlementCandidates = (
   candidates: Array<Candidate>,
 ): Effect.Effect<void, ReadmissionGateFailure> =>
   Effect.gen(function* () {
+    const handoffExecutions: Array<ExecutionRow> = [];
     for (const execution of executions) {
       if (
         execution.workspace_id !== input.workspaceId ||
@@ -187,6 +168,15 @@ const collectSettlementCandidates = (
               executionId: execution.execution_id as ExecutionId,
               kind: "RuntimeSafetyStopSettlement",
             });
+          } else if (isTurnBudgetHandoff(execution)) {
+            const decoded = exactEpisode(execution);
+            if (
+              decoded.episode?._tag === "WorkEpisode" &&
+              decoded.episode.workId === input.workId &&
+              decoded.episode.targetWorkRevision === input.workRevision
+            ) {
+              handoffExecutions.push(execution);
+            }
           }
         } catch {
           return yield* Effect.fail(
@@ -231,6 +221,15 @@ const collectSettlementCandidates = (
             ),
           );
         }
+      }
+    }
+    if (handoffExecutions.length > MAX_TURN_BUDGET_HANDOFFS_PER_REVISION) {
+      const latest = handoffExecutions.at(-1);
+      if (latest !== undefined) {
+        candidates.push({
+          executionId: latest.execution_id as ExecutionId,
+          kind: "RuntimeSafetyStopSettlement",
+        });
       }
     }
   });
@@ -317,184 +316,6 @@ const collectFactCandidates = (
     }
   });
 
-const collectReconciliationEventCandidates = (
-  sql: SqlClient,
-  run: SqlRunner,
-  input: WorkReadmissionGateInput,
-  executionsById: ReadonlyMap<string, ExecutionRow>,
-  events: ReadonlyArray<EventRow>,
-  makeIntegrity: IntegrityMaker,
-  candidates: Array<Candidate>,
-): Effect.Effect<void, ReadmissionGateFailure> =>
-  Effect.gen(function* () {
-    const findExecutionScope = (executionId: string) =>
-      Effect.gen(function* () {
-        const known = executionsById.get(executionId);
-        if (known !== undefined) return known;
-        const rows = yield* run(
-          sql.unsafe<ExecutionScopeRow>(
-            `SELECT execution_id, project_id, workspace_id
-               FROM executions WHERE execution_id = ?`,
-            [executionId],
-          ),
-        );
-        return rows[0] ?? null;
-      });
-    for (const event of events) {
-      if (
-        event.event_type !== "ReconciliationEscalated" ||
-        event.project_id !== input.projectId
-      ) {
-        continue;
-      }
-      let payload: Record<string, unknown> | null = null;
-      try {
-        payload = record(decodeJson(event.payload_json));
-      } catch {
-        const aggregateScope = yield* findExecutionScope(event.aggregate_ref);
-        if (aggregateScope === null) {
-          return yield* Effect.fail(
-            makeIntegrity(
-              "SourceExecutionMissing",
-              event.aggregate_ref as ExecutionId,
-              "ReconciliationEscalationEvent",
-            ),
-          );
-        }
-        if (aggregateScope.project_id !== input.projectId) {
-          return yield* Effect.fail(
-            makeIntegrity(
-              "SourceProjectMismatch",
-              event.aggregate_ref as ExecutionId,
-              "ReconciliationEscalationEvent",
-            ),
-          );
-        }
-        if (aggregateScope.workspace_id !== input.workspaceId) continue;
-        return yield* Effect.fail(
-          makeIntegrity(
-            "SourceEventExecutionMismatch",
-            event.aggregate_ref as ExecutionId,
-            "ReconciliationEscalationEvent",
-          ),
-        );
-      }
-      const executionId = payload?.executionId;
-      const payloadExecutionId =
-        typeof executionId === "string" ? executionId : undefined;
-      if (
-        payloadExecutionId === undefined ||
-        event.aggregate_ref !== payloadExecutionId
-      ) {
-        const aggregateScope = yield* findExecutionScope(event.aggregate_ref);
-        if (aggregateScope === null) {
-          return yield* Effect.fail(
-            makeIntegrity(
-              "SourceExecutionMissing",
-              event.aggregate_ref as ExecutionId,
-              "ReconciliationEscalationEvent",
-            ),
-          );
-        }
-        if (aggregateScope.project_id !== input.projectId) {
-          return yield* Effect.fail(
-            makeIntegrity(
-              "SourceProjectMismatch",
-              event.aggregate_ref as ExecutionId,
-              "ReconciliationEscalationEvent",
-            ),
-          );
-        }
-        const aggregateInRequestedWorkspace =
-          aggregateScope.workspace_id === input.workspaceId;
-        if (payloadExecutionId === undefined) {
-          if (!aggregateInRequestedWorkspace) continue;
-          return yield* Effect.fail(
-            makeIntegrity(
-              "SourceEventExecutionMismatch",
-              event.aggregate_ref as ExecutionId,
-              "ReconciliationEscalationEvent",
-            ),
-          );
-        }
-        const payloadScope = yield* findExecutionScope(payloadExecutionId);
-        if (payloadScope === null) {
-          if (!aggregateInRequestedWorkspace) continue;
-          return yield* Effect.fail(
-            makeIntegrity(
-              "SourceExecutionMissing",
-              payloadExecutionId as ExecutionId,
-              "ReconciliationEscalationEvent",
-            ),
-          );
-        }
-        if (payloadScope.project_id !== input.projectId) {
-          if (!aggregateInRequestedWorkspace) continue;
-          return yield* Effect.fail(
-            makeIntegrity(
-              "SourceProjectMismatch",
-              payloadExecutionId as ExecutionId,
-              "ReconciliationEscalationEvent",
-            ),
-          );
-        }
-        if (
-          !aggregateInRequestedWorkspace &&
-          payloadScope.workspace_id !== input.workspaceId
-        ) {
-          continue;
-        }
-        return yield* Effect.fail(
-          makeIntegrity(
-            "SourceEventExecutionMismatch",
-            (aggregateInRequestedWorkspace
-              ? event.aggregate_ref
-              : payloadExecutionId) as ExecutionId,
-            "ReconciliationEscalationEvent",
-          ),
-        );
-      }
-      const executionScope = yield* findExecutionScope(payloadExecutionId);
-      if (executionScope === null) {
-        return yield* Effect.fail(
-          makeIntegrity(
-            "SourceExecutionMissing",
-            payloadExecutionId as ExecutionId,
-            "ReconciliationEscalationEvent",
-          ),
-        );
-      }
-      if (executionScope.project_id !== input.projectId) {
-        return yield* Effect.fail(
-          makeIntegrity(
-            "SourceProjectMismatch",
-            payloadExecutionId as ExecutionId,
-            "ReconciliationEscalationEvent",
-          ),
-        );
-      }
-      if (executionScope.workspace_id !== input.workspaceId) continue;
-      if (
-        Number(event.event_version) !== 1 ||
-        typeof payload?.invocationRefsFingerprint !== "string" ||
-        !Array.isArray(payload.refs)
-      ) {
-        return yield* Effect.fail(
-          makeIntegrity(
-            "SourceEventExecutionMismatch",
-            payloadExecutionId as ExecutionId,
-            "ReconciliationEscalationEvent",
-          ),
-        );
-      }
-      candidates.push({
-        executionId: payloadExecutionId as ExecutionId,
-        kind: "ReconciliationEscalationEvent",
-        event,
-      });
-    }
-  });
-
 export const findFactOrEventBlockingSource = (
   sql: SqlClient,
   run: SqlRunner,
@@ -507,35 +328,10 @@ export const findFactOrEventBlockingSource = (
   ReadmissionGateFailure
 > =>
   Effect.gen(function* () {
-    const facts = yield* run(
-      sql.unsafe<FactRow>(
-        `SELECT attention_fact_id, event_id, project_id, execution_id,
-                target_workspace_id, logical_action_id, failure_code,
-                'DeliverReplayFact' AS fact_kind, message_id AS detail_id
-           FROM deliver_replay_attention_facts
-          WHERE target_workspace_id = ?
-         UNION ALL
-         SELECT attention_fact_id, event_id, project_id, execution_id,
-                target_workspace_id, logical_action_id, failure_code,
-                'AssignWorkBindingFact' AS fact_kind,
-                committed_command_id AS detail_id
-           FROM assign_work_binding_attention_facts
-          WHERE target_workspace_id = ?`,
-        [input.workspaceId, input.workspaceId],
-      ),
-    );
-    const events = yield* run(
-      sql.unsafe<EventRow>(
-        `SELECT event_id, project_id, event_type, event_version,
-                aggregate_ref, correlation_ref, payload_json
-           FROM domain_events
-          WHERE event_type IN ('DeliverReplayEscalated',
-                               'AssignWorkTargetBindingEscalated',
-                               'ReconciliationEscalated')
-            AND (project_id = ? OR aggregate_ref = ?)
-          ORDER BY event_id`,
-        [input.projectId, input.workspaceId],
-      ),
+    const { facts, events } = yield* loadFactAndEventCandidatesInputs(
+      sql,
+      run,
+      input,
     );
     const eventsById = new Map(events.map((event) => [event.event_id, event]));
     const candidates: Array<Candidate> = [];
@@ -606,10 +402,17 @@ export const findFactOrEventBlockingSource = (
       }
       return false;
     };
-    const seen = new Set<string>();
-    for (const candidate of candidates.filter(
+    const unresolvedCandidates = candidates.filter(
       (candidate) => !isCandidateResolvedByAction(candidate),
-    )) {
+    );
+    const worksById = yield* loadWorksByIdForCandidates(
+      sql,
+      run,
+      executionsById,
+      unresolvedCandidates,
+    );
+    const seen = new Set<string>();
+    for (const candidate of unresolvedCandidates) {
       const candidateKey = `${candidate.executionId}:${candidate.kind}:${candidate.event?.event_id ?? candidate.fact?.attention_fact_id ?? "settlement"}`;
       if (seen.has(candidateKey)) continue;
       seen.add(candidateKey);
@@ -669,13 +472,7 @@ export const findFactOrEventBlockingSource = (
           ),
         );
       }
-      const sourceWorkRows = yield* run(
-        sql.unsafe<TargetRow>(
-          "SELECT work_id, project_id, workspace_id, revision FROM works WHERE work_id = ?",
-          [decoded.episode.workId],
-        ),
-      );
-      const sourceWork = sourceWorkRows[0];
+      const sourceWork = worksById.get(decoded.episode.workId);
       if (sourceWork === undefined) {
         return yield* Effect.fail(
           makeIntegrity("WorkMissing", candidate.executionId, candidate.kind),

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -117,5 +118,28 @@ describe("patch tool", () => {
       expect(result.settlement._tag).toBe("Success");
       expect(readFileSync(file, "utf8")).toBe("line1\nLINE2\nline3");
     }),
+  );
+
+  it.effect(
+    "R1.5c & R6.2: rejects FIFOs and binary files safely without hanging or corrupting",
+    () =>
+      Effect.gen(function* () {
+        if (process.platform !== "linux") return;
+        const fifoPath = join(root, "pipe.fifo");
+        execFileSync("mkfifo", [fifoPath]);
+        const fifoRes = yield* executePatch(
+          "@@ -0,0 +1,1 @@\n+hello",
+          "pipe.fifo",
+        );
+        expect(fifoRes.settlement._tag).toBe("ExpectedFailure");
+
+        const binPath = join(root, "bin.dat");
+        writeFileSync(binPath, Buffer.from([0x00, 0xff, 0xfe, 0x01]));
+        const binRes = yield* executePatch(
+          "@@ -0,0 +1,1 @@\n+hello",
+          "bin.dat",
+        );
+        expect(binRes.settlement._tag).toBe("ExpectedFailure");
+      }),
   );
 });

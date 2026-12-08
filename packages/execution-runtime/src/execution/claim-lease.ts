@@ -8,6 +8,7 @@ import type {
 import type {
   AgentExecutionStateStoreService,
   ClockService,
+  ExecutionRepositoryService,
   LeaseServiceService,
   TransactionPortService,
 } from "@arbor/ports";
@@ -106,6 +107,7 @@ export const claimExecutionLease = (
   states: AgentExecutionStateStoreService,
   clock: ClockService,
   leaseQualificationProbe?: ExecutionLeaseQualificationProbe,
+  executions?: ExecutionRepositoryService,
 ) =>
   Effect.gen(function* () {
     if (leaseQualificationProbe !== undefined) {
@@ -116,8 +118,17 @@ export const claimExecutionLease = (
         }),
       );
     }
-    const { lease, agentExecutionState } = yield* tx.transact(
+    const claimed = yield* tx.transact(
       Effect.gen(function* () {
+        if (executions !== undefined) {
+          const currentExecution = yield* executions.findById(executionId);
+          if (
+            Option.isNone(currentExecution) ||
+            currentExecution.value.state.status !== "Active"
+          ) {
+            return undefined;
+          }
+        }
         const lease = yield* leases
           .acquire(executionId, WORKER_ID, LOCAL_WORKER_INCARNATION_ID)
           .pipe(
@@ -159,6 +170,9 @@ export const claimExecutionLease = (
         return { lease, agentExecutionState: state };
       }),
     );
+    if (claimed === undefined) {
+      return undefined;
+    }
     if (leaseQualificationProbe !== undefined) {
       yield* Effect.promise(() =>
         leaseQualificationProbe({
@@ -166,9 +180,9 @@ export const claimExecutionLease = (
           executionId,
           workerId: WORKER_ID,
           workerIncarnationId: LOCAL_WORKER_INCARNATION_ID,
-          fencingGeneration: lease.generation,
+          fencingGeneration: claimed.lease.generation,
         }),
       );
     }
-    return { lease, agentExecutionState };
+    return claimed;
   });

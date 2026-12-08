@@ -1,30 +1,35 @@
-import type { WorkDiffFileEntry, WorkDiffRes } from "@arbor/api-contracts";
 import { Principal, parse, WorkspaceId } from "@arbor/domain";
 import { startupRecovery } from "@arbor/execution-runtime";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
   Clock,
   ExecutableApprovalStore,
+  HealthPort,
+  PersistenceHealthProbe,
   ProjectDirectory,
   ProjectResourceProfilePort,
+  SandboxProcessPort,
   TransactionPort,
 } from "@arbor/ports";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { CURRENT_MIGRATIONS, runMigrations } from "../composition.js";
 import { evaluateAndSelect } from "../loop.js";
+import { makeMaintenanceService } from "../maintenance/maintenance-service.js";
 import {
   ProductionDaemonService,
   type ProductionDaemonServices,
   TransportBoundary,
 } from "../production.js";
 import { RuntimeIdentity } from "../runtime/runtime-info.js";
+import { makeDaemonWorkDiffProvider } from "../runtime/work-diff-provider.js";
+import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-terminal-runner.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { probeV1DeploymentConnection } from "../settings/provider-adapters-v1.js";
 import { defaultArborConfigPath } from "../settings/provider-config.js";
 import { resolveDaemonRuntimePaths } from "../settings/runtime-context.js";
 import { startWebTransport } from "../transport/server.js";
 import { makeV1Wave4Handlers } from "../transport/v1-external-service-handlers.js";
-import type { WorkDiffProvider } from "../transport/v1-permission-diff-handlers.js";
 import {
   createEnvironmentRecheckService,
   createWorkspacePreviewLifecycle,
@@ -32,79 +37,9 @@ import {
 import {
   type ProductionDaemonRunConfig,
   reportStartupPhase,
-} from "./config.js";
+} from "./daemon-helpers.js";
 import { makeSchedulerTick } from "./scheduler.js";
 import { withRuntimeWriterPermit } from "./writer-permit.js";
-
-const MAX_DIFF_FILES = 200;
-
-const makeDaemonWorkDiffProvider = (
-  sql: import("effect/unstable/sql/SqlClient").SqlClient,
-): WorkDiffProvider => {
-  return async (workId): Promise<WorkDiffRes | null> => {
-    const workRows = await Effect.runPromise(
-      sql.unsafe<{
-        readonly work_id: string;
-        readonly project_id: string;
-        readonly workspace_id: string;
-        readonly revision: number;
-      }>(
-        "SELECT work_id, project_id, workspace_id, revision FROM works WHERE work_id = ?",
-        [workId],
-      ),
-    );
-    const work = workRows[0];
-    if (work === undefined) return null;
-    const seen = new Map<string, WorkDiffFileEntry>();
-    let truncated = false;
-    try {
-      const changeRows = await Effect.runPromise(
-        sql.unsafe<{ readonly changed_regions_json: string }>(
-          `SELECT changed_regions_json FROM environment_changes
-           WHERE project_id = ? ORDER BY recorded_at DESC LIMIT 25`,
-          [work.project_id],
-        ),
-      );
-      for (const row of changeRows) {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(row.changed_regions_json);
-        } catch {
-          continue;
-        }
-        if (!Array.isArray(parsed)) continue;
-        for (const item of parsed) {
-          if (seen.size >= MAX_DIFF_FILES) {
-            truncated = true;
-            break;
-          }
-          const rec =
-            typeof item === "object" && item !== null
-              ? (item as Record<string, unknown>)
-              : null;
-          const pathVal =
-            typeof rec?.path === "string" ? rec.path.trim() : undefined;
-          if (pathVal && !seen.has(pathVal)) {
-            seen.set(pathVal, {
-              path: pathVal,
-              status: "Modified",
-              unifiedDiff: "",
-              truncated: false,
-            });
-          }
-        }
-      }
-    } catch {
-      // Ignore missing environment_changes rows.
-    }
-    return {
-      workId: work.work_id,
-      baseRevision: Number(work.revision),
-      files: [...seen.values()],
-      truncated,
-    };
-  };
-};
 
 export const makeDaemonPreviewAuthorizer =
   (
@@ -113,9 +48,12 @@ export const makeDaemonPreviewAuthorizer =
   async (workspaceId) => {
     try {
       const rows = await Effect.runPromise(
-        sql.unsafe<{ readonly workspace_id: string }>(
-          "SELECT workspace_id FROM workspaces WHERE workspace_id = ? LIMIT 1",
-          [workspaceId],
+        withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{ readonly workspace_id: string }>(
+            "SELECT workspace_id FROM workspaces WHERE workspace_id = ? LIMIT 1",
+            [workspaceId],
+          ),
         ),
       );
       return rows.length > 0;
@@ -199,12 +137,14 @@ export const runProductionDaemon = (
     if (config.webTransport !== undefined && webTransportSql !== undefined) {
       const boundary = yield* TransportBoundary;
       const sql = webTransportSql;
+      const tx = yield* TransactionPort;
       const daemonContext = yield* Effect.context<ProductionDaemonServices>();
       const projectDirectory = yield* ProjectDirectory;
       const projectResourceProfiles = yield* ProjectResourceProfilePort;
       const runtimeInfo = yield* RuntimeIdentity;
       const settingsConfigPath =
-        config.modelSetup?.configPath ?? defaultArborConfigPath();
+        config.modelSetup?.configPath ??
+        defaultArborConfigPath(config.databaseFile, config.explicitConfigPath);
       const externalServiceSettings = makeExternalServiceSettings({
         configPath: settingsConfigPath,
         ...(config.modelSetup?.firstRunProcessExecutionMode !== undefined
@@ -215,9 +155,9 @@ export const runProductionDaemon = (
           : {}),
         probeConnection: probeV1DeploymentConnection,
         onConfiguredChange: (configured) => {
-          if (configured) {
-            config.providerHotReload?.reloadFromConfigPath(settingsConfigPath);
-          }
+          // R7.3: Always reload (including configured=false when last model is deleted)
+          // so provider hot-reload transitions fail-closed instead of reusing cached state.
+          config.providerHotReload?.reloadFromConfigPath(settingsConfigPath);
           config.modelSetup?.notifyConfiguredChange?.(configured);
         },
         onDefaultDeploymentChange: () => {
@@ -227,9 +167,22 @@ export const runProductionDaemon = (
           config.providerHotReload?.reloadFromConfigPath(settingsConfigPath);
         },
       });
+      const sandboxProcessPortOpt =
+        yield* Effect.serviceOption(SandboxProcessPort);
+      const healthOpt = yield* Effect.serviceOption(HealthPort);
+      const healthProbeOpt = yield* Effect.serviceOption(
+        PersistenceHealthProbe,
+      );
       const wave4Handlers = makeV1Wave4Handlers(externalServiceSettings);
       const environmentService = createEnvironmentRecheckService();
       const workDiffProvider = makeDaemonWorkDiffProvider(sql);
+      const terminalRunnerForWorkspace = Option.isSome(sandboxProcessPortOpt)
+        ? makeWorkspaceTerminalRunnerFactory({
+            sql,
+            sandboxProcessPort: sandboxProcessPortOpt.value,
+            environmentService,
+          })
+        : undefined;
       reportStartupPhase(
         config.startupDiagnosticProbe,
         "web-transport.bind.before",
@@ -237,6 +190,18 @@ export const runProductionDaemon = (
       const resolvedRuntimePaths = resolveDaemonRuntimePaths(
         config.databaseFile,
       );
+      const databaseFile =
+        config.databaseFile ?? resolvedRuntimePaths.databaseFile;
+      const blobRoot = config.blobRoot ?? resolvedRuntimePaths.blobRoot;
+      const maintenance = makeMaintenanceService({
+        databaseFile,
+        ...(blobRoot !== undefined ? { blobRoot } : {}),
+        sql,
+        tx,
+        ...(config.projectDirectories !== undefined
+          ? { projectDirectories: config.projectDirectories }
+          : {}),
+      });
       const handle = yield* Effect.promise(() =>
         startWebTransport({
           http: boundary.http,
@@ -244,12 +209,20 @@ export const runProductionDaemon = (
           authenticator: boundary.authenticator,
           authenticatorConfigured: boundary.authenticatorConfigured,
           runtimeInfo,
+          ...(Option.isSome(healthOpt) ? { health: healthOpt.value } : {}),
+          ...(Option.isSome(healthProbeOpt)
+            ? { healthProbe: healthProbeOpt.value }
+            : {}),
           modelSetup: config.modelSetup,
           environmentService,
           probeEnvironment: async () => ({
             ...(await environmentService.probeEnvironment()),
           }),
           workDiffProvider,
+          ...(terminalRunnerForWorkspace !== undefined
+            ? { terminalRunnerForWorkspace }
+            : {}),
+          maintenance,
           sql,
           projectDirectory,
           projectResourceProfiles,
@@ -262,9 +235,8 @@ export const runProductionDaemon = (
               await webTransportHandle.pollNow();
             }
           },
-          databaseFile:
-            config.databaseFile ?? resolvedRuntimePaths.databaseFile,
-          blobRoot: config.blobRoot ?? resolvedRuntimePaths.blobRoot,
+          databaseFile,
+          blobRoot,
           previewLifecycle,
           externalServiceSettings,
           wave4Handlers,
@@ -287,24 +259,44 @@ export const runProductionDaemon = (
     }
     let lastBroadcastWatermark: number | undefined;
     let lastBroadcastConversationAt: string | undefined;
+    let lastBroadcastProjectionSig: string | undefined;
+    const inFlightConversationExecutions = new Set<string>();
     const conversationTickWithRefresh = Effect.gen(function* () {
-      yield* deployment.daemon.conversationTick;
+      yield* executionScope !== undefined &&
+      deployment.runConversationTick !== undefined
+        ? deployment.runConversationTick({
+            executionScope,
+            inFlightExecutions: inFlightConversationExecutions,
+          })
+        : deployment.daemon.conversationTick;
       if (webTransportHandle !== undefined) {
         const sql = yield* SqlClient;
-        const rows = yield* sql.unsafe<{
-          watermark: number;
-          conversationAt: string | null;
-        }>(
-          "SELECT (SELECT COALESCE(MAX(sequence), 0) FROM domain_events) AS watermark, (SELECT MAX(updated_at) FROM conversation_response_jobs) AS conversationAt",
+        const rows = yield* withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{
+            watermark: number;
+            conversationAt: string | null;
+            projectionSig: string | null;
+          }>(
+            `SELECT
+               (SELECT COALESCE(MAX(sequence), 0) FROM domain_events) AS watermark,
+               (SELECT MAX(updated_at) FROM conversation_response_jobs) AS conversationAt,
+               (COALESCE((SELECT MAX(updated_at) FROM inbox_entries), '') || ':' ||
+                CAST((SELECT COUNT(*) FROM inbox_entries WHERE consumed_at IS NULL) AS TEXT) || ':' ||
+                CAST((SELECT COUNT(*) FROM session_entries) AS TEXT)) AS projectionSig`,
+          ),
         );
         const watermark = Number(rows[0]?.watermark ?? 0);
         const conversationAt = rows[0]?.conversationAt ?? undefined;
+        const projectionSig = rows[0]?.projectionSig ?? undefined;
         if (
           watermark !== lastBroadcastWatermark ||
-          conversationAt !== lastBroadcastConversationAt
+          conversationAt !== lastBroadcastConversationAt ||
+          projectionSig !== lastBroadcastProjectionSig
         ) {
           lastBroadcastWatermark = watermark;
           lastBroadcastConversationAt = conversationAt;
+          lastBroadcastProjectionSig = projectionSig;
           webTransportHandle.fanout.publishWatermark(watermark);
         }
       }

@@ -19,6 +19,12 @@ const matchesExecutionTimeline = (
 ): boolean => {
   const source = entry.source;
   if (source === undefined) return false;
+  if (
+    source.kind === "SessionFrontierRepair" &&
+    source.ref.startsWith(`session-frontier-repair:v1:${executionId}:`)
+  ) {
+    return true;
+  }
   const providerTurnPrefix = `ptn_${executionId}_`;
   if (
     source.kind === "ProviderTurn" ||
@@ -93,6 +99,7 @@ const EXECUTION_OWNED_SOURCE_KINDS = new Set([
   "ProviderTurnReasoning",
   "AgentLoopAction",
   "CompactionTurn",
+  "SessionFrontierRepair",
 ]);
 
 const isExecutionOwnedSource = (

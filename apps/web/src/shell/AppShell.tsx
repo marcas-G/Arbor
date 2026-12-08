@@ -14,6 +14,7 @@ import {
 } from "../api/router.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
 import { Empty } from "../components/Empty.js";
+import { useNotificationPreferences } from "../conversation/notificationPreferences.js";
 import { useAttentionNotifications } from "../conversation/useAttentionNotifications.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { BootstrapPage } from "../pages/bootstrap/BootstrapPage.js";
@@ -62,13 +63,16 @@ function StudioGlobalOverlays({
   const latestActionRequired = attentionRows.find(
     (row) => row.severity === "ActionRequired",
   )?.summaryRef;
+  const notificationPrefs = useNotificationPreferences();
   useAttentionNotifications({
     pendingCount:
       actionRequiredCount > 0
         ? actionRequiredCount
         : attentionRows.filter((row) => row.severity === "ActionRequired")
             .length,
-    tabBadgeEnabled: true,
+    tabBadgeEnabled: notificationPrefs.tabBadgeEnabled,
+    browserNotificationsEnabled: notificationPrefs.browserNotificationsEnabled,
+    soundEnabled: notificationPrefs.soundEnabled,
     ...(latestActionRequired !== undefined
       ? { latestSummary: latestActionRequired }
       : {}),
@@ -101,8 +105,11 @@ function StudioGlobalOverlays({
         onDiveWorkspace={(workspaceId) => {
           studio.setSettingsModalOpen(false);
           onCloseProjects();
-          studio.setStudioMode("stream");
+          if (route !== null && route.name !== "workbench") {
+            navigate({ name: "workbench", projectId: route.projectId });
+          }
           studio.setStreamWorkspaceId(workspaceId);
+          studio.setStudioMode("stream");
         }}
       />
       <StudioSettingsModal

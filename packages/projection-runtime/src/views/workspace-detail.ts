@@ -216,7 +216,11 @@ export const deriveAuditTimeline = (
   return timeline;
 };
 
-const readAllEvents = (
+const AUDIT_TIMELINE_EVENT_TYPE_SET: ReadonlySet<EventTypeName> = new Set(
+  AUDIT_TIMELINE_EVENT_TYPES,
+);
+
+const readAuditEvents = (
   projectId: ProjectId,
   deps: WorkspaceDetailDeps,
 ): Effect.Effect<ReadonlyArray<DomainEvent<unknown>>, ProjectionReadError> =>
@@ -226,11 +230,19 @@ const readAllEvents = (
     let cursor = 0;
     while (true) {
       const page = yield* deps.readEventsAfter(projectId, cursor, limit);
-      events.push(...page);
+      for (const event of page) {
+        if (AUDIT_TIMELINE_EVENT_TYPE_SET.has(event.eventType)) {
+          events.push(event);
+        }
+      }
       if (page.length < limit) {
         return events;
       }
-      cursor = Number(page[page.length - 1]?.sequence ?? cursor);
+      const nextCursor = Number(page[page.length - 1]?.sequence ?? cursor);
+      if (!Number.isFinite(nextCursor) || nextCursor <= cursor) {
+        return events;
+      }
+      cursor = nextCursor;
     }
   });
 
@@ -292,7 +304,13 @@ export const deriveWorkspaceDetail = (
 
     let currentWork: CurrentWorkSummaryView | undefined;
     if (workspace.currentWorkId !== null) {
-      const work = yield* deps.findWork(workspace.currentWorkId);
+      const workFromList = works.find(
+        (work) => work.workId === workspace.currentWorkId,
+      );
+      const work =
+        workFromList !== undefined
+          ? Option.some(workFromList)
+          : yield* deps.findWork(workspace.currentWorkId);
       if (Option.isSome(work)) {
         currentWork = {
           workId: work.value.workId,
@@ -316,7 +334,12 @@ export const deriveWorkspaceDetail = (
     // view covers concluded history).
     const verificationTargets =
       workspace.currentWorkId !== null
-        ? [workspace.currentWorkId, ...works.map((work) => work.workId)]
+        ? [
+            workspace.currentWorkId,
+            ...works
+              .filter((work) => work.workId !== workspace.currentWorkId)
+              .map((work) => work.workId),
+          ]
         : works.map((work) => work.workId);
     let verificationView: VerificationViewView | undefined;
     for (const workId of verificationTargets) {
@@ -359,8 +382,8 @@ export const deriveWorkspaceDetail = (
       break;
     }
 
-    const events = yield* readAllEvents(workspace.projectId, deps);
-    const proposalOrigins = new Map<string, WorkspaceId>();
+    const events = yield* readAuditEvents(workspace.projectId, deps);
+    const proposalOrigins = new Map<string, WorkspaceId | null>();
     for (const event of events) {
       if (event.eventType !== "DecisionRecorded") {
         continue;
@@ -368,9 +391,10 @@ export const deriveWorkspaceDetail = (
       const proposalId = asRecord(event.payload).proposalId;
       if (typeof proposalId === "string" && !proposalOrigins.has(proposalId)) {
         const origin = yield* deps.proposalOriginWorkspace(proposalId);
-        if (Option.isSome(origin)) {
-          proposalOrigins.set(proposalId, origin.value);
-        }
+        proposalOrigins.set(
+          proposalId,
+          Option.isSome(origin) ? origin.value : null,
+        );
       }
     }
     const auditTimeline = deriveAuditTimeline(

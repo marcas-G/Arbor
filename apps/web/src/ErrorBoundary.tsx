@@ -49,8 +49,48 @@ function ErrorFallback({ message }: { readonly message: string }) {
   );
 }
 
+function InlineErrorFallback({
+  message,
+  onRetry,
+}: {
+  readonly message: string;
+  readonly onRetry: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div
+      role="alert"
+      className="arbor-error-boundary my-2 rounded-lg border border-solid border-destructive/40 bg-card p-3 text-small text-foreground shadow-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong className="font-sans text-small font-semibold text-foreground">
+          {t("shell.errorBoundary.title")}
+        </strong>
+        <Button variant="quiet" onClick={onRetry}>
+          {t("problems.unavailable.retry")}
+        </Button>
+      </div>
+      <details className="mt-1.5 w-full">
+        <summary className="min-h-6 cursor-pointer py-1 text-caption text-muted-foreground">
+          {t("shell.errorBoundary.details")}
+        </summary>
+        <p className="m-0 pt-ui-1">
+          <MonoText>{message}</MonoText>
+        </p>
+      </details>
+    </div>
+  );
+}
+
+export interface ErrorBoundaryProps {
+  readonly children: ReactNode;
+  readonly variant?: "page" | "inline" | undefined;
+  readonly resetKey?: unknown;
+  readonly onReset?: (() => void) | undefined;
+}
+
 export class ErrorBoundary extends Component<
-  { readonly children: ReactNode },
+  ErrorBoundaryProps,
   { readonly message: string | null }
 > {
   override state: { readonly message: string | null } = { message: null };
@@ -61,12 +101,32 @@ export class ErrorBoundary extends Component<
     return { message: error instanceof Error ? error.message : String(error) };
   }
 
+  override componentDidUpdate(prevProps: ErrorBoundaryProps): void {
+    if (
+      this.state.message !== null &&
+      prevProps.resetKey !== this.props.resetKey
+    ) {
+      this.setState({ message: null });
+    }
+  }
+
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error("arbor render error", error, info.componentStack);
   }
 
   override render(): ReactNode {
     if (this.state.message !== null) {
+      if (this.props.variant === "inline") {
+        return (
+          <InlineErrorFallback
+            message={this.state.message}
+            onRetry={() => {
+              this.setState({ message: null });
+              this.props.onReset?.();
+            }}
+          />
+        );
+      }
       return <ErrorFallback message={this.state.message} />;
     }
     return this.props.children;

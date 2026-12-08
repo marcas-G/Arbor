@@ -11,8 +11,11 @@ import {
   preDispatchCheck,
   runExecution,
 } from "@arbor/execution-runtime";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
+  Clock,
   ExecutionRepository,
+  InboxProjectionStore,
   TransactionPort,
   WorkRepository,
   WorkspaceRepository,
@@ -24,7 +27,7 @@ import {
   type ProductionDaemonRunConfig,
   type SchedulerQualificationEvent,
   schedulerWorkspaceTargets,
-} from "./config.js";
+} from "./daemon-helpers.js";
 
 const buildActiveCandidateSummary = (
   active: Execution,
@@ -88,9 +91,96 @@ const buildActiveCandidateSummary = (
   };
 };
 
+const FATAL_INVARIANT_TAGS = new Set<string>([
+  "ExecutionDriverInvariantFailure",
+  "PersistenceCorruption",
+  "AgentLoopStepInvariantConflict",
+  "AgentLoopStepReplayBindingMismatch",
+  "SummaryCompactionInvalid",
+  "NativeCompactionInvalid",
+  "ConversationSummaryCompactionInvalid",
+  "ConversationNativeCompactionInvalid",
+  "ConversationCompactionManifestMissing",
+  "ConversationCheckpointEvidenceInvalid",
+  "ConversationCheckpointBlobInvalid",
+  "ConversationCheckpointBlobMismatch",
+  "ConversationCheckpointNativeBindingInvalid",
+  "ConversationCheckpointRebaseMismatch",
+  "InputPromotionTargetMismatch",
+  "SandboxProviderUnavailableFactInvariantConflict",
+  "CompactionFenceUnavailable",
+  "ReasoningRoundTripBindingUnavailable",
+  "ReasoningRoundTripTimelineUnavailable",
+  "SessionSourceConflict",
+  "SessionEpochConflict",
+  "SessionTimelineContextMissing",
+  "WorkspaceContextMissing",
+  "WorkContextMissing",
+  "SessionContextMissing",
+]);
+
+const FATAL_PROVIDER_FAILURE_DIAGNOSTICS = new Set<string>([
+  "provider-turn-resume-binding-invalid",
+  "provider-turn-recovery-binding-invalid",
+  "provider-turn-recovery-attempt-invalid",
+  "provider-turn-recovery-decision-stale",
+  "manifest-identity-mismatch",
+  "manifest-receipt-mismatch",
+]);
+
+const isFatalInvariantTag = (tag: unknown): boolean =>
+  typeof tag === "string" &&
+  (FATAL_INVARIANT_TAGS.has(tag) ||
+    tag.startsWith("SessionContextBlocked") ||
+    tag.startsWith("SettledProvider") ||
+    tag.startsWith("LegacyProvider") ||
+    tag.startsWith("AgentLoopStepReplay"));
+
+export const isFatalInvariantFailure = (cause: unknown): boolean => {
+  let current: unknown = cause;
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (typeof current !== "object" || current === null) {
+      return false;
+    }
+    const record = current as Record<string, unknown>;
+    if (
+      isFatalInvariantTag(record._tag) ||
+      isFatalInvariantTag(record.sourceTag)
+    ) {
+      return true;
+    }
+    if (record._tag === "ProviderFailure") {
+      if (record.kind === "ProtocolViolation") {
+        return true;
+      }
+      if (
+        record.kind === "UnknownProviderFailure" &&
+        typeof record.safeDiagnostic === "string" &&
+        FATAL_PROVIDER_FAILURE_DIAGNOSTICS.has(record.safeDiagnostic)
+      ) {
+        return true;
+      }
+    }
+    if ("cause" in record && record.cause !== undefined) {
+      current = record.cause;
+      continue;
+    }
+    if ("error" in record && record.error !== undefined) {
+      current = record.error;
+      continue;
+    }
+    return false;
+  }
+  return false;
+};
+
 export interface SchedulerTickOptions {
   readonly executionScope?: Scope.Scope;
   readonly inFlightWorkspaces?: Set<WorkspaceId>;
+  readonly onWorkspaceError?: (
+    workspaceId: WorkspaceId,
+    cause: unknown,
+  ) => void;
 }
 
 export const makeSchedulerTick = (
@@ -99,7 +189,15 @@ export const makeSchedulerTick = (
   options?: SchedulerTickOptions,
 ) => {
   let schedulerTickSequence = 0;
-  let pendingFatalError: unknown;
+  let pendingFatalInvariantError: unknown;
+  const workspaceErrors = new Map<
+    WorkspaceId,
+    {
+      readonly error: unknown;
+      readonly count: number;
+      readonly lastFailedAtMs: number;
+    }
+  >();
   const executionScope = options?.executionScope;
   const inFlightWorkspaces =
     options?.inFlightWorkspaces ?? new Set<WorkspaceId>();
@@ -213,29 +311,95 @@ export const makeSchedulerTick = (
       yield* resumeActiveExecution(workspaceId, tickSequence);
     });
 
+  const recordWorkspaceIsolationFailure = (
+    workspaceId: WorkspaceId,
+    cause: unknown,
+  ) =>
+    Effect.gen(function* () {
+      yield* Effect.logError("scheduler workspace step failed", {
+        workspaceId,
+        cause,
+      });
+      if (workspaceErrors.size >= 1024 && !workspaceErrors.has(workspaceId)) {
+        const oldest = workspaceErrors.keys().next();
+        if (!oldest.done) {
+          workspaceErrors.delete(oldest.value);
+        }
+      }
+      const prev = workspaceErrors.get(workspaceId);
+      workspaceErrors.set(workspaceId, {
+        error: cause,
+        count: (prev?.count ?? 0) + 1,
+        lastFailedAtMs: Date.now(),
+      });
+      try {
+        options?.onWorkspaceError?.(workspaceId, cause);
+      } catch {
+        // Test observer never breaks scheduler isolation.
+      }
+      const inboxOpt = yield* Effect.serviceOption(InboxProjectionStore);
+      const clockOpt = yield* Effect.serviceOption(Clock);
+      const txOpt = yield* Effect.serviceOption(TransactionPort);
+      if (
+        Option.isSome(inboxOpt) &&
+        typeof inboxOpt.value.admitUpsert === "function" &&
+        Option.isSome(clockOpt) &&
+        Option.isSome(txOpt) &&
+        typeof txOpt.value.transact === "function"
+      ) {
+        const now = yield* Effect.match(clockOpt.value.now(), {
+          onFailure: () => new Date().toISOString(),
+          onSuccess: (timestamp) => timestamp,
+        });
+        yield* txOpt.value
+          .transact(
+            inboxOpt.value.admitUpsert({
+              recipientWorkspaceId: workspaceId,
+              entryKey: `scheduler-error:${workspaceId}`,
+              kind: "WorkBlocked",
+              summary: "Workspace scheduler step failed; workspace isolated",
+              admittedAt: now,
+              updatedAt: now,
+            }),
+          )
+          .pipe(Effect.ignore);
+      }
+    });
+
+  const runWorkspaceStepIsolated = (
+    workspaceId: WorkspaceId,
+    tickSequence: number,
+  ) =>
+    Effect.matchEffect(runWorkspaceStep(workspaceId, tickSequence), {
+      onFailure: (cause) => {
+        if (isTransientSqliteLock(cause)) {
+          return Effect.void;
+        }
+        if (isFatalInvariantFailure(cause)) {
+          pendingFatalInvariantError ??= cause;
+          return executionScope === undefined
+            ? Effect.fail(cause)
+            : Effect.void;
+        }
+        return recordWorkspaceIsolationFailure(workspaceId, cause);
+      },
+      onSuccess: () => Effect.void,
+    });
+
   const dispatchWorkspace = (
     workspaceId: WorkspaceId,
     tickSequence: number,
   ) => {
     if (executionScope === undefined) {
-      return runWorkspaceStep(workspaceId, tickSequence);
+      return config.workspaceId === undefined
+        ? runWorkspaceStepIsolated(workspaceId, tickSequence)
+        : runWorkspaceStep(workspaceId, tickSequence);
     }
     if (inFlightWorkspaces.has(workspaceId)) {
       return Effect.void;
     }
     inFlightWorkspaces.add(workspaceId);
-    const task = runWorkspaceStep(workspaceId, tickSequence).pipe(
-      Effect.tapError((cause) =>
-        Effect.sync(() => {
-          if (
-            !isTransientSqliteLock(cause) &&
-            pendingFatalError === undefined
-          ) {
-            pendingFatalError = cause;
-          }
-        }),
-      ),
-      Effect.catchIf(isTransientSqliteLock, () => Effect.void),
+    const task = runWorkspaceStepIsolated(workspaceId, tickSequence).pipe(
       Effect.ensuring(
         Effect.sync(() => {
           inFlightWorkspaces.delete(workspaceId);
@@ -246,10 +410,8 @@ export const makeSchedulerTick = (
   };
 
   return Effect.gen(function* () {
-    if (pendingFatalError !== undefined) {
-      const error = pendingFatalError;
-      pendingFatalError = undefined;
-      return yield* Effect.fail(error);
+    if (pendingFatalInvariantError !== undefined) {
+      return yield* Effect.fail(pendingFatalInvariantError);
     }
     const tickSequence = ++schedulerTickSequence;
     reportSchedulerEvent({
@@ -258,16 +420,30 @@ export const makeSchedulerTick = (
     });
     if (config.workspaceId !== undefined) {
       yield* dispatchWorkspace(config.workspaceId, tickSequence);
+      if (pendingFatalInvariantError !== undefined) {
+        return yield* Effect.fail(pendingFatalInvariantError);
+      }
       return;
     }
     const sql = yield* SqlClient;
-    const rows = yield* sql.unsafe<{ workspace_id: string }>(
-      `SELECT DISTINCT w.workspace_id AS workspace_id
-         FROM works w JOIN workspaces ws ON ws.workspace_id = w.workspace_id
-        WHERE w.lifecycle = 'Open' AND ws.lifecycle = 'Active'
-          AND NOT EXISTS (SELECT 1 FROM work_sealing_records s WHERE s.work_id = w.work_id)
-        UNION
-       SELECT root_workspace_id AS workspace_id FROM projects WHERE lifecycle = 'Open'`,
+    const rows = yield* withSerializedSqliteRead(
+      sql,
+      sql.unsafe<{ workspace_id: string }>(
+        `SELECT DISTINCT w.workspace_id AS workspace_id
+           FROM works w JOIN workspaces ws ON ws.workspace_id = w.workspace_id
+          WHERE w.lifecycle = 'Open' AND ws.lifecycle = 'Active'
+            AND NOT EXISTS (SELECT 1 FROM work_sealing_records s WHERE s.work_id = w.work_id)
+          UNION
+         SELECT root_workspace_id AS workspace_id FROM projects WHERE lifecycle = 'Open'
+          UNION
+         SELECT DISTINCT ie.workspace_id AS workspace_id
+           FROM inbox_entries ie
+           JOIN workspaces ws ON ws.workspace_id = ie.workspace_id
+           JOIN projects p ON p.project_id = ws.project_id
+          WHERE ie.consumed_at IS NULL
+            AND ws.lifecycle = 'Active'
+            AND p.lifecycle = 'Open'`,
+      ),
     );
     const workspaceIds = schedulerWorkspaceTargets(rows);
     reportSchedulerEvent({
@@ -277,6 +453,9 @@ export const makeSchedulerTick = (
     });
     for (const workspaceId of workspaceIds) {
       yield* dispatchWorkspace(workspaceId, tickSequence);
+    }
+    if (pendingFatalInvariantError !== undefined) {
+      return yield* Effect.fail(pendingFatalInvariantError);
     }
   });
 };

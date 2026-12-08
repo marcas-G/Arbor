@@ -482,8 +482,31 @@ export const createUserDataBackup = async (
     const root = newDirectory(destination);
     const database = new DatabaseSync(source, { readOnly: true });
     try {
-      validateDatabase(database, expectedSchemaVersion);
-      const refs = referencedBlobs(database);
+      // R2.4a: Take the consistent SQLite online backup snapshot FIRST, then
+      // extract referenced blobs from the snapshot so concurrent online writes
+      // cannot introduce a TOCTOU mismatch between DB rows and copied blobs.
+      writePrivate(join(root, "arbor.db"), "");
+      await backup(database, join(root, "arbor.db"));
+      let refs: Set<string>;
+      let symbolicRefs: number;
+      const snapshot = new DatabaseSync(join(root, "arbor.db"));
+      try {
+        // A portable, closed snapshot must not need external WAL/SHM files.
+        snapshot.exec(
+          "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL",
+        );
+        validateDatabase(snapshot, expectedSchemaVersion);
+        refs = referencedBlobs(snapshot);
+        symbolicRefs = symbolicSnapshotCount(snapshot);
+      } finally {
+        snapshot.close();
+      }
+      const fd = openSync(join(root, "arbor.db"), "r");
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
       const persistent = resolveSourceBlobDir(source, options.blobDir);
       const blobNames = new Set([
         ...directoryEntries(persistent, casPattern),
@@ -494,29 +517,12 @@ export const createUserDataBackup = async (
       makeHostProjectDirectories({ registryDirectory: registry });
       mkdirSync(join(root, "arbor.db.blobs"), { mode: 0o700 });
       mkdirSync(join(root, "arbor.db.project-directories"), { mode: 0o700 });
-      const files: BackupFile[] = [];
-      writePrivate(join(root, "arbor.db"), "");
-      await backup(database, join(root, "arbor.db"));
-      const snapshot = new DatabaseSync(join(root, "arbor.db"));
-      try {
-        // A portable, closed snapshot must not need external WAL/SHM files.
-        snapshot.exec(
-          "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL",
-        );
-        validateDatabase(snapshot, expectedSchemaVersion);
-      } finally {
-        snapshot.close();
-      }
-      const fd = openSync(join(root, "arbor.db"), "r");
-      try {
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
-      files.push({
-        path: "arbor.db",
-        ...inspectOrCopy(join(root, "arbor.db")),
-      });
+      const files: BackupFile[] = [
+        {
+          path: "arbor.db",
+          ...inspectOrCopy(join(root, "arbor.db")),
+        },
+      ];
       for (const ref of [...blobNames].sort()) {
         const location = join(persistent, ref);
         if (!existsSync(location)) refuse("referenced-content-is-missing");
@@ -540,7 +546,7 @@ export const createUserDataBackup = async (
         createdAt: new Date().toISOString(),
         files,
         excluded: exclusions,
-        symbolicEnvironmentSnapshotReferences: symbolicSnapshotCount(database),
+        symbolicEnvironmentSnapshotReferences: symbolicRefs,
       };
       syncDirectory(join(root, "arbor.db.blobs"));
       syncDirectory(join(root, "arbor.db.project-directories"));

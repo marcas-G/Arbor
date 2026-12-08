@@ -99,6 +99,7 @@ export const studioZhCN: StudioMessages = {
   composerExecutionLog: "查看执行日志",
   composerExportMarkdown: "导出对话 Markdown",
   composerThinking: "思考",
+  composerEffortNone: "关闭",
   composerEffortLow: "轻量",
   composerEffortStandard: "标准",
   composerEffortHigh: "深入",

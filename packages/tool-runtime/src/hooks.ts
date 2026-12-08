@@ -1,5 +1,12 @@
+import { lookup } from "node:dns/promises";
 import type { SandboxProcessRunner } from "@arbor/ports";
 import { Effect } from "effect";
+import {
+  ipFamily,
+  stripIpv6Brackets,
+  validatePublicHttpUrl,
+  validateResolvedAddresses,
+} from "./tools/network-safety.js";
 
 /**
  * Deterministic Lifecycle Hooks engine (Issue 215):
@@ -88,18 +95,68 @@ export type HookWebhookFetch = (
     readonly method: "POST";
     readonly headers: Record<string, string>;
     readonly body: string;
+    readonly redirect?: "error";
+    readonly signal?: AbortSignal;
   },
 ) => Promise<{
   readonly ok: boolean;
   readonly status: number;
   readonly text: () => Promise<string>;
+  readonly body?: ReadableStream<Uint8Array> | null;
 }>;
+
+const MAX_WEBHOOK_RESPONSE_BYTES = 256 * 1024;
+
+const readBoundedWebhookText = async (
+  res: Awaited<ReturnType<HookWebhookFetch>>,
+  maxBytes: number,
+): Promise<string> => {
+  if (res.body !== undefined && res.body !== null) {
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let completed = false;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          completed = true;
+          break;
+        }
+        if (value === undefined) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          throw new Error(`Webhook response exceeded ${maxBytes} bytes`);
+        }
+        chunks.push(value);
+      }
+    } finally {
+      if (!completed) {
+        await reader.cancel().catch(() => undefined);
+      }
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder("utf-8", { fatal: false }).decode(merged);
+  }
+  const text = await res.text();
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    throw new Error(`Webhook response exceeded ${maxBytes} bytes`);
+  }
+  return text;
+};
 
 export const runLifecycleHooks = async (options: {
   readonly rules: ReadonlyArray<LifecycleHookRule>;
   readonly payload: LifecycleHookPayload;
   readonly processRunner?: SandboxProcessRunner;
   readonly fetchImpl?: HookWebhookFetch;
+  readonly resolveHost?: (hostname: string) => Promise<ReadonlyArray<string>>;
 }): Promise<LifecycleHookAggregateResult> => {
   const matching = options.rules.filter(
     (rule) =>
@@ -115,13 +172,41 @@ export const runLifecycleHooks = async (options: {
       const fetchFn: HookWebhookFetch =
         options.fetchImpl ??
         ((url, init) => fetch(url, init) as ReturnType<HookWebhookFetch>);
+      const controller = new AbortController();
+      const timeoutMs = rule.timeoutMs ?? 15_000;
+      const timer = setTimeout(() => {
+        controller.abort(
+          new Error(`Webhook hook ${rule.id} timed out after ${timeoutMs}ms`),
+        );
+      }, timeoutMs);
       try {
-        const res = await fetchFn(rule.webhookUrl, {
+        const safeUrl = validatePublicHttpUrl(rule.webhookUrl);
+        if (safeUrl === undefined) {
+          throw new Error("Webhook URL denied by SSRF policy");
+        }
+        const bareHost = stripIpv6Brackets(safeUrl.hostname);
+        if (ipFamily(bareHost) === 0) {
+          const resolveFn =
+            options.resolveHost ??
+            (async (hostname: string) => {
+              const entries = await lookup(hostname, { all: true });
+              return entries.map((entry) => entry.address);
+            });
+          const addresses = await resolveFn(bareHost);
+          if (!validateResolvedAddresses(addresses)) {
+            throw new Error("Webhook host resolved to a denied IP address");
+          }
+        }
+        const res = await fetchFn(safeUrl.href, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: payloadJson,
+          redirect: "error",
+          signal: controller.signal,
         });
-        const body = (await res.text()).trim();
+        const body = (
+          await readBoundedWebhookText(res, MAX_WEBHOOK_RESPONSE_BYTES)
+        ).trim();
         if (res.status === 422 || res.status === 403) {
           const feedback = body || `Blocked by webhook hook ${rule.id}`;
           records.push({
@@ -180,6 +265,8 @@ export const runLifecycleHooks = async (options: {
           exitCode: null,
           stderr: msg,
         });
+      } finally {
+        clearTimeout(timer);
       }
       continue;
     }

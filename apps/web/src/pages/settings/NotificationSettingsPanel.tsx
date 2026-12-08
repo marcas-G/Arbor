@@ -7,6 +7,10 @@ import {
 import { Button } from "../../components/Button.js";
 import { Checkbox } from "../../components/ui/checkbox.js";
 import { Input } from "../../components/ui/input.js";
+import {
+  publishNotificationPreferences,
+  readNotificationPreferences,
+} from "../../conversation/notificationPreferences.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 
 export function NotificationSettingsPanel({
@@ -17,26 +21,34 @@ export function NotificationSettingsPanel({
   const { locale } = useI18n();
   const isEn = locale === "en";
   const webhookId = useId();
+  const initialPrefs = readNotificationPreferences();
   const [settings, setSettings] = useState<NotificationSettingsDto | null>(
     null,
   );
-  const [browserEnabled, setBrowserEnabled] = useState(false);
-  const [tabBadgeEnabled, setTabBadgeEnabled] = useState(true);
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [browserEnabled, setBrowserEnabled] = useState(
+    initialPrefs.browserNotificationsEnabled,
+  );
+  const [tabBadgeEnabled, setTabBadgeEnabled] = useState(
+    initialPrefs.tabBadgeEnabled,
+  );
+  const [soundEnabled, setSoundEnabled] = useState(initialPrefs.soundEnabled);
   const [webhookUrl, setWebhookUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchNotificationSettings(token, controller.signal).then((dto) => {
-      if (dto === null) return;
-      setSettings(dto);
-      setBrowserEnabled(dto.browserNotificationsEnabled);
-      setTabBadgeEnabled(dto.tabBadgeEnabled);
-      setSoundEnabled(dto.soundEnabled);
-      setWebhookUrl(dto.webhookUrl ?? "");
-    });
+    void fetchNotificationSettings(token, controller.signal)
+      .then((dto) => {
+        if (dto === null) return;
+        setSettings(dto);
+        setBrowserEnabled(dto.browserNotificationsEnabled);
+        setTabBadgeEnabled(dto.tabBadgeEnabled);
+        setSoundEnabled(dto.soundEnabled);
+        setWebhookUrl(dto.webhookUrl ?? "");
+        publishNotificationPreferences(dto);
+      })
+      .catch(() => undefined);
     return () => controller.abort();
   }, [token]);
 
@@ -48,6 +60,7 @@ export function NotificationSettingsPanel({
   }): Promise<void> => {
     setSaving(true);
     setFeedback(null);
+    publishNotificationPreferences(next);
     try {
       const saved = await saveNotificationSettings(
         {
@@ -65,6 +78,11 @@ export function NotificationSettingsPanel({
       );
       if (saved !== null) {
         setSettings(saved);
+        setBrowserEnabled(saved.browserNotificationsEnabled);
+        setTabBadgeEnabled(saved.tabBadgeEnabled);
+        setSoundEnabled(saved.soundEnabled);
+        setWebhookUrl(saved.webhookUrl ?? "");
+        publishNotificationPreferences(saved);
         setFeedback(isEn ? "Saved" : "已保存");
       } else {
         setFeedback(
@@ -73,6 +91,8 @@ export function NotificationSettingsPanel({
             : "请检查 Webhook 地址（需 https:// 或 localhost）。",
         );
       }
+    } catch {
+      setFeedback(isEn ? "Save failed" : "保存失败");
     } finally {
       setSaving(false);
     }

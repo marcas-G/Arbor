@@ -50,6 +50,15 @@ type EditorMode =
   | { readonly kind: "add" }
   | { readonly kind: "edit"; readonly deployment: HostModelDeployment };
 
+const isLoopbackEndpoint = (raw: string): boolean => {
+  try {
+    const host = new URL(raw.trim()).hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  } catch {
+    return false;
+  }
+};
+
 export function ModelServicesPanel({
   projectId,
   token,
@@ -160,7 +169,11 @@ export function ModelServicesPanel({
       );
       return;
     }
-    if (editor.kind === "add" && apiKey.trim() === "") {
+    if (
+      editor.kind === "add" &&
+      apiKey.trim() === "" &&
+      !isLoopbackEndpoint(endpoint)
+    ) {
       setFormError(t("shell.modelSetup.errors.invalidInput"));
       return;
     }
@@ -717,7 +730,9 @@ export function ModelServicesPanel({
                       id={`${formId}-apikey`}
                       type="password"
                       autoComplete="off"
-                      required={editor.kind === "add"}
+                      required={
+                        editor.kind === "add" && !isLoopbackEndpoint(endpoint)
+                      }
                       value={apiKey}
                       disabled={busyAction === "upsert"}
                       placeholder={

@@ -1,26 +1,54 @@
 import { type Dirent, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
+
+export const DEFAULT_HOST_SOCKET_SCAN_MAX_DEPTH = 16;
+export const DEFAULT_HOST_SOCKET_SCAN_MAX_ENTRIES = 4096;
 
 export interface HostSocketScanOptions {
   readonly failClosedOnUnreadable: boolean;
+  readonly maxDepth?: number;
+  readonly maxEntries?: number;
 }
 
 const SAFE_EXTRA_SOCKET_NAME = /^[a-z0-9][a-z0-9._-]{0,63}\.sock$/u;
+const ALLOWED_GIT_FSMONITOR_SOCKET_NAME =
+  /^(?:git-)?fsmonitor--daemon(?:\.(?:ipc|sock))?$/u;
+
+export const isAllowedGitFsmonitorSocket = (socketPath: string): boolean =>
+  ALLOWED_GIT_FSMONITOR_SOCKET_NAME.test(basename(socketPath));
 
 /**
- * Recursively scan directories for pre-existing Unix domain sockets (S_IFSOCK)
- * without following symlinks outside the scanned tree.
+ * Bounded breadth-first scan of directories for pre-existing Unix domain
+ * sockets (S_IFSOCK) without following symlinks outside the scanned tree.
+ * Ignores benign `git-fsmonitor--daemon` IPC sockets and bounds depth/entries
+ * so large repositories or deep trees cannot hang the event loop.
  */
 export const findHostSocketInDirectories = (
   directories: ReadonlyArray<string>,
   options: HostSocketScanOptions,
 ): string | undefined => {
-  const stack: string[] = [...directories];
-  while (stack.length > 0) {
-    const currentDir = stack.pop() as string;
+  const maxDepth = Math.max(
+    0,
+    options.maxDepth ?? DEFAULT_HOST_SOCKET_SCAN_MAX_DEPTH,
+  );
+  const maxEntries = Math.max(
+    1,
+    options.maxEntries ?? DEFAULT_HOST_SOCKET_SCAN_MAX_ENTRIES,
+  );
+  const queue: Array<{ readonly dir: string; readonly depth: number }> =
+    directories.map((dir) => ({ dir, depth: 0 }));
+  let cursor = 0;
+  let visitedEntries = 0;
+
+  while (cursor < queue.length && visitedEntries < maxEntries) {
+    const current = queue[cursor] as {
+      readonly dir: string;
+      readonly depth: number;
+    };
+    cursor += 1;
     let entries: Dirent[];
     try {
-      entries = readdirSync(currentDir, { withFileTypes: true });
+      entries = readdirSync(current.dir, { withFileTypes: true });
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
       if (
@@ -29,14 +57,23 @@ export const findHostSocketInDirectories = (
       ) {
         continue;
       }
-      return currentDir;
+      return current.dir;
     }
     for (const entry of entries) {
-      const entryPath = join(currentDir, entry.name);
+      if (visitedEntries >= maxEntries) {
+        break;
+      }
+      visitedEntries += 1;
+      const entryPath = join(current.dir, entry.name);
       if (entry.isSymbolicLink()) continue;
-      if (entry.isSocket()) return entryPath;
+      if (entry.isSocket()) {
+        if (isAllowedGitFsmonitorSocket(entryPath)) continue;
+        return entryPath;
+      }
       if (entry.isDirectory()) {
-        stack.push(entryPath);
+        if (current.depth < maxDepth) {
+          queue.push({ dir: entryPath, depth: current.depth + 1 });
+        }
         continue;
       }
       if (
@@ -48,8 +85,13 @@ export const findHostSocketInDirectories = (
         try {
           const stat = lstatSync(entryPath);
           if (stat.isSymbolicLink()) continue;
-          if (stat.isSocket()) return entryPath;
-          if (stat.isDirectory()) stack.push(entryPath);
+          if (stat.isSocket()) {
+            if (isAllowedGitFsmonitorSocket(entryPath)) continue;
+            return entryPath;
+          }
+          if (stat.isDirectory() && current.depth < maxDepth) {
+            queue.push({ dir: entryPath, depth: current.depth + 1 });
+          }
         } catch (error) {
           const code = (error as NodeJS.ErrnoException | undefined)?.code;
           if (

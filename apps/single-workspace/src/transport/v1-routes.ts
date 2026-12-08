@@ -1,27 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Problem } from "@arbor/api-contracts";
-import { Principal, parse } from "@arbor/domain";
+import { PersistenceHealthProbe } from "@arbor/ports";
 import { Effect } from "effect";
-import type { SqlClient } from "effect/unstable/sql/SqlClient";
-import type { MaintenanceService } from "../maintenance/maintenance-service.js";
-import type { RuntimeInfo } from "../runtime/runtime-info.js";
-import {
-  type ExternalServiceSettings,
-  makeExternalServiceSettings,
-} from "../settings/external-service-settings.js";
-import type { ModelSetup } from "../settings/model-setup.js";
-import type { HostProjectDirectories } from "../settings/project-directories.js";
+import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import {
   findArborConfigFile,
   processExecutionModeOfConfig,
 } from "../settings/provider-config.js";
-import { type AuthenticatorService, LOCAL_PRINCIPAL } from "./auth.js";
+import { makeProblem, unsupportedMediaTypeProblem } from "./errors.js";
 import {
-  failureResponse,
-  makeProblem,
-  unauthenticatedProblem,
-} from "./errors.js";
-import type { HttpShell } from "./http.js";
+  allowedMethodsForKnownV1Path,
+  isJsonContentTypeAcceptable,
+  sendMethodNotAllowed,
+} from "./http-standards.js";
 import {
   handleBatch4PlatformRoute,
   isBatch4PlatformRoute,
@@ -31,7 +21,6 @@ import {
   isPreSetupWave4SettingsPath,
   isWave4V1Route,
   makeV1Wave4Handlers,
-  type V1Wave4Handlers,
 } from "./v1-external-service-handlers.js";
 import {
   handleWave5V1Request,
@@ -44,16 +33,21 @@ import {
 import {
   handleWave3V1Request,
   isWave3V1Route,
-  type WorkDiffProvider,
 } from "./v1-permission-diff-handlers.js";
 import {
-  type EnvironmentRecheckDependencies,
-  type EnvironmentRecheckService,
   handleWave2V1Route,
   isWave2V1Route,
-  type WorkspacePreviewGateway,
-  type WorkspacePreviewLifecycle,
 } from "./v1-runtime-preview-handlers.js";
+import {
+  authorizeV1,
+  bearerToken,
+  isLoopbackListenerHost,
+  readJsonBody,
+  safeDecodePathSegment,
+  sendJson,
+  sendProblem,
+  type V1TransportConfig,
+} from "./v1-transport-common.js";
 import {
   handleWorkspaceFilesFinOpsRoute,
   isWorkspaceFilesFinOpsRoute,
@@ -63,126 +57,15 @@ import {
   isWorkspaceInteractionRoute,
 } from "./v1-workspace-interactions-handlers.js";
 
-export interface V1TransportConfig {
-  readonly authenticator?: AuthenticatorService | undefined;
-  readonly authenticatorConfigured: boolean;
-  readonly host?: string | undefined;
-  readonly runtimeInfo?: RuntimeInfo;
-  readonly modelSetup?: ModelSetup | undefined;
-  readonly probeEnvironment?: () => Promise<Readonly<Record<string, unknown>>>;
-  readonly environmentService?: EnvironmentRecheckService | undefined;
-  readonly environmentDependencies?: EnvironmentRecheckDependencies | undefined;
-  readonly previewLifecycle?: WorkspacePreviewLifecycle | undefined;
-  readonly previewGateway?: WorkspacePreviewGateway | undefined;
-  readonly wave4Handlers?: V1Wave4Handlers | undefined;
-  readonly externalServiceSettings?: ExternalServiceSettings | undefined;
-  readonly workDiffProvider?: WorkDiffProvider | undefined;
-  readonly http?: HttpShell | undefined;
-  readonly maintenance?: MaintenanceService | undefined;
-  readonly databaseFile?: string | undefined;
-  readonly blobRoot?: string | undefined;
-  readonly sql?: SqlClient | undefined;
-  readonly projectDirectories?: HostProjectDirectories | undefined;
-  readonly runRecoverySweep?: (() => Promise<void>) | undefined;
-}
-
-const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
-
-export const sendJson = (
-  response: ServerResponse,
-  status: number,
-  body: unknown,
-): void => {
-  const bytes = Buffer.from(JSON.stringify(body));
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": bytes.byteLength,
-  });
-  response.end(bytes);
-};
-
-const sendProblem = (response: ServerResponse, problem: Problem): void => {
-  const res = failureResponse(problem);
-  sendJson(response, res.status, res);
-};
-
-export const readJsonBody = (
-  request: IncomingMessage,
-  maxBytes = DEFAULT_MAX_BODY_BYTES,
-): Promise<unknown> =>
-  new Promise((resolveBody) => {
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    request.on("data", (chunk: Buffer) => {
-      bytes += chunk.byteLength;
-      if (bytes <= maxBytes) chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (bytes > maxBytes) {
-        resolveBody(null);
-        return;
-      }
-      if (chunks.length === 0) {
-        resolveBody(undefined);
-        return;
-      }
-      try {
-        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        resolveBody(null);
-      }
-    });
-    request.on("error", () => resolveBody(null));
-  });
-
-export const bearerToken = (
-  authorization: string | undefined,
-): string | null => {
-  if (authorization === undefined) return null;
-
-  const separatorIndex = authorization.search(/[ \t]/u);
-  if (separatorIndex < 0) return null;
-  const scheme = authorization.slice(0, separatorIndex);
-  if (scheme !== "Basic" && scheme !== "Bearer") return null;
-
-  let credentialStart = separatorIndex;
-  while (
-    credentialStart < authorization.length &&
-    (authorization[credentialStart] === " " ||
-      authorization[credentialStart] === "\t")
-  ) {
-    credentialStart += 1;
-  }
-  if (credentialStart === authorization.length) return null;
-
-  const credential = authorization.slice(credentialStart);
-  if (
-    credential.includes("\r") ||
-    credential.includes("\n") ||
-    credential.trim().length === 0
-  ) {
-    return null;
-  }
-  return scheme === "Basic" ? authorization : credential;
-};
-
-export const isLoopbackListenerHost = (host: string | undefined): boolean => {
-  const normalized = (host ?? "127.0.0.1")
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/gu, "");
-  if (normalized === "localhost" || normalized === "::1") return true;
-  if (normalized.startsWith("::ffff:")) {
-    return isLoopbackListenerHost(normalized.slice("::ffff:".length));
-  }
-  const octets = normalized.split(".");
-  return (
-    octets.length === 4 &&
-    octets.every((octet) => /^(0|[1-9][0-9]{0,2})$/u.test(octet)) &&
-    octets.every((octet) => Number(octet) <= 255) &&
-    Number(octets[0]) === 127
-  );
+export {
+  authorizeV1,
+  bearerToken,
+  isLoopbackListenerHost,
+  readJsonBody,
+  sendJson,
+  sendMethodNotAllowed,
+  sendProblem,
+  type V1TransportConfig,
 };
 
 export const isPreSetupV1Path = (path: string, method: string): boolean =>
@@ -192,44 +75,6 @@ export const isPreSetupV1Path = (path: string, method: string): boolean =>
       path === "/api/v1/environment" ||
       path === "/api/v1/settings/models")) ||
   isPreSetupWave4SettingsPath(path, method);
-
-const authorizeV1 = async (
-  request: IncomingMessage,
-  response: ServerResponse,
-  config: V1TransportConfig,
-): Promise<Principal | null> => {
-  if (!config.authenticatorConfigured && !isLoopbackListenerHost(config.host)) {
-    sendProblem(
-      response,
-      makeProblem(
-        "auth/local-listener-required",
-        "unavailable",
-        "non-retryable",
-      ),
-    );
-    return null;
-  }
-  const token = bearerToken(request.headers.authorization);
-  const principal = !config.authenticatorConfigured
-    ? parse(Principal)(LOCAL_PRINCIPAL)
-    : config.authenticator === undefined
-      ? null
-      : await Effect.runPromise(
-          config.authenticator.authenticate(token === null ? null : { token }),
-        ).catch(() => null);
-  if (principal === null) {
-    sendProblem(response, unauthenticatedProblem());
-    return null;
-  }
-  if (String(principal) !== LOCAL_PRINCIPAL) {
-    sendProblem(
-      response,
-      makeProblem("api/forbidden", "forbidden", "non-retryable"),
-    );
-    return null;
-  }
-  return principal;
-};
 
 const sanitizedModelDeployments = (config: V1TransportConfig) => {
   const status = config.modelSetup?.status() ?? {
@@ -286,12 +131,37 @@ const sanitizedModelDeployments = (config: V1TransportConfig) => {
   return { configured: false, deployments: [] };
 };
 
-const safeDecodePathSegment = (raw: string): string | null => {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return null;
+export const evaluateTransportReadiness = async (
+  config: Pick<V1TransportConfig, "health" | "healthProbe">,
+) => {
+  if (config.health === undefined) {
+    return {
+      ready: true,
+      readiness: {
+        dbOpen: true,
+        migrationBaseline: true,
+        t1RecoveryComplete: true,
+      },
+    };
   }
+  const fallbackProbe = config.healthProbe ?? {
+    probe: () =>
+      Effect.succeed({
+        dbOpen: false,
+        migrationBaseline: false,
+        t1RecoveryComplete: false,
+      }),
+  };
+  const readiness = await Effect.runPromise(
+    config.health
+      .readiness()
+      .pipe(Effect.provideService(PersistenceHealthProbe, fallbackProbe)),
+  );
+  const ready =
+    readiness.dbOpen &&
+    readiness.migrationBaseline &&
+    readiness.t1RecoveryComplete;
+  return { ready, readiness };
 };
 
 export const handleV1Request = async (
@@ -301,12 +171,13 @@ export const handleV1Request = async (
   method: string,
   config: V1TransportConfig,
 ): Promise<void> => {
+  const dispatchMethod = method === "HEAD" ? "GET" : method;
   const principal = await authorizeV1(request, response, config);
   if (principal === null) return;
 
   if (
     config.modelSetup?.configured === false &&
-    !isPreSetupV1Path(path, method)
+    !isPreSetupV1Path(path, dispatchMethod)
   ) {
     sendProblem(
       response,
@@ -330,10 +201,66 @@ export const handleV1Request = async (
     }
   }
 
+  // Resolve 404 Not Found and 405 Method Not Allowed before 415 Content-Type checks.
+  const allowed = allowedMethodsForKnownV1Path(path);
+  if (allowed === null) {
+    sendProblem(
+      response,
+      makeProblem("transport/not-found", "not-found", "non-retryable", {
+        path,
+        method,
+      }),
+    );
+    return;
+  }
+  if (!allowed.includes(dispatchMethod)) {
+    sendMethodNotAllowed(response, allowed);
+    return;
+  }
+
   if (
-    method === "GET" &&
-    (path === "/api/v1/runtime" || path === "/api/v1/health")
+    (method === "POST" || method === "PUT" || method === "PATCH") &&
+    !isJsonContentTypeAcceptable(request)
   ) {
+    sendProblem(
+      response,
+      unsupportedMediaTypeProblem(request.headers["content-type"] ?? ""),
+    );
+    return;
+  }
+
+  if (dispatchMethod === "GET" && path === "/api/v1/health") {
+    const { ready, readiness } = await evaluateTransportReadiness(config);
+    if (!ready) {
+      sendJson(response, 503, {
+        ok: false,
+        status: 503,
+        problem: makeProblem("health/not-ready", "unavailable", "retryable", {
+          dbOpen: readiness.dbOpen,
+          migrationBaseline: readiness.migrationBaseline,
+          t1RecoveryComplete: readiness.t1RecoveryComplete,
+        }),
+        body: {
+          readiness,
+          runtime: config.runtimeInfo ?? null,
+          modelSetup: config.modelSetup?.status() ?? null,
+        },
+      });
+      return;
+    }
+    sendJson(response, 200, {
+      ok: true,
+      status: 200,
+      body: {
+        readiness,
+        runtime: config.runtimeInfo ?? null,
+        modelSetup: config.modelSetup?.status() ?? null,
+      },
+    });
+    return;
+  }
+
+  if (dispatchMethod === "GET" && path === "/api/v1/runtime") {
     sendJson(response, 200, {
       ok: true,
       status: 200,
@@ -345,9 +272,9 @@ export const handleV1Request = async (
     return;
   }
 
-  if (method === "GET" && path === "/api/v1/environment") {
+  if (dispatchMethod === "GET" && path === "/api/v1/environment") {
     if (config.environmentService !== undefined) {
-      await handleWave2V1Route(request, response, path, method, config);
+      await handleWave2V1Route(request, response, path, dispatchMethod, config);
       return;
     }
     const hasExplicitConfig =
@@ -380,35 +307,35 @@ export const handleV1Request = async (
     return;
   }
 
-  if (isWave2V1Route(path, method)) {
+  if (isWave2V1Route(path, dispatchMethod)) {
     const handled = await handleWave2V1Route(
       request,
       response,
       path,
-      method,
+      dispatchMethod,
       config,
     );
     if (handled) return;
   }
 
-  if (isWave3V1Route(path, method)) {
+  if (isWave3V1Route(path, dispatchMethod)) {
     const handled = await handleWave3V1Request(
       request,
       response,
       path,
-      method,
+      dispatchMethod,
       config,
     );
     if (handled) return;
   }
 
-  if (isWave4V1Route(path, method)) {
+  if (isWave4V1Route(path, dispatchMethod)) {
     const hasExplicitWave4 =
       config.wave4Handlers !== undefined ||
       config.externalServiceSettings !== undefined;
     if (
       !hasExplicitWave4 &&
-      method === "GET" &&
+      dispatchMethod === "GET" &&
       path === "/api/v1/settings/models"
     ) {
       sendJson(response, 200, {
@@ -441,7 +368,7 @@ export const handleV1Request = async (
       request,
       response,
       path,
-      method,
+      dispatchMethod,
       handlers,
       { isConfigured: () => config.modelSetup?.configured !== false },
     );
@@ -453,7 +380,7 @@ export const handleV1Request = async (
       request,
       response,
       path,
-      method,
+      dispatchMethod,
       config,
     );
     if (handled) return;
@@ -464,7 +391,7 @@ export const handleV1Request = async (
       request,
       response,
       path,
-      method,
+      dispatchMethod,
       config,
     );
     if (handled) return;
@@ -475,7 +402,7 @@ export const handleV1Request = async (
       request,
       response,
       path,
-      method,
+      dispatchMethod,
       config,
     );
     if (handled) return;
@@ -486,22 +413,16 @@ export const handleV1Request = async (
       request,
       response,
       path,
-      method,
+      dispatchMethod,
       config,
     );
     if (handled) return;
   }
 
-  if (isWave5V1Route(method, path)) {
-    await handleWave5V1Request(request, response, path, method, config);
+  if (isWave5V1Route(dispatchMethod, path)) {
+    await handleWave5V1Request(request, response, path, dispatchMethod, config);
     return;
   }
 
-  sendProblem(
-    response,
-    makeProblem("transport/not-found", "not-found", "non-retryable", {
-      path,
-      method,
-    }),
-  );
+  sendMethodNotAllowed(response, allowed);
 };

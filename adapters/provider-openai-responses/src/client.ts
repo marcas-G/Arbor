@@ -96,9 +96,15 @@ const readBodyText = async (
   }
 };
 
-const readErrorCodeFromResponse = async (
+const CONTEXT_LIMIT_MESSAGE_RE =
+  /maximum context length|context[_\s-](?:length|window)[_\s-]exceeded|context\s+length|exceeds\s+(?:the\s+)?(?:context|maximum\s+(?:context|number\s+of\s+tokens)|token\s+limit)|too many tokens|prompt is too long|input is too long|input\s+token\s+limit/iu;
+
+const readErrorFromResponse = async (
   response: OpenAIResponsesFetchResponse,
-): Promise<string | undefined> => {
+): Promise<{
+  readonly code: string | undefined;
+  readonly message: string | undefined;
+}> => {
   let payload: unknown;
   if (typeof response.json === "function") {
     payload = await response.json().catch(() => undefined);
@@ -117,7 +123,13 @@ const readErrorCodeFromResponse = async (
   }
   const root = asRecord(payload);
   const err = asRecord(root?.error) ?? root;
-  return stringField(err, "code") ?? stringField(err, "type");
+  const rawCode = stringField(err, "code") ?? stringField(err, "type");
+  const message = stringField(err, "message");
+  const code =
+    message !== undefined && CONTEXT_LIMIT_MESSAGE_RE.test(message)
+      ? "context_length_exceeded"
+      : rawCode;
+  return { code, message };
 };
 
 const fallbackErrorCodeForStatus = (status: number): string =>
@@ -175,11 +187,20 @@ export const OpenAIResponsesFetchClient = (
       ),
     );
     const controller = createAbortController();
-    const deadlineMs = Math.max(
-      1,
-      new Date(context.turnDeadlineAt).getTime() - Date.now(),
-    );
-    const timeout = setTimeout(() => controller.abort(), deadlineMs);
+    const deadlineEpochMs = new Date(context.turnDeadlineAt).getTime();
+    if (
+      !context.cancellationSignal.aborted &&
+      Number.isFinite(deadlineEpochMs) &&
+      deadlineEpochMs <= Date.now()
+    ) {
+      throw new OpenAIResponsesSdkError(408, "turn_deadline", "TurnDeadline");
+    }
+    const deadlineMs = Math.max(1, deadlineEpochMs - Date.now());
+    let deadlineTimedOut = false;
+    const timeout = setTimeout(() => {
+      deadlineTimedOut = true;
+      controller.abort();
+    }, deadlineMs);
     const relayAbort = () => controller.abort();
     context.cancellationSignal.addEventListener("abort", relayAbort, {
       once: true,
@@ -206,6 +227,13 @@ export const OpenAIResponsesFetchClient = (
           ? config.fetch(endpoint, requestInit)
           : fetchWithGlobal(endpoint, requestInit));
       } catch (error) {
+        if (deadlineTimedOut && !context.cancellationSignal.aborted) {
+          throw new OpenAIResponsesSdkError(
+            408,
+            "turn_deadline",
+            "TurnDeadline",
+          );
+        }
         if (
           error instanceof OpenAIResponsesSdkError ||
           error instanceof TypeError ||
@@ -226,18 +254,31 @@ export const OpenAIResponsesFetchClient = (
           response.status === 429 || response.status === 503
             ? parseRetryAfterHeaderMs(response.headers?.get("retry-after"))
             : undefined;
+        const parsedError = await readErrorFromResponse(response);
         const errorCode =
-          (await readErrorCodeFromResponse(response)) ??
-          fallbackErrorCodeForStatus(response.status);
+          parsedError.code ?? fallbackErrorCodeForStatus(response.status);
         throw new OpenAIResponsesSdkError(
           response.status,
           errorCode,
-          undefined,
+          parsedError.message,
           retryAfterMs,
         );
       }
       yield { type: "response_started" };
-      yield* readOpenAIResponsesSse(response.body);
+      try {
+        yield* readOpenAIResponsesSse(response.body, {
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (deadlineTimedOut && !context.cancellationSignal.aborted) {
+          throw new OpenAIResponsesSdkError(
+            408,
+            "turn_deadline",
+            "TurnDeadline",
+          );
+        }
+        throw error;
+      }
     } finally {
       clearTimeout(timeout);
       context.cancellationSignal.removeEventListener("abort", relayAbort);

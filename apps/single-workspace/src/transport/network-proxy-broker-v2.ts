@@ -1,5 +1,5 @@
 import { Resolver } from "node:dns/promises";
-import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import {
   createServer,
   Agent as HttpAgent,
@@ -7,6 +7,7 @@ import {
   type ServerResponse,
   request as sendHttpRequest,
 } from "node:http";
+import { Agent as HttpsAgent, request as sendHttpsRequest } from "node:https";
 import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,7 @@ import {
 import {
   authorizeEgressConnectV2,
   authorizeEgressHttpV2,
+  canonicalDnsName,
   type EgressAddress,
   forwardedHttpHeaders,
   type ParsedUpstreamProxy,
@@ -85,12 +87,14 @@ const resolveBrokerSocketDirectory = async (
     await mkdir(base, { recursive: true, mode: 0o700 });
     const directory = await mkdtemp(join(base, "nb-"));
     await chmod(directory, 0o700);
+    const canonicalDirectory = await realpath(directory);
     if (
-      Buffer.byteLength(join(directory, "git-cred.sock")) <= MAX_SUN_PATH_BYTES
+      Buffer.byteLength(join(canonicalDirectory, "git-cred.sock")) <=
+      MAX_SUN_PATH_BYTES
     ) {
-      return directory;
+      return canonicalDirectory;
     }
-    await rm(directory, { recursive: true, force: true });
+    await rm(canonicalDirectory, { recursive: true, force: true });
   }
   throw new Error("sandbox/network-socket-path-too-long");
 };
@@ -114,14 +118,19 @@ export const resolveNetworkProxyHostV2 = async (
     ]);
     signal.throwIfAborted();
     const addresses: string[] = [];
+    let hasTransientFailure = false;
     for (const result of results) {
       if (result.status === "fulfilled") {
         addresses.push(...result.value);
       } else {
         const code = (result.reason as NodeJS.ErrnoException | undefined)?.code;
-        if (code !== "ENODATA" && code !== "ENOTFOUND")
-          throw new Error("sandbox/dns-unavailable");
+        if (code !== "ENODATA" && code !== "ENOTFOUND") {
+          hasTransientFailure = true;
+        }
       }
+    }
+    if (addresses.length === 0 && hasTransientFailure) {
+      throw new Error("sandbox/dns-unavailable");
     }
     return addresses;
   } finally {
@@ -135,6 +144,9 @@ const resolveTargets = async (
   dependencies: NetworkProxyBrokerV2Dependencies,
   allowEmptyWithoutCustomResolver: boolean,
 ): Promise<ReadonlyArray<EgressAddress>> => {
+  if (!canonicalDnsName(hostname)) {
+    throw new Error("sandbox/network-denied");
+  }
   let answers: ReadonlyArray<string>;
   try {
     answers = await (dependencies.resolveAll ?? resolveNetworkProxyHostV2)(
@@ -158,10 +170,24 @@ const resolveTargets = async (
     return [];
   }
   const candidates = validateEgressAnswersV2(answers);
-  if (candidates === null || candidates.length === 0)
+  if (candidates === null || candidates.length === 0) {
     throw new Error("sandbox/network-denied");
+  }
   return candidates;
 };
+
+export const resolveEgressTargetsV2 = (
+  hostname: string,
+  signal: AbortSignal,
+  dependencies: NetworkProxyBrokerV2Dependencies,
+  allowEmptyWithoutCustomResolver: boolean,
+): Promise<ReadonlyArray<EgressAddress>> =>
+  resolveTargets(
+    hostname,
+    signal,
+    dependencies,
+    allowEmptyWithoutCustomResolver,
+  );
 
 const closeSocket = (socket: Duplex): void => {
   if (!socket.destroyed) socket.destroy();
@@ -321,6 +347,7 @@ export const openNetworkProxyBrokerV2 = async (
         socketPath: join(directory, "git-cred.sock"),
         projectId: dependencies.gitCredentials.projectId,
         resolveCredential: dependencies.gitCredentials.resolveCredential,
+        networkPolicy: inputPolicy,
       });
       extraSocketNames.push("git-cred.sock");
     }
@@ -444,8 +471,11 @@ const openNetworkProxyBrokerV2Server = async (input: {
           upstreamProxy === undefined
             ? `${targetUrl.pathname}${targetUrl.search}`
             : targetUrl.href;
-        const oneShotAgent = new HttpAgent({ keepAlive: false });
-        if (upstreamProxy === undefined) {
+        const oneShotAgent =
+          upstreamProxy?.protocol === "https:"
+            ? new HttpsAgent({ keepAlive: false })
+            : new HttpAgent({ keepAlive: false });
+        if (upstreamProxy === undefined && oneShotAgent instanceof HttpAgent) {
           oneShotAgent.createConnection = () => {
             const first = candidates[0] as EgressAddress;
             const sock = (dependencies.connect ?? createConnection)({
@@ -457,36 +487,51 @@ const openNetworkProxyBrokerV2Server = async (input: {
             return sock;
           };
         }
-        const upstreamReq = sendHttpRequest(
-          {
-            host:
-              upstreamProxy === undefined
-                ? targetUrl.hostname
-                : upstreamProxy.hostname,
-            port: upstreamProxy === undefined ? 80 : upstreamProxy.port,
-            path: reqPath,
-            method: request.method,
-            headers,
-            agent: oneShotAgent,
-            signal: controller.signal,
-          },
-          (reply) => {
-            if (reply.statusCode === undefined) {
-              reply.destroy();
-              oneShotAgent.destroy();
-              rejectReq(new Error("sandbox/upstream-connect-failed"));
-              return;
-            }
-            const replyHeaders = forwardedHttpHeaders(reply.headers);
-            replyHeaders.connection = "close";
-            response.writeHead(reply.statusCode, replyHeaders);
-            pipeline(reply, response, (err) => {
-              oneShotAgent.destroy();
-              if (err) rejectReq(err);
-              else resolveReq();
-            });
-          },
-        );
+        const handleUpstreamReply = (reply: IncomingMessage) => {
+          if (reply.statusCode === undefined) {
+            reply.destroy();
+            oneShotAgent.destroy();
+            rejectReq(new Error("sandbox/upstream-connect-failed"));
+            return;
+          }
+          const replyHeaders = forwardedHttpHeaders(reply.headers);
+          replyHeaders.connection = "close";
+          response.writeHead(reply.statusCode, replyHeaders);
+          pipeline(reply, response, (err) => {
+            oneShotAgent.destroy();
+            if (err) rejectReq(err);
+            else resolveReq();
+          });
+        };
+        const upstreamReq =
+          upstreamProxy?.protocol === "https:"
+            ? sendHttpsRequest(
+                {
+                  host: upstreamProxy.hostname,
+                  port: upstreamProxy.port,
+                  path: reqPath,
+                  method: request.method,
+                  headers,
+                  agent: oneShotAgent as HttpsAgent,
+                  signal: controller.signal,
+                },
+                handleUpstreamReply,
+              )
+            : sendHttpRequest(
+                {
+                  host:
+                    upstreamProxy === undefined
+                      ? targetUrl.hostname
+                      : upstreamProxy.hostname,
+                  port: upstreamProxy === undefined ? 80 : upstreamProxy.port,
+                  path: reqPath,
+                  method: request.method,
+                  headers,
+                  agent: oneShotAgent,
+                  signal: controller.signal,
+                },
+                handleUpstreamReply,
+              );
         upstreamReq.setTimeout(IDLE_TIMEOUT_MS, () =>
           upstreamReq.destroy(new Error("sandbox/upstream-connect-timeout")),
         );

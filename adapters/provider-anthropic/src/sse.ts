@@ -93,6 +93,7 @@ const VALID_STOP_REASONS = new Set<AnthropicSdkFinishReason>([
   "stop_sequence",
   "pause_turn",
   "max_tokens",
+  "model_context_window_exceeded",
   "tool_use",
   "refusal",
 ]);
@@ -119,8 +120,55 @@ type ActiveBlock =
       partialJson: string;
     };
 
+export const MAX_ANTHROPIC_SSE_BUFFER_CHARS = 8 * 1024 * 1024;
+
+export interface ReadAnthropicSseOptions {
+  readonly allowUnsignedThinking?: boolean;
+  readonly maxBufferChars?: number;
+  readonly signal?: AbortSignal;
+}
+
+const readNextChunk = async (
+  reader: {
+    readonly read: () => Promise<{
+      readonly done: boolean;
+      readonly value?: Uint8Array | undefined;
+    }>;
+  },
+  signal: AbortSignal | undefined,
+) => {
+  if (signal === undefined) {
+    return reader.read().catch(() => {
+      throw new AnthropicSdkError(503, "stream_interrupted");
+    });
+  }
+  if (signal.aborted) {
+    throw new AnthropicSdkError(503, "stream_interrupted");
+  }
+  return await new Promise<{
+    readonly done: boolean;
+    readonly value?: Uint8Array | undefined;
+  }>((resolveRead, rejectRead) => {
+    const onAbort = () => {
+      rejectRead(new AnthropicSdkError(503, "stream_interrupted"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    reader.read().then(
+      (result) => {
+        signal.removeEventListener("abort", onAbort);
+        resolveRead(result);
+      },
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        rejectRead(new AnthropicSdkError(503, "stream_interrupted"));
+      },
+    );
+  });
+};
+
 export const readAnthropicSse = async function* (
   response: AnthropicFetchResponse,
+  options?: ReadAnthropicSseOptions,
 ): AsyncGenerator<AnthropicSdkChunk> {
   const body = response.body;
   if (body === null) {
@@ -129,12 +177,16 @@ export const readAnthropicSse = async function* (
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const blocks = new Map<number, ActiveBlock>();
+  const maxBufferChars =
+    options?.maxBufferChars ?? MAX_ANTHROPIC_SSE_BUFFER_CHARS;
 
   let buffer = "";
   let eventName = "";
   let dataLines: string[] = [];
+  let eventDataChars = 0;
   let inputTokens: number | undefined;
   let outputTokens: number | undefined;
+  let reasoningTokens: number | undefined;
   let cacheReadTokens: number | undefined;
   let cacheWriteTokens: number | undefined;
   let finishReason: AnthropicSdkFinishReason | undefined;
@@ -145,10 +197,16 @@ export const readAnthropicSse = async function* (
   const updateUsage = (usage: Record<string, unknown> | undefined): void => {
     if (usage === undefined) return;
     if (typeof usage.input_tokens === "number") {
-      inputTokens = usage.input_tokens;
+      inputTokens = Math.max(0, usage.input_tokens);
     }
     if (typeof usage.output_tokens === "number") {
       outputTokens = usage.output_tokens;
+    }
+    const outputDetails = asRecord(usage.output_tokens_details);
+    if (typeof usage.reasoning_tokens === "number") {
+      reasoningTokens = usage.reasoning_tokens;
+    } else if (typeof outputDetails?.reasoning_tokens === "number") {
+      reasoningTokens = outputDetails.reasoning_tokens;
     }
     if (typeof usage.cache_read_input_tokens === "number") {
       cacheReadTokens = usage.cache_read_input_tokens;
@@ -175,7 +233,7 @@ export const readAnthropicSse = async function* (
     const eventType = stringField(root, "type") ?? currentEventName;
 
     if (eventType === "ping") {
-      return [];
+      return [{ type: "activity_heartbeat" }];
     }
 
     if (eventType === "error" || currentEventName === "error") {
@@ -284,7 +342,7 @@ export const readAnthropicSse = async function* (
           if (thinking !== undefined) {
             block.thinking += thinking;
           }
-          return [];
+          return [{ type: "activity_heartbeat" }];
         }
         case "signature_delta": {
           if (block.kind !== "thinking") {
@@ -294,7 +352,7 @@ export const readAnthropicSse = async function* (
           if (signature !== undefined) {
             block.signature += signature;
           }
-          return [];
+          return [{ type: "activity_heartbeat" }];
         }
         case "input_json_delta": {
           if (block.kind !== "tool_use") {
@@ -304,7 +362,7 @@ export const readAnthropicSse = async function* (
           if (partialJson !== undefined) {
             block.partialJson += partialJson;
           }
-          return [];
+          return [{ type: "activity_heartbeat" }];
         }
         default:
           throw new AnthropicProtocolError("unsupported-content-block-delta");
@@ -325,17 +383,25 @@ export const readAnthropicSse = async function* (
         case "text":
           return [];
         case "thinking": {
-          if (block.signature.trim().length === 0) {
+          const isSigned = block.signature.trim().length > 0;
+          if (!isSigned && options?.allowUnsignedThinking !== true) {
             throw new AnthropicProtocolError("thinking-signature-missing");
           }
           return [
             {
               type: "reasoning",
-              text: `${JSON.stringify({
-                type: "thinking",
-                thinking: block.thinking,
-                signature: block.signature,
-              })}\n`,
+              text: `${JSON.stringify(
+                isSigned
+                  ? {
+                      type: "thinking",
+                      thinking: block.thinking,
+                      signature: block.signature,
+                    }
+                  : {
+                      type: "unsigned_thinking",
+                      thinking: block.thinking,
+                    },
+              )}\n`,
             },
           ];
         }
@@ -404,6 +470,7 @@ export const readAnthropicSse = async function* (
           type: "usage",
           inputTokens,
           outputTokens,
+          ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
           ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
           ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
         });
@@ -417,10 +484,17 @@ export const readAnthropicSse = async function* (
 
   try {
     while (true) {
-      const read = await reader.read().catch(() => {
-        throw new AnthropicSdkError(503, "stream_interrupted");
-      });
+      const read = await readNextChunk(reader, options?.signal);
+      if (
+        read.value !== undefined &&
+        buffer.length + read.value.byteLength > maxBufferChars * 4
+      ) {
+        throw new AnthropicProtocolError("sse-frame-too-large");
+      }
       buffer += decoder.decode(read.value, { stream: !read.done });
+      if (buffer.length > maxBufferChars) {
+        throw new AnthropicProtocolError("sse-frame-too-large");
+      }
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() ?? "";
       for (const line of lines) {
@@ -431,6 +505,7 @@ export const readAnthropicSse = async function* (
             }
             eventName = "";
             dataLines = [];
+            eventDataChars = 0;
             if (messageStopSeen) break;
           } else {
             eventName = "";
@@ -445,7 +520,12 @@ export const readAnthropicSse = async function* (
           continue;
         }
         if (line.startsWith("data:")) {
-          dataLines.push(line.slice(5).trimStart());
+          const dataLine = line.slice(5).trimStart();
+          eventDataChars += dataLine.length;
+          if (eventDataChars > maxBufferChars) {
+            throw new AnthropicProtocolError("sse-frame-too-large");
+          }
+          dataLines.push(dataLine);
         }
       }
       if (messageStopSeen) break;
@@ -453,7 +533,12 @@ export const readAnthropicSse = async function* (
         if (buffer.startsWith("event:")) {
           eventName = buffer.slice(6).trim();
         } else if (buffer.startsWith("data:")) {
-          dataLines.push(buffer.slice(5).trimStart());
+          const dataLine = buffer.slice(5).trimStart();
+          eventDataChars += dataLine.length;
+          if (eventDataChars > maxBufferChars) {
+            throw new AnthropicProtocolError("sse-frame-too-large");
+          }
+          dataLines.push(dataLine);
         }
         if (dataLines.length > 0) {
           for (const chunk of consumeEvent(eventName, dataLines.join("\n"))) {
@@ -461,6 +546,7 @@ export const readAnthropicSse = async function* (
           }
           eventName = "";
           dataLines = [];
+          eventDataChars = 0;
         }
         streamCompleted = true;
         break;

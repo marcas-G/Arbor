@@ -329,7 +329,7 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
       nativeSpawnIdentifiers.has(callName) &&
       isCall &&
       !(isV39 && callName === "execFileSync") &&
-      !(isTrustedLocal && callName === "execFile") &&
+      !(isTrustedLocal && callName === "spawn") &&
       !(isNativePosix && callName === "execFile")
     ) {
       findings.push(`${path}: unregistered native process call ${callName}`);
@@ -461,21 +461,21 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
   }
 
   if (isTrustedLocal) {
-    const execFileCalls = tokens.filter(
+    const spawnCalls = tokens.filter(
       (token, index) =>
-        token.value === "execFile" && tokens[index + 1]?.text === "(",
+        token.value === "spawn" && tokens[index + 1]?.text === "(",
     ).length;
     const fixedImport = hasSequence(values, [
       "import",
       "{",
-      "execFile",
+      "spawn",
       "}",
       "from",
       "node:child_process",
       ";",
     ]);
     const fixedSpawn = hasSequence(values, [
-      "execFile",
+      "spawn",
       "(",
       "request",
       ".",
@@ -488,12 +488,43 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
       "args",
       "]",
       ",",
+      "{",
+      "cwd",
+      ",",
+      "env",
+      ":",
+      "environment",
+      ",",
+      "detached",
+      ":",
+      "process",
+      ".",
+      "platform",
+      "!==",
+      "win32",
+      ",",
+      "stdio",
+      ":",
+      "[",
+      "ignore",
+      ",",
+      "pipe",
+      ",",
+      "pipe",
+      "]",
+      ",",
+      "windowsHide",
+      ":",
+      "true",
+      ",",
+      "}",
+      ")",
     ]);
     const normalizedSource = source.replace(/\r\n?/gu, "\n");
     if (
       createHash("sha256").update(normalizedSource, "utf8").digest("hex") !==
-        "4932a9ae2e5f9a8645aa1c4f1e1f36728fa38f286adf8edfc461eb548c915897" ||
-      execFileCalls !== 1 ||
+        "be5768785224007f367a47f16c7fa4a315f89876e4ed81927f0b786404938221" ||
+      spawnCalls !== 1 ||
       !fixedImport ||
       !fixedSpawn
     ) {
@@ -684,7 +715,7 @@ describe("SandboxProcessPort architecture boundary", () => {
       "utf8",
     );
     expect(scanSource(source, trustedLocalSpawnModule)).toEqual([]);
-    expect(callCount(source, "execFile")).toBe(1);
+    expect(callCount(source, "spawn")).toBe(1);
     expect(source).toContain("Explicit TrustedLocal execution");
     expect(source).toContain("policy limits are disclosure/best-effort only");
   });

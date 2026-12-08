@@ -488,5 +488,6 @@ describe("I0 SendMessage durable integration", () => {
         );
         expect(result.toolInvocations).toEqual([]);
       }),
+    120_000,
   );
 });

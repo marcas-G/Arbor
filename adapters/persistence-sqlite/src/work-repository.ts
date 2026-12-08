@@ -18,6 +18,7 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { hasCachedTable } from "./client.js";
 import { repositoryFailure } from "./repository-error.js";
 
 const json = (value: unknown): string => JSON.stringify(value);
@@ -109,12 +110,7 @@ export const WorkRepositoryLive: Layer.Layer<
     > =>
       Effect.gen(function* () {
         yield* TransactionScope;
-        const rows = yield* run(
-          sql.unsafe<{ name: string }>(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'work_sealing_records' LIMIT 1",
-          ),
-        );
-        return rows.length > 0;
+        return yield* run(hasCachedTable(sql, "work_sealing_records"));
       });
     const cas = (
       statement: string,

@@ -46,24 +46,47 @@ export const parseRetryAfterHeaderMs = (
   );
 };
 
+export const DEFAULT_RETRY_JITTER_RATIO = 0.25;
+
+export interface RetryBackoffOptions {
+  /** Upper bound for additive jitter as a fraction of the base delay in [0, 1].
+   * Defaults to `DEFAULT_RETRY_JITTER_RATIO` (0.25). */
+  readonly jitterRatio?: number;
+  /** Deterministic PRNG hook in [0, 1) for tests; defaults to `Math.random`. */
+  readonly random?: () => number;
+}
+
 export const computeRetryBackoffMs = (
   policy: Pick<ProviderRuntimeExecutionPolicy, "retryBackoffMs">,
   attemptNo: number,
   retryAfterMs?: number,
+  options?: RetryBackoffOptions,
 ): number => {
   const exponentialBackoffMs =
     policy.retryBackoffMs * 2 ** Math.min(Math.max(0, attemptNo), 10);
-  if (
+  const baseDelayMs =
     retryAfterMs === undefined ||
     !Number.isFinite(retryAfterMs) ||
     retryAfterMs < 0
-  ) {
-    return exponentialBackoffMs;
-  }
-  return Math.max(
-    exponentialBackoffMs,
-    Math.min(Math.trunc(retryAfterMs), MAX_RETRY_AFTER_MS),
-  );
+      ? exponentialBackoffMs
+      : Math.max(
+          exponentialBackoffMs,
+          Math.min(Math.trunc(retryAfterMs), MAX_RETRY_AFTER_MS),
+        );
+  if (baseDelayMs <= 0) return 0;
+
+  const rawRatio = options?.jitterRatio ?? DEFAULT_RETRY_JITTER_RATIO;
+  const jitterRatio = Number.isFinite(rawRatio)
+    ? Math.min(1, Math.max(0, rawRatio))
+    : 0;
+  if (jitterRatio <= 0) return baseDelayMs;
+
+  const sample = (options?.random ?? Math.random)();
+  const unitRandom = Number.isFinite(sample)
+    ? Math.min(1, Math.max(0, sample))
+    : 0;
+  const jitterMs = Math.trunc(baseDelayMs * jitterRatio * unitRandom);
+  return baseDelayMs + jitterMs;
 };
 
 const POLICY_KEYS = [

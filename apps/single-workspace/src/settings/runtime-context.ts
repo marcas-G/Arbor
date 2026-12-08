@@ -29,6 +29,11 @@ const pickWithLegacyFallback = (
       ? legacyPath
       : primaryPath;
 
+const pickFirstExistingPath = (
+  fallback: string,
+  ...candidates: ReadonlyArray<string>
+): string => candidates.find((candidate) => pathExists(candidate)) ?? fallback;
+
 const isFileDatabase = (value: string | undefined): value is string =>
   value !== undefined &&
   value.length > 0 &&
@@ -73,12 +78,17 @@ export const resolveDaemonRuntimePaths = (
       ? resolve(envDataDir)
       : process.cwd();
   const explicitBlobDir = nonEmpty(process.env.ARBOR_BLOB_DIR);
+  const primaryBlobDir = resolve(dataDir, "blobs");
   const blobRoot =
     explicitBlobDir !== undefined
       ? resolve(explicitBlobDir)
       : isFileDatabase(databaseFile) || envDataDir !== undefined
-        ? pickWithLegacyFallback(
-            resolve(dataDir, "blobs"),
+        ? pickFirstExistingPath(
+            primaryBlobDir,
+            primaryBlobDir,
+            ...(isFileDatabase(databaseFile)
+              ? [`${resolve(databaseFile)}.blobs`]
+              : []),
             resolve(dataDir, ".blobs"),
           )
         : undefined;
@@ -148,6 +158,19 @@ export const resolveVerificationRuntimeDirectory = (
   );
 };
 
+const isLoopbackBaseUrl = (raw: string): boolean => {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  } catch {
+    return false;
+  }
+};
+
 export const deploymentFromEnv = (): ModelDeployment | undefined => {
   const baseUrl = process.env.ARBOR_MODEL_BASE_URL;
   const modelName = process.env.ARBOR_MODEL_NAME;
@@ -155,7 +178,9 @@ export const deploymentFromEnv = (): ModelDeployment | undefined => {
     return undefined;
   }
   const keyVar = process.env.ARBOR_MODEL_API_KEY_VAR ?? "ARBOR_MODEL_API_KEY";
-  if (!(keyVar in process.env) || (process.env[keyVar] ?? "").length === 0) {
+  const hasKey =
+    keyVar in process.env && (process.env[keyVar] ?? "").length > 0;
+  if (!hasKey && !isLoopbackBaseUrl(baseUrl)) {
     return undefined;
   }
   const policyJson = process.env.ARBOR_MODEL_POLICY_JSON;
@@ -178,7 +203,7 @@ export const deploymentFromEnv = (): ModelDeployment | undefined => {
     ...(modelName !== undefined && modelName.length > 0
       ? { wireModelName: modelName }
       : {}),
-    secretRef: secretRef(keyVar),
+    ...(hasKey ? { secretRef: secretRef(keyVar) } : {}),
     ...(executionPolicyOverrides !== undefined
       ? { executionPolicyOverrides }
       : {}),

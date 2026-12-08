@@ -3,6 +3,7 @@ import type { ContextUnsatisfiable } from "@arbor/model-context";
 import type {
   AgentLoopStepStoreError,
   DecisionRequestStoreError,
+  DomainEventJournalError,
   ExecutionDriverError,
   ModelContextError,
   ProviderFailure,
@@ -48,6 +49,7 @@ export type TurnPreparationError =
   | CompactionFenceUnavailable
   | ContextUnsatisfiable
   | DecisionInstructionError
+  | DomainEventJournalError
   | Effect.Error<ReturnType<typeof runCompaction>>
   | ExecutionDriverError
   | ModelContextError

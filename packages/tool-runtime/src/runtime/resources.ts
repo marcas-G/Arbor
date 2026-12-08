@@ -120,6 +120,7 @@ export const resolveInvocationResources = (
           "glob",
           "grep",
           "edit",
+          "multi_edit",
           "delete",
           "move",
         ].includes(intent.toolName)
@@ -179,6 +180,15 @@ export const resolveInvocationResources = (
         };
       }
       boundaryWorkspace = workspace.value;
+    }
+    if (mountRefs.length === 0 && intent.toolName === "load_skill") {
+      const primary = primaryFilesystemAddress(
+        boundaryWorkspace.resourceBoundary.addresses,
+      );
+      if (primary !== undefined) {
+        address = primary;
+        addresses = [primary];
+      }
     }
     const capturedWorkspace = boundaryWorkspace;
     if (capturedWorkspace.projectId !== context.projectId) {

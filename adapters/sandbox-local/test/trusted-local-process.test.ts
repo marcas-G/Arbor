@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -6,8 +12,8 @@ import {
   type TrustedLocalProcessRequest,
 } from "@arbor/ports";
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
-import { afterEach, describe, expect } from "vitest";
+import { Effect, Fiber } from "effect";
+import { afterEach, describe, expect, vi } from "vitest";
 import { TrustedLocalProcessPortLive } from "../src/trusted-local-process.js";
 
 const roots: string[] = [];
@@ -136,6 +142,101 @@ describe("TrustedLocalProcessPort", () => {
           _tag: "Rejected",
           failureCode: "ProcessCapabilityNotBound",
         });
+      }),
+  );
+
+  it.effect(
+    "kills the entire process group including backgrounded grandchildren on timeout and fiber interruption",
+    () =>
+      Effect.gen(function* () {
+        if (process.platform === "win32") return;
+        const directory = mkdtempSync(
+          join(tmpdir(), "arbor-trusted-local-pg-"),
+        );
+        roots.push(directory);
+        const mountRoot = join(directory, "workspace");
+        mkdirSync(mountRoot);
+        const pidFile = join(mountRoot, "grandchild.pid");
+        const base = requestFor(mountRoot);
+
+        const isAlive = (pid: number): boolean => {
+          try {
+            process.kill(pid, 0);
+            if (process.platform === "linux") {
+              try {
+                const status = readFileSync(`/proc/${pid}/status`, "utf8");
+                if (/^State:\s+Z\b/mu.test(status)) {
+                  return false;
+                }
+              } catch {
+                return false;
+              }
+            }
+            return true;
+          } catch {
+            return false;
+          }
+        };
+
+        const timedOutResult = yield* Effect.flatMap(
+          TrustedLocalProcessPort,
+          (port) =>
+            port.run({
+              ...base,
+              executable: "/bin/sh",
+              args: [
+                "-c",
+                `sleep 30 >/dev/null 2>&1 & echo $! > "${pidFile}"; wait`,
+              ],
+              timeoutMs: 150,
+            }),
+        ).pipe(Effect.provide(TrustedLocalProcessPortLive));
+
+        expect(timedOutResult).toMatchObject({
+          _tag: "Completed",
+          timedOut: true,
+        });
+        const timedOutPid = Number(readFileSync(pidFile, "utf8").trim());
+        expect(Number.isInteger(timedOutPid) && timedOutPid > 0).toBe(true);
+        yield* Effect.promise(() =>
+          vi.waitFor(() => expect(isAlive(timedOutPid)).toBe(false), {
+            timeout: 2_000,
+            interval: 25,
+          }),
+        );
+
+        const pidFileInterrupt = join(mountRoot, "grandchild-interrupt.pid");
+        const fiber = yield* Effect.flatMap(TrustedLocalProcessPort, (port) =>
+          port.run({
+            ...base,
+            executable: "/bin/sh",
+            args: [
+              "-c",
+              `sleep 30 >/dev/null 2>&1 & echo $! > "${pidFileInterrupt}"; wait`,
+            ],
+            timeoutMs: 10_000,
+          }),
+        ).pipe(Effect.provide(TrustedLocalProcessPortLive), Effect.forkChild);
+
+        yield* Effect.promise(() =>
+          vi.waitFor(
+            () => {
+              const raw = readFileSync(pidFileInterrupt, "utf8").trim();
+              expect(Number(raw) > 0).toBe(true);
+            },
+            { timeout: 2_000, interval: 25 },
+          ),
+        );
+        const interruptedPid = Number(
+          readFileSync(pidFileInterrupt, "utf8").trim(),
+        );
+        yield* Fiber.interrupt(fiber);
+        yield* Effect.promise(() =>
+          vi.waitFor(() => expect(isAlive(interruptedPid)).toBe(false), {
+            timeout: 2_000,
+            interval: 25,
+          }),
+        );
       }),
   );
 });

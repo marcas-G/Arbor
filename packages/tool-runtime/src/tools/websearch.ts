@@ -36,14 +36,31 @@ export interface WebSearchPortConfig {
   }) => Promise<NetworkRequestResponse>;
 }
 
+const MAX_WEBSEARCH_BYTES = 512 * 1024;
+
 const parseResponse = async (
   response: NetworkRequestResponse,
 ): Promise<ReadonlyArray<{ title: string; url: string; snippet: string }>> => {
   const chunks: Uint8Array[] = [];
-  for await (const chunk of response.body) chunks.push(chunk);
-  const body = new TextDecoder("utf-8", { fatal: true }).decode(
-    Uint8Array.from(chunks.flatMap((chunk) => [...chunk])),
-  );
+  let totalBytes = 0;
+  for await (const chunk of response.body) {
+    const bytes = chunk instanceof Uint8Array ? chunk : Uint8Array.from(chunk);
+    totalBytes += bytes.byteLength;
+    if (totalBytes > MAX_WEBSEARCH_BYTES) {
+      throw {
+        _tag: "WebSearchResponseInvalid",
+        reason: "response exceeded 512 KiB limit",
+      };
+    }
+    chunks.push(bytes);
+  }
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const body = new TextDecoder("utf-8", { fatal: true }).decode(merged);
   const parsed = JSON.parse(body) as Record<string, unknown>;
   const rawResults =
     (parsed.results as ReadonlyArray<Record<string, unknown>> | undefined) ??
@@ -122,12 +139,68 @@ export const makeWebSearchPort = (
                   redirect: "error",
                   signal: controller.signal,
                 });
-                const bytes = new Uint8Array(await fetched.arrayBuffer());
-                if (bytes.byteLength > 512 * 1024) {
+                if (fetched.status < 200 || fetched.status >= 300) {
+                  await fetched.body?.cancel().catch(() => undefined);
+                  throw {
+                    _tag: "WebSearchRequestFailed",
+                    reason: "provider rejected request",
+                  };
+                }
+                const declaredLength = fetched.headers.get("content-length");
+                if (
+                  declaredLength !== null &&
+                  Number.isFinite(Number(declaredLength)) &&
+                  Number(declaredLength) > MAX_WEBSEARCH_BYTES
+                ) {
+                  await fetched.body?.cancel().catch(() => undefined);
                   throw {
                     _tag: "WebSearchResponseInvalid",
                     reason: "response exceeded 512 KiB limit",
                   };
+                }
+                let bytes: Uint8Array;
+                if (fetched.body !== null) {
+                  const reader = fetched.body.getReader();
+                  const chunks: Uint8Array[] = [];
+                  let total = 0;
+                  let completed = false;
+                  try {
+                    while (true) {
+                      const { done, value } = await reader.read();
+                      if (done) {
+                        completed = true;
+                        break;
+                      }
+                      if (value === undefined) continue;
+                      total += value.byteLength;
+                      if (total > MAX_WEBSEARCH_BYTES) {
+                        throw {
+                          _tag: "WebSearchResponseInvalid",
+                          reason: "response exceeded 512 KiB limit",
+                        };
+                      }
+                      chunks.push(value);
+                    }
+                  } finally {
+                    if (!completed) {
+                      await reader.cancel().catch(() => undefined);
+                    }
+                    reader.releaseLock();
+                  }
+                  bytes = new Uint8Array(total);
+                  let offset = 0;
+                  for (const chunk of chunks) {
+                    bytes.set(chunk, offset);
+                    offset += chunk.byteLength;
+                  }
+                } else {
+                  bytes = new Uint8Array(await fetched.arrayBuffer());
+                  if (bytes.byteLength > MAX_WEBSEARCH_BYTES) {
+                    throw {
+                      _tag: "WebSearchResponseInvalid",
+                      reason: "response exceeded 512 KiB limit",
+                    };
+                  }
                 }
                 const responseHeaders: Record<string, string> = {};
                 fetched.headers.forEach((value, key) => {
@@ -146,12 +219,12 @@ export const makeWebSearchPort = (
                 input.signal?.removeEventListener("abort", onAbort);
               }
             })();
-        if (response.status < 200 || response.status >= 300)
-          throw {
-            _tag: "WebSearchRequestFailed",
-            reason: "provider rejected request",
-          };
         try {
+          if (response.status < 200 || response.status >= 300)
+            throw {
+              _tag: "WebSearchRequestFailed",
+              reason: "provider rejected request",
+            };
           const parsedResults = await parseResponse(response);
           return {
             providerKind: config.providerKind,

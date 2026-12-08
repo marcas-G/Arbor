@@ -17,6 +17,7 @@ import type { ArborProviderSecretConfig } from "./provider-config.js";
 
 export type ExternalServiceSettingsErrorCode =
   | "invalid-request"
+  | "settings/api-key-required-on-endpoint-change"
   | "not-found"
   | "conflict"
   | "storage-failed";

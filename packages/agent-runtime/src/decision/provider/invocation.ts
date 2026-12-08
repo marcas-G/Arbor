@@ -373,6 +373,7 @@ export const invokePreparedProviderTurn = (
                 contextRefs: messageContextRefs,
                 inputItems,
                 ...compactionWorkPinning,
+                maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
                 fence: overflowFence,
                 nativeSupported,
               },

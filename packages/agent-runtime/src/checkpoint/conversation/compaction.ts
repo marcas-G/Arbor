@@ -17,6 +17,7 @@ import type {
   ExecutionActivity,
   PortableModelRequestV2,
   PortableOperationKind,
+  ProviderCancellationSignal,
   ProviderRunResult,
   ProviderRuntimeService,
   ProviderTurnStoreService,
@@ -62,12 +63,14 @@ export const runConversationCheckpointCompaction = (
     readonly bindingFingerprint: string;
     readonly modelRef: string;
     readonly secretRef?: import("@arbor/ports").SecretRef;
+    readonly cancellationSignal?: ProviderCancellationSignal;
     readonly fence: SessionWriteFence;
     readonly updatedAt: string;
     readonly qualificationProbe?: AgentLoopQualificationProbe;
   },
   deps: {
     readonly providerRuntime: ProviderRuntimeService;
+    readonly cancellationSignal?: ProviderCancellationSignal;
     readonly admitProviderTurn?: (
       operationKind: PortableOperationKind,
       compiledRequestHash: string,
@@ -267,6 +270,8 @@ export const runConversationCheckpointCompaction = (
       if (providerAdmission?.decision === "Stop") {
         return { _tag: "SafetyStop" as const };
       }
+      const cancellationSignal =
+        input.cancellationSignal ?? deps.cancellationSignal;
       const providerResult = yield* Effect.match(
         deps.providerRuntime.runTurn({
           providerTurnId,
@@ -277,6 +282,7 @@ export const runConversationCheckpointCompaction = (
           ...(input.secretRef === undefined
             ? {}
             : { secretRef: input.secretRef }),
+          ...(cancellationSignal === undefined ? {} : { cancellationSignal }),
           outputContractRef,
           manifestJson,
           request,

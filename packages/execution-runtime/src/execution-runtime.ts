@@ -146,6 +146,9 @@ export const runExecution = (
     if (Option.isNone(execution)) {
       return yield* Effect.fail({ _tag: "ExecutionNotFound" as const });
     }
+    if (execution.value.state.status !== "Active") {
+      return { _tag: "RecoveryBlocked" as const };
+    }
     const policyBlock = yield* checkExecutionPolicyBeforeDispatch(
       execution.value,
       executionId,
@@ -182,7 +185,7 @@ export const runExecution = (
       workspaceId: execution.value.workspaceId,
       workerKind: "Agent",
     });
-    const { lease, agentExecutionState } = yield* claimExecutionLease(
+    const claimed = yield* claimExecutionLease(
       execution.value,
       executionId,
       wakeReason,
@@ -191,7 +194,12 @@ export const runExecution = (
       states,
       clock,
       leaseQualificationProbe,
+      repository,
     );
+    if (claimed === undefined) {
+      return { _tag: "RecoveryBlocked" as const };
+    }
+    const { lease, agentExecutionState } = claimed;
     const maxLeaseGenerations = resolveMaxExecutionLeaseGenerations(
       options?.maxLeaseGenerations,
     );

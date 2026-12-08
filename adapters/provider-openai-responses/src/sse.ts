@@ -49,6 +49,16 @@ const errorStatusForCode = (code: string): number => {
   }
 };
 
+export const MAX_OPENAI_RESPONSES_SSE_BUFFER_CHARS = 8 * 1024 * 1024;
+
+export interface ReadOpenAIResponsesSseOptions {
+  readonly maxBufferChars?: number;
+  readonly signal?: AbortSignal;
+}
+
+const CONTEXT_LIMIT_MESSAGE_RE =
+  /maximum context length|context[_\s-](?:length|window)[_\s-]exceeded|context\s+length|exceeds\s+(?:the\s+)?(?:context|maximum\s+(?:context|number\s+of\s+tokens)|token\s+limit)|too many tokens|prompt is too long|input is too long|input\s+token\s+limit/iu;
+
 const extractUsageChunk = (
   responseObj: Record<string, unknown> | undefined,
 ): OpenAIResponsesSdkChunk | undefined => {
@@ -61,21 +71,66 @@ const extractUsageChunk = (
   }
   const inputDetails = asRecord(usage.input_tokens_details);
   const outputDetails = asRecord(usage.output_tokens_details);
+  const cachedTokens =
+    typeof inputDetails?.cached_tokens === "number"
+      ? inputDetails.cached_tokens
+      : undefined;
+  const uncachedInputTokens =
+    cachedTokens !== undefined
+      ? Math.max(0, usage.input_tokens - cachedTokens)
+      : Math.max(0, usage.input_tokens);
   return {
     type: "usage",
-    inputTokens: usage.input_tokens,
+    inputTokens: uncachedInputTokens,
     outputTokens: usage.output_tokens,
     ...(typeof outputDetails?.reasoning_tokens === "number"
       ? { reasoningTokens: outputDetails.reasoning_tokens }
       : {}),
-    ...(typeof inputDetails?.cached_tokens === "number"
-      ? { cacheReadTokens: inputDetails.cached_tokens }
-      : {}),
+    ...(cachedTokens !== undefined ? { cacheReadTokens: cachedTokens } : {}),
   };
+};
+
+const readNextChunk = async (
+  reader: {
+    readonly read: () => Promise<{
+      readonly done: boolean;
+      readonly value?: Uint8Array | undefined;
+    }>;
+  },
+  signal: AbortSignal | undefined,
+) => {
+  if (signal === undefined) {
+    return reader.read().catch(() => {
+      throw new OpenAIResponsesSdkError(503, "stream_interrupted");
+    });
+  }
+  if (signal.aborted) {
+    throw new OpenAIResponsesSdkError(503, "stream_interrupted");
+  }
+  return await new Promise<{
+    readonly done: boolean;
+    readonly value?: Uint8Array | undefined;
+  }>((resolveRead, rejectRead) => {
+    const onAbort = () => {
+      rejectRead(new OpenAIResponsesSdkError(503, "stream_interrupted"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    reader.read().then(
+      (result) => {
+        signal.removeEventListener("abort", onAbort);
+        resolveRead(result);
+      },
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        rejectRead(new OpenAIResponsesSdkError(503, "stream_interrupted"));
+      },
+    );
+  });
 };
 
 export const readOpenAIResponsesSse = async function* (
   body: ReadableStream<Uint8Array> | null,
+  options?: ReadOpenAIResponsesSseOptions,
 ): AsyncGenerator<OpenAIResponsesSdkChunk> {
   if (body === null) {
     throw new OpenAIResponsesSdkError(502, "stream_interrupted");
@@ -86,10 +141,13 @@ export const readOpenAIResponsesSse = async function* (
   const pendingCallsByItemId = new Map<string, PendingFunctionCall>();
   const pendingReasoningByIndex = new Map<number, PendingReasoningItem>();
   const streamedTextIndices = new Set<number>();
+  const maxBufferChars =
+    options?.maxBufferChars ?? MAX_OPENAI_RESPONSES_SSE_BUFFER_CHARS;
 
   let buffer = "";
   let eventName = "";
   let dataLines: string[] = [];
+  let eventDataChars = 0;
   let toolCallEmitted = false;
   let terminalSeen = false;
   let streamCompleted = false;
@@ -186,7 +244,7 @@ export const readOpenAIResponsesSse = async function* (
     if (typeof root.delta === "string") {
       pending.argumentsJson += root.delta;
     }
-    return [];
+    return [{ type: "activity_heartbeat" }];
   };
 
   const consumeFunctionCallArgumentsDone = (
@@ -382,11 +440,16 @@ export const readOpenAIResponsesSse = async function* (
     const responseErr = asRecord(asRecord(root.response)?.error);
     const rootErr = asRecord(root.error);
     const err = responseErr ?? rootErr ?? root;
-    const code =
+    const message = stringField(err, "message");
+    const rawCode =
       stringField(err, "code") ?? stringField(err, "type") ?? "server_error";
+    const code =
+      message !== undefined && CONTEXT_LIMIT_MESSAGE_RE.test(message)
+        ? "context_length_exceeded"
+        : rawCode;
     const status =
       typeof err.status === "number" ? err.status : errorStatusForCode(code);
-    throw new OpenAIResponsesSdkError(status, code);
+    throw new OpenAIResponsesSdkError(status, code, message);
   };
 
   const consumeEvent = (
@@ -420,6 +483,11 @@ export const readOpenAIResponsesSse = async function* (
         return consumeOutputItemAdded(root);
       case "response.output_text.delta":
         return consumeOutputTextDelta(root);
+      case "response.reasoning_summary_text.delta":
+      case "response.reasoning_text.delta":
+      case "response.reasoning.delta":
+      case "ping":
+        return [{ type: "activity_heartbeat" }];
       case "response.function_call_arguments.delta":
         return consumeFunctionCallArgumentsDelta(root);
       case "response.function_call_arguments.done":
@@ -441,10 +509,17 @@ export const readOpenAIResponsesSse = async function* (
 
   try {
     while (true) {
-      const read = await reader.read().catch(() => {
-        throw new OpenAIResponsesSdkError(503, "stream_interrupted");
-      });
+      const read = await readNextChunk(reader, options?.signal);
+      if (
+        read.value !== undefined &&
+        buffer.length + read.value.byteLength > maxBufferChars * 4
+      ) {
+        throw new OpenAIResponsesProtocolError("sse-frame-too-large");
+      }
       buffer += decoder.decode(read.value, { stream: !read.done });
+      if (buffer.length > maxBufferChars) {
+        throw new OpenAIResponsesProtocolError("sse-frame-too-large");
+      }
       const lines = buffer.split(/\r?\n/u);
       buffer = lines.pop() ?? "";
       for (const line of lines) {
@@ -453,6 +528,7 @@ export const readOpenAIResponsesSse = async function* (
             const chunks = consumeEvent(eventName, dataLines.join("\n"));
             eventName = "";
             dataLines = [];
+            eventDataChars = 0;
             for (const chunk of chunks) {
               yield chunk;
             }
@@ -468,7 +544,12 @@ export const readOpenAIResponsesSse = async function* (
         if (line.startsWith("event:")) {
           eventName = line.slice(6).trim();
         } else if (line.startsWith("data:")) {
-          dataLines.push(line.slice(5).trimStart());
+          const dataLine = line.slice(5).trimStart();
+          eventDataChars += dataLine.length;
+          if (eventDataChars > maxBufferChars) {
+            throw new OpenAIResponsesProtocolError("sse-frame-too-large");
+          }
+          dataLines.push(dataLine);
         }
       }
       if (terminalSeen) break;
@@ -476,12 +557,18 @@ export const readOpenAIResponsesSse = async function* (
         if (buffer.startsWith("event:")) {
           eventName = buffer.slice(6).trim();
         } else if (buffer.startsWith("data:")) {
-          dataLines.push(buffer.slice(5).trimStart());
+          const dataLine = buffer.slice(5).trimStart();
+          eventDataChars += dataLine.length;
+          if (eventDataChars > maxBufferChars) {
+            throw new OpenAIResponsesProtocolError("sse-frame-too-large");
+          }
+          dataLines.push(dataLine);
         }
         if (dataLines.length > 0) {
           const chunks = consumeEvent(eventName, dataLines.join("\n"));
           eventName = "";
           dataLines = [];
+          eventDataChars = 0;
           for (const chunk of chunks) {
             yield chunk;
           }

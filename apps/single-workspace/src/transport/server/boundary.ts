@@ -8,15 +8,20 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { LOCAL_PRINCIPAL } from "../auth.js";
 import type { ConversationProgressHub } from "../conversation-progress.js";
+import { makeProblem } from "../errors.js";
 import type { HttpShell } from "../http.js";
+import {
+  SECURITY_RESPONSE_HEADERS,
+  sendStandardProblem,
+} from "../http-standards.js";
 import type { InvalidationFanout } from "../invalidation.js";
 import {
   bearerToken,
   isLoopbackListenerHost,
-  sendJson,
   type V1TransportConfig,
-} from "../v1-routes.js";
+} from "../v1-transport-common.js";
 import type { WebSocketShell } from "../websocket.js";
+import type { WebSocketGuardOptions } from "./websocket-upgrade.js";
 
 export interface WebTransportConfig extends V1TransportConfig {
   readonly http: HttpShell;
@@ -31,6 +36,7 @@ export interface WebTransportConfig extends V1TransportConfig {
   readonly staticRoot?: string | undefined;
   readonly port?: number | undefined;
   readonly pollIntervalMs?: number | undefined;
+  readonly webSocketGuards?: WebSocketGuardOptions | undefined;
 }
 
 export interface WebTransportHandle {
@@ -73,6 +79,7 @@ export const sendBytes = (
   response.writeHead(status, {
     "content-type": contentType,
     "cache-control": cacheControl,
+    ...SECURITY_RESPONSE_HEADERS,
     "content-length": bytes.byteLength,
   });
   response.end(headOnly ? undefined : bytes);
@@ -109,6 +116,9 @@ export const acceptsBrowserBoundary = (
     }
     const origin = request.headers.origin;
     if (origin !== undefined) {
+      if (Array.isArray(origin) || origin.trim().length === 0) {
+        return false;
+      }
       const source = new URL(origin);
       if (
         source.origin !== origin ||
@@ -120,9 +130,26 @@ export const acceptsBrowserBoundary = (
       }
     }
     const path = (request.url ?? "/").split("?")[0] ?? "/";
+    const method = (request.method ?? "GET").toUpperCase();
+    const isMutating =
+      method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+    const rawFetchSite = request.headers["sec-fetch-site"];
+    const fetchSite =
+      typeof rawFetchSite === "string"
+        ? rawFetchSite.trim().toLowerCase()
+        : Array.isArray(rawFetchSite)
+          ? "cross-site"
+          : undefined;
     if (
-      request.headers["sec-fetch-site"] === "cross-site" &&
-      (isApiPath(path) || path === "/ws")
+      (fetchSite === "cross-site" || fetchSite === "same-site") &&
+      (isApiPath(path) || path === "/ws" || isMutating)
+    ) {
+      return false;
+    }
+    if (
+      !config.authenticatorConfigured &&
+      fetchSite === "none" &&
+      origin !== undefined
     ) {
       return false;
     }
@@ -139,32 +166,44 @@ export const authenticateLocalSensitiveRead = async (
   unsupportedPrincipal: { readonly status: number; readonly code: string },
 ): Promise<Principal | null> => {
   if (!config.authenticatorConfigured && !isLoopbackListenerHost(config.host)) {
-    sendJson(response, 503, {
-      ok: false,
-      problem: { code: "auth/local-listener-required" },
-    });
+    sendStandardProblem(
+      response,
+      makeProblem(
+        "auth/local-listener-required",
+        "unavailable",
+        "non-retryable",
+      ),
+    );
     return null;
   }
   const token = bearerToken(request.headers.authorization);
   const principal = !config.authenticatorConfigured
-    ? (LOCAL_PRINCIPAL as unknown as Principal)
+    ? (LOCAL_PRINCIPAL as Principal)
     : config.authenticator === undefined
       ? null
       : await Effect.runPromise(
           config.authenticator.authenticate(token === null ? null : { token }),
         ).catch(() => null);
   if (principal === null) {
-    sendJson(response, 401, {
-      ok: false,
-      problem: { code: "auth/unauthenticated" },
-    });
+    sendStandardProblem(
+      response,
+      makeProblem("auth/unauthenticated", "unauthenticated", "non-retryable"),
+    );
     return null;
   }
   if (String(principal) !== LOCAL_PRINCIPAL) {
-    sendJson(response, unsupportedPrincipal.status, {
-      ok: false,
-      problem: { code: unsupportedPrincipal.code },
-    });
+    sendStandardProblem(
+      response,
+      makeProblem(
+        unsupportedPrincipal.code,
+        unsupportedPrincipal.status === 403
+          ? "forbidden"
+          : unsupportedPrincipal.status === 503
+            ? "unavailable"
+            : "invalid-request",
+        "non-retryable",
+      ),
+    );
     return null;
   }
   return principal;

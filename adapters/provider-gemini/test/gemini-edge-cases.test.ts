@@ -76,4 +76,62 @@ describe("BE-P1-13 Gemini adapter edge cases", () => {
     }>;
     expect(tools[0]?.functionDeclarations[0]?.parameters).toEqual(sanitized);
   });
+
+  it("handles Turn-0 empty inputItems, omits empty object properties, accepts zero-arg functionCall, and emits turn-unique callRefs", async () => {
+    const turn0 = geminiRequestBody("gemini-2.5-pro", {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "model-gemini",
+      instructions: [
+        { slotId: "sys", authorityRole: "A0", text: "Run verification." },
+      ],
+      inputItems: [],
+      toolDefinitions: [
+        {
+          name: "zero_arg_tool",
+          description: "No params",
+          schemaJson: '{"type":"object","properties":{}}',
+        },
+      ],
+      outputContractRef: "oc-v1",
+      budget: { maxOutputTokens: 1024 },
+      cacheHints: [],
+    });
+    expect(Array.isArray(turn0.contents)).toBe(true);
+    expect((turn0.contents as unknown[]).length).toBe(1);
+    const decls = (
+      turn0.tools as Array<{
+        functionDeclarations: Array<{ parameters: Record<string, unknown> }>;
+      }>
+    )[0]?.functionDeclarations;
+    expect(decls?.[0]?.parameters).toEqual({ type: "object" });
+
+    const { readGeminiSse } = await import("../src/sse.js");
+    const sseText =
+      'data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"zero_arg_tool"}}]},"finishReason":"STOP"}]}\n\n';
+    const makeStream = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(new TextEncoder().encode(sseText));
+            c.close();
+          },
+        }),
+      );
+    const turn1Chunks: Array<{ type: string; callRef?: string }> = [];
+    for await (const chunk of readGeminiSse(makeStream(), {
+      callRefPrefix: "gemini_turn_a",
+    })) {
+      turn1Chunks.push(chunk as { type: string; callRef?: string });
+    }
+    const turn2Chunks: Array<{ type: string; callRef?: string }> = [];
+    for await (const chunk of readGeminiSse(makeStream(), {
+      callRefPrefix: "gemini_turn_b",
+    })) {
+      turn2Chunks.push(chunk as { type: string; callRef?: string });
+    }
+    expect(turn1Chunks[0]?.callRef).toBe("gemini_turn_a_1");
+    expect(turn2Chunks[0]?.callRef).toBe("gemini_turn_b_1");
+    expect(turn1Chunks[0]?.callRef).not.toBe(turn2Chunks[0]?.callRef);
+  });
 });

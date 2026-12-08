@@ -32,6 +32,7 @@ export const projectCompressibleHistory = (input: {
   readonly inputItems: ReadonlyArray<PortableInputItem>;
   readonly sourceRefs: ReadonlyArray<string>;
   readonly compressibleIndexes: ReadonlyArray<number>;
+  readonly calibrationFactor?: number;
 }): HistoryContextProjection => {
   const contextFragments: ContextFragment[] = [];
   const compressibleInputItemIndexes: number[] = [];
@@ -61,7 +62,7 @@ export const projectCompressibleHistory = (input: {
       historicalContextFragment(
         `history:${sourceRef}`,
         evidenceItem ? "C4" : "C3",
-        4 + estimateTextTokens(JSON.stringify(item)),
+        4 + estimateTextTokens(JSON.stringify(item), input.calibrationFactor),
         {
           provenanceKind,
           instructionCapability: "DataOnly",

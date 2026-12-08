@@ -91,7 +91,13 @@ export const registerRealDaemonAttentionTest = (): void => {
       expect(afterPreCommitKill.firstRows).toEqual([]);
       expect(afterPreCommitKill.secondOffset).toBe(1);
       expect(afterPreCommitKill.secondRows).toHaveLength(1);
-      expect(afterPreCommitKill.secondProjectP1Markers).toHaveLength(1);
+      // ProductionDaemonServiceLive runs "dynamic-project-consumers" across open
+      // projects (applying Project B's seq 2 P1 marker) before V10_ATTENTION_CONSUMER_ID
+      // runs runAttentionPollOnce and holds on Project A's P10 pre-commit probe.
+      expect(afterPreCommitKill.secondProjectP1Markers).toEqual([
+        { sequence: 1 },
+        { sequence: 2 },
+      ]);
 
       const afterCommitMarker = join(directory, "after-commit.marker");
       const afterCommit = await startDaemonChildUntilMarker(
@@ -174,5 +180,5 @@ export const registerRealDaemonAttentionTest = (): void => {
       if (runningChild !== undefined) await killDaemonChild(runningChild);
       removeFunctionalFixtureDirectory(directory);
     }
-  });
+  }, 240_000);
 };

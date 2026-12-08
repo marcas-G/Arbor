@@ -9,6 +9,7 @@ import { AgentExecutionStateStore, TransactionScope } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { SqlError } from "effect/unstable/sql/SqlError";
+import { hasCachedTableColumn } from "./client.js";
 import {
   persistenceCorruption,
   repositoryFailure,
@@ -170,13 +171,8 @@ export const AgentExecutionStateStoreLive: Layer.Layer<
       upsert: (state) =>
         Effect.gen(function* () {
           yield* TransactionScope;
-          const columns = yield* run(
-            sql.unsafe<{ name: string }>(
-              "PRAGMA table_info(agent_execution_state)",
-            ),
-          );
-          const episodeOnly = columns.some(
-            (column) => column.name === "episode_json",
+          const episodeOnly = yield* run(
+            hasCachedTableColumn(sql, "agent_execution_state", "episode_json"),
           );
           if (episodeOnly && state.episode === undefined) {
             return yield* Effect.fail(

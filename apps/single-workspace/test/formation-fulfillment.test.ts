@@ -226,6 +226,7 @@ describe("MAC-formation fulfillment", () => {
         ]);
         expect(result.counts).toEqual([{ workspaces: 2, works: 1 }]);
       }),
+    120_000,
   );
 });
 

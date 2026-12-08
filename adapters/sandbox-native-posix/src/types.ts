@@ -1,4 +1,5 @@
 import type {
+  ExecutionId,
   SandboxLinuxQualificationArtifactHashV2,
   SandboxProviderCapability,
 } from "@arbor/domain";
@@ -142,6 +143,11 @@ export type SandboxNetworkBrokerBindingAny =
 export type SandboxNetworkBrokerFactory = (
   policy: OsEnforcedSandboxProcessPolicyAny["networkPolicy"],
   protocol?: "V1" | "V2",
+  context?: {
+    readonly executionId: ExecutionId;
+    readonly executable?: string;
+    readonly args?: ReadonlyArray<string>;
+  },
 ) => Promise<SandboxNetworkBrokerBindingAny>;
 
 export type SeatbeltProfile =

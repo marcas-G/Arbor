@@ -1,5 +1,6 @@
 import {
   type CanonicalProviderEvent,
+  type CanonicalUsage,
   Clock,
   computeRetryBackoffMs,
   ExecutionRepository,
@@ -15,7 +16,6 @@ import {
   ProviderRuntime,
   type ProviderRuntimeService,
   ProviderTurnStore,
-  providerRetryCauseFromAttempt,
   RuntimeClock,
   SecretStorePort,
   TransactionPort,
@@ -25,7 +25,6 @@ import {
   DEFAULT_PROVIDER_EXECUTION_POLICY,
   decideProviderRetry,
   mergeAttemptObservation,
-  noAttemptObservation,
   resolveProviderExecutionPolicy,
   unknownAttemptObservation,
 } from "./policy.js";
@@ -45,6 +44,16 @@ import {
   unknownFailure,
 } from "./runtime/failures.js";
 import { discoverProviderRecovery } from "./runtime/recovery.js";
+import {
+  emitRuntimeProbe,
+  formatSettledTurnUsageJson,
+  mergeCanonicalUsage,
+  notifyProviderProgress,
+  persistCancelledTurnState,
+  prepareTurnFromRecovery,
+  resolveTurnSecretMaterial,
+  startNewTurnWithManifest,
+} from "./runtime/turn-lifecycle.js";
 
 export type { ProviderRuntimeConfig } from "./runtime/config.js";
 export { decodeContinuationPrefix } from "./runtime/continuation-evidence.js";
@@ -74,17 +83,6 @@ export const ProviderRuntimeLive = (
       const secretStore = yield* SecretStorePort;
       const layerExecutionRepo =
         yield* Effect.serviceOption(ExecutionRepository);
-      const notifyProgress = (
-        input: ProviderRunInput,
-        event: Parameters<NonNullable<ProviderRunInput["onProgress"]>>[0],
-      ): void => {
-        try {
-          input.onProgress?.(event);
-        } catch {
-          // A transient UI observer must never change model or execution
-          // semantics.
-        }
-      };
 
       const runTurn: ProviderRuntimeService["runTurn"] = (
         input: ProviderRunInput,
@@ -143,18 +141,23 @@ export const ProviderRuntimeLive = (
             event: Parameters<
               NonNullable<ProviderRuntimeConfig["qualificationProbe"]>
             >[0],
-          ) =>
-            config.qualificationProbe === undefined
-              ? Effect.void
-              : Effect.promise(
-                  () => config.qualificationProbe?.(event) ?? Promise.resolve(),
-                );
+          ) => emitRuntimeProbe(config, event);
           let activeAttemptNo: number | null = null;
           let activeObservation = unknownAttemptObservation();
           let activeEvents: ReadonlyArray<CanonicalProviderEvent> = [];
           let activeCheckpoint: ProviderContinuationCheckpoint | null = null;
+          let activeUsage: CanonicalUsage | undefined;
+          let accumulatedNonSuccessUsage: CanonicalUsage | undefined;
+          const settledTurnUsageJson = (extraUsage?: CanonicalUsage): string =>
+            formatSettledTurnUsageJson(
+              accumulatedNonSuccessUsage,
+              activeUsage,
+              extraUsage,
+            );
           let lastKnownFailure: ProviderFailure | null = null;
           let initialLease: Option.Option<LeaseRecord> = Option.none();
+          const removeExternalAbort = () =>
+            externalSignal?.removeEventListener("abort", relayAbort);
           const settleTurnDeadline = () =>
             Effect.gen(function* () {
               const settledAt = yield* clock.now();
@@ -162,7 +165,7 @@ export const ProviderRuntimeLive = (
                 store.settleTurn(
                   input.providerTurnId,
                   "TurnDeadline",
-                  "{}",
+                  settledTurnUsageJson(),
                   settledAt,
                 ),
               );
@@ -170,95 +173,31 @@ export const ProviderRuntimeLive = (
               removeExternalAbort();
               return yield* Effect.fail(timeoutFailure("TurnDeadline"));
             });
-          const removeExternalAbort = () =>
-            externalSignal?.removeEventListener("abort", relayAbort);
 
           const persistCancelled = () =>
             Effect.gen(function* () {
               controller.abort();
-              const settledAt = yield* clock.now();
-              const attemptToCancel = activeAttemptNo;
-              const shouldCancelTurn = turnStarted && !turnSettled;
-              if (attemptToCancel !== null || shouldCancelTurn) {
-                yield* Effect.ignore(
-                  tx.transact(
-                    Effect.gen(function* () {
-                      if (Option.isSome(executionRepoOption)) {
-                        const exec = yield* executionRepoOption.value.findById(
-                          input.executionId,
-                        );
-                        if (
-                          Option.isSome(exec) &&
-                          exec.value.state.status === "Settled"
-                        )
-                          return;
-                        if (Option.isSome(initialLease)) {
-                          const cur =
-                            yield* executionRepoOption.value.currentLease(
-                              input.executionId,
-                            );
-                          const init = initialLease.value;
-                          if (
-                            Option.isNone(cur) ||
-                            cur.value.workerId !== init.workerId ||
-                            cur.value.workerIncarnationId !==
-                              init.workerIncarnationId ||
-                            cur.value.generation !== init.generation
-                          )
-                            return;
-                        }
-                      }
-                      const existing = yield* store.findSettledResult(
-                        input.providerTurnId,
-                      );
-                      if (
-                        existing._tag === "SettledSuccess" ||
-                        existing._tag === "SettledFailure"
-                      )
-                        return;
-                      if (attemptToCancel !== null) {
-                        const decision = decideProviderRetry({
-                          cause: { _tag: "Cancelled" },
-                          observation: activeObservation,
-                          continuationCheckpoint: activeCheckpoint,
-                          attemptNo: attemptToCancel,
-                          maxAttempts: policy.maxAttempts,
-                          cancelled: true,
-                          deadlineExpired: false,
-                        });
-                        yield* store.settleAttempt(
-                          input.providerTurnId,
-                          attemptToCancel,
-                          {
-                            outcome: "Cancelled",
-                            providerErrorKind: "Cancelled",
-                            taxonomyVersion: "phase1-v2",
-                            observation: activeObservation,
-                            ...(activeCheckpoint === null
-                              ? {}
-                              : { continuationCheckpoint: activeCheckpoint }),
-                            canonicalEventPrefixJson:
-                              JSON.stringify(activeEvents),
-                            deliveredPosition: 0,
-                            retryDecision: decision,
-                          },
-                          settledAt,
-                        );
-                        activeAttemptNo = null;
-                      }
-                      if (shouldCancelTurn) {
-                        yield* store.settleTurn(
-                          input.providerTurnId,
-                          "Cancelled",
-                          "{}",
-                          settledAt,
-                        );
-                        turnSettled = true;
-                      }
-                    }),
-                  ),
-                );
-              }
+              yield* persistCancelledTurnState({
+                input,
+                executionRepoOption,
+                initialLease,
+                attemptToCancel: activeAttemptNo,
+                shouldCancelTurn: turnStarted && !turnSettled,
+                activeObservation,
+                activeCheckpoint,
+                activeEvents,
+                maxAttempts: policy.maxAttempts,
+                settledTurnUsageJson: settledTurnUsageJson(),
+                clock,
+                tx,
+                store,
+                onAttemptCancelled: () => {
+                  activeAttemptNo = null;
+                },
+                onTurnCancelled: () => {
+                  turnSettled = true;
+                },
+              });
               removeExternalAbort();
             });
 
@@ -288,126 +227,32 @@ export const ProviderRuntimeLive = (
             const { recovery, recoveryTurn } = discovered;
             if (recovery !== undefined) {
               resumeCheckpoint = recovery.continuationCheckpoint ?? null;
-            }
-            let manifestId: string;
-            if (recovery !== undefined) {
-              const existing =
-                recoveryTurn ??
-                (yield* tx.transact(
-                  store.findUnsettledByTurn(input.providerTurnId),
-                ));
-              if (
-                existing === null ||
-                existing.manifestJson !== input.manifestJson ||
-                existing.portableRequestJson !==
-                  JSON.stringify(input.request) ||
-                existing.turn.manifestId !== recovery.manifestId ||
-                existing.turn.executionId !== input.executionId ||
-                existing.turn.sessionId !== input.sessionId ||
-                existing.turn.contextEpoch !== input.contextEpoch ||
-                existing.turn.modelRef !== input.modelRef ||
-                existing.turn.outputContractRef !== input.outputContractRef ||
-                existing.turn.executionPolicy === undefined ||
-                existing.turn.turnDeadlineAt === undefined
-              ) {
-                return yield* Effect.fail(
-                  unknownFailure("provider-turn-recovery-binding-invalid"),
-                );
-              }
-              const last = existing.attempts.at(-1);
-              const expectedNextAttempt =
-                last === undefined ? 0 : last.attemptNo + 1;
-              if (
-                recovery.nextAttemptNo !== expectedNextAttempt ||
-                (last !== undefined &&
-                  last.outcome !== "InProgress" &&
-                  last.outcome !== "RetryableFailure")
-              ) {
-                return yield* Effect.fail(
-                  unknownFailure("provider-turn-recovery-attempt-invalid"),
-                );
-              }
-              policy = existing.turn.executionPolicy;
-              turnDeadlineAt = existing.turn.turnDeadlineAt;
-              turnDeadlineAtMs = Date.parse(turnDeadlineAt);
-              const recoveryObservation =
-                last === undefined
-                  ? noAttemptObservation()
-                  : (last.observation ?? unknownAttemptObservation());
-              const recoveryCause = providerRetryCauseFromAttempt(last);
-              const recheckedDecision = decideProviderRetry({
-                cause: recoveryCause,
-                observation: recoveryObservation,
-                continuationCheckpoint: last?.continuationCheckpoint ?? null,
-                attemptNo: last?.attemptNo ?? -1,
-                maxAttempts: policy.maxAttempts,
-                cancelled: false,
-                deadlineExpired: turnDeadlineAtMs <= runtimeClock.epochMillis(),
+              const preparedRecovery = yield* prepareTurnFromRecovery({
+                input,
+                recovery,
+                recoveryTurn,
+                tx,
+                store,
+                runtimeClock,
               });
-              if (
-                recheckedDecision.decision !== "Retry" ||
-                recheckedDecision.decision !==
-                  recovery.retryDecision.decision ||
-                recheckedDecision.safety !== recovery.retryDecision.safety ||
-                recheckedDecision.strategy !==
-                  recovery.retryDecision.strategy ||
-                recheckedDecision.reason !== recovery.retryDecision.reason ||
-                (recovery.retryDecision.strategy === "Resume" &&
-                  JSON.stringify(last?.continuationCheckpoint) !==
-                    JSON.stringify(recovery.continuationCheckpoint))
-              ) {
-                return yield* Effect.fail(
-                  unknownFailure("provider-turn-recovery-decision-stale"),
-                );
-              }
-              manifestId = existing.turn.manifestId;
-              firstAttemptNo = recovery.nextAttemptNo;
+              policy = preparedRecovery.policy;
+              turnDeadlineAt = preparedRecovery.turnDeadlineAt;
+              turnDeadlineAtMs = preparedRecovery.turnDeadlineAtMs;
+              firstAttemptNo = preparedRecovery.firstAttemptNo;
               turnStarted = true;
             } else {
-              manifestId = `mft_${yield* ids.generate<string>("provider-manifest")}`;
-              const startedAt = yield* clock.now();
-              const turnRecord = {
-                providerTurnId: input.providerTurnId,
-                executionId: input.executionId,
-                sessionId: input.sessionId,
-                contextEpoch: input.contextEpoch,
-                modelRef: input.modelRef,
-                outputContractRef: input.outputContractRef,
-                manifestId,
-                executionPolicy: policy,
+              yield* startNewTurnWithManifest({
+                input,
+                policy,
                 turnDeadlineAt,
-              };
-              const receipt = yield* tx.transact(
-                Effect.gen(function* () {
-                  const started = yield* store.startTurnWithManifest(
-                    turnRecord,
-                    input.manifestJson,
-                    JSON.stringify(input.request),
-                    startedAt,
-                  );
-                  if (isSummaryCompaction) {
-                    yield* emitProbe({
-                      boundary: "AH18BeforeSummaryTurnCommit",
-                      ...summaryProbeIdentity,
-                    });
-                  }
-                  return started;
-                }),
-              );
-              if (
-                receipt.providerTurnId !== input.providerTurnId ||
-                receipt.manifestId !== manifestId
-              ) {
-                return yield* Effect.fail(
-                  unknownFailure("manifest-receipt-mismatch"),
-                );
-              }
-              if (isSummaryCompaction) {
-                yield* emitProbe({
-                  boundary: "AH18AfterSummaryTurnCommit",
-                  ...summaryProbeIdentity,
-                });
-              }
+                isSummaryCompaction,
+                summaryProbeIdentity,
+                config,
+                ids,
+                clock,
+                tx,
+                store,
+              });
               turnStarted = true;
             }
             if (Option.isSome(executionRepoOption)) {
@@ -419,35 +264,24 @@ export const ProviderRuntimeLive = (
             }
             void manifestIdentity;
 
-            const authResult = yield* Effect.timeoutOption(
-              Effect.result(
-                Effect.gen(function* () {
-                  return input.secretRef === undefined
-                    ? undefined
-                    : yield* secretStore.resolve(input.secretRef);
-                }),
-              ),
-              Math.max(1, turnDeadlineAtMs - runtimeClock.epochMillis()),
-            );
-            if (Option.isNone(authResult)) {
+            const auth = yield* resolveTurnSecretMaterial({
+              input,
+              turnDeadlineAtMs,
+              secretStore,
+              clock,
+              runtimeClock,
+              tx,
+              store,
+            });
+            if (auth._tag === "TurnDeadline") {
               return yield* settleTurnDeadline();
             }
-            if (Result.isFailure(authResult.value)) {
-              const secretError = authResult.value.failure;
-              const settledAt = yield* clock.now();
-              yield* Effect.ignore(
-                tx.transact(store.failTurn(input.providerTurnId, settledAt)),
-              );
+            if (auth._tag === "AuthFailed") {
               turnSettled = true;
               removeExternalAbort();
-              return yield* Effect.fail<ProviderFailure>({
-                _tag: "ProviderFailure",
-                kind: "AuthenticationFailed",
-                taxonomyVersion: "phase1-v2",
-                safeDiagnostic: `secret-store-${secretError._tag}`,
-              });
+              return yield* Effect.fail<ProviderFailure>(auth.failure);
             }
-            const secretMaterial = authResult.value.success;
+            const secretMaterial = auth.secretMaterial;
             const retryDecisions =
               recovery === undefined ? [] : [recovery.retryDecision];
 
@@ -467,6 +301,7 @@ export const ProviderRuntimeLive = (
               activeObservation = initialAttemptObservation();
               activeEvents = [];
               activeCheckpoint = null;
+              activeUsage = undefined;
               // Durable InProgress is committed before ProviderPort is invoked.
               yield* tx.transact(
                 store.startAttempt(
@@ -476,7 +311,7 @@ export const ProviderRuntimeLive = (
                   attemptStartedAt,
                 ),
               );
-              notifyProgress(input, {
+              notifyProviderProgress(input, {
                 _tag: "AttemptStarted",
                 providerTurnId: input.providerTurnId,
                 attemptNo,
@@ -507,8 +342,11 @@ export const ProviderRuntimeLive = (
                   () => controller.abort(),
                   (state) => {
                     activeObservation = state.observation;
-                    activeEvents = [...state.events];
+                    activeEvents = state.events;
                     activeCheckpoint = state.checkpoint;
+                    if (state.usage !== undefined) {
+                      activeUsage = state.usage;
+                    }
                   },
                 ),
               );
@@ -576,7 +414,8 @@ export const ProviderRuntimeLive = (
                       ...(activeCheckpoint === null
                         ? {}
                         : { continuationCheckpoint: activeCheckpoint }),
-                      canonicalEventPrefixJson: JSON.stringify(attempt.events),
+                      canonicalEventPrefixJson:
+                        attempt.canonicalEventPrefixJson,
                       deliveredPosition: attempt.events.length,
                     },
                     attempt.finishReason,
@@ -635,7 +474,7 @@ export const ProviderRuntimeLive = (
                   store.settleTurn(
                     input.providerTurnId,
                     attempt.phase,
-                    "{}",
+                    settledTurnUsageJson(attempt.usage),
                     settledAt,
                   ),
                 );
@@ -645,6 +484,14 @@ export const ProviderRuntimeLive = (
               }
 
               lastKnownFailure = attempt.failure;
+              if (attempt.usage !== undefined) {
+                activeUsage = attempt.usage;
+              }
+              accumulatedNonSuccessUsage = mergeCanonicalUsage(
+                accumulatedNonSuccessUsage,
+                activeUsage,
+              );
+              activeUsage = undefined;
               const cancelled = attempt.failure.kind === "Cancelled";
               const decision = decideProviderRetry({
                 cause: {
@@ -705,7 +552,7 @@ export const ProviderRuntimeLive = (
                 });
               }
               activeAttemptNo = null;
-              notifyProgress(input, {
+              notifyProviderProgress(input, {
                 _tag: "AttemptFailed",
                 providerTurnId: input.providerTurnId,
                 attemptNo,
@@ -719,7 +566,7 @@ export const ProviderRuntimeLive = (
                   store.settleTurn(
                     input.providerTurnId,
                     "Cancelled",
-                    "{}",
+                    settledTurnUsageJson(),
                     settledAt,
                   ),
                 );

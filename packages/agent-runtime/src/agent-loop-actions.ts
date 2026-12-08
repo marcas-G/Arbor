@@ -108,7 +108,7 @@ export const executeAgentLoopActions = (
     }> = [];
     let durableProgress = false;
     let mutatingProgress = false;
-    let priorExecutableActionFailed = false;
+    const failedExecutableActionIndexes = new Set<number>();
 
     // A committed step can advance only after exact ledger verification.
     if (currentLoopStep?.state === "StepEffectsCommitted") {
@@ -125,6 +125,33 @@ export const executeAgentLoopActions = (
         durableProgress,
         mutatingProgress,
       };
+    }
+
+    if (currentLoopStep !== undefined && dependencies.loopSteps !== undefined) {
+      const persistedActions = yield* dependencies.tx.transact(
+        dependencies.loopSteps.listActions(currentLoopStep.identity),
+      );
+      for (const action of persistedActions) {
+        if (action.routeKind !== "Executable") continue;
+        if (
+          action.state === "TerminalRejected" ||
+          action.state === "ReconciliationPending"
+        ) {
+          failedExecutableActionIndexes.add(action.actionIndex);
+          continue;
+        }
+        if (action.state === "Applied") {
+          const status =
+            typeof action.disposition === "object" &&
+            action.disposition !== null &&
+            "status" in action.disposition
+              ? (action.disposition as { readonly status?: unknown }).status
+              : undefined;
+          if (typeof status === "string" && status !== "Succeeded") {
+            failedExecutableActionIndexes.add(action.actionIndex);
+          }
+        }
+      }
     }
 
     for (const [
@@ -265,7 +292,7 @@ export const executeAgentLoopActions = (
         durableProgress = result.durableProgress;
         mutatingProgress = mutatingProgress || result.mutatingProgress;
         if (result.actionFailed) {
-          priorExecutableActionFailed = true;
+          failedExecutableActionIndexes.add(actionIndex);
         }
         continue;
       }
@@ -311,6 +338,9 @@ export const executeAgentLoopActions = (
         };
       }
 
+      const priorExecutableActionFailed = Array.from(
+        failedExecutableActionIndexes,
+      ).some((failedIndex) => failedIndex < actionIndex);
       if (
         priorExecutableActionFailed &&
         decodedAction.value.action._tag === "ClaimCompletion"
@@ -345,7 +375,8 @@ export const executeAgentLoopActions = (
         requirementForAction(decodedAction.value.action),
       );
       if (freshness !== null) {
-        if (turn + 1 < MAX_TURNS) {
+        const effectiveMaxTurns = dependencies.maxTurns ?? MAX_TURNS;
+        if (turn + 1 < effectiveMaxTurns) {
           yield* markDecisionStaleAndPrepareSuccessor(
             dependencies,
             currentLoopStep,

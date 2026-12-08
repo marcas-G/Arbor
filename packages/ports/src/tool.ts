@@ -531,6 +531,8 @@ export interface BlobStorePortService {
   readonly put: (bytes: Uint8Array) => Effect.Effect<BlobRef, BlobStoreError>;
   readonly get: (ref: BlobRef) => Effect.Effect<Uint8Array, BlobStoreError>;
   readonly stream: (ref: BlobRef) => Stream.Stream<Uint8Array, BlobStoreError>;
+  /** Optional best-effort cleanup for orphan blobs when metadata persistence fails (R2.3). */
+  readonly delete?: (ref: BlobRef) => Effect.Effect<void, BlobStoreError>;
 }
 
 export class BlobStorePort extends Context.Service<
@@ -567,6 +569,13 @@ export class ArtifactMetadataRepository extends Context.Service<
   ArtifactMetadataRepositoryService
 >()("arbor/ArtifactMetadataRepository") {}
 
+export interface PreparedArtifactBlob {
+  readonly blobRef: BlobRef;
+  readonly artifactId: ArtifactId;
+  readonly byteSize: number;
+  readonly cleanup: () => Effect.Effect<void, never>;
+}
+
 export interface ArtifactServiceService {
   readonly store: (
     bytes: Uint8Array,
@@ -581,6 +590,30 @@ export interface ArtifactServiceService {
     artifactId: ArtifactId,
   ) => Effect.Effect<
     Option.Option<Uint8Array>,
+    ArtifactError,
+    TransactionScope
+  >;
+  /** R2.3: write blob outside SQLite TransactionScope; returns a best-effort
+   * orphan cleanup callback for rollback/race paths. */
+  readonly prepareBlob?: (
+    bytes: Uint8Array,
+  ) => Effect.Effect<PreparedArtifactBlob, ArtifactError>;
+  /** R2.3: persist artifact metadata inside TransactionScope for a blob
+   * previously written by `prepareBlob`. */
+  readonly commitPrepared?: (
+    prepared: {
+      readonly blobRef: BlobRef;
+      readonly artifactId: ArtifactId;
+      readonly byteSize: number;
+    },
+    kind: string,
+    producedBy: {
+      readonly invocationId?: ToolInvocationId;
+      readonly executionId?: ExecutionId;
+    },
+    createdAt: string,
+  ) => Effect.Effect<
+    { readonly artifact: Artifact; readonly inserted: boolean },
     ArtifactError,
     TransactionScope
   >;

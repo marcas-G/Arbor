@@ -17,7 +17,6 @@ import {
 import type {
   DomainEventJournalService,
   EvidenceRecordRow,
-  EvidenceRepositoryError,
   EvidenceRepositoryService,
   PendingDomainEvent,
   VerificationRepositoryService,
@@ -250,19 +249,16 @@ export const makeRecordVerificationEvidenceHandler = (
         state: "Recorded",
       };
 
-      // Append-only insert: the only typed insert failure is the
-      // evidenceId PK — flip, then decide by existence + content
-      // comparison (ProduceDeliverable §10 precedent).
-      const insertFailure = yield* dependencies.evidence.append(record).pipe(
-        Effect.flip,
-        Effect.map(
-          (error): Option.Option<EvidenceRepositoryError> => Option.some(error),
-        ),
-        Effect.catch(() =>
-          Effect.succeed(Option.none<EvidenceRepositoryError>()),
+      // Append-only insert: a PK duplicate raises PersistenceConstraintViolation;
+      // decide idempotency by existence + content comparison while preserving
+      // transient storage errors (e.g. SQLITE_BUSY / PersistenceUnavailable).
+      const insertOutcome = yield* dependencies.evidence.append(record).pipe(
+        Effect.map(() => ({ kind: "inserted" as const })),
+        Effect.catchTag("PersistenceConstraintViolation", (error) =>
+          Effect.succeed({ kind: "constraint" as const, error }),
         ),
       );
-      if (Option.isNone(insertFailure)) {
+      if (insertOutcome.kind === "inserted") {
         return commandOk({ result, events: [] });
       }
       const storedRows = yield* dependencies.evidence.listByVerification(
@@ -272,13 +268,7 @@ export const makeRecordVerificationEvidenceHandler = (
         (row) => row.evidenceId === record.evidenceId,
       );
       if (stored === undefined) {
-        return yield* Effect.die(
-          new Error(
-            `evidence append failed and no existing row to absorb: ${String(
-              insertFailure.value._tag,
-            )}`,
-          ),
-        );
+        return yield* Effect.fail(insertOutcome.error);
       }
       const sameContent =
         stored.criterionId === record.criterionId &&

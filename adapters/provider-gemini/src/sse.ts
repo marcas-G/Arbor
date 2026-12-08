@@ -198,8 +198,55 @@ const resolveFinishReason = (
   throw new GeminiProtocolError("unsupported-finish-reason");
 };
 
+export const MAX_GEMINI_SSE_BUFFER_CHARS = 8 * 1024 * 1024;
+
+export interface ReadGeminiSseOptions {
+  readonly callRefPrefix?: string | undefined;
+  readonly maxBufferChars?: number;
+  readonly signal?: AbortSignal;
+}
+
+const readNextChunk = async (
+  reader: {
+    readonly read: () => Promise<{
+      readonly done: boolean;
+      readonly value?: Uint8Array | undefined;
+    }>;
+  },
+  signal: AbortSignal | undefined,
+) => {
+  if (signal === undefined) {
+    return reader.read().catch(() => {
+      throw new GeminiSdkError(503, "stream_interrupted");
+    });
+  }
+  if (signal.aborted) {
+    throw new GeminiSdkError(503, "stream_interrupted");
+  }
+  return await new Promise<{
+    readonly done: boolean;
+    readonly value?: Uint8Array | undefined;
+  }>((resolveRead, rejectRead) => {
+    const onAbort = () => {
+      rejectRead(new GeminiSdkError(503, "stream_interrupted"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    reader.read().then(
+      (result) => {
+        signal.removeEventListener("abort", onAbort);
+        resolveRead(result);
+      },
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        rejectRead(new GeminiSdkError(503, "stream_interrupted"));
+      },
+    );
+  });
+};
+
 export const readGeminiSse = async function* (
   response: GeminiSseResponseLike,
+  options?: ReadGeminiSseOptions,
 ): AsyncGenerator<GeminiSdkChunk> {
   const body = response.body;
   if (body === null) {
@@ -207,13 +254,19 @@ export const readGeminiSse = async function* (
   }
   const reader = body.getReader();
   const decoder = new TextDecoder();
+  const maxBufferChars = options?.maxBufferChars ?? MAX_GEMINI_SSE_BUFFER_CHARS;
   let buffer = "";
   let dataLines: string[] = [];
+  let eventDataChars = 0;
   let rawFinishReason: string | undefined;
   let finishReasonSeen = false;
   let sawToolCall = false;
   let callSeq = 0;
   let streamCompleted = false;
+  let lastUsageChunk:
+    | Extract<GeminiSdkChunk, { readonly type: "usage" }>
+    | undefined;
+  const callRefPrefix = options?.callRefPrefix ?? "gemini_call";
 
   const consumeEvent = (data: string): ReadonlyArray<GeminiSdkChunk> => {
     if (data === "[DONE]") {
@@ -299,11 +352,12 @@ export const readGeminiSse = async function* (
 
           if (part.functionCall !== undefined) {
             const fn = asRecord(part.functionCall);
+            const rawArgs = fn?.args === undefined ? {} : asRecord(fn.args);
             if (
               fn === undefined ||
               typeof fn.name !== "string" ||
               fn.name.length === 0 ||
-              asRecord(fn.args) === undefined
+              rawArgs === undefined
             ) {
               throw new GeminiProtocolError("malformed-function-call");
             }
@@ -318,7 +372,7 @@ export const readGeminiSse = async function* (
             const callRef =
               typeof fn.id === "string" && fn.id.length > 0
                 ? fn.id
-                : `gemini_call_${callSeq}`;
+                : `${callRefPrefix}_${callSeq}`;
             sawToolCall = true;
             if (typeof part.thoughtSignature === "string") {
               chunks.push({
@@ -333,7 +387,7 @@ export const readGeminiSse = async function* (
               type: "tool_call",
               callRef,
               toolName: fn.name,
-              argumentsJson: JSON.stringify(fn.args),
+              argumentsJson: JSON.stringify(rawArgs),
             });
             continue;
           }
@@ -402,13 +456,21 @@ export const readGeminiSse = async function* (
         typeof usageMetadata.cachedContentTokenCount === "number"
           ? usageMetadata.cachedContentTokenCount
           : undefined;
-      chunks.push({
+      const uncachedInputTokens =
+        cacheReadTokens !== undefined
+          ? Math.max(0, usageMetadata.promptTokenCount - cacheReadTokens)
+          : Math.max(0, usageMetadata.promptTokenCount);
+      lastUsageChunk = {
         type: "usage",
-        inputTokens: usageMetadata.promptTokenCount,
+        inputTokens: uncachedInputTokens,
         outputTokens: usageMetadata.candidatesTokenCount,
         ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
         ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
-      });
+      };
+    }
+
+    if (chunks.length === 0 && !finishReasonSeen) {
+      chunks.push({ type: "activity_heartbeat" });
     }
 
     return chunks;
@@ -416,10 +478,17 @@ export const readGeminiSse = async function* (
 
   try {
     while (true) {
-      const read = await reader.read().catch(() => {
-        throw new GeminiSdkError(503, "stream_interrupted");
-      });
+      const read = await readNextChunk(reader, options?.signal);
+      if (
+        read.value !== undefined &&
+        buffer.length + read.value.byteLength > maxBufferChars * 4
+      ) {
+        throw new GeminiProtocolError("sse-frame-too-large");
+      }
       buffer += decoder.decode(read.value, { stream: !read.done });
+      if (buffer.length > maxBufferChars) {
+        throw new GeminiProtocolError("sse-frame-too-large");
+      }
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() ?? "";
       for (const line of lines) {
@@ -429,22 +498,34 @@ export const readGeminiSse = async function* (
               yield chunk;
             }
             dataLines = [];
+            eventDataChars = 0;
           }
           continue;
         }
         if (line.startsWith("data:")) {
-          dataLines.push(line.slice(5).trimStart());
+          const dataLine = line.slice(5).trimStart();
+          eventDataChars += dataLine.length;
+          if (eventDataChars > maxBufferChars) {
+            throw new GeminiProtocolError("sse-frame-too-large");
+          }
+          dataLines.push(dataLine);
         }
       }
       if (read.done) {
         if (buffer.startsWith("data:")) {
-          dataLines.push(buffer.slice(5).trimStart());
+          const dataLine = buffer.slice(5).trimStart();
+          eventDataChars += dataLine.length;
+          if (eventDataChars > maxBufferChars) {
+            throw new GeminiProtocolError("sse-frame-too-large");
+          }
+          dataLines.push(dataLine);
         }
         if (dataLines.length > 0) {
           for (const chunk of consumeEvent(dataLines.join("\n"))) {
             yield chunk;
           }
           dataLines = [];
+          eventDataChars = 0;
         }
         streamCompleted = true;
         break;
@@ -459,6 +540,10 @@ export const readGeminiSse = async function* (
 
   if (!finishReasonSeen || rawFinishReason === undefined) {
     throw new GeminiProtocolError("stream-termination-incomplete");
+  }
+
+  if (lastUsageChunk !== undefined) {
+    yield lastUsageChunk;
   }
 
   yield {

@@ -57,7 +57,7 @@ export const WORK_CONTINUATION_NUDGE_OBSERVATION: BoundedObservation = {
   text:
     "Work is still Open; text-only output does not settle a Work. " +
     "Continue executing tools to make concrete progress, run verification, " +
-    "or explicitly call claim_completion, block_work, or wait_* if the Work is complete or blocked.",
+    "or explicitly call claim_completion, wait, or escalate if the Work is complete or blocked.",
   truncated: false,
 };
 

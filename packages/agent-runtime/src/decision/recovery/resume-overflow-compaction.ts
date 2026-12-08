@@ -245,6 +245,7 @@ export const resumePinnedOverflowCompaction = (
               contextRefs: messageContextRefs,
               inputItems,
               ...compactionWorkPinning,
+              maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
               fence: loopStepFence,
               nativeSupported:
                 resumeOverflowNativeCompaction && providerNativeSupported,

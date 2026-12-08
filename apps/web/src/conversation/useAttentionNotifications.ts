@@ -5,10 +5,40 @@ import { useEffect, useRef } from "react";
  * Updates document title unread badge and dispatches opt-in browser
  * `Notification API` alerts when pending ActionRequired count rises.
  */
+const playAttentionChime = (): void => {
+  if (typeof window === "undefined") return;
+  const webkitCtor = Reflect.get(window, "webkitAudioContext");
+  const AudioCtx =
+    typeof window.AudioContext === "function"
+      ? window.AudioContext
+      : typeof webkitCtor === "function"
+        ? (webkitCtor as typeof AudioContext)
+        : undefined;
+  if (AudioCtx === undefined) return;
+  try {
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = 880;
+    gain.gain.value = 0.04;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.12);
+    osc.onended = () => {
+      void ctx.close().catch(() => undefined);
+    };
+  } catch {
+    // Ignore audio errors in restricted/headless contexts
+  }
+};
+
 export function useAttentionNotifications(options: {
   readonly pendingCount: number;
   readonly tabBadgeEnabled?: boolean;
   readonly browserNotificationsEnabled?: boolean;
+  readonly soundEnabled?: boolean;
   readonly latestSummary?: string;
 }): void {
   const prevCountRef = useRef<number>(options.pendingCount);
@@ -31,9 +61,14 @@ export function useAttentionNotifications(options: {
   useEffect(() => {
     const previous = prevCountRef.current;
     prevCountRef.current = options.pendingCount;
+    if (options.pendingCount <= previous) {
+      return;
+    }
+    if (options.soundEnabled === true) {
+      playAttentionChime();
+    }
     if (
       options.browserNotificationsEnabled !== true ||
-      options.pendingCount <= previous ||
       typeof window === "undefined" ||
       !("Notification" in window) ||
       window.Notification.permission !== "granted"
@@ -60,6 +95,7 @@ export function useAttentionNotifications(options: {
   }, [
     options.pendingCount,
     options.browserNotificationsEnabled,
+    options.soundEnabled,
     options.latestSummary,
   ]);
 }

@@ -21,6 +21,7 @@ import {
   type ProjectId,
   type VerificationId,
 } from "@arbor/domain";
+import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import type {
   BlobStorePortService,
   ClockService,
@@ -87,9 +88,12 @@ export const makeVerificationSignalReconciler = (deps: {
   const leaseOwner = `f18-reconciliation:${randomUUID()}`;
   return Effect.gen(function* () {
     if (Option.isNone(deps.verificationSignalReconciliation)) return;
-    const configuredProjects = yield* deps.sql.unsafe<{
-      readonly project_id: string;
-    }>("SELECT project_id FROM projects ORDER BY project_id");
+    const configuredProjects = yield* withSerializedSqliteRead(
+      deps.sql,
+      deps.sql.unsafe<{
+        readonly project_id: string;
+      }>("SELECT project_id FROM projects ORDER BY project_id"),
+    );
     for (const project of configuredProjects) {
       yield* runVerificationSignalReconciliationSweep(
         project.project_id as ProjectId,
@@ -352,11 +356,14 @@ export const spawnOpenVerifiersEffect = (deps: {
   readonly principal: ProductionDaemonConfig["principal"];
 }) =>
   Effect.gen(function* () {
-    const rows = yield* deps.sql.unsafe<{
-      verification_id: string;
-      project_id: string;
-    }>(
-      "SELECT verification_id, project_id FROM verifications WHERE state = 'Open' ORDER BY created_at, verification_id",
+    const rows = yield* withSerializedSqliteRead(
+      deps.sql,
+      deps.sql.unsafe<{
+        verification_id: string;
+        project_id: string;
+      }>(
+        "SELECT verification_id, project_id FROM verifications WHERE state = 'Open' ORDER BY created_at, verification_id",
+      ),
     );
     for (const row of rows) {
       const verification = yield* deps.tx.transact(
@@ -409,6 +416,9 @@ export const processConversationProjectsTick = <R = never>(deps: {
   readonly runIfDispatchable: (
     executionId: import("@arbor/domain").ExecutionId,
     wakeReason: import("@arbor/domain").WakeReason,
+    onSettled?: (
+      settlement: { readonly _tag: string } | null | undefined,
+    ) => void,
   ) => Effect.Effect<{ readonly _tag: string } | null | undefined, unknown, R>;
 }) =>
   Effect.gen(function* () {
@@ -419,12 +429,15 @@ export const processConversationProjectsTick = <R = never>(deps: {
       const sweepTarget =
         deps.config.conversationResponseQualificationProbe === undefined
           ? undefined
-          : (yield* deps.sql.unsafe<{
-              message_id: string;
-              active_execution_id: string;
-            }>(
-              "SELECT j.message_id, j.active_execution_id FROM conversation_response_jobs j JOIN executions e ON e.execution_id = j.active_execution_id WHERE j.project_id = ? AND j.state = 'Running' AND e.settled_at IS NOT NULL ORDER BY j.created_at LIMIT 1",
-              [projectId],
+          : (yield* withSerializedSqliteRead(
+              deps.sql,
+              deps.sql.unsafe<{
+                message_id: string;
+                active_execution_id: string;
+              }>(
+                "SELECT j.message_id, j.active_execution_id FROM conversation_response_jobs j JOIN executions e ON e.execution_id = j.active_execution_id WHERE j.project_id = ? AND j.state = 'Running' AND e.settled_at IS NOT NULL ORDER BY j.created_at LIMIT 1",
+                [projectId],
+              ),
             ))[0];
       if (
         sweepTarget !== undefined &&
@@ -439,6 +452,8 @@ export const processConversationProjectsTick = <R = never>(deps: {
             }) ?? Promise.resolve(),
         );
       }
+      const activeFingerprint =
+        deps.config.getBindingFingerprint?.() ?? deps.config.bindingFingerprint;
       const sweepRecords = yield* deps.tx.transact(
         runConversationResponseSettlementSweep(
           {
@@ -448,8 +463,8 @@ export const processConversationProjectsTick = <R = never>(deps: {
             clock: deps.clock,
             responseBodyOf: deps.responseBodyOf,
             breaker: deps.breaker,
-            bindingFingerprint: deps.config.bindingFingerprint,
-            configurationRevision: deps.config.configurationRevision,
+            bindingFingerprint: activeFingerprint,
+            configurationRevision: activeFingerprint,
           },
           projectId,
         ),
@@ -474,8 +489,8 @@ export const processConversationProjectsTick = <R = never>(deps: {
           jobs: deps.jobs,
           attempts: deps.attempts,
           breaker: deps.breaker,
-          bindingFingerprint: deps.config.bindingFingerprint,
-          configurationRevision: deps.config.configurationRevision,
+          bindingFingerprint: activeFingerprint,
+          configurationRevision: activeFingerprint,
           projects: deps.projects,
           executions: deps.executions,
           clock: deps.clock,
@@ -499,16 +514,19 @@ export const processConversationProjectsTick = <R = never>(deps: {
           conversationResponseEpisode(execution.value) !== null
         ) {
           registerExecutionMessageLink(claimedExecutionId, job.messageId);
-          const settlement = yield* deps.runIfDispatchable(claimedExecutionId, {
-            _tag: "Recovery",
-          });
-          if (
-            settlement !== null &&
-            settlement !== undefined &&
-            settlement._tag !== "ApprovalRequired"
-          ) {
-            publishConversationSettled(claimedExecutionId, settlement);
-          }
+          yield* deps.runIfDispatchable(
+            claimedExecutionId,
+            { _tag: "Recovery" },
+            (settlement) => {
+              if (
+                settlement !== null &&
+                settlement !== undefined &&
+                settlement._tag !== "ApprovalRequired"
+              ) {
+                publishConversationSettled(claimedExecutionId, settlement);
+              }
+            },
+          );
         }
       }
     }
@@ -559,11 +577,14 @@ export const makeOrphanVerificationRecovery = (deps: {
   Effect.gen(function* () {
     const runtimeDirectory =
       deps.runtimeDirectory ?? resolveVerificationRuntimeDirectory();
-    const openRows = yield* deps.sql.unsafe<{
-      readonly verification_id: string;
-      readonly project_id: string;
-    }>(
-      "SELECT verification_id, project_id FROM verifications WHERE state = 'Open' ORDER BY created_at, verification_id",
+    const openRows = yield* withSerializedSqliteRead(
+      deps.sql,
+      deps.sql.unsafe<{
+        readonly verification_id: string;
+        readonly project_id: string;
+      }>(
+        "SELECT verification_id, project_id FROM verifications WHERE state = 'Open' ORDER BY created_at, verification_id",
+      ),
     );
     const activeVerificationIds = new Set<string>();
     const retriedVerificationIds: string[] = [];

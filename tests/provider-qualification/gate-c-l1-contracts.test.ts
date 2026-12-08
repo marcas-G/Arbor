@@ -376,7 +376,8 @@ describe("L1 adapter contract — provider-openai-responses", () => {
       },
     });
     expect(extractCanonicalUsage(events)).toEqual({
-      inputTokens: 30,
+      // R2.4c: OpenAI inputTokens is normalized to uncached prompt tokens (30 - 9 cacheRead = 21).
+      inputTokens: 21,
       outputTokens: 14,
       reasoningTokens: 5,
       cacheReadTokens: 9,
@@ -508,7 +509,8 @@ describe("L1 adapter contract — provider-gemini", () => {
       },
     });
     expect(extractCanonicalUsage(events)).toEqual({
-      inputTokens: 50,
+      // R2.4c: Gemini inputTokens is normalized to uncached prompt tokens (50 - 11 cacheRead = 39).
+      inputTokens: 39,
       outputTokens: 16,
       reasoningTokens: 7,
       cacheReadTokens: 11,

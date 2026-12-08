@@ -1,4 +1,5 @@
 import type { ClarificationRequestDto } from "@arbor/api-contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { Virtuoso } from "react-virtuoso";
@@ -16,8 +17,8 @@ import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { ClarificationCard } from "../../conversation/ClarificationCard.js";
 import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
-import { useAttentionNotifications } from "../../conversation/useAttentionNotifications.js";
 import { useConversation } from "../../conversation/useConversation.js";
+import { ErrorBoundary } from "../../ErrorBoundary.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
@@ -103,6 +104,7 @@ export function ConversationTab({
 }) {
   const { locale, t } = useI18n();
   const { actor, token } = useSession();
+  const queryClient = useQueryClient();
   const tree = useViewQuery("responsibility-tree", {
     projectId: projectId as never,
   });
@@ -232,28 +234,26 @@ export function ConversationTab({
 
   const isResponseRunning = activeStopMessage?.status.state === "Running";
 
-  const [clarifications, setClarifications] = useState<
-    ReadonlyArray<ClarificationRequestDto>
-  >([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetchWorkspaceClarifications(workspaceId, token, controller.signal)
-      .then((res) => {
-        setClarifications(
+  const clarificationsQuery = useQuery<ReadonlyArray<ClarificationRequestDto>>({
+    queryKey: ["workspace-clarifications", workspaceId],
+    enabled: token !== null,
+    queryFn: ({ signal }) =>
+      fetchWorkspaceClarifications(workspaceId, token, signal)
+        .then((res) =>
           (res?.requests ?? []).filter((req) => req.status === "Pending"),
-        );
-      })
-      .catch(() => {
-        setClarifications([]);
-      });
-    return () => controller.abort();
-  }, [workspaceId, token]);
-
-  useAttentionNotifications({
-    pendingCount: clarifications.length,
-    tabBadgeEnabled: true,
-    browserNotificationsEnabled: false,
+        )
+        .catch(() => []),
   });
+  const clarifications = clarificationsQuery.data ?? [];
+
+  const conversationCharCount = useMemo(
+    () =>
+      conversation.messages.reduce(
+        (sum, message) => sum + message.body.length,
+        0,
+      ),
+    [conversation.messages],
+  );
 
   const {
     state: stopState,
@@ -462,23 +462,25 @@ export function ConversationTab({
             itemContent={(_, message) => (
               <div className="px-ui-4">
                 <div className="mx-auto w-full max-w-[43.75rem]">
-                  <MessageRow
-                    message={message}
-                    workspaceId={workspaceId}
-                    canInteract={canInteract}
-                  />
-                  {message.role === "human" &&
-                  message.messageId !== undefined &&
-                  !answeredMessageIds.has(message.messageId) ? (
-                    <ResponseStatusPanel
+                  <ErrorBoundary variant="inline" resetKey={message.key}>
+                    <MessageRow
                       message={message}
-                      projectId={projectId}
-                      isRoot={canInteract}
-                      actor={actor ?? ""}
-                      token={token ?? undefined}
-                      onResumed={conversation.retryHistory}
+                      workspaceId={workspaceId}
+                      canInteract={canInteract}
                     />
-                  ) : null}
+                    {message.role === "human" &&
+                    message.messageId !== undefined &&
+                    !answeredMessageIds.has(message.messageId) ? (
+                      <ResponseStatusPanel
+                        message={message}
+                        projectId={projectId}
+                        isRoot={canInteract}
+                        actor={actor ?? ""}
+                        token={token ?? undefined}
+                        onResumed={conversation.retryHistory}
+                      />
+                    ) : null}
+                  </ErrorBoundary>
                 </div>
               </div>
             )}
@@ -511,9 +513,9 @@ export function ConversationTab({
             request={req}
             token={token}
             onAnswered={() => {
-              setClarifications((prev) =>
-                prev.filter((item) => item.requestId !== req.requestId),
-              );
+              void queryClient.invalidateQueries({
+                queryKey: ["workspace-clarifications", workspaceId],
+              });
               conversation.retryHistory();
             }}
           />
@@ -523,12 +525,14 @@ export function ConversationTab({
         <div className="mt-auto px-ui-4 pt-2 pb-5">
           <div className="mx-auto flex w-full max-w-[43.75rem] flex-col gap-2">
             <SubmitHumanMessageForm
+              key={workspaceId}
               actor={actor ?? ""}
               token={token ?? undefined}
               projectId={projectId}
               targetWorkspaceId={workspaceId}
               isResponseRunning={isResponseRunning}
               activeWorkSteerTarget={activeWorkSteerTarget}
+              conversationCharCount={conversationCharCount}
               onOpenInspector={onOpenInspector}
               leadingToolbar={dockLeadingToolbar}
               trailingToolbar={dockTrailingToolbar}

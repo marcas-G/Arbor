@@ -254,3 +254,84 @@ export const inferProtocolPreset = (
   }
   return "custom";
 };
+
+export const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
+const CHARS_PER_TOKEN_ESTIMATE = 4;
+
+export const resolveModelContextWindow = (
+  modelName: string | null | undefined,
+  protocol?: ModelProtocolFamily | null,
+  explicitContextWindow?: number | undefined,
+): number => {
+  if (
+    explicitContextWindow !== undefined &&
+    Number.isFinite(explicitContextWindow) &&
+    explicitContextWindow > 0
+  ) {
+    return Math.round(explicitContextWindow);
+  }
+  const normalized = (modelName ?? "").trim().toLowerCase();
+  if (normalized.length > 0) {
+    if (normalized.includes("gemini")) return 1_000_000;
+    if (normalized.includes("claude")) return 200_000;
+    if (
+      normalized.startsWith("gpt-5") ||
+      normalized.startsWith("gpt-4.1") ||
+      normalized.startsWith("o3") ||
+      normalized.startsWith("o4")
+    ) {
+      return 200_000;
+    }
+    if (normalized === "gpt-4" || normalized.startsWith("gpt-4-0")) {
+      return 8_192;
+    }
+    if (normalized.startsWith("gpt-4-32k")) {
+      return 32_768;
+    }
+    if (normalized.startsWith("gpt-3.5")) {
+      return 16_385;
+    }
+    if (normalized.includes("openai-compat-echo")) {
+      return 64_000;
+    }
+    if (
+      normalized.includes("gpt-4o") ||
+      normalized.includes("gpt-4-turbo") ||
+      normalized.includes("deepseek") ||
+      normalized.includes("qwen") ||
+      normalized.includes("glm-") ||
+      normalized.includes("kimi") ||
+      normalized.includes("minimax")
+    ) {
+      return 128_000;
+    }
+  }
+  if (protocol === "google-gemini") return 1_000_000;
+  if (protocol === "anthropic-messages") return 200_000;
+  if (protocol === "openai-responses") return 200_000;
+  return DEFAULT_CONTEXT_WINDOW_TOKENS;
+};
+
+export const estimateContextPercent = (input: {
+  readonly conversationChars: number;
+  readonly draftChars: number;
+  readonly contextWindowTokens: number;
+}): number => {
+  if (
+    !Number.isFinite(input.contextWindowTokens) ||
+    input.contextWindowTokens <= 0
+  ) {
+    return 0;
+  }
+  const totalChars =
+    Math.max(0, input.conversationChars) + Math.max(0, input.draftChars);
+  if (totalChars === 0) return 0;
+  const estimatedTokens = Math.ceil(totalChars / CHARS_PER_TOKEN_ESTIMATE);
+  return Math.min(
+    100,
+    Math.max(
+      0,
+      Math.round((estimatedTokens / input.contextWindowTokens) * 100),
+    ),
+  );
+};
