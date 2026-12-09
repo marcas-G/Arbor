@@ -13,6 +13,8 @@ interface ModelDecisionCompositionOptions {
   readonly qualificationProbe: AgentLoopQualificationProbe | undefined;
   readonly loadProjectInstructions?: ModelDecisionServiceOptions["loadProjectInstructions"];
   readonly loadWorkspaceSessionAction?: ModelDecisionServiceOptions["loadWorkspaceSessionAction"];
+  readonly loadAttachmentBlob?: ModelDecisionServiceOptions["loadAttachmentBlob"];
+  readonly loadWorkspaceMediaBlob?: ModelDecisionServiceOptions["loadWorkspaceMediaBlob"];
 }
 
 export const makeModelDecisionServiceOptions = (
@@ -40,6 +42,12 @@ export const makeModelDecisionServiceOptions = (
   ...(input.loadWorkspaceSessionAction === undefined
     ? {}
     : { loadWorkspaceSessionAction: input.loadWorkspaceSessionAction }),
+  ...(input.loadAttachmentBlob === undefined
+    ? {}
+    : { loadAttachmentBlob: input.loadAttachmentBlob }),
+  ...(input.loadWorkspaceMediaBlob === undefined
+    ? {}
+    : { loadWorkspaceMediaBlob: input.loadWorkspaceMediaBlob }),
 });
 
 export const makeAgentLoopDriverOptions = (

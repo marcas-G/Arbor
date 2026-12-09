@@ -101,6 +101,28 @@ export const estimateTextTokens = (
   );
 };
 
+export const estimatePortableInputItemTokens = (
+  item: PortableInputItem,
+  calibrationFactor = 1,
+): number => {
+  if (
+    item._tag === "AttachmentRef" &&
+    typeof item.base64Data === "string" &&
+    item.base64Data.length > 0
+  ) {
+    if (item.mediaType.startsWith("image/")) {
+      return 1600;
+    }
+    if (item.mediaType === "application/pdf") {
+      return Math.min(
+        16_000,
+        Math.max(1600, Math.ceil(item.base64Data.length / 256)),
+      );
+    }
+  }
+  return 4 + estimateTextTokens(JSON.stringify(item), calibrationFactor);
+};
+
 export const estimateFixedRequestTokens = (input: {
   readonly instructions: ReadonlyArray<InstructionFragment>;
   readonly instructionContents?: ReadonlyMap<string, string>;
@@ -133,7 +155,7 @@ export const estimateFixedRequestTokens = (input: {
     (sum, item, index) =>
       excludedInputItemIndexes.has(index)
         ? sum
-        : sum + 4 + estimateTextTokens(JSON.stringify(item), factor),
+        : sum + estimatePortableInputItemTokens(item, factor),
     0,
   );
   const toolTokens = [...input.tools, ...input.controlTools].reduce(

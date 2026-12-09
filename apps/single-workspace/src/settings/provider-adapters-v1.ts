@@ -266,6 +266,7 @@ const COMPAT = {
     "ControlResult",
     "ContextUpdate",
     "ReasoningAttachment",
+    "AttachmentRef",
   ] as const,
 };
 const prof = (

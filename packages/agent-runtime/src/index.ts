@@ -6,6 +6,7 @@ export * from "./compaction-coordinator.js";
 export * from "./control.js";
 export * from "./control-authorization.js";
 export * from "./control-basis-resolver.js";
+export * from "./decision/context/multimodal-attachments.js";
 export * from "./execution-driver-failure.js";
 export * from "./freshness.js";
 export * from "./legacy-directive.js";

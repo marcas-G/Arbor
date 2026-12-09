@@ -52,6 +52,12 @@ export interface ModelDecisionOptions {
   readonly loadWorkspaceSessionAction?: (
     workspaceId: Execution["workspaceId"],
   ) => WorkspaceSessionActionDirective | undefined;
+  readonly loadAttachmentBlob?: (sha256: string) => Uint8Array | undefined;
+  readonly loadWorkspaceMediaBlob?: (
+    workspaceId: Execution["workspaceId"],
+    relativePath: string,
+    expectedSha256: string,
+  ) => Effect.Effect<Uint8Array | undefined>;
   /** Exact P4 recovery candidate selected from a bound NotAdmitted invocation.
    * It permits replaying its persisted ProviderTurn before its successor. */
   readonly resumeExactActionStepIdentity?: {
