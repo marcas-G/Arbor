@@ -195,6 +195,7 @@ describe("-acceptance story 8 — model-facing tool catalog in the compiled requ
     for (const builtin of BUILTIN_TOOLS.filter(
       ({ name }) =>
         name !== "shell" &&
+        name !== "background_process" &&
         name !== "websearch" &&
         (process.platform === "linux" ||
           !["write", "glob", "grep"].includes(name)),
@@ -207,6 +208,11 @@ describe("-acceptance story 8 — model-facing tool catalog in the compiled requ
     }
     expect(
       turn.turn.request.toolDefinitions.some((tool) => tool.name === "shell"),
+    ).toBe(false);
+    expect(
+      turn.turn.request.toolDefinitions.some(
+        (tool) => tool.name === "background_process",
+      ),
     ).toBe(false);
   });
 });
