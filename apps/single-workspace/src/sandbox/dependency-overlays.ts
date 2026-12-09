@@ -26,7 +26,7 @@ const SKIPPED_WALK_DIRS: ReadonlySet<string> = new Set([
 ]);
 
 const MAX_SCAN_DEPTH = 3;
-const DEFAULT_MAX_OVERLAYS = 32;
+const DEFAULT_MAX_OVERLAYS = 64;
 
 const safeCanonical = (path: string): string | undefined => {
   try {

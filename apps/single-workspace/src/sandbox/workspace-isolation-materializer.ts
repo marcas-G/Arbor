@@ -270,10 +270,30 @@ export const makeProductionChangesetMergePort = (deps: {
         }
       }
 
+      const parentReal = safeRealpath(parentTreePath);
+      const baselineReal = safeRealpath(baselineDir);
+      if (parentReal === undefined) {
+        return {
+          _tag: "Conflict" as const,
+          reason: "Parent workspace root missing or invalid",
+          conflictedPaths: [],
+        };
+      }
+
       const sortedChanged = [...candidatePaths].sort();
       const conflictedPaths: string[] = [];
       const mergedFiles = new Map<string, Uint8Array>();
       for (const relPath of sortedChanged) {
+        const parentTarget = join(parentReal, relPath);
+        const baselineTarget = join(baselineReal ?? baselineDir, relPath);
+        if (
+          hasSymlinkSegmentUnder(parentReal, parentTarget) ||
+          (baselineReal !== undefined &&
+            hasSymlinkSegmentUnder(baselineReal, baselineTarget))
+        ) {
+          conflictedPaths.push(relPath);
+          continue;
+        }
         const baseEntry = baseFiles.get(relPath);
         const childEntry = childFiles.get(relPath);
         const parentEntry = parentFiles.get(relPath);
@@ -324,28 +344,10 @@ export const makeProductionChangesetMergePort = (deps: {
         };
       }
 
-      const parentReal = safeRealpath(parentTreePath);
-      const baselineReal = safeRealpath(baselineDir);
-      if (parentReal === undefined) {
-        return {
-          _tag: "Conflict" as const,
-          reason: "Parent workspace root missing or invalid",
-          conflictedPaths: [],
-        };
-      }
       for (const relPath of sortedChanged) {
         const childEntry = childFiles.get(relPath);
         const parentTarget = join(parentReal, relPath);
         const baselineTarget = join(baselineReal ?? baselineDir, relPath);
-        if (hasSymlinkSegmentUnder(parentReal, parentTarget)) {
-          continue;
-        }
-        if (
-          baselineReal !== undefined &&
-          hasSymlinkSegmentUnder(baselineReal, baselineTarget)
-        ) {
-          continue;
-        }
         const mergedBytes = mergedFiles.get(relPath);
         if (mergedBytes !== undefined) {
           const mode =

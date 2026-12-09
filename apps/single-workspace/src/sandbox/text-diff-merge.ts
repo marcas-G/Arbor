@@ -363,6 +363,7 @@ export const mergeThreeWayText = (
       ? oursParsed.endsWithNewline
       : theirsParsed.endsWithNewline;
   const joined = outLines.join("\n");
-  const text = outEndsWithNewline ? `${joined}\n` : joined;
+  const text =
+    outLines.length === 0 ? "" : outEndsWithNewline ? `${joined}\n` : joined;
   return { _tag: "Merged", text };
 };

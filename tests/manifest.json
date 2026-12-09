@@ -145,7 +145,8 @@
       "tests/functional/ui/f21-project-resource.spec.ts",
       "tests/functional/ui/executable-approval-browser.spec.ts",
       "tests/functional/ui/project-conversation.spec.ts",
-      "tests/functional/ui/project-route-session.spec.ts"
+      "tests/functional/ui/project-route-session.spec.ts",
+      "tests/functional/ui/studio-wave7-integration.spec.ts"
     ]
   },
   "profiles": {
