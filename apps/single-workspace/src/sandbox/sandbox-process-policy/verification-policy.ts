@@ -9,8 +9,13 @@ import {
   networkBrokerControlsV2ForMode,
   sandboxEnforcementRuleSetV2ForProvider,
 } from "@arbor/domain";
-import { type BlobStorePortService, sha256Hex } from "@arbor/ports";
+import {
+  type BlobStorePortService,
+  type SandboxReadOnlyDependencyOverlay,
+  sha256Hex,
+} from "@arbor/ports";
 import { Effect } from "effect";
+import { discoverReadOnlyDependencyOverlays } from "../dependency-overlays.js";
 import type { PreparedVerificationCommandEnvironment } from "../verification-command-environment.js";
 import type { MaterializedSandboxProcessPolicy } from "./provider-qualification.js";
 
@@ -147,6 +152,21 @@ export const materializeIndependentVerificationProcessPolicy = (input: {
 
     const admittedMounts = resolveVerificationAdmittedMounts(prepared);
     if (admittedMounts === undefined) return undefined;
+    const readOnlyDependencyOverlays: ReadonlyArray<SandboxReadOnlyDependencyOverlay> =
+      admittedMounts.flatMap((mount) => {
+        const sourcePath = prepared.sources.find(
+          (source) => source.ref === mount.ref,
+        )?.address.path;
+        const sourceRoots = [
+          ...(sourcePath !== undefined ? [sourcePath] : []),
+          ...(prepared.ancestorSourceRoots ?? []),
+        ];
+        return discoverReadOnlyDependencyOverlays({
+          mountRef: mount.ref,
+          targetMountRoot: mount.rootPath,
+          sourceRoots,
+        });
+      });
 
     const rule = sandboxEnforcementRuleSetV2ForProvider(
       prepared.providerCandidate.providerId,
@@ -180,6 +200,9 @@ export const materializeIndependentVerificationProcessPolicy = (input: {
         kind: "IndependentVerificationProcessPolicyV1",
         binding,
         admittedMounts,
+        ...(readOnlyDependencyOverlays.length > 0
+          ? { readOnlyDependencyOverlays }
+          : {}),
         environmentAllowlist,
         limits,
         provider: {
@@ -206,6 +229,9 @@ export const materializeIndependentVerificationProcessPolicy = (input: {
         policyDigest,
         workspaceAuthorizationRevision: binding.authorizationRevision,
         admittedMounts,
+        ...(readOnlyDependencyOverlays.length > 0
+          ? { readOnlyDependencyOverlays }
+          : {}),
         environmentAllowlist,
         limits,
         auditRefs: [

@@ -18,6 +18,7 @@ import type {
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import { renderUnifiedDiff } from "../sandbox/text-diff-merge.js";
 import type { WorkDiffProvider } from "../transport/v1-permission-diff-handlers.js";
 import {
   makeGitObjectLookup,
@@ -30,7 +31,6 @@ import {
 const MAX_DIFF_FILES = 200;
 const MAX_UNIFIED_DIFF_CHARS = 64 * 1024;
 const MAX_READ_FILE_BYTES = 128 * 1024;
-const MAX_LCS_CELLS = 2_500_000;
 
 const IGNORED_ENTRIES = new Set([
   ".git",
@@ -114,166 +114,6 @@ const clipDiff = (
     unifiedDiff: `${raw.slice(0, MAX_UNIFIED_DIFF_CHARS)}\n... [diff truncated]`,
     truncated: true,
   };
-};
-
-const isLikelyBinary = (bytes: Uint8Array): boolean => {
-  const limit = Math.min(bytes.byteLength, 2048);
-  for (let i = 0; i < limit; i += 1) {
-    if (bytes[i] === 0) return true;
-  }
-  return false;
-};
-
-const splitLines = (bytes: Uint8Array): ReadonlyArray<string> => {
-  if (bytes.byteLength === 0) return [];
-  const text = new TextDecoder().decode(bytes).replace(/\n$/u, "");
-  return text.split("\n");
-};
-
-const renderUnifiedDiff = (
-  relPath: string,
-  oldBytes: Uint8Array | undefined,
-  newBytes: Uint8Array | undefined,
-): string => {
-  if (
-    (oldBytes !== undefined && isLikelyBinary(oldBytes)) ||
-    (newBytes !== undefined && isLikelyBinary(newBytes))
-  ) {
-    const labelA = oldBytes === undefined ? "/dev/null" : `a/${relPath}`;
-    const labelB = newBytes === undefined ? "/dev/null" : `b/${relPath}`;
-    return `Binary files ${labelA} and ${labelB} differ\n`;
-  }
-  const aLines = oldBytes === undefined ? [] : splitLines(oldBytes);
-  const bLines = newBytes === undefined ? [] : splitLines(newBytes);
-  const headerA = oldBytes === undefined ? "/dev/null" : `a/${relPath}`;
-  const headerB = newBytes === undefined ? "/dev/null" : `b/${relPath}`;
-
-  if (oldBytes === undefined) {
-    if (bLines.length === 0) return "";
-    return [
-      `--- ${headerA}`,
-      `+++ ${headerB}`,
-      `@@ -0,0 +1,${bLines.length} @@`,
-      ...bLines.map((line) => `+${line}`),
-      "",
-    ].join("\n");
-  }
-  if (newBytes === undefined) {
-    if (aLines.length === 0) return "";
-    return [
-      `--- ${headerA}`,
-      `+++ ${headerB}`,
-      `@@ -1,${aLines.length} +0,0 @@`,
-      ...aLines.map((line) => `-${line}`),
-      "",
-    ].join("\n");
-  }
-
-  const m = aLines.length;
-  const n = bLines.length;
-  if (m * n > MAX_LCS_CELLS) {
-    return [
-      `--- ${headerA}`,
-      `+++ ${headerB}`,
-      `@@ -1,${m} +1,${n} @@`,
-      ...aLines.map((line) => `-${line}`),
-      ...bLines.map((line) => `+${line}`),
-      "",
-    ].join("\n");
-  }
-
-  // LCS matrix for concise context hunks.
-  const stride = n + 1;
-  const dp = new Uint32Array((m + 1) * stride);
-  for (let i = m - 1; i >= 0; i -= 1) {
-    const row = i * stride;
-    const nextRow = (i + 1) * stride;
-    for (let j = n - 1; j >= 0; j -= 1) {
-      if (aLines[i] === bLines[j]) {
-        dp[row + j] = (dp[nextRow + j + 1] ?? 0) + 1;
-      } else {
-        const down = dp[nextRow + j] ?? 0;
-        const right = dp[row + j + 1] ?? 0;
-        dp[row + j] = down >= right ? down : right;
-      }
-    }
-  }
-
-  type Op = { readonly kind: " " | "-" | "+"; readonly line: string };
-  const ops: Op[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (aLines[i] === bLines[j]) {
-      ops.push({ kind: " ", line: aLines[i] ?? "" });
-      i += 1;
-      j += 1;
-    } else if (
-      (dp[(i + 1) * stride + j] ?? 0) >= (dp[i * stride + j + 1] ?? 0)
-    ) {
-      ops.push({ kind: "-", line: aLines[i] ?? "" });
-      i += 1;
-    } else {
-      ops.push({ kind: "+", line: bLines[j] ?? "" });
-      j += 1;
-    }
-  }
-  while (i < m) {
-    ops.push({ kind: "-", line: aLines[i] ?? "" });
-    i += 1;
-  }
-  while (j < n) {
-    ops.push({ kind: "+", line: bLines[j] ?? "" });
-    j += 1;
-  }
-
-  const changedIndices: number[] = [];
-  for (let k = 0; k < ops.length; k += 1) {
-    if (ops[k]?.kind !== " ") changedIndices.push(k);
-  }
-  if (changedIndices.length === 0) return "";
-
-  const out: string[] = [`--- ${headerA}`, `+++ ${headerB}`];
-  const context = 3;
-  let idx = 0;
-  while (idx < changedIndices.length) {
-    const firstChanged = changedIndices[idx] ?? 0;
-    let endChanged = firstChanged;
-    while (
-      idx + 1 < changedIndices.length &&
-      (changedIndices[idx + 1] ?? 0) <= endChanged + context * 2 + 1
-    ) {
-      idx += 1;
-      endChanged = changedIndices[idx] ?? endChanged;
-    }
-    const startOp = Math.max(0, firstChanged - context);
-    const stopOp = Math.min(ops.length - 1, endChanged + context);
-
-    let oldStart = 1;
-    let newStart = 1;
-    for (let k = 0; k < startOp; k += 1) {
-      const kind = ops[k]?.kind;
-      if (kind !== "+") oldStart += 1;
-      if (kind !== "-") newStart += 1;
-    }
-    let oldCount = 0;
-    let newCount = 0;
-    const body: string[] = [];
-    for (let k = startOp; k <= stopOp; k += 1) {
-      const op = ops[k];
-      if (op === undefined) continue;
-      if (op.kind !== "+") oldCount += 1;
-      if (op.kind !== "-") newCount += 1;
-      body.push(`${op.kind}${op.line}`);
-    }
-    out.push(
-      `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`,
-      ...body,
-    );
-    idx += 1;
-  }
-  out.push("");
-  return out.join("\n");
 };
 
 const clipBytes = (

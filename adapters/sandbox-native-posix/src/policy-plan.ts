@@ -29,6 +29,7 @@ import {
   type SandboxHandle,
   sandboxEnvironment,
 } from "@arbor/ports";
+import { resolveValidatedDependencyOverlays } from "./dependency-overlay-mounts.js";
 import {
   brokerEnvironmentVariables,
   findHostSocketInDirectories,
@@ -546,6 +547,14 @@ export const buildBwrapPlanWithRuntime = (
       `/arbor/mounts/${mount.ref}`,
     );
   }
+  const dependencyOverlays = resolveValidatedDependencyOverlays({
+    overlays: input.policy.readOnlyDependencyOverlays,
+    roots: validated.roots,
+  });
+  if (dependencyOverlays._tag === "Unavailable") {
+    return dependencyOverlays;
+  }
+  argv.push(...dependencyOverlays.argvArgs);
   const extraGitDirAccess = new Map<string, "ReadOnly" | "ReadWrite">();
   for (const mount of validated.roots) {
     for (const gitEntry of resolveWorktreeGitDirs(mount.root)) {

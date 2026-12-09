@@ -21,6 +21,12 @@ export interface SandboxProcessLimits {
   readonly cpuTimeMs: number;
 }
 
+export interface SandboxReadOnlyDependencyOverlay {
+  readonly mountRef: string;
+  readonly relativePath: string;
+  readonly hostPath: string;
+}
+
 export interface SandboxProcessPolicyCommon {
   readonly executionId: ExecutionId;
   readonly episodeBinding: ExecutionEpisodeBinding;
@@ -35,6 +41,8 @@ export interface SandboxProcessPolicyCommon {
     readonly rootPath: string;
     readonly access: SandboxMountAccess;
   }>;
+  /** Validated read-only dependency overlays (e.g., ancestor node_modules/.venv) mounted inside admitted roots. */
+  readonly readOnlyDependencyOverlays?: ReadonlyArray<SandboxReadOnlyDependencyOverlay>;
   readonly environmentAllowlist: ReadonlyArray<string>;
   readonly limits: SandboxProcessLimits;
   readonly auditRefs: ReadonlyArray<string>;

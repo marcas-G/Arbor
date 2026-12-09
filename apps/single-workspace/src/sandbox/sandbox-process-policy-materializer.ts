@@ -12,6 +12,10 @@ import {
   WorktreeStore,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import {
+  discoverReadOnlyDependencyOverlays,
+  loadAncestorWorkspaceTreePaths,
+} from "./dependency-overlays.js";
 import { loadSandboxAuthorityBundleSnapshotCurrent } from "./sandbox-authority-bundle.js";
 import {
   assembleSandboxProcessPolicy,
@@ -95,6 +99,14 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
           const worktreeRows = yield* worktrees.findByWorkspace(
             input.workspaceId,
           );
+          const ancestorSourceRoots =
+            Option.isSome(workspace) &&
+            workspace.value.parentWorkspaceId !== null
+              ? yield* loadAncestorWorkspaceTreePaths(
+                  workspaces,
+                  workspace.value,
+                )
+              : [];
           return {
             workspace,
             execution,
@@ -103,6 +115,7 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
             workspaceAuthorityCurrent,
             claims,
             worktreeRows,
+            ancestorSourceRoots,
           };
         }),
       )
@@ -115,6 +128,7 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
       current,
       claims,
       worktreeRows,
+      ancestorSourceRoots,
     } = rows.value;
     if (
       !rows.value.workspaceAuthorityCurrent ||
@@ -196,5 +210,22 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
       supportedOsProviderEntry: providerMatch.supportedOsProviderEntry,
     });
     if (policy === undefined) return undefined;
+    if (policy.boundary === "OsEnforced" && ancestorSourceRoots.length > 0) {
+      const readOnlyDependencyOverlays = policy.admittedMounts
+        .filter((mount) => mount.access === "ReadWrite")
+        .flatMap((mount) =>
+          discoverReadOnlyDependencyOverlays({
+            mountRef: mount.ref,
+            targetMountRoot: mount.rootPath,
+            sourceRoots: ancestorSourceRoots,
+          }),
+        );
+      if (readOnlyDependencyOverlays.length > 0) {
+        return {
+          policy: { ...policy, readOnlyDependencyOverlays },
+          mounts: boundaryMounts.mounts,
+        };
+      }
+    }
     return { policy, mounts: boundaryMounts.mounts };
   }).pipe(Effect.catch(() => Effect.succeed(undefined)));
