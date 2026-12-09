@@ -320,7 +320,7 @@ describe("conversation tab — inline diagnostics, traces, stop retry, and turn 
     expect(screen.getByText("pnpm test")).toBeTruthy();
   });
 
-  it("submits CancelConversationResponse from the composer Stop button and retries on network failure", async () => {
+  it("submits StopExecution from the composer Stop button for a Running response and retries on network failure", async () => {
     const harness = installFetch({
       tree: rootTree,
       transcriptResponses: [
@@ -369,9 +369,11 @@ describe("conversation tab — inline diagnostics, traces, stop retry, and turn 
     expect(harness.commandCalls[1]?.payload).toEqual(
       harness.commandCalls[0]?.payload,
     );
-    expect(harness.commandCalls[1]?.commandType).toBe(
-      "CancelConversationResponse",
-    );
+    expect(harness.commandCalls[1]?.commandType).toBe("StopExecution");
+    expect(harness.commandCalls[1]?.payload).toEqual({
+      executionId: "exe_running_stop",
+      reason: "human-stop-conversation",
+    });
   });
 
   it("supports message Edit/Quote actions, clean attachment/context pills, and ArrowUp prompt history recall", async () => {

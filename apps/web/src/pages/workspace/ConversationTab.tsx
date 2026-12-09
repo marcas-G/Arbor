@@ -298,6 +298,13 @@ export function ConversationTab({
           busy: stopState.phase === "submitting",
           onStop: () => {
             if (stopLocked) return;
+            if (activeStopMessage.status.state === "Running") {
+              void submitStop("StopExecution", projectId, {
+                executionId: activeStopMessage.status.executionId,
+                reason: "human-stop-conversation",
+              });
+              return;
+            }
             void submitStop("CancelConversationResponse", projectId, {
               messageId: activeStopMessage.messageId,
               expectedJobRevision: activeStopMessage.status.revision,

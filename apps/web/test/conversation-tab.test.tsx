@@ -610,4 +610,95 @@ describe("conversation tab", () => {
     expect(screen.getByRole("status")).toBeTruthy();
     expect(screen.getByText("紧急停止执行")).toBeTruthy();
   });
+
+  it("submits StopExecution when clicking the composer Stop button for a Running response", async () => {
+    const harness = installFetch({
+      tree: rootTree,
+      transcriptResponses: [
+        () =>
+          okValue({
+            entries: [
+              {
+                kind: "HumanConversationTurn",
+                messageId: "msg_running_stop_1",
+                body: "正在执行中的对话",
+                occurredAt: "2026-09-23T10:00:00.000Z",
+                responseStatus: {
+                  state: "Running",
+                  revision: 2,
+                  executionId: "exe_running_stop_1",
+                  attemptNo: 0,
+                },
+              },
+            ],
+          } satisfies TranscriptRes),
+      ],
+    });
+    renderConversation();
+    await waitFor(() =>
+      expect(screen.getByText("正在执行中的对话")).toBeTruthy(),
+    );
+    const composerForm = screen
+      .getByLabelText(/消息/)
+      .closest("form") as HTMLElement;
+    const stopButton = Array.from(composerForm.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("停止"),
+    );
+    expect(stopButton).toBeTruthy();
+    fireEvent.click(stopButton as HTMLElement);
+    await waitFor(() => expect(harness.commandCalls).toHaveLength(1));
+    expect(harness.commandCalls[0]).toMatchObject({
+      commandType: "StopExecution",
+      payload: {
+        executionId: "exe_running_stop_1",
+        reason: "human-stop-conversation",
+      },
+    });
+    expect(harness.commandCalls[0]?.commandType).not.toBe(
+      "CancelConversationResponse",
+    );
+  });
+
+  it("submits CancelConversationResponse when clicking the composer Stop button for a Queued response", async () => {
+    const harness = installFetch({
+      tree: rootTree,
+      transcriptResponses: [
+        () =>
+          okValue({
+            entries: [
+              {
+                kind: "HumanConversationTurn",
+                messageId: "msg_queued_stop_1",
+                body: "排队等待中的对话",
+                occurredAt: "2026-09-23T10:05:00.000Z",
+                responseStatus: {
+                  state: "Queued",
+                  revision: 3,
+                },
+              },
+            ],
+          } satisfies TranscriptRes),
+      ],
+    });
+    renderConversation();
+    await waitFor(() =>
+      expect(screen.getByText("排队等待中的对话")).toBeTruthy(),
+    );
+    const composerForm = screen
+      .getByLabelText(/消息/)
+      .closest("form") as HTMLElement;
+    const stopButton = Array.from(composerForm.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("停止"),
+    );
+    expect(stopButton).toBeTruthy();
+    fireEvent.click(stopButton as HTMLElement);
+    await waitFor(() => expect(harness.commandCalls).toHaveLength(1));
+    expect(harness.commandCalls[0]).toMatchObject({
+      commandType: "CancelConversationResponse",
+      payload: {
+        messageId: "msg_queued_stop_1",
+        expectedJobRevision: 3,
+      },
+    });
+  });
 });
