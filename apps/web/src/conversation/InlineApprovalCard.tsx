@@ -245,12 +245,16 @@ function ApprovalItemCard({
           PERSISTENT_GRANTABLE_CAPABILITIES.has(cap),
         )
       : undefined;
+  const isMcpRememberable =
+    item.kind === "executable" && item.target.toolName.startsWith("mcp__");
+  const canRememberExecutable =
+    persistentCapability !== undefined || isMcpRememberable;
 
   const runAction = async (
     mode: "once" | "always" | "reject",
   ): Promise<void> => {
     if (submitting) return;
-    if (mode === "always" && persistentCapability === undefined) return;
+    if (mode === "always" && !canRememberExecutable) return;
     const existing =
       pendingStepRef.current?.mode === mode ? pendingStepRef.current : null;
     const step = existing ?? {
@@ -529,7 +533,7 @@ function ApprovalItemCard({
             >
               {t("governance.permissionsSelfHeal.inlineApproval.approveOnce")}
             </Button>
-            {persistentCapability !== undefined ? (
+            {canRememberExecutable ? (
               <Button
                 type="button"
                 variant="quiet"

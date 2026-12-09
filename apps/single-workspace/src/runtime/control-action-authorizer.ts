@@ -434,9 +434,39 @@ export const ControlActionAuthorizerLive: Layer.Layer<
               input.execution.projectId,
             );
             const approval = yield* approvals.findById(approvalId);
-            return { activeGrants, approval };
+            const rules = Option.isSome(workspacePermissions)
+              ? yield* workspacePermissions.value.listRules(
+                  input.execution.workspaceId,
+                )
+              : [];
+            return { activeGrants, approval, rules };
           }),
         );
+        const rememberedAssignWorkRule =
+          currentWorkspaceAssignWork && effectivePermissionMode === "Ask"
+            ? snapshot.rules.find(
+                (rule) =>
+                  rule.revokedAt === null &&
+                  rule.toolName === "core.control.assign-work" &&
+                  (rule.commandPattern === null ||
+                    rule.commandPattern === targetRef),
+              )
+            : undefined;
+        const autoApproveAssignWorkBy =
+          input.action._tag !== "AssignWork"
+            ? undefined
+            : effectivePermissionMode === "Bypass"
+              ? {
+                  decidedBy: "workspace-permission-mode:bypass",
+                  reason: "auto-approved by workspace Bypass permission mode",
+                }
+              : rememberedAssignWorkRule !== undefined
+                ? {
+                    decidedBy: `workspace-permission-rule:${rememberedAssignWorkRule.ruleId}`,
+                    reason:
+                      "auto-approved by remembered workspace assign_work rule",
+                  }
+                : undefined;
         const mode = modeOf(workspace.value.workspacePolicy, stableActionId);
         if (mode === "Deny") {
           return { _tag: "Denied" as const, reason: "policy denied action" };
@@ -541,18 +571,15 @@ export const ControlActionAuthorizerLive: Layer.Layer<
               reason: "control approval expired",
             };
           }
-          if (
-            effectivePermissionMode === "Bypass" &&
-            input.action._tag === "AssignWork"
-          ) {
+          if (autoApproveAssignWorkBy !== undefined) {
             const approved = yield* tx.transact(
               approvals.decide({
                 approvalId,
                 expectedRevision: approval.revision,
                 decision: "Approve",
                 decidedAt: now,
-                decidedBy: "workspace-permission-mode:bypass",
-                reason: "auto-approved by workspace Bypass permission mode",
+                decidedBy: autoApproveAssignWorkBy.decidedBy,
+                reason: autoApproveAssignWorkBy.reason,
               }),
             );
             if (Option.isSome(approved)) {
@@ -593,10 +620,7 @@ export const ControlActionAuthorizerLive: Layer.Layer<
           decisionReason: null,
           consumedAt: null,
         };
-        if (
-          effectivePermissionMode === "Bypass" &&
-          input.action._tag === "AssignWork"
-        ) {
+        if (autoApproveAssignWorkBy !== undefined) {
           const approved = yield* tx.transact(
             Effect.gen(function* () {
               yield* approvals.putPending(pendingRecord);
@@ -605,8 +629,8 @@ export const ControlActionAuthorizerLive: Layer.Layer<
                 expectedRevision: 0,
                 decision: "Approve",
                 decidedAt: now,
-                decidedBy: "workspace-permission-mode:bypass",
-                reason: "auto-approved by workspace Bypass permission mode",
+                decidedBy: autoApproveAssignWorkBy.decidedBy,
+                reason: autoApproveAssignWorkBy.reason,
               });
             }),
           );

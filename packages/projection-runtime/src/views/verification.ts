@@ -9,11 +9,17 @@ import { projectionReadError } from "../errors.js";
 import type {
   AcceptanceViewView,
   CriterionResultView,
+  VerificationEvidenceDetailView,
   VerificationViewView,
 } from "./shared.js";
 import { verificationIdentityView } from "./shared.js";
 
-export type { AcceptanceViewView, CriterionResultView, VerificationViewView };
+export type {
+  AcceptanceViewView,
+  CriterionResultView,
+  VerificationEvidenceDetailView,
+  VerificationViewView,
+};
 
 // --- P10 `01` §1 Verification view (SD §12.4 ⑤; P10 `05` §1 cores) -------
 //
@@ -39,6 +45,15 @@ export interface VerificationViewDeps {
     workId: WorkId,
     targetWorkRevision: number,
   ) => Effect.Effect<Option.Option<Acceptance>, ProjectionReadError>;
+  readonly loadSummary?: (
+    summaryRef: string,
+  ) => Effect.Effect<string | null, ProjectionReadError>;
+  readonly loadEvidenceDetails?: (
+    evidence: ReadonlyArray<EvidenceRecordRow>,
+  ) => Effect.Effect<
+    ReadonlyArray<VerificationEvidenceDetailView>,
+    ProjectionReadError
+  >;
 }
 
 const rankConcluded = (
@@ -249,6 +264,15 @@ export const deriveVerificationView = (
         return yield* Effect.fail(integrityFailure(selected.verificationId));
     }
 
+    const summary =
+      selected.summaryRef !== null && deps.loadSummary !== undefined
+        ? yield* deps.loadSummary(selected.summaryRef)
+        : null;
+    const evidenceDetails =
+      evidence.length > 0 && deps.loadEvidenceDetails !== undefined
+        ? yield* deps.loadEvidenceDetails(evidence)
+        : [];
+
     return {
       ...verificationIdentityView(selected),
       verdict:
@@ -257,6 +281,8 @@ export const deriveVerificationView = (
           : undefined,
       criteriaResults,
       evidenceRefs: evidence.map((row) => row.evidenceId),
+      ...(summary !== null && summary.trim().length > 0 ? { summary } : {}),
+      ...(evidenceDetails.length > 0 ? { evidenceDetails } : {}),
       acceptance:
         Option.isSome(acceptance) &&
         acceptance.value.verificationId === selected.verificationId

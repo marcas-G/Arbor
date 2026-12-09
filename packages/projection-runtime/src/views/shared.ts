@@ -172,11 +172,27 @@ export const verificationIdentityView = (
         targetWorkRevision: verification.targetWorkRevision,
       };
 
+export interface VerificationEvidenceDetailView {
+  readonly evidenceId: EvidenceId;
+  readonly criterionId: string;
+  readonly kind: string;
+  readonly recordedAt: string;
+  readonly toolName?: string | undefined;
+  readonly status?: string | undefined;
+  readonly commandPreview?: string | undefined;
+  readonly excerpt?: string | undefined;
+  readonly truncated?: boolean | undefined;
+}
+
 /** Mirrors the public VerificationView (P10 `05` §1), including its
  * inseparable selected identity pair. */
 export type VerificationViewView = VerificationIdentityView & {
   readonly verdict?: VerificationVerdict | undefined;
   readonly criteriaResults: ReadonlyArray<CriterionResultView>;
   readonly evidenceRefs: ReadonlyArray<EvidenceId>;
+  readonly summary?: string | undefined;
+  readonly evidenceDetails?:
+    | ReadonlyArray<VerificationEvidenceDetailView>
+    | undefined;
   readonly acceptance?: AcceptanceViewView | undefined;
 };

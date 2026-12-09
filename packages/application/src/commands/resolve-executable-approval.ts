@@ -1,4 +1,9 @@
-import { normalizeShellRememberPattern, type Principal } from "@arbor/domain";
+import {
+  isValidMcpRememberToolName,
+  normalizeShellRememberPattern,
+  normalizeShellRememberPrefixPattern,
+  type Principal,
+} from "@arbor/domain";
 import type {
   ExecutableApprovalStoreService,
   ExecutionRepositoryService,
@@ -16,6 +21,7 @@ export interface ResolveExecutableApprovalPayload {
   readonly decision: "Approve" | "Reject";
   readonly reason: string | null;
   readonly rememberForWorkspace?: boolean;
+  readonly rememberPatternMode?: "Exact" | "Prefix";
 }
 
 export interface ResolveExecutableApprovalResult {
@@ -277,26 +283,39 @@ export const makeResolveExecutableApprovalHandler = (
       if (
         payload.decision === "Approve" &&
         payload.rememberForWorkspace === true &&
-        existing.value.toolName === "shell" &&
         dependencies.workspacePermissions !== undefined
       ) {
+        let rememberedToolName: string | null = null;
         let commandText: string | null = null;
-        try {
-          const parsed = JSON.parse(existing.value.argumentsJson) as {
-            readonly command?: unknown;
-          };
-          if (typeof parsed.command === "string") {
-            commandText = normalizeShellRememberPattern(parsed.command);
+        if (existing.value.toolName === "shell") {
+          rememberedToolName = "shell";
+          try {
+            const parsed = JSON.parse(existing.value.argumentsJson) as {
+              readonly command?: unknown;
+            };
+            if (typeof parsed.command === "string") {
+              commandText =
+                payload.rememberPatternMode === "Prefix"
+                  ? (normalizeShellRememberPrefixPattern(parsed.command) ??
+                    normalizeShellRememberPattern(parsed.command))
+                  : normalizeShellRememberPattern(parsed.command);
+            }
+          } catch {
+            commandText = null;
           }
-        } catch {
+        } else if (isValidMcpRememberToolName(existing.value.toolName)) {
+          rememberedToolName = existing.value.toolName;
           commandText = null;
         }
-        if (commandText !== null) {
+        if (
+          rememberedToolName !== null &&
+          (rememberedToolName !== "shell" || commandText !== null)
+        ) {
           const rule = yield* dependencies.workspacePermissions.putRule({
             ruleId: `wpr_${envelope.commandId}`,
             workspaceId: existing.value.workspaceId,
             projectId: existing.value.projectId,
-            toolName: "shell",
+            toolName: rememberedToolName,
             commandPattern: commandText,
             createdAt: decisionAt,
             createdBy: String(envelope.actor) as Principal,

@@ -160,6 +160,8 @@ export const viewsEn: ViewsMessages = {
     evidence: "Evidence",
     noEvidence: "No evidence recorded yet",
     evidenceCount: "{count} evidence reference(s) recorded",
+    summaryLabel: "Verification summary",
+    evidenceLogExcerpt: "Evidence output",
     acceptance: "Acceptance",
     acceptedAtPrefix: "Accepted by user at",
   },

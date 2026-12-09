@@ -553,6 +553,11 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
                     "markConsumed"
                   >,
                   executions,
+                  ...(Option.isSome(workspacePermissionsService)
+                    ? {
+                        workspacePermissions: workspacePermissionsService.value,
+                      }
+                    : {}),
                 }),
               ),
             ]

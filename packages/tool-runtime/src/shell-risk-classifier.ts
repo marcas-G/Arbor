@@ -1,9 +1,15 @@
 import {
+  matchesShellRememberPattern,
   normalizeShellRememberPattern,
+  normalizeShellRememberPrefixPattern,
   type WorkspacePermissionMode,
 } from "@arbor/domain";
 
-export { normalizeShellRememberPattern };
+export {
+  matchesShellRememberPattern,
+  normalizeShellRememberPattern,
+  normalizeShellRememberPrefixPattern,
+};
 
 export type ShellPolicyDecision = "Allow" | "RequireApproval" | "Deny";
 
@@ -649,7 +655,9 @@ export const classifyShellCommand = (
 
   if (
     normalizedPattern !== null &&
-    options.rememberedPatterns?.includes(normalizedPattern)
+    options.rememberedPatterns?.some((pattern) =>
+      matchesShellRememberPattern(normalizedPattern, pattern),
+    ) === true
   ) {
     return {
       decision: "Allow",

@@ -154,6 +154,8 @@ export const viewsZhCN: ViewsMessages = {
     evidence: "依据",
     noEvidence: "尚未记录依据",
     evidenceCount: "已记录 {count} 条依据",
+    summaryLabel: "验证结论摘要",
+    evidenceLogExcerpt: "依据输出",
     acceptance: "验收",
     acceptedAtPrefix: "已由用户确认于",
   },

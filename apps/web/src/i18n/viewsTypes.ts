@@ -345,6 +345,8 @@ export interface ViewsMessages {
     readonly evidence: string;
     readonly noEvidence: string;
     readonly evidenceCount: string;
+    readonly summaryLabel: string;
+    readonly evidenceLogExcerpt: string;
     readonly acceptance: string;
     readonly acceptedAtPrefix: string;
   };
