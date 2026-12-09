@@ -177,10 +177,22 @@ export const createShellExecutor = (): ToolExecutor => ({
         };
       }
       const exitCode = result.exitCode;
+      const isReadOnlyTimeout =
+        result.timedOut &&
+        (() => {
+          const classified = classifyShellCommand(parsed.command, {
+            mode: "Ask",
+          });
+          return (
+            classified.decision === "Allow" &&
+            classified.riskTags.includes("ReadOnly")
+          );
+        })();
       const fullPayload = JSON.stringify({
         exitCode,
         stdout: result.stdout,
         stderr: result.stderr,
+        ...(result.timedOut ? { timedOut: true } : {}),
         stdoutRef: "",
         stderrRef: "",
         truncated: result.truncated,
@@ -222,6 +234,7 @@ export const createShellExecutor = (): ToolExecutor => ({
               exitCode,
               stdout: boundedStdout.text,
               stderr: boundedStderr.text,
+              ...(result.timedOut ? { timedOut: true } : {}),
               stdoutRef: "",
               stderrRef: "",
               truncated,
@@ -233,10 +246,12 @@ export const createShellExecutor = (): ToolExecutor => ({
       );
       return {
         settlement: result.timedOut
-          ? {
-              _tag: "OutcomeUnknown",
-              reconciliationRefs: [String(intent.invocationId)],
-            }
+          ? isReadOnlyTimeout
+            ? { _tag: "ExpectedFailure" }
+            : {
+                _tag: "OutcomeUnknown",
+                reconciliationRefs: [String(intent.invocationId)],
+              }
           : exitCode === 0
             ? { _tag: "Success" }
             : { _tag: "ExpectedFailure" },

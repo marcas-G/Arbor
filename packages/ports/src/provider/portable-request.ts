@@ -12,6 +12,8 @@ export interface PortableInstruction {
    * when omitted; `"ImportedArtifact"` marks untrusted repository docs so
    * adapters keep them isolated from cacheable A0 system instructions. */
   readonly trust?: PortableInstructionTrust;
+  /** Cache stability hint used by protocol adapters to preserve prefix caches. */
+  readonly cacheClass?: "Stable" | "SemiStable" | "TurnDynamic";
 }
 
 export interface PortableMessage {
@@ -145,6 +147,8 @@ interface PortableModelRequestShared {
   readonly outputContractRef: string;
   readonly budget: { readonly maxOutputTokens: number };
   readonly cacheHints: ReadonlyArray<CacheHint>;
+  /** Stable session/epoch key for provider-side prefix cache routing affinity. */
+  readonly promptCacheKey?: string;
   /** Per-turn reasoning effort override (R3.4); overrides deployment default when set. */
   readonly reasoningEffort?: ReasoningEffortLevel;
 }

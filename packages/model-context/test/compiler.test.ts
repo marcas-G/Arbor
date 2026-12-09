@@ -308,12 +308,14 @@ describe("model-family compiler", () => {
         authorityRole: "A0",
         text: runtimeSafetyText,
         trust: "CanonicalInstruction",
+        cacheClass: "Stable",
       },
       {
         slotId: "project-instruction",
         authorityRole: "A5",
         text: "Repo doc body",
         trust: "ImportedArtifact",
+        cacheClass: "SemiStable",
       },
     ]);
   });

@@ -262,8 +262,8 @@ describe("integration — tool runtime end to end", () => {
       }),
     );
     expect(result._tag).toBe("Success");
-    expect(JSON.parse(result.observation?.text ?? "{}").text).toBe(
-      "integration read",
+    expect(JSON.parse(result.observation?.text ?? "{}").numberedText).toBe(
+      "1: integration read",
     );
     expect(result.resultRef).toMatch(/^art_/u);
   });

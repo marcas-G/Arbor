@@ -148,6 +148,9 @@ export const toExecutableOutcome = (
         source: "Tool",
         observation: result.observation,
         status: "Failed",
+        ...(result.artifactRef !== undefined
+          ? { artifactRefs: [result.artifactRef] }
+          : {}),
       };
     case "Denied":
       return {

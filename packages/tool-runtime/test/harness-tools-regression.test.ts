@@ -338,8 +338,9 @@ describe("S-04: 24 KB head+tail valid JSON + full ArtifactService + line numbers
     );
     expect(smallRes.settlement._tag).toBe("Success");
     const smallJson = JSON.parse(smallRes.observation.text);
-    expect(smallJson.text).toBe(lines.join("\n").slice(0, 40));
+    expect(smallJson.text).toBeUndefined();
     expect(smallJson.numberedText).toContain("1: line-1-");
+    expect(smallJson.numberedText).toContain("2: li");
     expect(smallJson.startLine).toBe(1);
     expect(smallJson.totalLines).toBe(1_500);
 
@@ -362,8 +363,7 @@ describe("S-04: 24 KB head+tail valid JSON + full ArtifactService + line numbers
       DEFAULT_TOOL_OBSERVATION_LIMIT,
     );
     const largeJson = JSON.parse(largeRes.observation.text);
-    expect(largeJson.text).toContain("line-1-");
-    expect(largeJson.text).toContain("line-1500-");
+    expect(largeJson.text).toBeUndefined();
     expect(largeJson.numberedText).toContain("1: line-1-");
     expect(largeJson.numberedText).toContain("1500: line-1500-");
     const fullRead = JSON.parse(getFullObservationText(largeRes.observation));

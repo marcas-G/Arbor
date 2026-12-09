@@ -11,10 +11,20 @@ const htmlEntities = {
   quot: '"',
 } as const;
 
+const stripCommentsAndBlockedTags = (value: string): string => {
+  let current = value;
+  let previous: string;
+  do {
+    previous = current;
+    current = current
+      .replace(/<!--[\s\S]*?-->/gu, " ")
+      .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, " ");
+  } while (current !== previous);
+  return current;
+};
+
 const stripHtml = (value: string): string =>
-  value
-    .replace(/<!--[\s\S]*?-->/gu, " ")
-    .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, " ")
+  stripCommentsAndBlockedTags(value)
     .replace(/<br\s*\/?>/giu, "\n")
     .replace(
       /<\/(?:p|div|li|tr|h[1-6]|pre|blockquote|section|article)>/giu,
@@ -30,6 +40,61 @@ const stripHtml = (value: string): string =>
     )
     .replace(/[ \t\r\f\v]+/gu, " ")
     .replace(/\n[ ]+/gu, "\n")
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim();
+
+const decodeEntities = (value: string): string =>
+  value.replace(/&(nbsp|amp|lt|gt|quot|#39);/giu, (_, entity: string) =>
+    entity === "#39"
+      ? "'"
+      : (htmlEntities[entity.toLowerCase() as keyof typeof htmlEntities] ??
+        `&${entity};`),
+  );
+
+const stripTagsInline = (value: string): string =>
+  decodeEntities(value.replace(/<[^>]+>/gu, " "))
+    .replace(/[ \t\r\f\v]+/gu, " ")
+    .trim();
+
+const htmlToMarkdown = (value: string): string =>
+  decodeEntities(
+    stripCommentsAndBlockedTags(value)
+      .replace(
+        /<pre\b[^>]*>\s*<code\b[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/giu,
+        (_, code: string) => `\n\n\`\`\`\n${stripTagsInline(code)}\n\`\`\`\n\n`,
+      )
+      .replace(
+        /<pre\b[^>]*>([\s\S]*?)<\/pre>/giu,
+        (_, code: string) => `\n\n\`\`\`\n${stripTagsInline(code)}\n\`\`\`\n\n`,
+      )
+      .replace(
+        /<code\b[^>]*>([\s\S]*?)<\/code>/giu,
+        (_, code: string) => `\`${stripTagsInline(code)}\``,
+      )
+      .replace(
+        /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/giu,
+        (_, level: string, body: string) =>
+          `\n\n${"#".repeat(Number(level))} ${stripTagsInline(body)}\n\n`,
+      )
+      .replace(
+        /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/giu,
+        (_, href: string, text: string) =>
+          `[${stripTagsInline(text) || href}](${href})`,
+      )
+      .replace(
+        /<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/giu,
+        (_, body: string) => `\n> ${stripTagsInline(body)}\n`,
+      )
+      .replace(
+        /<li\b[^>]*>([\s\S]*?)<\/li>/giu,
+        (_, body: string) => `\n- ${stripTagsInline(body)}`,
+      )
+      .replace(/<br\s*\/?>/giu, "\n")
+      .replace(/<\/(?:p|div|section|article|tr)>/giu, "\n")
+      .replace(/<[^>]+>/gu, " "),
+  )
+    .replace(/[ \t]+\n/gu, "\n")
+    .replace(/\n[ \t]+/gu, "\n")
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
 
@@ -81,7 +146,9 @@ export const makeFetchExecutor = (
         const content =
           args.format === "raw" || !downloaded.contentType.includes("html")
             ? raw
-            : stripHtml(raw);
+            : args.format === "markdown"
+              ? htmlToMarkdown(raw)
+              : stripHtml(raw);
         const sliced = content.slice(0, maxChars);
         const slicedTruncated = content.length > maxChars;
         const fullRawText = JSON.stringify({

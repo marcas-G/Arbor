@@ -135,7 +135,12 @@ export const projectInstructionFragment = (
       ? `paths:${doc.paths.join(",")}`
       : "workspace-always",
   lifetime: "Compressible",
-  cacheClass: "SemiStable",
+  cacheClass:
+    doc.sourceKind === "ScopedRule" &&
+    doc.paths !== undefined &&
+    doc.paths.length > 0
+      ? "TurnDynamic"
+      : "SemiStable",
   budgetClass: "project-instruction",
   modelCompatibility: [],
   contentRef: `project-instruction:${doc.relativePath}`,

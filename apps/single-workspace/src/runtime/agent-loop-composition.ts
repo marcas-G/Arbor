@@ -13,6 +13,7 @@ interface ModelDecisionCompositionOptions {
   readonly qualificationProbe: AgentLoopQualificationProbe | undefined;
   readonly loadProjectInstructions?: ModelDecisionServiceOptions["loadProjectInstructions"];
   readonly loadWorkspaceEnvironmentContext?: ModelDecisionServiceOptions["loadWorkspaceEnvironmentContext"];
+  readonly resolveWorkspaceNetworkEnabled?: ModelDecisionServiceOptions["resolveWorkspaceNetworkEnabled"];
   readonly loadWorkspaceSessionAction?: ModelDecisionServiceOptions["loadWorkspaceSessionAction"];
   readonly resolveModelForRole?: ModelDecisionServiceOptions["resolveModelForRole"];
   readonly loadAttachmentBlob?: ModelDecisionServiceOptions["loadAttachmentBlob"];
@@ -45,6 +46,11 @@ export const makeModelDecisionServiceOptions = (
     ? {}
     : {
         loadWorkspaceEnvironmentContext: input.loadWorkspaceEnvironmentContext,
+      }),
+  ...(input.resolveWorkspaceNetworkEnabled === undefined
+    ? {}
+    : {
+        resolveWorkspaceNetworkEnabled: input.resolveWorkspaceNetworkEnabled,
       }),
   ...(input.loadWorkspaceSessionAction === undefined
     ? {}

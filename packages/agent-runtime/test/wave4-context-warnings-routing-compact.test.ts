@@ -234,7 +234,8 @@ describe("Wave 4 — context activation, calibration, warnings, routing & compac
     const snapshot = buildWorkspaceSnapshotFragment(
       "Git branch: master (abc1234)\nFiles:\n- packages/",
     );
-    expect(snapshot?.fragment.authorityRole).toBe("A5");
+    expect(snapshot?.fragment.authorityRole).toBe("A4");
+    expect(snapshot?.fragment.cacheClass).toBe("SemiStable");
     expect(snapshot?.fragment.strength).toBe("Soft");
     expect(snapshot?.fragment.identity).toBe("workspace-environment-snapshot");
 

@@ -62,7 +62,7 @@ describe("Wave 1A — read startLine/endLine & edit diagnostic + diffPreview", (
     );
     expect(mid.settlement._tag).toBe("Success");
     const midJson = JSON.parse(mid.observation.text) as Record<string, unknown>;
-    expect(midJson.text).toBe("line-4\nline-5\nline-6\nline-7");
+    expect(midJson.text).toBeUndefined();
     expect(midJson.numberedText).toBe(
       "4: line-4\n5: line-5\n6: line-6\n7: line-7",
     );
@@ -91,7 +91,8 @@ describe("Wave 1A — read startLine/endLine & edit diagnostic + diffPreview", (
       string,
       unknown
     >;
-    expect(tailJson.text).toBe("line-10\nline-11\nline-12");
+    expect(tailJson.text).toBeUndefined();
+    expect(tailJson.numberedText).toBe("10: line-10\n11: line-11\n12: line-12");
     expect(tailJson.startLine).toBe(10);
     expect(tailJson.endLine).toBe(12);
     expect(tailJson.truncated).toBe(false);
@@ -113,7 +114,8 @@ describe("Wave 1A — read startLine/endLine & edit diagnostic + diffPreview", (
       ),
     );
     const oobJson = JSON.parse(oob.observation.text) as Record<string, unknown>;
-    expect(oobJson.text).toBe("");
+    expect(oobJson.text).toBeUndefined();
+    expect(oobJson.numberedText).toBe("");
     expect(oobJson.truncated).toBe(false);
     expect(oobJson.totalLines).toBe(12);
   });

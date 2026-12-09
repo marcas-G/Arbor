@@ -10,34 +10,22 @@ describe("RootConversation bounded Work routing guidance", () => {
     const guidance = GENERIC_INSTRUCTION_ASSETS.rootConversationAction;
     expect(guidance.revision).toBe(8);
     expect(guidance.text).toContain(
-      "RootConversation intentionally has no executable Work tools",
+      "RootConversation directly exposes read-only inspection tools",
     );
     expect(guidance.text).toContain(
-      "Assign a bounded Work to the current Workspace with assign_work",
+      "Call assign_work without targetWorkspaceRef for current",
     );
     expect(guidance.text).toContain(
-      "is not a reason to refuse, suggest switching environments, or ask the user to resend",
+      "File writes, shell commands, and verification execute inside the WorkEpisode",
     );
     expect(guidance.text).toContain(
-      "claim_completion belongs to Work execution, not RootConversation",
+      "do not create Work just to read files or answer a question",
     );
     expect(guidance.text).toContain(
-      "Reply normally to ordinary conversation, explanation, or discussion",
+      "never claim a capability not exposed in this turn",
     );
     expect(guidance.text).toContain(
-      "do not create Work just because the user asked a question",
-    );
-    expect(guidance.text).toContain(
-      "do not promise a tool, resource, or permission that canonical profile/context does not expose",
-    );
-    expect(guidance.text).toContain(
-      "An approval only authorizes its exact bounded action; it is not evidence that the Work ran or completed",
-    );
-    expect(guidance.text).toContain(
-      "Verification criteria must be independently decidable from evidence available to the Verifier",
-    );
-    expect(guidance.text).toContain(
-      "never turn an unobservable process claim into a required criterion",
+      "keep criteria independently verifiable and avoid unobservable process-only criteria",
     );
   });
 

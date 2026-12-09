@@ -760,14 +760,11 @@ describe("production conversation model context", () => {
           .map((tool) => tool.name ?? tool.function?.name)
           .sort();
         expect(toolNames).toEqual([
-          "allocate_workspace_sandbox",
           "ask_question",
           "assign_work",
-          "cancel_child_work",
           "code_intelligence",
           "glob",
           "grep",
-          "guide_child",
           "list",
           "list_workspaces",
           "load_skill",
@@ -776,7 +773,6 @@ describe("production conversation model context", () => {
           "read",
           "read_artifact",
           "read_workspace",
-          "review_delivery",
           "spawn_agent",
         ]);
         expect(result.message).toEqual({

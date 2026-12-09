@@ -131,14 +131,29 @@ export const buildWorkspaceSnapshotFragment = (
 ): ExtraPromptFragmentSpec | undefined => {
   const trimmed = snapshotText.trim();
   if (trimmed.length === 0) return undefined;
-  return buildDynamicFragment({
-    identity: "workspace-environment-snapshot",
+  return {
     contentRef: `workspace-env-snapshot:v1:${trimmed.length}`,
-    semanticKind: "WorkspaceEnvironmentSnapshot",
-    scope: "workspace-environment",
-    authorityRole: "A5",
     text: trimmed,
-  });
+    fragment: instructionAssetFragment(
+      "workspace-environment-snapshot",
+      {
+        contentRef: `workspace-env-snapshot:v1:${trimmed.length}`,
+        revision: 1,
+        text: trimmed,
+        hash: hashInstructionContent(trimmed),
+        semanticKind: "WorkspaceEnvironmentSnapshot",
+        scope: "workspace-environment",
+        authorityRole: "A4",
+      },
+      {
+        source: "Canonical",
+        strength: "Soft",
+        compositionMode: "Extend",
+        lifetime: "Protected",
+        cacheClass: "SemiStable",
+      },
+    ),
+  };
 };
 
 export const buildTurnBudgetWarningFragment = (
@@ -172,4 +187,30 @@ export const buildRepeatedActionWarningFragment = (warning: {
     authorityRole: "A3",
     text: `[Loop Protection Notice] Action \`${warning.actionName}\` with identical parameters has already been attempted ${warning.count} time(s) without mutating progress. Inspect the failure cause or choose a different approach before repeating it triggers a D2 safety stop.`,
   });
+};
+
+/** Format turn-dynamic budget/loop notices as a tail `<system-reminder>` text
+ * appended to conversation input items so the static system prefix remains
+ * cache-immutable across turns. */
+export const buildTurnDynamicReminderText = (input: {
+  readonly turn: number;
+  readonly maxTurns?: number;
+  readonly repeatedActionWarning?: {
+    readonly actionName: string;
+    readonly count: number;
+  };
+}): string | undefined => {
+  const lines: string[] = [];
+  if (input.maxTurns !== undefined) {
+    const budget = buildTurnBudgetWarningFragment(input.turn, input.maxTurns);
+    if (budget !== undefined) lines.push(budget.text);
+  }
+  if (input.repeatedActionWarning !== undefined) {
+    const repeat = buildRepeatedActionWarningFragment(
+      input.repeatedActionWarning,
+    );
+    if (repeat !== undefined) lines.push(repeat.text);
+  }
+  if (lines.length === 0) return undefined;
+  return `<system-reminder>\n${lines.join("\n")}\n</system-reminder>`;
 };

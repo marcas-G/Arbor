@@ -394,10 +394,15 @@ export const openAIResponsesRequestBody = (
 
   const trustedParts: string[] = [];
   const untrustedParts: string[] = [];
+  const dynamicUntrustedParts: string[] = [];
   for (const instruction of request.instructions) {
     if (instruction.text.length === 0) continue;
     if (isUntrustedInstruction(instruction)) {
-      untrustedParts.push(instruction.text);
+      if (instruction.cacheClass === "TurnDynamic") {
+        dynamicUntrustedParts.push(instruction.text);
+      } else {
+        untrustedParts.push(instruction.text);
+      }
     } else {
       trustedParts.push(instruction.text);
     }
@@ -426,6 +431,15 @@ export const openAIResponsesRequestBody = (
         ]
       : []),
     ...lowerInputItems(items),
+    ...(dynamicUntrustedParts.length > 0
+      ? [
+          {
+            type: "message",
+            role: "user",
+            content: formatUntrustedInstructions(dynamicUntrustedParts),
+          },
+        ]
+      : []),
   ];
   const input =
     loweredInput.length > 0
@@ -445,6 +459,9 @@ export const openAIResponsesRequestBody = (
     input,
     max_output_tokens: request.budget.maxOutputTokens,
     stream: true,
+    ...(request.promptCacheKey !== undefined
+      ? { prompt_cache_key: request.promptCacheKey }
+      : {}),
     ...(request.toolDefinitions.length > 0
       ? {
           tools: request.toolDefinitions.map((tool) => ({

@@ -43,6 +43,7 @@ const lowerMessagesAndSystem = (
   request: PortableModelRequest,
 ): {
   readonly systemText: string | undefined;
+  readonly dynamicSystemText: string | undefined;
   readonly messages: ReadonlyArray<AnthropicMessage>;
 } => {
   const compatible = validatePortableRequestCompatibility(
@@ -60,11 +61,19 @@ const lowerMessagesAndSystem = (
   verifyContiguousToolPairing(items);
 
   const systemParts: string[] = [];
+  const dynamicSystemParts: string[] = [];
   const untrustedParts: string[] = [];
+  const dynamicUntrustedParts: string[] = [];
   for (const instruction of request.instructions) {
     if (instruction.text.length === 0) continue;
     if (isUntrustedInstruction(instruction)) {
-      untrustedParts.push(instruction.text);
+      if (instruction.cacheClass === "TurnDynamic") {
+        dynamicUntrustedParts.push(instruction.text);
+      } else {
+        untrustedParts.push(instruction.text);
+      }
+    } else if (instruction.cacheClass === "TurnDynamic") {
+      dynamicSystemParts.push(instruction.text);
     } else {
       systemParts.push(instruction.text);
     }
@@ -263,9 +272,21 @@ const lowerMessagesAndSystem = (
     throw new AnthropicSdkError(400, "portable_request_incompatible");
   }
 
+  if (dynamicUntrustedParts.length > 0) {
+    rawMessages.push({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: formatUntrustedInstructions(dynamicUntrustedParts),
+        },
+      ],
+    });
+  }
+
   const messages = coalesceMessages(rawMessages);
   if (messages.length === 0) {
-    if (systemParts.length === 0) {
+    if (systemParts.length === 0 && dynamicSystemParts.length === 0) {
       throw new AnthropicSdkError(400, "invalid_request_error");
     }
     messages.push({
@@ -287,7 +308,9 @@ const lowerMessagesAndSystem = (
 
   const systemText =
     systemParts.length > 0 ? systemParts.join("\n\n") : undefined;
-  return { systemText, messages };
+  const dynamicSystemText =
+    dynamicSystemParts.length > 0 ? dynamicSystemParts.join("\n\n") : undefined;
+  return { systemText, dynamicSystemText, messages };
 };
 
 const effortBudgetTokens = (
@@ -459,7 +482,8 @@ export const anthropicRequestBody = (
   request: PortableModelRequest,
   reasoning?: ProviderReasoningConfig,
 ): Record<string, unknown> => {
-  const { systemText, messages } = lowerMessagesAndSystem(request);
+  const { systemText, dynamicSystemText, messages } =
+    lowerMessagesAndSystem(request);
   const effectiveReasoning = mergeReasoningConfig(
     reasoning,
     request.reasoningEffort,
@@ -469,22 +493,26 @@ export const anthropicRequestBody = (
     effectiveReasoning,
   );
   const cachedMessages = withTailCacheBreakpoint(messages);
+  const systemBlocks = [
+    ...(systemText !== undefined
+      ? [
+          {
+            type: "text" as const,
+            text: systemText,
+            cache_control: EPHEMERAL_CACHE_CONTROL,
+          },
+        ]
+      : []),
+    ...(dynamicSystemText !== undefined
+      ? [{ type: "text" as const, text: dynamicSystemText }]
+      : []),
+  ];
 
   return {
     model: modelRef,
     max_tokens: request.budget.maxOutputTokens,
     stream: true,
-    ...(systemText !== undefined
-      ? {
-          system: [
-            {
-              type: "text",
-              text: systemText,
-              cache_control: EPHEMERAL_CACHE_CONTROL,
-            },
-          ],
-        }
-      : {}),
+    ...(systemBlocks.length > 0 ? { system: systemBlocks } : {}),
     messages: cachedMessages,
     ...(request.toolDefinitions.length > 0
       ? {

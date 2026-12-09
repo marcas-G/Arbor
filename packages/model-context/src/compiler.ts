@@ -205,6 +205,7 @@ const compile = (
           ? (contents.get(fragment.contentRef) as string)
           : fragment.contentRef,
       trust: instructionTrustFor(fragment),
+      cacheClass: fragment.cacheClass,
     };
   });
 
@@ -301,6 +302,7 @@ export const compileTurn = (input: {
     cacheHints: input.plan.context.map((fragment) => ({
       cacheClass: fragment.cacheClass,
     })),
+    promptCacheKey: `arbor:${String(input.sessionId)}:e${Number(input.contextEpoch)}`,
     ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
   };
 

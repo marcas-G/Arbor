@@ -680,10 +680,15 @@ export const geminiRequestBody = (
 
   const systemParts: Array<{ readonly text: string }> = [];
   const untrustedParts: string[] = [];
+  const dynamicUntrustedParts: string[] = [];
   for (const instruction of request.instructions) {
     if (instruction.text.length === 0) continue;
     if (isUntrustedInstruction(instruction)) {
-      untrustedParts.push(instruction.text);
+      if (instruction.cacheClass === "TurnDynamic") {
+        dynamicUntrustedParts.push(instruction.text);
+      } else {
+        untrustedParts.push(instruction.text);
+      }
     } else {
       systemParts.push({ text: instruction.text });
     }
@@ -697,6 +702,11 @@ export const geminiRequestBody = (
   }
   for (const entry of loweredConversation) {
     pushContent(combinedContents, entry.role, entry.parts);
+  }
+  if (dynamicUntrustedParts.length > 0) {
+    pushContent(combinedContents, "user", [
+      { text: formatUntrustedInstructions(dynamicUntrustedParts) },
+    ]);
   }
   const contents =
     combinedContents.length > 0

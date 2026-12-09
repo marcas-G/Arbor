@@ -242,6 +242,7 @@ export type CanonicalToolObservation =
   | {
       readonly _tag: "ExpectedFailure";
       readonly observation: BoundedObservation;
+      readonly artifactRef?: string;
       readonly sandboxProviderUnavailable?: SandboxProviderUnavailableObservationV1;
     }
   | {

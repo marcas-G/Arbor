@@ -710,4 +710,66 @@ describe("Anthropic SSE parsing, usage, and error taxonomy", () => {
       expect(failure.kind).toBe("ProtocolViolation");
     }
   });
+
+  it("keeps Stable system instructions cached, moves TurnDynamic system text into an uncached trailing system block, and appends TurnDynamic untrusted rules to tail", () => {
+    const req: PortableModelRequestV2 = {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "claude-sonnet-4-5",
+      instructions: [
+        {
+          slotId: "runtime-safety",
+          authorityRole: "A0",
+          text: "Stable safety",
+          trust: "CanonicalInstruction",
+          cacheClass: "Stable",
+        },
+        {
+          slotId: "project-instruction",
+          authorityRole: "A5",
+          text: "Global repo rule",
+          trust: "ImportedArtifact",
+          cacheClass: "SemiStable",
+        },
+        {
+          slotId: "project-instruction",
+          authorityRole: "A5",
+          text: "Scoped web rule",
+          trust: "ImportedArtifact",
+          cacheClass: "TurnDynamic",
+        },
+        {
+          slotId: "dynamic-notice",
+          authorityRole: "A3",
+          text: "Dynamic warning",
+          trust: "CanonicalInstruction",
+          cacheClass: "TurnDynamic",
+        },
+      ],
+      inputItems: [{ _tag: "Message", role: "user", text: "Check App.tsx" }],
+      toolDefinitions: baseRequest.toolDefinitions,
+      outputContractRef: "agent-directive-v1",
+      budget: { maxOutputTokens: 1024 },
+      cacheHints: [],
+    };
+
+    const body = anthropicRequestBody("claude-sonnet-4-5", req) as {
+      system?: Array<{ text: string; cache_control?: unknown }>;
+      messages?: Array<{ role: string; content: Array<{ text?: string }> }>;
+    };
+    expect(body.system).toHaveLength(2);
+    expect(body.system?.[0]?.text).toBe("Stable safety");
+    expect(body.system?.[0]?.cache_control).toEqual({ type: "ephemeral" });
+    expect(body.system?.[1]?.text).toBe("Dynamic warning");
+    expect(body.system?.[1]?.cache_control).toBeUndefined();
+    expect(body.messages?.[0]?.content[0]?.text).toContain("Global repo rule");
+    expect(body.messages?.[0]?.content[0]?.text).not.toContain(
+      "Scoped web rule",
+    );
+    const tailText = body.messages
+      ?.at(-1)
+      ?.content.map((c) => c.text ?? "")
+      .join("\n");
+    expect(tailText).toContain("Scoped web rule");
+  });
 });

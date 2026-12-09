@@ -1,9 +1,11 @@
 import { dirname, join, resolve } from "node:path";
 import type { ModelDecisionServiceOptions } from "@arbor/agent-runtime";
-import type { WorkspaceId } from "@arbor/domain";
+import type { ProjectId, WorkspaceId } from "@arbor/domain";
 import type {
   ResolvedModelBinding,
+  TransactionPortService,
   WorkspaceRepositoryService,
+  WorkspaceSandboxAuthorizationStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import type { SingleWorkspaceConfig } from "../composition/config.js";
@@ -141,10 +143,7 @@ export const buildRuntimeModelDecisionLoaders = (input: {
 };
 
 export const makeWorkspaceRootResolver =
-  (
-    tx: import("@arbor/ports").TransactionPortService,
-    workspaceRepo: WorkspaceRepositoryService,
-  ) =>
+  (tx: TransactionPortService, workspaceRepo: WorkspaceRepositoryService) =>
   (workspaceId: WorkspaceId): Effect.Effect<string | undefined> =>
     Effect.match(tx.transact(workspaceRepo.findById(workspaceId)), {
       onFailure: () => undefined,
@@ -153,3 +152,20 @@ export const makeWorkspaceRootResolver =
           ? undefined
           : (resolveWorkspaceTreePath(found.value) ?? undefined),
     });
+
+export const makeWorkspaceNetworkEnabledResolver =
+  (
+    tx: TransactionPortService,
+    authorizations: WorkspaceSandboxAuthorizationStoreService,
+  ) =>
+  (projectId: ProjectId, workspaceId: WorkspaceId): Effect.Effect<boolean> =>
+    Effect.match(
+      tx.transact(authorizations.findCurrent(projectId, workspaceId)),
+      {
+        onFailure: () => false,
+        onSuccess: (found) =>
+          Option.isSome(found) &&
+          found.value.state === "Granted" &&
+          found.value.networkPolicy.mode !== "Disabled",
+      },
+    );

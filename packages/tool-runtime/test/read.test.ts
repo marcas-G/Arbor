@@ -26,7 +26,12 @@ describe("read tool", () => {
         '{"target":{"mount":"workspace","path":"a.txt"},"limit":5}',
       );
       expect(result.settlement._tag).toBe("Success");
-      expect(JSON.parse(result.observation.text).text).toBe("hello");
+      const parsed = JSON.parse(result.observation.text) as {
+        readonly numberedText?: string;
+        readonly text?: string;
+      };
+      expect(parsed.text).toBeUndefined();
+      expect(parsed.numberedText).toBe("1: hello");
     }),
   );
 

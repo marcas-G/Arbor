@@ -260,6 +260,17 @@ export const expandMultimodalInputItems = (input: {
           }
         }
         if (base64Data !== undefined) {
+          outItems[newIndex] = {
+            ...item,
+            outputText: JSON.stringify({
+              mediaType: normalizedMime,
+              ...(media.mediaPath !== undefined
+                ? { mediaPath: media.mediaPath }
+                : {}),
+              ...(media.sha256 !== undefined ? { sha256: media.sha256 } : {}),
+              attachedAsMultimodal: true,
+            }),
+          };
           // Defer appending tool media attachments until the end of the contiguous
           // ToolResult/ControlResult block so multi-tool pairing invariants hold.
           pendingToolAttachments.push({

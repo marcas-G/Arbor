@@ -8,7 +8,7 @@ export const GUIDE_CHILD_SCHEMA = JSON.stringify({
       type: "string",
       minLength: 1,
       description:
-        "Opaque wsref_ scoped ref of the direct child Workspace to guide or unblock.",
+        "Opaque wref_ scoped ref of the direct child Workspace to guide or unblock.",
     },
     mode: {
       type: "string",
@@ -117,7 +117,7 @@ export const CANCEL_CHILD_WORK_SCHEMA = JSON.stringify({
       type: "string",
       minLength: 1,
       description:
-        "Opaque wsref_ scoped ref of the direct child Workspace whose Open Work should be cancelled.",
+        "Opaque wref_ scoped ref of the direct child Workspace whose Open Work should be cancelled.",
     },
     workId: {
       type: "string",

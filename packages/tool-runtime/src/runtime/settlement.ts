@@ -196,6 +196,7 @@ export const settleToolOutcome = (
     ) {
       resultRef = yield* storeArtifactOutsideBlobLock(artifactService.value);
     }
+    let expectedFailureArtifactRef: string | undefined;
     if (
       Option.isSome(observationEvidence) &&
       outcome.settlement._tag === "ExpectedFailure" &&
@@ -208,8 +209,39 @@ export const settleToolOutcome = (
       // Persist the full unabridged raw output of truncated ExpectedFailure
       // runs (e.g. non-zero test exit codes) to ArtifactService while keeping
       // P40 tool_invocations.result_ref = null for Schema 59 trigger compatibility.
-      yield* storeArtifactOutsideBlobLock(artifactService.value);
+      expectedFailureArtifactRef = yield* storeArtifactOutsideBlobLock(
+        artifactService.value,
+      );
     }
+    const effectiveObservation = (() => {
+      if (expectedFailureArtifactRef === undefined) return outcome.observation;
+      try {
+        const parsed = JSON.parse(outcome.observation.text) as unknown;
+        if (
+          typeof parsed === "object" &&
+          parsed !== null &&
+          !Array.isArray(parsed)
+        ) {
+          const withArtifact = JSON.stringify({
+            ...(parsed as Record<string, unknown>),
+            fullOutputArtifactId: expectedFailureArtifactRef,
+          });
+          if (withArtifact.length <= outcome.observation.text.length + 128) {
+            return {
+              ...outcome.observation,
+              text: withArtifact,
+            };
+          }
+        }
+      } catch {
+        // Non-JSON observation falls back to concise suffix
+      }
+      const suffix = `\n[fullOutputArtifactId: ${expectedFailureArtifactRef}; use read_artifact to inspect]`;
+      return {
+        ...outcome.observation,
+        text: `${outcome.observation.text}${suffix}`,
+      };
+    })();
 
     const settledAt = yield* clock.now();
     if (options.qualificationProbe !== undefined) {
@@ -276,7 +308,10 @@ export const settleToolOutcome = (
           case "ExpectedFailure":
             return {
               _tag: "ExpectedFailure",
-              observation: outcome.observation,
+              observation: effectiveObservation,
+              ...(expectedFailureArtifactRef !== undefined
+                ? { artifactRef: expectedFailureArtifactRef }
+                : {}),
               ...(outcome.sandboxProviderUnavailable === undefined
                 ? {}
                 : {
@@ -607,7 +642,10 @@ export const settleToolOutcome = (
         case "ExpectedFailure":
           return {
             _tag: "ExpectedFailure",
-            observation: outcome.observation,
+            observation: effectiveObservation,
+            ...(expectedFailureArtifactRef !== undefined
+              ? { artifactRef: expectedFailureArtifactRef }
+              : {}),
           };
         case "Denied":
           return denied(outcome.settlement.reasonCode);

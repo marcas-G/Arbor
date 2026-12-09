@@ -86,7 +86,7 @@ export const assembleWorkContext = (
       scope: "responsibility-definition",
       authorityRole: "A2" as const,
       contentRef: `responsibility:${workspace.workspaceId}:${workspace.responsibilityRevision}`,
-      content: JSON.stringify(workspace.responsibilityDefinition),
+      content: `## Workspace Responsibility\n${JSON.stringify(workspace.responsibilityDefinition)}`,
     },
     {
       identity: `resource-boundary:${workspace.workspaceId}`,
@@ -95,9 +95,7 @@ export const assembleWorkContext = (
       scope: "resource-boundary",
       authorityRole: "A2" as const,
       contentRef: `resource-boundary:${workspace.workspaceId}:${workspace.resourceBoundaryRevision}`,
-      content: JSON.stringify(
-        modelResourceBoundary(workspace.resourceBoundary),
-      ),
+      content: `## Resource Boundary\n${JSON.stringify(modelResourceBoundary(workspace.resourceBoundary))}`,
     },
     ...(work === null
       ? []
@@ -109,7 +107,7 @@ export const assembleWorkContext = (
             scope: "work-objective",
             authorityRole: "A3" as const,
             contentRef: `work-objective:${work.workId}:${work.revision}`,
-            content: `objective: ${work.objective}\nwhy: ${work.why}`,
+            content: `## Work Objective\nobjective: ${work.objective}\nwhy: ${work.why}`,
           },
           {
             identity: `work-constraints:${work.workId}`,
@@ -118,7 +116,7 @@ export const assembleWorkContext = (
             scope: "work-constraints",
             authorityRole: "A3" as const,
             contentRef: `work-constraints:${work.workId}:${work.revision}`,
-            content: JSON.stringify(work.constraints),
+            content: `## Work Constraints\n${JSON.stringify(work.constraints)}`,
           },
           {
             identity: `completion-expectation:${work.workId}`,
@@ -127,7 +125,7 @@ export const assembleWorkContext = (
             scope: "completion-expectation",
             authorityRole: "A3" as const,
             contentRef: `completion-expectation:${work.workId}:${work.revision}`,
-            content: work.completionExpectation,
+            content: `## Completion Expectation\n${work.completionExpectation}`,
           },
           {
             identity: `verification-mission:${work.workId}`,
@@ -136,7 +134,7 @@ export const assembleWorkContext = (
             scope: "verification-mission-summary",
             authorityRole: "A3" as const,
             contentRef: `verification-mission:${work.workId}:${work.revision}`,
-            content: JSON.stringify(work.verificationMission),
+            content: `## Verification Mission\n${JSON.stringify(work.verificationMission)}`,
           },
           ...(execution !== undefined && workEpisode(execution) !== null
             ? [

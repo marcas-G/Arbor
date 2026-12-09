@@ -44,6 +44,8 @@ export interface TurnProfileResolverService {
     readonly conversation: boolean;
     readonly networkEnabled?: boolean;
     readonly permissionMode?: WorkspacePermissionMode;
+    readonly isRootWorkspace?: boolean;
+    readonly hasActiveChildren?: boolean;
   }) => Effect.Effect<
     ResolvedTurnProfile,
     | import("@arbor/ports").ToolCatalogError
@@ -177,6 +179,13 @@ const conversationControls = new Set([
   "core.control.ask-question",
 ]);
 
+const childManagementControls = new Set<string>([
+  "core.control.guide-child",
+  "core.control.review-delivery",
+  "core.control.cancel-child-work",
+  "core.control.allocate-workspace-sandbox",
+]);
+
 const mutatingControlsBlockedInPlan = new Set<string>([
   "core.control.assign-work",
   "core.control.allocate-workspace-sandbox",
@@ -207,6 +216,8 @@ export const makeTurnProfileResolver = (dependencies: {
     conversation,
     networkEnabled = false,
     permissionMode,
+    isRootWorkspace = false,
+    hasActiveChildren = true,
   }) =>
     Effect.gen(function* () {
       const verifier =
@@ -300,9 +311,18 @@ export const makeTurnProfileResolver = (dependencies: {
                     : []
       ).filter(
         (tool) =>
-          permissionMode !== "Plan" ||
-          purpose === "Verifier" ||
-          !mutatingControlsBlockedInPlan.has(tool.stableId),
+          (permissionMode !== "Plan" ||
+            purpose === "Verifier" ||
+            !mutatingControlsBlockedInPlan.has(tool.stableId)) &&
+          !(
+            isRootWorkspace &&
+            purpose === "WorkspaceWork" &&
+            tool.stableId === "core.control.escalate"
+          ) &&
+          !(
+            hasActiveChildren === false &&
+            childManagementControls.has(tool.stableId)
+          ),
       );
       const outputContractRef = "tool-invocation-v1";
       const contextPolicyRef =
