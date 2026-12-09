@@ -148,7 +148,14 @@ describe("M1D OpenAI Responses remediation regressions", () => {
     );
 
     const heartbeats = events.filter((e) => e._tag === "ActivityHeartbeat");
-    expect(heartbeats.length).toBe(2);
+    const reasoningPreviews = events.filter(
+      (e) => e._tag === "ReasoningPreviewDelta",
+    );
+    expect(heartbeats.length).toBe(1);
+    expect(reasoningPreviews).toEqual([
+      { _tag: "ReasoningPreviewDelta", text: "thinking" },
+    ]);
+    expect(heartbeats.length + reasoningPreviews.length).toBe(2);
     expect(events).toContainEqual({
       _tag: "Canonical",
       event: {
