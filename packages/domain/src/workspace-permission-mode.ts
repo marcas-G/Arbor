@@ -179,6 +179,71 @@ const HARD_DENIED_HEADS = new Set([
   "mkfs",
 ]);
 
+const UNSAFE_PREFIX_EXECUTABLES = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "fish",
+  "cmd",
+  "powershell",
+  "pwsh",
+  "rm",
+  "dd",
+  "chmod",
+  "chown",
+  "curl",
+  "wget",
+  "nc",
+  "ncat",
+  "ssh",
+  "scp",
+  "rsync",
+  "python",
+  "python3",
+  "node",
+  "ruby",
+  "perl",
+  "php",
+  "eval",
+  "exec",
+  "env",
+  "xargs",
+  "find",
+]);
+
+const TWO_TOKEN_SUBCOMMAND_EXECUTABLES = new Set([
+  "git",
+  "docker",
+  "podman",
+  "kubectl",
+  "helm",
+  "gh",
+  "npm",
+  "pnpm",
+  "yarn",
+  "cargo",
+  "go",
+  "uv",
+  "poetry",
+  "pip",
+  "pip3",
+  "dotnet",
+  "terraform",
+  "aws",
+  "gcloud",
+  "az",
+  "systemctl",
+]);
+
+const normalizeCommandHeadBase = (rawHead: string): string =>
+  (rawHead.replaceAll("\\", "/").split("/").at(-1) ?? rawHead)
+    .replace(/\.(?:exe|com|cmd|bat)$/iu, "")
+    .toLowerCase();
+
+const isSafeSubcommandToken = (token: string | undefined): token is string =>
+  token !== undefined && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u.test(token);
+
 export const normalizeShellRememberPattern = (
   command: string,
 ): string | null => {
@@ -193,9 +258,7 @@ export const normalizeShellRememberPattern = (
   const headMatch = /^(?:'([^']+)'|"([^"]+)"|([^\s'"(){}]+))/u.exec(collapsed);
   if (headMatch === null) return null;
   const rawHead = headMatch[1] ?? headMatch[2] ?? headMatch[3] ?? "";
-  const base = (rawHead.replaceAll("\\", "/").split("/").at(-1) ?? rawHead)
-    .replace(/\.(?:exe|com|cmd|bat)$/iu, "")
-    .toLowerCase();
+  const base = normalizeCommandHeadBase(rawHead);
   if (HARD_DENIED_HEADS.has(base) || base.startsWith("mkfs.")) {
     return null;
   }
@@ -211,3 +274,73 @@ export const normalizeShellRememberPattern = (
   }
   return collapsed;
 };
+
+/** Normalize a safe prefix wildcard (`<head> *` or `<head> <subcmd> *`) for
+ * low-friction persistent shell approvals without widening interpreters or
+ * destructive commands. */
+export const normalizeShellRememberPrefixPattern = (
+  command: string,
+): string | null => {
+  const normalized = normalizeShellRememberPattern(command);
+  if (normalized === null) return null;
+  const tokens = normalized.split(" ");
+  const head = tokens[0];
+  if (head === undefined || head.length === 0) return null;
+  const base = normalizeCommandHeadBase(head);
+  if (
+    HARD_DENIED_HEADS.has(base) ||
+    base.startsWith("mkfs.") ||
+    UNSAFE_PREFIX_EXECUTABLES.has(base)
+  ) {
+    return null;
+  }
+  if (TWO_TOKEN_SUBCOMMAND_EXECUTABLES.has(base)) {
+    const subcommand = tokens[1];
+    if (!isSafeSubcommandToken(subcommand)) return null;
+    if (
+      ((base === "docker" && subcommand === "compose") || base === "gh") &&
+      isSafeSubcommandToken(tokens[2])
+    ) {
+      return `${head} ${subcommand} ${tokens[2]} *`;
+    }
+    return `${head} ${subcommand} *`;
+  }
+  return `${head} *`;
+};
+
+/** Match an already-normalized command against either an exact remembered
+ * pattern or a bounded trailing-wildcard prefix rule (`<prefix> *`). */
+export const matchesShellRememberPattern = (
+  normalizedCommand: string,
+  storedPattern: string,
+): boolean => {
+  if (!storedPattern.endsWith(" *")) {
+    return normalizedCommand === storedPattern;
+  }
+  const prefix = storedPattern.slice(0, -2).trim();
+  if (prefix.length === 0) return false;
+  if (normalizeShellRememberPattern(prefix) !== prefix) return false;
+  const tokens = prefix.split(" ");
+  const head = tokens[0];
+  if (head === undefined || head.length === 0) return false;
+  const base = normalizeCommandHeadBase(head);
+  if (
+    HARD_DENIED_HEADS.has(base) ||
+    base.startsWith("mkfs.") ||
+    UNSAFE_PREFIX_EXECUTABLES.has(base)
+  ) {
+    return false;
+  }
+  if (
+    TWO_TOKEN_SUBCOMMAND_EXECUTABLES.has(base) &&
+    !isSafeSubcommandToken(tokens[1])
+  ) {
+    return false;
+  }
+  return (
+    normalizedCommand === prefix || normalizedCommand.startsWith(`${prefix} `)
+  );
+};
+
+export const isValidMcpRememberToolName = (toolName: string): boolean =>
+  /^mcp__[A-Za-z0-9_-]{1,64}__[A-Za-z0-9_.-]{1,128}$/u.test(toolName);

@@ -37,6 +37,7 @@ import {
   type ProjectionQueryServices,
   responseStatusOf,
 } from "./types-and-helpers.js";
+import { buildVerificationEvidenceLoaders } from "./verification-evidence-details.js";
 
 export const buildSecondaryViewDeps = (
   ctx: ProjectionQueryServices,
@@ -62,6 +63,7 @@ export const buildSecondaryViewDeps = (
     verifications,
     evidence,
     acceptances,
+    blobs,
     messages,
     executableApprovals,
     agentLoopSteps,
@@ -88,6 +90,7 @@ export const buildSecondaryViewDeps = (
       inTx(evidence.listByVerification(verificationId as never)),
     findAcceptanceByWorkRevision: (workId, targetWorkRevision) =>
       inTx(acceptances.findByWorkRevision(workId, targetWorkRevision)),
+    ...buildVerificationEvidenceLoaders({ sql, inTx, blobs }),
   };
 
   const dependency: DependencyViewDeps = {

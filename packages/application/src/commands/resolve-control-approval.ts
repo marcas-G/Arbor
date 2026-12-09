@@ -1,9 +1,11 @@
+import type { Principal } from "@arbor/domain";
 import type {
   ControlApprovalRecord,
   ControlApprovalStoreService,
   ExecutionRepositoryService,
   InboxProjectionStoreService,
   PendingDomainEvent,
+  WorkspacePermissionStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
@@ -14,6 +16,7 @@ export interface ResolveControlApprovalPayload {
   readonly expectedRevision: number;
   readonly decision: "Approve" | "Reject";
   readonly reason: string | null;
+  readonly rememberForWorkspace?: boolean;
 }
 
 export interface ResolveControlApprovalResult {
@@ -27,6 +30,10 @@ export interface ResolveControlApprovalDependencies {
   readonly approvals: Pick<ControlApprovalStoreService, "findById" | "decide">;
   readonly inbox: Pick<InboxProjectionStoreService, "markConsumed">;
   readonly executions?: Pick<ExecutionRepositoryService, "findById">;
+  readonly workspacePermissions?: Pick<
+    WorkspacePermissionStoreService,
+    "putRule"
+  >;
 }
 
 export const makeResolveControlApprovalHandler = (
@@ -123,6 +130,40 @@ export const makeResolveControlApprovalHandler = (
           },
         },
       ];
+      if (
+        payload.decision === "Approve" &&
+        payload.rememberForWorkspace === true &&
+        record.stableActionId === "core.control.assign-work" &&
+        record.targetRef === record.workspaceId &&
+        dependencies.workspacePermissions !== undefined
+      ) {
+        const rule = yield* dependencies.workspacePermissions.putRule({
+          ruleId: `wpr_${envelope.commandId}`,
+          workspaceId: record.workspaceId,
+          projectId: record.projectId,
+          toolName: "core.control.assign-work",
+          commandPattern: record.targetRef,
+          createdAt: envelope.issuedAt,
+          createdBy: String(envelope.actor) as Principal,
+          revokedAt: null,
+          revokedBy: null,
+        });
+        events.push({
+          projectId: envelope.projectId,
+          eventType: "WorkspacePermissionRuleRecorded",
+          eventVersion: 1,
+          occurredAt: envelope.issuedAt,
+          aggregateRef: record.workspaceId,
+          actor: envelope.actor,
+          causedByCommandId: envelope.commandId,
+          payload: {
+            ruleId: rule.ruleId,
+            workspaceId: rule.workspaceId,
+            toolName: rule.toolName,
+            commandPattern: rule.commandPattern,
+          },
+        });
+      }
       return commandOk({
         result: {
           approvalId: record.approvalId,

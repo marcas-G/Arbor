@@ -12,6 +12,7 @@ import {
   type AcceptanceRepository,
   type AgentLoopStepStore,
   type AttentionProjectionStore,
+  type BlobStorePort,
   type Clock,
   type CommandStore,
   type CurrentSandboxAuthoritySnapshotPort,
@@ -604,6 +605,7 @@ export interface ProjectionQueryServices {
   readonly verifications: Effect.Success<typeof VerificationRepository>;
   readonly evidence: Effect.Success<typeof EvidenceRepository>;
   readonly acceptances: Effect.Success<typeof AcceptanceRepository>;
+  readonly blobs: Option.Option<Effect.Success<typeof BlobStorePort>>;
   readonly retryVerificationOrigins: Option.Option<
     Effect.Success<typeof RetryVerificationOriginRepository>
   >;

@@ -529,6 +529,7 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
     expectedRevision: revision,
     decision: enumRule("Approve", "Reject"),
     reason: nullable(string),
+    rememberForWorkspace: optional(boolean),
   }),
   ResolveExecutableApproval: object({
     approvalId: nonEmptyString,
@@ -536,6 +537,7 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
     decision: enumRule("Approve", "Reject"),
     reason: nullable(string),
     rememberForWorkspace: optional(boolean),
+    rememberPatternMode: optional(enumRule("Exact", "Prefix")),
   }),
   SteerWork: object({
     workId: id("WorkId"),

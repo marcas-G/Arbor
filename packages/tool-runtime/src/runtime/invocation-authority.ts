@@ -1,6 +1,7 @@
 import {
   type CanonicalResourceRegion,
   DEFAULT_WORKSPACE_PERMISSION_MODE,
+  isValidMcpRememberToolName,
   resolveEffectiveWorkspacePermissionMode,
   type Workspace,
   type WorkspaceId,
@@ -70,6 +71,7 @@ const resolveEffectivePermissionAndRules = (input: {
           effectiveMode:
             DEFAULT_WORKSPACE_PERMISSION_MODE as WorkspacePermissionMode,
           rememberedShellPatterns: [] as ReadonlyArray<string>,
+          rememberedToolNames: new Set<string>() as ReadonlySet<string>,
         };
       }
       const revoked = yield* input.tx
@@ -103,6 +105,7 @@ const resolveEffectivePermissionAndRules = (input: {
           ? "Plan"
           : DEFAULT_WORKSPACE_PERMISSION_MODE) as WorkspacePermissionMode,
         rememberedShellPatterns: [] as ReadonlyArray<string>,
+        rememberedToolNames: new Set<string>() as ReadonlySet<string>,
       };
     }
     const store = input.workspacePermissions.value;
@@ -113,9 +116,21 @@ const resolveEffectivePermissionAndRules = (input: {
           const rememberedShellPatterns = rules
             .filter(
               (rule) =>
-                rule.toolName === "shell" && rule.commandPattern !== null,
+                rule.revokedAt === null &&
+                rule.toolName === "shell" &&
+                rule.commandPattern !== null,
             )
             .map((rule) => rule.commandPattern as string);
+          const rememberedToolNames = new Set(
+            rules
+              .filter(
+                (rule) =>
+                  rule.revokedAt === null &&
+                  rule.commandPattern === null &&
+                  isValidMcpRememberToolName(rule.toolName),
+              )
+              .map((rule) => rule.toolName),
+          );
           if (Option.isNone(input.workspaces)) {
             const direct = yield* store.getMode(input.context.workspaceId);
             const revoked = yield* isSandboxRevokedFor(
@@ -128,6 +143,7 @@ const resolveEffectivePermissionAndRules = (input: {
                   ? direct.value.mode
                   : DEFAULT_WORKSPACE_PERMISSION_MODE,
               rememberedShellPatterns,
+              rememberedToolNames,
             };
           }
           const modeRecords = yield* store.listModesByProject(
@@ -167,6 +183,7 @@ const resolveEffectivePermissionAndRules = (input: {
                 : (modesByWorkspace.get(input.context.workspaceId) ??
                   DEFAULT_WORKSPACE_PERMISSION_MODE),
               rememberedShellPatterns,
+              rememberedToolNames,
             };
           }
           const resolved = resolveEffectiveWorkspacePermissionMode({
@@ -182,6 +199,7 @@ const resolveEffectivePermissionAndRules = (input: {
               ? ("Plan" as const)
               : resolved.effectiveMode,
             rememberedShellPatterns,
+            rememberedToolNames,
           };
         }),
       )
@@ -284,7 +302,7 @@ export const resolveInvocationAuthority = (
       };
     }
 
-    const { effectiveMode, rememberedShellPatterns } =
+    const { effectiveMode, rememberedShellPatterns, rememberedToolNames } =
       yield* resolveEffectivePermissionAndRules({
         context,
         tx,
@@ -353,6 +371,12 @@ export const resolveInvocationAuthority = (
         ) {
           needsApproval = false;
         }
+      } else if (
+        effectiveMode === "Ask" &&
+        isValidMcpRememberToolName(intent.toolName) &&
+        rememberedToolNames.has(intent.toolName)
+      ) {
+        needsApproval = false;
       }
     }
     let approvalAlreadyConsumedBySelf = false;

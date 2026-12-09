@@ -204,10 +204,26 @@ export type VerificationIdentity =
       readonly targetWorkRevision?: undefined;
     };
 
+export interface VerificationEvidenceDetail {
+  readonly evidenceId: EvidenceId;
+  readonly criterionId: string;
+  readonly kind: string;
+  readonly recordedAt: string;
+  readonly toolName?: string | undefined;
+  readonly status?: string | undefined;
+  readonly commandPreview?: string | undefined;
+  readonly excerpt?: string | undefined;
+  readonly truncated?: boolean | undefined;
+}
+
 export type VerificationView = VerificationIdentity & {
   readonly verdict?: VerificationVerdict | undefined;
   readonly criteriaResults: ReadonlyArray<CriterionResult>;
   readonly evidenceRefs: ReadonlyArray<EvidenceId>;
+  readonly summary?: string | undefined;
+  readonly evidenceDetails?:
+    | ReadonlyArray<VerificationEvidenceDetail>
+    | undefined;
   readonly acceptance?: AcceptanceView | undefined;
 };
 

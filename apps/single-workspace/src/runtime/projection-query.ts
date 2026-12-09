@@ -10,6 +10,7 @@ import {
   AcceptanceRepository,
   AgentLoopStepStore,
   AttentionProjectionStore,
+  BlobStorePort,
   Clock,
   CommandStore,
   CurrentSandboxAuthoritySnapshotPort,
@@ -97,6 +98,7 @@ const projectionQueryService = (
     const verifications = yield* VerificationRepository;
     const evidence = yield* EvidenceRepository;
     const acceptances = yield* AcceptanceRepository;
+    const blobs = yield* Effect.serviceOption(BlobStorePort);
     const retryVerificationOrigins = yield* Effect.serviceOption(
       RetryVerificationOriginRepository,
     );
@@ -156,6 +158,7 @@ const projectionQueryService = (
       verifications,
       evidence,
       acceptances,
+      blobs,
       retryVerificationOrigins,
       journal,
       bindingAttention,

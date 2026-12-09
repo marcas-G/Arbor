@@ -65,6 +65,21 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
           />
         )}
       </div>
+      {typeof view.summary === "string" && view.summary.trim().length > 0 ? (
+        <div
+          className={cn(
+            "flex flex-col gap-ui-1 rounded-md border border-solid p-ui-3 text-small",
+            view.verdict === "Fail"
+              ? "border-danger/40 bg-danger/5 text-foreground"
+              : "border-border bg-card text-foreground",
+          )}
+        >
+          <span className="text-muted-foreground font-sans text-caption font-semibold">
+            {t("views.verification.summaryLabel")}
+          </span>
+          <p className="m-0 whitespace-pre-wrap break-words">{view.summary}</p>
+        </div>
+      ) : null}
       {view.criteriaResults.length === 0 ? (
         <Empty>{t("views.verification.noCriteria")}</Empty>
       ) : compact ? (
@@ -151,19 +166,64 @@ export function VerificationView({ view }: { readonly view: VerificationRes }) {
         {view.evidenceRefs.length === 0 ? (
           <Empty>{t("views.verification.noEvidence")}</Empty>
         ) : (
-          <details className="flex flex-col gap-ui-1">
+          <details
+            className="flex flex-col gap-ui-1"
+            open={
+              view.verdict === "Fail" && (view.evidenceDetails?.length ?? 0) > 0
+            }
+          >
             <summary className="min-h-6 cursor-pointer rounded-xs py-1 text-small text-foreground focus-visible:outline-2 focus-visible:outline-ring">
               {t("views.verification.evidenceCount", {
                 count: view.evidenceRefs.length,
               })}
             </summary>
-            <ul className="m-0 flex list-none flex-col gap-ui-1 p-0 pt-ui-1">
-              {view.evidenceRefs.map((ref) => (
-                <li key={ref}>
-                  <Mono>{ref}</Mono>
-                </li>
-              ))}
-            </ul>
+            {view.evidenceDetails && view.evidenceDetails.length > 0 ? (
+              <ul className="m-0 flex list-none flex-col gap-ui-2 p-0 pt-ui-1">
+                {view.evidenceDetails.map((detail) => (
+                  <li
+                    key={detail.evidenceId}
+                    className="flex flex-col gap-ui-1 rounded-md border border-solid border-border bg-card p-ui-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-ui-2 text-caption">
+                      <Badge tone="muted">{detail.criterionId}</Badge>
+                      {detail.toolName ? <Mono>{detail.toolName}</Mono> : null}
+                      {detail.status ? (
+                        <Badge
+                          tone={
+                            detail.status === "Success"
+                              ? "leaf"
+                              : detail.status === "Failed"
+                                ? "danger"
+                                : "muted"
+                          }
+                        >
+                          {detail.status}
+                        </Badge>
+                      ) : null}
+                      <Mono>{detail.evidenceId}</Mono>
+                    </div>
+                    {detail.commandPreview ? (
+                      <code className="overflow-x-auto rounded-xs bg-muted px-1.5 py-0.5 font-mono text-caption text-foreground">
+                        {detail.commandPreview}
+                      </code>
+                    ) : null}
+                    {detail.excerpt ? (
+                      <pre className="m-0 max-h-56 overflow-auto rounded-xs border border-solid border-border bg-muted/40 p-2 font-mono text-caption whitespace-pre-wrap text-foreground">
+                        {detail.excerpt}
+                      </pre>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-ui-1 p-0 pt-ui-1">
+                {view.evidenceRefs.map((ref) => (
+                  <li key={ref}>
+                    <Mono>{ref}</Mono>
+                  </li>
+                ))}
+              </ul>
+            )}
           </details>
         )}
       </div>
