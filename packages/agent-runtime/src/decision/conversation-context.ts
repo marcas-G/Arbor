@@ -40,12 +40,13 @@ import {
   type ConversationCheckpointProjection,
   projectConversationCheckpointHistory,
 } from "../checkpoint/conversation/projection.js";
-import type {
-  ModelDecisionDependencies,
-  WorkspaceSessionActionDirective,
-} from "./contract.js";
+import type { ModelDecisionDependencies } from "./contract.js";
 import type { ConversationDecisionContextError } from "./errors.js";
 import { resolveExecutionReasoningEffort } from "./reasoning-effort.js";
+import {
+  applyWorkspaceSessionActionDirective,
+  maybeRunSessionActionCompaction,
+} from "./session-action-directive.js";
 
 type ConversationDecisionDependencies = Pick<
   ModelDecisionDependencies,
@@ -87,91 +88,175 @@ export type ConversationDecisionContextResult =
   | { readonly _tag: "Restart" }
   | { readonly _tag: "Complete"; readonly outcome: ModelDecisionOutcome };
 
-/** Apply a `/clear` or `/compact` workspace session action cutoff directive to
- * uncovered conversation turns and context checkpoint items. */
-const applyWorkspaceSessionActionDirective = (input: {
-  readonly sessionAction: WorkspaceSessionActionDirective | undefined;
-  readonly claimedMessageId: string;
-  readonly uncovered: ConversationCheckpointProjection["uncoveredAnswered"];
-  readonly conversationCheckpointItems: PortableInputItem[];
-  readonly conversationContextRefs: Array<string>;
-}): ConversationCheckpointProjection["uncoveredAnswered"] => {
-  const {
-    sessionAction,
-    claimedMessageId,
-    uncovered,
-    conversationCheckpointItems,
-    conversationContextRefs,
-  } = input;
-  if (
-    sessionAction === undefined ||
-    sessionAction.cutoffMessageId === undefined ||
-    sessionAction.cutoffMessageId === claimedMessageId
-  ) {
-    return uncovered;
-  }
-  const cutoffIdx = uncovered.findIndex(
-    (item) => String(item.message.messageId) === sessionAction.cutoffMessageId,
-  );
-  const cutoffCreatedAt = sessionAction.cutoffCreatedAt;
-  const beforeCutoff =
-    cutoffIdx >= 0
-      ? uncovered.slice(0, cutoffIdx + 1)
-      : cutoffCreatedAt !== undefined
-        ? uncovered.filter((item) => item.message.createdAt <= cutoffCreatedAt)
-        : [];
-  const afterCutoff =
-    cutoffIdx >= 0
-      ? uncovered.slice(cutoffIdx + 1)
-      : cutoffCreatedAt !== undefined
-        ? uncovered.filter((item) => item.message.createdAt > cutoffCreatedAt)
-        : uncovered;
-  if (sessionAction.action === "clear") {
-    conversationCheckpointItems.length = 0;
-    conversationContextRefs.length = 0;
-    conversationCheckpointItems.push({
-      _tag: "ContextUpdate",
-      sourceRef: `session-action:${sessionAction.checkpointRef}`,
-      revision: sessionAction.epoch,
-      updateKind: "Full",
-      text: `[Conversation cleared at epoch #${sessionAction.epoch}; prior conversation messages omitted while durable audit history remains preserved.]`,
-    });
-    conversationContextRefs.push(
-      `session-action:${sessionAction.checkpointRef}`,
+const maybeSettlePinnedOverflowReplacement = (input: {
+  readonly execution: Execution;
+  readonly exactConversationMessageId: (ReturnType<
+    typeof conversationResponseEpisode
+  > &
+    object)["messageId"];
+  readonly loopStep: AgentLoopStepRecord | undefined;
+  readonly loopSteps: ModelDecisionDependencies["loopSteps"];
+  readonly loopStepFence: ModelDecisionDependencies["loopStepFence"];
+  readonly providerTurns: ModelDecisionDependencies["providerTurns"];
+  readonly conversationCurrentJob: ConversationResponseJob;
+  readonly tx: ModelDecisionDependencies["tx"];
+  readonly now: ModelDecisionDependencies["now"];
+  readonly readExecutionTimeline: () => ReturnType<
+    SessionRepositoryService["listRecentEntries"]
+  >;
+  readonly qualificationProbe: ModelDecisionDependencies["options"]["qualificationProbe"];
+}): Effect.Effect<
+  ConversationDecisionContextResult | undefined,
+  ConversationDecisionContextError
+> =>
+  Effect.gen(function* () {
+    const { loopStep, loopSteps, loopStepFence, providerTurns } = input;
+    if (
+      loopStep?.state !== "StepEffectsCommitted" ||
+      loopStep.successor !== undefined ||
+      loopStepFence === undefined ||
+      loopSteps === undefined ||
+      providerTurns === undefined ||
+      input.conversationCurrentJob.state._tag !== "Running" ||
+      input.conversationCurrentJob.state.executionId !==
+        input.execution.executionId ||
+      input.conversationCurrentJob.messageId !==
+        input.exactConversationMessageId
+    ) {
+      return undefined;
+    }
+    const pinnedStep = loopStep;
+    const p20Links = yield* input.tx.transact(
+      loopSteps.listProviderTurnLinks(pinnedStep.identity),
     );
-    return afterCutoff;
-  }
-  if (beforeCutoff.length > 0) {
-    const focusLine =
-      sessionAction.focusHint !== undefined &&
-      sessionAction.focusHint.trim().length > 0
-        ? `Focus: ${sessionAction.focusHint.trim()}\n`
-        : "";
-    const snippets = beforeCutoff
-      .map(
-        (item) =>
-          `- User: ${item.message.bodyRef.replace(/\s+/gu, " ").slice(0, 160)}\n  Assistant: ${item.responseBody.replace(/\s+/gu, " ").slice(0, 200)}`,
-      )
-      .join("\n");
-    const digestHeader = `[Conversation compacted at epoch #${sessionAction.epoch} (${beforeCutoff.length} earlier turn(s))]\n${focusLine}`;
-    const maxSnippetChars = Math.max(200, 2400 - digestHeader.length);
-    const boundedDigest =
-      snippets.length > maxSnippetChars
-        ? `${digestHeader}${snippets.slice(0, maxSnippetChars - 3)}...`
-        : `${digestHeader}${snippets}`;
-    conversationCheckpointItems.push({
-      _tag: "ContextUpdate",
-      sourceRef: `session-action:${sessionAction.checkpointRef}`,
-      revision: sessionAction.epoch,
-      updateKind: "Full",
-      text: boundedDigest,
-    });
-    conversationContextRefs.push(
-      `session-action:${sessionAction.checkpointRef}`,
+    const p20Chain = resolveOverflowReplacementChain(
+      p20Links,
+      pinnedStep.identity,
+      String(pinnedStep.providerTurnId),
     );
-  }
-  return afterCutoff;
-};
+    if (p20Chain === undefined) {
+      return undefined;
+    }
+    const [replacementManifest, replacementReceipt] = yield* Effect.all(
+      [
+        input.tx.transact(
+          providerTurns.findManifestByTurn(p20Chain.replacement.providerTurnId),
+        ),
+        input.tx.transact(
+          providerTurns.findSettledResult(p20Chain.replacement.providerTurnId),
+        ),
+      ],
+      { concurrency: 1 },
+    );
+    if (
+      !isV20OverflowReplacementManifestBound({
+        step: pinnedStep,
+        sessionId: String(input.execution.sessionId),
+        chain: p20Chain,
+        manifest: replacementManifest,
+        settled: replacementReceipt,
+      }) ||
+      replacementReceipt._tag !== "SettledSuccess"
+    ) {
+      return yield* Effect.fail<ConversationDecisionContextError>({
+        _tag: "AgentLoopStepReplayBindingMismatch",
+      });
+    }
+    const timeline = yield* input.tx.transact(input.readExecutionTimeline());
+    const outputRows = timeline.filter(
+      (entry) =>
+        entry.sequence === pinnedStep.modelOutputSessionSequence &&
+        belongsToConversationExecution(
+          entry,
+          String(input.execution.executionId),
+        ),
+    );
+    const outputEntry = outputRows[0];
+    const outputPayload =
+      typeof outputEntry?.payload === "object" && outputEntry.payload !== null
+        ? (outputEntry.payload as Record<string, unknown>)
+        : undefined;
+    if (
+      pinnedStep.modelOutputSessionSequence === undefined ||
+      pinnedStep.decodedOutputHash === undefined ||
+      pinnedStep.nextActionIndex !== 0 ||
+      outputRows.length !== 1 ||
+      outputEntry?.entryKind !== "ModelOutput" ||
+      outputEntry.source?.kind !== "ProviderTurn" ||
+      outputEntry.source.ref !==
+        `${p20Chain.replacement.providerTurnId}:assistant` ||
+      outputPayload?._tag !== "AssistantMessage" ||
+      outputPayload.providerTurnId !== p20Chain.replacement.providerTurnId ||
+      outputPayload.contentRef !==
+        `provider:${p20Chain.replacement.providerTurnId}:assistant` ||
+      typeof outputPayload.text !== "string" ||
+      typeof outputPayload.finishReason !== "string"
+    ) {
+      return yield* Effect.fail<ConversationDecisionContextError>({
+        _tag: "AgentLoopStepReplayBindingMismatch",
+      });
+    }
+    const decodedOutput = decodeTurn(replacementReceipt.canonicalEvents);
+    if (
+      !decodedOutput.ok ||
+      decodedOutput.output.toolInvocations.length !== 0 ||
+      decodedOutput.output.text !== outputPayload.text ||
+      decodedOutput.output.finishReason !== outputPayload.finishReason ||
+      sha256Hex(
+        JSON.stringify({
+          providerTurnId: p20Chain.replacement.providerTurnId,
+          outputContractRef: replacementReceipt.turn.outputContractRef,
+          decoderVersion: "decode-turn-v1",
+          text: decodedOutput.output.text,
+          finishReason: decodedOutput.output.finishReason,
+          toolInvocations: decodedOutput.output.toolInvocations,
+        }),
+      ) !== pinnedStep.decodedOutputHash
+    ) {
+      return yield* Effect.fail<ConversationDecisionContextError>({
+        _tag: "AgentLoopStepReplayBindingMismatch",
+      });
+    }
+    const settlement: ExecutionSettlement = {
+      _tag: "Completed",
+      result: {
+        _tag: "ConversationResponseProduced",
+        messageId: input.exactConversationMessageId,
+      },
+    };
+    yield* input.tx.transact(
+      loopSteps.transition(
+        {
+          identity: pinnedStep.identity,
+          expectedRevision: pinnedStep.revision,
+          expectedState: "StepEffectsCommitted",
+          next: {
+            ...pinnedStep,
+            state: "SettlementProposed",
+            settlement,
+            revision: pinnedStep.revision + 1,
+            updatedAt: yield* input.now(),
+          },
+        },
+        loopStepFence,
+      ),
+    );
+    if (input.qualificationProbe !== undefined) {
+      yield* Effect.promise(
+        () =>
+          input.qualificationProbe?.({
+            boundary: "AH19NativeCheckpointRecovery",
+            stage: `P48TerminalSettledFromPinnedReplacement:step=${pinnedStep.identity.logicalStepNo}:providerTurn=${p20Chain.replacement.providerTurnId}`,
+            executionId: String(input.execution.executionId),
+            providerTurnId: String(p20Chain.replacement.providerTurnId),
+          }) ?? Promise.resolve(),
+      );
+    }
+    return {
+      _tag: "Complete" as const,
+      outcome: { _tag: "Settle" as const, settlement },
+    };
+  });
 
 /** Load the exact ConversationResponseEpisode context. A native binding
  * rebase restarts the caller's existing decision loop; terminal recovery
@@ -492,7 +577,11 @@ export const loadConversationDecisionContext = (
               currentResponseJob,
               checkpointKind: "Summary",
               bindingFingerprint: currentBindingFingerprint,
-              modelRef: capability.modelRef,
+              modelRef:
+                options.resolveModelForRole?.(
+                  "Compaction",
+                  capability.modelRef,
+                ) ?? capability.modelRef,
               ...(options.secretRef === undefined
                 ? {}
                 : { secretRef: options.secretRef }),
@@ -542,10 +631,38 @@ export const loadConversationDecisionContext = (
           _tag: "ConversationCheckpointEvidenceInvalid",
         });
       }
+      const activeSessionAction = options.loadWorkspaceSessionAction?.(
+        input.execution.workspaceId,
+      );
+      if (
+        yield* maybeRunSessionActionCompaction({
+          activeSessionAction,
+          claimedMessageId: String(claimed.messageId),
+          execution: input.execution,
+          capabilityModelRef: capability.modelRef,
+          currentBindingFingerprint,
+          turn,
+          loopStep,
+          loopStepFence,
+          providerTurns,
+          blobs: dependencies.blobs,
+          conversationCheckpoints: dependencies.conversationCheckpoints,
+          conversationOwner,
+          conversationProjection,
+          currentResponseJob,
+          exactConversationMessageId: exactConversation,
+          currentEpoch: checkpoint.contextEpoch,
+          coveredThrough: checkpoint.coveredThrough,
+          options,
+          compactionDependencies,
+          tx,
+          now,
+        })
+      ) {
+        return { _tag: "Restart" as const };
+      }
       const effectiveUncovered = applyWorkspaceSessionActionDirective({
-        sessionAction: options.loadWorkspaceSessionAction?.(
-          input.execution.workspaceId,
-        ),
+        sessionAction: activeSessionAction,
         claimedMessageId: String(claimed.messageId),
         uncovered: conversationProjection.uncoveredAnswered,
         conversationCheckpointItems,
@@ -563,159 +680,21 @@ export const loadConversationDecisionContext = (
       }
       conversationMessages.push({ role: "user", text: claimed.bodyRef });
       conversationContextRefs.push(`human-input:${claimed.messageId}`);
-      if (
-        loopStep?.state === "StepEffectsCommitted" &&
-        loopStep.successor === undefined &&
-        loopStepFence !== undefined &&
-        loopSteps !== undefined &&
-        providerTurns !== undefined &&
-        conversationCurrentJob.state._tag === "Running" &&
-        conversationCurrentJob.state.executionId ===
-          input.execution.executionId &&
-        conversationCurrentJob.messageId === exactConversation.messageId
-      ) {
-        if (loopStep === undefined) {
-          return yield* Effect.fail<ConversationDecisionContextError>({
-            _tag: "AgentLoopStepReplayBindingMismatch",
-          });
-        }
-        const pinnedStep = loopStep;
-        const p20Links = yield* tx.transact(
-          loopSteps.listProviderTurnLinks(pinnedStep.identity),
-        );
-        const p20Chain = resolveOverflowReplacementChain(
-          p20Links,
-          pinnedStep.identity,
-          String(pinnedStep.providerTurnId),
-        );
-        if (p20Chain !== undefined) {
-          const [replacementManifest, replacementReceipt] = yield* Effect.all(
-            [
-              tx.transact(
-                providerTurns.findManifestByTurn(
-                  p20Chain.replacement.providerTurnId,
-                ),
-              ),
-              tx.transact(
-                providerTurns.findSettledResult(
-                  p20Chain.replacement.providerTurnId,
-                ),
-              ),
-            ],
-            { concurrency: 1 },
-          );
-          if (
-            !isV20OverflowReplacementManifestBound({
-              step: pinnedStep,
-              sessionId: String(input.execution.sessionId),
-              chain: p20Chain,
-              manifest: replacementManifest,
-              settled: replacementReceipt,
-            }) ||
-            replacementReceipt._tag !== "SettledSuccess"
-          ) {
-            return yield* Effect.fail<ConversationDecisionContextError>({
-              _tag: "AgentLoopStepReplayBindingMismatch",
-            });
-          }
-          const timeline = yield* tx.transact(readExecutionTimeline());
-          const outputRows = timeline.filter(
-            (entry) =>
-              entry.sequence === pinnedStep.modelOutputSessionSequence &&
-              belongsToConversationExecution(
-                entry,
-                String(input.execution.executionId),
-              ),
-          );
-          const outputEntry = outputRows[0];
-          const outputPayload =
-            typeof outputEntry?.payload === "object" &&
-            outputEntry.payload !== null
-              ? (outputEntry.payload as Record<string, unknown>)
-              : undefined;
-          if (
-            pinnedStep.modelOutputSessionSequence === undefined ||
-            pinnedStep.decodedOutputHash === undefined ||
-            pinnedStep.nextActionIndex !== 0 ||
-            outputRows.length !== 1 ||
-            outputEntry?.entryKind !== "ModelOutput" ||
-            outputEntry.source?.kind !== "ProviderTurn" ||
-            outputEntry.source.ref !==
-              `${p20Chain.replacement.providerTurnId}:assistant` ||
-            outputPayload?._tag !== "AssistantMessage" ||
-            outputPayload.providerTurnId !==
-              p20Chain.replacement.providerTurnId ||
-            outputPayload.contentRef !==
-              `provider:${p20Chain.replacement.providerTurnId}:assistant` ||
-            typeof outputPayload.text !== "string" ||
-            typeof outputPayload.finishReason !== "string"
-          ) {
-            return yield* Effect.fail<ConversationDecisionContextError>({
-              _tag: "AgentLoopStepReplayBindingMismatch",
-            });
-          }
-          const decodedOutput = decodeTurn(replacementReceipt.canonicalEvents);
-          if (
-            !decodedOutput.ok ||
-            decodedOutput.output.toolInvocations.length !== 0 ||
-            decodedOutput.output.text !== outputPayload.text ||
-            decodedOutput.output.finishReason !== outputPayload.finishReason ||
-            sha256Hex(
-              JSON.stringify({
-                providerTurnId: p20Chain.replacement.providerTurnId,
-                outputContractRef: replacementReceipt.turn.outputContractRef,
-                decoderVersion: "decode-turn-v1",
-                text: decodedOutput.output.text,
-                finishReason: decodedOutput.output.finishReason,
-                toolInvocations: decodedOutput.output.toolInvocations,
-              }),
-            ) !== pinnedStep.decodedOutputHash
-          ) {
-            return yield* Effect.fail<ConversationDecisionContextError>({
-              _tag: "AgentLoopStepReplayBindingMismatch",
-            });
-          }
-          const settlement: ExecutionSettlement = {
-            _tag: "Completed",
-            result: {
-              _tag: "ConversationResponseProduced",
-              messageId: exactConversation.messageId,
-            },
-          };
-          const terminalStep = pinnedStep;
-          yield* tx.transact(
-            loopSteps.transition(
-              {
-                identity: terminalStep.identity,
-                expectedRevision: terminalStep.revision,
-                expectedState: "StepEffectsCommitted",
-                next: {
-                  ...terminalStep,
-                  state: "SettlementProposed",
-                  settlement,
-                  revision: terminalStep.revision + 1,
-                  updatedAt: yield* now(),
-                },
-              },
-              loopStepFence,
-            ),
-          );
-          if (options.qualificationProbe !== undefined) {
-            yield* Effect.promise(
-              () =>
-                options.qualificationProbe?.({
-                  boundary: "AH19NativeCheckpointRecovery",
-                  stage: `P48TerminalSettledFromPinnedReplacement:step=${terminalStep.identity.logicalStepNo}:providerTurn=${p20Chain.replacement.providerTurnId}`,
-                  executionId: String(input.execution.executionId),
-                  providerTurnId: String(p20Chain.replacement.providerTurnId),
-                }) ?? Promise.resolve(),
-            );
-          }
-          return {
-            _tag: "Complete" as const,
-            outcome: { _tag: "Settle" as const, settlement },
-          };
-        }
+      const settledOutcome = yield* maybeSettlePinnedOverflowReplacement({
+        execution: input.execution,
+        exactConversationMessageId: exactConversation.messageId,
+        loopStep,
+        loopSteps,
+        loopStepFence,
+        providerTurns,
+        conversationCurrentJob,
+        tx,
+        now,
+        readExecutionTimeline,
+        qualificationProbe: options.qualificationProbe,
+      });
+      if (settledOutcome !== undefined) {
+        return settledOutcome;
       }
     }
     const reasoningEffort = conversationExecution

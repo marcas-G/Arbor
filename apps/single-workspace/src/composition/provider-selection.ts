@@ -173,9 +173,13 @@ export const resolveProviderSelection = (
             keylessLoopback
               ? {
                   ...deploymentBinding.deployment,
+                  defaultModelRef: deploymentBinding.deployment.modelRef,
                   transportOverride: { allowUnauthenticated: true },
                 }
-              : deploymentBinding.deployment,
+              : {
+                  ...deploymentBinding.deployment,
+                  defaultModelRef: deploymentBinding.deployment.modelRef,
+                },
           )
         : config.provider !== undefined
           ? selectProviderLayer(config.provider)

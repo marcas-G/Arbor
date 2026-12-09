@@ -181,10 +181,22 @@ export const processSuccessfulProviderResult = (
     }
     const decoded = decodeTurn(events);
     if (decoded.ok) {
+      const usageEvent = [...events]
+        .reverse()
+        .find((event) => event._tag === "UsageReported");
+      const observedInputTokens =
+        usageEvent?._tag === "UsageReported"
+          ? (usageEvent.inputTokens ?? 0) +
+            (usageEvent.cacheReadTokens ?? 0) +
+            (usageEvent.cacheWriteTokens ?? 0)
+          : undefined;
       return {
         _tag: "Ready" as const,
         turn: preparation.turn,
         output: decoded.output,
+        ...(observedInputTokens !== undefined && observedInputTokens > 0
+          ? { observedInputTokens }
+          : {}),
         ...(loopStep === undefined ? {} : { loopStep }),
         ...(conversationExecution ? { conversation: true } : {}),
       };

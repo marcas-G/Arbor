@@ -36,6 +36,7 @@ export type OpenAIResponsesFetch = (
 export interface OpenAIResponsesClientConfig {
   readonly baseUrl: string;
   readonly model?: string;
+  readonly defaultModelRef?: string;
   readonly allowUnauthenticated?: boolean;
   readonly fetch?: OpenAIResponsesFetch;
   readonly extraHeaders?: Readonly<Record<string, string>>;
@@ -190,12 +191,14 @@ export const OpenAIResponsesFetchClient = (
     ) {
       throw new OpenAIResponsesSdkError(401, "invalid_api_key");
     }
+    const wireModel =
+      config.defaultModelRef !== undefined &&
+      modelRef.length > 0 &&
+      modelRef !== config.defaultModelRef
+        ? modelRef
+        : (config.model ?? modelRef);
     const serializedBody = JSON.stringify(
-      openAIResponsesRequestBody(
-        config.model ?? modelRef,
-        request,
-        config.reasoning,
-      ),
+      openAIResponsesRequestBody(wireModel, request, config.reasoning),
     );
     const controller = createAbortController();
     const deadlineEpochMs = new Date(context.turnDeadlineAt).getTime();

@@ -302,6 +302,10 @@ export const AgentLoopDriverLive = (
 
           const maxTurns = options.maxTurns ?? MAX_TURNS;
           let promotedOpenWork = false;
+          const repeatedActionCounts = new Map<string, number>();
+          let pendingRepeatWarning:
+            | { readonly actionName: string; readonly count: number }
+            | undefined;
 
           for (
             let turn = firstLogicalStepNo, repairAttempt = firstRepairAttempt;
@@ -355,6 +359,10 @@ export const AgentLoopDriverLive = (
             const modelDecision = yield* boundModelDecision.decide({
               turn,
               repairAttempt,
+              maxTurns,
+              ...(pendingRepeatWarning !== undefined
+                ? { repeatedActionWarning: pendingRepeatWarning }
+                : {}),
               ...(exactNotAdmittedRecovery !== undefined &&
               exactNotAdmittedRecovery.logicalStepNo === turn &&
               exactNotAdmittedRecovery.repairAttempt === repairAttempt
@@ -443,6 +451,26 @@ export const AgentLoopDriverLive = (
               return actionProgression;
             }
             currentLoopStep = actionProgression.loopStep;
+            if (
+              actionProgression.durableProgress &&
+              actionProgression.mutatingProgress
+            ) {
+              repeatedActionCounts.clear();
+              pendingRepeatWarning = undefined;
+            } else {
+              let nextWarning:
+                | { readonly actionName: string; readonly count: number }
+                | undefined;
+              for (const inv of decodedOutput.toolInvocations) {
+                const key = `${inv.toolName}:${inv.argumentsJson}`;
+                const nextCount = (repeatedActionCounts.get(key) ?? 0) + 1;
+                repeatedActionCounts.set(key, nextCount);
+                if (nextCount >= 2) {
+                  nextWarning = { actionName: inv.toolName, count: nextCount };
+                }
+              }
+              pendingRepeatWarning = nextWarning;
+            }
             progressedSinceBoundary =
               progressedSinceBoundary || actionProgression.durableProgress;
             mutatedSinceBoundary =

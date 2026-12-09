@@ -117,6 +117,9 @@ const roundUsd = (value: number): number => Number(value.toFixed(6));
 export const makeFinOpsBudgetReadService = (input: {
   readonly dataDir?: string | undefined;
   readonly sql: SqlClient;
+  readonly resolveWireModelName?:
+    | ((modelRef: string) => string | undefined)
+    | undefined;
 }): FinOpsBudgetReadPortService => {
   const readBudgetCapSettings = () =>
     readFinOpsBudgetCapSettingsFile(input.dataDir);
@@ -158,7 +161,7 @@ export const makeFinOpsBudgetReadService = (input: {
       let workspaceCostUsd = 0;
 
       for (const row of attemptRows) {
-        const cost = estimateTurnCostUsd(row.modelRef, {
+        const usageInput = {
           inputTokens: row.usage.inputTokens,
           outputTokens: row.usage.outputTokens,
           ...(row.usage.reasoningTokens != null
@@ -170,7 +173,19 @@ export const makeFinOpsBudgetReadService = (input: {
           ...(row.usage.cacheWriteTokens != null
             ? { cacheWriteTokens: row.usage.cacheWriteTokens }
             : {}),
-        }).estimatedUsd;
+        };
+        const primaryEstimate = estimateTurnCostUsd(
+          row.wireModelName ?? row.modelRef,
+          usageInput,
+        );
+        const mappedWireModel = !primaryEstimate.known
+          ? input.resolveWireModelName?.(row.modelRef)
+          : undefined;
+        const cost = (
+          mappedWireModel !== undefined && mappedWireModel.length > 0
+            ? estimateTurnCostUsd(mappedWireModel, usageInput)
+            : primaryEstimate
+        ).estimatedUsd;
         const tokens = row.totalTokens;
         projectTokens += tokens;
         projectCostUsd += cost;
@@ -220,10 +235,13 @@ export const makeFinOpsBudgetReadService = (input: {
 
 export const FinOpsBudgetReadPortLive = (
   dataDir?: string,
+  resolveWireModelName?: (modelRef: string) => string | undefined,
 ): Layer.Layer<FinOpsBudgetReadPort, never, SqlClient> =>
   Layer.effect(
     FinOpsBudgetReadPort,
     Effect.map(SqlClient, (sql) =>
-      FinOpsBudgetReadPort.of(makeFinOpsBudgetReadService({ dataDir, sql })),
+      FinOpsBudgetReadPort.of(
+        makeFinOpsBudgetReadService({ dataDir, sql, resolveWireModelName }),
+      ),
     ),
   );

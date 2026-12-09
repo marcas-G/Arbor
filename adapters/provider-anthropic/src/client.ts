@@ -259,12 +259,18 @@ export const AnthropicMessagesFetchClient = (
       once: true,
     });
     if (context.cancellationSignal.aborted) controller.abort();
+    const wireModel =
+      config.defaultModelRef !== undefined &&
+      modelRef.length > 0 &&
+      modelRef !== config.defaultModelRef
+        ? modelRef
+        : (config.model ?? modelRef);
     try {
       let response: AnthropicFetchResponse;
       try {
         const endpoint = endpointOf(config.baseUrl);
         const bodyObject = anthropicRequestBody(
-          config.model ?? modelRef,
+          wireModel,
           request,
           config.reasoning,
         );
@@ -314,7 +320,7 @@ export const AnthropicMessagesFetchClient = (
         yield* readAnthropicSse(response, {
           allowUnsignedThinking: allowsUnsignedThinking(
             config.baseUrl,
-            config.model ?? modelRef,
+            wireModel,
           ),
           signal: controller.signal,
         });

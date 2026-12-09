@@ -33,6 +33,7 @@ export type GeminiFetch = (
 export interface GeminiClientConfig {
   readonly baseUrl: string;
   readonly model?: string;
+  readonly defaultModelRef?: string;
   /** Opt in only for an explicitly configured local endpoint with no auth layer. */
   readonly allowUnauthenticated?: boolean;
   readonly fetch?: GeminiFetch;
@@ -145,7 +146,12 @@ export const GeminiGenerateContentFetchClient = (
     ) {
       throw new GeminiSdkError(401, "unauthenticated");
     }
-    const wireModel = config.model ?? modelRef;
+    const wireModel =
+      config.defaultModelRef !== undefined &&
+      modelRef.length > 0 &&
+      modelRef !== config.defaultModelRef
+        ? modelRef
+        : (config.model ?? modelRef);
     const endpoint = geminiEndpointOf(config.baseUrl, wireModel);
     const controller = createAbortController();
     const deadlineEpochMs = new Date(context.turnDeadlineAt).getTime();

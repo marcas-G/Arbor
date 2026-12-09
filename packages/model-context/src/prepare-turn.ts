@@ -124,6 +124,8 @@ export interface PrepareTurnInput {
     readonly priorEstimatedTokens?: number;
     readonly calibrationFactor?: number;
   };
+  /** Optional role-routed model override applied cleanly to compiled request & manifest. */
+  readonly modelRefOverride?: string;
 }
 
 export interface ModelContextService {
@@ -234,6 +236,11 @@ export const ModelContextLive: Layer.Layer<
           cognitiveMode: input.cognitiveMode,
           requiredCapabilities: [],
         });
+        const effectiveCapability =
+          input.modelRefOverride !== undefined &&
+          input.modelRefOverride.trim().length > 0
+            ? { ...capability, modelRef: input.modelRefOverride.trim() }
+            : capability;
         const tools = input.turnProfile.executableTools;
         const controlTools = input.turnProfile.controlTools;
         const effectiveInstructionContents =
@@ -391,7 +398,7 @@ export const ModelContextLive: Layer.Layer<
               ? { instructionContents: effectiveInstructionContents }
               : {}),
           },
-          capability,
+          capability: effectiveCapability,
           providerTurnId: input.providerTurnId,
           executionId: input.executionId,
           sessionId: input.sessionId,

@@ -54,6 +54,8 @@ export interface AdapterDeploymentBinding {
   readonly endpoint?: string;
   /** Wire model name override (e.g. modelRef "model-openai" -> "deepseek-chat"). */
   readonly wireModelName?: string;
+  /** Default logical modelRef served by this binding; non-matching request.modelRef routes override wireModelName. */
+  readonly defaultModelRef?: string;
   /** Credential reference; raw secrets resolve only at the execution boundary
    * (INV-P16-8, P12 `03` no-leak). */
   readonly secretRef?: SecretRef;
