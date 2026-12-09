@@ -13,8 +13,45 @@ const NATIVE_MULTIMODAL_MEDIA_TYPES = new Set([
 
 const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 const MAX_ATTACHMENTS_PER_MESSAGE = 4;
-const ATTACHMENT_MARKER_RE =
-  /\[Attachment ([^()\r\n]+?) \(([a-z0-9.+-]+\/[a-z0-9.+-]+),\s*blob:([0-9a-f]{64})\)\]/giu;
+const ATTACHMENT_PREFIX = "[Attachment ";
+const SHA256_LOWER_RE = /^[0-9a-f]{64}$/u;
+
+interface ParsedAttachmentMarker {
+  readonly filename: string;
+  readonly mediaType: string;
+  readonly sha: string;
+}
+
+const parseAttachmentMarkers = (
+  text: string,
+): readonly ParsedAttachmentMarker[] => {
+  const markers: ParsedAttachmentMarker[] = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(ATTACHMENT_PREFIX, cursor);
+    if (start < 0) break;
+    const closeBracket = text.indexOf("]", start + ATTACHMENT_PREFIX.length);
+    if (closeBracket < 0) break;
+    cursor = closeBracket + 1;
+    const inner = text.slice(start + ATTACHMENT_PREFIX.length, closeBracket);
+    if (inner.includes("\n") || inner.includes("\r") || !inner.endsWith(")")) {
+      continue;
+    }
+    const openParen = inner.lastIndexOf(" (");
+    if (openParen <= 0) continue;
+    const filename = inner.slice(0, openParen).trim();
+    const meta = inner.slice(openParen + 2, -1);
+    const commaIdx = meta.lastIndexOf(",");
+    if (commaIdx <= 0) continue;
+    const mediaType = meta.slice(0, commaIdx).trim().toLowerCase();
+    const blobPart = meta.slice(commaIdx + 1).trim();
+    if (!blobPart.toLowerCase().startsWith("blob:")) continue;
+    const sha = blobPart.slice("blob:".length).trim().toLowerCase();
+    if (filename.length === 0 || !SHA256_LOWER_RE.test(sha)) continue;
+    markers.push({ filename, mediaType, sha });
+  }
+  return markers;
+};
 
 export const capabilitySupportsAttachmentRef = (
   capability: ModelCapability | undefined,
@@ -36,12 +73,10 @@ const appendUserAttachmentRefs = (input: {
   readonly outCompressible: number[];
 }): void => {
   const seenShas = new Set<string>();
-  const matches = input.text.matchAll(ATTACHMENT_MARKER_RE);
-  for (const match of matches) {
+  for (const { filename, mediaType, sha } of parseAttachmentMarkers(
+    input.text,
+  )) {
     if (seenShas.size >= MAX_ATTACHMENTS_PER_MESSAGE) break;
-    const filename = (match[1] ?? "").trim();
-    const mediaType = (match[2] ?? "").trim().toLowerCase();
-    const sha = (match[3] ?? "").toLowerCase();
     if (
       !NATIVE_MULTIMODAL_MEDIA_TYPES.has(mediaType) ||
       seenShas.has(sha) ||
