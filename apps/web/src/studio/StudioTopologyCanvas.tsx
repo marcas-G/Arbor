@@ -46,6 +46,7 @@ export interface WorkspaceNodeData extends Record<string, unknown> {
   readonly nodeHeight: number;
   readonly onSelect: (workspaceId: string) => void;
   readonly onDive?: ((workspaceId: string) => void) | undefined;
+  readonly onSteer?: ((workspaceId: string) => void) | undefined;
 }
 
 type WorkspaceFlowNode = Node<WorkspaceNodeData, "workspaceNode">;
@@ -62,6 +63,7 @@ export function computeTopologyLayout(input: {
   readonly compact?: boolean | undefined;
   readonly onSelect: (workspaceId: string) => void;
   readonly onDive?: ((workspaceId: string) => void) | undefined;
+  readonly onSteer?: ((workspaceId: string) => void) | undefined;
 }): {
   readonly flowNodes: WorkspaceFlowNode[];
   readonly flowEdges: Edge[];
@@ -180,6 +182,7 @@ export function computeTopologyLayout(input: {
         nodeHeight,
         onSelect: input.onSelect,
         onDive: input.onDive,
+        onSteer: input.onSteer,
       },
     };
   });
@@ -198,6 +201,7 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
     nodeHeight,
     onSelect,
     onDive,
+    onSteer,
   } = data;
   const dotState = deriveWorkspaceDotState({
     status: node.status,
@@ -289,18 +293,32 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
             </span>
           )}
         </div>
-        {onDive !== undefined ? (
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onDive(node.workspaceId);
-            }}
-            className="nodrag nopan arbor-ui-ease cursor-pointer rounded-xs border-0 bg-transparent px-1.5 py-0.5 font-sans text-caption font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            {t("studio.graphEnterStream")}
-          </button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1">
+          {onSteer !== undefined && node.currentWork?.status === "Open" ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSteer(node.workspaceId);
+              }}
+              className="nodrag nopan arbor-ui-ease cursor-pointer rounded-xs border-0 bg-transparent px-1.5 py-0.5 font-sans text-caption font-medium text-subtle hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {t("studio.steerActionButton")}
+            </button>
+          ) : null}
+          {onDive !== undefined ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDive(node.workspaceId);
+              }}
+              className="nodrag nopan arbor-ui-ease cursor-pointer rounded-xs border-0 bg-transparent px-1.5 py-0.5 font-sans text-caption font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {t("studio.graphEnterStream")}
+            </button>
+          ) : null}
+        </div>
       </div>
       <Handle type="source" position={sourcePos} />
     </div>
@@ -424,6 +442,7 @@ export function StudioTopologyCanvas({
   selectedWorkspaceId,
   onSelectWorkspace,
   onDiveWorkspace,
+  onSteerWorkspace,
   compactToolbar = false,
   className,
 }: {
@@ -431,12 +450,14 @@ export function StudioTopologyCanvas({
   readonly selectedWorkspaceId: string | null;
   readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onDiveWorkspace?: ((workspaceId: string) => void) | undefined;
+  readonly onSteerWorkspace?: ((workspaceId: string) => void) | undefined;
   readonly compactToolbar?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
   const { t } = useI18n();
   const session = useSession();
   const [showDeps, setShowDeps] = useState(false);
+  const [rankdir, setRankdir] = useState<"LR" | "TB">("LR");
   const canvasContainerRef = useRef<HTMLDivElement>(null);
 
   const depQueries = useQueries({
@@ -471,10 +492,11 @@ export function StudioTopologyCanvas({
         dependenciesByWorkspace,
         selectedWorkspaceId,
         showDependencies: showDeps,
-        rankdir: "LR",
+        rankdir,
         compact: compactToolbar,
         onSelect: onSelectWorkspace,
         onDive: onDiveWorkspace,
+        onSteer: onSteerWorkspace,
       }),
     [
       compactToolbar,
@@ -482,9 +504,20 @@ export function StudioTopologyCanvas({
       nodes,
       onDiveWorkspace,
       onSelectWorkspace,
+      onSteerWorkspace,
+      rankdir,
       selectedWorkspaceId,
       showDeps,
     ],
+  );
+
+  const runningCount = nodes.filter(
+    (node) =>
+      node.status === "executing" || node.currentWork?.activeExecution != null,
+  ).length;
+  const totalActionRequired = nodes.reduce(
+    (sum, node) => sum + node.subtreeAttention.actionRequired,
+    0,
   );
 
   return (
@@ -497,15 +530,51 @@ export function StudioTopologyCanvas({
     >
       <div ref={canvasContainerRef} className="relative min-h-[18rem] flex-1">
         {nodes.length > 1 ? (
-          <label className="pointer-events-auto absolute top-3 left-3 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 text-caption text-muted-foreground shadow-card backdrop-blur-xs hover:text-foreground focus-within:ring-2 focus-within:ring-ring/30">
-            <input
-              type="checkbox"
-              checked={showDeps}
-              onChange={(event) => setShowDeps(event.target.checked)}
-              className="accent-[var(--arbor-leaf)]"
-            />
-            <span>{t("studio.graphShowDeps")}</span>
-          </label>
+          <>
+            <div className="pointer-events-auto absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 text-caption text-muted-foreground shadow-card backdrop-blur-xs hover:text-foreground focus-within:ring-2 focus-within:ring-ring/30">
+                <input
+                  type="checkbox"
+                  checked={showDeps}
+                  onChange={(event) => setShowDeps(event.target.checked)}
+                  className="accent-[var(--arbor-leaf)]"
+                />
+                <span>{t("studio.graphShowDeps")}</span>
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setRankdir((prev) => (prev === "LR" ? "TB" : "LR"))
+                }
+                aria-label={
+                  rankdir === "LR"
+                    ? t("studio.graphLayoutVertical")
+                    : t("studio.graphLayoutHorizontal")
+                }
+                className="arbor-ui-ease inline-flex cursor-pointer items-center gap-1 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 font-sans text-caption text-muted-foreground shadow-card backdrop-blur-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <Icon name="swap" size={11} />
+                <span>
+                  {rankdir === "LR"
+                    ? t("studio.graphLayoutHorizontal")
+                    : t("studio.graphLayoutVertical")}
+                </span>
+              </button>
+            </div>
+            <div className="pointer-events-none absolute top-3 right-3 z-10 inline-flex items-center gap-2 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 font-mono text-caption text-muted-foreground shadow-card backdrop-blur-xs tabular-nums">
+              <span>
+                {t("studio.graphRunningCount", {
+                  running: runningCount,
+                  total: nodes.length,
+                })}
+              </span>
+              {totalActionRequired > 0 ? (
+                <span className="font-semibold text-attention">
+                  · {totalActionRequired} {t("studio.graphNeedsAction")}
+                </span>
+              ) : null}
+            </div>
+          </>
         ) : null}
         <ReactFlowProvider>
           <ReactFlow

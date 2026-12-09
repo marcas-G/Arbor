@@ -6,6 +6,14 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { uploadWorkspaceAttachment } from "../../api/workspaceFilesFinops.js";
 import { Icon } from "../../components/Icon.js";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+} from "../../components/ui/dialog.js";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -96,38 +104,102 @@ export function ComposerAttachmentChips({
   readonly attachments: ReadonlyArray<ComposerAttachmentItem>;
   readonly onRemoveAttachment: (ref: string) => void;
 }) {
+  const { t } = useI18n();
+  const [previewItem, setPreviewItem] = useState<ComposerAttachmentItem | null>(
+    null,
+  );
   if (attachments.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-1.5 px-0.5 pb-1">
-      {attachments.map((att) => (
-        <span
-          key={att.ref}
-          className="inline-flex items-center gap-2 rounded-lg border border-solid border-border/75 bg-surface-subtle px-2 py-1 font-sans text-caption text-foreground"
-        >
-          {att.previewDataUrl ? (
-            <img
-              src={att.previewDataUrl}
-              alt={att.filename}
-              className="size-7 shrink-0 rounded object-cover"
-            />
-          ) : (
-            <Icon name="paperclip" size={12} className="shrink-0 text-subtle" />
-          )}
-          <span className="max-w-44 truncate">{att.filename}</span>
-          <span className="font-mono text-subtle tabular-nums">
-            {Math.max(1, Math.ceil(att.byteSize / 1024))} KB
-          </span>
-          <button
-            type="button"
-            aria-label={`Remove ${att.filename}`}
-            onClick={() => onRemoveAttachment(att.ref)}
-            className="grid size-4 cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-subtle hover:text-foreground"
+    <>
+      <div className="flex flex-wrap gap-1.5 px-0.5 pb-1">
+        {attachments.map((att) => (
+          <span
+            key={att.ref}
+            className="inline-flex items-center gap-2 rounded-lg border border-solid border-border/75 bg-surface-subtle px-2 py-1 font-sans text-caption text-foreground"
           >
-            <Icon name="close" size={11} />
-          </button>
-        </span>
-      ))}
-    </div>
+            {att.previewDataUrl ? (
+              <button
+                type="button"
+                aria-label={t("studio.composerPreviewAttachment", {
+                  filename: att.filename,
+                })}
+                title={t("studio.composerPreviewAttachment", {
+                  filename: att.filename,
+                })}
+                onClick={() => setPreviewItem(att)}
+                className="cursor-pointer rounded border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <img
+                  src={att.previewDataUrl}
+                  alt={att.filename}
+                  className="size-7 shrink-0 rounded object-cover"
+                />
+              </button>
+            ) : (
+              <Icon
+                name="paperclip"
+                size={12}
+                className="shrink-0 text-subtle"
+              />
+            )}
+            <span className="max-w-44 truncate">{att.filename}</span>
+            <span className="font-mono text-subtle tabular-nums">
+              {Math.max(1, Math.ceil(att.byteSize / 1024))} KB
+            </span>
+            <button
+              type="button"
+              aria-label={`Remove ${att.filename}`}
+              onClick={() => onRemoveAttachment(att.ref)}
+              className="grid size-4 cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-subtle hover:text-foreground"
+            >
+              <Icon name="close" size={11} />
+            </button>
+          </span>
+        ))}
+      </div>
+      <Dialog
+        open={previewItem !== null}
+        onOpenChange={(next) => {
+          if (!next) setPreviewItem(null);
+        }}
+      >
+        <DialogPortal>
+          <DialogOverlay className="arbor-scrim fixed inset-0 z-[1060] backdrop-blur-[2px]" />
+          <DialogContent
+            aria-describedby={undefined}
+            className="fixed top-1/2 left-1/2 z-[1061] flex max-h-[86vh] max-w-[min(46rem,calc(100%-2rem))] -translate-1/2 flex-col gap-3 rounded-lg border border-solid border-border/75 bg-card p-4 text-foreground shadow-float focus:outline-none"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <DialogTitle className="m-0 truncate font-sans text-small font-semibold text-foreground">
+                {previewItem?.filename ?? ""}
+              </DialogTitle>
+              <DialogClose asChild>
+                <button
+                  type="button"
+                  aria-label={t("shell.sheet.close")}
+                  className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid border-border/75 bg-card text-subtle hover:text-foreground"
+                >
+                  <Icon name="close" size={13} />
+                </button>
+              </DialogClose>
+            </div>
+            {previewItem?.previewDataUrl ? (
+              <img
+                src={previewItem.previewDataUrl}
+                alt={previewItem.filename}
+                className="max-h-[68vh] max-w-full rounded object-contain"
+              />
+            ) : null}
+            {previewItem !== null ? (
+              <span className="font-mono text-caption text-muted-foreground tabular-nums">
+                {previewItem.mediaType} ·{" "}
+                {Math.max(1, Math.ceil(previewItem.byteSize / 1024))} KB
+              </span>
+            ) : null}
+          </DialogContent>
+        </DialogPortal>
+      </Dialog>
+    </>
   );
 }
 

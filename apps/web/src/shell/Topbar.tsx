@@ -122,12 +122,14 @@ export function Topbar({
     }
   })();
 
-  const topbarCanvasToggleValue: "stream" | "graph" | "inbox" =
-    studio.studioMode === "graph"
-      ? "graph"
-      : studio.studioMode === "inbox"
-        ? "inbox"
-        : "stream";
+  const topbarCanvasToggleValue: "stream" | "split" | "graph" | "inbox" =
+    studio.studioMode === "split"
+      ? "split"
+      : studio.studioMode === "graph"
+        ? "graph"
+        : studio.studioMode === "inbox"
+          ? "inbox"
+          : "stream";
 
   return (
     <header className={styles.topbar}>
@@ -188,7 +190,7 @@ export function Topbar({
         {route?.name === "workbench" ? (
           <>
             <div className="max-[47.99rem]:hidden">
-              <SegmentedControl<"stream" | "graph" | "inbox">
+              <SegmentedControl<"stream" | "split" | "graph" | "inbox">
                 ariaLabel={t("studio.modeGroupAria")}
                 size="sm"
                 value={topbarCanvasToggleValue}
@@ -203,6 +205,11 @@ export function Topbar({
                     value: "stream",
                     label: t("studio.streamChat"),
                     icon: <Icon name="conversation" size={12} />,
+                  },
+                  {
+                    value: "split",
+                    label: t("studio.modeSplit"),
+                    icon: <Icon name="workbench" size={12} />,
                   },
                   {
                     value: "graph",

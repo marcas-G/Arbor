@@ -1,12 +1,19 @@
-import type { Problem, TreeViewNode } from "@arbor/api-contracts";
+import type {
+  Problem,
+  TreeViewNode,
+  WorkspaceDetailRes,
+} from "@arbor/api-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { extractProjectedPreviewPorts } from "../api/hostDevtools.js";
 import { problemFromUnknown } from "../api/transport.js";
 import { useViewQuery } from "../api/useViewQuery.js";
 import { fetchWorkspacePermissionMode } from "../api/workspacePermissionMode.js";
 import { AcceptWorkOutcomeForm } from "../commands/forms/AcceptWorkOutcomeForm.js";
+import { FormFeedback } from "../commands/forms/FormFeedback.js";
 import { SteerWorkForm } from "../commands/forms/SteerWorkForm.js";
+import { useCommandSubmission } from "../commands/useCommandSubmission.js";
+import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
@@ -46,6 +53,103 @@ export type StudioInspectorTab =
   | "responsibility"
   | "preview";
 
+function DualAxisAuthoritySummary({
+  detail,
+  permissionMode,
+}: {
+  readonly detail: WorkspaceDetailRes;
+  readonly permissionMode: PermissionMode;
+}) {
+  const { t } = useI18n();
+  const authCurrent = detail.workspaceSandboxAuthorization?.current;
+  const rawSandboxCeiling = Reflect.get(detail, "sandboxCeiling");
+  const rawPermissionCeiling = Reflect.get(detail, "permissionCeiling");
+  const rawIsolationRoot = Reflect.get(detail, "isolationRoot");
+
+  const sandboxLabel =
+    typeof rawSandboxCeiling === "string"
+      ? rawSandboxCeiling
+      : authCurrent?.state === "Granted"
+        ? authCurrent.profile
+        : authCurrent?.state === "Revoked"
+          ? "Revoked"
+          : "—";
+
+  const networkEnabled =
+    authCurrent?.state === "Granted"
+      ? authCurrent.networkPolicy.mode === "Enabled"
+      : undefined;
+
+  const permissionCeiling =
+    typeof rawPermissionCeiling === "string" ? rawPermissionCeiling : undefined;
+
+  const executionRootLabel =
+    typeof rawIsolationRoot === "string"
+      ? rawIsolationRoot
+      : Array.isArray(detail.boundary?.addresses) &&
+          detail.boundary.addresses.length > 0
+        ? detail.boundary.addresses
+            .slice(0, 2)
+            .map((a) => `${a.resourceSpaceId}:${a.region}`)
+            .join(", ")
+        : "—";
+
+  return (
+    <section
+      aria-label={t("studio.inspectorAuthorityHeading")}
+      data-testid="inspector-dual-axis-authority"
+      className="flex flex-col gap-1.5 rounded-md border border-solid border-border/60 bg-card/80 p-2.5 text-caption"
+    >
+      <strong className="font-sans text-caption font-semibold text-foreground">
+        {t("studio.inspectorAuthorityHeading")}
+      </strong>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-subtle">
+            {t("studio.inspectorSandboxAxis")}
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            <Badge tone={sandboxLabel === "Revoked" ? "danger" : "sky"}>
+              {sandboxLabel}
+            </Badge>
+            {networkEnabled !== undefined ? (
+              <Badge tone={networkEnabled ? "attention" : "muted"}>
+                {networkEnabled
+                  ? t("studio.inspectorNetworkEnabled")
+                  : t("studio.inspectorNetworkDisabled")}
+              </Badge>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <span className="text-subtle">{t("studio.inspectorModeAxis")}</span>
+          <div className="flex flex-wrap items-center gap-1">
+            <Badge tone={permissionMode === "Plan" ? "muted" : "leaf"}>
+              {permissionMode}
+            </Badge>
+            {permissionCeiling !== undefined ? (
+              <span className="font-mono text-subtle">
+                / {permissionCeiling}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 border-0 border-t border-solid border-border/50 pt-1.5">
+        <span className="shrink-0 text-subtle">
+          {t("studio.inspectorRootAxis")}
+        </span>
+        <span
+          className="truncate font-mono text-muted-foreground"
+          title={executionRootLabel}
+        >
+          {executionRootLabel}
+        </span>
+      </div>
+    </section>
+  );
+}
+
 export function StudioInspector({
   projectId,
   node,
@@ -63,9 +167,37 @@ export function StudioInspector({
   const [tab, setTab] = useState<StudioInspectorTab>("diff");
   const [acceptOpenForKey, setAcceptOpenForKey] = useState<string | null>(null);
   const [steerOpenForKey, setSteerOpenForKey] = useState<string | null>(null);
+  const [diffSteerNoticeForKey, setDiffSteerNoticeForKey] = useState<
+    string | null
+  >(null);
+  const diffSteerResolverRef = useRef<((committed: boolean) => void) | null>(
+    null,
+  );
 
   const workspaceId = node?.workspaceId ?? null;
   const currentWorkId = node?.currentWork?.workId ?? null;
+  const activeWorkKey =
+    workspaceId !== null && currentWorkId !== null
+      ? `${workspaceId}:${currentWorkId}`
+      : null;
+
+  const diffSteer = useCommandSubmission({
+    actor: actor ?? "",
+    token: token ?? undefined,
+    onSubmitted: (receipt) => {
+      const committed = receipt.resolution === "Committed";
+      if (committed && activeWorkKey !== null) {
+        setDiffSteerNoticeForKey(activeWorkKey);
+      }
+      diffSteerResolverRef.current?.(committed);
+      diffSteerResolverRef.current = null;
+      void queryClient.invalidateQueries({ queryKey: ["view"] });
+    },
+    onReleasePending: () => {
+      diffSteerResolverRef.current?.(false);
+      diffSteerResolverRef.current = null;
+    },
+  });
 
   const hasPreviewPorts =
     node !== undefined && extractProjectedPreviewPorts(node).length > 0;
@@ -113,7 +245,10 @@ export function StudioInspector({
     inspectorWorkPlan.items.length > 0;
   const modeQuery = useQuery({
     queryKey: ["workspace-permission-mode", workspaceId],
-    enabled: token !== null && workspaceId !== null && hasInspectorPlan,
+    enabled:
+      token !== null &&
+      workspaceId !== null &&
+      (hasInspectorPlan || activeTab === "responsibility"),
     queryFn: ({ signal }) =>
       fetchWorkspacePermissionMode(workspaceId ?? "", token, signal),
   });
@@ -121,6 +256,39 @@ export function StudioInspector({
     modeQuery.data?.effectiveMode ??
     modeQuery.data?.permissionMode ??
     resolveWorkspacePermissionMode(detail.data);
+
+  const canSteerFromDiff =
+    node?.currentWork?.workId !== undefined &&
+    node.currentWork.status === "Open" &&
+    workspaceId !== null &&
+    actor !== null &&
+    token !== null;
+
+  const handleSteerFromDiff = canSteerFromDiff
+    ? async (formattedGuidance: string): Promise<boolean> => {
+        const targetWork = node.currentWork;
+        if (targetWork?.workId === undefined) return false;
+        setDiffSteerNoticeForKey(null);
+        return await new Promise<boolean>((resolve) => {
+          diffSteerResolverRef.current?.(false);
+          diffSteerResolverRef.current = resolve;
+          void diffSteer.submit("SteerWork", projectId, {
+            workId: targetWork.workId,
+            workspaceId: node.workspaceId,
+            steer: {
+              severity: "Normal",
+              urgency: "Normal",
+              operation: {
+                kind: "DirectionGuidance",
+                guidance: formattedGuidance,
+              },
+            },
+            expectedWorkRevision: targetWork.revision,
+            provenance: { source: "HumanInput" },
+          });
+        });
+      }
+    : undefined;
 
   const canAccept =
     node?.currentWork?.workId !== undefined &&
@@ -254,6 +422,31 @@ export function StudioInspector({
                         : null
                     }
                     onRetryVerification={() => void verification.refetch()}
+                    onSteerGuidance={handleSteerFromDiff}
+                    steeringWork={diffSteer.state.phase === "submitting"}
+                    steerNotice={
+                      activeWorkKey !== null &&
+                      diffSteerNoticeForKey === activeWorkKey
+                        ? t("studio.diffCommentsSteerSent")
+                        : null
+                    }
+                    steerFeedback={
+                      diffSteer.state.problem !== null ||
+                      diffSteer.state.rejection !== null ||
+                      diffSteer.state.abandonedNotice !== null ? (
+                        <FormFeedback
+                          state={diffSteer.state}
+                          onRetry={() => void diffSteer.retryPending()}
+                          onAbandon={() =>
+                            diffSteer.abandonAndUnlock(() => {
+                              void queryClient.invalidateQueries({
+                                queryKey: ["view"],
+                              });
+                            })
+                          }
+                        />
+                      ) : undefined
+                    }
                     compact
                   />
                   {canAccept &&
@@ -360,9 +553,15 @@ export function StudioInspector({
                     onRetry={() => void detail.refetch()}
                   />
                 ) : detail.data !== undefined ? (
-                  <p className="m-0 text-small leading-relaxed text-muted-foreground">
-                    {detail.data.responsibility.purpose}
-                  </p>
+                  <>
+                    <DualAxisAuthoritySummary
+                      detail={detail.data}
+                      permissionMode={inspectorPermissionMode}
+                    />
+                    <p className="m-0 text-small leading-relaxed text-muted-foreground">
+                      {detail.data.responsibility.purpose}
+                    </p>
+                  </>
                 ) : null}
               </div>
 

@@ -270,11 +270,22 @@ function SplitCell({
   side,
   language,
   highlighter,
+  filePath,
+  onSelectLineForComment,
 }: {
   readonly side: SplitDiffSide;
   readonly language: string;
   readonly highlighter: ArborShikiHighlighter | null;
+  readonly filePath: string;
+  readonly onSelectLineForComment?:
+    | ((filePath: string, lineNumber: number) => void)
+    | undefined;
 }) {
+  const { t } = useI18n();
+  const clickableLine =
+    onSelectLineForComment !== undefined && side.lineNumber !== null
+      ? side.lineNumber
+      : null;
   return (
     <>
       <td
@@ -283,7 +294,21 @@ function SplitCell({
           rowToneClass(side.kind),
         )}
       >
-        {side.lineNumber ?? ""}
+        {clickableLine !== null ? (
+          <button
+            type="button"
+            aria-label={t("studio.diffClickLineToComment", {
+              line: clickableLine,
+            })}
+            title={t("studio.diffClickLineToComment", { line: clickableLine })}
+            onClick={() => onSelectLineForComment?.(filePath, clickableLine)}
+            className="w-full cursor-pointer border-0 bg-transparent p-0 text-right font-mono text-caption tabular-nums text-subtle hover:font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {clickableLine}
+          </button>
+        ) : (
+          (side.lineNumber ?? "")
+        )}
       </td>
       <td
         className={cn(
@@ -309,9 +334,13 @@ function SplitCell({
 export function DiffFileViewer({
   file,
   mode,
+  onSelectLineForComment,
 }: {
   readonly file: ComputedDiffFile;
   readonly mode: DiffViewMode;
+  readonly onSelectLineForComment?:
+    | ((filePath: string, lineNumber: number) => void)
+    | undefined;
 }) {
   const { t } = useI18n();
   const { resolvedTheme } = useTheme();
@@ -415,7 +444,35 @@ export function DiffFileViewer({
                         {row.oldLine ?? ""}
                       </td>
                       <td className="w-11 select-none whitespace-nowrap border-r border-solid border-border px-ui-2 py-0.5 text-right tabular-nums text-subtle align-top">
-                        {row.newLine ?? ""}
+                        {onSelectLineForComment !== undefined &&
+                        (row.newLine ?? row.oldLine) !== null ? (
+                          <button
+                            type="button"
+                            aria-label={t("studio.diffClickLineToComment", {
+                              line: (row.newLine ?? row.oldLine) as number,
+                            })}
+                            title={t("studio.diffClickLineToComment", {
+                              line: (row.newLine ?? row.oldLine) as number,
+                            })}
+                            onClick={() =>
+                              onSelectLineForComment(
+                                file.path,
+                                (row.newLine ?? row.oldLine) as number,
+                              )
+                            }
+                            className="group/line inline-flex w-full cursor-pointer items-center justify-end gap-0.5 border-0 bg-transparent p-0 font-mono text-caption tabular-nums text-subtle hover:font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="opacity-0 transition-opacity group-hover/line:opacity-100"
+                            >
+                              +
+                            </span>
+                            <span>{row.newLine ?? ""}</span>
+                          </button>
+                        ) : (
+                          (row.newLine ?? "")
+                        )}
                       </td>
                       <td className="px-ui-2 py-0.5 align-top">
                         <span className="mr-ui-1 select-none text-subtle">
@@ -467,11 +524,15 @@ export function DiffFileViewer({
                         side={row.left}
                         language={file.language}
                         highlighter={highlighter}
+                        filePath={file.path}
+                        onSelectLineForComment={onSelectLineForComment}
                       />
                       <SplitCell
                         side={row.right}
                         language={file.language}
                         highlighter={highlighter}
+                        filePath={file.path}
+                        onSelectLineForComment={onSelectLineForComment}
                       />
                     </tr>
                   ),

@@ -11,15 +11,25 @@ import { Effect } from "effect";
 import {
   buildWorkspaceRepoMap,
   collectLightweightDiagnostics,
+  collectWorkspaceSourceFiles,
   extractSymbolsFromSource,
+  findWorkspaceSymbolDefinitions,
+  findWorkspaceSymbolReferences,
   type IndexedCodeSymbol,
   type IndexedDiagnostic,
+  type WorkspaceSourceFile,
 } from "../code-intelligence.js";
 import { boundedJsonObservation } from "../runtime/errors.js";
 import type { ToolExecutionResult, ToolExecutor } from "../runtime.js";
 import { hasSymlinkComponent, isContainedWithin } from "./memory-store.js";
 
-const VALID_ACTIONS = ["repo_map", "symbols", "diagnostics"] as const;
+const VALID_ACTIONS = [
+  "repo_map",
+  "symbols",
+  "diagnostics",
+  "definition",
+  "references",
+] as const;
 const VALID_KINDS: ReadonlySet<IndexedCodeSymbol["kind"]> = new Set([
   "function",
   "class",
@@ -152,6 +162,12 @@ export const codeIntelligenceExecutor: ToolExecutor = {
       if (!pathCheck.ok) {
         return expectedFailureJson({ ok: false, error: pathCheck.reason });
       }
+      if (obj.symbol !== undefined && typeof obj.symbol !== "string") {
+        return expectedFailureJson({
+          ok: false,
+          error: "symbol must be a string",
+        });
+      }
       if (obj.query !== undefined && typeof obj.query !== "string") {
         return expectedFailureJson({
           ok: false,
@@ -270,10 +286,93 @@ export const codeIntelligenceExecutor: ToolExecutor = {
         });
       }
 
+      const symbolArg =
+        typeof obj.symbol === "string" && obj.symbol.trim().length > 0
+          ? obj.symbol.trim()
+          : typeof obj.query === "string" && obj.query.trim().length > 0
+            ? obj.query.trim()
+            : undefined;
       const queryLower =
         typeof obj.query === "string" ? obj.query.trim().toLowerCase() : "";
       const kindFilter = obj.kind as IndexedCodeSymbol["kind"] | undefined;
       const exportedOnly = obj.exportedOnly === true;
+
+      if (action === "definition" || action === "references") {
+        if (symbolArg === undefined) {
+          return expectedFailureJson({
+            ok: false,
+            error: `action '${action}' requires non-empty symbol or query`,
+          });
+        }
+        let scopedFiles: ReadonlyArray<WorkspaceSourceFile>;
+        if (targetIsFile) {
+          scopedFiles = [
+            {
+              path: relative(rootReal, targetReal).replaceAll("\\", "/"),
+              content: targetFileText,
+            },
+          ];
+        } else if (targetIsDirectory) {
+          const prefix = relative(rootReal, targetReal).replaceAll("\\", "/");
+          const normalizeRel = (p: string): string =>
+            prefix.length === 0 ? p : posix.join(prefix, p);
+          scopedFiles = collectWorkspaceSourceFiles(targetReal, maxFiles).map(
+            (file) => ({
+              path: normalizeRel(file.path),
+              content: file.content,
+            }),
+          );
+        } else {
+          return expectedFailureJson({
+            ok: false,
+            error: "target must be a regular file or directory",
+          });
+        }
+
+        const filterDefs = (
+          defs: ReadonlyArray<IndexedCodeSymbol>,
+        ): ReadonlyArray<IndexedCodeSymbol> =>
+          defs
+            .filter((sym) => {
+              if (kindFilter !== undefined && sym.kind !== kindFilter)
+                return false;
+              if (exportedOnly && !sym.exported) return false;
+              return true;
+            })
+            .slice(0, maxSymbols);
+
+        if (action === "definition") {
+          const defs = filterDefs(
+            findWorkspaceSymbolDefinitions(scopedFiles, symbolArg),
+          );
+          return succeedJson({
+            action,
+            fileCount: scopedFiles.length,
+            symbolCount: defs.length,
+            truncated: false,
+            symbols: defs,
+            diagnostics: [],
+            definitions: defs,
+          });
+        }
+
+        const refResult = findWorkspaceSymbolReferences(
+          scopedFiles,
+          symbolArg,
+          maxSymbols,
+        );
+        const defs = filterDefs(refResult.definitions);
+        return succeedJson({
+          action,
+          fileCount: scopedFiles.length,
+          symbolCount: defs.length,
+          truncated: refResult.truncated,
+          symbols: defs,
+          diagnostics: [],
+          definitions: defs,
+          references: refResult.references,
+        });
+      }
 
       let fileCount = 0;
       let allSymbols: ReadonlyArray<IndexedCodeSymbol> = [];
