@@ -34,6 +34,16 @@ export type ReadArtifactOutcome =
   | { readonly _tag: "AccessDenied" }
   | { readonly _tag: "Unavailable" };
 
+export type ToolLifecycleHookRunner = (input: {
+  readonly event: "PreToolUse" | "PostToolUse";
+  readonly intent: ToolIntent;
+  readonly context: ToolExecutionContext;
+  readonly definition: ToolDefinition;
+  readonly targetPath?: string;
+  readonly outcome?: ToolExecutionResult;
+  readonly processRunner?: SandboxProcessRunner;
+}) => Effect.Effect<import("../hooks.js").LifecycleHookAggregateResult>;
+
 export interface ToolExecutor {
   readonly name: string;
   readonly write: boolean;

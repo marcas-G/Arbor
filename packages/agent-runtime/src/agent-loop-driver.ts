@@ -3,7 +3,12 @@ import {
   InputPromotionService,
   isWorkInitiationToolName,
 } from "@arbor/application";
-import type { AgentExecutionState, Execution, WakeReason } from "@arbor/domain";
+import type {
+  AgentExecutionState,
+  Execution,
+  ExecutionSettlement,
+  WakeReason,
+} from "@arbor/domain";
 import {
   executionEpisode,
   resolveInboxEnvelopeKind,
@@ -69,6 +74,12 @@ export interface AgentLoopDriverOptions {
   readonly executableInvocationHandler?: ExecutableInvocationHandler;
   readonly onActionFinished?:
     | ((event: ActionFinishedProgressEvent) => void)
+    | undefined;
+  readonly onExecutionSettled?:
+    | ((event: {
+        readonly execution: Execution;
+        readonly settlement: ExecutionSettlement;
+      }) => void | Promise<void>)
     | undefined;
   /** P9 durable recovery escalation for unknown external effects. */
   readonly recordReconciliationEscalation?: (input: {
@@ -144,8 +155,20 @@ export const AgentLoopDriverLive = (
       }): Effect.Effect<ExecutionDriveOutcome, ExecutionDriverError> =>
         Effect.gen(function* () {
           const commitSettlementProposal = (
-            settlement: import("@arbor/domain").ExecutionSettlement,
-          ) => settlementProposal(settlement).settlement;
+            settlement: ExecutionSettlement,
+          ) => {
+            try {
+              void Promise.resolve(
+                options.onExecutionSettled?.({
+                  execution: input.execution,
+                  settlement,
+                }),
+              ).catch(() => undefined);
+            } catch {
+              // Best-effort presentation/hook callback must never affect settlement.
+            }
+            return settlementProposal(settlement).settlement;
+          };
           if (
             input.execution.binding._tag === "WorkspaceExecution" &&
             executionEpisode(input.execution) === undefined

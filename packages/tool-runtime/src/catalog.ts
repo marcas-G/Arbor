@@ -612,6 +612,9 @@ export const ToolDefinitionStoreLive: Layer.Layer<ToolDefinitionStore> =
  * Composition Root; absent means the catalogued set is the builtins only. */
 export interface ToolCatalogConfig {
   readonly projectId?: ProjectId;
+  readonly resolveProjectIds?: () => Effect.Effect<ReadonlyArray<ProjectId>>;
+  readonly extraDefinitions?: () => ReadonlyArray<ToolDefinition>;
+  readonly isRegisteredToolEnabled?: (tool: ToolDefinition) => boolean;
   readonly webSearchConfigured?: boolean | (() => boolean);
   readonly processExecutionMode?: "Disabled" | "NativeOsSupportedOnly";
   /** True only when composition verified the exact release-qualified tuple. */
@@ -619,6 +622,80 @@ export interface ToolCatalogConfig {
   /** Test harness only: opt into the existing explicit TrustedLocal contract. */
   readonly testOnlyAllowTrustedLocalProcessExecution?: boolean;
 }
+
+const mergeCatalogDefinitions = (
+  builtins: ReadonlyArray<ToolDefinition>,
+  registered: ReadonlyArray<ToolDefinition>,
+  extra: ReadonlyArray<ToolDefinition>,
+): ReadonlyArray<ToolDefinition> => {
+  const builtinNames = new Set(builtins.map((tool) => tool.name));
+  const nonBuiltinByName = new Map<string, ToolDefinition>();
+  for (const tool of [...registered, ...extra]) {
+    if (!builtinNames.has(tool.name)) {
+      nonBuiltinByName.set(tool.name, tool);
+    }
+  }
+  return [...builtins, ...nonBuiltinByName.values()];
+};
+
+const loadRegisteredDefinitions = (
+  registry: import("@arbor/ports").ProjectToolRegistryService,
+  config: ToolCatalogConfig,
+): Effect.Effect<ReadonlyArray<ToolDefinition>> =>
+  Effect.gen(function* () {
+    if (config.projectId !== undefined) {
+      const defs = yield* registry
+        .listRegisteredToolDefinitions(config.projectId)
+        .pipe(Effect.orDie);
+      return config.isRegisteredToolEnabled === undefined
+        ? defs
+        : defs.filter(config.isRegisteredToolEnabled);
+    }
+    if (config.resolveProjectIds !== undefined) {
+      const projectIds = yield* config.resolveProjectIds();
+      const loaded: ToolDefinition[] = [];
+      for (const projectId of projectIds) {
+        const defs = yield* registry
+          .listRegisteredToolDefinitions(projectId)
+          .pipe(Effect.orDie);
+        loaded.push(
+          ...(config.isRegisteredToolEnabled === undefined
+            ? defs
+            : defs.filter(config.isRegisteredToolEnabled)),
+        );
+      }
+      return loaded;
+    }
+    return [];
+  });
+
+export const ToolDefinitionStoreWithRegistryLive = (
+  config: ToolCatalogConfig = {},
+): Layer.Layer<ToolDefinitionStore, never, ProjectToolRegistry> =>
+  Layer.effect(
+    ToolDefinitionStore,
+    Effect.gen(function* () {
+      const registry = yield* ProjectToolRegistry;
+      const allDefinitions = () =>
+        Effect.map(loadRegisteredDefinitions(registry, config), (registered) =>
+          mergeCatalogDefinitions(
+            BUILTIN_TOOLS,
+            registered,
+            config.extraDefinitions?.() ?? [],
+          ),
+        );
+      return ToolDefinitionStore.of({
+        definition: (name: string, version: string) =>
+          Effect.map(allDefinitions(), (defs) => {
+            const found = [...defs, LEGACY_SHELL_DEFINITION].find(
+              (tool) => tool.name === name && tool.version === version,
+            );
+            return found === undefined ? Option.none() : Option.some(found);
+          }),
+        all: () => allDefinitions(),
+      });
+    }),
+  );
 
 const toRef = (tool: ToolDefinition): ToolDefinitionRef => ({
   name: tool.name,
@@ -680,15 +757,15 @@ export const ToolCatalogPortLive = (
       };
 
       const catalogued = (): Effect.Effect<ReadonlyArray<ToolDefinition>> =>
-        Effect.gen(function* () {
-          const registered =
-            config.projectId === undefined
-              ? []
-              : yield* registry
-                  .listRegisteredToolDefinitions(config.projectId)
-                  .pipe(Effect.orDie);
-          return releaseTools([...BUILTIN_TOOLS, ...registered]);
-        });
+        Effect.map(loadRegisteredDefinitions(registry, config), (registered) =>
+          releaseTools(
+            mergeCatalogDefinitions(
+              BUILTIN_TOOLS,
+              registered,
+              config.extraDefinitions?.() ?? [],
+            ),
+          ),
+        );
 
       return ToolCatalogPort.of({
         visibleRefs: () =>

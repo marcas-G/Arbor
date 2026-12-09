@@ -40,6 +40,10 @@ export const prepareInvocation = (
   isIndependentVerificationExecution: (
     context: ToolExecutionContext,
   ) => boolean,
+  resolveExecutor?: (
+    toolName: string,
+    context: ToolExecutionContext,
+  ) => ToolExecutor | undefined,
 ) =>
   Effect.gen(function* () {
     const completeFence = hasCompleteExecutionFence(context.executionFence);
@@ -100,7 +104,9 @@ export const prepareInvocation = (
         );
       }
     }
-    const executor = executors.find((entry) => entry.name === intent.toolName);
+    const executor =
+      executors.find((entry) => entry.name === intent.toolName) ??
+      resolveExecutor?.(intent.toolName, context);
     if (executor === undefined) {
       return {
         _tag: "Terminal" as const,

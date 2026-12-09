@@ -10,6 +10,7 @@ import type {
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { MaintenanceService } from "../maintenance/maintenance-service.js";
+import type { McpToolBridge } from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeInfo } from "../runtime/runtime-info.js";
 import type { ExternalServiceSettings } from "../settings/external-service-settings.js";
 import type { ModelSetup } from "../settings/model-setup.js";
@@ -65,6 +66,7 @@ export interface V1TransportConfig {
   readonly resolveMcpHost?:
     | ((hostname: string) => Promise<ReadonlyArray<string>>)
     | undefined;
+  readonly mcpToolBridge?: McpToolBridge | undefined;
   readonly sseResponses?: Set<ServerResponse> | undefined;
 }
 

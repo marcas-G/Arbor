@@ -9,13 +9,37 @@ import type {
 } from "@arbor/ports";
 import { Effect, Exit, Scope } from "effect";
 import type { FilesystemAddress } from "../requested-resources.js";
-import { operationalFailure } from "./errors.js";
+import { bounded, operationalFailure } from "./errors.js";
 import type { makeProcessRunner } from "./process-runner.js";
 import type {
   ReadArtifactOutcome,
   ToolExecutionResult,
   ToolExecutor,
+  ToolLifecycleHookRunner,
 } from "./types.js";
+
+const extractHookTargetPath = (argumentsJson: string): string | undefined => {
+  try {
+    const parsed = JSON.parse(argumentsJson) as Record<string, unknown>;
+    if (typeof parsed.path === "string" && parsed.path.length > 0) {
+      return parsed.path;
+    }
+    if (typeof parsed.filePath === "string" && parsed.filePath.length > 0) {
+      return parsed.filePath;
+    }
+    const target = parsed.target as Record<string, unknown> | undefined;
+    if (typeof target?.path === "string" && target.path.length > 0) {
+      return target.path;
+    }
+    const source = parsed.source as Record<string, unknown> | undefined;
+    if (typeof source?.path === "string" && source.path.length > 0) {
+      return source.path;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Execute inside the admitted sandbox, or reuse the exact recovered outcome.
  *
@@ -43,6 +67,7 @@ export const executeAdmittedTool = (
     artifactId: ArtifactId,
   ) => Effect.Effect<ReadArtifactOutcome, unknown>,
   backgroundProcess?: BackgroundProcessPortService,
+  runToolLifecycleHook?: ToolLifecycleHookRunner,
 ): Effect.Effect<ToolExecutionResult, ToolRuntimeError> => {
   if (recoveredToolOutcome !== undefined) {
     return Effect.succeed(recoveredToolOutcome);
@@ -96,6 +121,38 @@ export const executeAdmittedTool = (
           },
         }),
       );
+      const targetPath = extractHookTargetPath(intent.argumentsJson);
+      const hookProcessRunner =
+        executor.processCapability === "SandboxProcess"
+          ? runProcessFor(processExecutionContext, handle, intent)
+          : undefined;
+      if (runToolLifecycleHook !== undefined) {
+        const preHook = yield* runToolLifecycleHook({
+          event: "PreToolUse",
+          intent,
+          context: processExecutionContext,
+          definition,
+          ...(targetPath !== undefined ? { targetPath } : {}),
+          ...(hookProcessRunner !== undefined
+            ? { processRunner: hookProcessRunner }
+            : {}),
+        });
+        if (!preHook.allowed) {
+          yield* Scope.close(scope, Exit.void);
+          const feedback =
+            preHook.feedbackToModel?.trim() ||
+            `Blocked by PreToolUse hook ${preHook.blockedByHookId ?? "unknown"}`;
+          return {
+            settlement: {
+              _tag: "ExpectedFailure" as const,
+              code: "lifecycle_hook_blocked",
+              summary: feedback.slice(0, 240),
+            },
+            observation: bounded(feedback),
+            resultRef: null,
+          };
+        }
+      }
       const executed = yield* Effect.match(
         executor.execute({
           intent,
@@ -103,14 +160,8 @@ export const executeAdmittedTool = (
           context: processExecutionContext,
           sandbox: handle,
           regions,
-          ...(executor.processCapability === "SandboxProcess"
-            ? {
-                runProcess: runProcessFor(
-                  processExecutionContext,
-                  handle,
-                  intent,
-                ),
-              }
+          ...(hookProcessRunner !== undefined
+            ? { runProcess: hookProcessRunner }
             : {}),
           ...(webSearch === undefined ? {} : { webSearch }),
           ...(readArtifact === undefined ? {} : { readArtifact }),
@@ -121,6 +172,30 @@ export const executeAdmittedTool = (
           onSuccess: (value) => ({ ok: true as const, value }),
         },
       );
+      let postHookOutcome: ToolExecutionResult | undefined;
+      if (executed.ok && runToolLifecycleHook !== undefined) {
+        const postHook = yield* runToolLifecycleHook({
+          event: "PostToolUse",
+          intent,
+          context: processExecutionContext,
+          definition,
+          outcome: executed.value,
+          ...(targetPath !== undefined ? { targetPath } : {}),
+          ...(hookProcessRunner !== undefined
+            ? { processRunner: hookProcessRunner }
+            : {}),
+        });
+        if (!postHook.allowed) {
+          const feedback =
+            postHook.feedbackToModel?.trim() || "Blocked by PostToolUse hook";
+          postHookOutcome = {
+            ...executed.value,
+            observation: bounded(
+              `${executed.value.observation.text}\n\n[PostToolUse hook ${postHook.blockedByHookId ?? "hook"} feedback]\n${feedback}`,
+            ),
+          };
+        }
+      }
       // The scope closes here (releasing the handle); the recorded close
       // outcome keeps the typed CleanupFailure contract. Interruption and
       // defect paths release the handle through this same finalizer without
@@ -155,7 +230,7 @@ export const executeAdmittedTool = (
           cause: executed.cause,
         });
       }
-      return executed.value;
+      return postHookOutcome ?? executed.value;
     }),
   );
 };
