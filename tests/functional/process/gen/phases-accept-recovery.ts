@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect } from "vitest";
 import { expireExecutionLeaseAfterOwnerExitForQualification } from "../../support/lease-qualification.js";
 import { startProductionFixture } from "../../support/production-fixture.js";
@@ -198,7 +198,13 @@ export const ah10GenRecoverCommittedAcceptResultReceipt =
             arguments: { resultRef, decision: "Accept" },
           };
         }
-        if (context.includes(childMarker)) return childWorkProvider(call);
+        if (
+          context.includes(childMarker) &&
+          (available.has("claim_completion") ||
+            available.has("record_verification_evidence"))
+        ) {
+          return childWorkProvider(call);
+        }
         return { _tag: "Text", text: "Acceptance qualification setup." };
       },
       onDaemonStdout: (line) => pushProbe(events, line),
@@ -312,64 +318,6 @@ export const ah10GenRecoverCommittedAcceptResultReceipt =
       },
       provenance: { source: "HumanInput" },
     });
-    const listActionIntent = await waitForPublic(
-      async () =>
-        events.find(
-          (event) =>
-            event.role === "old" &&
-            event.boundary === "AH7AfterActionIntentCommit" &&
-            event.actionKind === "list_workspaces" &&
-            event.actionIndex === 0,
-        ),
-      (event) => event !== undefined,
-      30_000,
-    );
-    if (listActionIntent === undefined) {
-      throw new Error(
-        "AH10 AcceptResult prerequisite list_workspaces intent absent",
-      );
-    }
-    const listControlReturn = await waitForPublic(
-      async () =>
-        events.find(
-          (event) =>
-            event.role === "old" &&
-            event.boundary ===
-              "AH10AfterControlHandlerReturnBeforeObservationCommit" &&
-            event.executionId === listActionIntent.executionId &&
-            event.logicalActionId === listActionIntent.logicalActionId,
-        ),
-      (event) => event !== undefined,
-      15_000,
-    );
-    expect(listControlReturn).toBeDefined();
-    releaseGate(fixture, "old", "control-return");
-    await waitForPublic(
-      async () =>
-        readAh10Rows(fixture.databaseFile).actions.find(
-          (action) =>
-            action.execution_id === listActionIntent.executionId &&
-            action.logical_action_id === listActionIntent.logicalActionId,
-        ),
-      (action) =>
-        action?.action_kind === "list_workspaces" &&
-        action.state === "Applied" &&
-        action.observation_source_ref !== null,
-      15_000,
-    );
-    // Remove only this test fixture's temporary release marker after the
-    // public list_workspaces Observation is durable. The next control return
-    // is now the target AcceptResult handler boundary.
-    const controlReturnReleasePath = resolve(
-      fixture.directory,
-      "ah10-gates",
-      "old-control-return.release",
-    );
-    expect(relative(resolve(fixture.directory), controlReturnReleasePath)).toBe(
-      join("ah10-gates", "old-control-return.release"),
-    );
-    expect(existsSync(controlReturnReleasePath)).toBe(true);
-    unlinkSync(controlReturnReleasePath);
     const oldAction = await waitForPublic(
       async () =>
         events.find(
@@ -389,7 +337,7 @@ export const ah10GenRecoverCommittedAcceptResultReceipt =
     if (oldAction === undefined) {
       throw new Error("AH10 committed AcceptResult ActionIntent absent");
     }
-    expect(listWorkspaceCalls).toHaveLength(1);
+    expect(listWorkspaceCalls).toHaveLength(0);
     expect(listWorkspacesUnavailableCalls).toEqual([]);
     expect(acceptResultCalls).toHaveLength(1);
     expect(acceptResultCalls[0]?.resultRef).toMatch(/^rref_[a-f0-9]{64}$/u);
@@ -471,14 +419,7 @@ export const ah10GenRecoverCommittedAcceptResultReceipt =
           `observation_${oldAction.executionId}_`,
         ),
     );
-    expect(parentExecutionObservations).toHaveLength(1);
-    expect(parentExecutionObservations[0]?.source_ref).toBe(
-      beforeCrash.actions.find(
-        (action) =>
-          action.execution_id === listActionIntent.executionId &&
-          action.logical_action_id === listActionIntent.logicalActionId,
-      )?.observation_source_ref,
-    );
+    expect(parentExecutionObservations).toHaveLength(0);
     expect(acceptResultCalls).toHaveLength(1);
     expect(
       beforeCrash.providerAttempts.filter(

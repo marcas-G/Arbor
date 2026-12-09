@@ -513,9 +513,13 @@ export const startOrdinaryNativeAtCheckpointBoundary = async (
           workId?: string;
           revision: number;
           status: string;
+          activeExecution?: { executionId: string };
         } | null>("current-work", { workspaceId: project.rootWorkspaceId }),
       }),
-      (state) => state.native !== undefined || state.current?.status === "Open",
+      (state) =>
+        state.native !== undefined ||
+        (state.current?.status === "Open" &&
+          state.current.activeExecution === undefined),
       60_000,
     );
     if (observed.native !== undefined) break;

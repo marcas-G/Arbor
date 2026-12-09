@@ -195,7 +195,13 @@ export const ah10GenTakeoverAcceptResult = async (
           arguments: { resultRef, decision: "Accept" },
         };
       }
-      if (context.includes(childMarker)) return childWorkProvider(call);
+      if (
+        context.includes(childMarker) &&
+        (available.has("claim_completion") ||
+          available.has("record_verification_evidence"))
+      ) {
+        return childWorkProvider(call);
+      }
       return { _tag: "Text", text: "Acceptance qualification setup." };
     },
     onDaemonStdout: (line) => pushProbe(events, line),
@@ -337,7 +343,7 @@ export const ah10GenTakeoverAcceptResult = async (
     throw new Error("AH10 old AcceptResult Action intent probe was absent");
   }
   expect(oldAction.callRef).toMatch(/^call_/u);
-  expect(listWorkspaceCalls).toHaveLength(1);
+  expect(listWorkspaceCalls).toHaveLength(0);
   expect(listWorkspacesUnavailableCalls).toEqual([]);
   expect(acceptResultCalls).toHaveLength(1);
   expect(acceptResultCalls[0]?.resultRef).toMatch(/^rref_[a-f0-9]{64}$/u);
@@ -580,7 +586,7 @@ export const ah10GenTakeoverAcceptResult = async (
         (action) => action.action_kind === "list_workspaces",
       ),
     })}`,
-  ).toHaveLength(2);
+  ).toHaveLength(1);
   expect(
     parentObservations.filter(
       (observation) => observation.source_ref === observationSourceRef,

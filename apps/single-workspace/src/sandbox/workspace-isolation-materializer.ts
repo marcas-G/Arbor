@@ -33,6 +33,12 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import {
+  decodeValidUtf8,
+  isLikelyBinary,
+  mergeThreeWayText,
+  renderUnifiedDiff,
+} from "./text-diff-merge.js";
+import {
   collectFileIndex,
   computeIndexDigest,
   copyAtomicReflinkFile,
@@ -78,14 +84,6 @@ const statModeOrUndefined = (targetPath: string): number | undefined => {
   }
 };
 
-const isLikelyBinary = (bytes: Uint8Array): boolean => {
-  const sampleLength = Math.min(bytes.byteLength, 2048);
-  for (let i = 0; i < sampleLength; i += 1) {
-    if (bytes[i] === 0) return true;
-  }
-  return false;
-};
-
 const renderFileDiff = (
   relPath: string,
   beforeEntry: IndexedFileEntry | undefined,
@@ -99,33 +97,7 @@ const renderFileDiff = (
     afterEntry === undefined
       ? undefined
       : readRegularFileBytes(afterEntry.absPath);
-  if (
-    (before !== undefined && isLikelyBinary(before)) ||
-    (after !== undefined && isLikelyBinary(after))
-  ) {
-    return `Binary files a/${relPath} and b/${relPath} differ\n`;
-  }
-  const beforeLines =
-    before === undefined
-      ? []
-      : new TextDecoder().decode(before).replace(/\n$/u, "").split("\n");
-  const afterLines =
-    after === undefined
-      ? []
-      : new TextDecoder().decode(after).replace(/\n$/u, "").split("\n");
-  const headerA = before === undefined ? "/dev/null" : `a/${relPath}`;
-  const headerB = after === undefined ? "/dev/null" : `b/${relPath}`;
-  const hunkHeader = `@@ -${before === undefined ? "0,0" : `1,${beforeLines.length}`} +${after === undefined ? "0,0" : `1,${afterLines.length}`} @@`;
-  const removed = beforeLines.map((line) => `-${line}`);
-  const added = afterLines.map((line) => `+${line}`);
-  return [
-    `--- ${headerA}`,
-    `+++ ${headerB}`,
-    hunkHeader,
-    ...removed,
-    ...added,
-    "",
-  ].join("\n");
+  return renderUnifiedDiff(relPath, before, after);
 };
 
 export interface ComputedIsolatedChangeset {
@@ -300,6 +272,7 @@ export const makeProductionChangesetMergePort = (deps: {
 
       const sortedChanged = [...candidatePaths].sort();
       const conflictedPaths: string[] = [];
+      const mergedFiles = new Map<string, Uint8Array>();
       for (const relPath of sortedChanged) {
         const baseEntry = baseFiles.get(relPath);
         const childEntry = childFiles.get(relPath);
@@ -308,6 +281,37 @@ export const makeProductionChangesetMergePort = (deps: {
           !filesEqualByPath(parentEntry, baseEntry) &&
           !filesEqualByPath(parentEntry, childEntry)
         ) {
+          if (
+            baseEntry !== undefined &&
+            parentEntry !== undefined &&
+            childEntry !== undefined
+          ) {
+            const baseBytes = readRegularFileBytes(baseEntry.absPath);
+            const parentBytes = readRegularFileBytes(parentEntry.absPath);
+            const childBytes = readRegularFileBytes(childEntry.absPath);
+            if (
+              baseBytes !== undefined &&
+              parentBytes !== undefined &&
+              childBytes !== undefined &&
+              !isLikelyBinary(baseBytes) &&
+              !isLikelyBinary(parentBytes) &&
+              !isLikelyBinary(childBytes)
+            ) {
+              const baseText = decodeValidUtf8(baseBytes);
+              const parentText = decodeValidUtf8(parentBytes);
+              const childText = decodeValidUtf8(childBytes);
+              const merged =
+                baseText !== undefined &&
+                parentText !== undefined &&
+                childText !== undefined
+                  ? mergeThreeWayText(baseText, parentText, childText)
+                  : ({ _tag: "Conflict" } as const);
+              if (merged._tag === "Merged") {
+                mergedFiles.set(relPath, new TextEncoder().encode(merged.text));
+                continue;
+              }
+            }
+          }
           conflictedPaths.push(relPath);
         }
       }
@@ -340,6 +344,19 @@ export const makeProductionChangesetMergePort = (deps: {
           baselineReal !== undefined &&
           hasSymlinkSegmentUnder(baselineReal, baselineTarget)
         ) {
+          continue;
+        }
+        const mergedBytes = mergedFiles.get(relPath);
+        if (mergedBytes !== undefined) {
+          const mode =
+            childEntry?.mode ?? parentFiles.get(relPath)?.mode ?? 0o644;
+          writeAtomicBytes(parentTarget, mergedBytes, mode);
+          if (childEntry !== undefined) {
+            const childBytes = readRegularFileBytes(childEntry.absPath);
+            if (childBytes !== undefined) {
+              writeAtomicBytes(baselineTarget, childBytes, childEntry.mode);
+            }
+          }
           continue;
         }
         if (childEntry === undefined) {

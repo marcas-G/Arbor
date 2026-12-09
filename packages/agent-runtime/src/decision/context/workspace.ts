@@ -147,6 +147,35 @@ export const loadDecisionWorkspaceContext = (
       messageContextRefs.push(
         `workspace-placement:${input.execution.workspaceId}:${placement.fingerprint}`,
       );
+    } else if (
+      executionEpisode(input.execution)?._tag === "WorkEpisode" &&
+      typeof workspaces.listActiveChildren === "function" &&
+      typeof workspacePlacement.list === "function"
+    ) {
+      const activeChildren = yield* tx.transact(
+        workspaces.listActiveChildren(input.execution.workspaceId),
+      );
+      if (activeChildren.length > 0) {
+        const placement = yield* workspacePlacement.list({
+          rootWorkspaceId: input.execution.workspaceId,
+        });
+        inputItems.push({
+          _tag: "ContextUpdate",
+          sourceRef: `workspace-placement:${input.execution.workspaceId}`,
+          revision: Number(workspace.value.revision),
+          updateKind: "Full",
+          text: JSON.stringify({
+            scope: "workspace-placement",
+            current: placement.current,
+            directChildren: placement.directChildren,
+            inFlightFormations: placement.inFlightFormations,
+            nextCursor: placement.nextCursor,
+          }),
+        });
+        messageContextRefs.push(
+          `workspace-placement:${input.execution.workspaceId}:${placement.fingerprint}`,
+        );
+      }
     }
     let currentWork: Work | null = null;
     const boundWork = workEpisode(input.execution);

@@ -39,6 +39,7 @@ import {
   type VerificationInputCopy,
 } from "@arbor/sandbox-local";
 import { Effect, Option } from "effect";
+import { loadAncestorWorkspaceTreePaths } from "./dependency-overlays.js";
 
 export interface VerificationCommandEnvironmentDependencies {
   readonly transaction: TransactionPortService;
@@ -69,6 +70,7 @@ export interface PreparedVerificationCommandEnvironment {
   readonly verificationBinding?: VerificationSandboxBindingV1;
   readonly sources: ReadonlyArray<SandboxMountBinding>;
   readonly mounts: ReadonlyArray<SandboxMountBinding>;
+  readonly ancestorSourceRoots?: ReadonlyArray<string>;
   readonly inputManifestJson: string;
   readonly inputDigest: string;
   readonly inputManifestRef?: `blob:sha256:${string}`;
@@ -421,6 +423,13 @@ export const makeVerificationCommandEnvironmentPreparation = (
             host.snapshot.bundle.operatorConfig?.limitsByProfile.find(
               (entry) => entry.profile === "WorkspaceWrite",
             )?.limits;
+          const ancestorSourceRoots =
+            workspace.parentWorkspaceId !== null
+              ? yield* loadAncestorWorkspaceTreePaths(
+                  dependencies.workspaces,
+                  workspace,
+                )
+              : [];
           return {
             binding,
             sources,
@@ -433,6 +442,7 @@ export const makeVerificationCommandEnvironmentPreparation = (
             hostBuild: host.currentHost.osBuild,
             workspacePolicyRevision: workspace.workspacePolicyRevision,
             runtimeDirectory: dependencies.runtimeDirectory,
+            ...(ancestorSourceRoots.length > 0 ? { ancestorSourceRoots } : {}),
             ...(host.snapshot.bundle.operatorConfig?.environmentAllowlist ===
             undefined
               ? {}
