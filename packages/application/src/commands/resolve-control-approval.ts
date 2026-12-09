@@ -16,7 +16,7 @@ export interface ResolveControlApprovalPayload {
   readonly expectedRevision: number;
   readonly decision: "Approve" | "Reject";
   readonly reason: string | null;
-  readonly rememberForWorkspace?: boolean;
+  readonly rememberForWorkspace?: boolean | undefined;
 }
 
 export interface ResolveControlApprovalResult {

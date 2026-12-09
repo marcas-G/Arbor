@@ -102,6 +102,21 @@ export type CreateProjectPostCommitBeforeActivationQualificationProbe = (
   event: CreateProjectPostCommitBeforeActivationQualificationEvent,
 ) => Promise<void>;
 
+const extractRejectionReason = (
+  error: CommandRejection,
+): string | undefined => {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "reason" in error &&
+    typeof error.reason === "string" &&
+    error.reason.trim().length > 0
+  ) {
+    return error.reason;
+  }
+  return undefined;
+};
+
 const receiptToView = (
   receipt: CommandReceipt<unknown, CommandRejection>,
   commandType?: string,
@@ -127,11 +142,17 @@ const receiptToView = (
               })()
             : receipt.resolution.result,
       }
-    : {
-        commandId: receipt.commandId,
-        resolution: "TerminalRejected",
-        rejection: receipt.resolution.error._tag,
-      };
+    : (() => {
+        const rejectionReason = extractRejectionReason(
+          receipt.resolution.error,
+        );
+        return {
+          commandId: receipt.commandId,
+          resolution: "TerminalRejected" as const,
+          rejection: receipt.resolution.error._tag,
+          ...(rejectionReason !== undefined ? { rejectionReason } : {}),
+        };
+      })();
 
 const isActiveResourceOverlapFailure = (error: unknown): boolean => {
   if (typeof error !== "object" || error === null) return false;

@@ -97,6 +97,7 @@ function ProposalDecisionItemCard({
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [rejectionCode, setRejectionCode] = useState<string | null>(null);
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const pendingStepRef = useRef<{
     readonly outcome: "Approve" | "Reject";
     readonly commandId: string;
@@ -113,6 +114,7 @@ function ProposalDecisionItemCard({
     setSubmitting(true);
     setProblem(null);
     setRejectionCode(null);
+    setRejectionReason(null);
 
     const res = await submitCommand(
       buildEnvelope({
@@ -144,6 +146,7 @@ function ProposalDecisionItemCard({
     if (res.body.resolution !== "Committed") {
       pendingStepRef.current = null;
       setRejectionCode(res.body.rejection ?? "TerminalRejected");
+      setRejectionReason(res.body.rejectionReason ?? null);
       return;
     }
     pendingStepRef.current = null;
@@ -188,7 +191,10 @@ function ProposalDecisionItemCard({
         </div>
       </div>
       {rejectionCode === null ? null : (
-        <CommandInlineError rejection={rejectionCode} />
+        <CommandInlineError
+          rejection={rejectionCode}
+          rejectionReason={rejectionReason}
+        />
       )}
       {problem === null ? null : (
         <ProblemCard
@@ -229,6 +235,7 @@ function ApprovalItemCard({
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [rejectionCode, setRejectionCode] = useState<string | null>(null);
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
 
   const pendingStepRef = useRef<{
     readonly mode: "once" | "always" | "reject";
@@ -272,6 +279,7 @@ function ApprovalItemCard({
     setSubmitting(true);
     setProblem(null);
     setRejectionCode(null);
+    setRejectionReason(null);
 
     if (
       step.mode === "always" &&
@@ -315,6 +323,7 @@ function ApprovalItemCard({
         pendingStepRef.current = null;
         setSubmitting(false);
         setRejectionCode(grantRes.body.rejection ?? "TerminalRejected");
+        setRejectionReason(grantRes.body.rejectionReason ?? null);
         return;
       }
       pendingStepRef.current = { ...step, grantCommitted: true };
@@ -329,7 +338,8 @@ function ApprovalItemCard({
       item.kind === "executable"
         ? item.target.revision
         : item.target.approvalRevision;
-    const decision = step.mode === "reject" ? "Reject" : "Approve";
+    const decision: "Approve" | "Reject" =
+      step.mode === "reject" ? "Reject" : "Approve";
 
     const resolvePayload =
       item.kind === "executable" && step.mode === "always"
@@ -373,6 +383,7 @@ function ApprovalItemCard({
     pendingStepRef.current = null;
     if (resolveRes.body.resolution !== "Committed") {
       setRejectionCode(resolveRes.body.rejection ?? "TerminalRejected");
+      setRejectionReason(resolveRes.body.rejectionReason ?? null);
       return;
     }
     setRejectOpen(false);
@@ -626,7 +637,10 @@ function ApprovalItemCard({
       )}
 
       {rejectionCode === null ? null : (
-        <CommandInlineError rejection={rejectionCode} />
+        <CommandInlineError
+          rejection={rejectionCode}
+          rejectionReason={rejectionReason}
+        />
       )}
 
       {problem === null ? null : (

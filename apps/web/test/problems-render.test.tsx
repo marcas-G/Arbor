@@ -216,6 +216,28 @@ describe("ProblemCard treatments", () => {
       rendered.unmount();
     }
   });
+
+  it("displays safeDetails reason or detail in ForbiddenTreatment when present", () => {
+    const { rerender } = render(
+      <ProblemCard
+        problem={problem({
+          category: "forbidden",
+          safeDetails: { reason: "UnsupportedOrigin:CancelWork" },
+        })}
+      />,
+    );
+    expect(screen.getByText("UnsupportedOrigin:CancelWork")).toBeTruthy();
+
+    rerender(
+      <ProblemCard
+        problem={problem({
+          category: "forbidden",
+          safeDetails: { detail: "workspace ceiling exceeded" },
+        })}
+      />,
+    );
+    expect(screen.getByText("workspace ceiling exceeded")).toBeTruthy();
+  });
 });
 
 describe("CommandInlineError (TerminalRejected)", () => {
@@ -237,6 +259,19 @@ describe("CommandInlineError (TerminalRejected)", () => {
     expect(screen.getByText("版本冲突")).toBeTruthy();
     rerender(<CommandInlineError rejection="AuthorityDenied" />);
     expect(screen.getByText("权限不足")).toBeTruthy();
+  });
+
+  it("displays rejectionReason visibly even when rejection is AuthorityDenied", () => {
+    render(
+      <CommandInlineError
+        rejection="AuthorityDenied"
+        rejectionReason="environment recovery check failed: provider offline"
+      />,
+    );
+    expect(screen.getByText("权限不足")).toBeTruthy();
+    expect(
+      screen.getByText("environment recovery check failed: provider offline"),
+    ).toBeTruthy();
   });
 });
 

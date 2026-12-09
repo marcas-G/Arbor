@@ -4,16 +4,21 @@
  * `apps/single-workspace/src/transport/contracts.ts`; never imported from
  * there — the web app may only depend on `@arbor/api-contracts` types).
  */
-import type { HumanActionableCommand } from "./catalog.js";
+import type {
+  HumanActionableCommandPayloadMap,
+  HumanActionableCommandType,
+} from "@arbor/api-contracts";
 import { uuidv7 } from "./uuid7.js";
 
-export interface ExternalCommandEnvelope {
-  readonly commandType: string;
+export interface ExternalCommandEnvelope<
+  C extends HumanActionableCommandType = HumanActionableCommandType,
+> {
+  readonly commandType: C;
   readonly commandId: string;
   readonly projectId: string;
   readonly actor: string;
   readonly issuedAt: string;
-  readonly payload: unknown;
+  readonly payload: HumanActionableCommandPayloadMap[C];
 }
 
 /** DID Appendix A id vocabulary: `cmd_<uuid-v7>`. */
@@ -21,13 +26,13 @@ export function newCommandId(): string {
   return `cmd_${uuidv7()}`;
 }
 
-export function buildEnvelope(input: {
-  readonly commandType: HumanActionableCommand;
+export function buildEnvelope<C extends HumanActionableCommandType>(input: {
+  readonly commandType: C;
   readonly commandId: string;
   readonly projectId: string;
   readonly actor: string;
-  readonly payload: unknown;
-}): ExternalCommandEnvelope {
+  readonly payload: HumanActionableCommandPayloadMap[C];
+}): ExternalCommandEnvelope<C> {
   return {
     commandType: input.commandType,
     commandId: input.commandId,

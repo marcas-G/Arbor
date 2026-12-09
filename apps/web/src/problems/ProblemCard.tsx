@@ -138,6 +138,14 @@ function ForbiddenTreatment({
   const isLocalConfigRequired =
     problem.code === "local-configuration-required" ||
     problem.code === "model-setup/local-configuration-required";
+  const diagnosticReason =
+    typeof problem.safeDetails?.reason === "string" &&
+    problem.safeDetails.reason.trim().length > 0
+      ? problem.safeDetails.reason.trim()
+      : typeof problem.safeDetails?.detail === "string" &&
+          problem.safeDetails.detail.trim().length > 0
+        ? problem.safeDetails.detail.trim()
+        : null;
   return (
     <div
       className={cn(
@@ -159,6 +167,11 @@ function ForbiddenTreatment({
           ? t("settings.modelServices.gate.localConfigurationRequired")
           : t("problems.forbidden.description")}
       </p>
+      {!isLocalConfigRequired && diagnosticReason !== null ? (
+        <p className="m-0 font-mono text-caption text-foreground">
+          {diagnosticReason}
+        </p>
+      ) : null}
       {safetyFooter}
     </div>
   );

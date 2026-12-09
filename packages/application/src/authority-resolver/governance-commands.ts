@@ -214,6 +214,8 @@ const resolveWorkAndToolGovernanceCommand = (
   input: AuthorityDecisionInput,
   commandType:
     | "SteerWork"
+    | "CancelWork"
+    | "RetryWorkExecution"
     | "AcceptWorkOutcome"
     | "RegisterProjectTool"
     | "RevokePermission",
@@ -247,6 +249,60 @@ const resolveWorkAndToolGovernanceCommand = (
         projectId,
         targetWorkspaceId: steerWorkspaceId,
         workId: steerWorkId,
+      });
+    }
+    case "CancelWork": {
+      const cancelWorkspaceId = payloadString(
+        payload,
+        "workspaceId",
+      ) as WorkspaceId | null;
+      const cancelWorkId = payloadString(payload, "workId") as WorkId | null;
+      const error = guarded("CancelWork", cancelWorkspaceId);
+      if (
+        error !== null ||
+        cancelWorkspaceId === null ||
+        cancelWorkId === null
+      ) {
+        return Effect.fail(error ?? denyCommand(input, "CancelWork", "Denied"));
+      }
+      return Effect.succeed({
+        _tag: "CancelWorkAuthority",
+        principal,
+        commandId,
+        semanticRequestFingerprint,
+        projectId,
+        targetWorkspaceId: cancelWorkspaceId,
+        workId: cancelWorkId,
+      });
+    }
+    case "RetryWorkExecution": {
+      if (input.submissionContext._tag !== "External") {
+        return Effect.fail({
+          _tag: "UnsupportedOrigin",
+          submissionOrigin: input.submissionContext._tag,
+          commandType,
+        });
+      }
+      const retryWorkspaceId = payloadString(
+        payload,
+        "workspaceId",
+      ) as WorkspaceId | null;
+      const retryWorkId = payloadString(payload, "workId") as WorkId | null;
+      if (
+        !isAuthenticatedHuman(input) ||
+        retryWorkspaceId === null ||
+        retryWorkId === null
+      ) {
+        return Effect.fail(denyCommand(input, "RetryWorkExecution", "Denied"));
+      }
+      return Effect.succeed({
+        _tag: "SteerWorkAuthority",
+        principal,
+        commandId,
+        semanticRequestFingerprint,
+        projectId,
+        targetWorkspaceId: retryWorkspaceId,
+        workId: retryWorkId,
       });
     }
     case "AcceptWorkOutcome": {
@@ -582,6 +638,8 @@ export const governanceCommandFact = (
       });
     }
     case "SteerWork":
+    case "CancelWork":
+    case "RetryWorkExecution":
     case "AcceptWorkOutcome":
     case "RegisterProjectTool":
     case "RevokePermission":

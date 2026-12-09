@@ -7,6 +7,7 @@ const IDLE_DIRECT_STATE: CommandSubmissionState = {
   phase: "idle",
   problem: null,
   rejection: null,
+  rejectionReason: null,
   receipt: null,
   abandonedNotice: null,
 };
@@ -70,6 +71,7 @@ export function useDirectCommandSubmit(options: {
       ...IDLE_DIRECT_STATE,
       phase: "terminal-rejected",
       rejection: res.body.rejection ?? "TerminalRejected",
+      rejectionReason: res.body.rejectionReason ?? null,
     });
   };
 

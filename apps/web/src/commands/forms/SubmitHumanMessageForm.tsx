@@ -54,8 +54,11 @@ import {
   composeHumanMessageBody,
   getWorkspacePromptHistory,
   pushWorkspacePromptHistory,
+  type QueuedComposerMessage,
   readWorkspaceDraft,
+  readWorkspaceQueuedMessages,
   writeWorkspaceDraft,
+  writeWorkspaceQueuedMessages,
 } from "./composerDraftAndBody.js";
 import { useComposerAttachments } from "./useComposerAttachments.js";
 import {
@@ -187,14 +190,25 @@ export function SubmitHumanMessageForm({
   });
 
   const [commandBanner, setCommandBanner] = useState<string | null>(null);
-  const [queuedMessages, setQueuedMessages] = useState<
-    ReadonlyArray<{
-      readonly id: string;
-      readonly text: string;
-      readonly attachments: ReadonlyArray<ComposerAttachmentItem>;
-      readonly mentions: ReadonlyArray<WorkspaceContextMention>;
-    }>
-  >([]);
+  const [queuedMessages, setQueuedMessagesState] = useState<
+    ReadonlyArray<QueuedComposerMessage>
+  >(() => readWorkspaceQueuedMessages(targetWorkspaceId));
+  const setQueuedMessages = useCallback(
+    (
+      updater:
+        | ReadonlyArray<QueuedComposerMessage>
+        | ((
+            prev: ReadonlyArray<QueuedComposerMessage>,
+          ) => ReadonlyArray<QueuedComposerMessage>),
+    ) => {
+      setQueuedMessagesState((prev) => {
+        const next = typeof updater === "function" ? updater(prev) : updater;
+        writeWorkspaceQueuedMessages(targetWorkspaceId, next);
+        return next;
+      });
+    },
+    [targetWorkspaceId],
+  );
   const [effort, setEffort] = useState<ReasoningEffortLevel>("medium");
   const [activeIndex, setActiveIndex] = useState(0);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
@@ -215,7 +229,7 @@ export function SubmitHumanMessageForm({
     const saved = readWorkspaceDraft(targetWorkspaceId);
     reset({ bodyRef: saved });
     setHistoryCursor(null);
-    setQueuedMessages([]);
+    setQueuedMessagesState(readWorkspaceQueuedMessages(targetWorkspaceId));
     setSelectedMentions([]);
     setAttachments([]);
     clearUploadError();
@@ -462,7 +476,13 @@ export function SubmitHumanMessageForm({
       attachments: next.attachments,
       mentions: next.mentions,
     });
-  }, [isResponseRunning, isLocked, queuedMessages, submitFinalText]);
+  }, [
+    isResponseRunning,
+    isLocked,
+    queuedMessages,
+    setQueuedMessages,
+    submitFinalText,
+  ]);
 
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();

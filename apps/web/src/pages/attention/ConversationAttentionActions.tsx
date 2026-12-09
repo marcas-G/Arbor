@@ -1,9 +1,9 @@
 import type { ConversationAttentionView } from "@arbor/api-contracts";
+import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { Button } from "../../components/Button.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
-import { ProblemCard } from "../../problems/ProblemCard.js";
 
 export function ConversationAttentionActions({
   conversationAttention,
@@ -58,23 +58,17 @@ export function ConversationAttentionActions({
           </Button>
         ) : null}
       </div>
-      {state.problem !== null ? (
-        <ProblemCard
-          problem={state.problem}
-          onRetry={
-            state.phase === "retry-locked"
-              ? () => {
-                  void retryPending();
-                }
-              : undefined
-          }
-          onAbandon={
-            state.phase === "retry-locked"
-              ? () => {
-                  abandonAndUnlock();
-                }
-              : undefined
-          }
+      {state.problem !== null ||
+      state.rejection !== null ||
+      state.abandonedNotice !== null ? (
+        <FormFeedback
+          state={state}
+          onRetry={() => {
+            void retryPending();
+          }}
+          onAbandon={() => {
+            abandonAndUnlock();
+          }}
         />
       ) : null}
     </div>

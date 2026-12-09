@@ -5,7 +5,7 @@
  * `transport/unavailable` Problem (category `unavailable`, retryable — retry
  * MUST reuse the same commandId, owned by the form state, not this module).
  */
-import type { Problem } from "@arbor/api-contracts";
+import type { CommandReceiptView, Problem } from "@arbor/api-contracts";
 import {
   detectConfigurationRequiredReason,
   recordModelConfigStatus,
@@ -14,12 +14,7 @@ import { enMessages } from "../i18n/locales/en/index.js";
 import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
 import type { ExternalCommandEnvelope } from "./envelope.js";
 
-export interface CommandReceiptView {
-  readonly commandId: string;
-  readonly resolution: "Committed" | "TerminalRejected";
-  readonly result?: unknown;
-  readonly rejection?: string;
-}
+export type { CommandReceiptView };
 
 export type TransportResponse<A> =
   | { readonly ok: true; readonly status: number; readonly body: A }

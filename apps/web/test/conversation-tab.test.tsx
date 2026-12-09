@@ -610,4 +610,88 @@ describe("conversation tab", () => {
     expect(screen.getByRole("status")).toBeTruthy();
     expect(screen.getByText("紧急停止执行")).toBeTruthy();
   });
+
+  it("composer Stop submits StopExecution for Running and CancelConversationResponse for Queued", async () => {
+    const runningHarness = installFetch({
+      tree: rootTree,
+      transcriptResponses: [
+        () =>
+          okValue({
+            entries: [
+              {
+                kind: "HumanConversationTurn",
+                messageId: "msg_running_1",
+                body: "执行中的消息",
+                occurredAt: "2026-09-23T10:00:00.000Z",
+                responseStatus: {
+                  state: "Running",
+                  revision: 1,
+                  executionId: "exe_running_1",
+                  attemptNo: 0,
+                },
+              },
+            ],
+          } satisfies TranscriptRes),
+      ],
+    });
+    const first = renderConversation();
+    await waitFor(() => expect(screen.getByText("执行中的消息")).toBeTruthy());
+    const runningForm = screen
+      .getByLabelText(/消息/)
+      .closest("form") as HTMLElement;
+    const runningStop = Array.from(runningForm.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("停止"),
+    );
+    expect(runningStop).toBeTruthy();
+    fireEvent.click(runningStop as HTMLElement);
+    await waitFor(() => expect(runningHarness.commandCalls).toHaveLength(1));
+    expect(runningHarness.commandCalls[0]).toMatchObject({
+      commandType: "StopExecution",
+      payload: { executionId: "exe_running_1" },
+    });
+    expect(
+      Object.keys(
+        runningHarness.commandCalls[0]?.payload as Record<string, unknown>,
+      ),
+    ).toEqual(["executionId"]);
+    first.unmount();
+
+    const queuedHarness = installFetch({
+      tree: rootTree,
+      transcriptResponses: [
+        () =>
+          okValue({
+            entries: [
+              {
+                kind: "HumanConversationTurn",
+                messageId: "msg_queued_1",
+                body: "排队等待的消息",
+                occurredAt: "2026-09-23T10:01:00.000Z",
+                responseStatus: {
+                  state: "Queued",
+                  revision: 2,
+                },
+              },
+            ],
+          } satisfies TranscriptRes),
+      ],
+    });
+    renderConversation();
+    await waitFor(() =>
+      expect(screen.getByText("排队等待的消息")).toBeTruthy(),
+    );
+    const queuedForm = screen
+      .getByLabelText(/消息/)
+      .closest("form") as HTMLElement;
+    const queuedStop = Array.from(queuedForm.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("停止"),
+    );
+    expect(queuedStop).toBeTruthy();
+    fireEvent.click(queuedStop as HTMLElement);
+    await waitFor(() => expect(queuedHarness.commandCalls).toHaveLength(1));
+    expect(queuedHarness.commandCalls[0]).toMatchObject({
+      commandType: "CancelConversationResponse",
+      payload: { messageId: "msg_queued_1", expectedJobRevision: 2 },
+    });
+  });
 });

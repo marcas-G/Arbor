@@ -108,7 +108,7 @@ export function WorkspaceSandboxAuthorizationForm({
       return;
     }
     const networkPolicy = {
-      version: 1,
+      version: 1 as const,
       mode: candidate.networkMode,
       destinations,
     };

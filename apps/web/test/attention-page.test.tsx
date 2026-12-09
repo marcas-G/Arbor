@@ -625,4 +625,72 @@ describe("W-06 关注事项页（只读）", () => {
       },
     });
   });
+
+  it("renders TerminalRejected and rejectionReason from ConversationAttentionActions", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/views/responsibility-tree") {
+          return new Response(okBody(treeWsFixture), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (url === "/commands") {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                commandId: "cmd_conv_rejected",
+                resolution: "TerminalRejected",
+                rejection: "AuthorityDenied",
+                rejectionReason: "conversation job already cancelled",
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(
+          okBody({
+            rows: [
+              {
+                source: "ConversationNeedsAttention",
+                severity: "ActionRequired",
+                targetWorkspaceId: "ws_root",
+                dedupKey: "conversation:msg_conv_2",
+                summaryRef: "conversation-needs-attention",
+                occurredAt: "2026-10-12T00:00:00.000Z",
+                conversationAttention: {
+                  messageId: "msg_conv_2",
+                  jobRevision: 4,
+                  attentionReason: "RetryBudgetExhausted",
+                  canResume: true,
+                  canCancel: true,
+                },
+                availableActions: [
+                  "ResumeConversationResponse",
+                  "CancelConversationResponse",
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    renderAttention();
+    const inspection = await screen.findByLabelText("关注事项检查面板");
+    await user.click(
+      within(inspection).getByRole("button", { name: "继续回复" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(inspection).getByText("conversation job already cancelled"),
+      ).toBeTruthy(),
+    );
+  });
 });
