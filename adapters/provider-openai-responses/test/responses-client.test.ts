@@ -748,4 +748,50 @@ describe("OpenAI Responses adapter", () => {
       finishReason: "ToolCall",
     });
   });
+
+  it("forwards promptCacheKey as prompt_cache_key and places TurnDynamic untrusted rules at input tail", () => {
+    const req: PortableModelRequestV2 = {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "gpt-5",
+      instructions: [
+        {
+          slotId: "runtime-safety",
+          authorityRole: "A0",
+          text: "Be precise.",
+          trust: "CanonicalInstruction",
+          cacheClass: "Stable",
+        },
+        {
+          slotId: "project-instruction",
+          authorityRole: "A5",
+          text: "Global AGENTS rule",
+          trust: "ImportedArtifact",
+          cacheClass: "SemiStable",
+        },
+        {
+          slotId: "project-instruction",
+          authorityRole: "A5",
+          text: "Dynamic path rule",
+          trust: "ImportedArtifact",
+          cacheClass: "TurnDynamic",
+        },
+      ],
+      inputItems: [{ _tag: "Message", role: "user", text: "Edit file" }],
+      toolDefinitions: baseRequest.toolDefinitions,
+      outputContractRef: "agent-directive-v1",
+      budget: { maxOutputTokens: 256 },
+      cacheHints: [],
+      promptCacheKey: "arbor:ses_test:e0",
+    };
+
+    const body = openAIResponsesRequestBody("gpt-5", req) as {
+      prompt_cache_key?: string;
+      input?: Array<{ role?: string; content?: string }>;
+    };
+    expect(body.prompt_cache_key).toBe("arbor:ses_test:e0");
+    expect(body.input?.[0]?.content).toContain("Global AGENTS rule");
+    expect(body.input?.[0]?.content).not.toContain("Dynamic path rule");
+    expect(body.input?.at(-1)?.content).toContain("Dynamic path rule");
+  });
 });

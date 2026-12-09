@@ -49,10 +49,17 @@ export interface ModelDecisionOptions {
   readonly loadProjectInstructions?: (
     workspaceId: Execution["workspaceId"],
   ) => Effect.Effect<ReadonlyArray<ProjectInstructionDocument>>;
-  /** Optional loader for concise workspace tree / git branch snapshot at A5 (`Soft`). */
+  /** Optional loader for concise workspace tree / git branch snapshot pinned
+   * once per execution at A4 (`SemiStable`) to preserve prefix caches. */
   readonly loadWorkspaceEnvironmentContext?: (
     workspaceId: Execution["workspaceId"],
   ) => Effect.Effect<string | undefined>;
+  /** Optional resolver indicating whether Workspace outbound network is
+   * enabled (unlocks `fetch`/`websearch` in RootConversation). */
+  readonly resolveWorkspaceNetworkEnabled?: (
+    projectId: Execution["projectId"],
+    workspaceId: Execution["workspaceId"],
+  ) => Effect.Effect<boolean>;
   /** Optional role-based model routing resolver (`Planning`, `Execution`,
    * `Subagent`, `Compaction`, `IndependentVerifier`). */
   readonly resolveModelForRole?: (
@@ -111,6 +118,7 @@ export interface ModelDecisionDependencies {
     readonly calibrationFactor?: number;
   };
   readonly maxTurns?: number;
+  readonly pinnedWorkspaceSnapshot?: string;
   readonly repeatedActionWarning?: {
     readonly actionName: string;
     readonly count: number;

@@ -493,9 +493,9 @@ const ROLE_PROGRAM_FAMILIES: Readonly<
 > = {
   Verifier: ["p8-verification"],
   RootConversation: ["p6-formation", "p6-human-steer"],
-  WorkspaceWork: ["p6-communication", "p6-human-steer"],
-  WorkspaceInput: ["p6-communication"],
-  ExecutionBoundSpecialist: ["p8-query-inspection"],
+  WorkspaceWork: ["p6-formation", "p6-human-steer"],
+  WorkspaceInput: [],
+  ExecutionBoundSpecialist: [],
 };
 
 const loadedProgramCache = new Map<ProgramFamilyId, LoadedProgram | null>();

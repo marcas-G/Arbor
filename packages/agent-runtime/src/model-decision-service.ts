@@ -231,6 +231,8 @@ export const ModelDecisionServiceLive = (
               providerObservedTokens?: number;
               calibrationFactor: number;
             } = { calibrationFactor: 1 };
+            let snapshotLoaded = false;
+            let pinnedWorkspaceSnapshot: string | undefined;
             const decide = (
               cursor: ModelDecisionCursor,
             ): Effect.Effect<ModelDecisionOutcome, ExecutionDriverError> =>
@@ -249,6 +251,17 @@ export const ModelDecisionServiceLive = (
                   Effect.gen(function* () {
                     const resolvedOptions =
                       typeof options === "function" ? options() : options;
+                    if (
+                      !snapshotLoaded &&
+                      resolvedOptions.loadWorkspaceEnvironmentContext !==
+                        undefined
+                    ) {
+                      snapshotLoaded = true;
+                      pinnedWorkspaceSnapshot =
+                        yield* resolvedOptions.loadWorkspaceEnvironmentContext(
+                          input.execution.workspaceId,
+                        );
+                    }
                     const outcome = yield* runModelDecision(
                       {
                         input: {
@@ -271,6 +284,9 @@ export const ModelDecisionServiceLive = (
                           ? { journal: journal.value }
                           : {}),
                         budgetCalibration,
+                        ...(pinnedWorkspaceSnapshot !== undefined
+                          ? { pinnedWorkspaceSnapshot }
+                          : {}),
                         ...(cursor.maxTurns !== undefined
                           ? { maxTurns: cursor.maxTurns }
                           : {}),

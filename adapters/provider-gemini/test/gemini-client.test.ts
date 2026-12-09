@@ -719,4 +719,53 @@ describe("provider-gemini adapter & endpoint normalization", () => {
       GeminiSdkError,
     );
   });
+
+  it("places SemiStable untrusted rules at contents head and TurnDynamic untrusted rules at contents tail", () => {
+    const req: PortableModelRequestV2 = {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "gemini-2.5-pro",
+      instructions: [
+        {
+          slotId: "runtime-safety",
+          authorityRole: "A0",
+          text: "Be precise.",
+          trust: "CanonicalInstruction",
+          cacheClass: "Stable",
+        },
+        {
+          slotId: "project-instruction",
+          authorityRole: "A5",
+          text: "Global doc rule",
+          trust: "ImportedArtifact",
+          cacheClass: "SemiStable",
+        },
+        {
+          slotId: "project-instruction",
+          authorityRole: "A5",
+          text: "Scoped path rule",
+          trust: "ImportedArtifact",
+          cacheClass: "TurnDynamic",
+        },
+      ],
+      inputItems: [{ _tag: "Message", role: "user", text: "Check file" }],
+      toolDefinitions: baseRequest.toolDefinitions,
+      outputContractRef: "agent-directive-v1",
+      budget: { maxOutputTokens: 128 },
+      cacheHints: [],
+    };
+    const body = geminiRequestBody("gemini-2.5-pro", req) as {
+      contents?: Array<{ role: string; parts: Array<{ text?: string }> }>;
+    };
+    expect(body.contents?.[0]?.parts[0]?.text).toContain("Global doc rule");
+    expect(body.contents?.[0]?.parts[0]?.text).not.toContain(
+      "Scoped path rule",
+    );
+    expect(
+      body.contents
+        ?.at(-1)
+        ?.parts.map((p) => p.text ?? "")
+        .join("\n"),
+    ).toContain("Scoped path rule");
+  });
 });

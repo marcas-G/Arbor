@@ -35,6 +35,7 @@ import { runCompaction } from "../../compaction-coordinator.js";
 import {
   GENERIC_INSTRUCTION_ASSETS,
   instructionAssetFragment,
+  workCodingCraftFragmentsFor,
   workExecutionLoopFragmentsFor,
 } from "../../prompt-assets.js";
 import { loadRolePromptProgramFragments } from "../../prompt-programs.js";
@@ -50,12 +51,41 @@ import {
   type CompactionWorkPinning,
 } from "./instructions.js";
 import {
-  buildRepeatedActionWarningFragment,
-  buildTurnBudgetWarningFragment,
+  buildTurnDynamicReminderText,
   buildWorkspaceSnapshotFragment,
   extractActivePathsForTurn,
   routingRoleForTurn,
 } from "./turn-context-helpers.js";
+
+const hasActiveChildrenFromPlacement = (
+  workspaceId: Workspace["workspaceId"],
+  inputItems: ReadonlyArray<PortableInputItem>,
+): boolean => {
+  const targetSource = `workspace-placement:${workspaceId}`;
+  for (const item of inputItems) {
+    if (item._tag !== "ContextUpdate" || item.sourceRef !== targetSource) {
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(item.text) as {
+        readonly directChildren?: ReadonlyArray<unknown>;
+        readonly inFlightFormations?: ReadonlyArray<unknown>;
+      };
+      if (
+        Array.isArray(parsed.directChildren) &&
+        Array.isArray(parsed.inFlightFormations)
+      ) {
+        return (
+          parsed.directChildren.length > 0 ||
+          parsed.inFlightFormations.length > 0
+        );
+      }
+    } catch {
+      return true;
+    }
+  }
+  return true;
+};
 
 type PreparationDependencies = Pick<
   ModelDecisionDependencies,
@@ -69,6 +99,7 @@ type PreparationDependencies = Pick<
   | "options"
   | "budgetCalibration"
   | "maxTurns"
+  | "pinnedWorkspaceSnapshot"
   | "repeatedActionWarning"
   | "now"
   | "conversationCheckpoints"
@@ -195,14 +226,32 @@ export const prepareTurnForDecision = (
       proposeSettlement,
     });
     if (resumed._tag !== "Proceed") return resumed;
+    const networkEnabled =
+      options.resolveWorkspaceNetworkEnabled !== undefined
+        ? yield* options.resolveWorkspaceNetworkEnabled(
+            input.execution.projectId,
+            input.execution.workspaceId,
+          )
+        : false;
+    const isRootWorkspace = workspace.value.parentWorkspaceId === null;
+    const hasActiveChildren = hasActiveChildrenFromPlacement(
+      input.execution.workspaceId,
+      inputItems,
+    );
     const turnProfile = yield* turnProfileResolver.resolve({
       execution: input.execution,
       conversation: conversationExecution && conversationMessages.length > 0,
+      networkEnabled,
+      isRootWorkspace,
+      hasActiveChildren,
       ...(phase.effectivePermissionMode === undefined
         ? {}
         : { permissionMode: phase.effectivePermissionMode }),
     });
     const workExecutionLoopFragments = workExecutionLoopFragmentsFor(
+      turnProfile.purpose,
+    );
+    const workCodingCraftFragments = workCodingCraftFragmentsFor(
       turnProfile.purpose,
     );
     instructionContents.set(
@@ -213,6 +262,12 @@ export const prepareTurnForDecision = (
       instructionContents.set(
         workExecutionLoopAsset.contentRef,
         workExecutionLoopAsset.text,
+      );
+    }
+    if (workCodingCraftFragments.length > 0) {
+      instructionContents.set(
+        GENERIC_INSTRUCTION_ASSETS.codingCraft.contentRef,
+        GENERIC_INSTRUCTION_ASSETS.codingCraft.text,
       );
     }
     const extraProtocolFragments: InstructionFragment[] = [];
@@ -242,11 +297,13 @@ export const prepareTurnForDecision = (
       instructionContents.set(ref, text);
     }
     const loadWorkspaceSnapshot =
-      capability.contextWindow - capability.outputCeiling >= 3000 &&
-      options.loadWorkspaceEnvironmentContext !== undefined
-        ? yield* options.loadWorkspaceEnvironmentContext(
-            input.execution.workspaceId,
-          )
+      capability.contextWindow - capability.outputCeiling >= 3000
+        ? (dependencies.pinnedWorkspaceSnapshot ??
+          (options.loadWorkspaceEnvironmentContext !== undefined
+            ? yield* options.loadWorkspaceEnvironmentContext(
+                input.execution.workspaceId,
+              )
+            : undefined))
         : undefined;
     const snapshotSpec =
       loadWorkspaceSnapshot !== undefined
@@ -256,25 +313,28 @@ export const prepareTurnForDecision = (
       extraProtocolFragments.push(snapshotSpec.fragment);
       instructionContents.set(snapshotSpec.contentRef, snapshotSpec.text);
     }
-    const turnBudgetWarning =
-      dependencies.maxTurns !== undefined
-        ? buildTurnBudgetWarningFragment(turn, dependencies.maxTurns)
-        : undefined;
-    if (turnBudgetWarning !== undefined) {
-      extraProtocolFragments.push(turnBudgetWarning.fragment);
-      instructionContents.set(
-        turnBudgetWarning.contentRef,
-        turnBudgetWarning.text,
-      );
-    }
-    const repeatWarning =
-      dependencies.repeatedActionWarning !== undefined
-        ? buildRepeatedActionWarningFragment(dependencies.repeatedActionWarning)
-        : undefined;
-    if (repeatWarning !== undefined) {
-      extraProtocolFragments.push(repeatWarning.fragment);
-      instructionContents.set(repeatWarning.contentRef, repeatWarning.text);
-    }
+    const dynamicReminderText = buildTurnDynamicReminderText({
+      turn,
+      ...(dependencies.maxTurns !== undefined
+        ? { maxTurns: dependencies.maxTurns }
+        : {}),
+      ...(dependencies.repeatedActionWarning !== undefined
+        ? { repeatedActionWarning: dependencies.repeatedActionWarning }
+        : {}),
+    });
+    const effectiveInputItems =
+      dynamicReminderText !== undefined
+        ? [
+            ...inputItems,
+            {
+              _tag: "ContextUpdate" as const,
+              sourceRef: "turn-dynamic-reminders",
+              revision: turn,
+              updateKind: "Replace" as const,
+              text: dynamicReminderText,
+            },
+          ]
+        : inputItems;
     const activePaths = extractActivePathsForTurn(inputItems);
     const routingRole = routingRoleForTurn(
       turnProfile.purpose,
@@ -312,6 +372,7 @@ export const prepareTurnForDecision = (
           runtimeSafetyFragment,
           ...workContext.fragments,
           ...workExecutionLoopFragments,
+          ...workCodingCraftFragments,
           ...rolePromptPrograms.fragments,
           ...extraProtocolFragments,
           ...conversationActionFragments,
@@ -340,7 +401,9 @@ export const prepareTurnForDecision = (
           : {}),
         instructionContents,
         stepContext,
-        ...(inputItems.length > 0 ? { inputItems } : {}),
+        ...(effectiveInputItems.length > 0
+          ? { inputItems: effectiveInputItems }
+          : {}),
         ...(messageContextRefs.length > 0 ? { messageContextRefs } : {}),
         ...(options.providerRef !== undefined
           ? { providerRef: options.providerRef }

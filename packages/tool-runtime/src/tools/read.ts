@@ -336,26 +336,18 @@ export const readExecutor: ToolExecutor = {
             settlement: { _tag: "Success" },
             observation: boundedJsonObservation(
               (budget) => {
-                const half = Math.floor(budget / 2);
-                const boundedText = truncateHeadTail(slice, half, {
+                const boundedNumbered = truncateHeadTail(numberedText, budget, {
                   headRatio: 0.5,
                 });
-                const boundedNumbered = truncateHeadTail(
-                  numberedText,
-                  budget - half,
-                  { headRatio: 0.5 },
-                );
-                const truncated =
-                  sliceTruncated ||
-                  boundedText.truncated ||
-                  boundedNumbered.truncated;
+                const truncated = sliceTruncated || boundedNumbered.truncated;
                 const headLines =
-                  boundedText.headChars > 0
-                    ? slice.slice(0, boundedText.headChars).split(/\r?\n/u)
-                        .length
+                  boundedNumbered.headChars > 0
+                    ? numberedText
+                        .slice(0, boundedNumbered.headChars)
+                        .split(/\r?\n/u).length
                     : 1;
                 const resumeLine = lineMode
-                  ? boundedText.truncated || boundedNumbered.truncated
+                  ? boundedNumbered.truncated
                     ? Math.min(totalLines, startLine + headLines)
                     : nextLine
                   : undefined;
@@ -365,13 +357,12 @@ export const readExecutor: ToolExecutor = {
                     (truncated
                       ? Math.min(
                           content.length,
-                          offset + Math.max(1, boundedText.headChars),
+                          offset + Math.max(1, boundedNumbered.headChars),
                         )
                       : undefined));
                 const hintNextLine = Math.min(totalLines, endLine + 1);
                 return {
                   value: {
-                    text: boundedText.text,
                     numberedText: boundedNumbered.text,
                     startLine,
                     endLine,

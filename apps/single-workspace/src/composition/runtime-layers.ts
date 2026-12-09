@@ -107,6 +107,7 @@ import type {
 import {
   buildRuntimeModelDecisionLoaders,
   makeWireModelNameResolver,
+  makeWorkspaceNetworkEnabledResolver,
   makeWorkspaceRootResolver,
 } from "./runtime-model-options.js";
 
@@ -448,10 +449,13 @@ export const assembleDaemonAndTransportLayers = (params: {
         const authorizer = yield* ControlActionAuthorizer;
         const tx = yield* TransactionPort;
         const workspaceRepo = yield* WorkspaceRepository;
+        const authorizations = yield* WorkspaceSandboxAuthorizationStore;
         const resolveWorkspaceRootForId = makeWorkspaceRootResolver(
           tx,
           workspaceRepo,
         );
+        const resolveWorkspaceNetworkEnabled =
+          makeWorkspaceNetworkEnabledResolver(tx, authorizations);
         const loaders = buildRuntimeModelDecisionLoaders({
           config,
           hostConfigDir,
@@ -507,6 +511,7 @@ export const assembleDaemonAndTransportLayers = (params: {
             loadProjectInstructions: loaders.loadProjectInstructions,
             loadWorkspaceEnvironmentContext:
               loaders.loadWorkspaceEnvironmentContext,
+            resolveWorkspaceNetworkEnabled,
             loadWorkspaceSessionAction: loaders.loadWorkspaceSessionAction,
             ...(loaders.resolveModelForRole !== undefined
               ? { resolveModelForRole: loaders.resolveModelForRole }

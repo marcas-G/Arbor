@@ -185,6 +185,14 @@ describe("Wave 1B — multimodal AttachmentRef expansion, budgeting, and compact
       base64Data: pngBytes.toString("base64"),
     });
     expect(expanded.compressibleHistoryIndexes).toEqual([0, 2]);
+    expect(
+      (expanded.inputItems[0] as { outputText?: string } | undefined)
+        ?.outputText,
+    ).not.toContain("base64Data");
+    expect(
+      (expanded.inputItems[0] as { outputText?: string } | undefined)
+        ?.outputText,
+    ).toContain('"attachedAsMultimodal":true');
   });
 
   it("budgets native images cleanly and strips base64Data during compaction", () => {

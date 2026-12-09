@@ -29,6 +29,11 @@ export interface ResolvedInstructionSet {
 
 const rank = (role: AuthorityRole): number => Number(role.slice(1));
 
+const cacheClassRank = (
+  cacheClass: InstructionFragment["cacheClass"],
+): number =>
+  cacheClass === "Stable" ? 0 : cacheClass === "SemiStable" ? 1 : 2;
+
 const isHard = (fragment: InstructionFragment): boolean =>
   fragment.strength === "Hard";
 
@@ -109,6 +114,7 @@ export const resolveInstructions = (
 
   const ordered = kept.sort(
     (a, b) =>
+      cacheClassRank(a.cacheClass) - cacheClassRank(b.cacheClass) ||
       rank(a.authorityRole) - rank(b.authorityRole) ||
       a.scope.localeCompare(b.scope) ||
       a.identity.localeCompare(b.identity),
