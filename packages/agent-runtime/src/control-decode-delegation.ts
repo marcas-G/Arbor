@@ -124,3 +124,46 @@ export const decodeSpawnSpecialistControl = (
       },
     };
   });
+
+export const decodeSpawnAgentControl = (
+  invocation: ToolInvocation,
+  object: Record<string, unknown>,
+): Effect.Effect<ControlToolInvocation, ControlToolDecodeError> =>
+  Effect.gen(function* () {
+    if (
+      !hasOnlyControlFields(object, [
+        "mission",
+        "agentProfile",
+        "constraints",
+      ]) ||
+      typeof object.mission !== "string" ||
+      object.mission.trim().length === 0 ||
+      (object.agentProfile !== undefined &&
+        (typeof object.agentProfile !== "string" ||
+          object.agentProfile.trim().length === 0))
+    ) {
+      return yield* invalidControlArguments(
+        invocation.toolName,
+        "spawn_agent requires non-empty mission and optional non-empty agentProfile/constraints",
+      );
+    }
+    const constraints =
+      object.constraints === undefined ? [] : stringList(object.constraints);
+    if (constraints === null) {
+      return yield* invalidControlArguments(
+        invocation.toolName,
+        "constraints must be a string array",
+      );
+    }
+    return {
+      invocation,
+      action: {
+        _tag: "SpawnReadOnlySubagent",
+        mission: object.mission.trim(),
+        ...(typeof object.agentProfile === "string"
+          ? { agentProfile: object.agentProfile.trim() }
+          : {}),
+        constraints,
+      },
+    };
+  });

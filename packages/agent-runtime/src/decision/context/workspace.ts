@@ -1,7 +1,12 @@
 import {
+  DEFAULT_WORKSPACE_PERMISSION_MODE,
   executionEpisode,
+  resolveEffectiveWorkspacePermissionMode,
   type Work,
   type Workspace,
+  type WorkspaceId,
+  type WorkspacePermissionLineageEntry,
+  type WorkspacePermissionMode,
   workEpisode,
 } from "@arbor/domain";
 import {
@@ -10,6 +15,7 @@ import {
   type PortableInputItem,
   VerificationRepository,
   WorkspaceKnowledgePort,
+  WorkspacePermissionStore,
   WorkspacePlacementPort,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
@@ -33,6 +39,7 @@ export const loadDecisionWorkspaceContext = (
     readonly inputItems: PortableInputItem[];
     readonly messageContextRefs: string[];
     readonly localPlanScope: boolean;
+    readonly effectivePermissionMode: WorkspacePermissionMode;
   },
   DecisionWorkspaceContextError,
   LocalPlanStore | WorkspaceKnowledgePort | WorkspacePlacementPort
@@ -45,6 +52,9 @@ export const loadDecisionWorkspaceContext = (
     const workspaceKnowledge = yield* WorkspaceKnowledgePort;
     const workspacePlacement = yield* WorkspacePlacementPort;
     const localPlans = yield* LocalPlanStore;
+    const workspacePermissions = yield* Effect.serviceOption(
+      WorkspacePermissionStore,
+    );
     const inputItems: PortableInputItem[] = [];
     const messageContextRefs: string[] = [];
     let localPlanScope = false;
@@ -56,6 +66,45 @@ export const loadDecisionWorkspaceContext = (
         _tag: "WorkspaceContextMissing",
         workspaceId: input.execution.workspaceId,
       });
+    }
+    let effectivePermissionMode: WorkspacePermissionMode =
+      DEFAULT_WORKSPACE_PERMISSION_MODE;
+    if (Option.isSome(workspacePermissions)) {
+      const store = workspacePermissions.value;
+      effectivePermissionMode = yield* tx.transact(
+        Effect.gen(function* () {
+          const modes = yield* store.listModesByProject(
+            input.execution.projectId,
+          );
+          const modeMap = new Map(modes.map((m) => [m.workspaceId, m.mode]));
+          const lineage: Array<WorkspacePermissionLineageEntry> = [];
+          const visited = new Set<WorkspaceId>();
+          let cursor: WorkspaceId | null = input.execution.workspaceId;
+          while (cursor !== null && !visited.has(cursor)) {
+            visited.add(cursor);
+            const ws: Option.Option<Workspace> =
+              cursor === workspace.value.workspaceId
+                ? workspace
+                : yield* workspaces.findById(cursor);
+            if (Option.isNone(ws)) break;
+            lineage.push({
+              workspaceId: ws.value.workspaceId,
+              parentWorkspaceId: ws.value.parentWorkspaceId,
+              mode:
+                modeMap.get(ws.value.workspaceId) ??
+                DEFAULT_WORKSPACE_PERMISSION_MODE,
+            });
+            cursor = ws.value.parentWorkspaceId;
+          }
+          return lineage.length === 0
+            ? DEFAULT_WORKSPACE_PERMISSION_MODE
+            : resolveEffectiveWorkspacePermissionMode({
+                projectId: input.execution.projectId,
+                workspaceId: input.execution.workspaceId,
+                lineage,
+              }).effectiveMode;
+        }),
+      );
     }
     {
       const knowledge = yield* workspaceKnowledge.load(
@@ -228,6 +277,7 @@ export const loadDecisionWorkspaceContext = (
       inputItems,
       messageContextRefs,
       localPlanScope,
+      effectivePermissionMode,
     };
   });
 };

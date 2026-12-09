@@ -4,6 +4,7 @@ import type {
   ExecutionId,
   ExecutionSettlement,
   LeaseGeneration,
+  WorkspacePermissionMode,
 } from "@arbor/domain";
 import type {
   InstructionFragment,
@@ -36,6 +37,7 @@ export type ModelDecisionOutcome =
       readonly output: ModelOutput;
       readonly loopStep?: AgentLoopStepRecord;
       readonly conversation?: boolean;
+      readonly effectivePermissionMode?: WorkspacePermissionMode;
     }
   | { readonly _tag: "Settle"; readonly settlement: ExecutionSettlement }
   | { readonly _tag: "RecoveryBlocked" }

@@ -69,6 +69,20 @@ export const viewsEn: ViewsMessages = {
     acceptanceResult: "Acceptance Result",
     userConfirmed: "Confirmed by user",
   },
+  workPlan: {
+    heading: "Work Plan",
+    revisionLabel: "Plan rev {revision}",
+    progressCount: "{completed} / {total} completed",
+    statusPending: "Pending",
+    statusInProgress: "In Progress",
+    statusCompleted: "Completed",
+    statusBlocked: "Blocked",
+    planModeBanner:
+      "Workspace is in Plan (read-only) mode. Review the plan below, then approve to switch to Ask mode and execute.",
+    approveAndExecute: "Approve Plan & Switch to Ask",
+    approving: "Approving…",
+    approvedNotice: "Plan approved. Workspace switched to Ask mode.",
+  },
   workProgress: {
     cardTitle: "Progress & Next Step",
     runningBadge: "Running",

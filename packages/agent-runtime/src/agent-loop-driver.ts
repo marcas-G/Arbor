@@ -433,11 +433,19 @@ export const AgentLoopDriverLive = (
               promotedOpenWork = true;
             }
             const observations = actionProgression.observations;
+            const turnPurpose = preparedTurn.manifest.turnProfile?.purpose;
             const finalization = yield* completeAgentLoopStep({
               input,
               decodedOutput,
               observations,
               conversation: modelDecision.conversation === true,
+              ...(modelDecision.effectivePermissionMode === undefined
+                ? {}
+                : {
+                    effectivePermissionMode:
+                      modelDecision.effectivePermissionMode,
+                  }),
+              ...(turnPurpose === undefined ? {} : { turnPurpose }),
               ...(promotedOpenWork ? { hasActiveOpenWork: true } : {}),
               turn,
               maxTurns,

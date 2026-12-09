@@ -21,6 +21,7 @@ import {
   ExecutionRepository,
   FormationFulfillmentStore,
   FormationProposalStore,
+  LocalPlanStore,
   MessageStore,
   ProjectionQueryPort,
   ProjectRepository,
@@ -128,6 +129,9 @@ const projectionQueryService = (
     const executableApprovals = yield* ExecutableApprovalStore;
     const agentLoopSteps = yield* AgentLoopStepStore;
     const providerTurns = yield* ProviderTurnStore;
+    const localPlans = Option.getOrUndefined(
+      yield* Effect.serviceOption(LocalPlanStore),
+    );
     const toolCatalog = yield* ToolCatalogPort;
     const { inTx, inTxProjection } = makeProjectionTxHelpers(tx);
 
@@ -168,6 +172,7 @@ const projectionQueryService = (
       executableApprovals,
       agentLoopSteps,
       providerTurns,
+      localPlans,
       toolCatalog,
       inTx,
       inTxProjection,
@@ -250,6 +255,9 @@ const projectionQueryService = (
     const workspaceDetail = buildWorkspaceDetailDeps(ctx, readers);
     const workDetail: WorkDetailDeps = {
       findWork: (workId) => inTx(works.findById(workId)),
+      ...(localPlans === undefined
+        ? {}
+        : { findWorkPlan: (workId) => inTx(localPlans.findByWork(workId)) }),
       findAcceptanceByWorkRevision: (workId, revision) =>
         inTx(acceptances.findByWorkRevision(workId, revision)),
       findVerification: (verificationId) =>

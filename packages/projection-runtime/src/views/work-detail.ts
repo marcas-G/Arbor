@@ -21,6 +21,7 @@ import type {
   ProjectionReadError,
   ProjectionReadResultError,
 } from "../errors.js";
+import type { WorkPlanView } from "./shared.js";
 
 export interface WorkDetailRequest {
   readonly projectId: ProjectId;
@@ -61,6 +62,7 @@ export interface WorkDetailView extends WorkDetailRequest {
         readonly occurredAt: string;
         readonly failureCode: ReadmissionGateIntegrityFailure["reasonCode"];
       };
+  readonly plan?: WorkPlanView | undefined;
 }
 
 export interface BlockedWorkEpisodeView {
@@ -133,6 +135,9 @@ export interface WorkDetailDeps {
     >,
     ProjectionReadResultError
   >;
+  readonly findWorkPlan?: (
+    workId: WorkId,
+  ) => Effect.Effect<Option.Option<WorkPlanView>, ProjectionReadError>;
 }
 
 const notFound: ProjectionNotFound = {
@@ -320,6 +325,15 @@ export const deriveWorkDetail = (
                 readonly failureCode: ReadmissionGateIntegrityFailure["reasonCode"];
               }
           >();
+    const planOption =
+      deps.findWorkPlan === undefined
+        ? Option.none()
+        : yield* deps.findWorkPlan(work.workId);
+    const plan =
+      Option.isSome(planOption) &&
+      planOption.value.targetWorkRevision === work.revision
+        ? planOption.value
+        : undefined;
     return {
       workId: work.workId,
       projectId: work.projectId,
@@ -334,6 +348,7 @@ export const deriveWorkDetail = (
         : {}),
       ...(acceptedResult === undefined ? {} : { acceptedResult }),
       ...(blockedEpisode === undefined ? {} : { blockedEpisode }),
+      ...(plan === undefined ? {} : { plan }),
       ...(Option.isNone(terminalProviderFailure)
         ? {}
         : {

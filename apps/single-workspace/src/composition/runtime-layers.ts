@@ -14,10 +14,12 @@ import {
   RemoteWorkerMediationPortLive,
   WorkflowSignalConsumerLive,
 } from "@arbor/application";
+import type { ExecutionId, ExecutionSettlement } from "@arbor/domain";
 import { Principal, parse } from "@arbor/domain";
 import {
   makeReconciliationEscalationRecorder,
   RuntimeSafetyGateLive,
+  runExecution,
 } from "@arbor/execution-runtime";
 import {
   ModelContextLive,
@@ -62,7 +64,6 @@ import {
 import { ControlActionAuthorizerLive } from "../runtime/control-action-authorizer.js";
 import {
   SingleWorkspaceControlActionHandlers,
-  SingleWorkspaceControlActionHandlersLive,
   SingleWorkspaceControlActionHandlersWithQualificationProbes,
 } from "../runtime/control-actions.js";
 import {
@@ -96,20 +97,22 @@ import type {
   SingleWorkspaceServices,
 } from "./config.js";
 
-const buildControlActionHandlersLayer = (config: SingleWorkspaceConfig) => {
+type SubagentRunnerRef = {
+  run?:
+    | ((
+        executionId: ExecutionId,
+      ) => Effect.Effect<ExecutionSettlement | null, unknown>)
+    | undefined;
+};
+
+const buildControlActionHandlersLayer = (
+  config: SingleWorkspaceConfig,
+  subagentRunnerRef: SubagentRunnerRef,
+) => {
   const clarificationDataDir =
     config.databaseFile !== undefined && config.databaseFile !== ":memory:"
       ? dirname(resolve(config.databaseFile))
       : undefined;
-  if (
-    config.assignWorkBindingAttentionQualificationProbe === undefined &&
-    config.qualificationProbe === undefined &&
-    config.assignWorkAuthorizedBeforeCommandProbe === undefined &&
-    config.deliverReplayQualificationProbe === undefined &&
-    clarificationDataDir === undefined
-  ) {
-    return SingleWorkspaceControlActionHandlersLive;
-  }
   return SingleWorkspaceControlActionHandlersWithQualificationProbes({
     ...(config.assignWorkBindingAttentionQualificationProbe === undefined
       ? {}
@@ -126,6 +129,10 @@ const buildControlActionHandlersLayer = (config: SingleWorkspaceConfig) => {
       ? {}
       : { deliverReplay: config.deliverReplayQualificationProbe }),
     ...(clarificationDataDir === undefined ? {} : { clarificationDataDir }),
+    runSubagentExecution: (executionId) =>
+      subagentRunnerRef.run === undefined
+        ? Effect.succeed(null)
+        : subagentRunnerRef.run(executionId),
   });
 };
 
@@ -322,8 +329,9 @@ export const assembleDaemonAndTransportLayers = (params: {
       candidateBoundaryReadPortLayer as never,
     ),
   );
+  const subagentRunnerRef: SubagentRunnerRef = {};
   const controlActionHandlers = Layer.provide(
-    buildControlActionHandlersLayer(config),
+    buildControlActionHandlersLayer(config, subagentRunnerRef),
     Layer.mergeAll(
       repos as never,
       infra as never,
@@ -545,7 +553,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     WorkflowSignalConsumerLive,
     Layer.mergeAll(repos as never, scheduler as never),
   );
-  const coreAll = Layer.mergeAll(
+  const coreBase = Layer.mergeAll(
     infra as never,
     repos as never,
     fence as never,
@@ -574,6 +582,44 @@ export const assembleDaemonAndTransportLayers = (params: {
     projectResourceProfilePort,
     nativeSandboxProcessPort as never,
     finOpsBudgetRead,
+  );
+  const subagentPrincipal = parse(Principal)(
+    config.principalRef ?? "system:single-workspace",
+  );
+  const coreAll = Layer.provideMerge(
+    Layer.effectDiscard(
+      Effect.gen(function* () {
+        const coreContext = yield* Effect.context<never>();
+        subagentRunnerRef.run = (executionId) =>
+          (
+            runExecution(
+              executionId,
+              { _tag: "Recovery" },
+              subagentPrincipal,
+            ).pipe(Effect.provide(coreContext as never)) as Effect.Effect<
+              ExecutionSettlement | { readonly _tag: string } | null,
+              unknown
+            >
+          ).pipe(
+            Effect.map((settlement) =>
+              settlement !== null &&
+              settlement !== undefined &&
+              "_tag" in settlement &&
+              (settlement._tag === "Completed" ||
+                settlement._tag === "Failed" ||
+                settlement._tag === "Interrupted")
+                ? (settlement as ExecutionSettlement)
+                : null,
+            ),
+          );
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            subagentRunnerRef.run = undefined;
+          }),
+        );
+      }),
+    ),
+    coreBase,
   );
   const recordEnvironmentChange = Layer.provide(
     RecordEnvironmentChangeLive,

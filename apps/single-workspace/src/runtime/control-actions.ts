@@ -70,6 +70,10 @@ import {
   sendMessageHandler,
 } from "./control-actions/send-message.js";
 import {
+  type SpawnAgentActionDependencies,
+  spawnAgentHandler,
+} from "./control-actions/spawn-agent.js";
+import {
   concludeVerificationHandler,
   recordVerificationEvidenceHandler,
   type VerificationActionDependencies,
@@ -126,6 +130,10 @@ export {
   produceDeliverableHandler,
 } from "./control-actions/dependency-deliverable.js";
 export type { SendMessageDependencies } from "./control-actions/send-message.js";
+export {
+  type SpawnAgentActionDependencies,
+  spawnAgentHandler,
+} from "./control-actions/spawn-agent.js";
 export type { VerificationActionDependencies } from "./control-actions/verification.js";
 export {
   cancelChildWorkHandler,
@@ -203,6 +211,7 @@ export const makeSingleWorkspaceControlActionHandlers = (
       w2wInbox: W2WActionDependencies["inbox"];
       clarificationStore: ClarificationStore;
       clarificationDataDir: string;
+      runSubagentExecution: SpawnAgentActionDependencies["runSubagentExecution"];
     }>,
 ): ReadonlyArray<AgentActionHandler> => {
   const clarificationStore =
@@ -229,6 +238,20 @@ export const makeSingleWorkspaceControlActionHandlers = (
       clarificationStore,
     }),
   ];
+  if (dependencies.sessions !== undefined) {
+    handlers.push(
+      spawnAgentHandler({
+        gateway: dependencies.gateway,
+        clock: dependencies.clock,
+        tx: dependencies.tx,
+        workspaces: dependencies.workspaces,
+        sessions: dependencies.sessions,
+        ...(dependencies.runSubagentExecution === undefined
+          ? {}
+          : { runSubagentExecution: dependencies.runSubagentExecution }),
+      }),
+    );
+  }
   if (
     dependencies.blockers !== undefined &&
     dependencies.loopSteps !== undefined &&
@@ -492,6 +515,7 @@ export interface SingleWorkspaceControlActionQualificationProbes {
   readonly assignWorkAuthorizedBeforeCommand?: AgentLoopQualificationProbe;
   readonly deliverReplay?: DeliverReplayQualificationProbe;
   readonly clarificationDataDir?: string;
+  readonly runSubagentExecution?: SpawnAgentActionDependencies["runSubagentExecution"];
 }
 
 const makeSingleWorkspaceControlActionHandlersLayer = (
@@ -681,6 +705,11 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
             ? {}
             : {
                 clarificationDataDir: qualificationProbes.clarificationDataDir,
+              }),
+          ...(qualificationProbes.runSubagentExecution === undefined
+            ? {}
+            : {
+                runSubagentExecution: qualificationProbes.runSubagentExecution,
               }),
         }),
       );

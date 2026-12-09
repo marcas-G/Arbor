@@ -31,7 +31,10 @@ import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
-import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
+import {
+  PermissionModeSwitch,
+  resolveWorkspacePermissionMode,
+} from "../../components/PermissionModeSwitch.js";
 import { Sheet } from "../../components/Sheet.js";
 import { Tabs } from "../../components/Tabs.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
@@ -291,6 +294,7 @@ function OverviewTab({
           work={currentWork.data ?? null}
           projectId={projectId}
           workspaceId={workspaceId}
+          permissionMode={resolveWorkspacePermissionMode(detail.data)}
         />
       )}
       {detail.isPending ? (

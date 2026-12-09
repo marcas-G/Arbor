@@ -407,7 +407,12 @@ export const runModelDecision = (
         dependencies,
         placementExecution,
       ).pipe(Effect.mapError(foldDecisionWorkspaceContextError));
-      const { workspace, currentWork, localPlanScope } = workspaceContext;
+      const {
+        workspace,
+        currentWork,
+        localPlanScope,
+        effectivePermissionMode,
+      } = workspaceContext;
       inputItems.push(...workspaceContext.inputItems);
       messageContextRefs.push(...workspaceContext.messageContextRefs);
       if (
@@ -492,6 +497,7 @@ export const runModelDecision = (
         compactionAttempts,
         currentBindingFingerprint,
         providerNativeSupported,
+        effectivePermissionMode,
         compactionDependencies,
         proposeSettlement,
       }).pipe(Effect.mapError(foldTurnPreparationError));
@@ -508,7 +514,11 @@ export const runModelDecision = (
         conversationExecution,
         replayPersistedContextLimit: overflow.replayPersistedContextLimit,
       }).pipe(Effect.mapError(foldProviderReplayError));
-      if (replay._tag !== "Proceed") return replay;
+      if (replay._tag !== "Proceed") {
+        return replay._tag === "Ready"
+          ? { ...replay, effectivePermissionMode }
+          : replay;
+      }
       loopStep = replay.loopStep;
       const invocation = yield* invokePreparedProviderTurn(dependencies, {
         turn,
@@ -528,7 +538,11 @@ export const runModelDecision = (
         compactionWorkPinning,
         proposeSettlement,
       }).pipe(Effect.mapError(foldProviderInvocationError));
-      if (invocation._tag !== "Restart") return invocation;
+      if (invocation._tag !== "Restart") {
+        return invocation._tag === "Ready"
+          ? { ...invocation, effectivePermissionMode }
+          : invocation;
+      }
       overflow = invocation.overflow;
       repairAttempt = invocation.repairAttempt;
       repairFragments = invocation.repairFragments;

@@ -1,5 +1,4 @@
 import {
-  type AgentAction,
   ControlActionAuthorizer,
   type ControlActionAuthorizerService,
   permissionGrantMatchesExecution,
@@ -34,134 +33,14 @@ import {
   WorkspaceRepository,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
-
-const stableIdOf = (action: AgentAction): string =>
-  ({
-    AssignWork: "core.control.assign-work",
-    AllocateWorkspaceSandbox: "core.control.allocate-workspace-sandbox",
-    ListWorkspaces: "core.control.list-workspaces",
-    ReadWorkspace: "core.control.read-workspace",
-    AcceptResult: "core.control.accept-result",
-    SelectCurrentWork: "core.control.select-current-work",
-    UpdatePlan: "core.control.update-plan",
-    RecordVerificationEvidence: "core.control.record-verification-evidence",
-    ConcludeVerification: "core.control.conclude-verification",
-    Wait: "core.control.wait",
-    ResolveWorkBlocker: "core.control.resolve-work-blocker",
-    SendMessage: "core.control.send-message",
-    ClaimCompletion: "core.control.claim-completion",
-    SpawnSpecialist: "core.control.spawn-specialist",
-    DeclareDependency: "core.control.declare-dependency",
-    ProduceDeliverable: "core.control.produce-deliverable",
-    Deliver: "core.control.deliver",
-    ProposeChildWorkspace: "core.control.propose-workspace",
-    GuideChild: "core.control.guide-child",
-    ReviewDelivery: "core.control.review-delivery",
-    CancelChildWork: "core.control.cancel-child-work",
-    Escalate: "core.control.escalate",
-    AskQuestion: "core.control.ask-question",
-  })[action._tag];
-
-const targetOf = (action: AgentAction, workspaceId: string): string => {
-  switch (action._tag) {
-    case "AssignWork":
-      return (
-        action.targetWorkspaceRef ?? action.targetWorkspaceId ?? workspaceId
-      );
-    case "ReadWorkspace":
-      return action.workspaceRef;
-    case "AllocateWorkspaceSandbox":
-      return action.targetWorkspaceRef;
-    case "AcceptResult":
-    case "ReviewDelivery":
-      return action.resultRef;
-    case "GuideChild":
-    case "CancelChildWork":
-      return action.targetWorkspaceRef;
-    default:
-      return workspaceId;
-  }
-};
-
-const summaryOf = (action: AgentAction, targetRef: string): string => {
-  switch (action._tag) {
-    case "AssignWork":
-      return JSON.stringify({
-        action: "AssignWork",
-        targetWorkspaceId: targetRef,
-        objective: action.objective,
-        why: action.why,
-        constraints: action.constraints,
-        completionExpectation: action.completionExpectation,
-        verificationMission: action.verificationMission,
-      });
-    case "SpawnSpecialist":
-      return JSON.stringify({
-        action: "SpawnSpecialist",
-        targetWorkspaceId: targetRef,
-        mission: action.mission,
-        constraints: action.constraints,
-      });
-    default:
-      return JSON.stringify({ action: action._tag, targetRef });
-  }
-};
-
-const mutatingControlActionsBlockedInPlan = new Set<AgentAction["_tag"]>([
-  "AssignWork",
-  "AllocateWorkspaceSandbox",
-  "AcceptResult",
-  "GuideChild",
-  "ReviewDelivery",
-  "CancelChildWork",
-  "ClaimCompletion",
-  "DeclareDependency",
-  "ProduceDeliverable",
-  "Deliver",
-  "ProposeChildWorkspace",
-  "ResolveWorkBlocker",
-]);
-
-const intrinsic = new Set<AgentAction["_tag"]>([
-  "AllocateWorkspaceSandbox",
-  "SelectCurrentWork",
-  "ListWorkspaces",
-  "ReadWorkspace",
-  "AcceptResult",
-  "GuideChild",
-  "ReviewDelivery",
-  "CancelChildWork",
-  "Escalate",
-  "UpdatePlan",
-  "RecordVerificationEvidence",
-  "ConcludeVerification",
-  "Wait",
-  "ResolveWorkBlocker",
-  "SendMessage",
-  "ClaimCompletion",
-  "DeclareDependency",
-  "ProduceDeliverable",
-  "Deliver",
-  "ProposeChildWorkspace",
-  "AskQuestion",
-]);
-
-type ApprovalMode = "Deny" | "Ask" | "AllowWithinGrant";
-
-const modeOf = (policy: WorkspacePolicy, stableId: string): ApprovalMode => {
-  const raw = (policy as Readonly<Record<string, unknown>>)
-    .controlApprovalPolicy;
-  if (typeof raw === "object" && raw !== null) {
-    const value = (raw as Readonly<Record<string, unknown>>)[stableId];
-    if (value === "Deny" || value === "Ask" || value === "AllowWithinGrant") {
-      return value;
-    }
-  }
-  return stableId === "core.control.assign-work" ||
-    stableId === "core.control.spawn-specialist"
-    ? "Ask"
-    : "AllowWithinGrant";
-};
+import {
+  intrinsicControlActions as intrinsic,
+  controlApprovalModeOf as modeOf,
+  mutatingControlActionsBlockedInPlan,
+  stableIdOfAction as stableIdOf,
+  summaryOfAction as summaryOf,
+  targetOfAction as targetOf,
+} from "./control-action-authorizer-policy.js";
 
 const ttlOf = (policy: WorkspacePolicy): number => {
   const raw = (policy as Readonly<Record<string, unknown>>)

@@ -12,6 +12,7 @@ import type {
   TransactionOperationalFailure,
   WorkRepositoryError,
   WorkspaceKnowledgeReadError,
+  WorkspacePermissionStoreError,
   WorkspacePlacementReadError,
   WorkspaceRepositoryError,
 } from "@arbor/ports";
@@ -66,6 +67,7 @@ export type DecisionWorkspaceContextError =
   | WorkRepositoryError
   | WorkspaceContextMissing
   | WorkspaceKnowledgeReadError
+  | WorkspacePermissionStoreError
   | WorkspacePlacementReadError
   | WorkspaceRepositoryError;
 

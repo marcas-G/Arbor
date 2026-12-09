@@ -332,7 +332,7 @@ describe("TurnProfileResolver", () => {
   );
 
   it.effect(
-    "does not expose Work-only completion to an ExecutionBound specialist",
+    "gives ReadOnlySubagent strictly read-only tools and no Work/spawn control tools",
     () =>
       Effect.gen(function* () {
         const profile = yield* resolver.resolve({
@@ -346,7 +346,10 @@ describe("TurnProfileResolver", () => {
             },
           },
         });
-        expect(profile.executableTools).toEqual([]);
+        expect(profile.contextPolicyRef).toBe("readonly-subagent-context-v1");
+        expect(profile.executableTools.map((tool) => tool.name)).toEqual([
+          "read",
+        ]);
         expect(profile.controlTools).toEqual([]);
       }),
   );

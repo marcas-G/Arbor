@@ -343,6 +343,10 @@ const completedResult = union("_tag", {
     verificationId: id("VerificationId"),
     verdict: enumRule("Pass", "Fail", "Unknown"),
   }),
+  SubagentCompleted: object({
+    _tag: literal("SubagentCompleted"),
+    executionId: id("ExecutionId"),
+  }),
 });
 const executionSettlement = union("_tag", {
   Completed: object({ _tag: literal("Completed"), result: completedResult }),

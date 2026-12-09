@@ -1,4 +1,8 @@
-import type { Execution, ExecutionId } from "@arbor/domain";
+import type {
+  Execution,
+  ExecutionId,
+  WorkspacePermissionMode,
+} from "@arbor/domain";
 import { executionEpisode, workEpisode } from "@arbor/domain";
 import {
   ControlToolCatalogPort,
@@ -39,6 +43,7 @@ export interface TurnProfileResolverService {
     readonly execution: Execution;
     readonly conversation: boolean;
     readonly networkEnabled?: boolean;
+    readonly permissionMode?: WorkspacePermissionMode;
   }) => Effect.Effect<
     ResolvedTurnProfile,
     | import("@arbor/ports").ToolCatalogError
@@ -69,9 +74,18 @@ const purposeOf = (
             ? "WorkspaceWork"
             : "LegacyAmbiguous";
 
-/** MAC-P4 owns any future runtime subagent surface. Historical
- * ExecutionBound specialists fail closed until that phase is authorized. */
+/** Temporary read-only subagent (`spawn_agent` / `ReadOnlySubagent`)
+ * strictly admits read-only inspection tools and exposes no control tools. */
 const specialistControls = new Set<string>();
+
+const readOnlySubagentTools = new Set([
+  "read",
+  "list",
+  "glob",
+  "grep",
+  "load_skill",
+  "read_artifact",
+]);
 
 const verifierControls = new Set([
   "core.control.record-verification-evidence",
@@ -124,6 +138,7 @@ const workControls = new Set([
   "core.control.update-plan",
   "core.control.claim-completion",
   "core.control.propose-workspace",
+  "core.control.spawn-agent",
   "core.control.ask-question",
 ]);
 
@@ -152,7 +167,23 @@ const conversationControls = new Set([
   "core.control.list-workspaces",
   "core.control.read-workspace",
   "core.control.propose-workspace",
+  "core.control.spawn-agent",
   "core.control.ask-question",
+]);
+
+const mutatingControlsBlockedInPlan = new Set<string>([
+  "core.control.assign-work",
+  "core.control.allocate-workspace-sandbox",
+  "core.control.accept-result",
+  "core.control.guide-child",
+  "core.control.review-delivery",
+  "core.control.cancel-child-work",
+  "core.control.claim-completion",
+  "core.control.declare-dependency",
+  "core.control.produce-deliverable",
+  "core.control.deliver",
+  "core.control.propose-workspace",
+  "core.control.resolve-work-blocker",
 ]);
 
 export const makeTurnProfileResolver = (dependencies: {
@@ -165,7 +196,12 @@ export const makeTurnProfileResolver = (dependencies: {
     VerificationRepositoryError | TransactionOperationalFailure
   >;
 }): TurnProfileResolverService => ({
-  resolve: ({ execution, conversation, networkEnabled = false }) =>
+  resolve: ({
+    execution,
+    conversation,
+    networkEnabled = false,
+    permissionMode,
+  }) =>
     Effect.gen(function* () {
       const verifier =
         execution.binding._tag === "ExecutionBoundAgentBinding" &&
@@ -212,12 +248,31 @@ export const makeTurnProfileResolver = (dependencies: {
             executableTools.push(resolved);
           }
         }
+      } else if (purpose === "ExecutionBoundSpecialist") {
+        for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
+          if (!readOnlySubagentTools.has(ref.name)) continue;
+          const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
+          if (resolved.sideEffectSemantics === "ReadOnly") {
+            executableTools.push(resolved);
+          }
+        }
       }
+      const effectiveExecutableTools =
+        permissionMode === "Plan" && purpose !== "Verifier"
+          ? executableTools.filter(
+              (tool) =>
+                tool.sideEffectSemantics === "ReadOnly" &&
+                tool.capabilityMetadata.every(
+                  (capability) =>
+                    capability === "fs:read" || capability === "net:read",
+                ),
+            )
+          : executableTools;
       const allControls =
         dependencies.controlCatalog === undefined
           ? []
           : yield* dependencies.controlCatalog.visibleDefinitions();
-      const controlTools =
+      const controlTools = (
         purpose === "RootConversation"
           ? allControls.filter((tool) =>
               conversationControls.has(tool.stableId),
@@ -236,7 +291,13 @@ export const makeTurnProfileResolver = (dependencies: {
                     ? allControls.filter((tool) =>
                         verifierControls.has(tool.stableId),
                       )
-                    : [];
+                    : []
+      ).filter(
+        (tool) =>
+          permissionMode !== "Plan" ||
+          purpose === "Verifier" ||
+          !mutatingControlsBlockedInPlan.has(tool.stableId),
+      );
       const outputContractRef = "tool-invocation-v1";
       const contextPolicyRef =
         purpose === "RootConversation"
@@ -251,16 +312,19 @@ export const makeTurnProfileResolver = (dependencies: {
                   ? "verifier-context-v1"
                   : purpose === "LegacyAmbiguous"
                     ? "legacy-ambiguous-fail-closed-v1"
-                    : "legacy-specialist-fail-closed-v1";
+                    : "readonly-subagent-context-v1";
       const identity = {
         purpose,
         profileVersion: "turn-profile-v1" as const,
         outputContractRef,
-        executableTools: executableTools.map(({ name, version, hash }) => ({
-          name,
-          version,
-          hash,
-        })),
+        ...(permissionMode === "Plan" ? { permissionMode } : {}),
+        executableTools: effectiveExecutableTools.map(
+          ({ name, version, hash }) => ({
+            name,
+            version,
+            hash,
+          }),
+        ),
         controlTools: controlTools.map(({ stableId, name, version, hash }) => ({
           stableId,
           name,
@@ -271,7 +335,7 @@ export const makeTurnProfileResolver = (dependencies: {
       };
       return {
         ...identity,
-        executableTools,
+        executableTools: effectiveExecutableTools,
         controlTools,
         fingerprint: `tpf_${sha256Hex(JSON.stringify(identity))}`,
       };

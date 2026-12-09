@@ -263,6 +263,19 @@ export interface ViewsMessages {
     readonly acceptanceResult: string;
     readonly userConfirmed: string;
   };
+  readonly workPlan: {
+    readonly heading: string;
+    readonly revisionLabel: string;
+    readonly progressCount: string;
+    readonly statusPending: string;
+    readonly statusInProgress: string;
+    readonly statusCompleted: string;
+    readonly statusBlocked: string;
+    readonly planModeBanner: string;
+    readonly approveAndExecute: string;
+    readonly approving: string;
+    readonly approvedNotice: string;
+  };
   readonly workProgress: {
     readonly cardTitle: string;
     readonly runningBadge: string;

@@ -8,7 +8,11 @@ import type {
 import { Effect, Option } from "effect";
 import type { ProjectionReadError } from "../errors.js";
 import { projectionReadError } from "../errors.js";
-import type { CurrentWorkSummaryView, ExecutionSummaryView } from "./shared.js";
+import type {
+  CurrentWorkSummaryView,
+  ExecutionSummaryView,
+  WorkPlanView,
+} from "./shared.js";
 
 export type { CurrentWorkSummaryView, ExecutionSummaryView };
 
@@ -22,6 +26,9 @@ export interface CurrentWorkDeps {
   readonly findActiveMainExecution: (
     workspaceId: WorkspaceId,
   ) => Effect.Effect<Option.Option<Execution>, ProjectionReadError>;
+  readonly findWorkPlan?: (
+    workId: WorkId,
+  ) => Effect.Effect<Option.Option<WorkPlanView>, ProjectionReadError>;
 }
 
 /** CurrentWorkRes core: `{workId?, objective, status, revision, activeExecution?} |
@@ -46,6 +53,15 @@ export const deriveCurrentWork = (
       return null;
     }
     const activeMain = yield* deps.findActiveMainExecution(workspaceId);
+    const planOption =
+      deps.findWorkPlan === undefined
+        ? Option.none()
+        : yield* deps.findWorkPlan(work.value.workId);
+    const plan =
+      Option.isSome(planOption) &&
+      planOption.value.targetWorkRevision === work.value.revision
+        ? planOption.value
+        : undefined;
     return {
       workId: work.value.workId,
       objective: work.value.objective,
@@ -57,5 +73,6 @@ export const deriveCurrentWork = (
             admittedAt: activeMain.value.admittedAt,
           }
         : undefined,
+      ...(plan === undefined ? {} : { plan }),
     };
   });

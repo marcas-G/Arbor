@@ -148,6 +148,9 @@ const completedResult = (value: unknown): boolean =>
       verificationId: id("VerificationId"),
       verdict: verificationVerdict,
     }),
+    SubagentCompleted: tagged("SubagentCompleted", {
+      executionId: id("ExecutionId"),
+    }),
   });
 
 const interruptedResult = (value: unknown): boolean =>
