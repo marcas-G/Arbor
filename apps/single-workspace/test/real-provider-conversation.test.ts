@@ -775,6 +775,7 @@ describe("production conversation model context", () => {
           "read_artifact",
           "read_workspace",
           "review_delivery",
+          "spawn_agent",
         ]);
         expect(result.message).toEqual({
           state: "Answered",

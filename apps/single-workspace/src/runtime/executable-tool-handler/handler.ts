@@ -132,7 +132,17 @@ export const makeExecutableToolHandler = (
         approvalId: currentApproval?.approvalId ?? null,
       };
       const currentEpisode = executionEpisode(execution);
-      if (execution.binding._tag === "ExecutionBoundAgentBinding") {
+      const independentVerificationTarget =
+        yield* resolveIndependentVerificationTarget({
+          toolName: invocation.toolName,
+          execution,
+          currentEpisode,
+          findVerification,
+        });
+      if (
+        execution.binding._tag === "ExecutionBoundAgentBinding" &&
+        independentVerificationTarget === undefined
+      ) {
         const isVerifier =
           findVerification !== undefined &&
           Option.isSome(
@@ -174,13 +184,6 @@ export const makeExecutableToolHandler = (
           }
         }
       }
-      const independentVerificationTarget =
-        yield* resolveIndependentVerificationTarget({
-          toolName: invocation.toolName,
-          execution,
-          currentEpisode,
-          findVerification,
-        });
       if (
         invocation.toolName === "shell" &&
         ensureWorkspacePolicy !== undefined &&

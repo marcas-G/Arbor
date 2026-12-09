@@ -98,9 +98,11 @@ import type {
 } from "./config.js";
 
 type SubagentRunnerRef = {
-  run?: (
-    executionId: ExecutionId,
-  ) => Effect.Effect<ExecutionSettlement | null, unknown>;
+  run?:
+    | ((
+        executionId: ExecutionId,
+      ) => Effect.Effect<ExecutionSettlement | null, unknown>)
+    | undefined;
 };
 
 const buildControlActionHandlersLayer = (
@@ -584,7 +586,7 @@ export const assembleDaemonAndTransportLayers = (params: {
   const subagentPrincipal = parse(Principal)(
     config.principalRef ?? "system:single-workspace",
   );
-  const bindSubagentRunner = Layer.provide(
+  const coreAll = Layer.provideMerge(
     Layer.effectDiscard(
       Effect.gen(function* () {
         const coreContext = yield* Effect.context<never>();
@@ -610,11 +612,15 @@ export const assembleDaemonAndTransportLayers = (params: {
                 : null,
             ),
           );
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            subagentRunnerRef.run = undefined;
+          }),
+        );
       }),
     ),
     coreBase,
   );
-  const coreAll = Layer.mergeAll(coreBase, bindSubagentRunner);
   const recordEnvironmentChange = Layer.provide(
     RecordEnvironmentChangeLive,
     Layer.mergeAll(infra as never, repos as never),
