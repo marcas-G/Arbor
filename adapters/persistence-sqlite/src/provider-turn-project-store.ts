@@ -38,6 +38,7 @@ export interface ProviderAttemptUsageRow {
   readonly executionId: ExecutionId;
   readonly workspaceId: WorkspaceId;
   readonly modelRef: string;
+  readonly wireModelName?: string;
   readonly attemptNo: number;
   readonly outcome: string;
   readonly startedAt: string;
@@ -61,6 +62,26 @@ export interface ProviderProjectUsageSummary extends ProviderUsageTotals {
   readonly byWorkspace: ReadonlyMap<WorkspaceId, ProviderUsageTotals>;
   readonly byModel: ReadonlyMap<string, ProviderUsageTotals>;
 }
+
+const resolveAttemptWireModelName = (
+  transportMetadataJson: string | null,
+): string | undefined => {
+  if (transportMetadataJson === null || transportMetadataJson.length === 0) {
+    return undefined;
+  }
+  const meta = decodeJson<Record<string, unknown> | null>(
+    transportMetadataJson,
+    null,
+  );
+  if (meta === null) return undefined;
+  for (const key of ["wireModelName", "model", "responseModel"] as const) {
+    const candidate = meta[key];
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      return candidate.trim();
+    }
+  }
+  return undefined;
+};
 
 const totalTokensOf = (usage: PersistedAttemptUsage): number =>
   usage.inputTokens +
@@ -148,6 +169,9 @@ export const listAttemptUsageByProject = (
     Effect.map((rows) => {
       const results: Array<ProviderAttemptUsageRow> = [];
       for (const row of rows) {
+        const wireModelName = resolveAttemptWireModelName(
+          row.transport_metadata_json,
+        );
         if (row.attempt_no === null || row.outcome === null) {
           const turnUsage =
             row.turn_usage_json === null
@@ -161,6 +185,7 @@ export const listAttemptUsageByProject = (
               executionId: row.execution_id as ExecutionId,
               workspaceId: row.workspace_id as WorkspaceId,
               modelRef: row.model_ref,
+              ...(wireModelName !== undefined ? { wireModelName } : {}),
               attemptNo: 0,
               outcome: row.turn_settled_at === null ? "InProgress" : "Success",
               startedAt: row.turn_started_at,
@@ -188,6 +213,7 @@ export const listAttemptUsageByProject = (
           executionId: row.execution_id as ExecutionId,
           workspaceId: row.workspace_id as WorkspaceId,
           modelRef: row.model_ref,
+          ...(wireModelName !== undefined ? { wireModelName } : {}),
           attemptNo: Number(row.attempt_no),
           outcome: row.outcome,
           startedAt: row.started_at ?? row.turn_started_at,

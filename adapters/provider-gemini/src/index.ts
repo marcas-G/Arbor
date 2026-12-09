@@ -375,6 +375,9 @@ export const providerGeminiAdapter: ProtocolAdapter = {
     return GeminiProviderLive(
       GeminiGenerateContentFetchClient({
         baseUrl: binding.endpoint ?? "",
+        ...(binding.defaultModelRef !== undefined
+          ? { defaultModelRef: binding.defaultModelRef }
+          : {}),
         ...(binding.wireModelName !== undefined
           ? { model: binding.wireModelName }
           : {}),

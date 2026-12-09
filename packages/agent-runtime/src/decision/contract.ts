@@ -49,6 +49,21 @@ export interface ModelDecisionOptions {
   readonly loadProjectInstructions?: (
     workspaceId: Execution["workspaceId"],
   ) => Effect.Effect<ReadonlyArray<ProjectInstructionDocument>>;
+  /** Optional loader for concise workspace tree / git branch snapshot at A5 (`Soft`). */
+  readonly loadWorkspaceEnvironmentContext?: (
+    workspaceId: Execution["workspaceId"],
+  ) => Effect.Effect<string | undefined>;
+  /** Optional role-based model routing resolver (`Planning`, `Execution`,
+   * `Subagent`, `Compaction`, `IndependentVerifier`). */
+  readonly resolveModelForRole?: (
+    role:
+      | "Planning"
+      | "Execution"
+      | "Subagent"
+      | "Compaction"
+      | "IndependentVerifier",
+    fallbackModelRef: string,
+  ) => string;
   readonly loadWorkspaceSessionAction?: (
     workspaceId: Execution["workspaceId"],
   ) => WorkspaceSessionActionDirective | undefined;
@@ -90,6 +105,16 @@ export interface ModelDecisionDependencies {
   readonly finOpsBudget?: FinOpsBudgetReadPortService;
   readonly journal?: DomainEventJournalService;
   readonly options: ModelDecisionOptions;
+  readonly budgetCalibration?: {
+    readonly providerObservedTokens?: number;
+    readonly priorEstimatedTokens?: number;
+    readonly calibrationFactor?: number;
+  };
+  readonly maxTurns?: number;
+  readonly repeatedActionWarning?: {
+    readonly actionName: string;
+    readonly count: number;
+  };
   readonly admitProviderTurn: (
     operationKind: import("@arbor/ports").PortableOperationKind,
     compiledRequestHash: string,

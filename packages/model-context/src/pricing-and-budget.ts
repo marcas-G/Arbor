@@ -45,10 +45,38 @@ export const MODEL_PRICING_SHEET: ReadonlyArray<ModelPricingEntry> = [
     cacheWritePer1MUsd: 1,
   },
   {
+    modelPattern: "claude-haiku-4",
+    inputPer1MUsd: 1,
+    outputPer1MUsd: 5,
+    cacheReadPer1MUsd: 0.1,
+    cacheWritePer1MUsd: 1.25,
+  },
+  {
+    modelPattern: "claude-3-5-sonnet",
+    inputPer1MUsd: 3,
+    outputPer1MUsd: 15,
+    cacheReadPer1MUsd: 0.3,
+    cacheWritePer1MUsd: 3.75,
+  },
+  {
     modelPattern: "gpt-5",
     inputPer1MUsd: 2.5,
     outputPer1MUsd: 10,
     cacheReadPer1MUsd: 0.25,
+    cacheWritePer1MUsd: 2.5,
+  },
+  {
+    modelPattern: "gpt-4o-mini",
+    inputPer1MUsd: 0.15,
+    outputPer1MUsd: 0.6,
+    cacheReadPer1MUsd: 0.075,
+    cacheWritePer1MUsd: 0.15,
+  },
+  {
+    modelPattern: "gpt-4o",
+    inputPer1MUsd: 2.5,
+    outputPer1MUsd: 10,
+    cacheReadPer1MUsd: 1.25,
     cacheWritePer1MUsd: 2.5,
   },
   {
@@ -66,11 +94,25 @@ export const MODEL_PRICING_SHEET: ReadonlyArray<ModelPricingEntry> = [
     cacheWritePer1MUsd: 1.1,
   },
   {
+    modelPattern: "o3-mini",
+    inputPer1MUsd: 1.1,
+    outputPer1MUsd: 4.4,
+    cacheReadPer1MUsd: 0.55,
+    cacheWritePer1MUsd: 1.1,
+  },
+  {
     modelPattern: "o3",
     inputPer1MUsd: 2,
     outputPer1MUsd: 8,
     cacheReadPer1MUsd: 0.5,
     cacheWritePer1MUsd: 2,
+  },
+  {
+    modelPattern: "o1",
+    inputPer1MUsd: 15,
+    outputPer1MUsd: 60,
+    cacheReadPer1MUsd: 7.5,
+    cacheWritePer1MUsd: 15,
   },
   {
     modelPattern: "gemini-2.5-pro",
@@ -85,6 +127,13 @@ export const MODEL_PRICING_SHEET: ReadonlyArray<ModelPricingEntry> = [
     outputPer1MUsd: 0.6,
     cacheReadPer1MUsd: 0.0375,
     cacheWritePer1MUsd: 0.15,
+  },
+  {
+    modelPattern: "gemini-2.0-flash",
+    inputPer1MUsd: 0.1,
+    outputPer1MUsd: 0.4,
+    cacheReadPer1MUsd: 0.025,
+    cacheWritePer1MUsd: 0.1,
   },
   {
     modelPattern: "deepseek-reasoner",

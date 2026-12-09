@@ -461,6 +461,9 @@ export const providerOpenaiResponsesAdapter: ProtocolAdapter = {
     };
     return makeOpenAIResponsesProviderLayer({
       baseUrl: binding.endpoint ?? "",
+      ...(binding.defaultModelRef !== undefined
+        ? { defaultModelRef: binding.defaultModelRef }
+        : {}),
       ...(binding.wireModelName !== undefined
         ? { model: binding.wireModelName }
         : {}),

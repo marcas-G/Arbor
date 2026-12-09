@@ -117,6 +117,7 @@ export type AnthropicFetch = (
 export interface AnthropicMessagesClientConfig {
   readonly baseUrl: string;
   readonly model?: string;
+  readonly defaultModelRef?: string;
   /** Opt in only for an explicitly configured local endpoint with no auth. */
   readonly allowUnauthenticated?: boolean;
   readonly fetch?: AnthropicFetch;

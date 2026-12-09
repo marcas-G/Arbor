@@ -60,6 +60,7 @@ export const runConversationCheckpointCompaction = (
     readonly currentMessageId: string;
     readonly currentResponseJob: ConversationResponseJob;
     readonly checkpointKind: "Summary" | "ProviderNative";
+    readonly focusHint?: string;
     readonly bindingFingerprint: string;
     readonly modelRef: string;
     readonly secretRef?: import("@arbor/ports").SecretRef;
@@ -177,7 +178,11 @@ export const runConversationCheckpointCompaction = (
               {
                 slotId: "compaction",
                 authorityRole: "A0" as const,
-                text: "Produce a compact continuation summary preserving the human conversation objective, constraints, decisions, progress, blockers, next actions, and relevant references.",
+                text:
+                  input.focusHint !== undefined &&
+                  input.focusHint.trim().length > 0
+                    ? `Produce a compact continuation summary preserving the human conversation objective, constraints, decisions, progress, blockers, next actions, and relevant references. Prioritize and preserve details related to: ${input.focusHint.trim()}`
+                    : "Produce a compact continuation summary preserving the human conversation objective, constraints, decisions, progress, blockers, next actions, and relevant references.",
               },
             ]
           : [],

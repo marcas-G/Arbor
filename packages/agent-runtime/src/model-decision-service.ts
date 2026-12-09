@@ -59,6 +59,11 @@ export type ModelDecisionServiceOptions = Omit<
 export interface ModelDecisionCursor {
   readonly turn: number;
   readonly repairAttempt: number;
+  readonly maxTurns?: number;
+  readonly repeatedActionWarning?: {
+    readonly actionName: string;
+    readonly count: number;
+  };
   readonly resumeExactActionStepIdentity?: {
     readonly executionId: Execution["executionId"];
     readonly logicalStepNo: number;
@@ -221,6 +226,11 @@ export const ModelDecisionServiceLive = (
               execution: input.execution,
               context: input.context,
             });
+            let budgetCalibration: {
+              priorEstimatedTokens?: number;
+              providerObservedTokens?: number;
+              calibrationFactor: number;
+            } = { calibrationFactor: 1 };
             const decide = (
               cursor: ModelDecisionCursor,
             ): Effect.Effect<ModelDecisionOutcome, ExecutionDriverError> =>
@@ -260,6 +270,16 @@ export const ModelDecisionServiceLive = (
                         ...(Option.isSome(journal)
                           ? { journal: journal.value }
                           : {}),
+                        budgetCalibration,
+                        ...(cursor.maxTurns !== undefined
+                          ? { maxTurns: cursor.maxTurns }
+                          : {}),
+                        ...(cursor.repeatedActionWarning !== undefined
+                          ? {
+                              repeatedActionWarning:
+                                cursor.repeatedActionWarning,
+                            }
+                          : {}),
                         options: {
                           ...resolvedOptions,
                           ...(input.cancellationSignal === undefined
@@ -294,6 +314,26 @@ export const ModelDecisionServiceLive = (
                     if (outcome._tag !== "Ready") {
                       return outcome;
                     }
+                    budgetCalibration = {
+                      ...(outcome.turn.manifest.budgetEvidence
+                        ?.estimatedTokens !== undefined
+                        ? {
+                            priorEstimatedTokens:
+                              outcome.turn.manifest.budgetEvidence
+                                .estimatedTokens,
+                          }
+                        : {}),
+                      calibrationFactor:
+                        outcome.turn.manifest.budgetEvidence
+                          ?.calibrationFactor ??
+                        budgetCalibration.calibrationFactor,
+                      ...(outcome.observedInputTokens !== undefined &&
+                      outcome.observedInputTokens > 0
+                        ? {
+                            providerObservedTokens: outcome.observedInputTokens,
+                          }
+                        : {}),
+                    };
                     const loopStep = yield* recordAcceptedModelOutput({
                       input: {
                         execution: input.execution,

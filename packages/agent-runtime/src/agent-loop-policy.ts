@@ -38,6 +38,7 @@ export type ModelDecisionOutcome =
       readonly loopStep?: AgentLoopStepRecord;
       readonly conversation?: boolean;
       readonly effectivePermissionMode?: WorkspacePermissionMode;
+      readonly observedInputTokens?: number;
     }
   | { readonly _tag: "Settle"; readonly settlement: ExecutionSettlement }
   | { readonly _tag: "RecoveryBlocked" }

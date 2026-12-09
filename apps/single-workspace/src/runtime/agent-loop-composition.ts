@@ -12,7 +12,9 @@ interface ModelDecisionCompositionOptions {
   readonly onProviderProgress: ModelDecisionServiceOptions["onProviderProgress"];
   readonly qualificationProbe: AgentLoopQualificationProbe | undefined;
   readonly loadProjectInstructions?: ModelDecisionServiceOptions["loadProjectInstructions"];
+  readonly loadWorkspaceEnvironmentContext?: ModelDecisionServiceOptions["loadWorkspaceEnvironmentContext"];
   readonly loadWorkspaceSessionAction?: ModelDecisionServiceOptions["loadWorkspaceSessionAction"];
+  readonly resolveModelForRole?: ModelDecisionServiceOptions["resolveModelForRole"];
   readonly loadAttachmentBlob?: ModelDecisionServiceOptions["loadAttachmentBlob"];
   readonly loadWorkspaceMediaBlob?: ModelDecisionServiceOptions["loadWorkspaceMediaBlob"];
 }
@@ -39,9 +41,17 @@ export const makeModelDecisionServiceOptions = (
   ...(input.loadProjectInstructions === undefined
     ? {}
     : { loadProjectInstructions: input.loadProjectInstructions }),
+  ...(input.loadWorkspaceEnvironmentContext === undefined
+    ? {}
+    : {
+        loadWorkspaceEnvironmentContext: input.loadWorkspaceEnvironmentContext,
+      }),
   ...(input.loadWorkspaceSessionAction === undefined
     ? {}
     : { loadWorkspaceSessionAction: input.loadWorkspaceSessionAction }),
+  ...(input.resolveModelForRole === undefined
+    ? {}
+    : { resolveModelForRole: input.resolveModelForRole }),
   ...(input.loadAttachmentBlob === undefined
     ? {}
     : { loadAttachmentBlob: input.loadAttachmentBlob }),

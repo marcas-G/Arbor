@@ -49,6 +49,13 @@ import {
   assembleDecisionInstructions,
   type CompactionWorkPinning,
 } from "./instructions.js";
+import {
+  buildRepeatedActionWarningFragment,
+  buildTurnBudgetWarningFragment,
+  buildWorkspaceSnapshotFragment,
+  extractActivePathsForTurn,
+  routingRoleForTurn,
+} from "./turn-context-helpers.js";
 
 type PreparationDependencies = Pick<
   ModelDecisionDependencies,
@@ -60,6 +67,9 @@ type PreparationDependencies = Pick<
   | "providerTurns"
   | "journal"
   | "options"
+  | "budgetCalibration"
+  | "maxTurns"
+  | "repeatedActionWarning"
   | "now"
   | "conversationCheckpoints"
   | "blobs"
@@ -231,6 +241,48 @@ export const prepareTurnForDecision = (
     for (const [ref, text] of rolePromptPrograms.contents) {
       instructionContents.set(ref, text);
     }
+    const loadWorkspaceSnapshot =
+      capability.contextWindow - capability.outputCeiling >= 3000 &&
+      options.loadWorkspaceEnvironmentContext !== undefined
+        ? yield* options.loadWorkspaceEnvironmentContext(
+            input.execution.workspaceId,
+          )
+        : undefined;
+    const snapshotSpec =
+      loadWorkspaceSnapshot !== undefined
+        ? buildWorkspaceSnapshotFragment(loadWorkspaceSnapshot)
+        : undefined;
+    if (snapshotSpec !== undefined) {
+      extraProtocolFragments.push(snapshotSpec.fragment);
+      instructionContents.set(snapshotSpec.contentRef, snapshotSpec.text);
+    }
+    const turnBudgetWarning =
+      dependencies.maxTurns !== undefined
+        ? buildTurnBudgetWarningFragment(turn, dependencies.maxTurns)
+        : undefined;
+    if (turnBudgetWarning !== undefined) {
+      extraProtocolFragments.push(turnBudgetWarning.fragment);
+      instructionContents.set(
+        turnBudgetWarning.contentRef,
+        turnBudgetWarning.text,
+      );
+    }
+    const repeatWarning =
+      dependencies.repeatedActionWarning !== undefined
+        ? buildRepeatedActionWarningFragment(dependencies.repeatedActionWarning)
+        : undefined;
+    if (repeatWarning !== undefined) {
+      extraProtocolFragments.push(repeatWarning.fragment);
+      instructionContents.set(repeatWarning.contentRef, repeatWarning.text);
+    }
+    const activePaths = extractActivePathsForTurn(inputItems);
+    const routingRole = routingRoleForTurn(
+      turnProfile.purpose,
+      isPlanWorkspaceTurn,
+    );
+    const routedModelRef =
+      options.resolveModelForRole?.(routingRole, capability.modelRef) ??
+      capability.modelRef;
     const projectInstructions =
       options.loadProjectInstructions !== undefined
         ? yield* options.loadProjectInstructions(input.execution.workspaceId)
@@ -279,6 +331,13 @@ export const prepareTurnForDecision = (
         bodySkillIds: [],
         turnProfile,
         ...(projectInstructions.length > 0 ? { projectInstructions } : {}),
+        ...(activePaths.length > 0 ? { activePaths } : {}),
+        ...(dependencies.budgetCalibration !== undefined
+          ? { budgetCalibration: dependencies.budgetCalibration }
+          : {}),
+        ...(routedModelRef !== capability.modelRef
+          ? { modelRefOverride: routedModelRef }
+          : {}),
         instructionContents,
         stepContext,
         ...(inputItems.length > 0 ? { inputItems } : {}),
@@ -379,7 +438,11 @@ export const prepareTurnForDecision = (
                 currentResponseJob: conversationCurrentJob,
                 checkpointKind: nativeSupported ? "ProviderNative" : "Summary",
                 bindingFingerprint: currentBindingFingerprint,
-                modelRef: capability.modelRef,
+                modelRef:
+                  options.resolveModelForRole?.(
+                    "Compaction",
+                    capability.modelRef,
+                  ) ?? capability.modelRef,
                 ...(options.secretRef === undefined
                   ? {}
                   : { secretRef: options.secretRef }),
@@ -413,7 +476,11 @@ export const prepareTurnForDecision = (
                     },
                   }),
               currentEpoch: stepContext.contextEpoch,
-              modelRef: capability.modelRef,
+              modelRef:
+                options.resolveModelForRole?.(
+                  "Compaction",
+                  capability.modelRef,
+                ) ?? capability.modelRef,
               ...(options.secretRef === undefined
                 ? {}
                 : { secretRef: options.secretRef }),
@@ -443,7 +510,7 @@ export const prepareTurnForDecision = (
       executionId: input.execution.executionId,
       sessionId: input.execution.sessionId,
       contextEpoch: preparation.turn.manifest.contextEpoch,
-      modelRef: capability.modelRef,
+      modelRef: routedModelRef,
       outputContractRef: preparation.turn.manifest.outputContractRef,
       ...(options.onProviderProgress !== undefined
         ? {

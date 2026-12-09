@@ -462,6 +462,9 @@ export const providerAnthropicAdapter: ProtocolAdapter = {
     };
     return makeAnthropicProviderLayer({
       baseUrl: binding.endpoint ?? "",
+      ...(binding.defaultModelRef !== undefined
+        ? { defaultModelRef: binding.defaultModelRef }
+        : {}),
       ...(binding.wireModelName !== undefined
         ? { model: binding.wireModelName }
         : {}),

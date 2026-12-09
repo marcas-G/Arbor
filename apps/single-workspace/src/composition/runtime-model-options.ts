@@ -1,0 +1,155 @@
+import { dirname, join, resolve } from "node:path";
+import type { ModelDecisionServiceOptions } from "@arbor/agent-runtime";
+import type { WorkspaceId } from "@arbor/domain";
+import type {
+  ResolvedModelBinding,
+  WorkspaceRepositoryService,
+} from "@arbor/ports";
+import { Effect, Option } from "effect";
+import type { SingleWorkspaceConfig } from "../composition/config.js";
+import { buildWorkspaceEnvironmentSnapshot } from "../runtime/workspace-environment-snapshot.js";
+import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materializer.js";
+import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
+import { makeModelRoutingStore } from "../settings/model-routing.js";
+import { discoverProjectInstructionsFromRoot } from "../settings/workspace-customization-loader.js";
+import { makeWorkspaceSessionActionStore } from "../settings/workspace-session-actions.js";
+
+export interface RuntimeModelDecisionLoaders {
+  readonly loadProjectInstructions: NonNullable<
+    ModelDecisionServiceOptions["loadProjectInstructions"]
+  >;
+  readonly loadWorkspaceEnvironmentContext: NonNullable<
+    ModelDecisionServiceOptions["loadWorkspaceEnvironmentContext"]
+  >;
+  readonly loadWorkspaceSessionAction: NonNullable<
+    ModelDecisionServiceOptions["loadWorkspaceSessionAction"]
+  >;
+  readonly resolveModelForRole?: ModelDecisionServiceOptions["resolveModelForRole"];
+  readonly resolveWireModelName: (modelRef: string) => string | undefined;
+}
+
+export const makeWireModelNameResolver =
+  (input: {
+    readonly config: SingleWorkspaceConfig;
+    readonly hostConfigDir: string | undefined;
+    readonly deploymentBinding: ResolvedModelBinding | undefined;
+  }) =>
+  (modelRef: string): string | undefined => {
+    const trimmed = modelRef.trim();
+    if (trimmed.length === 0) return undefined;
+    const { hostConfigDir, deploymentBinding } = input;
+    if (
+      deploymentBinding?.deployment.modelRef === trimmed &&
+      typeof deploymentBinding.deployment.wireModelName === "string" &&
+      deploymentBinding.deployment.wireModelName.trim().length > 0
+    ) {
+      return deploymentBinding.deployment.wireModelName.trim();
+    }
+    if (hostConfigDir !== undefined) {
+      const settingsPath = join(hostConfigDir, "external-services.json");
+      const deployments = makeExternalServiceSettings({
+        configPath: settingsPath,
+      }).listModelDeployments().deployments;
+      const match = deployments.find((d) => d.modelRef === trimmed);
+      if (
+        match !== undefined &&
+        typeof match.wireModelName === "string" &&
+        match.wireModelName.trim().length > 0
+      ) {
+        return match.wireModelName.trim();
+      }
+    }
+    return undefined;
+  };
+
+export const buildRuntimeModelDecisionLoaders = (input: {
+  readonly config: SingleWorkspaceConfig;
+  readonly hostConfigDir: string | undefined;
+  readonly deploymentBinding: ResolvedModelBinding | undefined;
+  readonly resolveWorkspaceRootForId: (
+    workspaceId: WorkspaceId,
+  ) => Effect.Effect<string | undefined>;
+}): RuntimeModelDecisionLoaders => {
+  const { config, hostConfigDir, resolveWorkspaceRootForId } = input;
+
+  const loadProjectInstructions: RuntimeModelDecisionLoaders["loadProjectInstructions"] =
+    (workspaceId) =>
+      Effect.map(resolveWorkspaceRootForId(workspaceId), (rootPath) =>
+        rootPath === undefined
+          ? []
+          : discoverProjectInstructionsFromRoot(rootPath, {
+              ...(config.trustedWorkspaceRoots !== undefined
+                ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+                : {}),
+              ...(config.trustRegistryPath !== undefined
+                ? { trustRegistryPath: config.trustRegistryPath }
+                : {}),
+            }),
+      );
+
+  const loadWorkspaceEnvironmentContext: RuntimeModelDecisionLoaders["loadWorkspaceEnvironmentContext"] =
+    (workspaceId) =>
+      Effect.map(resolveWorkspaceRootForId(workspaceId), (rootPath) =>
+        rootPath === undefined
+          ? undefined
+          : buildWorkspaceEnvironmentSnapshot(rootPath),
+      );
+
+  const loadWorkspaceSessionAction: RuntimeModelDecisionLoaders["loadWorkspaceSessionAction"] =
+    (workspaceId) => {
+      if (config.databaseFile === ":memory:") return undefined;
+      const record = makeWorkspaceSessionActionStore(
+        dirname(resolve(config.databaseFile)),
+      ).get(String(workspaceId));
+      if (record === undefined) return undefined;
+      return {
+        epoch: record.epoch,
+        action: record.action,
+        checkpointRef: record.checkpointRef,
+        ...(record.focusHint !== undefined
+          ? { focusHint: record.focusHint }
+          : {}),
+        ...(record.cutoffMessageId !== undefined
+          ? { cutoffMessageId: record.cutoffMessageId }
+          : {}),
+        ...(record.cutoffCreatedAt !== undefined
+          ? { cutoffCreatedAt: record.cutoffCreatedAt }
+          : {}),
+      };
+    };
+
+  const modelRoutingStore =
+    hostConfigDir !== undefined
+      ? makeModelRoutingStore(hostConfigDir)
+      : undefined;
+
+  const resolveModelForRole: RuntimeModelDecisionLoaders["resolveModelForRole"] =
+    modelRoutingStore !== undefined
+      ? (role, fallbackModelRef) =>
+          modelRoutingStore.resolveModelForRole(role, fallbackModelRef)
+      : undefined;
+
+  const resolveWireModelName = makeWireModelNameResolver(input);
+
+  return {
+    loadProjectInstructions,
+    loadWorkspaceEnvironmentContext,
+    loadWorkspaceSessionAction,
+    ...(resolveModelForRole !== undefined ? { resolveModelForRole } : {}),
+    resolveWireModelName,
+  };
+};
+
+export const makeWorkspaceRootResolver =
+  (
+    tx: import("@arbor/ports").TransactionPortService,
+    workspaceRepo: WorkspaceRepositoryService,
+  ) =>
+  (workspaceId: WorkspaceId): Effect.Effect<string | undefined> =>
+    Effect.match(tx.transact(workspaceRepo.findById(workspaceId)), {
+      onFailure: () => undefined,
+      onSuccess: (found) =>
+        Option.isNone(found)
+          ? undefined
+          : (resolveWorkspaceTreePath(found.value) ?? undefined),
+    });

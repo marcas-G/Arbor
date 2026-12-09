@@ -46,7 +46,7 @@ import {
 import { UsageServiceLive } from "@arbor/projection-runtime";
 import { ReconciliationSourceLive } from "@arbor/tool-runtime";
 import { WorkerDispatchPortLive } from "@arbor/worker-local";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import {
   PersistenceHealthProbeSqliteLive,
   ProductionHealthPortLive,
@@ -91,12 +91,9 @@ import {
   sandboxIssuerSnapshotOf,
 } from "../sandbox/sandbox-authority-bundle.js";
 import { makeVerificationCopyLeaseCache } from "../sandbox/verification-copy-cache.js";
-import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materializer.js";
 import { makeWorkspaceSandboxPolicyBindingService } from "../sandbox/workspace-sandbox-policy-binding.js";
 import { FinOpsBudgetReadPortLive } from "../settings/finops-budget-read.js";
 import { resolveVerificationRuntimeDirectory } from "../settings/runtime-context.js";
-import { discoverProjectInstructionsFromRoot } from "../settings/workspace-customization-loader.js";
-import { makeWorkspaceSessionActionStore } from "../settings/workspace-session-actions.js";
 import { makeLocalAuthenticator } from "../transport/auth.js";
 import {
   publishConversationProgress,
@@ -107,6 +104,11 @@ import type {
   SingleWorkspaceConfig,
   SingleWorkspaceServices,
 } from "./config.js";
+import {
+  buildRuntimeModelDecisionLoaders,
+  makeWireModelNameResolver,
+  makeWorkspaceRootResolver,
+} from "./runtime-model-options.js";
 
 type SubagentRunnerRef = {
   run?:
@@ -424,8 +426,13 @@ export const assembleDaemonAndTransportLayers = (params: {
         ? resolve(process.env.ARBOR_DATA_DIR)
         : undefined
       : dirname(resolve(primaryDatabaseFilename));
+  const wireModelNameResolver = makeWireModelNameResolver({
+    config,
+    hostConfigDir,
+    deploymentBinding,
+  });
   const finOpsBudgetRead = Layer.provide(
-    FinOpsBudgetReadPortLive(finOpsDataDir),
+    FinOpsBudgetReadPortLive(finOpsDataDir, wireModelNameResolver),
     infra as never,
   );
   const modelContext = Layer.provide(
@@ -441,31 +448,16 @@ export const assembleDaemonAndTransportLayers = (params: {
         const authorizer = yield* ControlActionAuthorizer;
         const tx = yield* TransactionPort;
         const workspaceRepo = yield* WorkspaceRepository;
-        const resolveWorkspaceRootForId = (
-          workspaceId: import("@arbor/domain").WorkspaceId,
-        ) =>
-          Effect.match(tx.transact(workspaceRepo.findById(workspaceId)), {
-            onFailure: () => undefined,
-            onSuccess: (found) =>
-              Option.isNone(found)
-                ? undefined
-                : (resolveWorkspaceTreePath(found.value) ?? undefined),
-          });
-        const loadProjectInstructions = (
-          workspaceId: import("@arbor/domain").WorkspaceId,
-        ) =>
-          Effect.map(resolveWorkspaceRootForId(workspaceId), (rootPath) =>
-            rootPath === undefined
-              ? []
-              : discoverProjectInstructionsFromRoot(rootPath, {
-                  ...(config.trustedWorkspaceRoots !== undefined
-                    ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
-                    : {}),
-                  ...(config.trustRegistryPath !== undefined
-                    ? { trustRegistryPath: config.trustRegistryPath }
-                    : {}),
-                }),
-          );
+        const resolveWorkspaceRootForId = makeWorkspaceRootResolver(
+          tx,
+          workspaceRepo,
+        );
+        const loaders = buildRuntimeModelDecisionLoaders({
+          config,
+          hostConfigDir,
+          deploymentBinding,
+          resolveWorkspaceRootForId,
+        });
         const blobDir =
           config.blobRoot !== undefined
             ? resolve(config.blobRoot)
@@ -476,29 +468,6 @@ export const assembleDaemonAndTransportLayers = (params: {
         const loadWorkspaceMediaBlob = makeWorkspaceMediaBlobLoader(
           resolveWorkspaceRootForId,
         );
-        const loadWorkspaceSessionAction = (
-          workspaceId: import("@arbor/domain").WorkspaceId,
-        ) => {
-          if (config.databaseFile === ":memory:") return undefined;
-          const record = makeWorkspaceSessionActionStore(
-            dirname(resolve(config.databaseFile)),
-          ).get(String(workspaceId));
-          if (record === undefined) return undefined;
-          return {
-            epoch: record.epoch,
-            action: record.action,
-            checkpointRef: record.checkpointRef,
-            ...(record.focusHint !== undefined
-              ? { focusHint: record.focusHint }
-              : {}),
-            ...(record.cutoffMessageId !== undefined
-              ? { cutoffMessageId: record.cutoffMessageId }
-              : {}),
-            ...(record.cutoffCreatedAt !== undefined
-              ? { cutoffCreatedAt: record.cutoffCreatedAt }
-              : {}),
-          };
-        };
         const reconciliationEscalationRecorder =
           makeReconciliationEscalationRecorder({
             tx,
@@ -535,8 +504,13 @@ export const assembleDaemonAndTransportLayers = (params: {
               live?.protocolFamily ?? modelAdapter.profile.protocolFamily,
             onProviderProgress: publishConversationProgress,
             qualificationProbe: config.qualificationProbe,
-            loadProjectInstructions,
-            loadWorkspaceSessionAction,
+            loadProjectInstructions: loaders.loadProjectInstructions,
+            loadWorkspaceEnvironmentContext:
+              loaders.loadWorkspaceEnvironmentContext,
+            loadWorkspaceSessionAction: loaders.loadWorkspaceSessionAction,
+            ...(loaders.resolveModelForRole !== undefined
+              ? { resolveModelForRole: loaders.resolveModelForRole }
+              : {}),
             loadAttachmentBlob,
             loadWorkspaceMediaBlob,
           });
