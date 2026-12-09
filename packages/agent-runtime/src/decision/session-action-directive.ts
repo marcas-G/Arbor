@@ -1,6 +1,23 @@
-import type { PortableInputItem } from "@arbor/ports";
+import {
+  ContextEpochNumber,
+  type conversationResponseEpisode,
+  type Execution,
+  parse,
+} from "@arbor/domain";
+import type {
+  AgentLoopStepRecord,
+  ConversationCheckpointOwner,
+  ConversationResponseJob,
+  PortableInputItem,
+} from "@arbor/ports";
+import { Effect } from "effect";
+import { runConversationCheckpointCompaction } from "../checkpoint/conversation/compaction.js";
 import type { ConversationCheckpointProjection } from "../checkpoint/conversation/projection.js";
-import type { WorkspaceSessionActionDirective } from "./contract.js";
+import type {
+  ModelDecisionDependencies,
+  WorkspaceSessionActionDirective,
+} from "./contract.js";
+import type { ConversationDecisionContextError } from "./errors.js";
 
 export const partitionSessionActionCutoff = (input: {
   readonly sessionAction: WorkspaceSessionActionDirective | undefined;
@@ -111,3 +128,115 @@ export const applyWorkspaceSessionActionDirective = (input: {
   }
   return afterCutoff;
 };
+
+type ConversationCompactionPhaseDeps = Pick<
+  Parameters<typeof runConversationCheckpointCompaction>[1],
+  "providerRuntime" | "admitProviderTurn" | "completeProviderTurn" | "tx"
+>;
+
+export const maybeRunSessionActionCompaction = (input: {
+  readonly activeSessionAction: WorkspaceSessionActionDirective | undefined;
+  readonly claimedMessageId: string;
+  readonly execution: Execution;
+  readonly capabilityModelRef: string;
+  readonly currentBindingFingerprint: string;
+  readonly turn: number;
+  readonly loopStep: AgentLoopStepRecord | undefined;
+  readonly loopStepFence: ModelDecisionDependencies["loopStepFence"];
+  readonly providerTurns: ModelDecisionDependencies["providerTurns"];
+  readonly blobs: ModelDecisionDependencies["blobs"];
+  readonly conversationCheckpoints: ModelDecisionDependencies["conversationCheckpoints"];
+  readonly conversationOwner: ConversationCheckpointOwner | undefined;
+  readonly conversationProjection: ConversationCheckpointProjection;
+  readonly currentResponseJob: ConversationResponseJob;
+  readonly exactConversationMessageId: ReturnType<
+    typeof conversationResponseEpisode
+  > &
+    object;
+  readonly currentEpoch: ContextEpochNumber;
+  readonly coveredThrough: ConversationCheckpointOwner["coveredThrough"];
+  readonly options: ModelDecisionDependencies["options"];
+  readonly compactionDependencies: ConversationCompactionPhaseDeps;
+  readonly tx: ModelDecisionDependencies["tx"];
+  readonly now: ModelDecisionDependencies["now"];
+}): Effect.Effect<boolean, ConversationDecisionContextError> =>
+  Effect.gen(function* () {
+    const { activeSessionAction } = input;
+    if (
+      activeSessionAction?.action !== "compact" ||
+      activeSessionAction.cutoffMessageId === undefined ||
+      activeSessionAction.cutoffMessageId === input.claimedMessageId
+    ) {
+      return false;
+    }
+    const { beforeCutoff } = partitionSessionActionCutoff({
+      sessionAction: activeSessionAction,
+      claimedMessageId: input.claimedMessageId,
+      uncovered: input.conversationProjection.uncoveredAnswered,
+    });
+    if (
+      beforeCutoff.length === 0 ||
+      input.conversationOwner === undefined ||
+      input.loopStepFence === undefined ||
+      input.providerTurns === undefined ||
+      input.blobs === undefined ||
+      input.conversationCheckpoints === undefined ||
+      input.currentResponseJob.state._tag !== "Running" ||
+      input.currentResponseJob.state.executionId !== input.execution.executionId
+    ) {
+      return false;
+    }
+    const sourcesToCompact = [
+      ...input.conversationProjection.coveredAnswered,
+      ...beforeCutoff,
+    ];
+    const latestSource = sourcesToCompact.at(-1);
+    const compacted = yield* runConversationCheckpointCompaction(
+      {
+        execution: input.execution,
+        logicalStepNo: input.loopStep?.identity.logicalStepNo ?? input.turn,
+        owner: input.conversationOwner,
+        sources: sourcesToCompact,
+        coveredThrough:
+          latestSource === undefined
+            ? input.coveredThrough
+            : {
+                createdAt: latestSource.message.createdAt,
+                messageId: latestSource.message.messageId,
+              },
+        currentMessageId: input.exactConversationMessageId.messageId,
+        currentResponseJob: input.currentResponseJob,
+        checkpointKind: "Summary",
+        ...(activeSessionAction.focusHint !== undefined
+          ? { focusHint: activeSessionAction.focusHint }
+          : {}),
+        bindingFingerprint: input.currentBindingFingerprint,
+        modelRef:
+          input.options.resolveModelForRole?.(
+            "Compaction",
+            input.capabilityModelRef,
+          ) ?? input.capabilityModelRef,
+        ...(input.options.secretRef === undefined
+          ? {}
+          : { secretRef: input.options.secretRef }),
+        fence: input.loopStepFence,
+        updatedAt: yield* input.now(),
+        ...(input.options.qualificationProbe === undefined
+          ? {}
+          : { qualificationProbe: input.options.qualificationProbe }),
+      },
+      {
+        ...input.compactionDependencies,
+        checkpointStore: input.conversationCheckpoints,
+        providerTurns: input.providerTurns,
+        blobs: input.blobs,
+        tx: input.tx,
+      },
+    );
+    return (
+      !("_tag" in compacted) &&
+      compacted.checkpointKind === "Summary" &&
+      compacted.newEpoch ===
+        parse(ContextEpochNumber)(Number(input.currentEpoch) + 1)
+    );
+  });
