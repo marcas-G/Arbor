@@ -68,12 +68,21 @@ export const editExecutor: ToolExecutor = {
                   );
                 }
                 if (replacement.reason === "not-found") {
+                  const hint =
+                    replacement.nearestCandidate === undefined
+                      ? ""
+                      : `; nearest candidate around line ${replacement.nearestCandidate.line}: ${JSON.stringify(replacement.nearestCandidate.preview)}`;
                   throw new Error(
-                    "edit string is missing or ambiguous: oldString was not found in file",
+                    `edit string is missing or ambiguous: oldString was not found in file${hint}`,
                   );
                 }
+                const linesSuffix =
+                  replacement.matchLines !== undefined &&
+                  replacement.matchLines.length > 0
+                    ? ` at lines ${replacement.matchLines.join(", ")}`
+                    : "";
                 throw new Error(
-                  `edit string is missing or ambiguous: oldString matched ${replacement.matchCount} times; include more surrounding context or pass replaceAll: true`,
+                  `edit string is missing or ambiguous: oldString matched ${replacement.matchCount} times${linesSuffix}; include more surrounding context or pass replaceAll: true`,
                 );
               }
               const temporary = join(parent, `.arbor-edit-${randomUUID()}`);
@@ -113,6 +122,9 @@ export const editExecutor: ToolExecutor = {
                     JSON.stringify({
                       replaced: true,
                       count: replacement.count,
+                      ...(replacement.matchMode === "exact"
+                        ? {}
+                        : { matchMode: replacement.matchMode }),
                       byteSize: Buffer.byteLength(replacement.content),
                       diffPreview: buildEditDiffPreview(
                         content,

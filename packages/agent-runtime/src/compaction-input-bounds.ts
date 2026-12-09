@@ -2,7 +2,7 @@ import type { PortableInputItem } from "@arbor/ports";
 
 const DEFAULT_COMPACTION_MAX_INPUT_TOKENS = 24_000;
 const CHARS_PER_TOKEN_ESTIMATE = 4;
-const COMPACTION_TRUNCATION_SUFFIX = "\n...[truncated for compaction]";
+const COMPACTION_TRUNCATION_SUFFIX = "\n...[truncated for compaction]\n";
 
 const estimateItemChars = (item: PortableInputItem): number => {
   switch (item._tag) {
@@ -26,8 +26,14 @@ const estimateItemChars = (item: PortableInputItem): number => {
 
 const truncateText = (text: string, maxChars: number): string => {
   if (text.length <= maxChars) return text;
-  const keep = Math.max(64, maxChars - COMPACTION_TRUNCATION_SUFFIX.length);
-  return `${text.slice(0, keep)}${COMPACTION_TRUNCATION_SUFFIX}`;
+  const available = maxChars - COMPACTION_TRUNCATION_SUFFIX.length;
+  if (maxChars < 256 || available < 128) {
+    const keep = Math.max(64, maxChars - COMPACTION_TRUNCATION_SUFFIX.length);
+    return `${text.slice(0, keep)}${COMPACTION_TRUNCATION_SUFFIX.trimEnd()}`;
+  }
+  const headChars = Math.floor(available * 0.6);
+  const tailChars = available - headChars;
+  return `${text.slice(0, headChars)}${COMPACTION_TRUNCATION_SUFFIX}${text.slice(-tailChars)}`;
 };
 
 const trimOversizedCompactionItem = (

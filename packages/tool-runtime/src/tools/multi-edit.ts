@@ -66,12 +66,20 @@ const applySequentialHunks = (
         throw new Error(`multi_edit hunk #${idx + 1} is invalid`);
       }
       if (applied.reason === "not-found") {
+        const hint =
+          applied.nearestCandidate === undefined
+            ? ""
+            : ` (nearest candidate around line ${applied.nearestCandidate.line}: ${JSON.stringify(applied.nearestCandidate.preview)})`;
         throw new Error(
-          `multi_edit hunk #${idx + 1} oldString not found (all hunks rolled back)`,
+          `multi_edit hunk #${idx + 1} oldString not found${hint} (all hunks rolled back)`,
         );
       }
+      const linesSuffix =
+        applied.matchLines !== undefined && applied.matchLines.length > 0
+          ? ` at lines ${applied.matchLines.join(", ")}`
+          : "";
       throw new Error(
-        `multi_edit hunk #${idx + 1} matched ${applied.matchCount} times without replaceAll (all hunks rolled back)`,
+        `multi_edit hunk #${idx + 1} matched ${applied.matchCount} times${linesSuffix} without replaceAll (all hunks rolled back)`,
       );
     }
     current = applied.content;

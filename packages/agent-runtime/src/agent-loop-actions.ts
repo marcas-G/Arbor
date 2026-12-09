@@ -24,6 +24,10 @@ import {
   executeExecutableAction,
 } from "./agent-loop-actions/executable.js";
 import { makeActionLedger } from "./agent-loop-actions/ledger.js";
+import {
+  type ParallelBatchMutableState,
+  tryExecuteParallelBatch,
+} from "./agent-loop-actions/parallel-batch.js";
 import type {
   AgentLoopActionDependencies,
   AgentLoopActionOutcome,
@@ -154,10 +158,36 @@ export const executeAgentLoopActions = (
       }
     }
 
-    for (const [
-      actionIndex,
-      invocation,
-    ] of decodedOutput.toolInvocations.entries()) {
+    for (
+      let actionIndex = 0;
+      actionIndex < decodedOutput.toolInvocations.length;
+      actionIndex += 1
+    ) {
+      const batchState: ParallelBatchMutableState = {
+        currentLoopStep,
+        observations,
+        durableProgress,
+        mutatingProgress,
+        failedExecutableActionIndexes,
+      };
+      const batchOutcome = yield* tryExecuteParallelBatch(
+        dependencies,
+        batchState,
+        actionIndex,
+        causalBinding,
+      );
+      currentLoopStep = batchState.currentLoopStep;
+      durableProgress = batchState.durableProgress;
+      mutatingProgress = batchState.mutatingProgress;
+      if (batchOutcome._tag === "Continue") {
+        actionIndex = batchOutcome.nextIndex - 1;
+        continue;
+      }
+      if (batchOutcome._tag !== "FallbackSequential") {
+        return batchOutcome;
+      }
+      const invocation = decodedOutput.toolInvocations[actionIndex];
+      if (invocation === undefined) continue;
       const classification = classifyToolRoute(
         preparedTurn.toolRoutes,
         controlRegistry,
