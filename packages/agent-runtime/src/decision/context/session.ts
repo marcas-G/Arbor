@@ -36,6 +36,7 @@ import { makeAgentStepContext } from "../../step-context.js";
 import type { ModelDecisionDependencies } from "../contract.js";
 import type { ConversationDecisionContextResult } from "../conversation-context.js";
 import type { DecisionSessionContextError } from "./errors.js";
+import { expandMultimodalInputItems } from "./multimodal-attachments.js";
 
 type SessionContextDependencies = Pick<
   ModelDecisionDependencies,
@@ -46,7 +47,8 @@ type SessionContextDependencies = Pick<
   | "loopStepFence"
   | "providerTurns"
   | "now"
->;
+> &
+  Partial<Pick<ModelDecisionDependencies, "capability" | "options">>;
 
 type ConversationInput = Pick<
   Extract<ConversationDecisionContextResult, { readonly _tag: "Ready" }>,
@@ -403,10 +405,25 @@ export const loadDecisionSessionContext = (
         compressibleHistoryIndexes.push(checkpointOffset + index);
       }
     }
-    const historyContext = projectCompressibleHistory({
+    const expanded = yield* expandMultimodalInputItems({
       inputItems,
-      sourceRefs: historySourceRefs,
-      compressibleIndexes: compressibleHistoryIndexes,
+      historySourceRefs,
+      compressibleHistoryIndexes,
+      capability: dependencies.capability,
+      workspaceId: input.execution.workspaceId,
+      ...(dependencies.options?.loadAttachmentBlob === undefined
+        ? {}
+        : { loadAttachmentBlob: dependencies.options.loadAttachmentBlob }),
+      ...(dependencies.options?.loadWorkspaceMediaBlob === undefined
+        ? {}
+        : {
+            loadWorkspaceMediaBlob: dependencies.options.loadWorkspaceMediaBlob,
+          }),
+    });
+    const historyContext = projectCompressibleHistory({
+      inputItems: expanded.inputItems,
+      sourceRefs: expanded.historySourceRefs,
+      compressibleIndexes: expanded.compressibleHistoryIndexes,
     });
     const messageContextRefs = [
       ...conversationContextRefs,
@@ -443,7 +460,7 @@ export const loadDecisionSessionContext = (
       sessionProjection,
       sessionRecord,
       stepContext,
-      inputItems,
+      inputItems: expanded.inputItems,
       historyContext,
       messageContextRefs,
       nativeCheckpoint,

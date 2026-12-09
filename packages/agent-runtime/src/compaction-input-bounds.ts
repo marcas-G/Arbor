@@ -18,9 +18,7 @@ const estimateItemChars = (item: PortableInputItem): number => {
     case "CompactionCheckpoint":
       return (item.summaryText?.length ?? 0) + 64;
     case "AttachmentRef":
-      return (
-        (item.textExcerpt?.length ?? 0) + (item.base64Data?.length ?? 0) + 64
-      );
+      return (item.textExcerpt?.length ?? 64) + 64;
     case "ReasoningAttachment":
       return item.opaquePayload.length + 64;
   }
@@ -73,14 +71,30 @@ const trimOversizedCompactionItem = (
       return item.text.length <= perItemCharLimit
         ? item
         : { ...item, text: truncateText(item.text, perItemCharLimit) };
-    case "AttachmentRef":
-      return item.textExcerpt !== undefined &&
-        item.textExcerpt.length > perItemCharLimit
+    case "AttachmentRef": {
+      const stripped =
+        item.base64Data === undefined
+          ? item
+          : {
+              _tag: item._tag,
+              ref: item.ref,
+              mediaType: item.mediaType,
+              trust: item.trust,
+              ...(item.filename !== undefined
+                ? { filename: item.filename }
+                : {}),
+              textExcerpt:
+                item.textExcerpt ??
+                `[Attachment ${item.filename ?? item.ref} (${item.mediaType}) omitted during compaction]`,
+            };
+      return stripped.textExcerpt !== undefined &&
+        stripped.textExcerpt.length > perItemCharLimit
         ? {
-            ...item,
-            textExcerpt: truncateText(item.textExcerpt, perItemCharLimit),
+            ...stripped,
+            textExcerpt: truncateText(stripped.textExcerpt, perItemCharLimit),
           }
-        : item;
+        : stripped;
+    }
     case "CompactionCheckpoint":
     case "ReasoningAttachment":
       return item;
@@ -95,22 +109,31 @@ export const boundCompactionInputItems = (
   maxInputTokens?: number,
 ): ReadonlyArray<PortableInputItem> => {
   if (items.length === 0) return items;
+  let hasBinaryAttachment = false;
+  const normalizedItems = items.map((item) => {
+    if (item._tag === "AttachmentRef" && item.base64Data !== undefined) {
+      hasBinaryAttachment = true;
+      return trimOversizedCompactionItem(item, 512);
+    }
+    return item;
+  });
+  const workingItems = hasBinaryAttachment ? normalizedItems : items;
   const effectiveTokens = Math.max(
     1024,
     maxInputTokens ?? DEFAULT_COMPACTION_MAX_INPUT_TOKENS,
   );
   const maxChars = effectiveTokens * CHARS_PER_TOKEN_ESTIMATE;
   let totalChars = 0;
-  for (const item of items) {
+  for (const item of workingItems) {
     totalChars += estimateItemChars(item);
   }
-  if (totalChars <= maxChars) return items;
+  if (totalChars <= maxChars) return workingItems;
 
   const perItemCap = Math.max(
     512,
-    Math.floor(maxChars / Math.min(items.length, 16)),
+    Math.floor(maxChars / Math.min(workingItems.length, 16)),
   );
-  const trimmed = items.map((item) =>
+  const trimmed = workingItems.map((item) =>
     trimOversizedCompactionItem(item, perItemCap),
   );
   let trimmedChars = 0;

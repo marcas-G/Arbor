@@ -1,6 +1,6 @@
 import type { PortableInputItem } from "@arbor/ports";
 import { type ContextFragment, historicalContextFragment } from "./context.js";
-import { estimateTextTokens } from "./request-budget.js";
+import { estimatePortableInputItemTokens } from "./request-budget.js";
 
 export interface HistoryContextProjection {
   readonly contextFragments: ReadonlyArray<ContextFragment>;
@@ -62,7 +62,7 @@ export const projectCompressibleHistory = (input: {
       historicalContextFragment(
         `history:${sourceRef}`,
         evidenceItem ? "C4" : "C3",
-        4 + estimateTextTokens(JSON.stringify(item), input.calibrationFactor),
+        estimatePortableInputItemTokens(item, input.calibrationFactor),
         {
           provenanceKind,
           instructionCapability: "DataOnly",

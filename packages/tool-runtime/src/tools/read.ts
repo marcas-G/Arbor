@@ -277,6 +277,7 @@ export const readExecutor: ToolExecutor = {
               const mediaPayload = {
                 text: JSON.stringify({
                   mediaType: mediaMime,
+                  mediaPath: args.target.path,
                   byteSize: rawBytes.byteLength,
                   sha256: digest,
                   inlineIncluded: inlineAllowed,

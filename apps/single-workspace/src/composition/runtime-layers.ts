@@ -1,4 +1,4 @@
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   AgentLoopDriverLive,
   ControlActionAuthorizer,
@@ -69,6 +69,10 @@ import {
   ExecutableToolHandler,
   ExecutableToolHandlerLive,
 } from "../runtime/executable-tool-handler.js";
+import {
+  makeAttachmentBlobLoader,
+  makeWorkspaceMediaBlobLoader,
+} from "../runtime/multimodal-blob-loader.js";
 import { ProjectionQueryPortLive } from "../runtime/projection-query.js";
 import { WorkspacePermissionServiceLive } from "../runtime/workspace-permission-service.js";
 import {
@@ -385,27 +389,41 @@ export const assembleDaemonAndTransportLayers = (params: {
         const authorizer = yield* ControlActionAuthorizer;
         const tx = yield* TransactionPort;
         const workspaceRepo = yield* WorkspaceRepository;
-        const loadProjectInstructions = (
+        const resolveWorkspaceRootForId = (
           workspaceId: import("@arbor/domain").WorkspaceId,
         ) =>
           Effect.match(tx.transact(workspaceRepo.findById(workspaceId)), {
-            onFailure: () => [],
-            onSuccess: (found) => {
-              if (Option.isNone(found)) return [];
-              const rootPath =
-                resolveWorkspaceTreePath(found.value) ?? undefined;
-              return rootPath === undefined
-                ? []
-                : discoverProjectInstructionsFromRoot(rootPath, {
-                    ...(config.trustedWorkspaceRoots !== undefined
-                      ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
-                      : {}),
-                    ...(config.trustRegistryPath !== undefined
-                      ? { trustRegistryPath: config.trustRegistryPath }
-                      : {}),
-                  });
-            },
+            onFailure: () => undefined,
+            onSuccess: (found) =>
+              Option.isNone(found)
+                ? undefined
+                : (resolveWorkspaceTreePath(found.value) ?? undefined),
           });
+        const loadProjectInstructions = (
+          workspaceId: import("@arbor/domain").WorkspaceId,
+        ) =>
+          Effect.map(resolveWorkspaceRootForId(workspaceId), (rootPath) =>
+            rootPath === undefined
+              ? []
+              : discoverProjectInstructionsFromRoot(rootPath, {
+                  ...(config.trustedWorkspaceRoots !== undefined
+                    ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+                    : {}),
+                  ...(config.trustRegistryPath !== undefined
+                    ? { trustRegistryPath: config.trustRegistryPath }
+                    : {}),
+                }),
+          );
+        const blobDir =
+          config.blobRoot !== undefined
+            ? resolve(config.blobRoot)
+            : config.databaseFile !== ":memory:"
+              ? join(dirname(resolve(config.databaseFile)), ".blobs")
+              : undefined;
+        const loadAttachmentBlob = makeAttachmentBlobLoader(blobDir);
+        const loadWorkspaceMediaBlob = makeWorkspaceMediaBlobLoader(
+          resolveWorkspaceRootForId,
+        );
         const loadWorkspaceSessionAction = (
           workspaceId: import("@arbor/domain").WorkspaceId,
         ) => {
@@ -467,6 +485,8 @@ export const assembleDaemonAndTransportLayers = (params: {
             qualificationProbe: config.qualificationProbe,
             loadProjectInstructions,
             loadWorkspaceSessionAction,
+            loadAttachmentBlob,
+            loadWorkspaceMediaBlob,
           });
         };
         const driverOptions = makeAgentLoopDriverOptions(
