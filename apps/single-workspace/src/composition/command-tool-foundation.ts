@@ -39,6 +39,7 @@ import {
 } from "@arbor/tool-runtime";
 import { Effect, Layer } from "effect";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../registry.js";
+import { makeBackgroundProcessPortLayer } from "../runtime/background-process-port.js";
 import {
   makeProductionToolExecutors,
   makeProductionWebSearchPort,
@@ -158,6 +159,17 @@ export const buildCommandAndToolFoundation = <
     ArtifactServiceLive,
     Layer.mergeAll(repos as never, infra as never),
   );
+  const backgroundProcessPort = Layer.provide(
+    makeBackgroundProcessPortLayer({ allowTrustedLocalForFunctionalTests }),
+    Layer.mergeAll(
+      infra as never,
+      repos as never,
+      nativeSandboxProcessPort as never,
+      ...(options.trustedLocalProcessLayer !== undefined
+        ? [options.trustedLocalProcessLayer]
+        : []),
+    ),
+  );
   const toolRuntime = Layer.provide(
     ToolRuntimeLive(
       config.testOnlyToolReconciliation?.executors ??
@@ -209,6 +221,7 @@ export const buildCommandAndToolFoundation = <
       infra as never,
       toolAuthority as never,
       artifactService,
+      backgroundProcessPort,
     ),
   );
   const projectResourceProfilePort = Layer.succeed(

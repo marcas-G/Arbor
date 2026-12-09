@@ -64,6 +64,7 @@ export interface WorkspaceBackgroundProcessManager {
     processId: string,
   ) => BackgroundProcessDto | null;
   readonly stopAllForWorkspace: (workspaceId: string) => number;
+  readonly stopAll: () => number;
 }
 
 export const makeWorkspaceBackgroundProcessManager =
@@ -287,5 +288,25 @@ export const makeWorkspaceBackgroundProcessManager =
         }
         return count;
       },
+
+      stopAll: () => {
+        let count = 0;
+        const now = new Date().toISOString();
+        for (const entry of entries.values()) {
+          if (entry.status === "running") {
+            entry.status = "stopped";
+            entry.endedAt = now;
+            entry.abortController.abort();
+            count += 1;
+          }
+        }
+        return count;
+      },
     };
   };
+
+export const sharedBackgroundProcessManager =
+  makeWorkspaceBackgroundProcessManager();
+
+export const stopAllSharedBackgroundProcesses = (): number =>
+  sharedBackgroundProcessManager.stopAll();

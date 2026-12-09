@@ -772,6 +772,7 @@ describe("production conversation model context", () => {
           "load_skill",
           "propose_workspace",
           "read",
+          "read_artifact",
           "read_workspace",
           "review_delivery",
         ]);

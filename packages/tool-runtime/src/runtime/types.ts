@@ -1,5 +1,6 @@
-import type { CanonicalResourceRegion } from "@arbor/domain";
+import type { ArtifactId, CanonicalResourceRegion } from "@arbor/domain";
 import type {
+  BackgroundProcessPortService,
   BoundedObservation,
   NoEffectDenialCode,
   SandboxHandle,
@@ -23,6 +24,16 @@ export interface ToolExecutionResult {
   readonly sandboxProviderUnavailable?: SandboxProviderUnavailableOutcome;
 }
 
+export type ReadArtifactOutcome =
+  | {
+      readonly _tag: "Found";
+      readonly bytes: Uint8Array;
+      readonly kind?: string;
+    }
+  | { readonly _tag: "NotFound" }
+  | { readonly _tag: "AccessDenied" }
+  | { readonly _tag: "Unavailable" };
+
 export interface ToolExecutor {
   readonly name: string;
   readonly write: boolean;
@@ -36,6 +47,10 @@ export interface ToolExecutor {
     readonly regions: ReadonlyArray<CanonicalResourceRegion>;
     readonly runProcess?: SandboxProcessRunner;
     readonly webSearch?: WebSearchPortService;
+    readonly readArtifact?: (
+      artifactId: ArtifactId,
+    ) => Effect.Effect<ReadArtifactOutcome, unknown>;
+    readonly backgroundProcess?: BackgroundProcessPortService;
   }) => Effect.Effect<ToolExecutionResult, ToolRuntimeError>;
 }
 

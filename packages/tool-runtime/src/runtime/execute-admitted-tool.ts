@@ -1,5 +1,6 @@
-import type { CanonicalResourceRegion } from "@arbor/domain";
+import type { ArtifactId, CanonicalResourceRegion } from "@arbor/domain";
 import type {
+  BackgroundProcessPortService,
   SandboxPortService,
   ToolDefinition,
   ToolExecutionContext,
@@ -10,7 +11,11 @@ import { Effect, Exit, Scope } from "effect";
 import type { FilesystemAddress } from "../requested-resources.js";
 import { operationalFailure } from "./errors.js";
 import type { makeProcessRunner } from "./process-runner.js";
-import type { ToolExecutionResult, ToolExecutor } from "./types.js";
+import type {
+  ReadArtifactOutcome,
+  ToolExecutionResult,
+  ToolExecutor,
+} from "./types.js";
 
 /** Execute inside the admitted sandbox, or reuse the exact recovered outcome.
  *
@@ -34,6 +39,10 @@ export const executeAdmittedTool = (
   recoveredToolOutcome: ToolExecutionResult | undefined,
   runProcessFor: ReturnType<typeof makeProcessRunner>,
   webSearch?: import("@arbor/ports").WebSearchPortService,
+  readArtifact?: (
+    artifactId: ArtifactId,
+  ) => Effect.Effect<ReadArtifactOutcome, unknown>,
+  backgroundProcess?: BackgroundProcessPortService,
 ): Effect.Effect<ToolExecutionResult, ToolRuntimeError> => {
   if (recoveredToolOutcome !== undefined) {
     return Effect.succeed(recoveredToolOutcome);
@@ -104,6 +113,8 @@ export const executeAdmittedTool = (
               }
             : {}),
           ...(webSearch === undefined ? {} : { webSearch }),
+          ...(readArtifact === undefined ? {} : { readArtifact }),
+          ...(backgroundProcess === undefined ? {} : { backgroundProcess }),
         }),
         {
           onFailure: (cause) => ({ ok: false as const, cause }),
