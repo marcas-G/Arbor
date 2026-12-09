@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type {
+  ClarificationQuestionItem,
+  ClarificationRequestDto,
+} from "@arbor/api-contracts";
 import {
-  type ClarificationQuestionItem,
   UpsertNotificationSettingsInputSchema,
   WorkspaceSessionActionInputSchema,
   type WorkspaceSessionActionResponse,
@@ -314,6 +317,107 @@ export const handleSessionActionRoute = async (
   return true;
 };
 
+const formatClarificationAnswers = (
+  request: ClarificationRequestDto,
+): string => {
+  const answers = request.answers ?? {};
+  const lines: string[] = [`Clarification answers (${request.requestId}):`];
+  for (const question of request.questions) {
+    const selected = answers[question.id] ?? [];
+    lines.push(
+      `- ${question.question}: ${selected.length > 0 ? selected.join(", ") : "(no answer)"}`,
+    );
+  }
+  return lines.join("\n");
+};
+
+const forwardClarificationAnswerToWorkspace = async (
+  request: IncomingMessage,
+  updated: ClarificationRequestDto,
+  wsId: string,
+  config: V1TransportConfig | undefined,
+): Promise<void> => {
+  if (config?.http === undefined || config.sql === undefined) return;
+  try {
+    const rows = await runSerializedSqlRead(
+      config.sql,
+      config.sql.unsafe<{
+        project_id: string;
+        current_work_id: string | null;
+        work_revision: number | null;
+      }>(
+        "SELECT w.project_id, w.current_work_id, wk.revision AS work_revision FROM workspaces w LEFT JOIN works wk ON wk.work_id = w.current_work_id WHERE w.workspace_id = ?",
+        [wsId],
+      ),
+    );
+    const row = rows[0];
+    if (
+      row === undefined ||
+      typeof row.project_id !== "string" ||
+      row.project_id.length === 0
+    ) {
+      return;
+    }
+    const formatted = formatClarificationAnswers(updated);
+    const authorization = request.headers.authorization;
+    if (
+      typeof row.current_work_id === "string" &&
+      row.current_work_id.length > 0 &&
+      typeof row.work_revision === "number"
+    ) {
+      await Effect.runPromise(
+        config.http.handle({
+          method: "POST",
+          path: "/commands",
+          ...(authorization !== undefined ? { authorization } : {}),
+          body: {
+            commandType: "SteerWork",
+            commandId: `cmd_${newUuid7("clarification-answer-steer", `${wsId}:${updated.requestId}:${randomUUID()}`)}`,
+            projectId: row.project_id,
+            actor: LOCAL_PRINCIPAL,
+            issuedAt: new Date().toISOString(),
+            payload: {
+              workId: row.current_work_id,
+              workspaceId: wsId,
+              expectedWorkRevision: row.work_revision,
+              steer: {
+                severity: "Normal",
+                operation: {
+                  kind: "DirectionGuidance",
+                  guidance: formatted,
+                },
+              },
+              provenance: { source: "HumanInput" },
+            },
+          },
+        }),
+      );
+      return;
+    }
+    await Effect.runPromise(
+      config.http.handle({
+        method: "POST",
+        path: "/commands",
+        ...(authorization !== undefined ? { authorization } : {}),
+        body: {
+          commandType: "SubmitHumanMessage",
+          commandId: `cmd_${newUuid7("clarification-answer-msg", `${wsId}:${updated.requestId}:${randomUUID()}`)}`,
+          projectId: row.project_id,
+          actor: LOCAL_PRINCIPAL,
+          issuedAt: new Date().toISOString(),
+          payload: {
+            messageId: `msg_${newUuid7("clarification-msg", `${wsId}:${updated.requestId}:${randomUUID()}`)}`,
+            targetWorkspaceId: wsId,
+            bodyRef: formatted,
+          },
+        },
+      }),
+    );
+  } catch {
+    // Best-effort wakeup forwarding should not break answering the clarification card.
+  }
+};
+
 export const handleClarificationsRoute = async (
   request: IncomingMessage,
   response: ServerResponse,
@@ -321,6 +425,7 @@ export const handleClarificationsRoute = async (
   method: string,
   workspaceId: string,
   dataDir: string,
+  config?: V1TransportConfig,
 ): Promise<boolean> => {
   const clarificationStore = makeClarificationStore(dataDir);
   if (subRoute === "clarifications" && method === "GET") {
@@ -451,6 +556,7 @@ export const handleClarificationsRoute = async (
       );
       return true;
     }
+    await forwardClarificationAnswerToWorkspace(request, updated, wsId, config);
     sendJson(response, 200, { ok: true, status: 200, body: updated });
     return true;
   }

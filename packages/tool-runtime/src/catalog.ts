@@ -27,6 +27,8 @@ const READ_INPUT_SCHEMA = JSON.stringify({
   additionalProperties: false,
   properties: {
     target: TARGET_SCHEMA,
+    startLine: { type: "integer", minimum: 1 },
+    endLine: { type: "integer", minimum: 1 },
     offset: { type: "integer", minimum: 0 },
     limit: { type: "integer", minimum: 0 },
   },
@@ -381,7 +383,7 @@ export const READ_DEFINITION: ToolDefinition = {
   version: "2",
   hash: "read-v2-mount-relative",
   description:
-    "Read a bounded slice of a workspace-relative file. Use mount 'workspace' for the current coding worktree.",
+    "Read a bounded slice of a workspace-relative file by 1-based inclusive line range (startLine/endLine) or character offset/limit. Use mount 'workspace' for the current coding worktree.",
   inputSchemaJson: READ_INPUT_SCHEMA,
   resultSchemaJson: READ_RESULT_SCHEMA,
   capabilityMetadata: ["fs:read"],

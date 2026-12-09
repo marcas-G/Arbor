@@ -59,6 +59,7 @@ const stableIdOf = (action: AgentAction): string =>
     ReviewDelivery: "core.control.review-delivery",
     CancelChildWork: "core.control.cancel-child-work",
     Escalate: "core.control.escalate",
+    AskQuestion: "core.control.ask-question",
   })[action._tag];
 
 const targetOf = (action: AgentAction, workspaceId: string): string => {
@@ -142,6 +143,7 @@ const intrinsic = new Set<AgentAction["_tag"]>([
   "ProduceDeliverable",
   "Deliver",
   "ProposeChildWorkspace",
+  "AskQuestion",
 ]);
 
 type ApprovalMode = "Deny" | "Ask" | "AllowWithinGrant";

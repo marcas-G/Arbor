@@ -120,6 +120,93 @@ const readBoundedDescriptor = (
   return buffer.subarray(0, offset);
 };
 
+interface SlicedFileContent {
+  readonly slice: string;
+  readonly sliceTruncated: boolean;
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly totalLines: number;
+  readonly byteSize: number;
+  readonly lineMode: boolean;
+  readonly offset: number;
+  readonly nextOffset: number | undefined;
+  readonly nextLine: number | undefined;
+  readonly numberedText: string;
+}
+
+const sliceFileContent = (
+  content: string,
+  args: {
+    readonly startLine?: number | undefined;
+    readonly endLine?: number | undefined;
+    readonly offset?: number | undefined;
+    readonly limit?: number | undefined;
+  },
+): SlicedFileContent => {
+  const byteSize = Buffer.byteLength(content);
+  const allLines = content.length === 0 ? [] : content.split(/\r?\n/u);
+  const totalLines = allLines.length;
+  if (args.startLine !== undefined || args.endLine !== undefined) {
+    const reqStart = Math.max(1, args.startLine ?? 1);
+    const reqEnd =
+      args.endLine === undefined
+        ? totalLines
+        : Math.min(totalLines, args.endLine);
+    if (totalLines === 0 || reqStart > totalLines || reqEnd < reqStart) {
+      return {
+        slice: "",
+        sliceTruncated: false,
+        startLine: reqStart,
+        endLine: reqStart,
+        totalLines,
+        byteSize,
+        lineMode: true,
+        offset: 0,
+        nextOffset: undefined,
+        nextLine: undefined,
+        numberedText: "",
+      };
+    }
+    const selected = allLines.slice(reqStart - 1, reqEnd);
+    const slice = selected.join("\n");
+    const { numberedText, endLine } = formatNumberedLines(slice, reqStart);
+    const sliceTruncated = endLine < totalLines;
+    return {
+      slice,
+      sliceTruncated,
+      startLine: reqStart,
+      endLine,
+      totalLines,
+      byteSize,
+      lineMode: true,
+      offset: 0,
+      nextOffset: undefined,
+      nextLine: sliceTruncated ? endLine + 1 : undefined,
+      numberedText,
+    };
+  }
+  const offset = args.offset ?? 0;
+  const limit = args.limit ?? content.length;
+  const slice = content.slice(offset, offset + limit);
+  const sliceTruncated = slice.length < content.length - offset;
+  const startLine = countLinesBefore(content, offset);
+  const { numberedText, endLine } = formatNumberedLines(slice, startLine);
+  const nextOffset = sliceTruncated ? offset + slice.length : undefined;
+  return {
+    slice,
+    sliceTruncated,
+    startLine,
+    endLine,
+    totalLines,
+    byteSize,
+    lineMode: false,
+    offset,
+    nextOffset,
+    nextLine: undefined,
+    numberedText,
+  };
+};
+
 /** P4 `08` §2: ReadOnly. */
 export const readExecutor: ToolExecutor = {
   name: "read",
@@ -131,6 +218,8 @@ export const readExecutor: ToolExecutor = {
         executeFilesystemTool(() => {
           const args = JSON.parse(intent.argumentsJson) as {
             target: { mount: string; path: string };
+            startLine?: number;
+            endLine?: number;
             offset?: number;
             limit?: number;
           };
@@ -217,19 +306,20 @@ export const readExecutor: ToolExecutor = {
           } finally {
             closeSync(descriptor);
           }
-          const offset = args.offset ?? 0;
-          const limit = args.limit ?? content.length;
-          const slice = content.slice(offset, offset + limit);
-          const sliceTruncated = slice.length < content.length - offset;
-          const byteSize = Buffer.byteLength(content);
-          const totalLines =
-            content.length === 0 ? 0 : content.split(/\r?\n/u).length;
-          const startLine = countLinesBefore(content, offset);
-          const { numberedText, endLine } = formatNumberedLines(
+          const sliced = sliceFileContent(content, args);
+          const {
             slice,
+            sliceTruncated,
             startLine,
-          );
-          const nextOffset = sliceTruncated ? offset + slice.length : undefined;
+            endLine,
+            totalLines,
+            byteSize,
+            lineMode,
+            offset,
+            nextOffset,
+            nextLine,
+            numberedText,
+          } = sliced;
           const fullPayload = {
             text: slice,
             numberedText,
@@ -237,6 +327,7 @@ export const readExecutor: ToolExecutor = {
             endLine,
             totalLines,
             truncated: sliceTruncated,
+            ...(nextLine !== undefined ? { nextLine } : {}),
             ...(nextOffset !== undefined ? { nextOffset } : {}),
             byteSize,
           };
@@ -257,14 +348,26 @@ export const readExecutor: ToolExecutor = {
                   sliceTruncated ||
                   boundedText.truncated ||
                   boundedNumbered.truncated;
-                const resumeOffset =
-                  nextOffset ??
-                  (truncated
-                    ? Math.min(
-                        content.length,
-                        offset + Math.max(1, boundedText.headChars),
-                      )
-                    : undefined);
+                const headLines =
+                  boundedText.headChars > 0
+                    ? slice.slice(0, boundedText.headChars).split(/\r?\n/u)
+                        .length
+                    : 1;
+                const resumeLine = lineMode
+                  ? boundedText.truncated || boundedNumbered.truncated
+                    ? Math.min(totalLines, startLine + headLines)
+                    : nextLine
+                  : undefined;
+                const resumeOffset = lineMode
+                  ? undefined
+                  : (nextOffset ??
+                    (truncated
+                      ? Math.min(
+                          content.length,
+                          offset + Math.max(1, boundedText.headChars),
+                        )
+                      : undefined));
+                const hintNextLine = Math.min(totalLines, endLine + 1);
                 return {
                   value: {
                     text: boundedText.text,
@@ -273,12 +376,17 @@ export const readExecutor: ToolExecutor = {
                     endLine,
                     totalLines,
                     truncated,
-                    ...(resumeOffset !== undefined && truncated
+                    ...(resumeLine !== undefined && truncated
                       ? {
-                          nextOffset: resumeOffset,
-                          paginationHint: `Truncated (lines ${startLine}-${endLine} of ${totalLines}). Pass offset=${resumeOffset} to read further.`,
+                          nextLine: resumeLine,
+                          paginationHint: `Truncated (lines ${startLine}-${endLine} of ${totalLines}). Pass startLine=${resumeLine} to read further.`,
                         }
-                      : {}),
+                      : resumeOffset !== undefined && truncated
+                        ? {
+                            nextOffset: resumeOffset,
+                            paginationHint: `Truncated (lines ${startLine}-${endLine} of ${totalLines}). Pass startLine=${hintNextLine} or offset=${resumeOffset} to read further.`,
+                          }
+                        : {}),
                     byteSize,
                   },
                   truncated,

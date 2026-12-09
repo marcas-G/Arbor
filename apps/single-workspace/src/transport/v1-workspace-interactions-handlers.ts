@@ -267,6 +267,7 @@ export const handleWorkspaceInteractionRoute = async (
       method,
       workspaceId,
       dataDir,
+      config,
     )
   ) {
     return true;

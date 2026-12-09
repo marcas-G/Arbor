@@ -7,6 +7,7 @@ import type {
 } from "@arbor/ports";
 import { Effect } from "effect";
 import { safetyStop, stopRequestedSettlement } from "../agent-loop-policy.js";
+import type { ExecutableInvocationHandler } from "../control.js";
 import {
   recoveryBindingIdentityFor,
   recoveryBindingPolicyRevisionsFor,
@@ -35,13 +36,95 @@ export type ExecutableActionResult =
       readonly actionFailed: boolean;
     };
 
-/** Dispatch exactly one executable invocation, sharing the orchestrator's ledger. */
-export const executeExecutableAction = (
+export type DispatchedExecutableInvocation =
+  | { readonly _tag: "HandlerUnavailable" }
+  | {
+      readonly _tag: "Executed";
+      readonly executed:
+        | {
+            readonly ok: false;
+            readonly cause: Effect.Error<
+              ReturnType<ExecutableInvocationHandler["handle"]>
+            >;
+          }
+        | {
+            readonly ok: true;
+            readonly outcome: Effect.Success<
+              ReturnType<ExecutableInvocationHandler["handle"]>
+            >;
+          };
+    };
+
+/** Execute the I/O side of an executable invocation without committing to the ledger. */
+export const dispatchExecutableInvocation = (
   dependencies: AgentLoopActionDependencies,
   invocation: ToolInvocation,
   actionIndex: number,
   currentLoopStep: AgentLoopStepRecord | undefined,
   loopAction: AgentLoopStepActionRecord | undefined,
+): Effect.Effect<DispatchedExecutableInvocation, never> => {
+  const { input, preparedTurn, loopStepFence, executableInvocationHandler } =
+    dependencies;
+  if (executableInvocationHandler === undefined) {
+    return Effect.succeed({ _tag: "HandlerUnavailable" });
+  }
+  const recoveryBindingIdentity = recoveryBindingIdentityFor({
+    step: currentLoopStep,
+    action: loopAction,
+    executionId: input.execution.executionId,
+    providerTurnId: preparedTurn.manifest.providerTurnId,
+    actionIndex,
+    callRef: invocation.callRef,
+  });
+  const recoveryBindingPolicyRevisions = recoveryBindingPolicyRevisionsFor(
+    preparedTurn.manifest.controlBasis,
+  );
+  return Effect.match(
+    executableInvocationHandler.handle({
+      invocation,
+      execution: input.execution,
+      context: input.context,
+      controlBasis: preparedTurn.manifest.controlBasis,
+      ...(loopAction === undefined
+        ? {}
+        : {
+            action: {
+              logicalStepNo: loopAction.identity.logicalStepNo,
+              repairAttempt: loopAction.identity.repairAttempt,
+              actionIndex: loopAction.actionIndex,
+              logicalActionId: loopAction.logicalActionId,
+            },
+          }),
+      ...(recoveryBindingIdentity === undefined
+        ? {}
+        : { recoveryBindingIdentity }),
+      ...(recoveryBindingPolicyRevisions === undefined
+        ? {}
+        : { recoveryBindingPolicyRevisions }),
+      ...(loopStepFence === undefined ? {} : { executionFence: loopStepFence }),
+      providerTurnId: preparedTurn.manifest.providerTurnId,
+      ...(loopAction === undefined
+        ? {}
+        : { logicalActionId: loopAction.logicalActionId }),
+    }),
+    {
+      onFailure: (cause) => ({
+        _tag: "Executed" as const,
+        executed: { ok: false as const, cause },
+      }),
+      onSuccess: (outcome) => ({
+        _tag: "Executed" as const,
+        executed: { ok: true as const, outcome },
+      }),
+    },
+  );
+};
+
+/** Persist and settle a previously dispatched executable invocation in deterministic order. */
+export const settleDispatchedExecutableAction = (
+  dependencies: AgentLoopActionDependencies,
+  invocation: ToolInvocation,
+  dispatched: DispatchedExecutableInvocation,
   observations: Array<{
     readonly source: "Runtime" | "Tool";
     readonly observation: BoundedObservation;
@@ -49,8 +132,7 @@ export const executeExecutableAction = (
   durableProgress: boolean,
   ledger: ReturnType<typeof makeActionLedger>,
 ): Effect.Effect<ExecutableActionResult, ExecutableActionError> => {
-  const { input, preparedTurn, loopStepFence, executableInvocationHandler } =
-    dependencies;
+  const { input } = dependencies;
   const {
     persistActionRejection,
     persistActionObservation,
@@ -59,7 +141,7 @@ export const executeExecutableAction = (
   } = ledger;
 
   return Effect.gen(function* () {
-    if (executableInvocationHandler === undefined) {
+    if (dispatched._tag === "HandlerUnavailable") {
       const settlement = safetyStop("ExecutableToolHandlerUnavailable");
       yield* persistActionRejection(settlement, "HandlerUnavailable");
       return {
@@ -67,52 +149,7 @@ export const executeExecutableAction = (
         settlement,
       };
     }
-    const recoveryBindingIdentity = recoveryBindingIdentityFor({
-      step: currentLoopStep,
-      action: loopAction,
-      executionId: input.execution.executionId,
-      providerTurnId: preparedTurn.manifest.providerTurnId,
-      actionIndex,
-      callRef: invocation.callRef,
-    });
-    const recoveryBindingPolicyRevisions = recoveryBindingPolicyRevisionsFor(
-      preparedTurn.manifest.controlBasis,
-    );
-    const executed = yield* Effect.match(
-      executableInvocationHandler.handle({
-        invocation,
-        execution: input.execution,
-        context: input.context,
-        controlBasis: preparedTurn.manifest.controlBasis,
-        ...(loopAction === undefined
-          ? {}
-          : {
-              action: {
-                logicalStepNo: loopAction.identity.logicalStepNo,
-                repairAttempt: loopAction.identity.repairAttempt,
-                actionIndex: loopAction.actionIndex,
-                logicalActionId: loopAction.logicalActionId,
-              },
-            }),
-        ...(recoveryBindingIdentity === undefined
-          ? {}
-          : { recoveryBindingIdentity }),
-        ...(recoveryBindingPolicyRevisions === undefined
-          ? {}
-          : { recoveryBindingPolicyRevisions }),
-        ...(loopStepFence === undefined
-          ? {}
-          : { executionFence: loopStepFence }),
-        providerTurnId: preparedTurn.manifest.providerTurnId,
-        ...(loopAction === undefined
-          ? {}
-          : { logicalActionId: loopAction.logicalActionId }),
-      }),
-      {
-        onFailure: (cause) => ({ ok: false as const, cause }),
-        onSuccess: (outcome) => ({ ok: true as const, outcome }),
-      },
-    );
+    const executed = dispatched.executed;
     if (!executed.ok) {
       if (executed.cause._tag === "AgentActionRecoveryBlocked") {
         return { _tag: "RecoveryBlocked" };
@@ -264,17 +301,49 @@ export const executeExecutableAction = (
       persistenceCommitted: persisted,
       status: actionStatus,
     });
-    durableProgress =
-      durableProgress ||
-      isDurableSuccessfulActionProgress({
-        persistenceCommitted: persisted,
-        status: actionStatus,
-      });
     return {
       _tag: "Continue",
-      durableProgress,
+      durableProgress:
+        durableProgress ||
+        isDurableSuccessfulActionProgress({
+          persistenceCommitted: persisted,
+          status: actionStatus,
+        }),
       mutatingProgress,
       actionFailed: actionStatus !== "Succeeded",
     };
   });
 };
+
+/** Dispatch exactly one executable invocation, sharing the orchestrator's ledger. */
+export const executeExecutableAction = (
+  dependencies: AgentLoopActionDependencies,
+  invocation: ToolInvocation,
+  actionIndex: number,
+  currentLoopStep: AgentLoopStepRecord | undefined,
+  loopAction: AgentLoopStepActionRecord | undefined,
+  observations: Array<{
+    readonly source: "Runtime" | "Tool";
+    readonly observation: BoundedObservation;
+  }>,
+  durableProgress: boolean,
+  ledger: ReturnType<typeof makeActionLedger>,
+): Effect.Effect<ExecutableActionResult, ExecutableActionError> =>
+  dispatchExecutableInvocation(
+    dependencies,
+    invocation,
+    actionIndex,
+    currentLoopStep,
+    loopAction,
+  ).pipe(
+    Effect.flatMap((dispatched) =>
+      settleDispatchedExecutableAction(
+        dependencies,
+        invocation,
+        dispatched,
+        observations,
+        durableProgress,
+        ledger,
+      ),
+    ),
+  );
