@@ -78,6 +78,7 @@ export const executeExecutableAction = (
     const recoveryBindingPolicyRevisions = recoveryBindingPolicyRevisionsFor(
       preparedTurn.manifest.controlBasis,
     );
+    const startedAtMs = Date.now();
     const executed = yield* Effect.match(
       executableInvocationHandler.handle({
         invocation,
@@ -113,6 +114,24 @@ export const executeExecutableAction = (
         onSuccess: (outcome) => ({ ok: true as const, outcome }),
       },
     );
+    if (!(executed.ok && executed.outcome._tag === "ApprovalRequired")) {
+      const ok =
+        executed.ok &&
+        executed.outcome._tag === "Observation" &&
+        (executed.outcome.status === undefined ||
+          executed.outcome.status === "Succeeded");
+      try {
+        dependencies.onActionFinished?.({
+          executionId: input.execution.executionId,
+          providerTurnId: preparedTurn.manifest.providerTurnId,
+          toolName: invocation.toolName,
+          ok,
+          durationMs: Math.max(0, Date.now() - startedAtMs),
+        });
+      } catch {
+        // Presentation-only callback must never affect execution semantics.
+      }
+    }
     if (!executed.ok) {
       if (executed.cause._tag === "AgentActionRecoveryBlocked") {
         return { _tag: "RecoveryBlocked" };

@@ -485,7 +485,12 @@ export const readOpenAIResponsesSse = async function* (
         return consumeOutputTextDelta(root);
       case "response.reasoning_summary_text.delta":
       case "response.reasoning_text.delta":
-      case "response.reasoning.delta":
+      case "response.reasoning.delta": {
+        const delta = stringField(root, "delta");
+        return delta !== undefined && delta.length > 0
+          ? [{ type: "reasoning_preview", text: delta }]
+          : [{ type: "activity_heartbeat" }];
+      }
       case "ping":
         return [{ type: "activity_heartbeat" }];
       case "response.function_call_arguments.delta":

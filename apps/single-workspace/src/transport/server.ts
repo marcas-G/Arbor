@@ -38,6 +38,7 @@ import {
   readLocalProjectDirectory,
   readLocalProjectResourceProfiles,
   streamConversationProgress,
+  streamExecutionProgress,
 } from "./server/local-routes.js";
 import {
   applyCookieFallback,
@@ -337,6 +338,36 @@ export const startWebTransport = async (
             request,
             response,
             decodedMessageId,
+            runtimeConfig,
+          );
+          return;
+        }
+
+        const execProgressMatch =
+          /^\/conversation-progress\/executions\/([^/]+)$/u.exec(path);
+        if (execProgressMatch !== null && method === "GET") {
+          const decodedExecutionId = safeDecodePathSegment(
+            execProgressMatch[1] ?? "",
+          );
+          if (
+            decodedExecutionId === null ||
+            decodedExecutionId.trim().length === 0
+          ) {
+            sendProblem(
+              response,
+              makeProblem(
+                "transport/invalid-request",
+                "validation",
+                "non-retryable",
+                { detail: "invalid executionId" },
+              ),
+            );
+            return;
+          }
+          await streamExecutionProgress(
+            request,
+            response,
+            decodedExecutionId,
             runtimeConfig,
           );
           return;

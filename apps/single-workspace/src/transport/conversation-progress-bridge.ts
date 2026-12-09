@@ -1,3 +1,4 @@
+import type { ActionFinishedProgressEvent } from "@arbor/agent-runtime";
 import type { ConversationStreamEvent } from "@arbor/api-contracts";
 import type { ProviderRuntimeProgress } from "@arbor/ports";
 import {
@@ -11,18 +12,52 @@ import {
 } from "./conversation-progress.js";
 
 /**
- * Conversation streaming bridge (completes the WIP skeleton): maps the
- * driving executionId → the human message that claimed it, translates
- * ProviderRuntimeProgress into the frozen ConversationStreamEvent shape and
- * publishes to the same process-local hub the SSE endpoint serves.
- *
- * Presentation-only: the registry is process-local, populated by the
- * conversationTick around runExecution; an unknown executionId is a no-op.
- * Canonical output still lands exclusively through the settle sweep — the
- * stream is a transient preview, never a state source.
+ * Presentation-only streaming bridge: maps executionId -> messageId (when linked
+ * to a root human conversation) AND publishes directly under executionId so
+ * both `/conversation-progress/:messageId` and `/execution-progress/:executionId`
+ * receive live text, reasoning previews, and tool start/finish frames.
  */
 
+const MAX_TRACKED_ENTRIES = 512;
+
 const links = new Map<string, string>();
+const latestAttemptByTurn = new Map<string, number>();
+const streamedReasoningTurns = new Set<string>();
+
+const setBounded = <K, V>(map: Map<K, V>, key: K, value: V): void => {
+  if (!map.has(key) && map.size >= MAX_TRACKED_ENTRIES) {
+    const oldest = map.keys().next();
+    if (!oldest.done) map.delete(oldest.value);
+  }
+  map.set(key, value);
+};
+
+const addBounded = (set: Set<string>, key: string): void => {
+  if (!set.has(key) && set.size >= MAX_TRACKED_ENTRIES) {
+    const oldest = set.values().next();
+    if (!oldest.done) set.delete(oldest.value);
+  }
+  set.add(key);
+};
+
+const turnKey = (executionId: string, providerTurnId: string): string =>
+  `${executionId}:${providerTurnId}`;
+
+const attemptKey = (
+  executionId: string,
+  providerTurnId: string,
+  attemptNo: number,
+): string => `${executionId}:${providerTurnId}:${attemptNo}`;
+
+const clearExecutionTurnTracking = (executionId: string): void => {
+  const prefix = `${executionId}:`;
+  for (const key of latestAttemptByTurn.keys()) {
+    if (key.startsWith(prefix)) latestAttemptByTurn.delete(key);
+  }
+  for (const key of streamedReasoningTurns) {
+    if (key.startsWith(prefix)) streamedReasoningTurns.delete(key);
+  }
+};
 
 export const registerExecutionMessageLink = (
   executionId: string,
@@ -37,13 +72,25 @@ export const unregisterExecutionMessageLink = (executionId: string): void => {
 
 const publish = (
   hub: ConversationProgressHub,
-  messageId: string,
+  targetId: string,
   event: ConversationStreamEvent,
 ): void => {
   try {
-    hub.publish(messageId, event);
+    hub.publish(targetId, event);
   } catch {
     // A transient preview must never affect execution semantics.
+  }
+};
+
+const publishToTargets = (
+  hub: ConversationProgressHub,
+  executionId: string,
+  event: ConversationStreamEvent,
+): void => {
+  publish(hub, executionId, event);
+  const messageId = links.get(executionId);
+  if (messageId !== undefined && messageId !== executionId) {
+    publish(hub, messageId, event);
   }
 };
 
@@ -53,38 +100,86 @@ const translate = (
 ): ReadonlyArray<ConversationStreamEvent> => {
   switch (event._tag) {
     case "AttemptStarted": {
+      const providerTurnId = String(event.providerTurnId);
+      setBounded(
+        latestAttemptByTurn,
+        turnKey(executionId, providerTurnId),
+        event.attemptNo,
+      );
       const started: ConversationStreamEvent = {
         type: "started",
         executionId,
-        providerTurnId: String(event.providerTurnId),
+        providerTurnId,
         attemptNo: event.attemptNo,
       };
-      // A retry attempt restarts the text: reset the preview first.
       return event.attemptNo === 0
         ? [started]
         : [{ type: "reset", reason: "provider-retry" }, started];
     }
-    case "ProviderEvent":
+    case "ReasoningPreview": {
+      const providerTurnId = String(event.providerTurnId);
+      setBounded(
+        latestAttemptByTurn,
+        turnKey(executionId, providerTurnId),
+        event.attemptNo,
+      );
+      addBounded(
+        streamedReasoningTurns,
+        attemptKey(executionId, providerTurnId, event.attemptNo),
+      );
+      const extracted = extractReadableReasoningChunk(event.text);
+      const base: ConversationStreamEvent = {
+        type: "thinking",
+        executionId,
+        providerTurnId,
+        attemptNo: event.attemptNo,
+      };
+      return extracted.text.length > 0
+        ? [
+            base,
+            {
+              type: "reasoning-summary",
+              executionId,
+              providerTurnId,
+              attemptNo: event.attemptNo,
+              summary: extracted.text,
+            },
+          ]
+        : [base];
+    }
+    case "ProviderEvent": {
+      const providerTurnId = String(event.providerTurnId);
+      setBounded(
+        latestAttemptByTurn,
+        turnKey(executionId, providerTurnId),
+        event.attemptNo,
+      );
       if (event.event._tag === "TextDelta") {
         return [
           {
             type: "delta",
             executionId,
-            providerTurnId: String(event.providerTurnId),
+            providerTurnId,
             attemptNo: event.attemptNo,
             text: event.event.text,
           },
         ];
       }
       if (event.event._tag === "ReasoningDelta") {
-        const providerTurnId = String(event.providerTurnId);
-        const extracted = extractReadableReasoningChunk(event.event.text);
         const base: ConversationStreamEvent = {
           type: "thinking",
           executionId,
           providerTurnId,
           attemptNo: event.attemptNo,
         };
+        if (
+          streamedReasoningTurns.has(
+            attemptKey(executionId, providerTurnId, event.attemptNo),
+          )
+        ) {
+          return [base];
+        }
+        const extracted = extractReadableReasoningChunk(event.event.text);
         return extracted.text.length > 0
           ? [
               base,
@@ -107,7 +202,7 @@ const translate = (
           {
             type: "tool-started",
             executionId,
-            providerTurnId: String(event.providerTurnId),
+            providerTurnId,
             attemptNo: event.attemptNo,
             toolName: event.event.toolName,
             ...(summary === undefined ? {} : { summary }),
@@ -116,6 +211,7 @@ const translate = (
         ];
       }
       return [];
+    }
     case "AttemptFailed":
       return event.retrying
         ? [{ type: "retrying", executionId, attemptNo: event.attemptNo + 1 }]
@@ -125,42 +221,77 @@ const translate = (
   }
 };
 
-/** The driver-facing tap: no-op unless the execution is linked to a message. */
+/** Driver-facing provider progress tap. */
 export const publishConversationProgress = (
   executionId: string,
   event: ProviderRuntimeProgress,
   hub: ConversationProgressHub = defaultConversationProgressHub,
 ): void => {
-  const messageId = links.get(executionId);
-  if (messageId === undefined) {
-    return;
-  }
   for (const translated of translate(executionId, event)) {
-    publish(hub, messageId, translated);
+    publishToTargets(hub, executionId, translated);
   }
 };
 
-/** Terminal events at settlement (tick-side). */
+/** Driver-facing action completion tap emitting `tool-finished` frames. */
+export const publishConversationToolFinished = (
+  event: ActionFinishedProgressEvent,
+  hub: ConversationProgressHub = defaultConversationProgressHub,
+): void => {
+  const executionId = String(event.executionId);
+  const providerTurnId = String(event.providerTurnId);
+  const attemptNo =
+    latestAttemptByTurn.get(turnKey(executionId, providerTurnId)) ?? 0;
+  publishToTargets(hub, executionId, {
+    type: "tool-finished",
+    executionId,
+    providerTurnId,
+    attemptNo,
+    toolName: event.toolName,
+    ok: event.ok,
+    durationMs: event.durationMs,
+    ...(event.summary === undefined ? {} : { summary: event.summary }),
+  });
+};
+
+/** Terminal event publisher for execution streams (including WorkEpisode). */
+export const publishExecutionSettled = (
+  executionId: string,
+  settlement: { readonly _tag: string },
+  hub: ConversationProgressHub = defaultConversationProgressHub,
+): void => {
+  const terminalEvent: ConversationStreamEvent = {
+    type: settlement._tag === "Interrupted" ? "interrupted" : "settled",
+    executionId,
+  };
+  try {
+    publish(hub, executionId, terminalEvent);
+  } finally {
+    clearExecutionTurnTracking(executionId);
+  }
+};
+
+/** Terminal events at settlement for linked human conversation streams. */
 export const publishConversationSettled = (
   executionId: string,
   settlement: { readonly _tag: string },
   hub: ConversationProgressHub = defaultConversationProgressHub,
 ): void => {
   const messageId = links.get(executionId);
-  if (messageId === undefined) {
-    return;
-  }
   try {
-    publish(hub, messageId, {
-      type: settlement._tag === "Interrupted" ? "interrupted" : "settled",
-      executionId,
-    });
+    publishExecutionSettled(executionId, settlement, hub);
+    if (messageId !== undefined && messageId !== executionId) {
+      publish(hub, messageId, {
+        type: settlement._tag === "Interrupted" ? "interrupted" : "settled",
+        executionId,
+      });
+    }
   } finally {
     unregisterExecutionMessageLink(executionId);
   }
 };
 
-/** Test seam: reset the registry between cases. */
 export const __resetExecutionMessageLinks = (): void => {
   links.clear();
+  latestAttemptByTurn.clear();
+  streamedReasoningTurns.clear();
 };

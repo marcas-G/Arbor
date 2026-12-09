@@ -7,6 +7,8 @@ import { navigate } from "../api/router.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
+import { InlineToolActivityCard } from "../conversation/InlineToolActivityCard.js";
+import { useExecutionProgress } from "../conversation/useConversationProgress.js";
 import { resolveEnumLabel, WORK_LIFECYCLE_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
@@ -23,9 +25,19 @@ export function CurrentWorkView({
   readonly workspaceId?: string;
 }) {
   const { t } = useI18n();
+  const progress = useExecutionProgress(
+    work?.activeExecution?.executionId,
+    work?.activeExecution != null,
+  );
   if (work === null) {
     return <Empty>{t("views.currentWork.empty")}</Empty>;
   }
+  const hasLiveActivity =
+    progress !== null &&
+    (progress.hasReasoning ||
+      progress.stage === "thinking" ||
+      progress.toolEvents.length > 0 ||
+      progress.reasoningSummaries.length > 0);
   const lifecycle = resolveEnumLabel(WORK_LIFECYCLE_MAP, work.status, t);
   return (
     <Card title={t("views.currentWork.cardTitle")}>
@@ -86,6 +98,23 @@ export function CurrentWorkView({
                 policy={work.activeExecution.sandboxPolicy}
               />
             )}
+            {hasLiveActivity ? (
+              <div className="mt-1">
+                <InlineToolActivityCard
+                  reasoningSummaries={progress.reasoningSummaries}
+                  toolEvents={progress.toolEvents}
+                  hasReasoning={progress.hasReasoning}
+                  isThinkingLive={
+                    progress.stage === "thinking" && !progress.text
+                  }
+                />
+              </div>
+            ) : null}
+            {progress?.text ? (
+              <p className="mt-1 line-clamp-3 text-caption text-muted-foreground">
+                {progress.text}
+              </p>
+            ) : null}
           </div>
         )}
       </div>

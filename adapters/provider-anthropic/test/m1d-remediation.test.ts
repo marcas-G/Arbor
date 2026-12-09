@@ -221,7 +221,14 @@ describe("M1D Anthropic remediation regressions", () => {
     );
 
     const heartbeats = events.filter((e) => e._tag === "ActivityHeartbeat");
-    expect(heartbeats.length).toBe(4);
+    const reasoningPreviews = events.filter(
+      (e) => e._tag === "ReasoningPreviewDelta",
+    );
+    expect(heartbeats.length).toBe(3);
+    expect(reasoningPreviews).toEqual([
+      { _tag: "ReasoningPreviewDelta", text: "step" },
+    ]);
+    expect(heartbeats.length + reasoningPreviews.length).toBe(4);
     expect(events).toContainEqual({
       _tag: "Canonical",
       event: {

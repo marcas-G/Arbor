@@ -363,6 +363,27 @@ export const consumeAttempt = (
             }
             continue;
           }
+          if (event._tag === "ReasoningPreviewDelta") {
+            const previewNowMs = deps.runtimeClock.monotonicMillis();
+            if (responseStartedAtMs !== null) {
+              lastActivityAtMs = previewNowMs;
+            }
+            try {
+              input.onProgress?.({
+                _tag: "ReasoningPreview",
+                providerTurnId: context.providerTurnId,
+                attemptNo: context.attemptNo,
+                text: event.text,
+              });
+            } catch {
+              // Presentation-only observer must never alter provider semantics.
+            }
+            streamChunkCount += 1;
+            if (streamChunkCount % 16 === 0) {
+              yield* Effect.yieldNow;
+            }
+            continue;
+          }
           if (event._tag === "Observation") {
             let nextObservation: ProviderAttemptObservation;
             try {

@@ -67,6 +67,12 @@ const installViews = (
     "fetch",
     vi.fn(async (input: unknown, init?: { readonly body?: unknown }) => {
       const url = String(input);
+      if (url.startsWith("/conversation-progress/")) {
+        return new Response('id: 1\ndata: {"type":"settled"}\n\n', {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
       if (url.includes("/permission-mode")) {
         return new Response(
           JSON.stringify({
