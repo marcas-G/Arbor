@@ -440,6 +440,7 @@ export const executeAgentLoopActions = (
         continue;
       }
 
+      const controlStartedAtMs = Date.now();
       const handled = yield* Effect.match(
         controlRegistry.handle({
           action: decodedAction.value.action,
@@ -479,6 +480,23 @@ export const executeAgentLoopActions = (
           onSuccess: (outcome) => ({ ok: true as const, outcome }),
         },
       );
+      {
+        const ok =
+          handled.ok &&
+          (handled.outcome._tag === "Settle" ||
+            handled.outcome._tag === "Observation");
+        try {
+          dependencies.onActionFinished?.({
+            executionId: input.execution.executionId,
+            providerTurnId: preparedTurn.manifest.providerTurnId,
+            toolName: invocation.toolName,
+            ok,
+            durationMs: Math.max(0, Date.now() - controlStartedAtMs),
+          });
+        } catch {
+          // Presentation-only callback must never affect execution semantics.
+        }
+      }
       if (!handled.ok) {
         if (handled.cause._tag === "AgentActionRecoveryBlocked") {
           return { _tag: "RecoveryBlocked" };

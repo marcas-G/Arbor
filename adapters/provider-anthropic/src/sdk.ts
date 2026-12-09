@@ -48,6 +48,7 @@ export type AnthropicSdkFinishReason =
 export type AnthropicSdkChunk =
   | { readonly type: "response_started" }
   | { readonly type: "activity_heartbeat" }
+  | { readonly type: "reasoning_preview"; readonly text: string }
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "reasoning"; readonly text: string }
   | {

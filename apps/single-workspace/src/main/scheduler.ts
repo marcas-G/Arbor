@@ -22,6 +22,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Option, type Scope } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
+import { publishExecutionSettled } from "../transport/conversation-progress-bridge.js";
 import {
   isTransientSqliteLock,
   type ProductionDaemonRunConfig,
@@ -289,7 +290,7 @@ export const makeSchedulerTick = (
         }
         return;
       }
-      yield* runExecution(
+      const settlement = yield* runExecution(
         executionId,
         { _tag: "Recovery" },
         principal,
@@ -297,6 +298,9 @@ export const makeSchedulerTick = (
         config.executionSettlementQualificationProbe,
         config.executionLeaseQualificationProbe,
       ).pipe(Effect.catchTag("LeaseFencingRejected", () => Effect.void));
+      if (settlement != null && settlement._tag !== "ApprovalRequired") {
+        publishExecutionSettled(String(executionId), settlement);
+      }
     });
 
   const runWorkspaceStep = (workspaceId: WorkspaceId, tickSequence: number) =>

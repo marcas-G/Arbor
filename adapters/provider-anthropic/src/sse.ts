@@ -344,8 +344,9 @@ export const readAnthropicSse = async function* (
             throw new AnthropicProtocolError("content-block-delta-mismatch");
           }
           const thinking = stringField(delta, "thinking");
-          if (thinking !== undefined) {
+          if (thinking !== undefined && thinking.length > 0) {
             block.thinking += thinking;
+            return [{ type: "reasoning_preview", text: thinking }];
           }
           return [{ type: "activity_heartbeat" }];
         }

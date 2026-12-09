@@ -1,7 +1,9 @@
 import type {
   CommandSubmissionContext,
   Execution,
+  ExecutionId,
   ExecutionSettlement,
+  ProviderTurnId,
 } from "@arbor/domain";
 import type {
   ControlBasis,
@@ -87,12 +89,24 @@ export interface AgentActionDurableStores {
   readonly sessions: SessionRepositoryService;
 }
 
+export interface ActionFinishedProgressEvent {
+  readonly executionId: ExecutionId;
+  readonly providerTurnId: ProviderTurnId;
+  readonly toolName: string;
+  readonly ok: boolean;
+  readonly durationMs: number;
+  readonly summary?: string;
+}
+
 export interface AgentActionOrchestration {
   readonly currentLoopStep?: AgentLoopStepRecord;
   readonly loopStepFence?: AgentLoopStepFence;
   readonly controlRegistry: ControlToolRegistryService;
   readonly controlAuthorizer?: ControlActionAuthorizerService;
   readonly executableInvocationHandler?: ExecutableInvocationHandler;
+  readonly onActionFinished?:
+    | ((event: ActionFinishedProgressEvent) => void)
+    | undefined;
   readonly currentControlBasis: () => Effect.Effect<
     ControlBasis,
     ExecutionDriverError

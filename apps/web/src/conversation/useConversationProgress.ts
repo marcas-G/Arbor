@@ -1,7 +1,7 @@
 import type { ConversationStreamEvent } from "@arbor/api-contracts";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useState } from "react";
-import { useSession } from "../session/SessionContext.js";
+import { SessionContext } from "../session/SessionContext.js";
 import type { InlineToolEventSummary } from "./InlineToolActivityCard.js";
 
 export const SSE_RECONNECT_DELAYS_MS = [150, 300, 600] as const;
@@ -70,16 +70,18 @@ const isStreamEvent = (value: unknown): value is ConversationStreamEvent =>
  * It deliberately accepts only safe stage markers and text deltas, never
  * model reasoning content.
  */
-export function useConversationProgress(
-  messageId: string | undefined,
+function useProgressStream(
+  streamUrl: string | undefined,
   enabled: boolean,
 ): ConversationProgressState | null {
-  const { token, reportUnauthenticated } = useSession();
+  const session = useContext(SessionContext);
+  const token = session?.token ?? null;
+  const reportUnauthenticated = session?.reportUnauthenticated;
   const queryClient = useContext(QueryClientContext);
   const [state, setState] = useState<ConversationProgressState | null>(null);
 
   useEffect(() => {
-    if (!enabled || messageId === undefined || token === null) {
+    if (!enabled || streamUrl === undefined || token === null) {
       setState(null);
       return;
     }
@@ -239,16 +241,13 @@ export function useConversationProgress(
             Authorization: `Bearer ${token}`,
           };
           if (lastEventId > 0) headers["Last-Event-ID"] = String(lastEventId);
-          const response = await fetch(
-            `/conversation-progress/${encodeURIComponent(messageId)}`,
-            {
-              headers,
-              signal: controller.signal,
-            },
-          );
+          const response = await fetch(streamUrl, {
+            headers,
+            signal: controller.signal,
+          });
           if (!response.ok || response.body === null) {
             if (response.status === 401) {
-              reportUnauthenticated({
+              reportUnauthenticated?.({
                 code: "conversation-progress/unauthenticated",
                 category: "unauthenticated",
                 message: "conversation-progress/unauthenticated",
@@ -377,7 +376,33 @@ export function useConversationProgress(
       active = false;
       controller.abort();
     };
-  }, [enabled, messageId, queryClient, reportUnauthenticated, token]);
+  }, [enabled, streamUrl, queryClient, reportUnauthenticated, token]);
 
   return useMemo(() => state, [state]);
+}
+
+/** Presentation-only SSE preview for one human conversation message. */
+export function useConversationProgress(
+  messageId: string | undefined,
+  enabled: boolean,
+): ConversationProgressState | null {
+  return useProgressStream(
+    messageId === undefined
+      ? undefined
+      : `/conversation-progress/${encodeURIComponent(messageId)}`,
+    enabled,
+  );
+}
+
+/** Presentation-only SSE preview for any execution (including WorkEpisode). */
+export function useExecutionProgress(
+  executionId: string | undefined,
+  enabled: boolean,
+): ConversationProgressState | null {
+  return useProgressStream(
+    executionId === undefined
+      ? undefined
+      : `/conversation-progress/executions/${encodeURIComponent(executionId)}`,
+    enabled,
+  );
 }

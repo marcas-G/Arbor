@@ -93,6 +93,7 @@ import {
   type TransportBoundaryServices,
 } from "./production/transport-boundary.js";
 import { makeResponseBodyOf } from "./runtime/response-body.js";
+import { publishExecutionSettled } from "./transport/conversation-progress-bridge.js";
 import {
   driftWatcherFromDeps,
   makeProductionDaemon,
@@ -425,6 +426,14 @@ export const ProductionDaemonServiceLive = (
                       ),
                     );
                     onSettled?.(settlement);
+                    if (
+                      onSettled === undefined &&
+                      settlement !== null &&
+                      settlement !== undefined &&
+                      settlement._tag !== "ApprovalRequired"
+                    ) {
+                      publishExecutionSettled(execKey, settlement);
+                    }
                   }).pipe(
                     Effect.asVoid,
                     Effect.tapError((cause) =>
@@ -457,6 +466,14 @@ export const ProductionDaemonServiceLive = (
                   ),
                 );
                 onSettled?.(settlement);
+                if (
+                  onSettled === undefined &&
+                  settlement !== null &&
+                  settlement !== undefined &&
+                  settlement._tag !== "ApprovalRequired"
+                ) {
+                  publishExecutionSettled(execKey, settlement);
+                }
                 return settlement;
               });
             yield* processConversationProjectsTick({

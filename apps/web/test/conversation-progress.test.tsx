@@ -3,7 +3,10 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useConversation } from "../src/conversation/useConversation.js";
-import { useConversationProgress } from "../src/conversation/useConversationProgress.js";
+import {
+  useConversationProgress,
+  useExecutionProgress,
+} from "../src/conversation/useConversationProgress.js";
 import {
   SessionContext,
   type SessionContextValue,
@@ -122,6 +125,38 @@ describe("useConversationProgress", () => {
     expect(result.current?.text).toBe("halfway answer");
     expect(result.current?.toolNames).toEqual(["read_file"]);
     expect(result.current?.attemptNo).toBe(1);
+  });
+
+  it("subscribes to /conversation-progress/executions/:executionId and handles tool-finished frames", async () => {
+    const stream = makeStream([
+      'id: 1\ndata: {"type":"reasoning-summary","executionId":"exe_work_1","providerTurnId":"ptn_1","attemptNo":0,"summary":"Check tests"}\n\n',
+      'id: 2\ndata: {"type":"tool-started","executionId":"exe_work_1","providerTurnId":"ptn_1","attemptNo":0,"toolName":"read","summary":"README.md"}\n\n',
+      'id: 3\ndata: {"type":"tool-finished","executionId":"exe_work_1","providerTurnId":"ptn_1","attemptNo":0,"toolName":"read","ok":true,"durationMs":35}\n\n',
+      'id: 4\ndata: {"type":"settled","executionId":"exe_work_1"}\n\n',
+    ]);
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    const { result } = renderHook(
+      () => useExecutionProgress("exe_work_1", true),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current?.stage).toBe("done"));
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/conversation-progress/executions/exe_work_1",
+      expect.anything(),
+    );
+    expect(result.current?.reasoningSummaries).toEqual(["Check tests"]);
+    expect(result.current?.toolEvents[0]).toMatchObject({
+      toolName: "read",
+      status: "done",
+      durationMs: 35,
+    });
   });
 });
 

@@ -58,7 +58,7 @@ export const extractReadableReasoningChunk = (
             allStructured = false;
             break;
           }
-          if (obj.type === "thinking") {
+          if (obj.type === "thinking" || obj.type === "unsigned_thinking") {
             hasReasoning = true;
             if (typeof obj.thinking === "string" && obj.thinking.length > 0) {
               parts.push(obj.thinking);
@@ -72,8 +72,9 @@ export const extractReadableReasoningChunk = (
             }
           } else if (obj.type === "reasoning") {
             hasReasoning = true;
-            if (Array.isArray(obj.summary)) {
-              for (const item of obj.summary) {
+            for (const list of [obj.summary, obj.content]) {
+              if (!Array.isArray(list)) continue;
+              for (const item of list) {
                 if (typeof item === "string" && item.length > 0) {
                   parts.push(item);
                 } else {

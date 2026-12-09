@@ -32,7 +32,10 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { foldAgentLoopActionPhaseError } from "./agent-loop-actions/errors.js";
-import type { ReconciliationEscalationRecorderError } from "./agent-loop-actions/types.js";
+import type {
+  ActionFinishedProgressEvent,
+  ReconciliationEscalationRecorderError,
+} from "./agent-loop-actions/types.js";
 import { executeAgentLoopActions } from "./agent-loop-actions.js";
 import { recoverAgentLoopFrontier } from "./agent-loop-driver/recovery.js";
 import { MAX_TURNS } from "./agent-loop-policy.js";
@@ -64,6 +67,9 @@ export interface AgentLoopDriverOptions {
   readonly controlRegistry?: ControlToolRegistryService;
   readonly controlAuthorizer?: ControlActionAuthorizerService;
   readonly executableInvocationHandler?: ExecutableInvocationHandler;
+  readonly onActionFinished?:
+    | ((event: ActionFinishedProgressEvent) => void)
+    | undefined;
   /** P9 durable recovery escalation for unknown external effects. */
   readonly recordReconciliationEscalation?: (input: {
     readonly execution: Execution;
@@ -369,6 +375,9 @@ export const AgentLoopDriverLive = (
                     executableInvocationHandler:
                       options.executableInvocationHandler,
                   }),
+              ...(options.onActionFinished === undefined
+                ? {}
+                : { onActionFinished: options.onActionFinished }),
               ...(exactNotAdmittedRecovery === undefined ||
               exactNotAdmittedRecovery.logicalStepNo !== turn ||
               exactNotAdmittedRecovery.repairAttempt !== repairAttempt

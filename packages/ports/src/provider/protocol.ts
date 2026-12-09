@@ -172,7 +172,8 @@ export type ProviderPortEvent =
       readonly delta: ProviderObservationDelta;
       readonly continuationCheckpoint?: ProviderContinuationCheckpoint;
     }
-  | { readonly _tag: "ActivityHeartbeat" };
+  | { readonly _tag: "ActivityHeartbeat" }
+  | { readonly _tag: "ReasoningPreviewDelta"; readonly text: string };
 
 export type CanonicalProviderEvent =
   | {
@@ -286,6 +287,12 @@ export type ProviderRuntimeProgress =
       readonly attemptNo: number;
       readonly failureKind: ProviderFailureKind;
       readonly retrying: boolean;
+    }
+  | {
+      readonly _tag: "ReasoningPreview";
+      readonly providerTurnId: ProviderTurnId;
+      readonly attemptNo: number;
+      readonly text: string;
     };
 
 /** P12 `08` §7 D1 (B-4): the successful result of one logical `ProviderTurn`.

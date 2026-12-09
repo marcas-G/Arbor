@@ -86,7 +86,10 @@ import { resolveVerificationRuntimeDirectory } from "../settings/runtime-context
 import { discoverProjectInstructionsFromRoot } from "../settings/workspace-customization-loader.js";
 import { makeWorkspaceSessionActionStore } from "../settings/workspace-session-actions.js";
 import { makeLocalAuthenticator } from "../transport/auth.js";
-import { publishConversationProgress } from "../transport/conversation-progress-bridge.js";
+import {
+  publishConversationProgress,
+  publishConversationToolFinished,
+} from "../transport/conversation-progress-bridge.js";
 import type { buildCommandAndToolFoundation } from "./command-tool-foundation.js";
 import type {
   SingleWorkspaceConfig,
@@ -494,6 +497,7 @@ export const assembleDaemonAndTransportLayers = (params: {
             controlRegistry: registryService,
             controlAuthorizer: authorizer,
             executableInvocationHandler: executableHandler,
+            onActionFinished: publishConversationToolFinished,
             recordReconciliationEscalation: reconciliationEscalationRecorder,
           },
           config.qualificationProbe,

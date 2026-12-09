@@ -234,6 +234,7 @@ const toCanonical = (
     OpenAIResponsesSdkChunk,
     | { readonly type: "response_started" }
     | { readonly type: "activity_heartbeat" }
+    | { readonly type: "reasoning_preview" }
     | { readonly type: "tool_call_delta" }
     | { readonly type: "tool_call_complete" }
   >,
@@ -325,6 +326,10 @@ const normalizedStream = (
         }
         if (chunk.type === "activity_heartbeat") {
           yield { _tag: "ActivityHeartbeat" };
+          continue;
+        }
+        if (chunk.type === "reasoning_preview") {
+          yield { _tag: "ReasoningPreviewDelta", text: chunk.text };
           continue;
         }
         if (chunk.type === "tool_call_delta") {

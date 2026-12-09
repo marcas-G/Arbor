@@ -1,11 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ConversationStreamFrame } from "@arbor/api-contracts";
+import type {
+  ConversationStreamEvent,
+  ConversationStreamFrame,
+} from "@arbor/api-contracts";
 import type { Principal } from "@arbor/domain";
 import { Effect } from "effect";
 import { ModelSetupError } from "../../settings/model-setup.js";
 import { ProjectDirectoryError } from "../../settings/project-directories.js";
 import { LOCAL_PRINCIPAL } from "../auth.js";
-import { defaultConversationProgressHub } from "../conversation-progress.js";
+import {
+  type ConversationProgressHub,
+  defaultConversationProgressHub,
+} from "../conversation-progress.js";
 import { makeProblem } from "../errors.js";
 import { resolveStatic } from "../static-assets.js";
 import {
@@ -27,6 +33,107 @@ const isTerminalJobStatus = (status: string | undefined): boolean =>
   status === "Answered" ||
   status === "Cancelled" ||
   status === "NeedsAttention";
+
+const pipeSseProgressStream = (input: {
+  readonly request: IncomingMessage;
+  readonly response: ServerResponse;
+  readonly hub: ConversationProgressHub;
+  readonly streamKey: string;
+  readonly initialTerminalEvent?: ConversationStreamEvent;
+  readonly config: WebTransportConfig;
+}): void => {
+  const { request, response, hub, streamKey, initialTerminalEvent, config } =
+    input;
+  if (request.destroyed || response.destroyed || response.writableEnded) {
+    return;
+  }
+
+  // Long-lived SSE streams must not be killed by idle/request timeouts.
+  request.setTimeout?.(0);
+  response.setTimeout?.(0);
+
+  const after = Number.parseInt(
+    request.headers["last-event-id"]?.toString() ?? "0",
+    10,
+  );
+  response.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache, no-transform",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  response.flushHeaders();
+  config.sseResponses?.add(response);
+
+  let cleanedUp = false;
+  let sawTerminalFrame = false;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let unsubscribe: (() => void) | undefined;
+  const cleanup = (): void => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (heartbeat !== undefined) {
+      clearInterval(heartbeat);
+      heartbeat = undefined;
+    }
+    unsubscribe?.();
+    config.sseResponses?.delete(response);
+  };
+  request.on("aborted", cleanup);
+  response.on("close", cleanup);
+  response.on("finish", cleanup);
+
+  const writeFrame = (frame: ConversationStreamFrame): void => {
+    if (response.writableEnded || response.destroyed) return;
+    response.write(
+      `id: ${frame.sequence}\ndata: ${JSON.stringify(frame.event)}\n\n`,
+    );
+    if (frame.event.type === "settled" || frame.event.type === "interrupted") {
+      sawTerminalFrame = true;
+      response.end();
+    }
+  };
+  const subscription = hub.subscribe(
+    streamKey,
+    Number.isNaN(after) ? 0 : after,
+    writeFrame,
+  );
+  unsubscribe = () => subscription.unsubscribe();
+  if (
+    cleanedUp ||
+    subscription.terminal ||
+    sawTerminalFrame ||
+    response.writableEnded ||
+    response.destroyed
+  ) {
+    cleanup();
+    if (!response.writableEnded && !response.destroyed) {
+      response.end();
+    }
+    return;
+  }
+  if (initialTerminalEvent !== undefined && !sawTerminalFrame) {
+    const lastEventId = Number.isNaN(after) ? 0 : after;
+    const fallbackId = Math.max(1, lastEventId + 1);
+    if (!response.writableEnded && !response.destroyed) {
+      response.write(
+        `id: ${fallbackId}\ndata: ${JSON.stringify(initialTerminalEvent)}\n\n`,
+      );
+      response.end();
+    }
+    cleanup();
+    return;
+  }
+
+  heartbeat = setInterval(() => {
+    if (response.writableEnded || response.destroyed) {
+      cleanup();
+      return;
+    }
+    response.write(": keep-alive\n\n");
+  }, 15_000);
+  heartbeat.unref();
+};
 
 export const streamConversationProgress = async (
   request: IncomingMessage,
@@ -90,81 +197,9 @@ export const streamConversationProgress = async (
     return;
   }
 
-  if (request.destroyed || response.destroyed || response.writableEnded) {
-    return;
-  }
-
-  // Long-lived SSE streams must not be killed by idle/request timeouts.
-  request.setTimeout?.(0);
-  response.setTimeout?.(0);
-
-  const after = Number.parseInt(
-    request.headers["last-event-id"]?.toString() ?? "0",
-    10,
-  );
-  response.writeHead(200, {
-    "content-type": "text/event-stream; charset=utf-8",
-    "cache-control": "no-cache, no-transform",
-    connection: "keep-alive",
-    "x-accel-buffering": "no",
-  });
-  response.flushHeaders();
-  config.sseResponses?.add(response);
-
-  let cleanedUp = false;
-  let sawTerminalFrame = false;
-  let heartbeat: ReturnType<typeof setInterval> | undefined;
-  let unsubscribe: (() => void) | undefined;
-  const cleanup = (): void => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    if (heartbeat !== undefined) {
-      clearInterval(heartbeat);
-      heartbeat = undefined;
-    }
-    unsubscribe?.();
-    config.sseResponses?.delete(response);
-  };
-  request.on("aborted", cleanup);
-  response.on("close", cleanup);
-  response.on("finish", cleanup);
-
-  const writeFrame = (frame: ConversationStreamFrame): void => {
-    if (response.writableEnded || response.destroyed) return;
-    response.write(
-      `id: ${frame.sequence}\ndata: ${JSON.stringify(frame.event)}\n\n`,
-    );
-    if (frame.event.type === "settled" || frame.event.type === "interrupted") {
-      sawTerminalFrame = true;
-      response.end();
-    }
-  };
-  const subscription = hub.subscribe(
-    messageId,
-    Number.isNaN(after) ? 0 : after,
-    writeFrame,
-  );
-  unsubscribe = () => subscription.unsubscribe();
-  if (
-    cleanedUp ||
-    subscription.terminal ||
-    sawTerminalFrame ||
-    response.writableEnded ||
-    response.destroyed
-  ) {
-    cleanup();
-    if (!response.writableEnded && !response.destroyed) {
-      response.end();
-    }
-    return;
-  }
-  if (
-    typeof row.job_status === "string" &&
-    isTerminalJobStatus(row.job_status) &&
-    !sawTerminalFrame
-  ) {
-    const event =
-      row.job_status === "Cancelled"
+  const initialTerminalEvent =
+    typeof row.job_status === "string" && isTerminalJobStatus(row.job_status)
+      ? row.job_status === "Cancelled"
         ? ({
             type: "interrupted",
             executionId: row.execution_id ?? "exe_settled",
@@ -172,25 +207,84 @@ export const streamConversationProgress = async (
         : ({
             type: "settled",
             executionId: row.execution_id ?? "exe_settled",
-          } as const);
-    const lastEventId = Number.isNaN(after) ? 0 : after;
-    const fallbackId = Math.max(1, lastEventId + 1);
-    if (!response.writableEnded && !response.destroyed) {
-      response.write(`id: ${fallbackId}\ndata: ${JSON.stringify(event)}\n\n`);
-      response.end();
-    }
-    cleanup();
+          } as const)
+      : undefined;
+
+  pipeSseProgressStream({
+    request,
+    response,
+    hub,
+    streamKey: messageId,
+    ...(initialTerminalEvent === undefined ? {} : { initialTerminalEvent }),
+    config,
+  });
+};
+
+export const streamExecutionProgress = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  executionId: string,
+  config: WebTransportConfig,
+): Promise<void> => {
+  const hub = config.conversationProgress ?? defaultConversationProgressHub;
+  const principal = await authenticateLocalSensitiveRead(
+    request,
+    response,
+    config,
+    { status: 403, code: "execution-progress/forbidden" },
+  );
+  if (principal === null) return;
+  let rows: ReadonlyArray<{
+    readonly execution_id: string;
+    readonly settlement_kind?: string | null;
+  }>;
+  try {
+    rows = await runSerializedSqlRead(
+      config.sql,
+      config.sql.unsafe<{
+        readonly execution_id: string;
+        readonly settlement_kind?: string | null;
+      }>(
+        `SELECT execution_id, settlement_kind
+           FROM executions
+          WHERE execution_id = ?
+          LIMIT 1`,
+        [executionId],
+      ),
+    );
+  } catch {
+    sendProblem(
+      response,
+      makeProblem("persistence/unavailable", "unavailable", "retryable", {
+        detail: "failed to read execution stream metadata",
+      }),
+    );
+    return;
+  }
+  const row = rows[0];
+  if (row === undefined) {
+    sendJson(response, 404, {
+      ok: false,
+      problem: { code: "execution-progress/not-found" },
+    });
     return;
   }
 
-  heartbeat = setInterval(() => {
-    if (response.writableEnded || response.destroyed) {
-      cleanup();
-      return;
-    }
-    response.write(": keep-alive\n\n");
-  }, 15_000);
-  heartbeat.unref();
+  const initialTerminalEvent =
+    typeof row.settlement_kind === "string"
+      ? row.settlement_kind === "Interrupted"
+        ? ({ type: "interrupted", executionId } as const)
+        : ({ type: "settled", executionId } as const)
+      : undefined;
+
+  pipeSseProgressStream({
+    request,
+    response,
+    hub,
+    streamKey: executionId,
+    ...(initialTerminalEvent === undefined ? {} : { initialTerminalEvent }),
+    config,
+  });
 };
 
 export const readLocalProjectDirectory = async (
