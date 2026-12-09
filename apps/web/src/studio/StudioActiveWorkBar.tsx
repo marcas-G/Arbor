@@ -122,6 +122,7 @@ export function StudioActiveWorkBar({
 
   const modeQuery = useQuery({
     queryKey: ["workspace-permission-mode", workspaceId],
+    staleTime: 0,
     enabled: token !== null && hasPlan,
     queryFn: ({ signal }) =>
       fetchWorkspacePermissionMode(

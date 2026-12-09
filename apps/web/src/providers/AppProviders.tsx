@@ -390,6 +390,14 @@ function WSInvalidationProvider({
                   : ["workspace-clarifications"],
             });
           }
+          if (view === "workspace-detail") {
+            void client.invalidateQueries({
+              queryKey:
+                targetWorkspaceId !== undefined
+                  ? ["workspace-permission-mode", targetWorkspaceId]
+                  : ["workspace-permission-mode"],
+            });
+          }
         },
       },
       {

@@ -245,6 +245,7 @@ export function StudioInspector({
     inspectorWorkPlan.items.length > 0;
   const modeQuery = useQuery({
     queryKey: ["workspace-permission-mode", workspaceId],
+    staleTime: 0,
     enabled:
       token !== null &&
       workspaceId !== null &&

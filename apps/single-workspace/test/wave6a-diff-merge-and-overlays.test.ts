@@ -1,9 +1,12 @@
+import { execFileSync } from "node:child_process";
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -217,5 +220,214 @@ describe("Wave 6A — dependency overlays, concise unified diff, and 3-way merge
     );
     expect(finalParentText).toContain("row-2-PARENT");
     expect(finalParentText).toContain("row-18-CHILD");
+  });
+
+  it("enforces fail-closed 3-way merge conflicts on real git repo (overlapping, deletion, symlink, binary), empty-file normalization, and empty node_modules overlays", async () => {
+    // 1. Empty-file normalization regression check
+    expect(mergeThreeWayText("a\nb\n", "", "")).toEqual({
+      _tag: "Merged",
+      text: "",
+    });
+    expect(mergeThreeWayText("line1\nline2\n", "\n\n", "")).toEqual({
+      _tag: "Conflict",
+    });
+
+    // Helper to build Parent + Child isolated setup inside a real git repo
+    const setupPair = async () => {
+      const dataDir = makeTempDir("arbor-w6a-git-data-");
+      const parentRoot = makeTempDir("arbor-w6a-git-parent-");
+      execFileSync("git", ["init"], { cwd: parentRoot, stdio: "ignore" });
+      execFileSync("git", ["config", "user.email", "arbor@example.com"], {
+        cwd: parentRoot,
+      });
+      execFileSync("git", ["config", "user.name", "Arbor"], {
+        cwd: parentRoot,
+      });
+      writeFileSync(
+        join(parentRoot, "code.ts"),
+        "l1\nl2\nl3\nl4\nl5\n",
+        "utf8",
+      );
+      writeFileSync(join(parentRoot, "bin.dat"), Buffer.from([0, 1, 2, 3]));
+      execFileSync("git", ["add", "."], { cwd: parentRoot });
+      execFileSync("git", ["commit", "-m", "base"], {
+        cwd: parentRoot,
+        stdio: "ignore",
+      });
+
+      const parentId = parse(WorkspaceId)(
+        "ws_018f2b3c-4d5e-7abc-8def-0123456789b0",
+      );
+      const childId = parse(WorkspaceId)(
+        "ws_018f2b3c-4d5e-7abc-8def-0123456789b1",
+      );
+      const projectId = parse(ProjectId)(
+        "prj_018f2b3c-4d5e-7abc-8def-0123456789b0",
+      );
+      const childTreePath = join(dataDir, "workspaces", "child", "tree");
+      await Effect.runPromise(
+        makeProductionWorkspaceIsolationMaterializer().materialize({
+          dataDir,
+          workspaceId: childId,
+          parentRootPath: parentRoot,
+          expectedTreePath: childTreePath,
+        }),
+      );
+      const makeWs = (workspaceId: WorkspaceId, treePath: string) => ({
+        workspaceId,
+        projectId,
+        parentWorkspaceId: workspaceId === parentId ? null : parentId,
+        name: workspaceId === parentId ? "Root" : "Child",
+        lifecycle: "Active" as const,
+        revision: 1,
+        resourceBoundaryRevision: 1,
+        workspacePolicyRevision: 1,
+        responsibilityRevision: 1,
+        isolationRoot: {
+          _tag: "IsolatedSnapshotCopy" as const,
+          copyPath: treePath,
+          baseSnapshotDigest: "d",
+        },
+        resourceBoundary: { addresses: [] },
+      });
+      const mergePort = makeProductionChangesetMergePort({
+        workspaces: {
+          findById: (id) =>
+            Effect.succeed(
+              id === parentId
+                ? Option.some(makeWs(parentId, parentRoot) as never)
+                : id === childId
+                  ? Option.some(makeWs(childId, childTreePath) as never)
+                  : Option.none(),
+            ),
+        },
+      });
+      const runMerge = async () => {
+        const cs = computeIsolatedWorkspaceChangeset({ childTreePath });
+        const result = await Effect.runPromise(
+          mergePort
+            .applyChangeset({
+              parentWorkspaceId: parentId,
+              childWorkspaceId: childId,
+              changeset: {
+                baseSnapshotRef: cs.baseSnapshotDigest,
+                headSnapshotRef: cs.headSnapshotDigest,
+                changedPaths: cs.changedPaths,
+                diffBlobRef: "blob:d",
+                withinResponsibilityScope: true,
+                outOfScopePaths: [],
+              },
+            })
+            .pipe(Effect.provideService(TransactionScope, {} as never)),
+        );
+        return { cs, result };
+      };
+      return { parentRoot, childTreePath, runMerge };
+    };
+
+    // 2. Non-overlapping parent + child edit merges and shows cleanly in git diff
+    {
+      const { parentRoot, childTreePath, runMerge } = await setupPair();
+      writeFileSync(join(parentRoot, "code.ts"), "L1-PARENT\nl2\nl3\nl4\nl5\n");
+      writeFileSync(
+        join(childTreePath, "code.ts"),
+        "l1\nl2\nl3\nl4\nL5-CHILD\n",
+      );
+      const { result } = await runMerge();
+      expect(result).toEqual({ _tag: "Merged" });
+      const gitDiff = execFileSync("git", ["diff", "--", "code.ts"], {
+        cwd: parentRoot,
+        encoding: "utf8",
+      });
+      expect(gitDiff).toContain("+L1-PARENT");
+      expect(gitDiff).toContain("+L5-CHILD");
+    }
+
+    // 3. Parent deletes while Child modifies -> fail-closed Conflict
+    {
+      const { parentRoot, childTreePath, runMerge } = await setupPair();
+      unlinkSync(join(parentRoot, "code.ts"));
+      writeFileSync(join(childTreePath, "code.ts"), "child-edit\n");
+      const { result } = await runMerge();
+      expect(result).toMatchObject({
+        _tag: "Conflict",
+        conflictedPaths: ["code.ts"],
+      });
+    }
+
+    // 4. Parent replaces target path with a symlink -> fail-closed Conflict (regression for symlink skip)
+    {
+      const { parentRoot, childTreePath, runMerge } = await setupPair();
+      const outside = makeTempDir("arbor-outside-target-");
+      const outsideFile = join(outside, "secret.txt");
+      writeFileSync(outsideFile, "untouched\n");
+      unlinkSync(join(parentRoot, "code.ts"));
+      symlinkSync(outsideFile, join(parentRoot, "code.ts"));
+      writeFileSync(join(childTreePath, "code.ts"), "overwrite-attempt\n");
+      const { result } = await runMerge();
+      expect(result).toMatchObject({
+        _tag: "Conflict",
+        conflictedPaths: ["code.ts"],
+      });
+      expect(lstatSync(join(parentRoot, "code.ts")).isSymbolicLink()).toBe(
+        true,
+      );
+      expect(readFileSync(outsideFile, "utf8")).toBe("untouched\n");
+    }
+
+    // 5. Concurrent binary edits -> fail-closed Conflict
+    {
+      const { parentRoot, childTreePath, runMerge } = await setupPair();
+      writeFileSync(join(parentRoot, "bin.dat"), Buffer.from([0, 9, 9]));
+      writeFileSync(join(childTreePath, "bin.dat"), Buffer.from([0, 7, 7]));
+      const { result } = await runMerge();
+      expect(result).toMatchObject({
+        _tag: "Conflict",
+        conflictedPaths: ["bin.dat"],
+      });
+    }
+
+    // 6. Empty node_modules/ left behind by bwrap still allows overlay discovery and produces zero changeset paths
+    {
+      const { parentRoot, childTreePath } = await setupPair();
+      mkdirSync(join(parentRoot, "node_modules", "pkg"), { recursive: true });
+      writeFileSync(
+        join(parentRoot, "node_modules", "pkg", "index.js"),
+        "ok\n",
+      );
+      mkdirSync(join(childTreePath, "node_modules"), { recursive: true });
+      const overlays = discoverReadOnlyDependencyOverlays({
+        mountRef: "workspace",
+        targetMountRoot: childTreePath,
+        sourceRoots: [parentRoot],
+      });
+      expect(overlays.map((o) => o.relativePath)).toEqual(["node_modules"]);
+      const cs = computeIsolatedWorkspaceChangeset({ childTreePath });
+      expect(cs.changedPaths).toEqual([]);
+    }
+
+    // 7. Supports up to 64 overlays aligned with MAX_DEPENDENCY_OVERLAYS
+    {
+      const parentRoot = makeTempDir("arbor-w6a-64-parent-");
+      const childRoot = makeTempDir("arbor-w6a-64-child-");
+      for (let idx = 0; idx < 40; idx += 1) {
+        const pkgNm = join(
+          parentRoot,
+          "pkgs",
+          `p${idx}`,
+          "node_modules",
+          "dep",
+        );
+        mkdirSync(pkgNm, { recursive: true });
+        writeFileSync(join(pkgNm, "index.js"), "ok\n");
+        mkdirSync(join(childRoot, "pkgs", `p${idx}`), { recursive: true });
+      }
+      const overlays = discoverReadOnlyDependencyOverlays({
+        mountRef: "workspace",
+        targetMountRoot: childRoot,
+        sourceRoots: [parentRoot],
+      });
+      expect(overlays.length).toBe(40);
+    }
   });
 });

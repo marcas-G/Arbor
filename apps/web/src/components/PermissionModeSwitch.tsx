@@ -143,6 +143,7 @@ export function PermissionModeSwitch({
   const detail = providedDetail ?? detailQuery.data;
   const modeQuery = useQuery({
     queryKey: ["workspace-permission-mode", workspaceId],
+    staleTime: 0,
     enabled:
       session !== null && session.token !== null && queryClient !== undefined,
     queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
