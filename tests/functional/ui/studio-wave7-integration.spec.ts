@@ -224,7 +224,19 @@ test("Wave 7A/7B Studio UI integrates end-to-end with real daemon and browser", 
   await page
     .getByLabel("消息")
     .fill(`请执行目标 ${marker} 并保留可审查的 diff。`);
-  await page.getByRole("button", { name: "发送" }).click();
+  // Wait for Step 3's clarification-answer turn to settle so we click exact "发送"
+  // rather than substring-matching "排队发送" (which would queue instead of posting).
+  const sendBtn = page.getByRole("button", { name: "发送", exact: true });
+  await expect(sendBtn).toBeVisible({ timeout: 20_000 });
+  await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.url().endsWith("/commands") &&
+        res.request().method() === "POST" &&
+        res.ok(),
+    ),
+    sendBtn.click(),
+  ]);
   await modeGroup.getByRole("button", { name: /^待办/u }).click();
   await expect(page.getByRole("button", { name: "批准并继续" })).toBeVisible({
     timeout: 30_000,

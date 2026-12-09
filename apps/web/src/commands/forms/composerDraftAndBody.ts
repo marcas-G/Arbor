@@ -1,14 +1,45 @@
-import type { ResolvedContextMentionBlock } from "@arbor/api-contracts";
+import type {
+  ResolvedContextMentionBlock,
+  WorkspaceContextMention,
+} from "@arbor/api-contracts";
 import type { HostModelsSnapshot } from "../../api/hostConfig.js";
 import { resolveModelContextWindow } from "../../api/modelCatalog.js";
 import { readBootModelName } from "../../api/modelConfigurationEvents.js";
 import type { ComposerAttachmentItem } from "./ComposerMediaToolbar.js";
+
+export interface QueuedComposerMessage {
+  readonly id: string;
+  readonly text: string;
+  readonly attachments: ReadonlyArray<ComposerAttachmentItem>;
+  readonly mentions: ReadonlyArray<WorkspaceContextMention>;
+}
 
 const MAX_PROMPT_HISTORY = 30;
 const MAX_COMPOSER_BODY_CHARS = 8192;
 const DRAFT_STORAGE_PREFIX = "arbor.composer.draft.v1:";
 const draftByWorkspace = new Map<string, string>();
 const promptHistoryByWorkspace = new Map<string, ReadonlyArray<string>>();
+const queuedMessagesByWorkspace = new Map<
+  string,
+  ReadonlyArray<QueuedComposerMessage>
+>();
+
+export function readWorkspaceQueuedMessages(
+  workspaceId: string,
+): ReadonlyArray<QueuedComposerMessage> {
+  return queuedMessagesByWorkspace.get(workspaceId) ?? [];
+}
+
+export function writeWorkspaceQueuedMessages(
+  workspaceId: string,
+  messages: ReadonlyArray<QueuedComposerMessage>,
+): void {
+  if (messages.length > 0) {
+    queuedMessagesByWorkspace.set(workspaceId, messages);
+  } else {
+    queuedMessagesByWorkspace.delete(workspaceId);
+  }
+}
 
 export function readWorkspaceDraft(workspaceId: string): string {
   if (typeof window !== "undefined") {
