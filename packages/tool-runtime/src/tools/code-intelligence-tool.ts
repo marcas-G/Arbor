@@ -2,7 +2,6 @@ import {
   closeSync,
   constants,
   fstatSync,
-  lstatSync,
   openSync,
   readFileSync,
   realpathSync,
@@ -227,7 +226,11 @@ export const codeIntelligenceExecutor: ToolExecutor = {
       }
 
       let targetReal: string;
-      let targetStat: ReturnType<typeof lstatSync>;
+      let openedFd: number | undefined;
+      let targetIsFile = false;
+      let targetIsDirectory = false;
+      let targetFileText = "";
+      let fileTooLarge = false;
       try {
         targetReal = realpathSync(targetCandidate);
         if (!isContainedWithin(rootReal, targetReal)) {
@@ -236,11 +239,34 @@ export const codeIntelligenceExecutor: ToolExecutor = {
             error: "target escapes workspace boundary",
           });
         }
-        targetStat = lstatSync(targetReal);
+        openedFd = openSync(
+          targetReal,
+          constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+        );
+        const st = fstatSync(openedFd);
+        if (st.isFile()) {
+          targetIsFile = true;
+          if (st.size > MAX_FILE_BYTES) {
+            fileTooLarge = true;
+          } else {
+            targetFileText = readFileSync(openedFd, "utf8");
+          }
+        } else if (st.isDirectory()) {
+          targetIsDirectory = true;
+        }
       } catch {
         return expectedFailureJson({
           ok: false,
           error: `path not found: ${relSubpath ?? "."}`,
+        });
+      } finally {
+        if (openedFd !== undefined) closeSync(openedFd);
+      }
+
+      if (fileTooLarge) {
+        return expectedFailureJson({
+          ok: false,
+          error: `target file must be a regular file <= ${MAX_FILE_BYTES} bytes`,
         });
       }
 
@@ -253,35 +279,18 @@ export const codeIntelligenceExecutor: ToolExecutor = {
       let allSymbols: ReadonlyArray<IndexedCodeSymbol> = [];
       let allDiagnostics: ReadonlyArray<IndexedDiagnostic> = [];
 
-      if (targetStat.isFile()) {
+      if (targetIsFile) {
         const relFile = relative(rootReal, targetReal).replaceAll("\\", "/");
-        let text = "";
-        let fd: number | undefined;
-        try {
-          fd = openSync(
-            targetReal,
-            constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
-          );
-          const st = fstatSync(fd);
-          if (!st.isFile() || st.size > MAX_FILE_BYTES) {
-            return expectedFailureJson({
-              ok: false,
-              error: `target file must be a regular file <= ${MAX_FILE_BYTES} bytes`,
-            });
-          }
-          text = readFileSync(fd, "utf8");
-        } finally {
-          if (fd !== undefined) closeSync(fd);
-        }
         fileCount = 1;
-        allSymbols = extractSymbolsFromSource(relFile, text).filter((sym) =>
-          queryLower.length === 0
-            ? true
-            : sym.name.toLowerCase().includes(queryLower) ||
-              sym.path.toLowerCase().includes(queryLower),
+        allSymbols = extractSymbolsFromSource(relFile, targetFileText).filter(
+          (sym) =>
+            queryLower.length === 0
+              ? true
+              : sym.name.toLowerCase().includes(queryLower) ||
+                sym.path.toLowerCase().includes(queryLower),
         );
-        allDiagnostics = collectLightweightDiagnostics(relFile, text);
-      } else if (targetStat.isDirectory()) {
+        allDiagnostics = collectLightweightDiagnostics(relFile, targetFileText);
+      } else if (targetIsDirectory) {
         const prefix = relative(rootReal, targetReal).replaceAll("\\", "/");
         const mapped = buildWorkspaceRepoMap(targetReal, {
           maxFiles,
