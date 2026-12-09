@@ -11,10 +11,20 @@ const htmlEntities = {
   quot: '"',
 } as const;
 
+const stripCommentsAndBlockedTags = (value: string): string => {
+  let current = value;
+  let previous: string;
+  do {
+    previous = current;
+    current = current
+      .replace(/<!--[\s\S]*?-->/gu, " ")
+      .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, " ");
+  } while (current !== previous);
+  return current;
+};
+
 const stripHtml = (value: string): string =>
-  value
-    .replace(/<!--[\s\S]*?-->/gu, " ")
-    .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, " ")
+  stripCommentsAndBlockedTags(value)
     .replace(/<br\s*\/?>/giu, "\n")
     .replace(
       /<\/(?:p|div|li|tr|h[1-6]|pre|blockquote|section|article)>/giu,
@@ -48,9 +58,7 @@ const stripTagsInline = (value: string): string =>
 
 const htmlToMarkdown = (value: string): string =>
   decodeEntities(
-    value
-      .replace(/<!--[\s\S]*?-->/gu, "")
-      .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, "")
+    stripCommentsAndBlockedTags(value)
       .replace(
         /<pre\b[^>]*>\s*<code\b[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/giu,
         (_, code: string) => `\n\n\`\`\`\n${stripTagsInline(code)}\n\`\`\`\n\n`,
