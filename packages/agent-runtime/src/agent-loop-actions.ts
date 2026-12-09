@@ -24,10 +24,6 @@ import {
   executeExecutableAction,
 } from "./agent-loop-actions/executable.js";
 import { makeActionLedger } from "./agent-loop-actions/ledger.js";
-import {
-  type ReadOnlyBatchOutcome,
-  tryExecuteParallelReadOnlyBatch,
-} from "./agent-loop-actions/read-only-batch.js";
 import type {
   AgentLoopActionDependencies,
   AgentLoopActionOutcome,
@@ -158,34 +154,10 @@ export const executeAgentLoopActions = (
       }
     }
 
-    for (
-      let actionIndex = 0;
-      actionIndex < decodedOutput.toolInvocations.length;
-      actionIndex += 1
-    ) {
-      const invocation = decodedOutput.toolInvocations[actionIndex];
-      if (invocation === undefined) continue;
-      const batchOutcome: ReadOnlyBatchOutcome =
-        yield* tryExecuteParallelReadOnlyBatch({
-          dependencies,
-          startIndex: actionIndex,
-          currentLoopStep,
-          causalBinding,
-          observations,
-          durableProgress,
-          mutatingProgress,
-          failedExecutableActionIndexes,
-        });
-      if (batchOutcome._tag === "Return") {
-        return batchOutcome.outcome;
-      }
-      if (batchOutcome._tag === "Consumed") {
-        currentLoopStep = batchOutcome.currentLoopStep;
-        durableProgress = batchOutcome.durableProgress;
-        mutatingProgress = batchOutcome.mutatingProgress;
-        actionIndex = batchOutcome.nextIndex - 1;
-        continue;
-      }
+    for (const [
+      actionIndex,
+      invocation,
+    ] of decodedOutput.toolInvocations.entries()) {
       const classification = classifyToolRoute(
         preparedTurn.toolRoutes,
         controlRegistry,

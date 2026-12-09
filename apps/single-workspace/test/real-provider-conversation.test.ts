@@ -761,6 +761,7 @@ describe("production conversation model context", () => {
           .sort();
         expect(toolNames).toEqual([
           "allocate_workspace_sandbox",
+          "ask_question",
           "assign_work",
           "cancel_child_work",
           "glob",
