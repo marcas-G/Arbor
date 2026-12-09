@@ -85,6 +85,8 @@ const readOnlySubagentTools = new Set([
   "grep",
   "load_skill",
   "read_artifact",
+  "code_intelligence",
+  "memory_read",
 ]);
 
 const verifierControls = new Set([
@@ -102,6 +104,8 @@ const verifierExecutableTools = new Set([
   "grep",
   "load_skill",
   "read_artifact",
+  "code_intelligence",
+  "memory_read",
   "fetch",
   "websearch",
   "shell",
@@ -117,6 +121,8 @@ const rootConversationReadOnlyTools = new Set([
   "grep",
   "load_skill",
   "read_artifact",
+  "code_intelligence",
+  "memory_read",
 ]);
 const rootConversationNetworkTools = new Set(["fetch", "websearch"]);
 

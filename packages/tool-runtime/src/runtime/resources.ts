@@ -185,7 +185,10 @@ export const resolveInvocationResources = (
       mountRefs.length === 0 &&
       (intent.toolName === "load_skill" ||
         intent.toolName === "read_artifact" ||
-        intent.toolName === "background_process")
+        intent.toolName === "background_process" ||
+        intent.toolName === "code_intelligence" ||
+        intent.toolName === "memory_read" ||
+        intent.toolName === "memory_write")
     ) {
       const primary = primaryFilesystemAddress(
         boundaryWorkspace.resourceBoundary.addresses,

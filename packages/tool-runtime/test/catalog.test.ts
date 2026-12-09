@@ -28,6 +28,9 @@ const visibleNames = (shell = false, webSearch = false) =>
     "read_artifact",
     "list",
     "load_skill",
+    "code_intelligence",
+    "memory_read",
+    "memory_write",
     "patch",
     "edit",
     "delete",
@@ -189,6 +192,7 @@ describe("tool catalog", () => {
     );
     expect(result.map((tool) => tool.name).sort()).toEqual([
       "background_process",
+      "code_intelligence",
       "delete",
       "edit",
       "fetch",
@@ -196,6 +200,8 @@ describe("tool catalog", () => {
       "grep",
       "list",
       "load_skill",
+      "memory_read",
+      "memory_write",
       "move",
       "multi_edit",
       "patch",
@@ -281,6 +287,9 @@ describe("tool catalog", () => {
       load_skill: "ReadOnly",
       read_artifact: "ReadOnly",
       background_process: "NonIdempotent",
+      code_intelligence: "ReadOnly",
+      memory_read: "ReadOnly",
+      memory_write: "Idempotent",
     });
     expect(SHELL_DEFINITION.version).toBe("3");
     expect(SHELL_DEFINITION.hash).not.toBe(LEGACY_SHELL_DEFINITION.hash);
