@@ -25,6 +25,7 @@ import type {
 import { sessionCausalBindingForWork, sha256Hex } from "@arbor/ports";
 import { Effect } from "effect";
 import { boundCompactionInputItems } from "./compaction-input-bounds.js";
+import { buildStructuredCompactionInstruction } from "./compaction-prompt.js";
 import type { AgentLoopQualificationProbe } from "./qualification-probe.js";
 
 export { boundCompactionInputItems };
@@ -79,6 +80,7 @@ export interface SummaryCompactionInput {
     readonly request: PortableModelRequestV2;
   };
   readonly maxInputTokens?: number;
+  readonly focusHint?: string;
   readonly cancellationSignal?: ProviderCancellationSignal;
   readonly fence: SessionWriteFence;
 }
@@ -188,7 +190,12 @@ export const runSummaryCompaction = (
         {
           slotId: "compaction",
           authorityRole: "A0",
-          text: "Produce a compact continuation summary preserving objective, constraints, decisions, falsified hypotheses/failed trial approaches and why they failed (so rejected dead ends are not retried), progress, blockers, next actions, and relevant references.",
+          text: buildStructuredCompactionInstruction({
+            scope: "execution",
+            ...(input.focusHint !== undefined
+              ? { focusHint: input.focusHint }
+              : {}),
+          }),
         },
         ...(input.pinnedInstructions ?? []),
       ],

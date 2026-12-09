@@ -7,6 +7,10 @@ import type {
 } from "@arbor/ports";
 import { Effect } from "effect";
 import { safetyStop, stopRequestedSettlement } from "../agent-loop-policy.js";
+import type {
+  AgentActionError,
+  ExecutableInvocationOutcome,
+} from "../control.js";
 import {
   recoveryBindingIdentityFor,
   recoveryBindingPolicyRevisionsFor,
@@ -35,36 +39,35 @@ export type ExecutableActionResult =
       readonly actionFailed: boolean;
     };
 
-/** Dispatch exactly one executable invocation, sharing the orchestrator's ledger. */
-export const executeExecutableAction = (
+export interface InvokedExecutableAction {
+  readonly executed:
+    | { readonly ok: true; readonly outcome: ExecutableInvocationOutcome }
+    | { readonly ok: false; readonly cause: AgentActionError };
+  readonly durationMs: number;
+}
+
+/** Execute one executable handler invocation without touching ledger or observations. */
+export const invokeExecutableHandler = (
   dependencies: AgentLoopActionDependencies,
   invocation: ToolInvocation,
   actionIndex: number,
   currentLoopStep: AgentLoopStepRecord | undefined,
   loopAction: AgentLoopStepActionRecord | undefined,
-  observations: Array<{
-    readonly source: "Runtime" | "Tool";
-    readonly observation: BoundedObservation;
-  }>,
-  durableProgress: boolean,
-  ledger: ReturnType<typeof makeActionLedger>,
-): Effect.Effect<ExecutableActionResult, ExecutableActionError> => {
+): Effect.Effect<InvokedExecutableAction> => {
   const { input, preparedTurn, loopStepFence, executableInvocationHandler } =
     dependencies;
-  const {
-    persistActionRejection,
-    persistActionObservation,
-    persistActionSettlement,
-    persistTerminalAction,
-  } = ledger;
-
   return Effect.gen(function* () {
     if (executableInvocationHandler === undefined) {
-      const settlement = safetyStop("ExecutableToolHandlerUnavailable");
-      yield* persistActionRejection(settlement, "HandlerUnavailable");
       return {
-        _tag: "Settle",
-        settlement,
+        executed: {
+          ok: false as const,
+          cause: {
+            _tag: "AgentActionOperationalFailure",
+            operation: "ExecutableInvocationHandler.missing",
+            cause: "executableInvocationHandler is unavailable",
+          },
+        },
+        durationMs: 0,
       };
     }
     const recoveryBindingIdentity = recoveryBindingIdentityFor({
@@ -114,6 +117,32 @@ export const executeExecutableAction = (
         onSuccess: (outcome) => ({ ok: true as const, outcome }),
       },
     );
+    return { executed, durationMs: Math.max(0, Date.now() - startedAtMs) };
+  });
+};
+
+/** Commit a pre-invoked executable outcome into observations and durable ledger. */
+export const commitExecutableActionResult = (
+  dependencies: AgentLoopActionDependencies,
+  invocation: ToolInvocation,
+  observations: Array<{
+    readonly source: "Runtime" | "Tool";
+    readonly observation: BoundedObservation;
+  }>,
+  durableProgress: boolean,
+  ledger: ReturnType<typeof makeActionLedger>,
+  invoked: InvokedExecutableAction,
+): Effect.Effect<ExecutableActionResult, ExecutableActionError> => {
+  const { input, preparedTurn } = dependencies;
+  const {
+    persistActionRejection,
+    persistActionObservation,
+    persistActionSettlement,
+    persistTerminalAction,
+  } = ledger;
+  const { executed, durationMs } = invoked;
+
+  return Effect.gen(function* () {
     if (!(executed.ok && executed.outcome._tag === "ApprovalRequired")) {
       const ok =
         executed.ok &&
@@ -126,7 +155,7 @@ export const executeExecutableAction = (
           providerTurnId: preparedTurn.manifest.providerTurnId,
           toolName: invocation.toolName,
           ok,
-          durationMs: Math.max(0, Date.now() - startedAtMs),
+          durationMs,
         });
       } catch {
         // Presentation-only callback must never affect execution semantics.
@@ -297,3 +326,43 @@ export const executeExecutableAction = (
     };
   });
 };
+
+/** Dispatch exactly one executable invocation, sharing the orchestrator's ledger. */
+export const executeExecutableAction = (
+  dependencies: AgentLoopActionDependencies,
+  invocation: ToolInvocation,
+  actionIndex: number,
+  currentLoopStep: AgentLoopStepRecord | undefined,
+  loopAction: AgentLoopStepActionRecord | undefined,
+  observations: Array<{
+    readonly source: "Runtime" | "Tool";
+    readonly observation: BoundedObservation;
+  }>,
+  durableProgress: boolean,
+  ledger: ReturnType<typeof makeActionLedger>,
+): Effect.Effect<ExecutableActionResult, ExecutableActionError> =>
+  Effect.gen(function* () {
+    if (dependencies.executableInvocationHandler === undefined) {
+      const settlement = safetyStop("ExecutableToolHandlerUnavailable");
+      yield* ledger.persistActionRejection(settlement, "HandlerUnavailable");
+      return {
+        _tag: "Settle",
+        settlement,
+      };
+    }
+    const invoked = yield* invokeExecutableHandler(
+      dependencies,
+      invocation,
+      actionIndex,
+      currentLoopStep,
+      loopAction,
+    );
+    return yield* commitExecutableActionResult(
+      dependencies,
+      invocation,
+      observations,
+      durableProgress,
+      ledger,
+      invoked,
+    );
+  });

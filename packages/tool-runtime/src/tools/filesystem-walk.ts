@@ -172,6 +172,7 @@ export interface WalkedFile {
   readonly path: string;
   readonly mountRelativePath: string;
   readonly byteSize: number;
+  readonly mtimeMs?: number;
 }
 
 // Entry budget includes directories and non-files, so empty trees and special
@@ -221,7 +222,12 @@ export const visitRegularFiles = (
           }
         } else if (
           info.isFile() &&
-          !visit({ path, mountRelativePath, byteSize: info.size })
+          !visit({
+            path,
+            mountRelativePath,
+            byteSize: info.size,
+            mtimeMs: info.mtimeMs,
+          })
         ) {
           truncated = true;
           return false;
@@ -260,35 +266,161 @@ export const searchDepth = (value: number | undefined): number => {
   return value;
 };
 
+export type TextReplacementMatchMode =
+  | "exact"
+  | "crlf-normalized"
+  | "trailing-whitespace-normalized";
+
+export interface TextReplacementNearestCandidate {
+  readonly line: number;
+  readonly preview: string;
+}
+
 export type TextReplacementResult =
   | {
       readonly ok: true;
       readonly content: string;
       readonly count: number;
+      readonly matchMode: TextReplacementMatchMode;
     }
   | {
       readonly ok: false;
       readonly reason: "empty-or-noop" | "not-found" | "ambiguous";
       readonly matchCount: number;
+      readonly matchLines?: ReadonlyArray<number>;
+      readonly nearestCandidate?: TextReplacementNearestCandidate;
     };
 
-const countSubstringOccurrences = (
+const findOccurrenceLines = (
   haystack: string,
   needle: string,
-): number => {
+  maxLines = 10,
+): { readonly count: number; readonly matchLines: ReadonlyArray<number> } => {
   let count = 0;
   let offset = 0;
+  let line = 1;
+  let scannedThrough = 0;
+  const matchLines: number[] = [];
   while (true) {
     const index = haystack.indexOf(needle, offset);
     if (index < 0) break;
+    if (matchLines.length < maxLines) {
+      for (let i = scannedThrough; i < index; i += 1) {
+        if (haystack.charCodeAt(i) === 10) line += 1;
+      }
+      scannedThrough = index;
+      matchLines.push(line);
+    }
     count += 1;
     offset = index + needle.length;
   }
-  return count;
+  return { count, matchLines };
+};
+
+const stripTrailingWsAndCr = (line: string): string =>
+  line.replace(/\r$/u, "").replace(/[ \t]+$/u, "");
+
+const findTrailingWhitespaceMatchStarts = (
+  contentLines: ReadonlyArray<string>,
+  oldLines: ReadonlyArray<string>,
+): ReadonlyArray<number> => {
+  if (
+    oldLines.length === 0 ||
+    oldLines.every((line) => line.trim().length === 0)
+  ) {
+    return [];
+  }
+  const normFile = contentLines.map(stripTrailingWsAndCr);
+  const normOld = oldLines.map(stripTrailingWsAndCr);
+  const starts: number[] = [];
+  for (let i = 0; i <= normFile.length - normOld.length; i += 1) {
+    let matched = true;
+    for (let k = 0; k < normOld.length; k += 1) {
+      if (normFile[i + k] !== normOld[k]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
+      starts.push(i);
+      i += normOld.length - 1;
+    }
+  }
+  return starts;
+};
+
+const applyLineSpanReplacements = (
+  contentLines: ReadonlyArray<string>,
+  starts: ReadonlyArray<number>,
+  oldLineCount: number,
+  newTextNormalized: string,
+  eol: string,
+): string => {
+  const replacementLines = newTextNormalized
+    .split("\n")
+    .map((line) => (eol === "\r\n" ? `${line}\r` : line));
+  const out: string[] = [];
+  let cursor = 0;
+  for (const start of starts) {
+    for (let i = cursor; i < start; i += 1) {
+      out.push(contentLines[i] ?? "");
+    }
+    for (const line of replacementLines) {
+      out.push(line);
+    }
+    cursor = start + oldLineCount;
+  }
+  for (let i = cursor; i < contentLines.length; i += 1) {
+    out.push(contentLines[i] ?? "");
+  }
+  return out.join("\n");
+};
+
+const findNearestCandidate = (
+  contentLines: ReadonlyArray<string>,
+  oldString: string,
+): TextReplacementNearestCandidate | undefined => {
+  const trimmedOld = oldString
+    .replace(/\r\n/gu, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  const anchor = trimmedOld[0];
+  if (anchor === undefined) return undefined;
+  const trimmedFile = contentLines.map((l) => l.replace(/\r$/u, "").trim());
+  let bestIndex = -1;
+  let bestScore = 0;
+  for (let i = 0; i < trimmedFile.length; i += 1) {
+    let score = 0;
+    if (trimmedFile[i] === anchor) {
+      score = 2;
+      for (
+        let k = 1;
+        k < trimmedOld.length && i + k < trimmedFile.length;
+        k += 1
+      ) {
+        if (trimmedFile[i + k] === trimmedOld[k]) score += 2;
+      }
+    } else if (anchor.length >= 6 && (trimmedFile[i] ?? "").includes(anchor)) {
+      score = 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = i;
+    }
+  }
+  if (bestIndex < 0) return undefined;
+  return {
+    line: bestIndex + 1,
+    preview: (contentLines[bestIndex] ?? "")
+      .replace(/\r$/u, "")
+      .trim()
+      .slice(0, 160),
+  };
 };
 
 /** Replace one or all occurrences of `oldString`, falling back to LF->CRLF
- * normalization when editing a CRLF file with LF snippets. */
+ * normalization and safe trailing-whitespace-normalized line matching. */
 export const replaceTextHunk = (
   content: string,
   oldString: string,
@@ -298,28 +430,86 @@ export const replaceTextHunk = (
   if (oldString.length === 0 || oldString === newString) {
     return { ok: false, reason: "empty-or-noop", matchCount: 0 };
   }
-  let effectiveOld = oldString;
-  let effectiveNew = newString;
-  let count = countSubstringOccurrences(content, effectiveOld);
-  if (count === 0 && content.includes("\r\n") && !oldString.includes("\r\n")) {
-    effectiveOld = oldString.replaceAll("\n", "\r\n");
-    effectiveNew = newString.includes("\r\n")
+  const exact = findOccurrenceLines(content, oldString);
+  if (exact.count > 0) {
+    if (exact.count > 1 && !replaceAll) {
+      return {
+        ok: false,
+        reason: "ambiguous",
+        matchCount: exact.count,
+        matchLines: exact.matchLines,
+      };
+    }
+    return {
+      ok: true,
+      content: replaceAll
+        ? content.replaceAll(oldString, () => newString)
+        : content.replace(oldString, () => newString),
+      count: exact.count,
+      matchMode: "exact",
+    };
+  }
+  const hasCrlf = content.includes("\r\n");
+  if (hasCrlf && !oldString.includes("\r\n")) {
+    const crlfOld = oldString.replaceAll("\n", "\r\n");
+    const crlfNew = newString.includes("\r\n")
       ? newString
       : newString.replaceAll("\n", "\r\n");
-    count = countSubstringOccurrences(content, effectiveOld);
+    const crlfMatch = findOccurrenceLines(content, crlfOld);
+    if (crlfMatch.count > 0) {
+      if (crlfMatch.count > 1 && !replaceAll) {
+        return {
+          ok: false,
+          reason: "ambiguous",
+          matchCount: crlfMatch.count,
+          matchLines: crlfMatch.matchLines,
+        };
+      }
+      return {
+        ok: true,
+        content: replaceAll
+          ? content.replaceAll(crlfOld, () => crlfNew)
+          : content.replace(crlfOld, () => crlfNew),
+        count: crlfMatch.count,
+        matchMode: "crlf-normalized",
+      };
+    }
   }
-  if (count === 0) {
-    return { ok: false, reason: "not-found", matchCount: 0 };
+  const contentLines = content.split("\n");
+  const normalizedOldLines = oldString.replace(/\r\n/gu, "\n").split("\n");
+  const starts = findTrailingWhitespaceMatchStarts(
+    contentLines,
+    normalizedOldLines,
+  );
+  if (starts.length > 0) {
+    if (starts.length > 1 && !replaceAll) {
+      return {
+        ok: false,
+        reason: "ambiguous",
+        matchCount: starts.length,
+        matchLines: starts.slice(0, 10).map((idx) => idx + 1),
+      };
+    }
+    const eol = hasCrlf ? "\r\n" : "\n";
+    return {
+      ok: true,
+      content: applyLineSpanReplacements(
+        contentLines,
+        starts,
+        normalizedOldLines.length,
+        newString.replace(/\r\n/gu, "\n"),
+        eol,
+      ),
+      count: starts.length,
+      matchMode: "trailing-whitespace-normalized",
+    };
   }
-  if (count > 1 && !replaceAll) {
-    return { ok: false, reason: "ambiguous", matchCount: count };
-  }
+  const nearestCandidate = findNearestCandidate(contentLines, oldString);
   return {
-    ok: true,
-    content: replaceAll
-      ? content.replaceAll(effectiveOld, () => effectiveNew)
-      : content.replace(effectiveOld, () => effectiveNew),
-    count,
+    ok: false,
+    reason: "not-found",
+    matchCount: 0,
+    ...(nearestCandidate === undefined ? {} : { nearestCandidate }),
   };
 };
 

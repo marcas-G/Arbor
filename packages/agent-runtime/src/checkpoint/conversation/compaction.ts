@@ -26,6 +26,7 @@ import type {
 } from "@arbor/ports";
 import { sha256Hex } from "@arbor/ports";
 import { Effect } from "effect";
+import { buildStructuredCompactionInstruction } from "../../compaction-prompt.js";
 import type { AgentLoopQualificationProbe } from "../../qualification-probe.js";
 import type { ConversationAnsweredSource } from "./projection.js";
 
@@ -178,11 +179,13 @@ export const runConversationCheckpointCompaction = (
               {
                 slotId: "compaction",
                 authorityRole: "A0" as const,
-                text:
-                  input.focusHint !== undefined &&
+                text: buildStructuredCompactionInstruction({
+                  scope: "conversation",
+                  ...(input.focusHint !== undefined &&
                   input.focusHint.trim().length > 0
-                    ? `Produce a compact continuation summary preserving the human conversation objective, constraints, decisions, progress, blockers, next actions, and relevant references. Prioritize and preserve details related to: ${input.focusHint.trim()}`
-                    : "Produce a compact continuation summary preserving the human conversation objective, constraints, decisions, progress, blockers, next actions, and relevant references.",
+                    ? { focusHint: input.focusHint }
+                    : {}),
+                }),
               },
             ]
           : [],

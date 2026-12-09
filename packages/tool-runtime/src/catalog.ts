@@ -153,6 +153,13 @@ const GLOB_INPUT_SCHEMA = JSON.stringify({
     pattern: { type: "string", minLength: 1, maxLength: 500 },
     maxResults: { type: "integer", minimum: 1, maximum: 500 },
     maxDepth: { type: "integer", minimum: 0, maximum: 32 },
+    excludeGlobs: {
+      type: "array",
+      items: { type: "string", minLength: 1, maxLength: 200 },
+      maxItems: 20,
+    },
+    respectGitignore: { type: "boolean" },
+    sortBy: { type: "string", enum: ["path", "mtime"] },
   },
 });
 
@@ -183,6 +190,16 @@ const GREP_INPUT_SCHEMA = JSON.stringify({
       maxItems: 20,
     },
     respectGitignore: { type: "boolean" },
+    excludeGlobs: {
+      type: "array",
+      items: { type: "string", minLength: 1, maxLength: 200 },
+      maxItems: 20,
+    },
+    outputMode: {
+      type: "string",
+      enum: ["content", "files_with_matches", "count"],
+    },
+    fixedStrings: { type: "boolean" },
   },
 });
 
