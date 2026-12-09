@@ -238,6 +238,8 @@ export function ConversationTab({
   const clarificationsQuery = useQuery<ReadonlyArray<ClarificationRequestDto>>({
     queryKey: ["workspace-clarifications", workspaceId],
     enabled: token !== null,
+    staleTime: 0,
+    refetchOnMount: "always",
     queryFn: ({ signal }) =>
       fetchWorkspaceClarifications(workspaceId, token, signal)
         .then((res) =>

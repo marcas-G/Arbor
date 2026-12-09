@@ -295,6 +295,8 @@ function WorkDiffQueryLoader({
   const diffQuery = useQuery({
     queryKey: ["work-diff", workId, revision],
     enabled: token !== null,
+    staleTime: 0,
+    refetchOnMount: "always",
     queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
       fetchWorkDiffFiles(workId, token, signal, onUnauthenticated),
   });

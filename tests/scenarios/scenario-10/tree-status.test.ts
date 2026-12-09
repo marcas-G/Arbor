@@ -183,6 +183,10 @@ describe("-acceptance (P10 07 Stories A–G)", () => {
           objective: "root objective",
           status: "Open",
           revision: 4,
+          activeExecution: {
+            executionId: "exe_00000000-0000-7000-8000-0000000000a1",
+            admittedAt: "t0",
+          },
         });
         expect(byId.get(p10Child)?.currentWork).toBeUndefined();
         expect(byId.get(p10Flagged)?.subtreeAttention).toEqual({

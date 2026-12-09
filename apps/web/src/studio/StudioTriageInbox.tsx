@@ -154,6 +154,8 @@ export function StudioTriageInbox({
     queries: workspaces.map((node) => ({
       queryKey: ["workspace-clarifications", node.workspaceId],
       enabled: token !== null,
+      staleTime: 0,
+      refetchOnMount: "always" as const,
       queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
         fetchWorkspaceClarifications(node.workspaceId, token, signal)
           .then((res) =>
