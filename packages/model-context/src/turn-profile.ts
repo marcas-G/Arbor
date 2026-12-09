@@ -87,6 +87,7 @@ const verifierExecutableTools = new Set([
   "glob",
   "grep",
   "load_skill",
+  "read_artifact",
   "fetch",
   "websearch",
   "shell",
@@ -101,6 +102,7 @@ const rootConversationReadOnlyTools = new Set([
   "glob",
   "grep",
   "load_skill",
+  "read_artifact",
 ]);
 const rootConversationNetworkTools = new Set(["fetch", "websearch"]);
 

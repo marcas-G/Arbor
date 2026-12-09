@@ -7,6 +7,12 @@ import {
   ToolDefinitionStore,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
+import {
+  BACKGROUND_PROCESS_DEFINITION,
+  READ_ARTIFACT_DEFINITION,
+} from "./catalog-wave1c.js";
+
+export { BACKGROUND_PROCESS_DEFINITION, READ_ARTIFACT_DEFINITION };
 
 /** P4 `01` §1, `08`; DID v1.25 EWB. Exact input/result schemas are
  * frozen contract for each tool version. */
@@ -584,6 +590,8 @@ export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   FETCH_DEFINITION,
   WEBSEARCH_DEFINITION,
   LOAD_SKILL_DEFINITION,
+  READ_ARTIFACT_DEFINITION,
+  BACKGROUND_PROCESS_DEFINITION,
 ];
 
 export const ToolDefinitionStoreLive: Layer.Layer<ToolDefinitionStore> =
@@ -654,7 +662,8 @@ export const ToolCatalogPortLive = (
         const webSearchAvailable = isWebSearchConfigured();
         return tools.filter(
           (tool) =>
-            (shellAvailable || tool.name !== "shell") &&
+            (shellAvailable ||
+              (tool.name !== "shell" && tool.name !== "background_process")) &&
             (webSearchAvailable || tool.name !== "websearch") &&
             (process.platform === "linux" ||
               tool.source !== "Builtin" ||

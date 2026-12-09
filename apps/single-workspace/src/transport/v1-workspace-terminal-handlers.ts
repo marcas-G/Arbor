@@ -3,9 +3,13 @@ import type { WorkspaceTerminalRunRequestDto } from "@arbor/api-contracts";
 import type { SandboxProcessRunner } from "@arbor/ports";
 import { buildWorkspaceRepoMap } from "@arbor/tool-runtime";
 import {
-  makeWorkspaceBackgroundProcessManager,
+  sharedBackgroundProcessManager,
+  stopAllSharedBackgroundProcesses,
   type WorkspaceBackgroundProcessManager,
 } from "../runtime/background-process-manager.js";
+
+export { stopAllSharedBackgroundProcesses };
+
 import { makeProblem } from "./errors.js";
 import { sendMethodNotAllowed } from "./http-standards.js";
 import {
@@ -22,18 +26,6 @@ import {
 export type TerminalTransportConfig = V1TransportConfig & {
   readonly processManager?: WorkspaceBackgroundProcessManager | undefined;
   readonly terminalRunner?: SandboxProcessRunner | undefined;
-};
-
-const sharedProcessManager = makeWorkspaceBackgroundProcessManager();
-const activeSharedTerminalWorkspaces = new Set<string>();
-
-export const stopAllSharedBackgroundProcesses = (): number => {
-  let stopped = 0;
-  for (const workspaceId of activeSharedTerminalWorkspaces) {
-    stopped += sharedProcessManager.stopAllForWorkspace(workspaceId);
-  }
-  activeSharedTerminalWorkspaces.clear();
-  return stopped;
 };
 
 const MAX_TERMINAL_TIMEOUT_MS = 600_000;
@@ -187,7 +179,7 @@ export const handleBackgroundProcessItemRoute = async (
     sendMethodNotAllowed(response, ["DELETE"]);
     return true;
   }
-  const procMgr = config.processManager ?? sharedProcessManager;
+  const procMgr = config.processManager ?? sharedBackgroundProcessManager;
   const workspaceId = safeDecodePathSegment(rawWorkspaceId);
   const processId = safeDecodePathSegment(rawProcessId);
   if (
@@ -247,7 +239,7 @@ export const handleBackgroundProcessesRoute = async (
     sendMethodNotAllowed(response, ["GET", "POST", "DELETE"]);
     return true;
   }
-  const procMgr = config.processManager ?? sharedProcessManager;
+  const procMgr = config.processManager ?? sharedBackgroundProcessManager;
   let body:
     | {
         readonly workspaceId?: string;
@@ -343,7 +335,7 @@ export const handleTerminalRoute = async (
     sendMethodNotAllowed(response, ["POST"]);
     return true;
   }
-  const procMgr = config.processManager ?? sharedProcessManager;
+  const procMgr = config.processManager ?? sharedBackgroundProcessManager;
   const read = await readStrictJsonBody(
     request,
     response,
@@ -413,9 +405,6 @@ export const handleTerminalRoute = async (
       }),
     );
     return true;
-  }
-  if (procMgr === sharedProcessManager) {
-    activeSharedTerminalWorkspaces.add(workspaceId);
   }
   const runner =
     config.terminalRunner ?? config.terminalRunnerForWorkspace?.(workspaceId);

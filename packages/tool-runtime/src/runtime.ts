@@ -1,10 +1,14 @@
+import type { ArtifactId } from "@arbor/domain";
 import {
+  ArtifactMetadataRepository,
   ArtifactService,
+  BackgroundProcessPort,
   type CanonicalToolObservation,
   Clock,
   canonicalArgumentsDigestV1,
   EnvironmentRevisionStore,
   ExecutableApprovalStore,
+  ExecutionRepository,
   type NoEffectDenialCode,
   ProjectEnvironmentPort,
   RecoveryEvidenceStore,
@@ -53,6 +57,7 @@ import { resolveInvocationResources } from "./runtime/resources.js";
 import { settleToolOutcome } from "./runtime/settlement.js";
 import type {
   PendingReconciliation,
+  ReadArtifactOutcome,
   ToolExecutionResult,
   ToolExecutor,
   ToolRuntimeQualificationProbe,
@@ -146,6 +151,79 @@ export const ToolRuntimeLive = (
         ToolAuthorityResolver,
       );
       const artifactService = yield* Effect.serviceOption(ArtifactService);
+      const artifactMetadata = yield* Effect.serviceOption(
+        ArtifactMetadataRepository,
+      );
+      const executions = yield* Effect.serviceOption(ExecutionRepository);
+      const backgroundProcess = yield* Effect.serviceOption(
+        BackgroundProcessPort,
+      );
+      const readArtifactFor =
+        (context: ToolExecutionContext) =>
+        (
+          artifactId: ArtifactId,
+        ): Effect.Effect<ReadArtifactOutcome, unknown> => {
+          if (Option.isNone(artifactService)) {
+            return Effect.succeed({ _tag: "Unavailable" as const });
+          }
+          return tx.transact(
+            Effect.gen(function* () {
+              let kind: string | undefined;
+              if (Option.isSome(artifactMetadata)) {
+                const metaOpt =
+                  yield* artifactMetadata.value.findById(artifactId);
+                if (Option.isNone(metaOpt)) {
+                  return { _tag: "NotFound" as const };
+                }
+                kind = metaOpt.value.kind;
+                if (metaOpt.value.invocationId !== null) {
+                  const invOpt = yield* store.findById(
+                    metaOpt.value.invocationId,
+                  );
+                  if (
+                    Option.isSome(invOpt) &&
+                    invOpt.value.workspaceId !== context.workspaceId
+                  ) {
+                    if (Option.isNone(workspaces)) {
+                      return { _tag: "AccessDenied" as const };
+                    }
+                    const wsOpt = yield* workspaces.value.findById(
+                      invOpt.value.workspaceId,
+                    );
+                    if (
+                      Option.isNone(wsOpt) ||
+                      wsOpt.value.projectId !== context.projectId
+                    ) {
+                      return { _tag: "AccessDenied" as const };
+                    }
+                  }
+                } else if (
+                  metaOpt.value.executionId !== null &&
+                  Option.isSome(executions)
+                ) {
+                  const execOpt = yield* executions.value.findById(
+                    metaOpt.value.executionId,
+                  );
+                  if (
+                    Option.isSome(execOpt) &&
+                    execOpt.value.projectId !== context.projectId
+                  ) {
+                    return { _tag: "AccessDenied" as const };
+                  }
+                }
+              }
+              const bytesOpt = yield* artifactService.value.load(artifactId);
+              if (Option.isNone(bytesOpt)) {
+                return { _tag: "NotFound" as const };
+              }
+              return {
+                _tag: "Found" as const,
+                bytes: bytesOpt.value,
+                ...(kind === undefined ? {} : { kind }),
+              };
+            }),
+          );
+        };
       const observationEvidence = yield* Effect.serviceOption(
         ToolObservationEvidenceStore,
       );
@@ -533,7 +611,8 @@ export const ToolRuntimeLive = (
           }
 
           if (
-            executor.processCapability === "SandboxProcess" &&
+            (executor.processCapability === "SandboxProcess" ||
+              executor.name === "background_process") &&
             processModeBlocksSpawn &&
             !testOnlyAllowTrustedLocalProcessExecution &&
             !isIndependentVerificationExecution(context) &&
@@ -603,6 +682,12 @@ export const ToolRuntimeLive = (
             recoveredToolOutcome,
             runProcessFor,
             Option.isSome(webSearch) ? webSearch.value : undefined,
+            readArtifactFor(context),
+            (!processModeBlocksSpawn ||
+              testOnlyAllowTrustedLocalProcessExecution) &&
+              Option.isSome(backgroundProcess)
+              ? backgroundProcess.value
+              : undefined,
           );
           return yield* settleToolOutcome(
             intent,

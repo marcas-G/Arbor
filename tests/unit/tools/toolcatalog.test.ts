@@ -71,6 +71,7 @@ const filesystemToolNames =
         "multi_edit",
         "patch",
         "read",
+        "read_artifact",
         "write",
       ]
     : [
@@ -82,6 +83,7 @@ const filesystemToolNames =
         "move",
         "patch",
         "read",
+        "read_artifact",
       ];
 
 const refOf = (name: string): ToolDefinitionRef => {
@@ -294,6 +296,7 @@ describe("compiler emits real tool metadata (CI-6)", () => {
       prepared.turn.request.toolDefinitions.map((tool) => [tool.name, tool]),
     );
     expect(Object.keys(byName).sort()).toEqual([
+      "background_process",
       "delete",
       "edit",
       "fetch",
@@ -305,6 +308,7 @@ describe("compiler emits real tool metadata (CI-6)", () => {
       "multi_edit",
       "patch",
       "read",
+      "read_artifact",
       "shell",
       "websearch",
       "write",

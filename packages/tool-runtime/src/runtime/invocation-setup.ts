@@ -108,7 +108,8 @@ export const prepareInvocation = (
       };
     }
     if (
-      executor.processCapability === "SandboxProcess" &&
+      (executor.processCapability === "SandboxProcess" ||
+        executor.name === "background_process") &&
       processModeBlocksSpawn &&
       !testOnlyAllowTrustedLocalProcessExecution &&
       !isIndependentVerificationExecution(context)

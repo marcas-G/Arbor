@@ -25,6 +25,7 @@ import {
 const visibleNames = (shell = false, webSearch = false) =>
   [
     "read",
+    "read_artifact",
     "list",
     "load_skill",
     "patch",
@@ -33,7 +34,7 @@ const visibleNames = (shell = false, webSearch = false) =>
     "move",
     "fetch",
     ...(webSearch ? ["websearch"] : []),
-    ...(shell ? ["shell"] : []),
+    ...(shell ? ["shell", "background_process"] : []),
     ...(process.platform === "linux"
       ? ["write", "glob", "grep", "multi_edit"]
       : []),
@@ -187,6 +188,7 @@ describe("tool catalog", () => {
       ),
     );
     expect(result.map((tool) => tool.name).sort()).toEqual([
+      "background_process",
       "delete",
       "edit",
       "fetch",
@@ -198,6 +200,7 @@ describe("tool catalog", () => {
       "multi_edit",
       "patch",
       "read",
+      "read_artifact",
       "shell",
       "websearch",
       "write",
@@ -276,6 +279,8 @@ describe("tool catalog", () => {
       fetch: "ReadOnly",
       websearch: "ReadOnly",
       load_skill: "ReadOnly",
+      read_artifact: "ReadOnly",
+      background_process: "NonIdempotent",
     });
     expect(SHELL_DEFINITION.version).toBe("3");
     expect(SHELL_DEFINITION.hash).not.toBe(LEGACY_SHELL_DEFINITION.hash);
