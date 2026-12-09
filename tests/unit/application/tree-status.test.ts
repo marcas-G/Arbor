@@ -254,6 +254,10 @@ describe("Tree view (S2.4.1: the tree answers without per-node drill-in)", () =>
           objective: "root objective",
           status: "Open",
           revision: 0,
+          activeExecution: {
+            executionId: "exe_00000000-0000-7000-8000-000000000001",
+            admittedAt: expect.any(String),
+          },
         });
         expect(tree.usageSummary).toEqual({
           tokens: 0,

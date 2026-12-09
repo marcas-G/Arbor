@@ -260,4 +260,10 @@ export const studioEn: StudioMessages = {
   childStarterFirstWork: "Plan the first verifiable task for this module",
   childStarterInspect: "Inspect existing module code and test coverage",
   workspaceRetiredReadOnly: "This workspace is retired; history is read-only.",
+  activeWorkBarLabel: "Active work",
+  activeWorkPlanToggle: "Plan {completed}/{total}",
+  activeWorkLiveRunning: "Running",
+  activeWorkVerifyPass: "Verified · Ready to accept",
+  activeWorkVerifyFail: "Verification failed",
+  inboxClarificationsHeading: "Pending Clarifications",
 };

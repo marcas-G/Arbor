@@ -153,6 +153,9 @@ export const commitExecutableActionResult = (
         dependencies.onActionFinished?.({
           executionId: input.execution.executionId,
           providerTurnId: preparedTurn.manifest.providerTurnId,
+          ...(invocation.callRef.length > 0
+            ? { callRef: invocation.callRef }
+            : {}),
           toolName: invocation.toolName,
           ok,
           durationMs,

@@ -92,6 +92,7 @@ export interface AgentActionDurableStores {
 export interface ActionFinishedProgressEvent {
   readonly executionId: ExecutionId;
   readonly providerTurnId: ProviderTurnId;
+  readonly callRef?: string;
   readonly toolName: string;
   readonly ok: boolean;
   readonly durationMs: number;

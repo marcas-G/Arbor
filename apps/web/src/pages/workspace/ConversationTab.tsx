@@ -23,6 +23,7 @@ import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
+import { StudioActiveWorkBar } from "../../studio/StudioActiveWorkBar.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 import { MessageRow, ResponseStatusPanel } from "./ConversationMessageRow.js";
 
@@ -372,6 +373,15 @@ export function ConversationTab({
             </button>
           </div>
         </div>
+      ) : null}
+      {activeWorkspaceNode?.currentWork?.workId !== undefined ? (
+        <StudioActiveWorkBar
+          projectId={projectId}
+          workspaceId={workspaceId}
+          treeCurrentWork={activeWorkspaceNode.currentWork}
+          isConversationStreaming={activeStopMessage !== null}
+          onOpenInspector={onOpenInspector}
+        />
       ) : null}
       {conversation.loadingHistory && conversation.messages.length === 0 ? (
         <div className="flex-1 p-ui-4">

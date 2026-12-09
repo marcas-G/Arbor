@@ -1,5 +1,6 @@
 import type {
   AttentionRow,
+  ClarificationRequestDto,
   InboxViewRes,
   Problem,
   TreeViewNode,
@@ -10,6 +11,7 @@ import { useMemo, useState } from "react";
 import { navigate } from "../api/router.js";
 import { fetchView, problemFromUnknown } from "../api/transport.js";
 import { useViewQuery } from "../api/useViewQuery.js";
+import { fetchWorkspaceClarifications } from "../api/workspaceInteractions.js";
 import { RetryVerificationForm } from "../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
 import { Badge } from "../components/Badge.js";
@@ -17,6 +19,7 @@ import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
 import { TechnicalIdChip } from "../components/TechnicalIdChip.js";
+import { ClarificationCard } from "../conversation/ClarificationCard.js";
 import {
   ATTENTION_SEVERITY_MAP,
   ATTENTION_SOURCE_MAP,
@@ -147,6 +150,21 @@ export function StudioTriageInbox({
     })),
   });
 
+  const clarificationQueries = useQueries({
+    queries: workspaces.map((node) => ({
+      queryKey: ["workspace-clarifications", node.workspaceId],
+      enabled: token !== null,
+      queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+        fetchWorkspaceClarifications(node.workspaceId, token, signal)
+          .then((res) =>
+            (Array.isArray(res?.requests) ? res.requests : []).filter(
+              (req) => req.status === "Pending",
+            ),
+          )
+          .catch((): ReadonlyArray<ClarificationRequestDto> => []),
+    })),
+  });
+
   const workspaceNames = useMemo(
     () => new Map(workspaces.map((ws) => [ws.workspaceId, ws.name] as const)),
     [workspaces],
@@ -236,8 +254,17 @@ export function StudioTriageInbox({
     }
   });
 
+  const pendingClarifications = workspaces.flatMap((node, idx) =>
+    (clarificationQueries[idx]?.data ?? []).map((request) => ({
+      workspaceId: node.workspaceId,
+      workspaceName: node.name,
+      request,
+    })),
+  );
+
   const attentionRows: ReadonlyArray<AttentionRow> = attention.data?.rows ?? [];
-  const totalCount = queueItems.length + attentionRows.length;
+  const totalCount =
+    queueItems.length + pendingClarifications.length + attentionRows.length;
 
   const invalidateAll = (): void => {
     void queryClient.invalidateQueries({ queryKey: ["view"] });
@@ -308,12 +335,57 @@ export function StudioTriageInbox({
 
         {totalCount === 0 ? (
           <Empty>
-            {attention.isPending || inboxQueries.some((q) => q.isPending)
+            {attention.isPending ||
+            inboxQueries.some((q) => q.isPending) ||
+            clarificationQueries.some((q) => q.isPending)
               ? t("views.loading")
               : t("studio.inboxEmptySmooth")}
           </Empty>
         ) : (
           <>
+            {pendingClarifications.length > 0 ? (
+              <section className="flex flex-col gap-3">
+                <h3 className="m-0 font-sans text-caption font-semibold text-muted-foreground">
+                  {t("studio.inboxClarificationsHeading")}
+                </h3>
+                {pendingClarifications.map((item) => (
+                  <div
+                    key={`clarification:${item.workspaceId}:${item.request.requestId}`}
+                    className="overflow-hidden rounded-lg border border-solid border-primary/35 bg-card shadow-card"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-0 border-b border-solid border-border/60 bg-accent/35 px-4 py-2 text-caption">
+                      <span className="flex items-center gap-2">
+                        <Badge tone="sky">
+                          {t("studio.clarificationTitle")}
+                        </Badge>
+                        <span className="font-medium text-foreground">
+                          {item.workspaceName}
+                        </span>
+                      </span>
+                      <Button
+                        variant="quiet"
+                        className="min-h-6 h-6 px-2 py-0 text-caption"
+                        onClick={() => onDiveWorkspace(item.workspaceId)}
+                      >
+                        {t("studio.inboxJumpWorkspace")}
+                      </Button>
+                    </div>
+                    <div className="px-3 py-1">
+                      <ClarificationCard
+                        request={item.request}
+                        token={token}
+                        onAnswered={() => {
+                          void queryClient.invalidateQueries({
+                            queryKey: ["workspace-clarifications"],
+                          });
+                          invalidateAll();
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ) : null}
             {queueItems.length > 0 ? (
               <section className="flex flex-col gap-3">
                 <h3 className="m-0 font-sans text-caption font-semibold text-muted-foreground">

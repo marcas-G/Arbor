@@ -91,8 +91,10 @@ export function McpAndPluginsPanel({
     ]).then(([mcpData, pluginList, hookList]) => {
       if (!active) return;
       if (mcpData !== null) {
-        setServers(mcpData.servers);
-        setTools(mcpData.discoveredTools);
+        setServers(Array.isArray(mcpData.servers) ? mcpData.servers : []);
+        setTools(
+          Array.isArray(mcpData.discoveredTools) ? mcpData.discoveredTools : [],
+        );
       }
       setPlugins(pluginList);
       setHooks(hookList);
@@ -118,7 +120,9 @@ export function McpAndPluginsPanel({
     };
     const updated = await upsertMcpServer(server, token);
     if (updated !== null) {
-      setServers(updated.servers);
+      if (Array.isArray(updated.servers)) {
+        setServers(updated.servers);
+      }
       setNewServerId("");
       setNewServerEndpoint("");
       setStatusMsg(
@@ -130,7 +134,9 @@ export function McpAndPluginsPanel({
   const handleRemoveServer = async (id: string): Promise<void> => {
     const updated = await removeMcpServer(id, token);
     if (updated !== null) {
-      setServers(updated.servers);
+      if (Array.isArray(updated.servers)) {
+        setServers(updated.servers);
+      }
       setStatusMsg(
         isEn ? `MCP server "${id}" removed.` : `已移除 MCP 服务「${id}」。`,
       );

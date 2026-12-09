@@ -30,6 +30,7 @@ export type ConversationStreamEvent =
       readonly executionId: string;
       readonly providerTurnId: string;
       readonly attemptNo: number;
+      readonly callRef?: string;
       readonly toolName: string;
       readonly summary?: string;
       readonly argumentsPreview?: string;
@@ -39,6 +40,7 @@ export type ConversationStreamEvent =
       readonly executionId: string;
       readonly providerTurnId: string;
       readonly attemptNo: number;
+      readonly callRef?: string;
       readonly toolName: string;
       readonly ok: boolean;
       readonly durationMs?: number;

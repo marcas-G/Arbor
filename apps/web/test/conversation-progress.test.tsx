@@ -158,6 +158,60 @@ describe("useConversationProgress", () => {
       durationMs: 35,
     });
   });
+
+  it("matches out-of-order concurrent tool-finished frames by callRef and falls back FIFO without callRef", async () => {
+    const stream = makeStream([
+      'id: 1\ndata: {"type":"tool-started","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"callRef":"call_1","toolName":"read","summary":"a.ts"}\n\n',
+      'id: 2\ndata: {"type":"tool-started","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"callRef":"call_2","toolName":"read","summary":"b.ts"}\n\n',
+      'id: 3\ndata: {"type":"tool-finished","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"callRef":"call_2","toolName":"read","ok":true,"durationMs":11}\n\n',
+      'id: 4\ndata: {"type":"tool-finished","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"callRef":"call_1","toolName":"read","ok":false,"durationMs":29}\n\n',
+      'id: 5\ndata: {"type":"tool-started","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"toolName":"grep","summary":"first"}\n\n',
+      'id: 6\ndata: {"type":"tool-started","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"toolName":"grep","summary":"second"}\n\n',
+      'id: 7\ndata: {"type":"tool-finished","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"toolName":"grep","ok":true,"durationMs":7}\n\n',
+      'id: 8\ndata: {"type":"settled","executionId":"exe_p"}\n\n',
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+      ),
+    );
+    const { result } = renderHook(() => useExecutionProgress("exe_p", true), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current?.stage).toBe("done"));
+    expect(result.current?.toolEvents).toEqual([
+      {
+        callId: "call_1",
+        toolName: "read",
+        status: "error",
+        summary: "a.ts",
+        durationMs: 29,
+      },
+      {
+        callId: "call_2",
+        toolName: "read",
+        status: "done",
+        summary: "b.ts",
+        durationMs: 11,
+      },
+      {
+        toolName: "grep",
+        status: "done",
+        summary: "first",
+        durationMs: 7,
+      },
+      {
+        toolName: "grep",
+        status: "done",
+        summary: "second",
+      },
+    ]);
+  });
 });
 
 describe("useConversation key stability", () => {

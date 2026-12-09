@@ -24,6 +24,8 @@ import { useI18n } from "../i18n/I18nProvider.js";
 import type { Locale } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
 import { BackupRestorePanel } from "../pages/settings/BackupRestorePanel.js";
+import { McpAndPluginsPanel } from "../pages/settings/McpAndPluginsPanel.js";
+import { MemoryRoutingSchedulesPanel } from "../pages/settings/MemoryRoutingSchedulesPanel.js";
 import { ModelServicesPanel } from "../pages/settings/ModelServicesPanel.js";
 import { NotificationSettingsPanel } from "../pages/settings/NotificationSettingsPanel.js";
 import { RememberedRulesPanel } from "../pages/settings/RememberedRulesPanel.js";
@@ -32,7 +34,13 @@ import { FinOpsBudgetCard } from "../pages/usage/FinOpsBudgetCard.js";
 import { useSession } from "../session/SessionContext.js";
 import { type ThemePreference, useTheme } from "../theme/ThemeProvider.js";
 
-type SettingsSection = "models" | "preferences" | "permissions" | "maintenance";
+type SettingsSection =
+  | "models"
+  | "preferences"
+  | "permissions"
+  | "extensions"
+  | "automation"
+  | "maintenance";
 
 interface PillOption<T extends string> {
   readonly value: T;
@@ -336,11 +344,13 @@ export function StudioSettingsModal({
   open,
   onOpenChange,
   projectId,
+  workspaceId,
   initialSection = "models",
 }: {
   readonly open: boolean;
   readonly onOpenChange: (next: boolean) => void;
   readonly projectId: string | null;
+  readonly workspaceId?: string | null | undefined;
   readonly initialSection?: SettingsSection | undefined;
 }) {
   const { locale, setLocale, t } = useI18n();
@@ -379,6 +389,16 @@ export function StudioSettingsModal({
           },
         ]
       : []),
+    {
+      id: "extensions",
+      label: t("studio.settingsNavExtensions"),
+      icon: "plug",
+    },
+    {
+      id: "automation",
+      label: t("studio.settingsNavAutomation"),
+      icon: "layers",
+    },
     {
       id: "maintenance",
       label: t("studio.settingsNavMaintenance"),
@@ -471,6 +491,34 @@ export function StudioSettingsModal({
                     actor={actor}
                     projectId={projectId}
                     token={token}
+                  />
+                </div>
+              ) : effectiveSection === "extensions" ? (
+                <div className="flex flex-col gap-ui-4">
+                  <div className="border-0 border-b border-solid border-border/60 pr-12 pb-3.5">
+                    <h2 className="m-0 font-sans text-title font-semibold text-foreground">
+                      {t("studio.settingsNavExtensions")}
+                    </h2>
+                    <p className="m-[var(--arbor-space-1)_0_0] text-small text-muted-foreground">
+                      {t("studio.settingsExtensionsDesc")}
+                    </p>
+                  </div>
+                  <McpAndPluginsPanel token={token} defaultExpanded />
+                </div>
+              ) : effectiveSection === "automation" ? (
+                <div className="flex flex-col gap-ui-4">
+                  <div className="border-0 border-b border-solid border-border/60 pr-12 pb-3.5">
+                    <h2 className="m-0 font-sans text-title font-semibold text-foreground">
+                      {t("studio.settingsNavAutomation")}
+                    </h2>
+                    <p className="m-[var(--arbor-space-1)_0_0] text-small text-muted-foreground">
+                      {t("studio.settingsAutomationDesc")}
+                    </p>
+                  </div>
+                  <MemoryRoutingSchedulesPanel
+                    token={token}
+                    workspaceId={workspaceId ?? undefined}
+                    defaultExpanded
                   />
                 </div>
               ) : effectiveSection === "maintenance" ? (

@@ -245,4 +245,10 @@ export interface StudioMessages {
   readonly childStarterFirstWork: string;
   readonly childStarterInspect: string;
   readonly workspaceRetiredReadOnly: string;
+  readonly activeWorkBarLabel: string;
+  readonly activeWorkPlanToggle: string;
+  readonly activeWorkLiveRunning: string;
+  readonly activeWorkVerifyPass: string;
+  readonly activeWorkVerifyFail: string;
+  readonly inboxClarificationsHeading: string;
 }

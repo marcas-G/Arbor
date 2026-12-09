@@ -59,6 +59,23 @@ const markRunningToolsDone = (
       )
     : events;
 
+const resolveFinishedToolIndex = (
+  events: ReadonlyArray<InlineToolEventSummary>,
+  event: Extract<ConversationStreamEvent, { readonly type: "tool-finished" }>,
+): number => {
+  if (event.callRef !== undefined && event.callRef.length > 0) {
+    const runningByCallRef = events.findIndex(
+      (item) => item.callId === event.callRef && item.status === "running",
+    );
+    if (runningByCallRef !== -1) return runningByCallRef;
+    const byCallRef = events.findIndex((item) => item.callId === event.callRef);
+    if (byCallRef !== -1) return byCallRef;
+  }
+  return events.findIndex(
+    (item) => item.toolName === event.toolName && item.status === "running",
+  );
+};
+
 const isStreamEvent = (value: unknown): value is ConversationStreamEvent =>
   typeof value === "object" &&
   value !== null &&
@@ -114,6 +131,18 @@ function useProgressStream(
           queryKey: ["workspace-clarifications"],
         });
       }
+      if (
+        event.type === "ready" ||
+        event.type === "settled" ||
+        event.type === "interrupted"
+      ) {
+        void queryClient?.invalidateQueries({
+          queryKey: ["view", "current-work"],
+        });
+        void queryClient?.invalidateQueries({
+          queryKey: ["view", "responsibility-tree"],
+        });
+      }
       setState((previous) => {
         const current = previous ?? initialState();
         switch (event.type) {
@@ -150,6 +179,9 @@ function useProgressStream(
               toolEvents: [
                 ...current.toolEvents,
                 {
+                  ...(event.callRef === undefined || event.callRef.length === 0
+                    ? {}
+                    : { callId: event.callRef }),
                   toolName: event.toolName,
                   status: "running",
                   ...(event.summary === undefined
@@ -162,22 +194,29 @@ function useProgressStream(
               ],
             };
           case "tool-finished": {
-            const updatedEvents = current.toolEvents.map((item, idx) =>
-              idx === current.toolEvents.length - 1 &&
-              item.toolName === event.toolName &&
-              item.status === "running"
-                ? {
-                    ...item,
-                    status: event.ok ? ("done" as const) : ("error" as const),
-                    ...(event.durationMs !== undefined
-                      ? { durationMs: event.durationMs }
-                      : {}),
-                    ...(event.summary !== undefined
-                      ? { summary: event.summary }
-                      : {}),
-                  }
-                : item,
+            const matchedIndex = resolveFinishedToolIndex(
+              current.toolEvents,
+              event,
             );
+            const updatedEvents =
+              matchedIndex === -1
+                ? current.toolEvents
+                : current.toolEvents.map((item, idx) =>
+                    idx === matchedIndex
+                      ? {
+                          ...item,
+                          status: event.ok
+                            ? ("done" as const)
+                            : ("error" as const),
+                          ...(event.durationMs !== undefined
+                            ? { durationMs: event.durationMs }
+                            : {}),
+                          ...(event.summary !== undefined
+                            ? { summary: event.summary }
+                            : {}),
+                        }
+                      : item,
+                  );
             return {
               ...current,
               attemptNo: event.attemptNo,

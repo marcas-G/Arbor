@@ -204,6 +204,9 @@ const translate = (
             executionId,
             providerTurnId,
             attemptNo: event.attemptNo,
+            ...(event.event.callRef.length > 0
+              ? { callRef: event.event.callRef }
+              : {}),
             toolName: event.event.toolName,
             ...(summary === undefined ? {} : { summary }),
             ...(argumentsPreview === undefined ? {} : { argumentsPreview }),
@@ -246,6 +249,7 @@ export const publishConversationToolFinished = (
     executionId,
     providerTurnId,
     attemptNo,
+    ...(event.callRef === undefined ? {} : { callRef: event.callRef }),
     toolName: event.toolName,
     ok: event.ok,
     durationMs: event.durationMs,
