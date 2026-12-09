@@ -15,11 +15,14 @@ import { useI18n } from "../../i18n/I18nProvider.js";
 import type { Locale } from "../../i18n/types.js";
 import { useSession } from "../../session/SessionContext.js";
 import { type ThemePreference, useTheme } from "../../theme/ThemeProvider.js";
+import { FinOpsBudgetCard } from "../usage/FinOpsBudgetCard.js";
 import {
   DEFAULT_WORKBENCH_LAYOUT,
   useWorkbenchLayoutPreference,
 } from "../workbench/layoutPreference.js";
 import { BackupRestorePanel } from "./BackupRestorePanel.js";
+import { McpAndPluginsPanel } from "./McpAndPluginsPanel.js";
+import { MemoryRoutingSchedulesPanel } from "./MemoryRoutingSchedulesPanel.js";
 import { ModelServicesPanel } from "./ModelServicesPanel.js";
 import { NotificationSettingsPanel } from "./NotificationSettingsPanel.js";
 import { RememberedRulesPanel } from "./RememberedRulesPanel.js";
@@ -392,6 +395,12 @@ export function SettingsPage({
           <a href="#settings-project" className={styles.categoryLink}>
             {t("settings.project.title")}
           </a>
+          <a href="#settings-extensions" className={styles.categoryLink}>
+            {t("studio.settingsNavExtensions")}
+          </a>
+          <a href="#settings-automation" className={styles.categoryLink}>
+            {t("studio.settingsNavAutomation")}
+          </a>
           <a href="#settings-maintenance" className={styles.categoryLink}>
             {t("devtoolsOps.versionCheck.cardTitle")}
           </a>
@@ -424,6 +433,27 @@ export function SettingsPage({
               projectId={route.projectId}
             />
           </div>
+          <section
+            id="settings-extensions"
+            aria-label={t("studio.settingsNavExtensions")}
+            className="flex scroll-mt-16 flex-col gap-ui-3"
+          >
+            <h2 className={styles.sectionTitle}>
+              {t("studio.settingsNavExtensions")}
+            </h2>
+            <McpAndPluginsPanel token={token} />
+          </section>
+          <section
+            id="settings-automation"
+            aria-label={t("studio.settingsNavAutomation")}
+            className="flex scroll-mt-16 flex-col gap-ui-3"
+          >
+            <h2 className={styles.sectionTitle}>
+              {t("studio.settingsNavAutomation")}
+            </h2>
+            <MemoryRoutingSchedulesPanel token={token} />
+            <FinOpsBudgetCard token={token} />
+          </section>
           <div
             id="settings-maintenance"
             className="flex scroll-mt-16 flex-col gap-ui-4"

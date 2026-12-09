@@ -252,4 +252,10 @@ export const studioZhCN: StudioMessages = {
   childStarterFirstWork: "围绕本工作区职责规划首个可验收任务",
   childStarterInspect: "检查本模块现有代码结构与测试情况",
   workspaceRetiredReadOnly: "此工作区已归档退役，历史记录仅供查看。",
+  activeWorkBarLabel: "当前工作项",
+  activeWorkPlanToggle: "计划 {completed}/{total}",
+  activeWorkLiveRunning: "执行中",
+  activeWorkVerifyPass: "验证通过 · 待验收",
+  activeWorkVerifyFail: "验证未通过",
+  inboxClarificationsHeading: "待确认澄清",
 };

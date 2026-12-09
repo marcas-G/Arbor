@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 describe("Slice B — Real settings navigation & localized session action banners", () => {
-  it("hides unwired MCP & Extensions and Memory & Automation stubs in StudioSettingsModal", () => {
+  it("exposes wired MCP & Extensions and Memory & Automation sections in StudioSettingsModal", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -68,10 +68,9 @@ describe("Slice B — Real settings navigation & localized session action banner
     expect(screen.getByText("模型")).toBeTruthy();
     expect(screen.getByText("通用")).toBeTruthy();
     expect(screen.getByText("权限")).toBeTruthy();
+    expect(screen.getByText("MCP 与扩展")).toBeTruthy();
+    expect(screen.getByText("记忆与自动化")).toBeTruthy();
     expect(screen.getByText("数据与版本")).toBeTruthy();
-
-    expect(screen.queryByText("MCP 与扩展")).toBeNull();
-    expect(screen.queryByText("记忆与自动化")).toBeNull();
   });
 
   it("renders localized Chinese banners for /clear and /compact instead of raw English backend summary", async () => {

@@ -44,6 +44,7 @@ import type { CurrentWorkDeps } from "./views/current-work.js";
 import { deriveCurrentWork } from "./views/current-work.js";
 import type { DependencyViewDeps } from "./views/dependency.js";
 import { deriveDependencyRows } from "./views/dependency.js";
+import type { ExecutionSummaryView } from "./views/shared.js";
 import type { VerificationViewDeps } from "./views/verification.js";
 import { deriveVerificationView } from "./views/verification.js";
 import type { WorkDetailDeps } from "./views/work-detail.js";
@@ -144,6 +145,7 @@ interface TreeViewWireNode {
     readonly objective: string;
     readonly status: Work["lifecycle"];
     readonly revision: Work["revision"];
+    readonly activeExecution?: ExecutionSummaryView | undefined;
   };
   readonly subtreeAttention: TreeViewNode["subtreeAttention"];
   readonly usageSummary?: TreeViewNode["usageSummary"];

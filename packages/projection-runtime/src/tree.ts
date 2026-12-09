@@ -27,6 +27,7 @@ import {
   type UsageTurnFact,
   unknownCostForTurns,
 } from "./usage.js";
+import type { ExecutionSummaryView } from "./views/shared.js";
 
 // --- P10 `05` §1 TreeView response core (watermark/lag envelope is the
 // P10-002 QueryResult layer's concern, not this derive) ---
@@ -37,6 +38,7 @@ export interface CurrentWorkView {
   readonly status: Work["lifecycle"];
   /** Canonical revision carried to command affordances; never browser-owned. */
   readonly revision: Work["revision"];
+  readonly activeExecution?: ExecutionSummaryView | undefined;
 }
 
 /** Usage summaries are aggregated from provider_turns.usage_json via the
@@ -251,9 +253,10 @@ export const buildTreeView = (
         const works = yield* deps.listWorksByWorkspace(workspace.workspaceId);
         const openWorks = works.filter((work) => work.lifecycle === "Open");
         const classified = yield* deps.classify(workspace.workspaceId);
-        const activeMain = Option.isSome(
-          yield* deps.findActiveMainExecution(workspace.workspaceId),
+        const activeMainExecution = yield* deps.findActiveMainExecution(
+          workspace.workspaceId,
         );
+        const activeMain = Option.isSome(activeMainExecution);
 
         // P7-frozen blocking predicate reuse: an Open work is waiting iff
         // the classifier excluded it from current+runnable; plus any
@@ -308,6 +311,14 @@ export const buildTreeView = (
               objective: work.value.objective,
               status: work.value.lifecycle,
               revision: work.value.revision,
+              ...(Option.isSome(activeMainExecution)
+                ? {
+                    activeExecution: {
+                      executionId: activeMainExecution.value.executionId,
+                      admittedAt: activeMainExecution.value.admittedAt,
+                    },
+                  }
+                : {}),
             };
           }
         }

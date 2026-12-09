@@ -116,6 +116,7 @@ function StudioGlobalOverlays({
         open={studio.settingsModalOpen}
         onOpenChange={studio.setSettingsModalOpen}
         projectId={route?.projectId ?? null}
+        workspaceId={studio.streamWorkspaceId ?? rootNode?.workspaceId ?? null}
       />
     </>
   );

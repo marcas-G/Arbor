@@ -599,6 +599,9 @@ export const executeParallelSpawnAgentBatch = (
         dependencies.onActionFinished?.({
           executionId: input.execution.executionId,
           providerTurnId: preparedTurn.manifest.providerTurnId,
+          ...(item.invocation.callRef.length > 0
+            ? { callRef: item.invocation.callRef }
+            : {}),
           toolName: item.invocation.toolName,
           ok,
           durationMs,

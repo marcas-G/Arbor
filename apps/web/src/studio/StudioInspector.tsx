@@ -1,15 +1,20 @@
 import type { Problem, TreeViewNode } from "@arbor/api-contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { extractProjectedPreviewPorts } from "../api/hostDevtools.js";
 import { problemFromUnknown } from "../api/transport.js";
 import { useViewQuery } from "../api/useViewQuery.js";
+import { fetchWorkspacePermissionMode } from "../api/workspacePermissionMode.js";
 import { AcceptWorkOutcomeForm } from "../commands/forms/AcceptWorkOutcomeForm.js";
 import { SteerWorkForm } from "../commands/forms/SteerWorkForm.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
-import { PermissionModeSwitch } from "../components/PermissionModeSwitch.js";
+import {
+  type PermissionMode,
+  PermissionModeSwitch,
+  resolveWorkspacePermissionMode,
+} from "../components/PermissionModeSwitch.js";
 import { SegmentedControl } from "../components/SegmentedControl.js";
 import { Sheet } from "../components/Sheet.js";
 import {
@@ -29,6 +34,7 @@ import { DependencyView } from "../views/DependencyView.js";
 import { LocalPreviewCard } from "../views/LocalPreviewCard.js";
 import { VerificationView } from "../views/VerificationView.js";
 import { WorkDiffReviewPanel } from "../views/WorkDiffReviewPanel.js";
+import { WorkPlanCard } from "../views/WorkPlanCard.js";
 import { WorkspaceFileBrowser } from "../views/WorkspaceFileBrowser.js";
 import { WorkspaceTerminalPanel } from "../views/WorkspaceTerminalPanel.js";
 
@@ -99,6 +105,22 @@ export function StudioInspector({
       ? { workId: currentWorkId as never }
       : null,
   );
+
+  const inspectorWorkPlan = workDetail.data?.plan;
+  const hasInspectorPlan =
+    inspectorWorkPlan !== undefined &&
+    Array.isArray(inspectorWorkPlan.items) &&
+    inspectorWorkPlan.items.length > 0;
+  const modeQuery = useQuery({
+    queryKey: ["workspace-permission-mode", workspaceId],
+    enabled: token !== null && workspaceId !== null && hasInspectorPlan,
+    queryFn: ({ signal }) =>
+      fetchWorkspacePermissionMode(workspaceId ?? "", token, signal),
+  });
+  const inspectorPermissionMode: PermissionMode =
+    modeQuery.data?.effectiveMode ??
+    modeQuery.data?.permissionMode ??
+    resolveWorkspacePermissionMode(detail.data);
 
   const canAccept =
     node?.currentWork?.workId !== undefined &&
@@ -207,6 +229,21 @@ export function StudioInspector({
                 </div>
               ) : (
                 <>
+                  {hasInspectorPlan &&
+                  inspectorWorkPlan !== undefined &&
+                  workspaceId !== null ? (
+                    <WorkPlanCard
+                      plan={inspectorWorkPlan}
+                      projectId={projectId}
+                      workspaceId={workspaceId}
+                      permissionMode={inspectorPermissionMode}
+                      workLifecycle={workDetail.data?.lifecycle}
+                      workRevision={workDetail.data?.revision}
+                      hasActiveExecution={
+                        node.currentWork?.activeExecution != null
+                      }
+                    />
+                  ) : null}
                   <WorkDiffReviewPanel
                     work={workDetail.data}
                     verification={verification.data}
