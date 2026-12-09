@@ -1,10 +1,9 @@
 import type { WorkDetailRes } from "@arbor/api-contracts";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
-import {
-  type TechnicalDetailItem,
-  TechnicalIdChip,
-} from "../components/TechnicalIdChip.js";
+import type { PermissionMode } from "../components/PermissionModeSwitch.js";
+import type { TechnicalDetailItem } from "../components/TechnicalIdChip.js";
+import { TechnicalIdChip } from "../components/TechnicalIdChip.js";
 import {
   BLOCKED_ACTION_DENIAL_MAP,
   BLOCKED_ACTION_KIND_MAP,
@@ -22,6 +21,7 @@ import {
 } from "../problems/SelfHealingBlockCard.js";
 import { statusTone } from "../tokens.js";
 import { EnumBadge, TimeText } from "./shared.js";
+import { WorkPlanCard } from "./WorkPlanCard.js";
 
 /** Read-only rendering of the canonical Work Detail projection. */
 export function WorkDetailView({
@@ -29,11 +29,15 @@ export function WorkDetailView({
   workBinding,
   rootWorkspaceId,
   hideObjective = false,
+  permissionMode,
+  hasActiveExecution,
 }: {
   readonly view: WorkDetailRes;
   readonly workBinding?: SelfHealingWorkBinding | undefined;
   readonly rootWorkspaceId?: string | undefined;
   readonly hideObjective?: boolean | undefined;
+  readonly permissionMode?: PermissionMode | undefined;
+  readonly hasActiveExecution?: boolean | undefined;
 }) {
   const { t } = useI18n();
   const selfHealScenario = deriveWorkSelfHealingScenario(view);
@@ -294,6 +298,17 @@ export function WorkDetailView({
               <TimeText at={accepted.acceptedAt} />
             </div>
           </section>
+        )}
+        {view.plan === undefined || view.plan.items.length === 0 ? null : (
+          <WorkPlanCard
+            plan={view.plan}
+            projectId={view.projectId}
+            workspaceId={view.workspaceId}
+            permissionMode={permissionMode}
+            workLifecycle={view.lifecycle}
+            workRevision={view.revision}
+            hasActiveExecution={hasActiveExecution}
+          />
         )}
         {selfHealScenario === null ? null : (
           <SelfHealingBlockCard

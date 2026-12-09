@@ -16,7 +16,10 @@ import type {
   Work,
   WorkId,
 } from "@arbor/domain";
-import type { RetryVerificationUnboundLegacyInboxProjection } from "@arbor/ports";
+import type {
+  LocalPlan,
+  RetryVerificationUnboundLegacyInboxProjection,
+} from "@arbor/ports";
 
 // --- P10 `05` §1 shared wire-core restatements --------------------------
 //
@@ -30,6 +33,12 @@ export interface ExecutionSummaryView {
   readonly sandboxPolicy?: import("@arbor/domain").SandboxPolicyStatusViewV1;
 }
 
+export type WorkPlanItemStatusView = LocalPlan["items"][number]["status"];
+
+export type WorkPlanItemView = LocalPlan["items"][number];
+
+export type WorkPlanView = LocalPlan;
+
 /** Mirrors CurrentWorkSummary (P10 `05` §1). */
 export interface CurrentWorkSummaryView {
   readonly workId?: WorkId | undefined;
@@ -37,6 +46,7 @@ export interface CurrentWorkSummaryView {
   readonly status: Work["lifecycle"];
   readonly revision: Work["revision"];
   readonly activeExecution?: ExecutionSummaryView | undefined;
+  readonly plan?: WorkPlanView | undefined;
 }
 
 export interface PendingWorkRefView {

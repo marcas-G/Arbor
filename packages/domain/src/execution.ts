@@ -172,6 +172,11 @@ export type CompletedResult =
       readonly _tag: "VerificationConcluded";
       readonly verificationId: VerificationId;
       readonly verdict: VerificationVerdict;
+    }
+  | {
+      /** Exact-bound ReadOnlySubagent (`spawn_agent`) completion. */
+      readonly _tag: "SubagentCompleted";
+      readonly executionId: ExecutionId;
     };
 
 export const TURN_BUDGET_HANDOFF_REASON = "turn_budget_handoff" as const;

@@ -42,6 +42,7 @@ export const buildWorkspaceDetailDeps = (
     sandboxOutcomeReadPort,
     sandboxUnavailableStore,
     sandboxAuthoritySnapshot,
+    localPlans,
   } = ctx;
 
   const proposalOriginWorkspace = (proposalId: string) =>
@@ -528,5 +529,8 @@ export const buildWorkspaceDetailDeps = (
     readEventsAfter: (projectId, sequence, limit) =>
       inTx(journal.readAfter(projectId, sequence, limit)),
     proposalOriginWorkspace,
+    ...(localPlans === undefined
+      ? {}
+      : { findWorkPlan: (workId) => inTx(localPlans.findByWork(workId)) }),
   };
 };

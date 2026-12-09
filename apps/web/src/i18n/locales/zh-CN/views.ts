@@ -69,6 +69,20 @@ export const viewsZhCN: ViewsMessages = {
     acceptanceResult: "验收结果",
     userConfirmed: "用户确认",
   },
+  workPlan: {
+    heading: "工作计划",
+    revisionLabel: "计划修订 r{revision}",
+    progressCount: "已完成 {completed} / {total}",
+    statusPending: "待开始",
+    statusInProgress: "进行中",
+    statusCompleted: "已完成",
+    statusBlocked: "已阻塞",
+    planModeBanner:
+      "工作区当前处于计划（只读）模式。请审阅以下计划，确认后将切换至询问模式并开始执行。",
+    approveAndExecute: "批准计划并切换至询问模式",
+    approving: "正在切换…",
+    approvedNotice: "计划已批准，工作区已切换至询问模式。",
+  },
   workProgress: {
     cardTitle: "进度与下一步",
     runningBadge: "运行中",

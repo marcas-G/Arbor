@@ -4,6 +4,7 @@ import type {
   Execution,
   ExecutionSettlement,
   WorkId,
+  WorkspacePermissionMode,
 } from "@arbor/domain";
 import {
   conversationResponseEpisode,
@@ -38,6 +39,8 @@ export interface AgentLoopStepCompletionDependencies {
     readonly observation: BoundedObservation;
   }>;
   readonly conversation: boolean;
+  readonly effectivePermissionMode?: WorkspacePermissionMode;
+  readonly turnPurpose?: string;
   readonly initiatedOpenWorkId?: WorkId;
   readonly hasActiveOpenWork?: boolean;
   readonly turn: number;
@@ -162,6 +165,49 @@ export const completeAgentLoopStep = (
       }
     }
 
+    const proposeStepSettlement = (settlement: ExecutionSettlement) =>
+      Effect.gen(function* () {
+        if (
+          currentLoopStep !== undefined &&
+          loopSteps !== undefined &&
+          loopStepFence !== undefined &&
+          currentLoopStep.state === "StepEffectsCommitted"
+        ) {
+          yield* tx.transact(
+            loopSteps.transition(
+              {
+                identity: currentLoopStep.identity,
+                expectedRevision: currentLoopStep.revision,
+                expectedState: "StepEffectsCommitted",
+                next: {
+                  ...currentLoopStep,
+                  state: "SettlementProposed",
+                  settlement,
+                  revision: currentLoopStep.revision + 1,
+                  updatedAt: yield* now(),
+                },
+              },
+              loopStepFence,
+            ),
+          );
+        }
+        return { _tag: "Settle" as const, settlement };
+      });
+
+    if (
+      dependencies.turnPurpose === "ExecutionBoundSpecialist" &&
+      decodedOutput.toolInvocations.length === 0 &&
+      decodedOutput.text.trim().length > 0
+    ) {
+      return yield* proposeStepSettlement({
+        _tag: "Completed",
+        result: {
+          _tag: "SubagentCompleted",
+          executionId: input.execution.executionId,
+        },
+      });
+    }
+
     const runPolicy = classifyWorkspaceRun({
       execution: input.execution,
       conversation,
@@ -196,38 +242,13 @@ export const completeAgentLoopStep = (
           },
         };
       }
-      const settlement: ExecutionSettlement = {
+      return yield* proposeStepSettlement({
         _tag: "Completed",
         result: {
           _tag: "ConversationResponseProduced",
           messageId: episode.messageId,
         },
-      };
-      if (
-        currentLoopStep !== undefined &&
-        loopSteps !== undefined &&
-        loopStepFence !== undefined &&
-        currentLoopStep.state === "StepEffectsCommitted"
-      ) {
-        yield* tx.transact(
-          loopSteps.transition(
-            {
-              identity: currentLoopStep.identity,
-              expectedRevision: currentLoopStep.revision,
-              expectedState: "StepEffectsCommitted",
-              next: {
-                ...currentLoopStep,
-                state: "SettlementProposed",
-                settlement,
-                revision: currentLoopStep.revision + 1,
-                updatedAt: yield* now(),
-              },
-            },
-            loopStepFence,
-          ),
-        );
-      }
-      return { _tag: "Settle", settlement };
+      });
     }
 
     const episode = executionEpisode(input.execution);
@@ -238,38 +259,35 @@ export const completeAgentLoopStep = (
       decodedOutput.toolInvocations.length === 0 &&
       decodedOutput.text.trim().length > 0
     ) {
-      const settlement: ExecutionSettlement = {
+      return yield* proposeStepSettlement({
         _tag: "Completed",
         result: {
           _tag: "InboxInputHandled",
           entryKey: episode.entryKey,
         },
-      };
-      if (
-        currentLoopStep !== undefined &&
-        loopSteps !== undefined &&
-        loopStepFence !== undefined &&
-        currentLoopStep.state === "StepEffectsCommitted"
-      ) {
-        yield* tx.transact(
-          loopSteps.transition(
-            {
-              identity: currentLoopStep.identity,
-              expectedRevision: currentLoopStep.revision,
-              expectedState: "StepEffectsCommitted",
-              next: {
-                ...currentLoopStep,
-                state: "SettlementProposed",
-                settlement,
-                revision: currentLoopStep.revision + 1,
-                updatedAt: yield* now(),
-              },
-            },
-            loopStepFence,
-          ),
-        );
-      }
-      return { _tag: "Settle", settlement };
+      });
+    }
+
+    if (
+      dependencies.effectivePermissionMode === "Plan" &&
+      dependencies.turnPurpose !== "Verifier" &&
+      dependencies.turnPurpose !== "ExecutionBoundSpecialist" &&
+      runPolicy.mode === "GoalDirected" &&
+      decodedOutput.toolInvocations.length === 0 &&
+      decodedOutput.text.trim().length > 0
+    ) {
+      return yield* proposeStepSettlement({
+        _tag: "Completed",
+        result: {
+          _tag: "Yielded",
+          reason:
+            "Plan ready for review (Workspace is in Plan mode; approve to switch to Ask/Bypass and execute)",
+          waitSpec: {
+            mode: "Any",
+            conditions: [{ _tag: "Manual" }],
+          },
+        },
+      });
     }
 
     if (

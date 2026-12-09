@@ -23,6 +23,7 @@ import {
   type ExecutionRepository,
   type FormationFulfillmentStore,
   type FormationProposalStore,
+  type LocalPlanStore,
   type MessageStore,
   type ProjectRepository,
   type ProviderTurnStore,
@@ -635,6 +636,7 @@ export interface ProjectionQueryServices {
   readonly executableApprovals: Effect.Success<typeof ExecutableApprovalStore>;
   readonly agentLoopSteps: Effect.Success<typeof AgentLoopStepStore>;
   readonly providerTurns: Effect.Success<typeof ProviderTurnStore>;
+  readonly localPlans?: Effect.Success<typeof LocalPlanStore> | undefined;
   readonly toolCatalog: Effect.Success<typeof ToolCatalogPort>;
   readonly inTx: <A>(
     body: Effect.Effect<A, unknown, TransactionScope>,

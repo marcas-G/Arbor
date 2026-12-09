@@ -16,6 +16,7 @@ import {
   RESOLVE_WORK_BLOCKER_SCHEMA,
   SELECT_CURRENT_WORK_SCHEMA,
   SEND_MESSAGE_SCHEMA,
+  SPAWN_AGENT_SCHEMA,
   SPAWN_SPECIALIST_SCHEMA,
   UPDATE_PLAN_SCHEMA,
   WAIT_SCHEMA,
@@ -268,6 +269,16 @@ export const controlToolDefinitions =
         schemaJson: ASK_QUESTION_SCHEMA,
         version: "1",
         requiredCapability: "agent:communicate",
+        legacyNames: [],
+      },
+      {
+        stableId: "core.control.spawn-agent",
+        name: "spawn_agent",
+        description:
+          "Spawn a temporary strictly read-only subagent to inspect files, search code, or answer a bounded research question in an isolated session, returning its findings directly. Subagents have read-only filesystem tools only and cannot modify files, run shell commands, or spawn nested subagents.",
+        schemaJson: SPAWN_AGENT_SCHEMA,
+        version: "1",
+        requiredCapability: "agent:delegate",
         legacyNames: [],
       },
       {

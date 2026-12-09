@@ -66,6 +66,7 @@ export const buildSecondaryViewDeps = (
     executableApprovals,
     agentLoopSteps,
     providerTurns,
+    localPlans,
     toolCatalog,
     catalogProjectId,
   } = ctx;
@@ -75,6 +76,9 @@ export const buildSecondaryViewDeps = (
     findWork: (workId) => inTx(works.findById(workId)),
     findActiveMainExecution: (workspaceId) =>
       inTx(executions.findActiveMainByWorkspace(workspaceId)),
+    ...(localPlans === undefined
+      ? {}
+      : { findWorkPlan: (workId) => inTx(localPlans.findByWork(workId)) }),
   };
 
   const verification: VerificationViewDeps = {

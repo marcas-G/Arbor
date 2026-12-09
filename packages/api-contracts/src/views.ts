@@ -37,6 +37,26 @@ export interface ExecutionSummary {
   readonly sandboxPolicy?: SandboxPolicyStatusViewV1;
 }
 
+export type WorkPlanItemStatus =
+  | "Pending"
+  | "InProgress"
+  | "Completed"
+  | "Blocked";
+
+export interface WorkPlanItemView {
+  readonly itemId: string;
+  readonly text: string;
+  readonly status: WorkPlanItemStatus;
+}
+
+export interface WorkPlanView {
+  readonly workId: WorkId;
+  readonly targetWorkRevision: WorkRevision;
+  readonly revision: number;
+  readonly items: ReadonlyArray<WorkPlanItemView>;
+  readonly updatedAt: string;
+}
+
 export interface CurrentWorkSummary {
   readonly workId?: WorkId | undefined;
   readonly objective: string;
@@ -44,6 +64,7 @@ export interface CurrentWorkSummary {
   /** Canonical Work.revision; required whenever a current work summary exists. */
   readonly revision: WorkRevision;
   readonly activeExecution?: ExecutionSummary | undefined;
+  readonly plan?: WorkPlanView | undefined;
 }
 
 /** Subtree attention bubbling — aggregated deduplicated fact counts by
@@ -388,6 +409,7 @@ export interface WorkDetailRes {
   readonly acceptedResult?: AcceptedWorkResult | undefined;
   readonly blockedEpisode?: BlockedWorkEpisode | undefined;
   readonly terminalProviderFailure?: TerminalProviderFailureView | undefined;
+  readonly plan?: WorkPlanView | undefined;
 }
 
 export type BlockedActionDenialCategory =

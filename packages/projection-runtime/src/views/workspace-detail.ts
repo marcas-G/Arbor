@@ -30,6 +30,7 @@ import type {
   InboxUnconsumedEntryView,
   PendingWorkRefView,
   VerificationViewView,
+  WorkPlanView,
 } from "./shared.js";
 import { verificationIdentityView } from "./shared.js";
 
@@ -159,6 +160,9 @@ export interface WorkspaceDetailDeps {
   readonly proposalOriginWorkspace: (
     proposalId: string,
   ) => Effect.Effect<Option.Option<WorkspaceId>, ProjectionReadError>;
+  readonly findWorkPlan?: (
+    workId: WorkId,
+  ) => Effect.Effect<Option.Option<WorkPlanView>, ProjectionReadError>;
 }
 
 // --- ⑥ audit timeline (P10 `06` §3: intervention facts, journal order) ---
@@ -312,12 +316,22 @@ export const deriveWorkspaceDetail = (
           ? Option.some(workFromList)
           : yield* deps.findWork(workspace.currentWorkId);
       if (Option.isSome(work)) {
+        const planOption =
+          deps.findWorkPlan === undefined
+            ? Option.none()
+            : yield* deps.findWorkPlan(work.value.workId);
+        const plan =
+          Option.isSome(planOption) &&
+          planOption.value.targetWorkRevision === work.value.revision
+            ? planOption.value
+            : undefined;
         currentWork = {
           workId: work.value.workId,
           objective: work.value.objective,
           status: work.value.lifecycle,
           revision: work.value.revision,
           activeExecution: executionSummary,
+          ...(plan === undefined ? {} : { plan }),
         };
       }
     }

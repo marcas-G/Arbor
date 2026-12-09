@@ -7,7 +7,7 @@ import type {
   ToolRuntimePortService,
   WorkspaceSandboxPolicyBindingOutcome,
 } from "@arbor/ports";
-import { Context, Effect } from "effect";
+import { Context, Effect, Option } from "effect";
 import { executeToolRuntimeWithPreparationGuard } from "../../sandbox/verification-runtime-directory.js";
 import {
   buildToolExecutionContext,
@@ -132,6 +132,48 @@ export const makeExecutableToolHandler = (
         approvalId: currentApproval?.approvalId ?? null,
       };
       const currentEpisode = executionEpisode(execution);
+      if (execution.binding._tag === "ExecutionBoundAgentBinding") {
+        const isVerifier =
+          findVerification !== undefined &&
+          Option.isSome(
+            yield* findVerification(execution.executionId).pipe(
+              Effect.mapError((cause) => ({
+                _tag: "AgentActionOperationalFailure" as const,
+                operation: "ReadOnlySubagent.VerifierCheck",
+                cause,
+              })),
+            ),
+          );
+        if (!isVerifier) {
+          const toolRef = matchingRefs[0];
+          if (toolRef !== undefined) {
+            const resolvedTool = yield* catalog
+              .resolveForModel({
+                name: invocation.toolName,
+                version: toolVersion,
+                hash: toolRef.hash,
+              })
+              .pipe(
+                Effect.mapError((cause) => ({
+                  _tag: "AgentActionOperationalFailure" as const,
+                  operation: "ReadOnlySubagent.CatalogResolve",
+                  cause,
+                })),
+              );
+            if (
+              resolvedTool.sideEffectSemantics !== "ReadOnly" ||
+              resolvedTool.capabilityMetadata.some((cap) => cap !== "fs:read")
+            ) {
+              return yield* Effect.fail({
+                _tag: "AgentActionRejected" as const,
+                code: "action/tool-unavailable" as const,
+                safeMessage: `ReadOnlySubagent is restricted to read-only filesystem inspection tools; ${invocation.toolName} is prohibited`,
+                correction: "ChooseAlternative" as const,
+              });
+            }
+          }
+        }
+      }
       const independentVerificationTarget =
         yield* resolveIndependentVerificationTarget({
           toolName: invocation.toolName,

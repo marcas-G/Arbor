@@ -9,6 +9,7 @@ import {
   decodeAcceptResultControl,
   decodeListWorkspacesControl,
   decodeReadWorkspaceControl,
+  decodeSpawnAgentControl,
   decodeSpawnSpecialistControl,
 } from "./control-decode-delegation.js";
 import { parseControlObject } from "./control-decode-shared.js";
@@ -52,6 +53,7 @@ const CONTROL_TOOL_NAMES = new Map<string, string>([
   ["update_plan", "update_plan"],
   ["select_current_work", "select_current_work"],
   ["propose_workspace", "propose_workspace"],
+  ["spawn_agent", "spawn_agent"],
   ["spawn_specialist", "spawn_specialist"],
   ["declare_dependency", "declare_dependency"],
   ["produce_deliverable", "produce_deliverable"],
@@ -113,6 +115,8 @@ export const decodeControlInvocation = (
         return yield* decodeSelectCurrentWorkControl(invocation, object);
       case "propose_workspace":
         return yield* decodeProposeChildWorkspaceControl(invocation, object);
+      case "spawn_agent":
+        return yield* decodeSpawnAgentControl(invocation, object);
       case "spawn_specialist":
         return yield* decodeSpawnSpecialistControl(invocation, object);
       case "declare_dependency":

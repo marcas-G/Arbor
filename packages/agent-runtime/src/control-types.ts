@@ -290,6 +290,12 @@ export type AgentAction =
   | {
       readonly _tag: "AskQuestion";
       readonly questions: ReadonlyArray<AskQuestionItem>;
+    }
+  | {
+      readonly _tag: "SpawnReadOnlySubagent";
+      readonly mission: string;
+      readonly agentProfile?: string;
+      readonly constraints: ReadonlyArray<string>;
     };
 
 export interface ControlToolInvocation {

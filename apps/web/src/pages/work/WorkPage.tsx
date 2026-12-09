@@ -22,6 +22,7 @@ import {
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
+import { resolveWorkspacePermissionMode } from "../../components/PermissionModeSwitch.js";
 import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
@@ -210,6 +211,10 @@ export function WorkPage({
             <WorkDetailView
               view={workDetail.data}
               hideObjective
+              permissionMode={resolveWorkspacePermissionMode(detail.data)}
+              hasActiveExecution={
+                current?.workId === workId && current.activeExecution != null
+              }
               workBinding={
                 governance.steer === null
                   ? undefined

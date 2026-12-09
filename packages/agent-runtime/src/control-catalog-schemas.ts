@@ -617,3 +617,32 @@ export const ASK_QUESTION_SCHEMA = JSON.stringify({
     },
   },
 });
+
+export const SPAWN_AGENT_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  required: ["mission"],
+  properties: {
+    mission: {
+      type: "string",
+      minLength: 1,
+      maxLength: 4000,
+      description:
+        "Clear, bounded read-only investigation or verification question for the subagent to answer.",
+    },
+    agentProfile: {
+      type: "string",
+      minLength: 1,
+      maxLength: 128,
+      description:
+        "Optional custom subagent profile name from .arbor/agents or global agent roots.",
+    },
+    constraints: {
+      type: "array",
+      maxItems: 20,
+      items: { type: "string", minLength: 1, maxLength: 500 },
+      description:
+        "Optional read-only scope boundaries or focus instructions for the subagent.",
+    },
+  },
+});

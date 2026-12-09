@@ -242,6 +242,7 @@ export const makeControlToolRegistry = (
     "core.control.send-message": "SendMessage",
     "core.control.claim-completion": "ClaimCompletion",
     "core.control.propose-workspace": "ProposeChildWorkspace",
+    "core.control.spawn-agent": "SpawnReadOnlySubagent",
     "core.control.spawn-specialist": "SpawnSpecialist",
     "core.control.declare-dependency": "DeclareDependency",
     "core.control.produce-deliverable": "ProduceDeliverable",

@@ -3,6 +3,7 @@ import type {
   ProviderTurnId,
   Work,
   Workspace,
+  WorkspacePermissionMode,
 } from "@arbor/domain";
 import { responsibilityBound } from "@arbor/domain";
 import {
@@ -33,6 +34,7 @@ import { runConversationCheckpointCompaction } from "../../checkpoint/conversati
 import { runCompaction } from "../../compaction-coordinator.js";
 import {
   GENERIC_INSTRUCTION_ASSETS,
+  instructionAssetFragment,
   workExecutionLoopFragmentsFor,
 } from "../../prompt-assets.js";
 import { loadRolePromptProgramFragments } from "../../prompt-programs.js";
@@ -107,6 +109,7 @@ export const prepareTurnForDecision = (
     readonly compactionAttempts: number;
     readonly currentBindingFingerprint: string;
     readonly providerNativeSupported: boolean;
+    readonly effectivePermissionMode?: WorkspacePermissionMode;
     readonly compactionDependencies: Parameters<typeof runCompaction>[1];
     readonly proposeSettlement: (
       settlement: ExecutionSettlement,
@@ -185,6 +188,9 @@ export const prepareTurnForDecision = (
     const turnProfile = yield* turnProfileResolver.resolve({
       execution: input.execution,
       conversation: conversationExecution && conversationMessages.length > 0,
+      ...(phase.effectivePermissionMode === undefined
+        ? {}
+        : { permissionMode: phase.effectivePermissionMode }),
     });
     const workExecutionLoopFragments = workExecutionLoopFragmentsFor(
       turnProfile.purpose,
@@ -198,6 +204,25 @@ export const prepareTurnForDecision = (
         workExecutionLoopAsset.contentRef,
         workExecutionLoopAsset.text,
       );
+    }
+    const extraProtocolFragments: InstructionFragment[] = [];
+    const isPlanWorkspaceTurn =
+      phase.effectivePermissionMode === "Plan" &&
+      turnProfile.purpose !== "Verifier" &&
+      turnProfile.purpose !== "ExecutionBoundSpecialist";
+    if (isPlanWorkspaceTurn) {
+      const planAsset = GENERIC_INSTRUCTION_ASSETS.planModeProtocol;
+      extraProtocolFragments.push(
+        instructionAssetFragment("permission-mode-plan", planAsset),
+      );
+      instructionContents.set(planAsset.contentRef, planAsset.text);
+    }
+    if (turnProfile.purpose === "ExecutionBoundSpecialist") {
+      const subagentAsset = GENERIC_INSTRUCTION_ASSETS.readOnlySubagentProtocol;
+      extraProtocolFragments.push(
+        instructionAssetFragment("readonly-subagent-protocol", subagentAsset),
+      );
+      instructionContents.set(subagentAsset.contentRef, subagentAsset.text);
     }
     const rolePromptPrograms =
       capability.contextWindow - capability.outputCeiling >= 3000
@@ -227,13 +252,16 @@ export const prepareTurnForDecision = (
         providerTurnId,
         binding: agentBinding,
         workspaceId: input.execution.workspaceId,
-        cognitiveMode: input.agentExecutionState.currentMode ?? "execute",
+        cognitiveMode: isPlanWorkspaceTurn
+          ? "plan"
+          : (input.agentExecutionState.currentMode ?? "execute"),
         program: GENERIC_COGNITION_PROGRAM,
         fragments: [
           runtimeSafetyFragment,
           ...workContext.fragments,
           ...workExecutionLoopFragments,
           ...rolePromptPrograms.fragments,
+          ...extraProtocolFragments,
           ...conversationActionFragments,
           ...repairFragments,
         ],

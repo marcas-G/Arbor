@@ -7,6 +7,7 @@ import { navigate } from "../api/router.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
+import type { PermissionMode } from "../components/PermissionModeSwitch.js";
 import { InlineToolActivityCard } from "../conversation/InlineToolActivityCard.js";
 import { useExecutionProgress } from "../conversation/useConversationProgress.js";
 import { resolveEnumLabel, WORK_LIFECYCLE_MAP } from "../i18n/enumMaps.js";
@@ -14,15 +15,18 @@ import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { statusTone } from "../tokens.js";
 import { EnumBadge, SandboxPolicySummary, TimeText } from "./shared.js";
+import { WorkPlanCard } from "./WorkPlanCard.js";
 
 export function CurrentWorkView({
   work,
   projectId,
   workspaceId,
+  permissionMode,
 }: {
   readonly work: CurrentWorkRes;
   readonly projectId?: string;
   readonly workspaceId?: string;
+  readonly permissionMode?: PermissionMode;
 }) {
   const { t } = useI18n();
   const progress = useExecutionProgress(
@@ -116,6 +120,17 @@ export function CurrentWorkView({
               </p>
             ) : null}
           </div>
+        )}
+        {work.plan === undefined || work.plan.items.length === 0 ? null : (
+          <WorkPlanCard
+            plan={work.plan}
+            projectId={projectId}
+            workspaceId={workspaceId}
+            permissionMode={permissionMode}
+            workLifecycle={work.status}
+            workRevision={work.revision}
+            hasActiveExecution={work.activeExecution != null}
+          />
         )}
       </div>
     </Card>

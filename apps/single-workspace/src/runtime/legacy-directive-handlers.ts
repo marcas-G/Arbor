@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type {
   LegacyDirectiveHandler,
@@ -331,14 +331,15 @@ export const makeSpawnReadOnlySubagentHandler = (
           resolvedMission = `[Subagent Profile: ${profile.name} (${profile.description})]\n${profile.instructions}\n\n[Mission]\n${spec.mission}`;
         }
       }
+      const spawnSeed = `${execution.executionId}:${randomUUID()}`;
       const executionId = parse(ExecutionId)(
-        `exe_${newUuid7("subagent", execution.executionId)}`,
+        `exe_${newUuid7("subagent", spawnSeed)}`,
       );
       const sessionId = parse(SessionId)(
-        `ses_${newUuid7("subagent", execution.executionId)}`,
+        `ses_${newUuid7("subagent", spawnSeed)}`,
       );
       const commandId = parse(CommandId)(
-        `cmd_${newUuid7("subagent-admit", execution.executionId)}`,
+        `cmd_${newUuid7("subagent-admit", spawnSeed)}`,
       );
       const payload = {
         _tag: "ExecutionBound" as const,
