@@ -1,5 +1,6 @@
 import type { ToolInvocation } from "@arbor/model-context";
 import { Effect } from "effect";
+import { decodeAskQuestionControl } from "./control-decode-clarification.js";
 import {
   decodeProposeChildWorkspaceControl,
   decodeSendMessageControl,
@@ -61,6 +62,7 @@ const CONTROL_TOOL_NAMES = new Map<string, string>([
   ["review_delivery", "review_delivery"],
   ["cancel_child_work", "cancel_child_work"],
   ["escalate", "escalate"],
+  ["ask_question", "ask_question"],
   // Existing manifests bind these aliases by version/hash. They are accepted
   // only for replay and are never included in a new model tool surface.
   ["arbor_wait", "wait"],
@@ -134,6 +136,8 @@ export const decodeControlInvocation = (
         return yield* decodeCancelChildWorkControl(invocation, object);
       case "escalate":
         return yield* decodeEscalateControl(invocation, object);
+      case "ask_question":
+        return yield* decodeAskQuestionControl(invocation, object);
       default:
         return yield* Effect.fail<ControlToolDecodeError>({
           _tag: "UnknownControlTool",

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import type { ToolExecutionResult } from "../runtime/types.js";
 import { bounded, type ToolExecutor } from "../runtime.js";
+import { buildEditDiffPreview } from "./edit-diff.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
 import {
   assertWritableTargetNotGit,
@@ -152,6 +153,10 @@ export const multiEditExecutor: ToolExecutor = {
                       editsApplied: args.edits.length,
                       replacements: applied.totalReplacements,
                       byteSize: Buffer.byteLength(applied.content),
+                      diffPreview: buildEditDiffPreview(
+                        content,
+                        applied.content,
+                      ),
                     }),
                   ),
                   resultRef: null,

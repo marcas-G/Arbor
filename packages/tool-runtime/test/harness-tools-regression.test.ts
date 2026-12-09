@@ -507,9 +507,10 @@ describe("S-04: 24 KB head+tail valid JSON + full ArtifactService + line numbers
       ),
     );
     expect(ambiguousEdit.settlement._tag).toBe("ExpectedFailure");
-    expect(ambiguousEdit.observation.text).toBe(
+    expect(ambiguousEdit.observation.text).toContain(
       "edit string is missing or ambiguous",
     );
+    expect(ambiguousEdit.observation.text).toContain("matched");
   });
 
   it("persists full unabridged raw output to ArtifactService on ExpectedFailure", async () => {

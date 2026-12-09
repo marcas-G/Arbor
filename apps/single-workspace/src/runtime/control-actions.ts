@@ -44,6 +44,12 @@ import {
   hasAnyProducerEvidence,
 } from "./any-producer-evidence.js";
 import {
+  type ClarificationStore,
+  makeClarificationStore,
+  makeInMemoryClarificationStore,
+} from "./clarification-store.js";
+import { askQuestionHandler } from "./control-actions/ask-question.js";
+import {
   type AssignWorkBindingAttentionQualificationProbe,
   type AssignWorkDependencies,
   assignWorkHandler,
@@ -195,8 +201,15 @@ export const makeSingleWorkspaceControlActionHandlers = (
     Partial<{
       w2wWaits: W2WActionDependencies["waits"];
       w2wInbox: W2WActionDependencies["inbox"];
+      clarificationStore: ClarificationStore;
+      clarificationDataDir: string;
     }>,
 ): ReadonlyArray<AgentActionHandler> => {
+  const clarificationStore =
+    dependencies.clarificationStore ??
+    (dependencies.clarificationDataDir !== undefined
+      ? makeClarificationStore(dependencies.clarificationDataDir)
+      : makeInMemoryClarificationStore());
   const handlers: AgentActionHandler[] = [
     sendMessageHandler(dependencies),
     assignWorkHandler(dependencies),
@@ -205,6 +218,16 @@ export const makeSingleWorkspaceControlActionHandlers = (
     declareDependencyHandler(dependencies),
     produceDeliverableHandler(dependencies),
     escalateHandler(dependencies),
+    askQuestionHandler({
+      tx: dependencies.tx,
+      inbox: dependencies.inbox as Partial<
+        Pick<
+          import("@arbor/ports").InboxProjectionStoreService,
+          "currentSequence"
+        >
+      >,
+      clarificationStore,
+    }),
   ];
   if (
     dependencies.blockers !== undefined &&
@@ -468,6 +491,7 @@ export interface SingleWorkspaceControlActionQualificationProbes {
   readonly bindingAttention?: AssignWorkBindingAttentionQualificationProbe;
   readonly assignWorkAuthorizedBeforeCommand?: AgentLoopQualificationProbe;
   readonly deliverReplay?: DeliverReplayQualificationProbe;
+  readonly clarificationDataDir?: string;
 }
 
 const makeSingleWorkspaceControlActionHandlersLayer = (
@@ -652,6 +676,11 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
             : {
                 deliverReplayQualificationProbe:
                   qualificationProbes.deliverReplay,
+              }),
+          ...(qualificationProbes.clarificationDataDir === undefined
+            ? {}
+            : {
+                clarificationDataDir: qualificationProbes.clarificationDataDir,
               }),
         }),
       );

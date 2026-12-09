@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import type { ToolExecutionResult } from "../runtime/types.js";
 import { bounded, type ToolExecutor } from "../runtime.js";
+import { buildEditDiffPreview } from "./edit-diff.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
 import {
   assertWritableTargetNotGit,
@@ -60,8 +61,21 @@ export const editExecutor: ToolExecutor = {
                 args.newString,
                 args.replaceAll === true,
               );
-              if (!replacement.ok)
-                throw new Error("edit string is missing or ambiguous");
+              if (!replacement.ok) {
+                if (replacement.reason === "empty-or-noop") {
+                  throw new Error(
+                    "edit string is missing or ambiguous: oldString is empty or identical to newString",
+                  );
+                }
+                if (replacement.reason === "not-found") {
+                  throw new Error(
+                    "edit string is missing or ambiguous: oldString was not found in file",
+                  );
+                }
+                throw new Error(
+                  `edit string is missing or ambiguous: oldString matched ${replacement.matchCount} times; include more surrounding context or pass replaceAll: true`,
+                );
+              }
               const temporary = join(parent, `.arbor-edit-${randomUUID()}`);
               let fd: number | undefined;
               let result: ToolExecutionResult | undefined;
@@ -100,6 +114,10 @@ export const editExecutor: ToolExecutor = {
                       replaced: true,
                       count: replacement.count,
                       byteSize: Buffer.byteLength(replacement.content),
+                      diffPreview: buildEditDiffPreview(
+                        content,
+                        replacement.content,
+                      ),
                     }),
                   ),
                   resultRef: null,

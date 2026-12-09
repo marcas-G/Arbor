@@ -90,11 +90,16 @@ import type {
 } from "./config.js";
 
 const buildControlActionHandlersLayer = (config: SingleWorkspaceConfig) => {
+  const clarificationDataDir =
+    config.databaseFile !== undefined && config.databaseFile !== ":memory:"
+      ? dirname(resolve(config.databaseFile))
+      : undefined;
   if (
     config.assignWorkBindingAttentionQualificationProbe === undefined &&
     config.qualificationProbe === undefined &&
     config.assignWorkAuthorizedBeforeCommandProbe === undefined &&
-    config.deliverReplayQualificationProbe === undefined
+    config.deliverReplayQualificationProbe === undefined &&
+    clarificationDataDir === undefined
   ) {
     return SingleWorkspaceControlActionHandlersLive;
   }
@@ -113,6 +118,7 @@ const buildControlActionHandlersLayer = (config: SingleWorkspaceConfig) => {
     ...(config.deliverReplayQualificationProbe === undefined
       ? {}
       : { deliverReplay: config.deliverReplayQualificationProbe }),
+    ...(clarificationDataDir === undefined ? {} : { clarificationDataDir }),
   });
 };
 

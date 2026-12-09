@@ -252,6 +252,7 @@ export const makeControlToolRegistry = (
     "core.control.review-delivery": "ReviewDelivery",
     "core.control.cancel-child-work": "CancelChildWork",
     "core.control.escalate": "Escalate",
+    "core.control.ask-question": "AskQuestion",
   };
   const registered = allDefinitions.filter((tool) => {
     const action = definitionAction[tool.stableId];

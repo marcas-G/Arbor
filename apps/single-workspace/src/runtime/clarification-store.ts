@@ -97,3 +97,45 @@ export const makeClarificationStore = (dataDir: string): ClarificationStore => {
     },
   };
 };
+
+export const makeInMemoryClarificationStore = (): ClarificationStore => {
+  const requests: ClarificationRequestDto[] = [];
+  return {
+    create: (input) => {
+      const created: ClarificationRequestDto = {
+        requestId: `clr_${randomUUID()}`,
+        workspaceId: input.workspaceId,
+        ...(input.executionId !== undefined
+          ? { executionId: input.executionId }
+          : {}),
+        status: "Pending",
+        createdAt: new Date().toISOString(),
+        questions: input.questions.slice(0, 4),
+      };
+      requests.push(created);
+      if (requests.length > 200) {
+        requests.splice(0, requests.length - 200);
+      }
+      return created;
+    },
+    listForWorkspace: (workspaceId) =>
+      requests.filter((entry) => entry.workspaceId === workspaceId),
+    answer: ({ workspaceId, requestId, answers }) => {
+      const index = requests.findIndex(
+        (entry) =>
+          entry.workspaceId === workspaceId && entry.requestId === requestId,
+      );
+      if (index === -1) return null;
+      const existing = requests[index];
+      if (existing === undefined) return null;
+      const updated: ClarificationRequestDto = {
+        ...existing,
+        status: "Answered",
+        answeredAt: new Date().toISOString(),
+        answers,
+      };
+      requests[index] = updated;
+      return updated;
+    },
+  };
+};

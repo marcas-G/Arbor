@@ -41,6 +41,19 @@ export interface ModelWaitSpec {
   readonly conditions: ReadonlyArray<ModelWakeCondition>;
 }
 
+export interface AskQuestionOption {
+  readonly label: string;
+  readonly description?: string;
+  readonly recommended?: boolean;
+}
+
+export interface AskQuestionItem {
+  readonly id: string;
+  readonly question: string;
+  readonly multiSelect?: boolean;
+  readonly options: ReadonlyArray<AskQuestionOption>;
+}
+
 export type AgentAction =
   | { readonly _tag: "SelectCurrentWork"; readonly workId: WorkId }
   | {
@@ -273,6 +286,10 @@ export type AgentAction =
           };
         };
       };
+    }
+  | {
+      readonly _tag: "AskQuestion";
+      readonly questions: ReadonlyArray<AskQuestionItem>;
     };
 
 export interface ControlToolInvocation {
