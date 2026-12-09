@@ -434,11 +434,15 @@ export const ControlActionAuthorizerLive: Layer.Layer<
               input.execution.projectId,
             );
             const approval = yield* approvals.findById(approvalId);
-            const rules = Option.isSome(workspacePermissions)
-              ? yield* workspacePermissions.value.listRules(
-                  input.execution.workspaceId,
-                )
-              : [];
+            const rules =
+              currentWorkspaceAssignWork &&
+              effectivePermissionMode === "Ask" &&
+              Option.isSome(workspacePermissions) &&
+              typeof workspacePermissions.value.listRules === "function"
+                ? yield* workspacePermissions.value.listRules(
+                    input.execution.workspaceId,
+                  )
+                : [];
             return { activeGrants, approval, rules };
           }),
         );
