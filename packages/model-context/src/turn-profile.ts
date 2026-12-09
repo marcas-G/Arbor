@@ -314,7 +314,11 @@ export const makeTurnProfileResolver = (dependencies: {
           (permissionMode !== "Plan" ||
             purpose === "Verifier" ||
             !mutatingControlsBlockedInPlan.has(tool.stableId)) &&
-          !(isRootWorkspace && tool.stableId === "core.control.escalate") &&
+          !(
+            isRootWorkspace &&
+            purpose === "WorkspaceWork" &&
+            tool.stableId === "core.control.escalate"
+          ) &&
           !(
             hasActiveChildren === false &&
             childManagementControls.has(tool.stableId)

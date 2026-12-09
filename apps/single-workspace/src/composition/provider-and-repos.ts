@@ -1,3 +1,4 @@
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { makeBlobStorePortLive } from "@arbor/blob-local";
@@ -181,7 +182,7 @@ export const buildBaseRepositoryLayers = (
           )
         : process.env.ARBOR_DATA_DIR && process.env.ARBOR_DATA_DIR.trim() !== ""
           ? resolve(process.env.ARBOR_DATA_DIR)
-          : join(tmpdir(), "arbor-inmemory-config-unset"));
+          : mkdtempSync(join(tmpdir(), "arbor-inmemory-config-")));
   const defaultTrustCheck = (workspaceRoot: string) =>
     isWorkspaceRootTrusted(workspaceRoot, {
       ...(config.trustedWorkspaceRoots !== undefined
