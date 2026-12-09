@@ -34,6 +34,71 @@ function summarizeToolNames(
   return `${unique.slice(0, 3).join(", ")} +${unique.length - 3}`;
 }
 
+type GroupedToolEntry =
+  | {
+      readonly kind: "single";
+      readonly key: string;
+      readonly event: InlineToolEventSummary;
+    }
+  | {
+      readonly kind: "group";
+      readonly key: string;
+      readonly toolName: string;
+      readonly items: ReadonlyArray<InlineToolEventSummary>;
+      readonly totalDurationMs: number;
+    };
+
+function groupConsecutiveToolEvents(
+  events: ReadonlyArray<InlineToolEventSummary>,
+): ReadonlyArray<GroupedToolEntry> {
+  const result: GroupedToolEntry[] = [];
+  let idx = 0;
+  while (idx < events.length) {
+    const first = events[idx];
+    if (first === undefined) break;
+    let end = idx + 1;
+    if (first.status === "done") {
+      while (
+        end < events.length &&
+        events[end]?.status === "done" &&
+        events[end]?.toolName === first.toolName
+      ) {
+        end += 1;
+      }
+    }
+    const runLen = end - idx;
+    if (runLen >= 3) {
+      const items = events.slice(idx, end);
+      const totalDurationMs = items.reduce(
+        (sum, item) => sum + (item.durationMs ?? 0),
+        0,
+      );
+      result.push({
+        kind: "group",
+        key: `grp-${String(idx)}-${first.toolName}-${String(runLen)}`,
+        toolName: first.toolName,
+        items,
+        totalDurationMs,
+      });
+    } else {
+      for (let j = idx; j < end; j += 1) {
+        const event = events[j];
+        if (event !== undefined) {
+          result.push({
+            kind: "single",
+            key:
+              event.callId ??
+              `t-${String(j)}-${event.toolName}-${event.status}`,
+            event,
+          });
+        }
+      }
+    }
+    idx = end;
+  }
+  return result;
+}
+
 export function InlineToolActivityCard({
   reasoningSummaries,
   toolEvents,
@@ -159,11 +224,83 @@ export function InlineToolActivityCard({
 
           {hasTools ? (
             <div className="flex min-w-0 flex-col gap-1">
-              {toolEvents.map((event, index) => {
+              {groupConsecutiveToolEvents(toolEvents).map((entry) => {
+                if (entry.kind === "group") {
+                  const groupDur = formatTraceDuration(
+                    entry.totalDurationMs > 0
+                      ? entry.totalDurationMs
+                      : undefined,
+                  );
+                  const previewSummaries = entry.items
+                    .map((item) => item.summary)
+                    .filter((s): s is string => Boolean(s))
+                    .slice(0, 2)
+                    .join(", ");
+                  return (
+                    <details
+                      key={entry.key}
+                      className="group/toolgroup min-w-0 rounded-xs"
+                    >
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded px-1 py-0.5 font-mono text-caption hover:bg-surface-subtle [&::-webkit-details-marker]:hidden">
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <Icon
+                            name="check"
+                            size={11}
+                            className="shrink-0 text-primary"
+                          />
+                          <span className="shrink-0 font-medium text-foreground/90">
+                            {t("studio.toolActivityGroupSummary", {
+                              name: entry.toolName,
+                              count: entry.items.length,
+                            })}
+                          </span>
+                          {previewSummaries.length > 0 ? (
+                            <span className="truncate font-sans text-muted-foreground">
+                              {previewSummaries}
+                            </span>
+                          ) : null}
+                          <Icon
+                            name="chevron"
+                            size={10}
+                            className="shrink-0 text-subtle transition-transform group-open/toolgroup:rotate-90"
+                          />
+                        </span>
+                        {groupDur !== null ? (
+                          <span className="shrink-0 text-subtle tabular-nums">
+                            {groupDur}
+                          </span>
+                        ) : null}
+                      </summary>
+                      <div className="ml-3 flex flex-col gap-0.5 border-0 border-l border-solid border-border/60 pl-2 pt-0.5">
+                        {entry.items.map((sub, subIdx) => {
+                          const subDur = formatTraceDuration(sub.durationMs);
+                          return (
+                            <div
+                              key={
+                                sub.callId ??
+                                `${entry.key}-sub-${String(subIdx)}`
+                              }
+                              className="flex items-center justify-between gap-2 px-1 py-0.5 font-mono text-caption text-muted-foreground"
+                            >
+                              <span className="truncate">
+                                {sub.summary ?? sub.toolName}
+                              </span>
+                              {subDur !== null ? (
+                                <span className="shrink-0 text-subtle tabular-nums">
+                                  {subDur}
+                                </span>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </details>
+                  );
+                }
+
+                const event = entry.event;
                 const dur = formatTraceDuration(event.durationMs);
-                const key =
-                  event.callId ??
-                  `t-${String(index)}-${event.toolName}-${event.status}`;
+                const key = entry.key;
                 const statusIcon =
                   event.status === "running" ? (
                     <Icon

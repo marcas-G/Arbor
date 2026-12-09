@@ -251,4 +251,20 @@ export interface StudioMessages {
   readonly activeWorkVerifyPass: string;
   readonly activeWorkVerifyFail: string;
   readonly inboxClarificationsHeading: string;
+  readonly diffCommentsSendSteer: string;
+  readonly diffCommentsSendingSteer: string;
+  readonly diffCommentsSteerSent: string;
+  readonly diffClickLineToComment: string;
+  readonly graphLayoutHorizontal: string;
+  readonly graphLayoutVertical: string;
+  readonly graphRunningCount: string;
+  readonly inspectorAuthorityHeading: string;
+  readonly inspectorSandboxAxis: string;
+  readonly inspectorModeAxis: string;
+  readonly inspectorRootAxis: string;
+  readonly inspectorNetworkAxis: string;
+  readonly inspectorNetworkEnabled: string;
+  readonly inspectorNetworkDisabled: string;
+  readonly toolActivityGroupSummary: string;
+  readonly composerPreviewAttachment: string;
 }

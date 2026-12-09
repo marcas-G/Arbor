@@ -1,16 +1,36 @@
 import type { InlineDiffComment } from "@arbor/api-contracts";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button.js";
 import { Icon } from "../components/Icon.js";
 import { Select } from "../components/ui/select.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 
+export interface DiffCommentTarget {
+  readonly filePath: string;
+  readonly lineNumber: number;
+  readonly nonce: number;
+}
+
 export function InlineDiffCommentsPanel({
   filePaths,
+  selectedTarget,
   onDispatchGuidance,
+  canSteerWork = false,
+  steering = false,
+  steerNotice,
+  steerFeedback,
+  onSteerWork,
 }: {
   readonly filePaths: ReadonlyArray<string>;
+  readonly selectedTarget?: DiffCommentTarget | null | undefined;
   readonly onDispatchGuidance?: (formattedGuidance: string) => void;
+  readonly canSteerWork?: boolean | undefined;
+  readonly steering?: boolean | undefined;
+  readonly steerNotice?: string | null | undefined;
+  readonly steerFeedback?: ReactNode | undefined;
+  readonly onSteerWork?:
+    | ((formattedGuidance: string) => Promise<boolean> | boolean | undefined)
+    | undefined;
 }) {
   const { locale, t } = useI18n();
   const [selectedPath, setSelectedPath] = useState(filePaths[0] ?? "");
@@ -22,6 +42,14 @@ export function InlineDiffCommentsPanel({
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commentInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (selectedTarget == null) return;
+    setSelectedPath(selectedTarget.filePath);
+    setLineNumber(String(Math.max(1, selectedTarget.lineNumber)));
+    commentInputRef.current?.focus();
+  }, [selectedTarget]);
 
   useEffect(
     () => () => {
@@ -82,6 +110,14 @@ export function InlineDiffCommentsPanel({
     }
   };
 
+  const handleSteer = async (): Promise<void> => {
+    if (formattedGuidance.length === 0 || onSteerWork === undefined) return;
+    const ok = await onSteerWork(formattedGuidance);
+    if (ok === true) {
+      setComments([]);
+    }
+  };
+
   if (filePaths.length === 0) return null;
 
   return (
@@ -94,18 +130,37 @@ export function InlineDiffCommentsPanel({
           {t("studio.diffCommentsTitle", { count: comments.length })}
         </strong>
         {comments.length > 0 ? (
-          <Button
-            type="button"
-            variant="primary"
-            onClick={() => void handleCopy()}
-          >
-            <Icon name={copied ? "check" : "copy"} size={12} />
-            <span>
-              {copied
-                ? t("studio.diffCommentsCopied")
-                : t("studio.diffCommentsExport")}
-            </span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canSteerWork && onSteerWork !== undefined ? (
+              <Button
+                type="button"
+                variant="primary"
+                disabled={steering}
+                onClick={() => void handleSteer()}
+              >
+                <Icon name="send" size={12} />
+                <span>
+                  {steering
+                    ? t("studio.diffCommentsSendingSteer")
+                    : t("studio.diffCommentsSendSteer")}
+                </span>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant={
+                canSteerWork && onSteerWork !== undefined ? "quiet" : "primary"
+              }
+              onClick={() => void handleCopy()}
+            >
+              <Icon name={copied ? "check" : "copy"} size={12} />
+              <span>
+                {copied
+                  ? t("studio.diffCommentsCopied")
+                  : t("studio.diffCommentsExport")}
+              </span>
+            </Button>
+          </div>
         ) : null}
       </div>
 
@@ -128,6 +183,7 @@ export function InlineDiffCommentsPanel({
           className="w-16 rounded-md border border-solid border-border/75 bg-card px-2 py-1 font-mono text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         />
         <input
+          ref={commentInputRef}
           type="text"
           placeholder={t("studio.diffCommentsPlaceholder")}
           value={commentText}
@@ -149,6 +205,12 @@ export function InlineDiffCommentsPanel({
           <span>{t("studio.diffCommentsAdd")}</span>
         </Button>
       </div>
+      {steerNotice !== null && steerNotice !== undefined ? (
+        <p role="status" className="m-0 text-caption text-accent-foreground">
+          {steerNotice}
+        </p>
+      ) : null}
+      {steerFeedback}
       {copyFailed ? (
         <p role="alert" className="m-0 text-caption text-danger">
           {locale === "en"

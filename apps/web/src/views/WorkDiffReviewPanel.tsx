@@ -13,7 +13,7 @@ import type {
   WorkDiffRes,
 } from "@arbor/api-contracts";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
-import { useContext, useMemo, useState } from "react";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import { Badge } from "../components/Badge.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
@@ -40,7 +40,10 @@ import {
   type ProjectedCommandRun,
   type ProjectedVerifierSummary,
 } from "./diffModel.js";
-import { InlineDiffCommentsPanel } from "./InlineDiffCommentsPanel.js";
+import {
+  type DiffCommentTarget,
+  InlineDiffCommentsPanel,
+} from "./InlineDiffCommentsPanel.js";
 import { EnumBadge } from "./shared.js";
 import { VerificationView } from "./VerificationView.js";
 
@@ -176,6 +179,12 @@ export interface WorkDiffReviewPanelProps {
   readonly diffFiles?: ReadonlyArray<ProjectedChangedFile> | undefined;
   readonly verifierSummary?: ProjectedVerifierSummary | undefined;
   readonly compact?: boolean | undefined;
+  readonly onSteerGuidance?:
+    | ((formattedGuidance: string) => Promise<boolean> | boolean | undefined)
+    | undefined;
+  readonly steeringWork?: boolean | undefined;
+  readonly steerNotice?: string | null | undefined;
+  readonly steerFeedback?: ReactNode | undefined;
 }
 
 async function fetchWorkDiffFiles(
@@ -315,6 +324,10 @@ function WorkDiffReviewContent({
   onRetryDiff,
   verifierSummary,
   compact = false,
+  onSteerGuidance,
+  steeringWork = false,
+  steerNotice,
+  steerFeedback,
 }: WorkDiffReviewPanelProps & {
   readonly resolvedRawFiles: ReadonlyArray<ProjectedChangedFile>;
   readonly diffPending?: boolean | undefined;
@@ -324,6 +337,9 @@ function WorkDiffReviewContent({
   const { t } = useI18n();
   const [mode, setMode] = useState<DiffViewMode>("unified");
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [commentTarget, setCommentTarget] = useState<DiffCommentTarget | null>(
+    null,
+  );
 
   const computedFiles = useMemo(
     () => computeDiffFiles(resolvedRawFiles),
@@ -479,7 +495,17 @@ function WorkDiffReviewContent({
           )}
 
           {activeFile === null ? null : (
-            <DiffFileViewer file={activeFile} mode={mode} />
+            <DiffFileViewer
+              file={activeFile}
+              mode={mode}
+              onSelectLineForComment={(filePath, lineNumber) =>
+                setCommentTarget((prev) => ({
+                  filePath,
+                  lineNumber,
+                  nonce: (prev?.nonce ?? 0) + 1,
+                }))
+              }
+            />
           )}
         </div>
       )}
@@ -556,6 +582,12 @@ function WorkDiffReviewContent({
       </div>
       <InlineDiffCommentsPanel
         filePaths={computedFiles.map((file) => file.path)}
+        selectedTarget={commentTarget}
+        canSteerWork={onSteerGuidance !== undefined}
+        steering={steeringWork}
+        steerNotice={steerNotice}
+        steerFeedback={steerFeedback}
+        onSteerWork={onSteerGuidance}
       />
     </div>
   );

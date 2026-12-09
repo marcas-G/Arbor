@@ -364,6 +364,10 @@ export function StudioProvider({
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("inbox");
+      } else if (key === "4") {
+        event.preventDefault();
+        ensureWorkbenchRoute();
+        setStudioMode("split");
       }
     };
     window.addEventListener("keydown", onKeyDown);

@@ -626,6 +626,7 @@ export function RootWorkbenchPage({
                   openInspector();
                 }}
                 onDiveWorkspace={diveWorkspace}
+                onSteerWorkspace={diveWorkspace}
                 className="h-full"
               />
             </Panel>

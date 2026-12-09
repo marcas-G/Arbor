@@ -8,40 +8,31 @@ import {
   readFileSync,
 } from "node:fs";
 import { extname, join, relative } from "node:path";
+import {
+  extractStructuralSymbols,
+  type IndexedCodeSymbol,
+  type IndexedDiagnostic,
+  type IndexedSymbolKind,
+  type IndexedSymbolReference,
+  type WorkspaceSourceFile,
+} from "./code-intelligence-ast.js";
+import {
+  collectStructuralDiagnostics,
+  findSymbolReferencesInSource,
+  findWorkspaceSymbolDefinitions,
+  findWorkspaceSymbolReferences,
+} from "./code-intelligence-diagnostics.js";
 
-/**
- * Code Intelligence engine (Issue 216):
- * 1. Pure-TypeScript/JS/Python/Go/Rust structural AST/Symbol Repo Map indexer
- *    with zero `node:child_process` usage.
- * 2. Real LSP (Language Server Protocol) `Content-Length` JSON-RPC framing
- *    codec and session wrapper (`initialize`, `textDocument/didOpen`,
- *    `textDocument/definition`, `textDocument/references`, diagnostics).
- */
-
-export interface IndexedCodeSymbol {
-  readonly name: string;
-  readonly kind:
-    | "function"
-    | "class"
-    | "interface"
-    | "type"
-    | "const"
-    | "method"
-    | "enum";
-  readonly path: string;
-  readonly line: number;
-  readonly exported: boolean;
-  readonly signature: string;
-}
-
-export interface IndexedDiagnostic {
-  readonly path: string;
-  readonly line: number;
-  readonly column: number;
-  readonly severity: "error" | "warning" | "info";
-  readonly message: string;
-  readonly source: string;
-}
+export {
+  findSymbolReferencesInSource,
+  findWorkspaceSymbolDefinitions,
+  findWorkspaceSymbolReferences,
+  type IndexedCodeSymbol,
+  type IndexedDiagnostic,
+  type IndexedSymbolKind,
+  type IndexedSymbolReference,
+  type WorkspaceSourceFile,
+};
 
 export interface RepoMapResult {
   readonly fileCount: number;
@@ -76,210 +67,63 @@ const SUPPORTED_EXTS = new Set([
 export const extractSymbolsFromSource = (
   relPath: string,
   content: string,
-): ReadonlyArray<IndexedCodeSymbol> => {
-  const ext = extname(relPath).toLowerCase();
-  const lines = content.split(/\r?\n/u);
-  const symbols: IndexedCodeSymbol[] = [];
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const raw = lines[i] ?? "";
-    const trimmed = raw.trim();
-    if (
-      trimmed.length === 0 ||
-      trimmed.startsWith("//") ||
-      trimmed.startsWith("*") ||
-      trimmed.startsWith("#")
-    ) {
-      continue;
-    }
-
-    if (
-      ext === ".ts" ||
-      ext === ".tsx" ||
-      ext === ".js" ||
-      ext === ".jsx" ||
-      ext === ".mjs"
-    ) {
-      const fnMatch =
-        /^(export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(([^)]*)\)/u.exec(
-          trimmed,
-        );
-      if (fnMatch !== null) {
-        symbols.push({
-          name: fnMatch[2] ?? "",
-          kind: "function",
-          path: relPath,
-          line: i + 1,
-          exported: fnMatch[1] !== undefined,
-          signature: trimmed.slice(0, 140),
-        });
-        continue;
-      }
-      const clsMatch =
-        /^(export\s+(?:default\s+)?)?(?:abstract\s+)?class\s+([A-Za-z_$][A-Za-z0-9_$]*)/u.exec(
-          trimmed,
-        );
-      if (clsMatch !== null) {
-        symbols.push({
-          name: clsMatch[2] ?? "",
-          kind: "class",
-          path: relPath,
-          line: i + 1,
-          exported: clsMatch[1] !== undefined,
-          signature: trimmed.slice(0, 140),
-        });
-        continue;
-      }
-      const ifaceMatch =
-        /^(export\s+)?interface\s+([A-Za-z_$][A-Za-z0-9_$]*)/u.exec(trimmed);
-      if (ifaceMatch !== null) {
-        symbols.push({
-          name: ifaceMatch[2] ?? "",
-          kind: "interface",
-          path: relPath,
-          line: i + 1,
-          exported: ifaceMatch[1] !== undefined,
-          signature: trimmed.slice(0, 140),
-        });
-        continue;
-      }
-      const typeMatch = trimmed.includes("=")
-        ? /^(export\s+)?type\s+([A-Za-z_$][A-Za-z0-9_$]*)/u.exec(trimmed)
-        : null;
-      if (typeMatch !== null) {
-        symbols.push({
-          name: typeMatch[2] ?? "",
-          kind: "type",
-          path: relPath,
-          line: i + 1,
-          exported: typeMatch[1] !== undefined,
-          signature: trimmed.slice(0, 140),
-        });
-        continue;
-      }
-      const enumMatch =
-        /^(export\s+)?(?:const\s+)?enum\s+([A-Za-z_$][A-Za-z0-9_$]*)/u.exec(
-          trimmed,
-        );
-      if (enumMatch !== null) {
-        symbols.push({
-          name: enumMatch[2] ?? "",
-          kind: "enum",
-          path: relPath,
-          line: i + 1,
-          exported: enumMatch[1] !== undefined,
-          signature: trimmed.slice(0, 140),
-        });
-        continue;
-      }
-      const constFnMatch =
-        /^(export\s+)const\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\(|[A-Za-z_$])/u.exec(
-          trimmed,
-        );
-      if (constFnMatch !== null) {
-        symbols.push({
-          name: constFnMatch[2] ?? "",
-          kind: "const",
-          path: relPath,
-          line: i + 1,
-          exported: true,
-          signature: trimmed.slice(0, 140),
-        });
-      }
-      continue;
-    }
-
-    if (ext === ".py") {
-      const pyMatch =
-        /^(?:async\s+)?(def|class)\s+([A-Za-z_][A-Za-z0-9_]*)/u.exec(trimmed);
-      if (pyMatch !== null) {
-        symbols.push({
-          name: pyMatch[2] ?? "",
-          kind: pyMatch[1] === "class" ? "class" : "function",
-          path: relPath,
-          line: i + 1,
-          exported: !(pyMatch[2] ?? "").startsWith("_"),
-          signature: trimmed.slice(0, 140),
-        });
-      }
-      continue;
-    }
-
-    if (ext === ".go") {
-      const goFn =
-        /^func\s+(?:\([^)]+\)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/u.exec(trimmed);
-      if (goFn !== null) {
-        const name = goFn[1] ?? "";
-        symbols.push({
-          name,
-          kind: "function",
-          path: relPath,
-          line: i + 1,
-          exported: /^[A-Z]/u.test(name),
-          signature: trimmed.slice(0, 140),
-        });
-      }
-      continue;
-    }
-
-    if (ext === ".rs") {
-      const rsMatch =
-        /^(pub\s+)?(?:async\s+)?(fn|struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)/u.exec(
-          trimmed,
-        );
-      if (rsMatch !== null) {
-        const kindMap: Record<string, IndexedCodeSymbol["kind"]> = {
-          fn: "function",
-          struct: "class",
-          enum: "enum",
-          trait: "interface",
-        };
-        symbols.push({
-          name: rsMatch[3] ?? "",
-          kind: kindMap[rsMatch[2] ?? "fn"] ?? "function",
-          path: relPath,
-          line: i + 1,
-          exported: rsMatch[1] !== undefined,
-          signature: trimmed.slice(0, 140),
-        });
-      }
-    }
-  }
-  return symbols;
-};
+): ReadonlyArray<IndexedCodeSymbol> =>
+  extractStructuralSymbols(relPath, content);
 
 export const collectLightweightDiagnostics = (
   relPath: string,
   content: string,
-): ReadonlyArray<IndexedDiagnostic> => {
-  const diagnostics: IndexedDiagnostic[] = [];
-  const lines = content.split(/\r?\n/u);
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    const conflictIdx = line.indexOf("<<<<<<<");
-    if (conflictIdx === 0) {
-      diagnostics.push({
-        path: relPath,
-        line: i + 1,
-        column: 1,
-        severity: "error",
-        message: "Unresolved merge conflict marker",
-        source: "arbor-static",
+): ReadonlyArray<IndexedDiagnostic> =>
+  collectStructuralDiagnostics(relPath, content);
+
+export const collectWorkspaceSourceFiles = (
+  workspaceRoot: string,
+  maxFiles = 300,
+): ReadonlyArray<WorkspaceSourceFile> => {
+  const files: WorkspaceSourceFile[] = [];
+  if (!existsSync(workspaceRoot)) return files;
+
+  const walk = (dir: string, depth: number): void => {
+    if (depth > 8 || files.length >= maxFiles) return;
+    let entries: ReadonlyArray<import("node:fs").Dirent> = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (files.length >= maxFiles) break;
+      const name = entry.name;
+      if (IGNORED_DIRS.has(name) || entry.isSymbolicLink()) continue;
+      const full = join(dir, name);
+      if (entry.isDirectory()) {
+        walk(full, depth + 1);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (!SUPPORTED_EXTS.has(extname(name).toLowerCase())) continue;
+      let text = "";
+      let fd: number | undefined;
+      try {
+        fd = openSync(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+        const fdStat = fstatSync(fd);
+        if (!fdStat.isFile() || fdStat.size > 256 * 1024) continue;
+        text = readFileSync(fd, "utf8");
+      } catch {
+        continue;
+      } finally {
+        if (fd !== undefined) closeSync(fd);
+      }
+      files.push({
+        path: relative(workspaceRoot, full).replace(/\\/gu, "/"),
+        content: text,
       });
     }
-    const tsIgnoreIdx = line.indexOf("@ts-ignore");
-    if (tsIgnoreIdx >= 0) {
-      diagnostics.push({
-        path: relPath,
-        line: i + 1,
-        column: tsIgnoreIdx + 1,
-        severity: "warning",
-        message: "@ts-ignore suppresses type checking",
-        source: "arbor-static",
-      });
-    }
-  }
-  return diagnostics;
+  };
+  walk(workspaceRoot, 0);
+  return files;
 };
 
 export const buildWorkspaceRepoMap = (
@@ -295,64 +139,27 @@ export const buildWorkspaceRepoMap = (
   const queryLower = options?.query?.trim().toLowerCase() ?? "";
   const symbols: IndexedCodeSymbol[] = [];
   const diagnostics: IndexedDiagnostic[] = [];
-  let fileCount = 0;
+  const sourceFiles = collectWorkspaceSourceFiles(workspaceRoot, maxFiles);
+  const fileCount = sourceFiles.length;
 
-  if (existsSync(workspaceRoot)) {
-    const walk = (dir: string, depth: number): void => {
-      if (depth > 8 || fileCount >= maxFiles) return;
-      let entries: ReadonlyArray<import("node:fs").Dirent> = [];
-      try {
-        entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-          a.name.localeCompare(b.name),
-        );
-      } catch {
-        return;
+  for (const file of sourceFiles) {
+    for (const sym of extractSymbolsFromSource(file.path, file.content)) {
+      if (
+        queryLower.length > 0 &&
+        !sym.name.toLowerCase().includes(queryLower) &&
+        !sym.path.toLowerCase().includes(queryLower)
+      ) {
+        continue;
       }
-      for (const entry of entries) {
-        if (fileCount >= maxFiles) break;
-        const name = entry.name;
-        if (IGNORED_DIRS.has(name) || entry.isSymbolicLink()) continue;
-        const full = join(dir, name);
-        if (entry.isDirectory()) {
-          walk(full, depth + 1);
-          continue;
-        }
-        if (!entry.isFile()) continue;
-        if (!SUPPORTED_EXTS.has(extname(name).toLowerCase())) continue;
-        let text = "";
-        let fd: number | undefined;
-        try {
-          fd = openSync(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-          const fdStat = fstatSync(fd);
-          if (!fdStat.isFile() || fdStat.size > 256 * 1024) continue;
-          text = readFileSync(fd, "utf8");
-        } catch {
-          continue;
-        } finally {
-          if (fd !== undefined) closeSync(fd);
-        }
-        fileCount += 1;
-        const rel = relative(workspaceRoot, full).replace(/\\/gu, "/");
-        for (const sym of extractSymbolsFromSource(rel, text)) {
-          if (
-            queryLower.length > 0 &&
-            !sym.name.toLowerCase().includes(queryLower) &&
-            !sym.path.toLowerCase().includes(queryLower)
-          ) {
-            continue;
-          }
-          if (symbols.length < maxSymbols) {
-            symbols.push(sym);
-          }
-        }
-        for (const diag of collectLightweightDiagnostics(rel, text)) {
-          if (diagnostics.length < 200) {
-            diagnostics.push(diag);
-          }
-        }
+      if (symbols.length < maxSymbols) {
+        symbols.push(sym);
       }
-    };
-    walk(workspaceRoot, 0);
+    }
+    for (const diag of collectLightweightDiagnostics(file.path, file.content)) {
+      if (diagnostics.length < 200) {
+        diagnostics.push(diag);
+      }
+    }
   }
 
   const byFile = new Map<string, IndexedCodeSymbol[]>();

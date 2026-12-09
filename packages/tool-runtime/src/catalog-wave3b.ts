@@ -6,9 +6,10 @@ const CODE_INTELLIGENCE_INPUT_SCHEMA = JSON.stringify({
   properties: {
     action: {
       type: "string",
-      enum: ["repo_map", "symbols", "diagnostics"],
+      enum: ["repo_map", "symbols", "diagnostics", "definition", "references"],
     },
     path: { type: "string", minLength: 1, maxLength: 512 },
+    symbol: { type: "string", minLength: 1, maxLength: 200 },
     query: { type: "string", minLength: 1, maxLength: 200 },
     kind: {
       type: "string",
@@ -38,6 +39,8 @@ const CODE_INTELLIGENCE_RESULT_SCHEMA = JSON.stringify({
     truncated: { type: "boolean" },
     symbols: { type: "array" },
     diagnostics: { type: "array" },
+    definitions: { type: "array" },
+    references: { type: "array" },
     repoMapMarkdown: { type: "string" },
   },
 });
@@ -106,9 +109,9 @@ const MEMORY_WRITE_RESULT_SCHEMA = JSON.stringify({
 export const CODE_INTELLIGENCE_DEFINITION: ToolDefinition = {
   name: "code_intelligence",
   version: "1",
-  hash: "code_intelligence-v1-repo-map-symbols-diagnostics",
+  hash: "code_intelligence-v2-ast-symbols-refs-diagnostics",
   description:
-    "Inspect AST/structural symbols, repo map summaries, and lightweight static diagnostics for the workspace or a workspace-relative path.",
+    "Inspect structural AST symbols (functions, classes, methods, interfaces, types), cross-file definitions and references, repo map summaries, and syntax/static diagnostics for the workspace or a workspace-relative path.",
   inputSchemaJson: CODE_INTELLIGENCE_INPUT_SCHEMA,
   resultSchemaJson: CODE_INTELLIGENCE_RESULT_SCHEMA,
   capabilityMetadata: ["fs:read"],
