@@ -12,7 +12,10 @@
  * unconfirmed.
  */
 
-import type { Problem } from "@arbor/api-contracts";
+import type {
+  HumanActionableCommandPayloadMap,
+  Problem,
+} from "@arbor/api-contracts";
 import { useCallback, useContext, useRef, useState } from "react";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { SessionContext } from "../session/SessionContext.js";
@@ -34,6 +37,7 @@ export interface CommandSubmissionState {
   readonly phase: CommandSubmissionPhase;
   readonly problem: Problem | null;
   readonly rejection: string | null;
+  readonly rejectionReason: string | null;
   /** The last server receipt (set once Committed) — presented inline so a
    * successful submit is never silent (`03` §5 receipt presentation). */
   readonly receipt: CommandReceiptView | null;
@@ -48,11 +52,13 @@ export interface UseCommandSubmissionArgs {
   readonly onReleasePending?: (() => void) | undefined;
 }
 
-interface PendingRequest {
-  readonly commandType: HumanActionableCommand;
-  readonly projectId: string;
-  readonly payload: unknown;
-}
+type PendingRequest = {
+  readonly [C in HumanActionableCommand]: {
+    readonly commandType: C;
+    readonly projectId: string;
+    readonly payload: HumanActionableCommandPayloadMap[C];
+  };
+}[HumanActionableCommand];
 
 const forbiddenCommandProblem = (
   commandType: string,
@@ -70,6 +76,7 @@ const IDLE: CommandSubmissionState = {
   phase: "idle",
   problem: null,
   rejection: null,
+  rejectionReason: null,
   receipt: null,
   abandonedNotice: null,
 };
@@ -83,10 +90,10 @@ export function useCommandSubmission({
 }: UseCommandSubmissionArgs): {
   readonly state: CommandSubmissionState;
   readonly isLocked: boolean;
-  readonly submit: (
-    commandType: HumanActionableCommand,
+  readonly submit: <C extends HumanActionableCommand>(
+    commandType: C,
     projectId: string,
-    payload: unknown,
+    payload: HumanActionableCommandPayloadMap[C],
   ) => Promise<void>;
   readonly retryPending: () => Promise<void>;
   readonly abandonAndUnlock: (onAbandonOverride?: () => void) => void;
@@ -119,6 +126,7 @@ export function useCommandSubmission({
         phase: "submitting",
         problem: null,
         rejection: null,
+        rejectionReason: null,
         receipt: null,
         abandonedNotice: null,
       });
@@ -143,6 +151,7 @@ export function useCommandSubmission({
             phase: "failed-editable",
             problem: response.problem,
             rejection: null,
+            rejectionReason: null,
             receipt: null,
             abandonedNotice: null,
           });
@@ -152,6 +161,7 @@ export function useCommandSubmission({
           phase: "retry-locked",
           problem: response.problem,
           rejection: null,
+          rejectionReason: null,
           receipt: null,
           abandonedNotice: null,
         });
@@ -164,6 +174,7 @@ export function useCommandSubmission({
           phase: "committed",
           problem: null,
           rejection: null,
+          rejectionReason: null,
           receipt: response.body,
           abandonedNotice: null,
         });
@@ -176,6 +187,7 @@ export function useCommandSubmission({
         phase: "terminal-rejected",
         problem: null,
         rejection: response.body.rejection ?? "TerminalRejected",
+        rejectionReason: response.body.rejectionReason ?? null,
         receipt: null,
         abandonedNotice: null,
       });
@@ -184,10 +196,10 @@ export function useCommandSubmission({
   );
 
   const submit = useCallback(
-    async (
-      commandType: HumanActionableCommand,
+    async <C extends HumanActionableCommand>(
+      commandType: C,
       projectId: string,
-      payload: unknown,
+      payload: HumanActionableCommandPayloadMap[C],
     ): Promise<void> => {
       if (inFlightRef.current) {
         return;
@@ -210,16 +222,19 @@ export function useCommandSubmission({
             t("problems.forbiddenCommand", { commandType }),
           ),
           rejection: null,
+          rejectionReason: null,
           receipt: null,
           abandonedNotice: null,
         });
         return;
       }
-      const pendingRequest = pendingRequestRef.current ?? {
-        commandType,
-        projectId,
-        payload,
-      };
+      const pendingRequest: PendingRequest =
+        pendingRequestRef.current ??
+        ({
+          commandType,
+          projectId,
+          payload,
+        } as PendingRequest);
       pendingRequestRef.current = pendingRequest;
       const commandId = pendingCommandIdRef.current ?? newCommandId();
       pendingCommandIdRef.current = commandId;
@@ -256,6 +271,7 @@ export function useCommandSubmission({
         phase: "idle",
         problem: null,
         rejection: null,
+        rejectionReason: null,
         receipt: null,
         abandonedNotice: t("problems.commandSafety.abandonedNotice"),
       });

@@ -7,8 +7,10 @@ import { cn } from "../lib/utils.js";
  */
 export function CommandInlineError({
   rejection,
+  rejectionReason,
 }: {
   readonly rejection: string;
+  readonly rejectionReason?: string | null | undefined;
 }) {
   const { t } = useI18n();
   const title =
@@ -17,10 +19,13 @@ export function CommandInlineError({
       : rejection === "AuthorityDenied"
         ? t("problems.inlineError.authorityDenied")
         : t("problems.inlineError.actionNotCompleted");
+  const trimmedReason = rejectionReason?.trim() ?? "";
+  const hasReason = trimmedReason.length > 0;
   const hasDiagnosticDetail =
-    rejection.trim().length > 0 &&
-    rejection !== "RevisionConflict" &&
-    rejection !== "AuthorityDenied";
+    hasReason ||
+    (rejection.trim().length > 0 &&
+      rejection !== "RevisionConflict" &&
+      rejection !== "AuthorityDenied");
   return (
     <div
       className={cn(
@@ -42,6 +47,9 @@ export function CommandInlineError({
           {t("problems.inlineError.guidance")}
         </p>
       </div>
+      {hasReason ? (
+        <p className="m-0 text-caption text-foreground">{trimmedReason}</p>
+      ) : null}
       {hasDiagnosticDetail ? (
         <details className="text-caption text-muted-foreground">
           <summary className="cursor-pointer select-none hover:text-foreground">
@@ -53,7 +61,7 @@ export function CommandInlineError({
               "mt-1 block rounded bg-surface-subtle px-2 py-1 font-mono text-caption text-foreground",
             )}
           >
-            {rejection}
+            {hasReason ? `${rejection}: ${trimmedReason}` : rejection}
           </span>
         </details>
       ) : null}

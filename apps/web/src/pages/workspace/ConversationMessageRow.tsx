@@ -4,6 +4,7 @@ import {
   readBootModelName,
   requestModelSetupDialog,
 } from "../../api/modelConfigurationEvents.js";
+import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
@@ -578,6 +579,8 @@ export function ResponseStatusPanel({
     state: resumeState,
     isLocked: resumeLocked,
     submit: submitResume,
+    retryPending: retryResume,
+    abandonAndUnlock: abandonResume,
   } = useCommandSubmission({
     actor,
     token,
@@ -738,6 +741,19 @@ export function ResponseStatusPanel({
         <code className="block max-w-full rounded-md border border-solid border-border/65 bg-surface-subtle px-2.5 py-1 font-mono text-caption text-muted-foreground">
           {presentation.detailItems.join(" · ")}
         </code>
+      ) : null}
+      {resumeState.problem !== null ||
+      resumeState.rejection !== null ||
+      resumeState.abandonedNotice !== null ? (
+        <FormFeedback
+          state={resumeState}
+          onRetry={() => {
+            void retryResume();
+          }}
+          onAbandon={() => {
+            abandonResume(onResumed);
+          }}
+        />
       ) : null}
     </div>
   );

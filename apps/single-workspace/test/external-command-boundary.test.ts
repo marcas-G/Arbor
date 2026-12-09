@@ -208,4 +208,70 @@ describe("external command transport boundary", () => {
     }
     expect(calls).toEqual([]);
   });
+
+  it("preserves TerminalRejected reason as rejectionReason on CommandReceiptView", async () => {
+    const uuid = "018f1f62-7b3c-7abc-8def-0123456789ab";
+    const submission = makeExternalSubmission({
+      resolver: {
+        resolve: (_decision: AuthorityDecisionInput) =>
+          Effect.succeed({ _tag: "StopExecutionAuthority" } as never),
+        resolveInvocation: () => Effect.die("unused"),
+        resolveApproval: () => Effect.die("unused"),
+      },
+      gateway: {
+        execute: () =>
+          Effect.succeed({
+            commandId: `cmd_${uuid}`,
+            resolution: {
+              _tag: "TerminalRejected",
+              error: {
+                _tag: "AuthorityDenied",
+                reason: "execution is already settled",
+              },
+            },
+          }),
+      } as unknown as CommandGatewayService,
+      registry: {
+        lookup: () => Option.some({ schemaVersion: "1" } as never),
+      } as never,
+      loadInputs: () =>
+        Effect.succeed({
+          canonicalFacts: {},
+          grants: [],
+          governance: {
+            authenticatedHumans: ["user:local"],
+            directParentOf: [],
+          },
+          policy: {},
+        } as unknown as AuthorityInputs),
+    });
+
+    const response = await Effect.runPromise(
+      submission.submit(
+        "user:local" as never,
+        { _tag: "External", principal: "user:local" as never },
+        {
+          commandType: "StopExecution",
+          commandId: `cmd_${uuid}`,
+          projectId: `prj_${uuid}`,
+          actor: "user:local",
+          issuedAt: "2026-10-12T08:30:00.000Z",
+          payload: {
+            executionId: `exe_${uuid}`,
+          },
+        },
+      ),
+    );
+
+    expect(response).toEqual({
+      ok: true,
+      status: 200,
+      body: {
+        commandId: `cmd_${uuid}`,
+        resolution: "TerminalRejected",
+        rejection: "AuthorityDenied",
+        rejectionReason: "execution is already settled",
+      },
+    });
+  });
 });

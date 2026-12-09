@@ -1,4 +1,5 @@
 import type {
+  HumanActionableCommandPayloadMap,
   Problem,
   TreeViewNode,
   WorkspaceDetailRes,
@@ -144,12 +145,17 @@ export function RememberedRulesPanel({
   const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
-  const pendingActionRef = useRef<{
-    readonly commandType:
-      | "RevokeWorkspaceSandboxAuthorization"
-      | "RevokePermission";
-    readonly payload: Record<string, unknown>;
-  } | null>(null);
+  const pendingActionRef = useRef<
+    | {
+        readonly commandType: "RevokeWorkspaceSandboxAuthorization";
+        readonly payload: HumanActionableCommandPayloadMap["RevokeWorkspaceSandboxAuthorization"];
+      }
+    | {
+        readonly commandType: "RevokePermission";
+        readonly payload: HumanActionableCommandPayloadMap["RevokePermission"];
+      }
+    | null
+  >(null);
 
   const tree = useViewQuery(
     "responsibility-tree",
@@ -270,11 +276,21 @@ export function RememberedRulesPanel({
     [workspaces],
   );
 
-  const sendRevoke = (
-    commandType: "RevokeWorkspaceSandboxAuthorization" | "RevokePermission",
-    payload: Record<string, unknown>,
+  const sendRevoke = <
+    C extends "RevokeWorkspaceSandboxAuthorization" | "RevokePermission",
+  >(
+    commandType: C,
+    payload: HumanActionableCommandPayloadMap[C],
   ): void => {
-    pendingActionRef.current = { commandType, payload };
+    pendingActionRef.current = { commandType, payload } as
+      | {
+          readonly commandType: "RevokeWorkspaceSandboxAuthorization";
+          readonly payload: HumanActionableCommandPayloadMap["RevokeWorkspaceSandboxAuthorization"];
+        }
+      | {
+          readonly commandType: "RevokePermission";
+          readonly payload: HumanActionableCommandPayloadMap["RevokePermission"];
+        };
     void submit(commandType, projectId, payload);
   };
 

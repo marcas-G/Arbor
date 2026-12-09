@@ -39,7 +39,12 @@ export function FormFeedback({
     );
   }
   if (state.rejection !== null) {
-    return <CommandInlineError rejection={state.rejection} />;
+    return (
+      <CommandInlineError
+        rejection={state.rejection}
+        rejectionReason={state.rejectionReason}
+      />
+    );
   }
   if (state.abandonedNotice !== null) {
     return (

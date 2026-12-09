@@ -320,7 +320,7 @@ describe("conversation tab — inline diagnostics, traces, stop retry, and turn 
     expect(screen.getByText("pnpm test")).toBeTruthy();
   });
 
-  it("submits CancelConversationResponse from the composer Stop button and retries on network failure", async () => {
+  it("submits StopExecution from the composer Stop button when Running and retries on network failure", async () => {
     const harness = installFetch({
       tree: rootTree,
       transcriptResponses: [
@@ -366,11 +366,105 @@ describe("conversation tab — inline diagnostics, traces, stop retry, and turn 
     expect(harness.commandCalls[1]?.commandId).toBe(
       harness.commandCalls[0]?.commandId,
     );
-    expect(harness.commandCalls[1]?.payload).toEqual(
-      harness.commandCalls[0]?.payload,
+    expect(harness.commandCalls[1]?.payload).toEqual({
+      executionId: "exe_running_stop",
+    });
+    expect(
+      Object.keys(harness.commandCalls[1]?.payload as Record<string, unknown>),
+    ).toEqual(["executionId"]);
+    expect(harness.commandCalls[1]?.commandType).toBe("StopExecution");
+  });
+
+  it("submits CancelConversationResponse from the composer Stop button when Queued", async () => {
+    const harness = installFetch({
+      tree: rootTree,
+      transcriptResponses: [
+        () =>
+          okValue({
+            entries: [
+              {
+                kind: "HumanConversationTurn",
+                messageId: "msg_queued_stop",
+                body: "排队中的消息",
+                occurredAt: "2026-09-23T10:00:00.000Z",
+                responseStatus: {
+                  state: "Queued",
+                  revision: 2,
+                },
+              },
+            ],
+          } satisfies TranscriptRes),
+      ],
+      commandResponses: [committed],
+    });
+    renderConversation();
+    await waitFor(() => expect(screen.getByText("排队中的消息")).toBeTruthy());
+    const composerForm = screen
+      .getByLabelText(/消息/)
+      .closest("form") as HTMLElement;
+    const stopButton = Array.from(composerForm.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("停止"),
     );
-    expect(harness.commandCalls[1]?.commandType).toBe(
+    expect(stopButton).toBeTruthy();
+    fireEvent.click(stopButton as HTMLElement);
+    await waitFor(() => expect(harness.commandCalls).toHaveLength(1));
+    expect(harness.commandCalls[0]?.commandType).toBe(
       "CancelConversationResponse",
+    );
+    expect(harness.commandCalls[0]?.payload).toEqual({
+      messageId: "msg_queued_stop",
+      expectedJobRevision: 2,
+    });
+  });
+
+  it("surfaces inline ResumeConversationResponse TerminalRejected errors in ResponseStatusPanel", async () => {
+    installFetch({
+      tree: rootTree,
+      transcriptResponses: [
+        () =>
+          okValue({
+            entries: [
+              {
+                kind: "HumanConversationTurn",
+                messageId: "msg_resume_fail",
+                body: "需要重试的消息",
+                occurredAt: "2026-09-23T10:00:00.000Z",
+                responseStatus: {
+                  state: "NeedsAttention",
+                  revision: 3,
+                  reason: "RetryBudgetExhausted",
+                  canResume: true,
+                },
+              },
+            ],
+          } satisfies TranscriptRes),
+      ],
+      commandResponses: [
+        () =>
+          new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                commandId: "cmd_resume_rejected",
+                resolution: "TerminalRejected",
+                rejection: "AuthorityDenied",
+                rejectionReason: "provider credentials are still missing",
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      ],
+    });
+    renderConversation();
+    await waitFor(() =>
+      expect(screen.getByText("需要重试的消息")).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("provider credentials are still missing"),
+      ).toBeTruthy(),
     );
   });
 

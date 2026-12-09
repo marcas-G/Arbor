@@ -70,7 +70,9 @@ export function WorkPlanCard({
   const steerCommand = useCommandSubmission({
     actor: session?.actor ?? "user:local",
     token: session?.token ?? undefined,
-    onSubmitted: () => {
+    onSubmitted: (receipt) => {
+      if (receipt.resolution !== "Committed") return;
+      setApprovedNotice(true);
       void queryClient?.invalidateQueries({ queryKey: ["view"] });
       onPlanApproved?.();
     },
@@ -81,7 +83,6 @@ export function WorkPlanCard({
     token: session?.token ?? undefined,
     onSubmitted: (receipt) => {
       if (receipt.resolution !== "Committed") return;
-      setApprovedNotice(true);
       void queryClient?.invalidateQueries({ queryKey: ["view"] });
       void queryClient?.invalidateQueries({
         queryKey: ["workspace-permission-mode"],
@@ -105,6 +106,7 @@ export function WorkPlanCard({
           provenance: { source: "HumanInput" },
         });
       } else {
+        setApprovedNotice(true);
         onPlanApproved?.();
       }
     },
@@ -211,6 +213,16 @@ export function WorkPlanCard({
             onAbandon={modeCommand.abandonAndUnlock}
           />
         </div>
+      ) : null}
+
+      {steerCommand.state.problem !== null ||
+      steerCommand.state.rejection !== null ||
+      steerCommand.state.abandonedNotice !== null ? (
+        <FormFeedback
+          state={steerCommand.state}
+          onRetry={steerCommand.retryPending}
+          onAbandon={steerCommand.abandonAndUnlock}
+        />
       ) : null}
 
       {approvedNotice ? (

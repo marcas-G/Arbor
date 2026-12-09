@@ -1,4 +1,5 @@
 import type {
+  CommandReceiptView,
   Problem,
   ViewRequestMap,
   ViewResponseMap,
@@ -31,12 +32,7 @@ export type TransportResponse<A> =
 
 /** The outward projection of a `CommandReceipt` — the transport forwards the
  * receipt, it does not decide the outcome. */
-export interface CommandReceiptView {
-  readonly commandId: string;
-  readonly resolution: "Committed" | "TerminalRejected";
-  readonly result?: unknown;
-  readonly rejection?: string;
-}
+export type { CommandReceiptView };
 
 /** Read-only view face: exactly the frozen `ProjectionQueryPort` binding
  * (`10` §2; P10 `05` §1). The transport renders the returned DTO as-is. */

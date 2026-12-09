@@ -300,9 +300,7 @@ describe("W-07 SettingsPage (frozen §2.10)", () => {
       expect(within(project).getByRole("alert").textContent).toContain(
         "没有操作权限",
       );
-      expect(within(project).getByRole("alert").textContent).not.toContain(
-        reason,
-      );
+      expect(within(project).getByRole("alert").textContent).toContain(reason);
     },
   );
 

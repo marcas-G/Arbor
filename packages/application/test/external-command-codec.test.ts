@@ -609,6 +609,25 @@ describe("external wire-v1 command payload codec", () => {
       }).ok,
     ).toBe(true);
   });
+
+  it("accepts ResolveControlApproval with optional rememberForWorkspace boolean", () => {
+    const withRemember = decodeCommandPayload("ResolveControlApproval", {
+      approvalId: "apr_1",
+      expectedRevision: 2,
+      decision: "Approve",
+      reason: null,
+      rememberForWorkspace: true,
+    });
+    expect(withRemember.ok).toBe(true);
+
+    const withoutRemember = decodeCommandPayload("ResolveControlApproval", {
+      approvalId: "apr_1",
+      expectedRevision: 2,
+      decision: "Reject",
+      reason: "Denied by user",
+    });
+    expect(withoutRemember.ok).toBe(true);
+  });
 });
 
 describe("Workspace sandbox human wire commands", () => {

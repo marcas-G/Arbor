@@ -267,13 +267,16 @@ export function StudioInspector({
   const handleSteerFromDiff = canSteerFromDiff
     ? async (formattedGuidance: string): Promise<boolean> => {
         const targetWork = node.currentWork;
-        if (targetWork?.workId === undefined) return false;
+        const targetWorkId = targetWork?.workId;
+        if (targetWork === undefined || targetWorkId === undefined) {
+          return false;
+        }
         setDiffSteerNoticeForKey(null);
         return await new Promise<boolean>((resolve) => {
           diffSteerResolverRef.current?.(false);
           diffSteerResolverRef.current = resolve;
           void diffSteer.submit("SteerWork", projectId, {
-            workId: targetWork.workId,
+            workId: targetWorkId,
             workspaceId: node.workspaceId,
             steer: {
               severity: "Normal",

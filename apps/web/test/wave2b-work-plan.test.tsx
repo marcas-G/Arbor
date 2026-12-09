@@ -212,4 +212,78 @@ describe("Wave 2B: WorkPlanCard and Plan Approval Handoff UI", () => {
       ).toBeTruthy();
     });
   });
+
+  it("does not show approvedNotice and surfaces SteerWork TerminalRejected errors", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          commandId?: string;
+          commandType?: string;
+        };
+        if (body.commandType === "SteerWork") {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                commandId: body.commandId ?? "cmd_steer_rejected",
+                resolution: "TerminalRejected",
+                rejection: "RevisionConflict",
+                rejectionReason: "work revision changed before steer",
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            status: 200,
+            body: {
+              commandId: body.commandId ?? "cmd_mode_ok",
+              resolution: "Committed",
+              result: { ok: true },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    const currentWork: CurrentWorkRes = {
+      workId,
+      objective: "Execute approved plan",
+      status: "Open",
+      revision: 1 as never,
+      plan: samplePlan,
+    };
+    render(
+      <TestProviders>
+        <CurrentWorkView
+          work={currentWork}
+          projectId={projectId}
+          workspaceId={workspaceId}
+          permissionMode="Plan"
+        />
+      </TestProviders>,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Approve Plan & Switch to Ask|批准计划并切换至询问模式/,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("work revision changed before steer"),
+      ).toBeTruthy();
+    });
+    expect(
+      screen.queryByText(
+        /Plan approved\. Workspace switched to Ask mode\.|计划已批准，工作区已切换至询问模式。/,
+      ),
+    ).toBeNull();
+  });
 });
