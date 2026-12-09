@@ -212,6 +212,7 @@ export const makeSingleWorkspaceControlActionHandlers = (
       clarificationStore: ClarificationStore;
       clarificationDataDir: string;
       runSubagentExecution: SpawnAgentActionDependencies["runSubagentExecution"];
+      runPreClaimCompletionHook: ClaimCompletionDependencies["runPreClaimCompletionHook"];
     }>,
 ): ReadonlyArray<AgentActionHandler> => {
   const clarificationStore =
@@ -516,6 +517,7 @@ export interface SingleWorkspaceControlActionQualificationProbes {
   readonly deliverReplay?: DeliverReplayQualificationProbe;
   readonly clarificationDataDir?: string;
   readonly runSubagentExecution?: SpawnAgentActionDependencies["runSubagentExecution"];
+  readonly runPreClaimCompletionHook?: ClaimCompletionDependencies["runPreClaimCompletionHook"];
 }
 
 const makeSingleWorkspaceControlActionHandlersLayer = (
@@ -710,6 +712,12 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
             ? {}
             : {
                 runSubagentExecution: qualificationProbes.runSubagentExecution,
+              }),
+          ...(qualificationProbes.runPreClaimCompletionHook === undefined
+            ? {}
+            : {
+                runPreClaimCompletionHook:
+                  qualificationProbes.runPreClaimCompletionHook,
               }),
         }),
       );

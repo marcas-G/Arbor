@@ -121,10 +121,14 @@ const handleMcpItemRoute = async (
       ...(body as McpServerConfigDto),
       id: serverId,
     });
+    const synced =
+      config.mcpToolBridge !== undefined
+        ? await config.mcpToolBridge.syncServers({ servers })
+        : { servers, discoveredTools: [] };
     sendJson(response, 200, {
       ok: true,
       status: 200,
-      body: { servers, discoveredTools: [] },
+      body: synced,
     });
     return true;
   }
@@ -140,10 +144,14 @@ const handleMcpItemRoute = async (
       return true;
     }
     const servers = mcpStore.remove(serverId);
+    const synced =
+      config.mcpToolBridge !== undefined
+        ? await config.mcpToolBridge.syncServers({ servers })
+        : { servers, discoveredTools: [] };
     sendJson(response, 200, {
       ok: true,
       status: 200,
-      body: { deleted: true, serverId, servers },
+      body: { deleted: true, serverId, ...synced },
     });
     return true;
   }
@@ -160,6 +168,15 @@ const handleMcpCollectionRoute = async (
 ): Promise<boolean> => {
   if (method === "GET") {
     const servers = mcpStore.read();
+    if (config.mcpToolBridge !== undefined) {
+      const synced = await config.mcpToolBridge.syncServers({ servers });
+      sendJson(response, 200, {
+        ok: true,
+        status: 200,
+        body: synced,
+      });
+      return true;
+    }
     const probeResults = await Promise.allSettled(
       servers.map(async (srv) => {
         if (
@@ -255,10 +272,14 @@ const handleMcpCollectionRoute = async (
         : body.server !== undefined
           ? mcpStore.upsert(body.server)
           : mcpStore.read();
+    const synced =
+      config.mcpToolBridge !== undefined
+        ? await config.mcpToolBridge.syncServers({ servers })
+        : { servers, discoveredTools: [] };
     sendJson(response, 200, {
       ok: true,
       status: 200,
-      body: { servers, discoveredTools: [] },
+      body: synced,
     });
     return true;
   }

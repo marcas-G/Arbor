@@ -56,6 +56,14 @@ export interface ClaimCompletionDependencies {
     "upsert" | "findByWork" | "clear"
   >;
   readonly clock: ClockService;
+  readonly runPreClaimCompletionHook?: (input: {
+    readonly workspaceId: import("@arbor/domain").WorkspaceId;
+    readonly workId: import("@arbor/domain").WorkId;
+  }) => Effect.Effect<{
+    readonly allowed: boolean;
+    readonly blockedByHookId?: string;
+    readonly feedbackToModel?: string;
+  }>;
 }
 
 export interface AcceptResultDependencies {
@@ -708,6 +716,22 @@ export const claimCompletionHandler = (
           ),
         );
       }
+      if (dependencies.runPreClaimCompletionHook !== undefined) {
+        const hookOutcome = yield* dependencies.runPreClaimCompletionHook({
+          workspaceId: execution.workspaceId,
+          workId,
+        });
+        if (!hookOutcome.allowed) {
+          return yield* Effect.fail({
+            _tag: "AgentActionRejected" as const,
+            code: "action/hook-blocked" as const,
+            safeMessage:
+              hookOutcome.feedbackToModel?.trim() ||
+              `Blocked by PreClaimCompletion hook ${hookOutcome.blockedByHookId ?? "unknown"}`,
+            correction: "ChooseAlternative" as const,
+          });
+        }
+      }
       const occurrence = `${invocation.providerTurnId}:${invocation.outputPosition}`;
       let durableSettlementEffect:
         | Effect.Effect<void, unknown, import("@arbor/ports").TransactionScope>
@@ -755,5 +779,14 @@ export const claimCompletionHandler = (
           ? {}
           : { durableSettlementEffect }),
       };
-    }).pipe(Effect.mapError(actionOperationalFailure("ClaimCompletion"))),
+    }).pipe(
+      Effect.mapError((cause) =>
+        typeof cause === "object" &&
+        cause !== null &&
+        "_tag" in cause &&
+        cause._tag === "AgentActionRejected"
+          ? cause
+          : actionOperationalFailure("ClaimCompletion")(cause),
+      ),
+    ),
 });

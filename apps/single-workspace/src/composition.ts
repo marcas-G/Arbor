@@ -288,6 +288,9 @@ const buildSingleWorkspaceLayerInternal = (
     governance,
     nativeOsSupportedTupleAvailable,
     allowTrustedLocalForFunctionalTests,
+    hostConfigDir: baseRepoBundle.hostConfigDir,
+    mcpToolBridge: baseRepoBundle.mcpToolBridge,
+    toolDefinitionStore: baseRepoBundle.toolDefinitionStore,
     repos,
     infra,
     sandboxAuthoritySnapshotLayer: baseRepoBundle.sandboxAuthoritySnapshotLayer,
@@ -337,6 +340,11 @@ const buildSingleWorkspaceLayerInternal = (
     gateway,
     runnableSource,
     scheduler,
+    hostConfigDir: baseRepoBundle.hostConfigDir,
+    mcpToolBridge: baseRepoBundle.mcpToolBridge,
+    ...(options.trustedLocalProcessLayer === undefined
+      ? {}
+      : { trustedLocalProcessLayer: options.trustedLocalProcessLayer }),
     foundation,
   });
   const latestSupportedSchema = CURRENT_MIGRATION_BASELINE;

@@ -115,6 +115,11 @@ import type {
   DeliverReplayQualificationProbe,
 } from "../runtime/control-actions.js";
 import type { ExecutableToolHandlerQualificationProbe } from "../runtime/executable-tool-handler.js";
+import type { LifecycleHooksRuntimeOptions } from "../runtime/lifecycle-hooks-runtime.js";
+import type {
+  McpToolBridgeOptions,
+  McpToolBridgeService,
+} from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeIdentity } from "../runtime/runtime-info.js";
 import type { WorkspacePermissionService } from "../runtime/workspace-permission-service.js";
 import type { SandboxPolicyDecisionPreparationQualificationProbe } from "../sandbox/sandbox-policy-decision-preparation.js";
@@ -294,6 +299,8 @@ export interface SingleWorkspaceConfig {
   readonly p39RecoveryBindingQualificationProbe?: RecoveryBindingQualificationProbe;
   readonly sandboxPolicyDecisionPreparationQualificationProbe?: SandboxPolicyDecisionPreparationQualificationProbe;
   readonly providerQualificationProbe?: ProviderRuntimeConfig["qualificationProbe"];
+  readonly mcpRuntime?: Partial<McpToolBridgeOptions>;
+  readonly lifecycleHooksRuntime?: Partial<LifecycleHooksRuntimeOptions>;
 }
 
 /** Resolve the human membership fact owned by Composition Root. Only the
@@ -370,7 +377,8 @@ export type SingleWorkspaceServices =
   | WorkspacePermissionService
   | WorkspacePermissionStore
   | OutcomeUnknownDispositionStore
-  | WorkspacePlacementPort;
+  | WorkspacePlacementPort
+  | McpToolBridgeService;
 
 export interface RuntimeLayerInjectionOptions {
   readonly providerLayer?: Layer.Layer<ProviderPort>;

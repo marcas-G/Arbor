@@ -21,6 +21,7 @@ import {
   type ProductionDaemonServices,
   TransportBoundary,
 } from "../production.js";
+import { McpToolBridgeService } from "../runtime/mcp-tool-bridge.js";
 import { RuntimeIdentity } from "../runtime/runtime-info.js";
 import { makeDaemonWorkDiffProvider } from "../runtime/work-diff-provider.js";
 import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-terminal-runner.js";
@@ -175,6 +176,8 @@ export const runProductionDaemon = (
       });
       const sandboxProcessPortOpt =
         yield* Effect.serviceOption(SandboxProcessPort);
+      const mcpToolBridgeOpt =
+        yield* Effect.serviceOption(McpToolBridgeService);
       const healthOpt = yield* Effect.serviceOption(HealthPort);
       const healthProbeOpt = yield* Effect.serviceOption(
         PersistenceHealthProbe,
@@ -227,6 +230,9 @@ export const runProductionDaemon = (
           workDiffProvider,
           ...(terminalRunnerForWorkspace !== undefined
             ? { terminalRunnerForWorkspace }
+            : {}),
+          ...(Option.isSome(mcpToolBridgeOpt)
+            ? { mcpToolBridge: mcpToolBridgeOpt.value }
             : {}),
           maintenance,
           sql,

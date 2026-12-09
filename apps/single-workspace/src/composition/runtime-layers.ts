@@ -61,6 +61,7 @@ import {
   makeAgentLoopDriverOptions,
   makeModelDecisionServiceOptions,
 } from "../runtime/agent-loop-composition.js";
+import { makeWorkspaceProcessRunnerResolver } from "../runtime/background-process-port.js";
 import { ControlActionAuthorizerLive } from "../runtime/control-action-authorizer.js";
 import {
   SingleWorkspaceControlActionHandlers,
@@ -70,6 +71,15 @@ import {
   ExecutableToolHandler,
   ExecutableToolHandlerLive,
 } from "../runtime/executable-tool-handler.js";
+import {
+  LifecycleHooksRuntimeService,
+  runLifecycleHookForWorkspace,
+} from "../runtime/lifecycle-hooks-runtime.js";
+import {
+  bindMcpToolBridgeEffect,
+  type McpToolBridge,
+  McpToolBridgeService,
+} from "../runtime/mcp-tool-bridge.js";
 import {
   makeAttachmentBlobLoader,
   makeWorkspaceMediaBlobLoader,
@@ -108,33 +118,52 @@ type SubagentRunnerRef = {
 const buildControlActionHandlersLayer = (
   config: SingleWorkspaceConfig,
   subagentRunnerRef: SubagentRunnerRef,
-) => {
-  const clarificationDataDir =
-    config.databaseFile !== undefined && config.databaseFile !== ":memory:"
-      ? dirname(resolve(config.databaseFile))
-      : undefined;
-  return SingleWorkspaceControlActionHandlersWithQualificationProbes({
-    ...(config.assignWorkBindingAttentionQualificationProbe === undefined
-      ? {}
-      : {
-          bindingAttention: config.assignWorkBindingAttentionQualificationProbe,
-        }),
-    ...(config.assignWorkAuthorizedBeforeCommandProbe === undefined
-      ? {}
-      : {
-          assignWorkAuthorizedBeforeCommand:
-            config.assignWorkAuthorizedBeforeCommandProbe,
-        }),
-    ...(config.deliverReplayQualificationProbe === undefined
-      ? {}
-      : { deliverReplay: config.deliverReplayQualificationProbe }),
-    ...(clarificationDataDir === undefined ? {} : { clarificationDataDir }),
-    runSubagentExecution: (executionId) =>
-      subagentRunnerRef.run === undefined
-        ? Effect.succeed(null)
-        : subagentRunnerRef.run(executionId),
-  });
-};
+) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const hooksRuntime = yield* LifecycleHooksRuntimeService;
+      const workspaces = yield* WorkspaceRepository;
+      const tx = yield* TransactionPort;
+      const clarificationDataDir =
+        config.databaseFile !== undefined && config.databaseFile !== ":memory:"
+          ? dirname(resolve(config.databaseFile))
+          : undefined;
+      return SingleWorkspaceControlActionHandlersWithQualificationProbes({
+        ...(config.assignWorkBindingAttentionQualificationProbe === undefined
+          ? {}
+          : {
+              bindingAttention:
+                config.assignWorkBindingAttentionQualificationProbe,
+            }),
+        ...(config.assignWorkAuthorizedBeforeCommandProbe === undefined
+          ? {}
+          : {
+              assignWorkAuthorizedBeforeCommand:
+                config.assignWorkAuthorizedBeforeCommandProbe,
+            }),
+        ...(config.deliverReplayQualificationProbe === undefined
+          ? {}
+          : { deliverReplay: config.deliverReplayQualificationProbe }),
+        ...(clarificationDataDir === undefined ? {} : { clarificationDataDir }),
+        runSubagentExecution: (executionId) =>
+          subagentRunnerRef.run === undefined
+            ? Effect.succeed(null)
+            : subagentRunnerRef.run(executionId),
+        runPreClaimCompletionHook: ({ workspaceId, workId }) =>
+          runLifecycleHookForWorkspace({
+            runtime: hooksRuntime,
+            tx,
+            workspaces,
+            workspaceId,
+            payload: {
+              event: "PreClaimCompletion",
+              workspaceId: String(workspaceId),
+              workId: String(workId),
+            },
+          }),
+      });
+    }),
+  );
 
 const buildDaemonServiceOptions = (
   config: SingleWorkspaceConfig,
@@ -251,6 +280,9 @@ export const assembleDaemonAndTransportLayers = (params: {
   readonly gateway: Layer.Layer<never, unknown, unknown>;
   readonly runnableSource: Layer.Layer<never, unknown>;
   readonly scheduler: Layer.Layer<never, unknown>;
+  readonly hostConfigDir: string;
+  readonly mcpToolBridge: McpToolBridge;
+  readonly trustedLocalProcessLayer?: Layer.Layer<never, unknown>;
   readonly foundation: ReturnType<typeof buildCommandAndToolFoundation>;
 }): Layer.Layer<SingleWorkspaceServices> => {
   const {
@@ -282,6 +314,9 @@ export const assembleDaemonAndTransportLayers = (params: {
     gateway,
     runnableSource,
     scheduler,
+    hostConfigDir,
+    mcpToolBridge,
+    trustedLocalProcessLayer,
     foundation,
   } = params;
   const {
@@ -292,6 +327,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     ownershipWrite,
     retireWorkspaceService,
     inputPromotion,
+    lifecycleHooksRuntimeLayer,
     toolRuntime,
     projectResourceProfilePort,
     registry,
@@ -339,6 +375,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       registry,
       workspacePlacement,
       scheduler as never,
+      lifecycleHooksRuntimeLayer,
     ),
   );
   const controlRegistry = Layer.provide(
@@ -395,6 +432,7 @@ export const assembleDaemonAndTransportLayers = (params: {
   const driver = Layer.provide(
     Layer.unwrap(
       Effect.gen(function* () {
+        const hooksRuntime = yield* LifecycleHooksRuntimeService;
         const registryService = yield* ControlToolRegistry;
         const executableHandler = yield* ExecutableToolHandler;
         const authorizer = yield* ControlActionAuthorizer;
@@ -506,6 +544,23 @@ export const assembleDaemonAndTransportLayers = (params: {
             controlAuthorizer: authorizer,
             executableInvocationHandler: executableHandler,
             onActionFinished: publishConversationToolFinished,
+            onExecutionSettled: ({ execution, settlement }) =>
+              Effect.runPromise(
+                runLifecycleHookForWorkspace({
+                  runtime: hooksRuntime,
+                  tx,
+                  workspaces: workspaceRepo,
+                  workspaceId: execution.workspaceId,
+                  payload: {
+                    event: "OnStop",
+                    workspaceId: String(execution.workspaceId),
+                    metadata: {
+                      executionId: String(execution.executionId),
+                      settlement: settlement._tag,
+                    },
+                  },
+                }).pipe(Effect.asVoid),
+              ),
             recordReconciliationEscalation: reconciliationEscalationRecorder,
           },
           config.qualificationProbe,
@@ -541,6 +596,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       controlAuthorizer,
       executableInvocation,
       turnProfiles,
+      lifecycleHooksRuntimeLayer,
       repos as never,
       infra as never,
     ),
@@ -581,7 +637,12 @@ export const assembleDaemonAndTransportLayers = (params: {
     reconciliation,
     projectResourceProfilePort,
     nativeSandboxProcessPort as never,
+    ...(trustedLocalProcessLayer !== undefined
+      ? [trustedLocalProcessLayer]
+      : []),
     finOpsBudgetRead,
+    lifecycleHooksRuntimeLayer,
+    Layer.succeed(McpToolBridgeService, mcpToolBridge),
   );
   const subagentPrincipal = parse(Principal)(
     config.principalRef ?? "system:single-workspace",
@@ -590,6 +651,15 @@ export const assembleDaemonAndTransportLayers = (params: {
     Layer.effectDiscard(
       Effect.gen(function* () {
         const coreContext = yield* Effect.context<never>();
+        const processRunnerForWorkspace =
+          yield* makeWorkspaceProcessRunnerResolver({
+            allowTrustedLocalForFunctionalTests,
+          });
+        yield* bindMcpToolBridgeEffect({
+          bridge: mcpToolBridge,
+          hostConfigDir,
+          processRunnerForWorkspace,
+        });
         subagentRunnerRef.run = (executionId) =>
           (
             runExecution(
@@ -615,6 +685,7 @@ export const assembleDaemonAndTransportLayers = (params: {
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             subagentRunnerRef.run = undefined;
+            mcpToolBridge.dispose();
           }),
         );
       }),

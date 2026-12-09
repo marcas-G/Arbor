@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import type { makeBlobStorePortLive } from "@arbor/blob-local";
 import {
   EnvironmentResolverLocalLive,
@@ -74,17 +76,26 @@ import {
 } from "@arbor/ports";
 import { SandboxPortLive } from "@arbor/sandbox-local";
 import {
+  type ToolCatalogConfig,
   ToolCatalogPortLive,
-  ToolDefinitionStoreLive,
+  ToolDefinitionStoreWithRegistryLive,
 } from "@arbor/tool-runtime";
 import { Effect, Layer } from "effect";
-import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClient";
+import {
+  SqlClient,
+  type SqlClient as SqlClientService,
+} from "effect/unstable/sql/SqlClient";
+import {
+  listProjectIdsSafely,
+  makeMcpToolBridge,
+} from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeIdentity } from "../runtime/runtime-info.js";
 import { CurrentSandboxAuthoritySnapshotPortLive } from "../sandbox/current-sandbox-authority-snapshot-port.js";
 import { SandboxAuthoritySnapshotLive } from "../sandbox/sandbox-authority-bundle.js";
 import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox/sandbox-policy-candidate-boundary-read-port.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { defaultArborConfigPath } from "../settings/provider-config.js";
+import { isWorkspaceRootTrusted } from "../settings/workspace-customization-loader.js";
 import type { SingleWorkspaceConfig } from "./config.js";
 
 export { makeProviderHotReloadController } from "./provider-hot-reload.js";
@@ -157,29 +168,70 @@ export const buildBaseRepositoryLayers = (
     environmentResolver,
   );
   const repo = Layer.provide(ExecutionRepositoryLive, infra);
+  const hostConfigDir =
+    config.mcpRuntime?.hostConfigDir ??
+    (config.explicitConfigPath !== undefined
+      ? dirname(resolve(config.explicitConfigPath))
+      : config.databaseFile !== ":memory:"
+        ? dirname(
+            defaultArborConfigPath(
+              config.databaseFile,
+              config.explicitConfigPath,
+            ),
+          )
+        : process.env.ARBOR_DATA_DIR && process.env.ARBOR_DATA_DIR.trim() !== ""
+          ? resolve(process.env.ARBOR_DATA_DIR)
+          : join(tmpdir(), "arbor-inmemory-config-unset"));
+  const defaultTrustCheck = (workspaceRoot: string) =>
+    isWorkspaceRootTrusted(workspaceRoot, {
+      ...(config.trustedWorkspaceRoots !== undefined
+        ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+        : {}),
+      ...(config.trustRegistryPath !== undefined
+        ? { trustRegistryPath: config.trustRegistryPath }
+        : {}),
+    });
+  const mcpToolBridge = makeMcpToolBridge({
+    hostConfigDir,
+    isWorkspaceRootTrusted: defaultTrustCheck,
+    ...(config.mcpRuntime ?? {}),
+  });
+  const buildCatalogConfig = (sql: SqlClientService): ToolCatalogConfig => ({
+    ...(config.projectId !== undefined ? { projectId: config.projectId } : {}),
+    resolveProjectIds: () => listProjectIdsSafely(sql),
+    extraDefinitions: () => mcpToolBridge.listDefinitions(),
+    isRegisteredToolEnabled: (tool) =>
+      mcpToolBridge.isRegisteredToolActive(tool),
+    webSearchConfigured: () =>
+      makeExternalServiceSettings({
+        configPath: defaultArborConfigPath(
+          config.databaseFile,
+          config.explicitConfigPath,
+        ),
+      }).getWebSearchSettings()?.enabled === true,
+    processExecutionMode:
+      config.processExecutionMode ??
+      (nativeOsSupportedTupleAvailable ? "NativeOsSupportedOnly" : "Disabled"),
+    nativeOsSupportedTupleAvailable,
+    testOnlyAllowTrustedLocalProcessExecution:
+      allowTrustedLocalForFunctionalTests,
+  });
   const projectToolRegistry = Layer.provide(ProjectToolRegistryLive, infra);
   const toolCatalog = Layer.provide(
-    ToolCatalogPortLive({
-      ...(config.projectId !== undefined
-        ? { projectId: config.projectId }
-        : {}),
-      webSearchConfigured: () =>
-        makeExternalServiceSettings({
-          configPath: defaultArborConfigPath(
-            config.databaseFile,
-            config.explicitConfigPath,
-          ),
-        }).getWebSearchSettings()?.enabled === true,
-      processExecutionMode:
-        config.processExecutionMode ??
-        (nativeOsSupportedTupleAvailable
-          ? "NativeOsSupportedOnly"
-          : "Disabled"),
-      nativeOsSupportedTupleAvailable,
-      testOnlyAllowTrustedLocalProcessExecution:
-        allowTrustedLocalForFunctionalTests,
-    }),
-    projectToolRegistry,
+    Layer.unwrap(
+      Effect.map(SqlClient, (sql) =>
+        ToolCatalogPortLive(buildCatalogConfig(sql)),
+      ),
+    ),
+    Layer.mergeAll(projectToolRegistry, infra),
+  );
+  const toolDefinitionStore = Layer.provide(
+    Layer.unwrap(
+      Effect.map(SqlClient, (sql) =>
+        ToolDefinitionStoreWithRegistryLive(buildCatalogConfig(sql)),
+      ),
+    ),
+    Layer.mergeAll(projectToolRegistry, infra),
   );
   const domainEventJournal = Layer.provide(DomainEventJournalLive, infra);
   const sandboxUnavailableStore = Layer.provide(
@@ -272,11 +324,15 @@ export const buildBaseRepositoryLayers = (
     environmentResolver,
     projectToolRegistry,
     toolCatalog,
-    ToolDefinitionStoreLive,
+    toolDefinitionStore,
     SandboxPortLive,
     blobStore,
   );
   return {
+    hostConfigDir,
+    mcpToolBridge,
+    projectToolRegistry,
+    toolDefinitionStore,
     sandboxAuthoritySnapshotLayer,
     environmentResolver,
     candidateBoundaryReadPortLayer,

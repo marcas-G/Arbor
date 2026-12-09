@@ -181,10 +181,19 @@ export const ToolAuthorityResolverLive = (
                     workspaceId: input.context.workspaceId,
                     now: input.now,
                   });
-            const workspaceAuthorizationCapabilities =
+            const baseWorkspaceAuthorizationCapabilities =
               ceiling === undefined
                 ? undefined
                 : workspaceSandboxAuthorizationCapabilities(ceiling);
+            const workspaceAuthorizationCapabilities =
+              baseWorkspaceAuthorizationCapabilities === undefined
+                ? undefined
+                : ceiling?._tag === "Authorized" &&
+                    ceiling.authorization.profile === "WorkspaceWrite" &&
+                    input.definition.source === "Project" &&
+                    input.definition.capabilityMetadata.includes("mcp:write")
+                  ? [...baseWorkspaceAuthorizationCapabilities, "mcp:write"]
+                  : baseWorkspaceAuthorizationCapabilities;
             const sensitive = input.definition.capabilityMetadata.some(
               (capability) => capability !== "fs:read",
             );
@@ -196,7 +205,10 @@ export const ToolAuthorityResolverLive = (
               workspaceSandbox.heads.length > 0 &&
               (ceiling?._tag !== "Authorized" ||
                 (ceiling.authorization.profile === "ReadOnly" &&
-                  input.definition.capabilityMetadata.includes("fs:write")) ||
+                  (input.definition.capabilityMetadata.includes("fs:write") ||
+                    input.definition.capabilityMetadata.includes(
+                      "mcp:write",
+                    ))) ||
                 (ceiling.authorization.networkPolicy.mode !== "Enabled" &&
                   input.definition.capabilityMetadata.includes("net:read")))
             ) {

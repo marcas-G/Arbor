@@ -242,15 +242,23 @@ export const ExecutableToolHandlerLive = (
                       "workspace disappeared before P12 approval resolution",
                   });
                 }
+                const resolvedCeiling = resolveWorkspaceSandboxAuthorization({
+                  ...snapshot.workspaceSandbox,
+                  projectId: input.binding.projectId,
+                  workspaceId: input.binding.workspaceId,
+                  now: input.requestedAt,
+                });
+                const baseCapabilities =
+                  workspaceSandboxAuthorizationCapabilities(resolvedCeiling);
                 const workspaceAuthorizationCapabilities =
-                  workspaceSandboxAuthorizationCapabilities(
-                    resolveWorkspaceSandboxAuthorization({
-                      ...snapshot.workspaceSandbox,
-                      projectId: input.binding.projectId,
-                      workspaceId: input.binding.workspaceId,
-                      now: input.requestedAt,
-                    }),
-                  );
+                  baseCapabilities === undefined
+                    ? undefined
+                    : resolvedCeiling._tag === "Authorized" &&
+                        resolvedCeiling.authorization.profile ===
+                          "WorkspaceWrite" &&
+                        input.requestedCapabilities.includes("mcp:write")
+                      ? [...baseCapabilities, "mcp:write"]
+                      : baseCapabilities;
                 const candidate = yield* authorityResolver.resolveApproval({
                   principal: input.authority.principal,
                   projectId: input.binding.projectId,

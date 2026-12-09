@@ -390,7 +390,8 @@ export interface AgentActionRejected {
     | "action/precondition"
     | "action/target-unavailable"
     | "action/canonical-rejected"
-    | "action/tool-unavailable";
+    | "action/tool-unavailable"
+    | "action/hook-blocked";
   readonly safeMessage: string;
   readonly correction:
     | "RetryWithChangedInput"

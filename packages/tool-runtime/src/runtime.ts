@@ -60,6 +60,7 @@ import type {
   ReadArtifactOutcome,
   ToolExecutionResult,
   ToolExecutor,
+  ToolLifecycleHookRunner,
   ToolRuntimeQualificationProbe,
 } from "./runtime/types.js";
 
@@ -74,6 +75,7 @@ export {
 export type {
   ToolExecutionResult,
   ToolExecutor,
+  ToolLifecycleHookRunner,
   ToolRuntimeQualificationEvent,
   ToolRuntimeQualificationProbe,
 } from "./runtime/types.js";
@@ -87,6 +89,11 @@ export const ToolRuntimeLive = (
     readonly processExecutionMode?: "Disabled" | "NativeOsSupportedOnly";
     readonly nativeOsSupportedTupleAvailable?: boolean;
     readonly testOnlyAllowTrustedLocalProcessExecution?: boolean;
+    readonly resolveExecutor?: (
+      toolName: string,
+      context: ToolExecutionContext,
+    ) => ToolExecutor | undefined;
+    readonly runToolLifecycleHook?: ToolLifecycleHookRunner;
   } = {},
 ): Layer.Layer<
   ToolRuntimePort,
@@ -351,6 +358,7 @@ export const ToolRuntimeLive = (
             testOnlyAllowTrustedLocalProcessExecution,
             processUnavailableReason,
             isIndependentVerificationExecution,
+            options.resolveExecutor,
           );
           if (setup._tag === "Terminal") return setup.observation;
           const {
@@ -688,6 +696,7 @@ export const ToolRuntimeLive = (
               Option.isSome(backgroundProcess)
               ? backgroundProcess.value
               : undefined,
+            options.runToolLifecycleHook,
           );
           return yield* settleToolOutcome(
             intent,

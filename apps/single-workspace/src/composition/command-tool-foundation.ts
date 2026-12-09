@@ -5,6 +5,7 @@ import {
   type ParentUserGovernanceFacts,
   RetireWorkspaceService,
 } from "@arbor/application";
+import type { WorkspaceId } from "@arbor/domain";
 import {
   OwnershipWriteServiceLive,
   OwnershipWriteServiceWithQualificationProbe,
@@ -34,12 +35,20 @@ import { SandboxPortLive } from "@arbor/sandbox-local";
 import {
   ArtifactServiceLive,
   ResourceAdmissionLive,
-  ToolDefinitionStoreLive,
   ToolRuntimeLive,
 } from "@arbor/tool-runtime";
 import { Effect, Layer } from "effect";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../registry.js";
-import { makeBackgroundProcessPortLayer } from "../runtime/background-process-port.js";
+import {
+  makeBackgroundProcessPortLayer,
+  makeWorkspaceProcessRunnerResolver,
+} from "../runtime/background-process-port.js";
+import {
+  LifecycleHooksRuntimeService,
+  makeLifecycleHooksRuntime,
+  runLifecycleHookForWorkspace,
+} from "../runtime/lifecycle-hooks-runtime.js";
+import type { McpToolBridge } from "../runtime/mcp-tool-bridge.js";
 import {
   makeProductionToolExecutors,
   makeProductionWebSearchPort,
@@ -70,12 +79,16 @@ export const buildCommandAndToolFoundation = <
   TSandboxAuth extends Layer.Layer<never, unknown>,
   TNativeSandbox extends Layer.Layer<never, unknown>,
   TToolAuthority extends Layer.Layer<never, unknown>,
+  TToolDefStore extends Layer.Layer<never, unknown>,
 >(params: {
   readonly config: SingleWorkspaceConfig;
   readonly options: RuntimeLayerInjectionOptions;
   readonly governance: ParentUserGovernanceFacts;
   readonly nativeOsSupportedTupleAvailable: boolean;
   readonly allowTrustedLocalForFunctionalTests: boolean;
+  readonly hostConfigDir: string;
+  readonly mcpToolBridge: McpToolBridge;
+  readonly toolDefinitionStore: TToolDefStore;
   readonly repos: TRepos;
   readonly infra: TInfra;
   readonly sandboxAuthoritySnapshotLayer: TSandboxAuth;
@@ -88,6 +101,9 @@ export const buildCommandAndToolFoundation = <
     governance,
     nativeOsSupportedTupleAvailable,
     allowTrustedLocalForFunctionalTests,
+    hostConfigDir,
+    mcpToolBridge,
+    toolDefinitionStore,
     repos,
     infra,
     sandboxAuthoritySnapshotLayer,
@@ -170,34 +186,88 @@ export const buildCommandAndToolFoundation = <
         : []),
     ),
   );
-  const toolRuntime = Layer.provide(
-    ToolRuntimeLive(
-      config.testOnlyToolReconciliation?.executors ??
-        makeProductionToolExecutors({
-          isWorkspaceRootTrusted: (workspaceRoot) =>
-            isWorkspaceRootTrusted(workspaceRoot, {
-              ...(config.trustedWorkspaceRoots !== undefined
-                ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
-                : {}),
-              ...(config.trustRegistryPath !== undefined
-                ? { trustRegistryPath: config.trustRegistryPath }
-                : {}),
-            }),
-        }),
-      {
-        processExecutionMode: config.processExecutionMode ?? "Disabled",
-        nativeOsSupportedTupleAvailable,
-        testOnlyAllowTrustedLocalProcessExecution:
+  const trustCheck = (workspaceRoot: string) =>
+    isWorkspaceRootTrusted(workspaceRoot, {
+      ...(config.trustedWorkspaceRoots !== undefined
+        ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+        : {}),
+      ...(config.trustRegistryPath !== undefined
+        ? { trustRegistryPath: config.trustRegistryPath }
+        : {}),
+    });
+  const lifecycleHooksRuntimeLayer = Layer.provide(
+    Layer.effect(
+      LifecycleHooksRuntimeService,
+      Effect.gen(function* () {
+        const resolveProcessRunner = yield* makeWorkspaceProcessRunnerResolver({
           allowTrustedLocalForFunctionalTests,
-        ...(config.toolQualificationProbe === undefined
-          ? {}
-          : { qualificationProbe: config.toolQualificationProbe }),
-      },
+        });
+        return makeLifecycleHooksRuntime({
+          hostConfigDir,
+          isWorkspaceRootTrusted: trustCheck,
+          resolveProcessRunner: (workspaceId) =>
+            resolveProcessRunner(workspaceId as WorkspaceId),
+          ...(config.lifecycleHooksRuntime ?? {}),
+        });
+      }),
+    ),
+    Layer.mergeAll(
+      infra as never,
+      repos as never,
+      nativeSandboxProcessPort as never,
+      ...(options.trustedLocalProcessLayer !== undefined
+        ? [options.trustedLocalProcessLayer]
+        : []),
+    ),
+  );
+  const toolRuntime = Layer.provide(
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const hooksRuntime = yield* LifecycleHooksRuntimeService;
+        const workspaces = yield* WorkspaceRepository;
+        const tx = yield* TransactionPort;
+        return ToolRuntimeLive(
+          config.testOnlyToolReconciliation?.executors ??
+            makeProductionToolExecutors({
+              isWorkspaceRootTrusted: trustCheck,
+            }),
+          {
+            processExecutionMode: config.processExecutionMode ?? "Disabled",
+            nativeOsSupportedTupleAvailable,
+            testOnlyAllowTrustedLocalProcessExecution:
+              allowTrustedLocalForFunctionalTests,
+            resolveExecutor: (toolName) =>
+              mcpToolBridge.resolveExecutor(toolName),
+            runToolLifecycleHook: (hookInput) =>
+              runLifecycleHookForWorkspace({
+                runtime: hooksRuntime,
+                tx,
+                workspaces,
+                workspaceId: hookInput.context.workspaceId,
+                payload: {
+                  event: hookInput.event,
+                  workspaceId: String(hookInput.context.workspaceId),
+                  toolName: hookInput.intent.toolName,
+                  ...(hookInput.targetPath !== undefined
+                    ? { targetPath: hookInput.targetPath }
+                    : {}),
+                },
+                ...(hookInput.processRunner !== undefined
+                  ? { processRunner: hookInput.processRunner }
+                  : {}),
+              }),
+            ...(config.toolQualificationProbe === undefined
+              ? {}
+              : { qualificationProbe: config.toolQualificationProbe }),
+          },
+        );
+      }),
     ),
     Layer.mergeAll(
       repos as never,
       admission,
-      ToolDefinitionStoreLive,
+      toolDefinitionStore as never,
+      lifecycleHooksRuntimeLayer,
       Layer.succeed(
         ToolReconciliationProfileRegistry,
         makeToolReconciliationProfileRegistry(
@@ -293,6 +363,7 @@ export const buildCommandAndToolFoundation = <
     ownershipWrite,
     retireWorkspaceService,
     inputPromotion,
+    lifecycleHooksRuntimeLayer,
     toolRuntime,
     projectResourceProfilePort,
     registry,
