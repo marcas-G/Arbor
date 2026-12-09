@@ -60,6 +60,8 @@ const READ_ONLY_EXECUTABLE_TOOLS = new Set([
   "websearch",
   "load_skill",
   "read_artifact",
+  "code_intelligence",
+  "memory_read",
 ]);
 
 const READ_ONLY_CONTROL_TOOLS = new Set(["list_workspaces", "read_workspace"]);

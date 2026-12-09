@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -13,11 +12,14 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
-import type {
-  ConfigMigrationResultDto,
-  ProjectMemoryEntryDto,
-} from "@arbor/api-contracts";
+import { isAbsolute, join, relative } from "node:path";
+import type { ConfigMigrationResultDto } from "@arbor/api-contracts";
+import {
+  makeProjectMemoryStore,
+  type ProjectMemoryStore,
+} from "@arbor/tool-runtime";
+
+export { makeProjectMemoryStore, type ProjectMemoryStore };
 
 const MAX_MIGRATED_CONFIG_BYTES = 1024 * 1024;
 
@@ -109,115 +111,6 @@ const writeContainedFileUtf8 = (
     closeSync(fd);
   }
   return true;
-};
-
-/**
- * Project Auto-Memory Store (`/learn`) & External Agent Config Migrator
- * (`.claude/`, `.cursor/`, `.codex/` -> `.arbor/`) (Issue 218).
- */
-
-export interface ProjectMemoryStore {
-  readonly list: () => ReadonlyArray<ProjectMemoryEntryDto>;
-  readonly upsert: (input: {
-    readonly id?: string;
-    readonly category: ProjectMemoryEntryDto["category"];
-    readonly title: string;
-    readonly content: string;
-  }) => ProjectMemoryEntryDto;
-  readonly remove: (id: string) => ReadonlyArray<ProjectMemoryEntryDto>;
-  readonly renderMarkdown: () => string;
-}
-
-const renderMemoryMarkdown = (
-  entries: ReadonlyArray<ProjectMemoryEntryDto>,
-): string => {
-  const lines = ["# Arbor Project Memory", ""];
-  for (const e of entries) {
-    lines.push(`## [${e.category}] ${e.title}`, "", e.content.trim(), "");
-  }
-  return lines.join("\n");
-};
-
-export const makeProjectMemoryStore = (
-  storageRoot: string,
-): ProjectMemoryStore => {
-  const resolvedRoot = resolve(storageRoot);
-  const arborDir = join(resolvedRoot, ".arbor");
-  const jsonFile = join(arborDir, "memory.json");
-  const mdFile = join(arborDir, "MEMORY.md");
-
-  const readAll = (): ReadonlyArray<ProjectMemoryEntryDto> => {
-    if (!existsSync(resolvedRoot)) return [];
-    let rootReal: string;
-    try {
-      rootReal = realpathSync(resolvedRoot);
-    } catch {
-      return [];
-    }
-    const raw = readContainedFileUtf8(
-      rootReal,
-      join(rootReal, ".arbor", "memory.json"),
-    );
-    if (raw === null) return [];
-    try {
-      const parsed = JSON.parse(raw) as {
-        readonly entries?: ReadonlyArray<ProjectMemoryEntryDto>;
-      };
-      return Array.isArray(parsed.entries) ? parsed.entries : [];
-    } catch {
-      return [];
-    }
-  };
-
-  const persist = (entries: ReadonlyArray<ProjectMemoryEntryDto>): void => {
-    mkdirSync(resolvedRoot, { recursive: true });
-    const rootReal = realpathSync(resolvedRoot);
-    if (hasSymlinkComponent(rootReal, join(rootReal, ".arbor"))) {
-      throw new Error("Unsafe symlink in .arbor memory directory");
-    }
-    const destDir = join(rootReal, ".arbor");
-    writeContainedFileUtf8(
-      rootReal,
-      destDir,
-      "memory.json",
-      `${JSON.stringify({ entries }, null, 2)}\n`,
-    );
-    writeContainedFileUtf8(
-      rootReal,
-      destDir,
-      "MEMORY.md",
-      renderMemoryMarkdown(entries),
-    );
-    void jsonFile;
-    void mdFile;
-  };
-
-  return {
-    list: readAll,
-    upsert: (input) => {
-      const now = new Date().toISOString();
-      const existing = readAll();
-      const id = input.id ?? `mem_${randomUUID().slice(0, 10)}`;
-      const prior = existing.find((e) => e.id === id);
-      const entry: ProjectMemoryEntryDto = {
-        id,
-        category: input.category,
-        title: input.title.trim() || "Untitled memory",
-        content: input.content.trim(),
-        createdAt: prior?.createdAt ?? now,
-        updatedAt: now,
-      };
-      const next = [...existing.filter((e) => e.id !== id), entry];
-      persist(next);
-      return entry;
-    },
-    remove: (id) => {
-      const next = readAll().filter((e) => e.id !== id);
-      persist(next);
-      return next;
-    },
-    renderMarkdown: () => renderMemoryMarkdown(readAll()),
-  };
 };
 
 /** One-click non-destructive migration of `.claude/`, `.cursor/`, and `.codex/`

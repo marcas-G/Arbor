@@ -9,10 +9,23 @@ import {
 import { Effect, Layer, Option } from "effect";
 import {
   BACKGROUND_PROCESS_DEFINITION,
+  LOAD_SKILL_DEFINITION,
   READ_ARTIFACT_DEFINITION,
 } from "./catalog-wave1c.js";
+import {
+  CODE_INTELLIGENCE_DEFINITION,
+  MEMORY_READ_DEFINITION,
+  MEMORY_WRITE_DEFINITION,
+} from "./catalog-wave3b.js";
 
-export { BACKGROUND_PROCESS_DEFINITION, READ_ARTIFACT_DEFINITION };
+export {
+  BACKGROUND_PROCESS_DEFINITION,
+  CODE_INTELLIGENCE_DEFINITION,
+  LOAD_SKILL_DEFINITION,
+  MEMORY_READ_DEFINITION,
+  MEMORY_WRITE_DEFINITION,
+  READ_ARTIFACT_DEFINITION,
+};
 
 /** P4 `01` §1, `08`; DID v1.25 EWB. Exact input/result schemas are
  * frozen contract for each tool version. */
@@ -354,36 +367,6 @@ const WEBSEARCH_RESULT_SCHEMA = JSON.stringify({
   },
 });
 
-const LOAD_SKILL_INPUT_SCHEMA = JSON.stringify({
-  type: "object",
-  required: ["skillId"],
-  additionalProperties: false,
-  properties: {
-    skillId: { type: "string", minLength: 1, maxLength: 128 },
-    includeReferences: { type: "boolean" },
-  },
-});
-
-const LOAD_SKILL_RESULT_SCHEMA = JSON.stringify({
-  type: "object",
-  required: [
-    "skillId",
-    "name",
-    "description",
-    "content",
-    "references",
-    "truncated",
-  ],
-  properties: {
-    skillId: { type: "string" },
-    name: { type: "string" },
-    description: { type: "string" },
-    content: { type: "string" },
-    references: { type: "array", items: { type: "string" } },
-    truncated: { type: "boolean" },
-  },
-});
-
 export const READ_DEFINITION: ToolDefinition = {
   name: "read",
   version: "2",
@@ -562,19 +545,6 @@ export const WEBSEARCH_DEFINITION: ToolDefinition = {
   source: "Builtin",
 };
 
-export const LOAD_SKILL_DEFINITION: ToolDefinition = {
-  name: "load_skill",
-  version: "1",
-  hash: "load_skill-v1-progressive-disclosure-readonly",
-  description:
-    "Load the full SKILL.md instructions and reference inventory for a discovered skill by skillId.",
-  inputSchemaJson: LOAD_SKILL_INPUT_SCHEMA,
-  resultSchemaJson: LOAD_SKILL_RESULT_SCHEMA,
-  capabilityMetadata: ["fs:read"],
-  sideEffectSemantics: "ReadOnly",
-  source: "Builtin",
-};
-
 export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   READ_DEFINITION,
   WRITE_DEFINITION,
@@ -592,6 +562,9 @@ export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   LOAD_SKILL_DEFINITION,
   READ_ARTIFACT_DEFINITION,
   BACKGROUND_PROCESS_DEFINITION,
+  CODE_INTELLIGENCE_DEFINITION,
+  MEMORY_READ_DEFINITION,
+  MEMORY_WRITE_DEFINITION,
 ];
 
 export const ToolDefinitionStoreLive: Layer.Layer<ToolDefinitionStore> =

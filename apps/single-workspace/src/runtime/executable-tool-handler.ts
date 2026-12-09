@@ -43,6 +43,10 @@ import {
   VerificationCommandEnvironmentError,
 } from "../sandbox/verification-command-environment.js";
 import {
+  makeVerificationCopyLeaseCache,
+  type VerificationCopyLeaseCache,
+} from "../sandbox/verification-copy-cache.js";
+import {
   ensureVerificationRuntimeParentDirectory,
   persistIndependentVerificationPreparationFailure,
   resolveVerificationRuntimeDirectory,
@@ -70,6 +74,7 @@ export const ExecutableToolHandlerLive = (
   qualificationProbe?: ExecutableToolHandlerQualificationProbe,
   sandboxAuthoritySource?: TrustedHostConfigurationSourceService,
   verificationRuntimeDirectory?: string,
+  verificationCopyCache?: VerificationCopyLeaseCache,
 ): Layer.Layer<
   ExecutableToolHandler,
   never,
@@ -120,6 +125,11 @@ export const ExecutableToolHandlerLive = (
       const blobs = yield* BlobStorePort;
       const currentHost = yield* CurrentSandboxAuthoritySnapshotPort;
       const boundary = yield* SandboxPolicyCandidateBoundaryReadPort;
+      const copyCache =
+        verificationCopyCache ?? makeVerificationCopyLeaseCache();
+      if (verificationCopyCache === undefined) {
+        yield* Effect.addFinalizer(() => copyCache.disposeAll());
+      }
       const materialize = (input: {
         readonly projectId: ProjectId;
         readonly workspaceId: WorkspaceId;
@@ -166,46 +176,55 @@ export const ExecutableToolHandlerLive = (
           blobs,
           runtimeDirectory,
         });
-        return ensureParent.pipe(
-          Effect.flatMap(() => preparation.prepareUnmanaged(input.executionId)),
-          Effect.flatMap((prepared) =>
-            materializeIndependentVerificationProcessPolicy({
-              prepared,
-              now: input.now,
-              blobs,
-            }).pipe(
-              Effect.flatMap((materialized) =>
-                materialized === undefined
-                  ? prepared
-                      .dispose()
-                      .pipe(
-                        Effect.flatMap(() =>
-                          Effect.fail(
-                            new VerificationCommandEnvironmentError(
-                              "PreparationFailed",
+        return copyCache
+          .acquire({
+            executionId: input.executionId,
+            now: input.now,
+            prepareFresh: () =>
+              ensureParent.pipe(
+                Effect.flatMap(() =>
+                  preparation.prepareUnmanaged(input.executionId),
+                ),
+              ),
+          })
+          .pipe(
+            Effect.flatMap(({ prepared }) =>
+              materializeIndependentVerificationProcessPolicy({
+                prepared,
+                now: input.now,
+                blobs,
+              }).pipe(
+                Effect.flatMap((materialized) =>
+                  materialized === undefined
+                    ? copyCache
+                        .release(input.executionId)
+                        .pipe(
+                          Effect.flatMap(() =>
+                            Effect.fail(
+                              new VerificationCommandEnvironmentError(
+                                "PreparationFailed",
+                              ),
                             ),
                           ),
-                        ),
-                      )
-                  : Effect.succeed({
-                      ...materialized,
-                      dispose: prepared.dispose(),
-                    }),
-              ),
-              Effect.catch((cause) =>
-                Effect.flatMap(prepared.dispose(), () => Effect.fail(cause)),
+                        )
+                    : Effect.succeed({
+                        ...materialized,
+                        // Reused across verification shell calls; disposed on settlement/shutdown.
+                        dispose: Effect.void,
+                      }),
+                ),
+                Effect.tapError(() => copyCache.release(input.executionId)),
               ),
             ),
-          ),
-          Effect.tapError((cause) =>
-            persistIndependentVerificationPreparationFailure(blobs, {
-              executionId: input.executionId,
-              failureCode: cause.code,
-              recordedAt: input.now,
-            }),
-          ),
-          Effect.orDie,
-        );
+            Effect.tapError((cause) =>
+              persistIndependentVerificationPreparationFailure(blobs, {
+                executionId: input.executionId,
+                failureCode: cause.code,
+                recordedAt: input.now,
+              }),
+            ),
+            Effect.orDie,
+          );
       };
       return ExecutableToolHandler.of(
         makeExecutableToolHandler(

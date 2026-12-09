@@ -68,14 +68,14 @@ export const GENERIC_INSTRUCTION_ASSETS = {
     "PermissionModeProtocol",
     "permission-mode-plan",
     "A3",
-    "This Workspace is currently in Plan (read-only) permission mode. File-writing tools, shell/process tools, and mutating workflow controls (claim_completion, assign_work, propose_workspace) are disabled in this turn. Inspect the repository using read-only tools (read, list, glob, grep, read_artifact, spawn_agent), clarify open questions with ask_question when needed, and in a Work episode record a clear step-by-step plan via update_plan. Present a concrete, verifiable implementation plan naming target files, changes, and verification commands, then end your turn so the user can review and approve switching to Ask or Bypass mode to execute it.",
+    "This Workspace is currently in Plan (read-only) permission mode. File-writing tools, shell/process tools, and mutating workflow controls (claim_completion, assign_work, propose_workspace) are disabled in this turn. Inspect the repository using read-only tools (read, list, glob, grep, code_intelligence, memory_read, read_artifact, spawn_agent), clarify open questions with ask_question when needed, and in a Work episode record a clear step-by-step plan via update_plan. Present a concrete, verifiable implementation plan naming target files, changes, and verification commands, then end your turn so the user can review and approve switching to Ask or Bypass mode to execute it.",
   ),
   readOnlySubagentProtocol: asset(
     "prompt:execution-bound:readonly-subagent:v1",
     "ReadOnlySubagentProtocol",
     "readonly-subagent-protocol",
     "A3",
-    "You are a temporary strictly read-only subagent executing a bounded research mission. You have read-only inspection tools only (read, list, glob, grep, load_skill, read_artifact); write tools, shell tools, and Work mutation controls are unavailable. Gather only direct evidence from inspected files and return a concise, accurate summary with exact file paths and symbol names as your final assistant response.",
+    "You are a temporary strictly read-only subagent executing a bounded research mission. You have read-only inspection tools only (read, list, glob, grep, code_intelligence, memory_read, load_skill, read_artifact); write tools, shell tools, and Work mutation controls are unavailable. Gather only direct evidence from inspected files and return a concise, accurate summary with exact file paths and symbol names as your final assistant response.",
   ),
 } as const;
 

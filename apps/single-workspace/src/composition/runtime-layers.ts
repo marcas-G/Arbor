@@ -90,6 +90,7 @@ import {
   SandboxAuthoritySnapshot,
   sandboxIssuerSnapshotOf,
 } from "../sandbox/sandbox-authority-bundle.js";
+import { makeVerificationCopyLeaseCache } from "../sandbox/verification-copy-cache.js";
 import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materializer.js";
 import { makeWorkspaceSandboxPolicyBindingService } from "../sandbox/workspace-sandbox-policy-binding.js";
 import { FinOpsBudgetReadPortLive } from "../settings/finops-budget-read.js";
@@ -391,12 +392,14 @@ export const assembleDaemonAndTransportLayers = (params: {
     ControlActionAuthorizerLive,
     Layer.mergeAll(repos as never, infra as never, registry),
   );
+  const verificationCopyCache = makeVerificationCopyLeaseCache();
   const executableInvocation = Layer.provide(
     ExecutableToolHandlerLive(
       governance,
       config.executableToolQualificationProbe,
       config.trustedHostConfigurationSource,
       resolveVerificationRuntimeDirectory(primaryDatabaseFilename),
+      verificationCopyCache,
     ),
     Layer.mergeAll(
       toolRuntime,
@@ -546,20 +549,23 @@ export const assembleDaemonAndTransportLayers = (params: {
             onActionFinished: publishConversationToolFinished,
             onExecutionSettled: ({ execution, settlement }) =>
               Effect.runPromise(
-                runLifecycleHookForWorkspace({
-                  runtime: hooksRuntime,
-                  tx,
-                  workspaces: workspaceRepo,
-                  workspaceId: execution.workspaceId,
-                  payload: {
-                    event: "OnStop",
-                    workspaceId: String(execution.workspaceId),
-                    metadata: {
-                      executionId: String(execution.executionId),
-                      settlement: settlement._tag,
+                Effect.all([
+                  verificationCopyCache.release(execution.executionId),
+                  runLifecycleHookForWorkspace({
+                    runtime: hooksRuntime,
+                    tx,
+                    workspaces: workspaceRepo,
+                    workspaceId: execution.workspaceId,
+                    payload: {
+                      event: "OnStop",
+                      workspaceId: String(execution.workspaceId),
+                      metadata: {
+                        executionId: String(execution.executionId),
+                        settlement: settlement._tag,
+                      },
                     },
-                  },
-                }).pipe(Effect.asVoid),
+                  }),
+                ]).pipe(Effect.asVoid),
               ),
             recordReconciliationEscalation: reconciliationEscalationRecorder,
           },
@@ -683,10 +689,14 @@ export const assembleDaemonAndTransportLayers = (params: {
             ),
           );
         yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            subagentRunnerRef.run = undefined;
-            mcpToolBridge.dispose();
-          }),
+          verificationCopyCache.disposeAll().pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                subagentRunnerRef.run = undefined;
+                mcpToolBridge.dispose();
+              }),
+            ),
+          ),
         );
       }),
     ),

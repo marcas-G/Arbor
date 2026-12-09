@@ -62,6 +62,21 @@ describe("Wave 2B TurnProfileResolver", () => {
             capabilityMetadata: ["fs:read"],
           },
           {
+            name: "code_intelligence",
+            sideEffectSemantics: "ReadOnly" as const,
+            capabilityMetadata: ["fs:read"],
+          },
+          {
+            name: "memory_read",
+            sideEffectSemantics: "ReadOnly" as const,
+            capabilityMetadata: ["fs:read"],
+          },
+          {
+            name: "memory_write",
+            sideEffectSemantics: "Idempotent" as const,
+            capabilityMetadata: ["fs:write"],
+          },
+          {
             name: "fetch",
             sideEffectSemantics: "ReadOnly" as const,
             capabilityMetadata: ["net:read"],
@@ -175,6 +190,8 @@ describe("Wave 2B TurnProfileResolver", () => {
           "grep",
           "load_skill",
           "read_artifact",
+          "code_intelligence",
+          "memory_read",
         ]);
         expect(subagentProfile.controlTools).toEqual([]);
 
@@ -204,6 +221,8 @@ describe("Wave 2B TurnProfileResolver", () => {
           "grep",
           "load_skill",
           "read_artifact",
+          "code_intelligence",
+          "memory_read",
           "fetch",
           "websearch",
         ]);

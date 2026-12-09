@@ -61,6 +61,49 @@ const BACKGROUND_PROCESS_RESULT_SCHEMA = JSON.stringify({
   },
 });
 
+export const LOAD_SKILL_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["skillId"],
+  additionalProperties: false,
+  properties: {
+    skillId: { type: "string", minLength: 1, maxLength: 128 },
+    includeReferences: { type: "boolean" },
+  },
+});
+
+export const LOAD_SKILL_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: [
+    "skillId",
+    "name",
+    "description",
+    "content",
+    "references",
+    "truncated",
+  ],
+  properties: {
+    skillId: { type: "string" },
+    name: { type: "string" },
+    description: { type: "string" },
+    content: { type: "string" },
+    references: { type: "array", items: { type: "string" } },
+    truncated: { type: "boolean" },
+  },
+});
+
+export const LOAD_SKILL_DEFINITION: ToolDefinition = {
+  name: "load_skill",
+  version: "1",
+  hash: "load_skill-v1-progressive-disclosure-readonly",
+  description:
+    "Load the full SKILL.md instructions and reference inventory for a discovered skill by skillId.",
+  inputSchemaJson: LOAD_SKILL_INPUT_SCHEMA,
+  resultSchemaJson: LOAD_SKILL_RESULT_SCHEMA,
+  capabilityMetadata: ["fs:read"],
+  sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};
+
 export const READ_ARTIFACT_DEFINITION: ToolDefinition = {
   name: "read_artifact",
   version: "1",

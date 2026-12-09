@@ -60,6 +60,7 @@ import {
 const filesystemToolNames =
   process.platform === "linux"
     ? [
+        "code_intelligence",
         "delete",
         "edit",
         "fetch",
@@ -67,6 +68,8 @@ const filesystemToolNames =
         "grep",
         "list",
         "load_skill",
+        "memory_read",
+        "memory_write",
         "move",
         "multi_edit",
         "patch",
@@ -75,11 +78,14 @@ const filesystemToolNames =
         "write",
       ]
     : [
+        "code_intelligence",
         "delete",
         "edit",
         "fetch",
         "list",
         "load_skill",
+        "memory_read",
+        "memory_write",
         "move",
         "patch",
         "read",
@@ -297,6 +303,7 @@ describe("compiler emits real tool metadata (CI-6)", () => {
     );
     expect(Object.keys(byName).sort()).toEqual([
       "background_process",
+      "code_intelligence",
       "delete",
       "edit",
       "fetch",
@@ -304,6 +311,8 @@ describe("compiler emits real tool metadata (CI-6)", () => {
       "grep",
       "list",
       "load_skill",
+      "memory_read",
+      "memory_write",
       "move",
       "multi_edit",
       "patch",
