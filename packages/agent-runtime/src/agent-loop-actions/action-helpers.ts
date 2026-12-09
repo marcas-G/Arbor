@@ -1,6 +1,7 @@
 import { providerTurnInferenceId } from "@arbor/domain";
 import type {
   AgentLoopStepActionRecord,
+  AgentLoopStepFence,
   AgentLoopStepRecord,
   BoundedObservation,
 } from "@arbor/ports";
@@ -11,6 +12,76 @@ import { classifyToolRoute } from "../control.js";
 import type { AgentLoopActionPhaseError } from "./errors.js";
 import type { makeActionLedger } from "./ledger.js";
 import type { AgentLoopActionDependencies } from "./types.js";
+
+export const resolveOrCreatePendingSkippedAction = (
+  dependencies: AgentLoopActionDependencies,
+  stepIdentity: AgentLoopStepRecord["identity"],
+  existingStepActions: ReadonlyArray<AgentLoopStepActionRecord>,
+  skippedIndex: number,
+  loopStepFence: AgentLoopStepFence,
+) =>
+  Effect.gen(function* () {
+    const existingSkipped = existingStepActions.find(
+      (candidate) => candidate.actionIndex === skippedIndex,
+    );
+    if (existingSkipped !== undefined && existingSkipped.state !== "Pending") {
+      return undefined;
+    }
+    const {
+      input,
+      preparedTurn,
+      decodedOutput,
+      loopSteps,
+      controlRegistry,
+      now,
+    } = dependencies;
+    if (loopSteps === undefined) return undefined;
+    const skippedInvocation = decodedOutput.toolInvocations[skippedIndex];
+    if (skippedInvocation === undefined) return undefined;
+    const skippedClassification = classifyToolRoute(
+      preparedTurn.toolRoutes,
+      controlRegistry,
+      skippedInvocation.toolName,
+    );
+    if (
+      skippedClassification._tag === "Invalid" &&
+      skippedClassification.reason !== "UnknownTool"
+    ) {
+      return undefined;
+    }
+    const skippedRoute =
+      skippedClassification._tag === "Stale"
+        ? ({ _tag: skippedClassification.route } as const)
+        : skippedClassification._tag === "Invalid"
+          ? ({ _tag: "Control" } as const)
+          : skippedClassification;
+    const pending =
+      existingSkipped ??
+      (yield* loopSteps.createAction(
+        {
+          identity: stepIdentity,
+          actionIndex: skippedIndex,
+          logicalActionId: `lac_${sha256Hex(
+            JSON.stringify({
+              executionId: input.execution.executionId,
+              providerTurnId: preparedTurn.manifest.providerTurnId,
+              callRef: skippedInvocation.callRef,
+              routeKind: skippedRoute._tag,
+              actionKind: skippedInvocation.toolName,
+            }),
+          )}`,
+          callRef: skippedInvocation.callRef,
+          routeKind: skippedRoute._tag,
+          actionKind: skippedInvocation.toolName,
+          inputHash: sha256Hex(skippedInvocation.argumentsJson),
+          state: "Pending",
+          revision: 0,
+          updatedAt: yield* now(),
+        },
+        loopStepFence,
+      ));
+    return { skippedInvocation, skippedRoute, pending };
+  });
 
 export const ensureLoopStepAction = (
   dependencies: AgentLoopActionDependencies,
@@ -133,17 +204,8 @@ export const markDecisionStaleAndPrepareSuccessor = (
   >["appendTerminalResult"],
 ): Effect.Effect<void, AgentLoopActionPhaseError> =>
   Effect.gen(function* () {
-    const {
-      input,
-      preparedTurn,
-      decodedOutput,
-      turn,
-      loopSteps,
-      loopStepFence,
-      tx,
-      controlRegistry,
-      now,
-    } = dependencies;
+    const { input, decodedOutput, turn, loopSteps, loopStepFence, tx, now } =
+      dependencies;
     if (
       loopAction === undefined ||
       currentLoopStep === undefined ||
@@ -194,53 +256,23 @@ export const markDecisionStaleAndPrepareSuccessor = (
           },
           loopStepFence,
         );
+        const existingStepActions = yield* loopSteps.listActions(
+          staleStep.identity,
+        );
         for (
           let skippedIndex = actionIndex + 1;
           skippedIndex < decodedOutput.toolInvocations.length;
           skippedIndex += 1
         ) {
-          const skippedInvocation = decodedOutput.toolInvocations[skippedIndex];
-          if (skippedInvocation === undefined) continue;
-          const skippedClassification = classifyToolRoute(
-            preparedTurn.toolRoutes,
-            controlRegistry,
-            skippedInvocation.toolName,
-          );
-          if (
-            skippedClassification._tag === "Invalid" &&
-            skippedClassification.reason !== "UnknownTool"
-          ) {
-            continue;
-          }
-          const skippedRoute =
-            skippedClassification._tag === "Stale"
-              ? ({ _tag: skippedClassification.route } as const)
-              : skippedClassification._tag === "Invalid"
-                ? ({ _tag: "Control" } as const)
-                : skippedClassification;
-          const pending = yield* loopSteps.createAction(
-            {
-              identity: staleStep.identity,
-              actionIndex: skippedIndex,
-              logicalActionId: `lac_${sha256Hex(
-                JSON.stringify({
-                  executionId: input.execution.executionId,
-                  providerTurnId: preparedTurn.manifest.providerTurnId,
-                  callRef: skippedInvocation.callRef,
-                  routeKind: skippedRoute._tag,
-                  actionKind: skippedInvocation.toolName,
-                }),
-              )}`,
-              callRef: skippedInvocation.callRef,
-              routeKind: skippedRoute._tag,
-              actionKind: skippedInvocation.toolName,
-              inputHash: sha256Hex(skippedInvocation.argumentsJson),
-              state: "Pending",
-              revision: 0,
-              updatedAt: yield* now(),
-            },
+          const resolved = yield* resolveOrCreatePendingSkippedAction(
+            dependencies,
+            staleStep.identity,
+            existingStepActions,
+            skippedIndex,
             loopStepFence,
           );
+          if (resolved === undefined) continue;
+          const { skippedInvocation, skippedRoute, pending } = resolved;
           const skippedStaleResult = yield* appendTerminalResult(
             skippedInvocation,
             skippedRoute,

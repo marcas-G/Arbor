@@ -14,7 +14,7 @@ import type {
 } from "@arbor/ports";
 import { sha256Hex } from "@arbor/ports";
 import { Effect, Option } from "effect";
-import { classifyToolRoute } from "../control.js";
+import { resolveOrCreatePendingSkippedAction } from "./action-helpers.js";
 import type { ActionLedgerError } from "./errors.js";
 import type { AgentLoopActionDependencies } from "./types.js";
 
@@ -44,7 +44,6 @@ export const makeActionLedger = (
     loopStepFence,
     tx,
     sessions,
-    controlRegistry,
     recoverExactNotAdmittedAction,
     failure,
     now,
@@ -344,54 +343,23 @@ export const makeActionLedger = (
             },
             loopStepFence,
           );
+          const existingStepActions = yield* loopSteps.listActions(
+            actionsStep.identity,
+          );
           for (
             let skippedIndex = actionIndex + 1;
             skippedIndex < decodedOutput.toolInvocations.length;
             skippedIndex += 1
           ) {
-            const skippedInvocation =
-              decodedOutput.toolInvocations[skippedIndex];
-            if (skippedInvocation === undefined) continue;
-            const skippedClassification = classifyToolRoute(
-              preparedTurn.toolRoutes,
-              controlRegistry,
-              skippedInvocation.toolName,
-            );
-            if (
-              skippedClassification._tag === "Invalid" &&
-              skippedClassification.reason !== "UnknownTool"
-            ) {
-              continue;
-            }
-            const skippedRoute =
-              skippedClassification._tag === "Stale"
-                ? ({ _tag: skippedClassification.route } as const)
-                : skippedClassification._tag === "Invalid"
-                  ? ({ _tag: "Control" } as const)
-                  : skippedClassification;
-            const pending = yield* loopSteps.createAction(
-              {
-                identity: actionsStep.identity,
-                actionIndex: skippedIndex,
-                logicalActionId: `lac_${sha256Hex(
-                  JSON.stringify({
-                    executionId: input.execution.executionId,
-                    providerTurnId: preparedTurn.manifest.providerTurnId,
-                    callRef: skippedInvocation.callRef,
-                    routeKind: skippedRoute._tag,
-                    actionKind: skippedInvocation.toolName,
-                  }),
-                )}`,
-                callRef: skippedInvocation.callRef,
-                routeKind: skippedRoute._tag,
-                actionKind: skippedInvocation.toolName,
-                inputHash: sha256Hex(skippedInvocation.argumentsJson),
-                state: "Pending",
-                revision: 0,
-                updatedAt: yield* now(),
-              },
+            const resolved = yield* resolveOrCreatePendingSkippedAction(
+              dependencies,
+              actionsStep.identity,
+              existingStepActions,
+              skippedIndex,
               loopStepFence,
             );
+            if (resolved === undefined) continue;
+            const { skippedInvocation, skippedRoute, pending } = resolved;
             const skippedResult = yield* appendTerminalResult(
               skippedInvocation,
               skippedRoute,

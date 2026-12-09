@@ -114,11 +114,13 @@ export const canBatchParallelActions = (
   dependencies.qualificationProbe === undefined &&
   dependencies.recoverExactNotAdmittedAction === undefined;
 
-export const findParallelReadOnlyExecutableEnd = (
+const scanContiguousTools = (
   dependencies: AgentLoopActionDependencies,
   startIndex: number,
+  matches: (routeTag: string, toolName: string) => boolean,
 ): number => {
   const invocations = dependencies.decodedOutput.toolInvocations;
+  const seenKeys = new Set<string>();
   let end = startIndex;
   while (end < invocations.length) {
     const invocation = invocations[end];
@@ -128,41 +130,37 @@ export const findParallelReadOnlyExecutableEnd = (
       dependencies.controlRegistry,
       invocation.toolName,
     );
-    if (
-      classification._tag !== "Executable" ||
-      !PARALLEL_SAFE_READ_ONLY_TOOLS.has(invocation.toolName)
-    ) {
-      break;
+    if (!matches(classification._tag, invocation.toolName)) break;
+    const key = `${invocation.toolName}\0${invocation.argumentsJson}`;
+    if (classification._tag === "Executable") {
+      if (seenKeys.has(key)) break;
+      seenKeys.add(key);
     }
     end += 1;
   }
   return end;
 };
 
+export const findParallelReadOnlyExecutableEnd = (
+  dependencies: AgentLoopActionDependencies,
+  startIndex: number,
+): number =>
+  scanContiguousTools(
+    dependencies,
+    startIndex,
+    (tag, name) =>
+      tag === "Executable" && PARALLEL_SAFE_READ_ONLY_TOOLS.has(name),
+  );
+
 export const findParallelSpawnAgentEnd = (
   dependencies: AgentLoopActionDependencies,
   startIndex: number,
-): number => {
-  const invocations = dependencies.decodedOutput.toolInvocations;
-  let end = startIndex;
-  while (end < invocations.length) {
-    const invocation = invocations[end];
-    if (invocation === undefined) break;
-    const classification = classifyToolRoute(
-      dependencies.preparedTurn.toolRoutes,
-      dependencies.controlRegistry,
-      invocation.toolName,
-    );
-    if (
-      classification._tag !== "Control" ||
-      invocation.toolName !== "spawn_agent"
-    ) {
-      break;
-    }
-    end += 1;
-  }
-  return end;
-};
+): number =>
+  scanContiguousTools(
+    dependencies,
+    startIndex,
+    (tag, name) => tag === "Control" && name === "spawn_agent",
+  );
 
 export const executeParallelReadOnlyExecutableBatch = (
   dependencies: AgentLoopActionDependencies,
