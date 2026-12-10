@@ -422,4 +422,97 @@ describe("native POSIX sandbox policy plans", () => {
       });
     },
   );
+
+  it.skipIf(process.platform !== "linux")(
+    "omits --unshare-net in Enabled mode, passes through host proxy env, and mounts only SSH_AUTH_SOCK and read-only known_hosts",
+    () => {
+      const root = makeRoot();
+      writeFileSync(join(root, "bin", "tool"), "#!/bin/sh\nexit 0\n");
+      const fakeHome = mkdtempSync(join(tmpdir(), "arbor-ssh-home-"));
+      roots.push(fakeHome);
+      mkdirSync(join(fakeHome, ".ssh"), { mode: 0o700 });
+      const knownHosts = join(fakeHome, ".ssh", "known_hosts");
+      const privateKey = join(fakeHome, ".ssh", "id_ed25519");
+      writeFileSync(knownHosts, "github.com ssh-ed25519 AAAA\n");
+      writeFileSync(privateKey, "PRIVATE-KEY-MUST-NOT-MOUNT\n");
+      const sshSock = join(fakeHome, "agent.sock");
+      createUnixSocketInode(sshSock);
+
+      const base = policyFor(root);
+      const enabledPolicy = {
+        ...base,
+        kind: "OsEnforcedProcessPolicyV2" as const,
+        networkPolicy: {
+          version: 1 as const,
+          mode: "Enabled" as const,
+          destinations: [],
+        },
+        networkBrokerControls: networkBrokerControlsV2ForMode("Enabled"),
+      };
+      const plan = buildBwrapPlan({
+        policy: enabledPolicy,
+        handle: handleFor(root),
+        executable: join(root, "bin", "tool"),
+        args: [],
+        cwd: { mount: "workspace", path: "work" },
+        ambientEnvironment: {
+          HOME: fakeHome,
+          SSH_AUTH_SOCK: sshSock,
+          HTTPS_PROXY: "http://proxy.corp.local:8080",
+          no_proxy: "localhost,127.0.0.1",
+          SECRET_API_KEY: "must-not-leak",
+        },
+      });
+      expect(plan._tag).toBe("Ready");
+      if (plan._tag === "Ready") {
+        expect(plan.argv).not.toContain("--unshare-net");
+        expect(plan.argv).toContain("--unshare-user");
+        expect(plan.argv).toContain("--unshare-pid");
+        expect(plan.argv).toContain("--unshare-ipc");
+        expect(plan.argv).toContain("--unshare-uts");
+        expect(plan.argv).toContain("/run/arbor-ssh-agent.sock");
+        expect(plan.argv).toContain("/tmp/.ssh/known_hosts");
+        expect(plan.argv).not.toContain(privateKey);
+        expect(plan.argv).not.toContain(join(fakeHome, ".ssh"));
+        expect(plan.argv).not.toContain(
+          "/arbor/runtime/network-proxy-helper.mjs",
+        );
+        expect(plan.env.SSH_AUTH_SOCK).toBe("/run/arbor-ssh-agent.sock");
+        expect(plan.env.HTTPS_PROXY).toBe("http://proxy.corp.local:8080");
+        expect(plan.env.no_proxy).toBe("localhost,127.0.0.1");
+        expect(plan.env.SECRET_API_KEY).toBeUndefined();
+      }
+
+      // Disabled mode must still pass --unshare-net and never mount SSH or host proxy env.
+      const disabledPlan = buildBwrapPlan({
+        policy: {
+          ...base,
+          kind: "OsEnforcedProcessPolicyV2" as const,
+          networkPolicy: {
+            version: 1 as const,
+            mode: "Disabled" as const,
+            destinations: [],
+          },
+          networkBrokerControls: networkBrokerControlsV2ForMode("Disabled"),
+        },
+        handle: handleFor(root),
+        executable: join(root, "bin", "tool"),
+        args: [],
+        cwd: { mount: "workspace", path: "work" },
+        ambientEnvironment: {
+          HOME: fakeHome,
+          SSH_AUTH_SOCK: sshSock,
+          HTTPS_PROXY: "http://proxy.corp.local:8080",
+        },
+      });
+      expect(disabledPlan._tag).toBe("Ready");
+      if (disabledPlan._tag === "Ready") {
+        expect(disabledPlan.argv).toContain("--unshare-net");
+        expect(disabledPlan.argv).not.toContain("/run/arbor-ssh-agent.sock");
+        expect(disabledPlan.argv).not.toContain("/tmp/.ssh/known_hosts");
+        expect(disabledPlan.env.SSH_AUTH_SOCK).toBeUndefined();
+        expect(disabledPlan.env.HTTPS_PROXY).toBeUndefined();
+      }
+    },
+  );
 });

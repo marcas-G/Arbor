@@ -55,29 +55,31 @@ const roles = [
   "systemctl",
   "systemd-run",
 ] as const;
-const baseCases = [
+const coreCases = [
   "artifact-drift",
   "cancel-before-spawn",
   "cancel-running-tree",
-  "dns-mixed-denied",
-  "dns-rebinding",
   "env-secret-absent",
+  "file-outside-denied",
   "file-ro",
   "file-rw",
-  "file-outside-denied",
-  "host-loopback-denied",
   "namespace-escape-denied",
   "output-bound",
-  "private-target-denied",
   "process-limit",
-  "public-https",
-  "raw-network-denied",
   "readonly-sharing",
   "resource-cpu",
   "resource-memory",
   "same-namespace-tcp",
   "socket-outside-denied",
   "timeout-tree",
+] as const;
+
+const isolatedNetworkCases = [
+  "dns-mixed-denied",
+  "dns-rebinding",
+  "host-loopback-denied",
+  "private-target-denied",
+  "raw-network-denied",
 ] as const;
 
 const exactKeys = (
@@ -98,19 +100,27 @@ const sorted = (values: ReadonlyArray<string>): boolean =>
       (prior !== undefined && compareUtf8BytesV1(prior, value) < 0)
     );
   });
-const expectedCases = (
+export const expectedSandboxLinuxQualificationCasesV2 = (
   mode: SandboxLinuxQualificationNetworkModeV2,
-): ReadonlyArray<string> =>
-  [
-    ...baseCases,
-    ...(mode === "Restricted" ? ["restricted-allow", "restricted-deny"] : []),
-  ]
-    .map((caseId) =>
-      mode === "Disabled" && caseId === "public-https"
-        ? "disabled-egress-denied"
-        : caseId,
-    )
-    .sort(compareUtf8BytesV1);
+): ReadonlyArray<string> => {
+  if (mode === "Enabled") {
+    return [...coreCases, "host-network-tcp"].sort(compareUtf8BytesV1);
+  }
+  if (mode === "Disabled") {
+    return [
+      ...coreCases,
+      ...isolatedNetworkCases,
+      "disabled-egress-denied",
+    ].sort(compareUtf8BytesV1);
+  }
+  return [
+    ...coreCases,
+    ...isolatedNetworkCases,
+    "public-https",
+    "restricted-allow",
+    "restricted-deny",
+  ].sort(compareUtf8BytesV1);
+};
 
 const encodeLimits = (limits: SandboxPolicyLimitsV1): string =>
   `{"wallTimeMs":${limits.wallTimeMs},"stdoutBytes":${limits.stdoutBytes},"stderrBytes":${limits.stderrBytes},"processCount":${limits.processCount},"memoryBytes":${limits.memoryBytes},"cpuTimeMs":${limits.cpuTimeMs}}`;
@@ -242,7 +252,7 @@ export const decodeSandboxLinuxQualificationManifestV2 = (
     !sorted(artifactValues.map((artifact) => artifact.role)) ||
     !sorted(caseValues.map((testCase) => testCase.caseId)) ||
     caseValues.map((testCase) => testCase.caseId).join("\0") !==
-      expectedCases(value.networkMode).join("\0")
+      expectedSandboxLinuxQualificationCasesV2(value.networkMode).join("\0")
   )
     return undefined;
   const manifest: SandboxLinuxQualificationManifestV2 = {

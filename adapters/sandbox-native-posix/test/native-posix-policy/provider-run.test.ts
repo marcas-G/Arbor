@@ -275,7 +275,11 @@ describe("native POSIX sandbox policy plans", () => {
       provider.run({
         policy: {
           ...policyFor(root),
-          networkPolicy: { version: 1, mode: "Enabled", destinations: [] },
+          networkPolicy: {
+            version: 1,
+            mode: "Restricted",
+            destinations: ["https://example.com"],
+          },
         },
         handle: handleFor(root),
         executable: "bash",
@@ -313,7 +317,11 @@ describe("native POSIX sandbox policy plans", () => {
       provider.run({
         policy: {
           ...base,
-          networkPolicy: { version: 1, mode: "Enabled", destinations: [] },
+          networkPolicy: {
+            version: 1,
+            mode: "Restricted",
+            destinations: ["https://github.com"],
+          },
         },
         handle: handleFor(root),
         executable: "git",
@@ -328,5 +336,58 @@ describe("native POSIX sandbox policy plans", () => {
       executable: "git",
       args: ["fetch", "origin"],
     });
+  });
+
+  it("does not invoke networkBrokerFactory for Enabled host-network mode", async () => {
+    const root = makeRoot();
+    const base = policyFor(root);
+    const networkBrokerFactory = vi.fn();
+    let seenUnshareNet: boolean | undefined;
+    const provider = makeNativePosixSandboxProcessPort({
+      platform: "linux",
+      linuxProbe: async () => ({
+        providerId: "linux-bwrap",
+        providerVersion: base.providerVersion,
+        capabilityRevision: base.capabilityRevision,
+        probeEvidenceRef: "sha256:qualified",
+        enforcementRuleSetDigest: base.enforcementRuleSetDigest,
+        qualificationEvidenceRef: base.qualificationEvidenceRef,
+        status: "Supported",
+        boundary: "OsEnforced",
+        profiles: ["WorkspaceWrite"],
+        networkModes: ["Enabled"],
+        failureCode: null,
+        prerequisites: {},
+      }),
+      networkBrokerFactory,
+      execute: async (plan) => {
+        seenUnshareNet = plan.argv.includes("--unshare-net");
+        return {
+          _tag: "Completed",
+          exitCode: 0,
+          stdout: "host-net-ok",
+          stderr: "",
+          timedOut: false,
+          truncated: false,
+        };
+      },
+    });
+    const outcome = await Effect.runPromise(
+      provider.run({
+        policy: {
+          ...base,
+          networkPolicy: { version: 1, mode: "Enabled", destinations: [] },
+        },
+        handle: handleFor(root),
+        executable: "bash",
+        args: ["-c", "true"],
+        cwd: { mount: "workspace", path: "work" },
+        timeoutMs: 5000,
+        ambientEnvironment: {},
+      }),
+    );
+    expect(networkBrokerFactory).not.toHaveBeenCalled();
+    expect(seenUnshareNet).toBe(false);
+    expect(outcome).toMatchObject({ _tag: "Completed", exitCode: 0 });
   });
 });

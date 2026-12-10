@@ -225,12 +225,14 @@ export type ExecutionEpisodeBinding =
 **严禁在显式上下文存在时静默回退 `~/.local/share`、`./arbor.config.json` 或 `/tmp`。**
 
 ### 5.2 `linux-bwrap` 隔离执行契约
-- 使用 `systemd-run --user --scope`（限制 `MemoryMax`、`MemorySwapMax=0`、`OOMPolicy=kill`、CPU 配额及整组进程信号回收）包裹 `bwrap --unshare-all`（含 `--unshare-net`、`--die-with-parent`、只读 `/proc`）。
+- 使用 `systemd-run --user --scope`（限制 `MemoryMax`、`MemorySwapMax=0`、`OOMPolicy=kill`、CPU 配额及整组进程信号回收）包裹 `bwrap`（`--unshare-user`、`--unshare-pid`、`--unshare-ipc`、`--unshare-uts`、`--disable-userns`、`--cap-drop ALL`、`--die-with-parent`、只读 `/proc`）：
+  - `Disabled` 与 `Restricted` 追加 `--unshare-net` 隔离网络命名空间；
+  - `Enabled`（默认）不传 `--unshare-net`，直接共享宿主机网络命名空间（只读挂载 `/etc/resolv.conf` 与 `/etc/nsswitch.conf`，透传宿主代理环境变量），并在宿主存在有效 `SSH_AUTH_SOCK` Unix 套接字与 `~/.ssh/known_hosts` 普通文件时仅显式只读挂载该套接字至 `/run/arbor-ssh-agent.sock` 与 `known_hosts` 至 `$HOME/.ssh/known_hosts`（严禁挂载 `~/.ssh/id_*` 私钥），其余文件系统、PID、IPC、UTS、userns、能力集与 seccomp 隔离保持不变。
 - 挂载校验拦截共享只读目录中的任何宿主机 `S_IFSOCK`；`libseccomp` 过滤器禁止嵌套命名空间逃逸与外部抽象套接字，同时**放行沙箱私有 tmpfs（`/tmp`、`/run`）内的路径型 `AF_UNIX` 套接字及同命名空间 loopback TCP**。
 - 停止执行（`StopExecution` 或 fiber 取消）必须等待整个 systemd 单元进程组与关联网络代理句柄完全退出后方可返回结算。
 
 ### 5.3 `network-proxy-broker-v2` 与 `workspace-preview-gateway`
-- **出站代理 V2**：每工作区/执行通过受控 Unix socket 桥接宿主 `network-proxy-broker-v2`，支持客户端端到端 TLS 验证下的 IPv4/IPv6 公网 `:443` CONNECT、公开软件源 `:80` HTTP、宿主侧接入上游代理（凭据不进沙箱）以及非 MITM 宿主侧 Git Smart HTTP→HTTPS 代理（`git-proxy.sock`，沙箱内通过 `127.0.0.1:3129` 与 `url.insteadOf` 透明改写，仅放行标准 Git Smart HTTP 路由并于宿主 TLS 出站请求头注入 `Authorization: Basic`，明文凭据永不进入沙箱；阻断全部 RFC1918/回环/链路本地/元数据地址及宿主机 `$HOME/.ssh`）。**退役旧版 V0 `network-socket-broker`、V1 `pref64-discovery` / `network-tls-authority` 及旧 `git-cred.sock` / `git-credential-helper.mjs`。**
+- **出站代理 V2（`Restricted` 模式）**：在 `Restricted` 白名单模式下，每工作区/执行通过受控 Unix socket 桥接宿主 `network-proxy-broker-v2`，支持客户端端到端 TLS 验证下的 IPv4/IPv6 公网 `:443` CONNECT、公开软件源 `:80` HTTP、宿主侧接入上游代理（凭据不进沙箱）以及非 MITM 宿主侧 Git Smart HTTP→HTTPS 代理（`git-proxy.sock`，沙箱内通过 `127.0.0.1:3129` 与 `url.insteadOf` 透明改写，仅放行标准 Git Smart HTTP 路由并于宿主 TLS 出站请求头注入 `Authorization: Basic`，明文凭据永不进入沙箱；阻断全部 RFC1918/回环/链路本地/元数据地址及宿主机 `$HOME/.ssh`）。`Enabled` 模式直接共享宿主机网络，不再强制启动 `network-proxy-broker-v2`。**退役旧版 V0 `network-socket-broker`、V1 `pref64-discovery` / `network-tls-authority` 及旧 `git-cred.sock` / `git-credential-helper.mjs`。**
 - **本机开发预览网关**：仅转发用户显式开启的当前工作区内部端口至宿主机 `127.0.0.1:<ephemeralPort>`（独立隔离 Origin，严禁 `0.0.0.0`），支持 HTTP 与 HMR WebSocket，剥离控制面 Cookie/Authorization，随停止/撤权/退出同步关闭。
 
 ---

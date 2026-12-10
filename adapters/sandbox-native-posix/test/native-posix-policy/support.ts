@@ -86,7 +86,7 @@ export const qualifiedLinuxProvider = (
       status: "Supported",
       boundary: "OsEnforced",
       profiles: ["WorkspaceWrite"],
-      networkModes: ["Disabled", "Enabled"],
+      networkModes: ["Disabled", "Restricted", "Enabled"],
       failureCode: null,
       prerequisites: {},
     }),

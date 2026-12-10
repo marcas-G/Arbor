@@ -77,7 +77,7 @@
    - 每个创建的 `Child Workspace` 均分配位于 `${ARBOR_DATA_DIR}/workspaces/<workspaceId>/` 下的**独立受控工作目录**，绝不在运行期直接挂载并改写父工作区的实时工作树：
      - **Git 仓库项目（标准路径）**：基于父工作区派发时刻的基准提交/快照创建受管 **`git worktree`**（独立分支 `arbor/<workspaceId>`）；
      - **非 Git 普通目录项目**：基于父工作区基准状态创建**受控快照副本**（排除其他工作区运行时目录与敏感宿主套接字）。
-   - 子工作区的 Linux `bwrap` 沙箱仅挂载其自身隔离根目录作为 `/workspace`，拥有独立的私有 tmpfs（`/tmp`、`/run`）与独立网络命名空间（`--unshare-net`）。子工作区内自由安装依赖、编译构建、启停本地测试端口均与父工作区及兄弟工作区 100% 物理隔离。
+   - 子工作区的 Linux `bwrap` 沙箱仅挂载其自身隔离根目录作为 `/workspace`，拥有独立的私有 tmpfs（`/tmp`、`/run`）及完整的 user/PID/IPC/UTS/能力集隔离；网络隔离按工作区三档策略生效（`Disabled` 启用 `--unshare-net` 完全断网，`Restricted` 启用 `--unshare-net` 并经 V2 白名单代理出站，`Enabled` 直接共享宿主机网络命名空间以支持原生 TCP/UDP/DNS、Git SSH 与宿主机代理/VPN），文件系统与进程树与父工作区及兄弟工作区 100% 物理隔离。
 3. **多层递归拆分与权限上限继承**：
    - 允许在值得独立承担模块责任时按需进行多层递归拆分（`Root → Child → Grandchild`，受运行时最大递归深度安全上限保护）。
    - 每级子工作区的有效沙箱能力与有效审批档位严格满足单调递减不变量：
@@ -103,7 +103,7 @@
 所有工具调用与进程执行统一由纯函数权限决策器（`AuthorityResolver`，`R = never`）与工具运行态按**双轴两层模型**协同裁决：
 
 #### 轴 1：不可绕过的物理沙箱与能力硬上限（Axis 1 — Sandbox & Capability Ceiling）
-- **宿主启动基线**：合格 Linux 环境默认启用 `NativeOsSupportedOnly`；`Project` / `Workspace` 初始化时以 `SystemInitialization` 持久建立有界默认基线 **`linux-bwrap × WorkspaceWrite × Enabled`**（子工作区受父级当前有效上限截断）。若宿主缺少合格隔离材料，系统保持不可执行阻断态并展示诊断修复指引（支持运行期 `/api/v1/environment/recheck` 动态恢复），**严禁回退 `TrustedLocal`、`FullAccess` 或假执行**。
+- **宿主启动基线**：合格 Linux 环境默认启用 `NativeOsSupportedOnly`；`Project` / `Workspace` 初始化时以 `SystemInitialization` 持久建立有界默认基线 **`linux-bwrap × WorkspaceWrite × Enabled`**（`Enabled` 共享宿主机网络命名空间，同时保持完整文件系统/PID/IPC/UTS/userns/能力集隔离；子工作区受父级当前有效上限截断）。若宿主缺少合格隔离材料，系统保持不可执行阻断态并展示诊断修复指引（支持运行期 `/api/v1/environment/recheck` 动态恢复），**严禁回退 `TrustedLocal`、`FullAccess` 或假执行**。
 - **能力元数据全覆盖（含只读联网绑定）**：
   - 本地文件读工具（`read`/`list`/`glob`/`grep`）绑定 `fs:read`；
   - 本地文件写工具（`write`/`edit`/`patch`/`delete`/`move`）绑定 `fs:write`；
@@ -121,14 +121,14 @@
 | **`Ask`（默认推荐）** | 工作区隔离边界内的 `fs:write` 文件工具、`fs:read`、`net:read`、常规内部控制动作（如 `assign_work`），以及经 `shell-risk-classifier` 判定为常规本地读取/构建/测试的 `shell` 命令 | 凡识别为**向外写副作用**（`git push`、包发布、PR 创建/合并、`scp/rsync`、带写方法或上传参数的 `curl/wget` 等）或高危边界命令，挂起进入**流内透明人工审批**（支持“仅批准本次”或“本工作区记住同类规则”） | **`net:read` 读取权与 `shell` 外发写权限严格解耦**：允许 `fetch` 某域名绝不隐式豁免向该域名 `shell` 上传或推送的审批 |
 | **`Bypass`（沙箱内自治）** | 在当前工作区的 Linux `bwrap` 隔离边界内跳过常规工具与 `shell` 审批弹窗 | 越出工作区边界的操作依然由轴 1 物理拦截 | **绝不**关闭 OS 沙箱、**绝不**跳过独立验证、**绝不**跳过人类/父级最终验收、**绝不**豁免 `OutcomeUnknown` 禁止自动重放底线 |
 
-### 3.2 Linux 工作区网络 V2 与受控开发预览网关
+### 3.2 Linux 工作区三档网络策略与受控开发预览网关
 
-1. **沙箱内部互通与宿主机隔离**：
-   - 同工作区隔离网络命名空间内放行 loopback TCP 互通，并放行沙箱私有临时目录（`/tmp`、`/run`）内的路径型 `AF_UNIX` 套接字（保障构建工具与测试运行器本地 IPC）；
-   - 共享只读挂载中严禁暴露宿主机 `S_IFSOCK` 套接字，严禁触达宿主机 localhost、内网或其他工作区端口。
-2. **受控公网出站**：
-   - 采用客户端端到端 TLS 校验 + 宿主受信标准 CONNECT 代理通道（不安装临时 MITM CA 证书，不解密业务正文）；
-   - 支持已通过私网/特殊地址黑名单逐跳校验的 IPv4 与 IPv6 公网 HTTPS（`:443`）、公开软件源 HTTP（`:80`）、宿主受信层接入上游 HTTP/HTTPS 代理（凭据不入沙箱），以及按项目显式配置的限域 HTTPS Git 凭据注入（绝不透传宿主机 `$HOME` 或 `~/.ssh`）。原始 Git SSH（`:22`）与宿主机/内网白名单穿透不在 `v1.0.0` 开放。
+1. **三档网络策略语义（文件系统、PID、IPC、UTS、userns 与能力集隔离始终全量保持）**：
+   - **`Disabled`（完全断网）**：启用 `--unshare-net` 独立网络命名空间，阻断一切外部与宿主机回环访问；同命名空间内保留 loopback TCP 与私有 `/tmp`、`/run` 路径型 `AF_UNIX` 套接字以保障本地构建与测试运行器 IPC；
+   - **`Restricted`（白名单代理出站）**：启用 `--unshare-net` 并挂载宿主受信 V2 出站代理（`network-proxy-broker-v2`），采用客户端端到端 TLS 校验（不安装 MITM CA），逐跳校验 IPv4/IPv6 公网 HTTPS（`:443`）与公开软件源 HTTP（`:80`），严格拦截宿主机回环、RFC1918/私网/特殊地址与 DNS 重绑定，仅放行显式白名单目标，并支持按项目限域的 Git Smart HTTP→HTTPS 凭据代理；
+   - **`Enabled`（默认，直接共享宿主机网络）**：不启用 `--unshare-net`，直接共享宿主机网络命名空间以原生支持完整 TCP/UDP/DNS、包管理器、`git` SSH、宿主机代理（透传 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY` 及小写环境变量）与 VPN 连通；若宿主机存在有效 `SSH_AUTH_SOCK` Unix 套接字，仅显式只读挂载该单一套接字至 `/run/arbor-ssh-agent.sock` 并注入 `SSH_AUTH_SOCK`，若存在宿主机 `~/.ssh/known_hosts` 普通文件则仅只读挂载至沙箱 `$HOME/.ssh/known_hosts`（**严禁挂载宿主机私钥 `~/.ssh/id_*` 或整个 `~/.ssh` 目录**）。
+2. **宿主套接字守卫**：
+   - 共享只读挂载中严禁暴露任意未授权宿主机 `S_IFSOCK` 套接字；`Disabled` 与 `Restricted` 严禁触达宿主机 localhost、内网或其他工作区端口；`Enabled` 仅对经校验的单一 `SSH_AUTH_SOCK` 放行显式挂载，不削弱其余宿主套接字拦截不变量。
 3. **受控本机开发预览映射网关**：
    - 仅当本地已认证用户显式开启指定工作区的内部服务端口时，单向映射至宿主机 `127.0.0.1` 上与 Arbor 控制面隔离的独立 Origin（严禁绑定 `0.0.0.0`，支持 HTTP 与 HMR WebSocket，剥离 Arbor 控制面凭据）；在任务停止、工作区撤权或守护进程退出时立即同步销毁。
 

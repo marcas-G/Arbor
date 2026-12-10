@@ -342,7 +342,7 @@ const openNetworkBrokerForRequest = async (
       readonly outcome: SandboxProcessProviderOutcome;
     }
 > => {
-  if (request.policy.networkPolicy.mode === "Disabled") {
+  if (request.policy.networkPolicy.mode !== "Restricted") {
     return { _tag: "Ready", broker: undefined };
   }
   if (networkBrokerFactory === undefined) {

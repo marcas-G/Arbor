@@ -1,5 +1,5 @@
 import { type Dirent, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 
 export const DEFAULT_HOST_SOCKET_SCAN_MAX_DEPTH = 16;
 export const DEFAULT_HOST_SOCKET_SCAN_MAX_ENTRIES = 4096;
@@ -224,4 +224,121 @@ export const brokerEnvironmentVariables = (
     }
   }
   return base;
+};
+
+export const SANDBOX_SSH_AGENT_SOCKET_PATH = "/run/arbor-ssh-agent.sock";
+export const SANDBOX_SSH_KNOWN_HOSTS_PATH = "/tmp/.ssh/known_hosts";
+
+export const HOST_NETWORK_PROXY_ENV_NAMES = [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "all_proxy",
+  "no_proxy",
+] as const;
+
+const hostDnsResolverFiles = [
+  "/etc/resolv.conf",
+  "/etc/nsswitch.conf",
+] as const;
+
+/**
+ * Resolve host proxy environment variables for `Enabled` host-network mode,
+ * passing through only standard proxy variables with valid non-NUL values.
+ */
+export const hostNetworkProxyEnvironmentVariables = (
+  ambientEnvironment: NodeJS.ProcessEnv,
+): Readonly<Record<string, string>> => {
+  const result: Record<string, string> = {};
+  for (const name of HOST_NETWORK_PROXY_ENV_NAMES) {
+    const value = ambientEnvironment[name];
+    if (
+      typeof value === "string" &&
+      value.length > 0 &&
+      !value.includes("\0")
+    ) {
+      result[name] = value;
+    }
+  }
+  return result;
+};
+
+/**
+ * Resolve an explicitly authorized host `SSH_AUTH_SOCK` Unix domain socket for
+ * `Enabled` host-network mode only. Never throws and never accepts non-sockets.
+ */
+export const resolveAuthorizedSshAgentSocket = (
+  ambientEnvironment: NodeJS.ProcessEnv,
+): string | undefined => {
+  const raw = ambientEnvironment.SSH_AUTH_SOCK;
+  if (
+    typeof raw !== "string" ||
+    raw.length === 0 ||
+    raw.includes("\0") ||
+    !isAbsolute(raw)
+  ) {
+    return undefined;
+  }
+  try {
+    const canonical = realpathSync.native(raw);
+    return lstatSync(canonical).isSocket() ? canonical : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Resolve only the host user's `~/.ssh/known_hosts` regular file for read-only
+ * mounting in `Enabled` host-network mode. Private keys (`~/.ssh/id_*`) are
+ * never mounted.
+ */
+export const resolveReadOnlyKnownHostsFile = (
+  ambientEnvironment: NodeJS.ProcessEnv,
+): string | undefined => {
+  const hostHome = ambientEnvironment.HOME;
+  if (
+    typeof hostHome !== "string" ||
+    hostHome.length === 0 ||
+    hostHome.includes("\0") ||
+    !isAbsolute(hostHome)
+  ) {
+    return undefined;
+  }
+  try {
+    const candidate = resolve(hostHome, ".ssh", "known_hosts");
+    const canonical = realpathSync.native(candidate);
+    return lstatSync(canonical).isFile() ? canonical : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Resolve host DNS resolver config files (`/etc/resolv.conf`,
+ * `/etc/nsswitch.conf`) as canonical regular files for `Enabled` host-network
+ * mode. Follows symlinks (such as systemd-resolved stub-resolv.conf) safely
+ * while refusing non-regular files.
+ */
+export const resolveHostDnsConfigMounts = (): ReadonlyArray<{
+  readonly hostPath: string;
+  readonly sandboxPath: string;
+}> => {
+  const mounts: Array<{
+    readonly hostPath: string;
+    readonly sandboxPath: string;
+  }> = [];
+  for (const sandboxPath of hostDnsResolverFiles) {
+    try {
+      const canonical = realpathSync.native(sandboxPath);
+      if (lstatSync(canonical).isFile()) {
+        mounts.push({ hostPath: canonical, sandboxPath });
+      }
+    } catch {
+      // Optional host file absent or unreadable.
+    }
+  }
+  return mounts;
 };
