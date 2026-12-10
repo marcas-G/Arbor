@@ -6,6 +6,7 @@ import {
   fstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -256,4 +257,69 @@ export const promoteStagedMerge = (input: {
 
 export const disposeStagedMerge = (stagingRoot: string): void => {
   rmSync(stagingRoot, { recursive: true, force: true });
+};
+
+export interface StagedMergeFileStatus {
+  readonly path: string;
+  readonly hasConflictMarkers: boolean;
+}
+
+export interface StagedMergeInspection {
+  readonly staged: boolean;
+  readonly stagingRoot: string;
+  readonly files: ReadonlyArray<StagedMergeFileStatus>;
+  readonly unresolvedPaths: ReadonlyArray<string>;
+}
+
+const walkRelativeFiles = (rootDir: string, prefix = ""): string[] => {
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const rel = prefix.length === 0 ? entry.name : `${prefix}/${entry.name}`;
+    const full = join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkRelativeFiles(full, rel));
+    } else if (entry.isFile()) {
+      out.push(rel);
+    }
+  }
+  return out;
+};
+
+/**
+ * Inspect an isolated `merge-staging` directory so Parent / Human UI can see
+ * which files remain unresolved before calling `promoteStagedMerge`.
+ */
+export const inspectStagedMerge = (
+  stagingRoot: string,
+): StagedMergeInspection => {
+  const relPaths = walkRelativeFiles(stagingRoot).sort();
+  if (relPaths.length === 0) {
+    return {
+      staged: false,
+      stagingRoot,
+      files: [],
+      unresolvedPaths: [],
+    };
+  }
+  const files: StagedMergeFileStatus[] = [];
+  const unresolvedPaths: string[] = [];
+  for (const relPath of relPaths) {
+    const read = readRegularUtf8Atomic(join(stagingRoot, relPath));
+    const unresolved = read._tag !== "Utf8" || hasConflictMarkers(read.text);
+    files.push({ path: relPath, hasConflictMarkers: unresolved });
+    if (unresolved) unresolvedPaths.push(relPath);
+  }
+  return {
+    staged: true,
+    stagingRoot,
+    files,
+    unresolvedPaths,
+  };
 };

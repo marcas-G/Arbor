@@ -52,6 +52,7 @@ import type {
   ProductionDaemonConfig,
   ProductionDaemonServices,
 } from "./daemon-types.js";
+import type { ProductionPreflightExecutor } from "./verification-preflight-runner.js";
 
 export interface MakeProductionConsumersDeps {
   readonly config: ProductionDaemonConfig;
@@ -86,6 +87,7 @@ export interface MakeProductionConsumersDeps {
     projectId: ProjectId,
     stores: ConsumerLoopStores,
   ) => ConsumerLoopDaemon<ProductionDaemonServices>;
+  readonly preflight?: ProductionPreflightExecutor;
 }
 
 export const makeProductionConsumers = (
@@ -340,6 +342,7 @@ export const makeProductionConsumers = (
     gateway,
     clock,
     principal: config.principal,
+    ...(deps.preflight !== undefined ? { preflight: deps.preflight } : {}),
   });
 
   consumers.push({

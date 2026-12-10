@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   disposeStagedMerge,
+  inspectStagedMerge,
   promoteStagedMerge,
   stageThreeWayMergeConflict,
 } from "../src/sandbox/merge-staging.js";
@@ -78,6 +79,9 @@ describe("B2-1: 3-way conflict rendering & isolated merge-staging", () => {
 
     expect(staged.cleanMergedPaths).toEqual(["src/clean.py"]);
     expect(staged.conflictedFiles.map((f) => f.path)).toEqual(["src/core.py"]);
+    const beforeInspect = inspectStagedMerge(stagingRoot);
+    expect(beforeInspect.staged).toBe(true);
+    expect(beforeInspect.unresolvedPaths).toEqual(["src/core.py"]);
     // Parent working tree untouched!
     expect(readFileSync(join(parentDir, "src/core.py"), "utf8")).toBe(
       "def f():\n    return 1\n",
@@ -113,5 +117,6 @@ describe("B2-1: 3-way conflict rendering & isolated merge-staging", () => {
     );
 
     disposeStagedMerge(stagingRoot);
+    expect(inspectStagedMerge(stagingRoot).staged).toBe(false);
   });
 });
