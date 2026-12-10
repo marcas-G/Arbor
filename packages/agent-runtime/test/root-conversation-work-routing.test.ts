@@ -2,43 +2,51 @@ import { describe, expect, it } from "vitest";
 import { controlToolDefinitions } from "../src/control-catalog.js";
 import {
   GENERIC_INSTRUCTION_ASSETS,
+  workCodingCraftFragmentsFor,
   workExecutionLoopFragmentsFor,
 } from "../src/prompt-assets.js";
 
-describe("RootConversation bounded Work routing guidance", () => {
-  it("routes goals needing hidden executable tools through current Workspace Work", () => {
+describe("RootConversation unified execution and child delegation guidance", () => {
+  it("instructs direct execution in conversation and scopes assign_work to child workspaces", () => {
     const guidance = GENERIC_INSTRUCTION_ASSETS.rootConversationAction;
-    expect(guidance.revision).toBe(8);
-    expect(guidance.text).toContain(
-      "RootConversation directly exposes read-only inspection tools",
+    expect(guidance.revision).toBe(9);
+    expect(guidance.contentRef).toBe(
+      "prompt:root-conversation:goal-placement:v9",
     );
     expect(guidance.text).toContain(
-      "Call assign_work without targetWorkspaceRef for current",
+      "Execute exploration, file edits, shell commands, and verification directly in this conversation turn",
     );
     expect(guidance.text).toContain(
-      "File writes, shell commands, and verification execute inside the WorkEpisode",
+      "Do not self-assign a separate Work just to read files, edit files, run commands, or answer a question",
     );
     expect(guidance.text).toContain(
-      "do not create Work just to read files or answer a question",
+      "Use assign_work only when delegating an independent bounded outcome to a direct child Workspace",
     );
     expect(guidance.text).toContain(
-      "never claim a capability not exposed in this turn",
+      "Never claim a capability not exposed in this turn",
     );
     expect(guidance.text).toContain(
-      "keep criteria independently verifiable and avoid unobservable process-only criteria",
+      "keeping criteria independently verifiable",
     );
   });
 
-  it("explains that assign_work routes RootConversation goals to WorkEpisode", () => {
+  it("explains that assign_work is for direct child Workspace delegation", () => {
     const assignWork = controlToolDefinitions().find(
       (definition) => definition.name === "assign_work",
     );
     expect(assignWork?.description).toContain(
-      "Use this in RootConversation when the goal needs executable tools that RootConversation does not expose",
+      "Assign a new bounded Work outcome to a direct child Workspace",
     );
     expect(assignWork?.description).toContain(
-      "the WorkEpisode is the Workspace execution route",
+      "execute directly in the current conversation turn without self-assigning a Work",
     );
+  });
+
+  it("enables codingCraft for both WorkspaceWork and RootConversation", () => {
+    expect(workCodingCraftFragmentsFor("WorkspaceWork")).toHaveLength(1);
+    expect(workCodingCraftFragmentsFor("RootConversation")).toHaveLength(1);
+    expect(workCodingCraftFragmentsFor("Verifier")).toEqual([]);
+    expect(workCodingCraftFragmentsFor("ExecutionBoundSpecialist")).toEqual([]);
   });
 
   it("keeps formation calls concise and syntactically bounded", () => {

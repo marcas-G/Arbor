@@ -6,12 +6,12 @@
 
 ---
 
-## 1. Root Conversation Direct Read-Only Exploration
+## 1. Unified Workspace Conversation Execution
 
 1. **Unified Entry Experience**:
-   - `RootConversation` (`ConversationResponseEpisode` on `Root Workspace`) exposes both bounded organizational control tools (`assign_work`, `propose_workspace`, `accept_result`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`) **and** the Workspace's admitted **read-only executable tools** (`read@2`, `list@2`, `glob@1`, `grep@1`, plus `fetch@1` and configured `websearch@1` when Workspace network is `Enabled`).
-   - Multi-step read-only codebase inspection, architecture Q&A, and plan refinement execute directly inside the `ConversationResponseEpisode` without forcing a `Work` + `Verifier` + `Acceptance` ceremony.
-   - Any intent requiring file mutation (`write`/`edit`/`patch`/`delete`/`move`) or command execution (`shell@3`) transitions cleanly into `assign_work` (`WorkEpisode`).
+   - `RootConversation` (`ConversationResponseEpisode` on any `Active` Workspace) exposes the Workspace's visible executable tools admitted by its sandbox ceiling and current `permissionMode` (`Plan` / `Ask` / `Bypass`) — filtering network tools (`net:read` / `net:write` / `fetch` / `websearch`) when `!networkEnabled` — alongside organizational control tools (`assign_work`, `propose_workspace`, `guide_child`, `review_delivery`, `cancel_child_work`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `spawn_agent`, `ask_question`).
+   - In `Plan` mode, `RootConversation` is strictly read-only (`ReadOnly` tools only; mutating tools and controls filtered out). In `Ask` mode (default), file edits, shell commands, network (when enabled), and MCP tools execute directly in the conversation turn and pause for inline `ExecutableApproval` when required, resuming in-place upon approval. In `Bypass` mode, execution proceeds directly within the workspace's OS sandbox ceiling.
+   - `assign_work` / `Work` is scoped to **Parent -> Child Workspace delegation and cross-workspace delivery/acceptance**; single-workspace exploration, file edits, shell commands, and checks run directly in the conversation turn without self-assigning a separate `Work`.
 2. **Active Workspace Conversation & Unified Composer Steering**:
    - Direct human chat input (`SubmitHumanMessage`) is supported on **any `Active` Workspace (`Root` or `Child`) within an open `Project`** (`Retired` or foreign workspaces fail closed with `GovernanceOverrideDenied` / `AuthorityDenied`). Each Workspace's `ConversationResponseEpisode` operates strictly within its own isolated filesystem root and dual-axis permission ceiling.
    - Active Workspaces present one unified conversational composer: when no `Open Work` is active, submitting dispatches `SubmitHumanMessage`; when an `Open Work` is active, submitting from the same composer dispatches natural-language `SteerWork` (`DirectionGuidance`, `Normal` or `Critical`), while `Retired` Workspaces render read-only history with zero composer.

@@ -511,7 +511,7 @@ describe("TurnProfileResolver", () => {
   );
 
   it.effect(
-    "grants RootConversation read-only tools (+ network tools when enabled) and WorkspaceInput read/list only (BE-P1-10)",
+    "grants RootConversation unified workspace tools (filtered by networkEnabled and Plan mode) and keeps WorkspaceInput read/list only",
     () =>
       Effect.gen(function* () {
         const allTools = [
@@ -519,41 +519,49 @@ describe("TurnProfileResolver", () => {
             name: "read",
             version: "2",
             sideEffectSemantics: "ReadOnly" as const,
+            capabilityMetadata: ["fs:read"] as const,
           },
           {
             name: "list",
             version: "2",
             sideEffectSemantics: "ReadOnly" as const,
+            capabilityMetadata: ["fs:read"] as const,
           },
           {
             name: "glob",
             version: "1",
             sideEffectSemantics: "ReadOnly" as const,
+            capabilityMetadata: ["fs:read"] as const,
           },
           {
             name: "grep",
             version: "1",
             sideEffectSemantics: "ReadOnly" as const,
+            capabilityMetadata: ["fs:read"] as const,
           },
           {
             name: "fetch",
             version: "1",
             sideEffectSemantics: "ReadOnly" as const,
+            capabilityMetadata: ["net:read"] as const,
           },
           {
             name: "websearch",
             version: "1",
             sideEffectSemantics: "ReadOnly" as const,
+            capabilityMetadata: ["net:read"] as const,
           },
           {
             name: "shell",
             version: "3",
             sideEffectSemantics: "Reconcilable" as const,
+            capabilityMetadata: ["shell:exec"] as const,
           },
           {
             name: "write",
             version: "1",
             sideEffectSemantics: "Idempotent" as const,
+            capabilityMetadata: ["fs:write"] as const,
           },
         ];
         const fullResolver = makeTurnProfileResolver({
@@ -574,7 +582,7 @@ describe("TurnProfileResolver", () => {
                 schemaJson: "{}",
                 version: ref.version,
                 hash: ref.hash,
-                capabilityMetadata: [],
+                capabilityMetadata: [...(found?.capabilityMetadata ?? [])],
                 sideEffectSemantics:
                   found?.sideEffectSemantics ?? "Reconcilable",
               });
@@ -584,6 +592,7 @@ describe("TurnProfileResolver", () => {
         const convOffline = yield* fullResolver.resolve({
           conversation: true,
           networkEnabled: false,
+          permissionMode: "Ask",
           execution: {
             ...base,
             binding: {
@@ -598,10 +607,13 @@ describe("TurnProfileResolver", () => {
           "list",
           "glob",
           "grep",
+          "shell",
+          "write",
         ]);
         const convOnline = yield* fullResolver.resolve({
           conversation: true,
           networkEnabled: true,
+          permissionMode: "Bypass",
           execution: {
             ...base,
             binding: {
@@ -618,6 +630,27 @@ describe("TurnProfileResolver", () => {
           "grep",
           "fetch",
           "websearch",
+          "shell",
+          "write",
+        ]);
+        const convPlan = yield* fullResolver.resolve({
+          conversation: true,
+          networkEnabled: false,
+          permissionMode: "Plan",
+          execution: {
+            ...base,
+            binding: {
+              _tag: "WorkspaceExecution",
+              workspaceId,
+              focus: { _tag: "Coordination" },
+            },
+          },
+        });
+        expect(convPlan.executableTools.map((t) => t.name)).toEqual([
+          "read",
+          "list",
+          "glob",
+          "grep",
         ]);
         const inbox = yield* fullResolver.resolve({
           conversation: false,

@@ -748,9 +748,9 @@ describe("production conversation model context", () => {
           { type: "message", role: "assistant", content: priorAssistantAnswer },
           { type: "message", role: "user", content: humanQuestion },
         ]);
-        // Root Human Conversation is a response episode, not a Work execution.
-        // BE-P1-10 / Domain 04 §1.1: RootConversation exposes bounded MAC
-        // controls plus admitted read-only inspection tools (no write/shell).
+        // Root Human Conversation uses the unified workspace execution tool
+        // surface (admitted read/write/shell tools + bounded controls; network
+        // tools filtered when workspace network is Disabled).
         const toolNames = (
           (observedRequest?.tools ?? []) as Array<{
             name?: string;
@@ -763,17 +763,24 @@ describe("production conversation model context", () => {
           "ask_question",
           "assign_work",
           "code_intelligence",
+          "delete",
+          "edit",
           "glob",
           "grep",
           "list",
           "list_workspaces",
           "load_skill",
           "memory_read",
+          "memory_write",
+          "move",
+          "multi_edit",
+          "patch",
           "propose_workspace",
           "read",
           "read_artifact",
           "read_workspace",
           "spawn_agent",
+          "write",
         ]);
         expect(result.message).toEqual({
           state: "Answered",
