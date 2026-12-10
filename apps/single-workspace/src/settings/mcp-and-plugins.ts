@@ -181,16 +181,20 @@ const scanPluginDir = (
     const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : entry;
     const skillsDir = join(dir, entry, "skills");
     const agentsDir = join(dir, entry, "agents");
+    const safeCountDir = (targetDir: string): number => {
+      if (!existsSync(targetDir)) return 0;
+      try {
+        return readdirSync(targetDir).length;
+      } catch {
+        return 0;
+      }
+    };
     const skillCount = Array.isArray(raw.skills)
       ? raw.skills.length
-      : existsSync(skillsDir)
-        ? readdirSync(skillsDir).length
-        : 0;
+      : safeCountDir(skillsDir);
     const agentCount = Array.isArray(raw.agents)
       ? raw.agents.length
-      : existsSync(agentsDir)
-        ? readdirSync(agentsDir).length
-        : 0;
+      : safeCountDir(agentsDir);
     const hooks = Array.isArray(raw.hooks) ? raw.hooks : [];
     const mcpServers = Array.isArray(raw.mcpServers)
       ? raw.mcpServers.map((s) => ({ ...s, scope }))

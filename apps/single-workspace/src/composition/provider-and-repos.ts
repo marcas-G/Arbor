@@ -197,19 +197,31 @@ export const buildBaseRepositoryLayers = (
     isWorkspaceRootTrusted: defaultTrustCheck,
     ...(config.mcpRuntime ?? {}),
   });
+  let webSearchConfigWarned = false;
   const buildCatalogConfig = (sql: SqlClientService): ToolCatalogConfig => ({
     ...(config.projectId !== undefined ? { projectId: config.projectId } : {}),
     resolveProjectIds: () => listProjectIdsSafely(sql),
     extraDefinitions: () => mcpToolBridge.listDefinitions(),
     isRegisteredToolEnabled: (tool) =>
       mcpToolBridge.isRegisteredToolActive(tool),
-    webSearchConfigured: () =>
-      makeExternalServiceSettings({
-        configPath: defaultArborConfigPath(
-          config.databaseFile,
-          config.explicitConfigPath,
-        ),
-      }).getWebSearchSettings()?.enabled === true,
+    webSearchConfigured: () => {
+      try {
+        return (
+          makeExternalServiceSettings({
+            configPath: defaultArborConfigPath(
+              config.databaseFile,
+              config.explicitConfigPath,
+            ),
+          }).getWebSearchSettings()?.enabled === true
+        );
+      } catch (err) {
+        if (!webSearchConfigWarned) {
+          webSearchConfigWarned = true;
+          console.warn("[arbor] failed to read webSearch configuration:", err);
+        }
+        return false;
+      }
+    },
     processExecutionMode:
       config.processExecutionMode ??
       (nativeOsSupportedTupleAvailable ? "NativeOsSupportedOnly" : "Disabled"),

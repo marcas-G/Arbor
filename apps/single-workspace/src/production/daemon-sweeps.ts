@@ -54,6 +54,7 @@ import type {
 import { reconcileProjectActivationAttention } from "@arbor/projection-runtime";
 import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import { isTransientSqliteLock } from "../main/daemon-helpers.js";
 import {
   cleanupOrphanVerificationDirectories,
   MAX_ORPHAN_VERIFICATION_RETRIES,
@@ -172,7 +173,12 @@ export const makeExpireExecutableApprovals = (deps: {
         return expired;
       }),
     );
-  }).pipe(Effect.orDie);
+  }).pipe(
+    Effect.catchIf(isTransientSqliteLock, () => Effect.void),
+    Effect.tapError((cause) =>
+      Effect.logError("executable approval expiry sweep failed", cause),
+    ),
+  );
 
 export const makeDriftWatcherDeps = (deps: {
   readonly resolver: EnvironmentResolverService;

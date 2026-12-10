@@ -278,7 +278,8 @@ export const attachWebSocketUpgradeHandler = (
             return;
           }
           sendSafe(response);
-        })().catch(() => {
+        })().catch((err) => {
+          console.error("[arbor] websocket frame handling error:", err);
           firstViewAuthenticationInFlight = false;
           if (connectionClosed || ws.readyState !== ws.OPEN) return;
           sendSafe({

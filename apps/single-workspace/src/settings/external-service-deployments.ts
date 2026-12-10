@@ -35,6 +35,7 @@ import {
   type V1UpsertModelDeploymentInput,
   type V1UpsertWebSearchSettingsInput,
   type V1WebSearchSettingsDto,
+  validateV1ProtocolFamily,
 } from "./provider-adapters-v1.js";
 import type { ArborProviderSecretConfig } from "./provider-config.js";
 
@@ -59,6 +60,8 @@ export const upsertDep = (
     : undefined;
   if (!isUpd && s.deployments.some((d) => d.deploymentId === id))
     fail("conflict", `deployment ${id} already exists`);
+  const pfCheck = validateV1ProtocolFamily(input.protocolFamily);
+  if (!pfCheck.ok) fail("invalid-request", pfCheck.reason);
   const modelRef = norm(input.modelRef, "modelRef");
   const endpoint = normUrl(input.endpoint);
   const wireModelName = normOpt(input.wireModelName, "wireModelName");

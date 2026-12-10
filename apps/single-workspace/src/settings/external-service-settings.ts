@@ -26,7 +26,9 @@ import {
   normHost,
   normOpt,
   normPid,
+  readGitCredentialsState,
   readState,
+  readWebSearchState,
   type StoredGit,
   saveConfigState,
   saveServicesState,
@@ -100,6 +102,9 @@ export const makeExternalServiceSettings = (
     secretRoot: c.secretRoot,
     listModelDeployments: () => {
       const s = loadState();
+      if (s.activeLegacyDeploymentError !== undefined) {
+        fail("invalid-request", s.activeLegacyDeploymentError);
+      }
       if (s.deployments.length === 0) {
         const envDep = resolveEnvDefaultDeployment();
         if (envDep !== undefined) {
@@ -136,6 +141,29 @@ export const makeExternalServiceSettings = (
       upsertDep(c, id, i),
     deleteModelDeployment: (id: string) => {
       const s = loadState();
+      const quarantined = s.quarantinedDeployments.find(
+        (d) => d.deploymentId === id,
+      );
+      if (quarantined !== undefined) {
+        const remainingQuarantined = s.quarantinedDeployments.filter(
+          (d) => d.deploymentId !== id,
+        );
+        saveConfigState(
+          c,
+          { ...s, quarantinedDeployments: remainingQuarantined },
+          cfgOf(s),
+          s.defaultDeploymentId,
+        );
+        unlinkSecret(quarantined.secret, [
+          ...s.deployments,
+          ...remainingQuarantined,
+        ]);
+        return {
+          deleted: true as const,
+          deploymentId: id,
+          defaultDeploymentId: s.defaultDeploymentId,
+        };
+      }
       const t =
         s.deployments.find((d) => d.deploymentId === id) ??
         fail("not-found", `deployment ${id} not found`);
@@ -150,7 +178,7 @@ export const makeExternalServiceSettings = (
         cfgOf(s),
         s.defaultDeploymentId,
       );
-      unlinkSecret(t.secret, deps);
+      unlinkSecret(t.secret, [...deps, ...s.quarantinedDeployments]);
       return {
         deleted: true as const,
         deploymentId: id,
@@ -159,6 +187,12 @@ export const makeExternalServiceSettings = (
     },
     setDefaultModelDeployment: (id: string) => {
       const s = loadState();
+      const quarantined = s.quarantinedDeployments.find(
+        (d) => d.deploymentId === id,
+      );
+      if (quarantined !== undefined) {
+        fail("invalid-request", quarantined.reason);
+      }
       const t =
         s.deployments.find((d) => d.deploymentId === id) ??
         fail("not-found", `deployment ${id} not found`);
@@ -207,7 +241,11 @@ export const makeExternalServiceSettings = (
       );
     },
     getWebSearchSettings: (): V1WebSearchSettingsDto | null => {
-      const ws = loadState().webSearch;
+      const ws = readWebSearchState(
+        configPath,
+        servicesPath,
+        legacyServicesPath,
+      );
       return ws ? wsDto(ws) : null;
     },
     upsertWebSearchSettings: (
@@ -221,7 +259,9 @@ export const makeExternalServiceSettings = (
       return { deleted: true as const };
     },
     listGitCredentials: (): ReadonlyArray<V1GitHttpsCredentialDto> =>
-      loadState().gitCredentials.map(gitDto),
+      readGitCredentialsState(configPath, servicesPath, legacyServicesPath).map(
+        gitDto,
+      ),
     upsertGitCredential: (
       i: V1UpsertGitHttpsCredentialInput,
     ): V1GitHttpsCredentialDto => {
@@ -270,13 +310,19 @@ export const makeExternalServiceSettings = (
       return { deleted: true as const, projectId: pid, host: h };
     },
     resolveGitCredential: (pid: string, host: string) => {
-      const e = loadState().gitCredentials.find(
-        (g) => g.projectId === normPid(pid) && g.host === normHost(host),
-      );
+      const e = readGitCredentialsState(
+        configPath,
+        servicesPath,
+        legacyServicesPath,
+      ).find((g) => g.projectId === normPid(pid) && g.host === normHost(host));
       const token = readSecret(e?.secret);
       return e && token ? clean({ username: e.username, token }) : undefined;
     },
-    resolveWebSearchApiKey: () => readSecret(loadState().webSearch?.secret),
+    resolveWebSearchApiKey: () =>
+      readSecret(
+        readWebSearchState(configPath, servicesPath, legacyServicesPath)
+          ?.secret,
+      ),
     getExternalServiceDisclosure: (): V1ExternalServiceDisclosureDto => {
       const s = loadState();
       return {

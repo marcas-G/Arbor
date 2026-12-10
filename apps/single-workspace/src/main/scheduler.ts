@@ -20,7 +20,7 @@ import {
   WorkRepository,
   WorkspaceRepository,
 } from "@arbor/ports";
-import { Effect, Option, type Scope } from "effect";
+import { Cause, Effect, Exit, Option, type Scope } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { publishExecutionSettled } from "../transport/conversation-progress-bridge.js";
 import {
@@ -374,21 +374,28 @@ export const makeSchedulerTick = (
     workspaceId: WorkspaceId,
     tickSequence: number,
   ) =>
-    Effect.matchEffect(runWorkspaceStep(workspaceId, tickSequence), {
-      onFailure: (cause) => {
-        if (isTransientSqliteLock(cause)) {
+    Effect.flatMap(
+      Effect.exit(runWorkspaceStep(workspaceId, tickSequence)),
+      (exit) => {
+        if (Exit.isSuccess(exit)) {
           return Effect.void;
         }
-        if (isFatalInvariantFailure(cause)) {
-          pendingFatalInvariantError ??= cause;
+        if (Cause.hasInterruptsOnly(exit.cause)) {
+          return Effect.failCause(exit.cause as Cause.Cause<never>);
+        }
+        const squashed = Cause.squash(exit.cause);
+        if (isTransientSqliteLock(squashed)) {
+          return Effect.void;
+        }
+        if (isFatalInvariantFailure(squashed)) {
+          pendingFatalInvariantError ??= squashed;
           return executionScope === undefined
-            ? Effect.fail(cause)
+            ? Effect.fail(squashed)
             : Effect.void;
         }
-        return recordWorkspaceIsolationFailure(workspaceId, cause);
+        return recordWorkspaceIsolationFailure(workspaceId, squashed);
       },
-      onSuccess: () => Effect.void,
-    });
+    );
 
   const dispatchWorkspace = (
     workspaceId: WorkspaceId,

@@ -42,26 +42,39 @@ export const productionToolExecutors: ReadonlyArray<ToolExecutor> =
 export const makeProductionWebSearchPort = (options?: {
   readonly settings?: Pick<
     ExternalServiceSettings,
-    "getExternalServiceDisclosure" | "resolveWebSearchApiKey"
+    "getWebSearchSettings" | "resolveWebSearchApiKey"
   >;
   readonly configPath?: string;
 }): WebSearchPortService => ({
   search: (input) =>
-    Effect.suspend(() => {
-      const settings =
-        options?.settings ??
-        makeExternalServiceSettings(
-          options?.configPath === undefined
-            ? {}
-            : { configPath: options.configPath },
-        );
-      const current = settings.getExternalServiceDisclosure().webSearch;
+    Effect.gen(function* () {
+      const { current, apiKey } = yield* Effect.try({
+        try: () => {
+          const settings =
+            options?.settings ??
+            makeExternalServiceSettings(
+              options?.configPath === undefined
+                ? {}
+                : { configPath: options.configPath },
+            );
+          return {
+            current: settings.getWebSearchSettings(),
+            apiKey: settings.resolveWebSearchApiKey(),
+          };
+        },
+        catch: (err) => ({
+          _tag: "WebSearchRequestFailed" as const,
+          reason:
+            err instanceof Error
+              ? `websearch settings error: ${err.message}`
+              : `websearch settings error: ${String(err)}`,
+        }),
+      });
       if (current === null || !current.enabled) {
-        return Effect.fail({ _tag: "WebSearchNotConfigured" as const });
+        return yield* Effect.fail({ _tag: "WebSearchNotConfigured" as const });
       }
-      const apiKey = settings.resolveWebSearchApiKey();
       if (apiKey === undefined || apiKey.trim().length === 0) {
-        return Effect.fail({ _tag: "WebSearchNotConfigured" as const });
+        return yield* Effect.fail({ _tag: "WebSearchNotConfigured" as const });
       }
       const endpoint =
         current.endpoint ??
@@ -71,9 +84,9 @@ export const makeProductionWebSearchPort = (options?: {
             ? "https://api.search.brave.com/res/v1/web/search"
             : undefined);
       if (endpoint === undefined || endpoint.trim().length === 0) {
-        return Effect.fail({ _tag: "WebSearchNotConfigured" as const });
+        return yield* Effect.fail({ _tag: "WebSearchNotConfigured" as const });
       }
-      return makeWebSearchPort({
+      return yield* makeWebSearchPort({
         providerKind: current.providerKind,
         endpoint,
         apiKey,
