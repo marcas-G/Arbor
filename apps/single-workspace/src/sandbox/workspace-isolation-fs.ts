@@ -20,8 +20,24 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readlink,
+  realpath,
+  rm,
+  symlink,
+} from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { sha256Hex } from "@arbor/ports";
+
+export const DEFAULT_MAX_SNAPSHOT_FILES = 20_000;
+export const DEFAULT_MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024;
 
 export const COPY_IGNORED_ENTRIES = new Set([
   "node_modules",
@@ -33,13 +49,22 @@ export const COPY_IGNORED_ENTRIES = new Set([
   ".cache",
   ".turbo",
   ".parcel-cache",
+  ".local",
+  ".gemini",
+  ".npm",
+  ".pnpm-store",
+  ".yarn",
+  ".cargo",
+  ".rustup",
+  ".gradle",
+  ".m2",
+  ".venv",
+  "venv",
+  "__pycache__",
 ]);
 
 export const IGNORED_SOURCE_ENTRIES = new Set([
   ".git",
-  ".venv",
-  "venv",
-  "__pycache__",
   ".pytest_cache",
   ".mypy_cache",
   ".ruff_cache",
@@ -95,6 +120,45 @@ export const safeRealpath = (targetPath: string): string | undefined => {
   } catch {
     return undefined;
   }
+};
+
+const DANGEROUS_EXACT_ROOTS = [
+  "/",
+  "/root",
+  "/tmp",
+  "/var",
+  "/usr",
+  "/etc",
+  "/bin",
+  "/sbin",
+  "/lib",
+  "/proc",
+  "/sys",
+  "/dev",
+  "/boot",
+] as const;
+
+export const findDangerousRootViolation = (
+  targetPath: string,
+): string | undefined => {
+  const resolvedTarget = resolve(targetPath);
+  const realTarget = safeRealpath(resolvedTarget) ?? resolvedTarget;
+  const home = homedir();
+  const candidates: string[] = [...DANGEROUS_EXACT_ROOTS];
+  if (home.length > 0) {
+    candidates.push(home);
+  }
+  const dangerousSet = new Set<string>();
+  for (const candidate of candidates) {
+    const resolved = resolve(candidate);
+    dangerousSet.add(resolved);
+    const real = safeRealpath(resolved);
+    if (real !== undefined) dangerousSet.add(real);
+  }
+  if (dangerousSet.has(resolvedTarget) || dangerousSet.has(realTarget)) {
+    return `Refused to isolate dangerous root directory "${realTarget}"; select a dedicated project subdirectory instead.`;
+  }
+  return undefined;
 };
 
 export const hasSymlinkSegmentUnder = (
@@ -444,4 +508,190 @@ export const copyTreeWithReflink = (input: {
 
   walk(input.parentReal, "");
   return computeIndexDigest(baselineEntries);
+};
+
+const computeBase64ContentSha256Async = async (
+  absPath: string,
+): Promise<string> => {
+  const fh = await open(
+    absPath,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+  );
+  try {
+    if (!(await fh.stat()).isFile()) return sha256Hex("");
+    const hash = createHash("sha256");
+    const buf = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
+    while (true) {
+      const { bytesRead } = await fh.read(buf, 0, STREAM_CHUNK_BYTES, null);
+      if (bytesRead === 0) break;
+      hash.update(buf.subarray(0, bytesRead).toString("base64"));
+    }
+    return hash.digest("hex");
+  } finally {
+    await fh.close();
+  }
+};
+
+const computeIndexDigestAsync = async (
+  files: ReadonlyMap<string, IndexedFileEntry>,
+): Promise<string> => {
+  const parts: string[] = [];
+  for (const relPath of [...files.keys()].sort()) {
+    const entry = files.get(relPath);
+    if (entry === undefined) continue;
+    try {
+      const contentHash = await computeBase64ContentSha256Async(entry.absPath);
+      parts.push(`${relPath}:${contentHash}`);
+    } catch {
+      // Ignore file if removed concurrently.
+    }
+  }
+  return sha256Hex(parts.join("\n"));
+};
+
+const safeRealpathAsync = async (
+  targetPath: string,
+): Promise<string | undefined> => {
+  try {
+    return await realpath(targetPath);
+  } catch {
+    return undefined;
+  }
+};
+
+export const copyTreeWithReflinkAsync = async (input: {
+  readonly parentReal: string;
+  readonly treePath: string;
+  readonly baselineDir: string;
+  readonly excludedReal: string;
+  readonly containerReal: string;
+  readonly maxFiles?: number | undefined;
+  readonly maxBytes?: number | undefined;
+}): Promise<string> => {
+  const maxFiles = input.maxFiles ?? DEFAULT_MAX_SNAPSHOT_FILES;
+  const maxBytes = input.maxBytes ?? DEFAULT_MAX_SNAPSHOT_BYTES;
+  const workspaceContainerDir = dirname(input.treePath);
+
+  await rm(input.treePath, { recursive: true, force: true });
+  await rm(input.baselineDir, { recursive: true, force: true });
+  await mkdir(input.treePath, { recursive: true, mode: 0o700 });
+  await mkdir(input.baselineDir, { recursive: true, mode: 0o700 });
+
+  const baselineEntries = new Map<string, IndexedFileEntry>();
+  let copiedFiles = 0;
+  let copiedBytes = 0;
+
+  const walk = async (absDir: string, relPrefix: string): Promise<void> => {
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = (await readdir(absDir, { withFileTypes: true })).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const srcPath = join(absDir, entry.name);
+      const resolvedSrc = resolve(srcPath);
+      if (
+        isContainedWithin(input.excludedReal, resolvedSrc) ||
+        isContainedWithin(input.containerReal, resolvedSrc)
+      ) {
+        continue;
+      }
+      const relPath =
+        relPrefix.length === 0 ? entry.name : posix.join(relPrefix, entry.name);
+      if (isCopyIgnoredRelativePath(relPath)) continue;
+
+      let st: import("node:fs").Stats;
+      try {
+        st = await lstat(srcPath);
+      } catch {
+        continue;
+      }
+      if (
+        st.isSocket() ||
+        st.isFIFO() ||
+        st.isBlockDevice() ||
+        st.isCharacterDevice()
+      ) {
+        continue;
+      }
+
+      const treeTarget = join(input.treePath, relPath);
+
+      if (st.isSymbolicLink()) {
+        const targetReal = await safeRealpathAsync(srcPath);
+        if (
+          targetReal === undefined ||
+          !isContainedWithin(input.parentReal, targetReal) ||
+          isContainedWithin(input.excludedReal, targetReal)
+        ) {
+          continue;
+        }
+        try {
+          await mkdir(dirname(treeTarget), { recursive: true, mode: 0o700 });
+          await symlink(await readlink(srcPath), treeTarget);
+        } catch {
+          // Skip uncreatable symlink entry
+        }
+        continue;
+      }
+
+      const srcReal = await safeRealpathAsync(srcPath);
+      if (
+        srcReal === undefined ||
+        !isContainedWithin(input.parentReal, srcReal) ||
+        isContainedWithin(input.excludedReal, srcReal)
+      ) {
+        continue;
+      }
+
+      if (st.isDirectory()) {
+        await mkdir(treeTarget, { recursive: true, mode: 0o700 });
+        await walk(srcReal, relPath);
+      } else if (st.isFile()) {
+        copiedFiles += 1;
+        copiedBytes += st.size;
+        if (copiedFiles > maxFiles) {
+          throw new Error(
+            `Snapshot copy aborted: "${input.parentReal}" exceeds file budget (${copiedFiles} > ${maxFiles} files). Initialize a Git repository or select a smaller project directory.`,
+          );
+        }
+        if (copiedBytes > maxBytes) {
+          throw new Error(
+            `Snapshot copy aborted: "${input.parentReal}" exceeds size budget (${copiedBytes} > ${maxBytes} bytes). Initialize a Git repository or select a smaller project directory.`,
+          );
+        }
+        const mode = st.mode & 0o777;
+        await mkdir(dirname(treeTarget), { recursive: true, mode: 0o700 });
+        await copyFile(srcReal, treeTarget, constants.COPYFILE_FICLONE);
+        await chmod(treeTarget, mode);
+
+        if (!isSourceIgnoredRelativePath(relPath)) {
+          const baseTarget = join(input.baselineDir, relPath);
+          await mkdir(dirname(baseTarget), { recursive: true, mode: 0o700 });
+          await copyFile(srcReal, baseTarget, constants.COPYFILE_FICLONE);
+          await chmod(baseTarget, mode);
+          baselineEntries.set(relPath, {
+            absPath: baseTarget,
+            size: st.size,
+            dev: st.dev,
+            ino: st.ino,
+            mode,
+          });
+        }
+      }
+    }
+  };
+
+  try {
+    await walk(input.parentReal, "");
+    return await computeIndexDigestAsync(baselineEntries);
+  } catch (error) {
+    await rm(workspaceContainerDir, { recursive: true, force: true }).catch(
+      () => undefined,
+    );
+    throw error;
+  }
 };

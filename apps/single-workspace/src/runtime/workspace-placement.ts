@@ -137,6 +137,13 @@ export const WorkspacePlacementPortLive: Layer.Layer<
                     ? computeIsolatedWorkspaceChangeset({
                         childTreePath,
                         scope: workspace.responsibilityScope,
+                        ...(workspace.isolationRoot?._tag ===
+                        "IsolatedGitWorktree"
+                          ? {
+                              baseCommitSha:
+                                workspace.isolationRoot.baseCommitSha,
+                            }
+                          : {}),
                       })
                     : null;
                 for (const work of open) {

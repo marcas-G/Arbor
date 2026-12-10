@@ -23,6 +23,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { ProjectResourceProfilePortService } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import { findDangerousRootViolation } from "../sandbox/workspace-isolation-fs.js";
 import {
   type HostProjectResourceProfileConfig,
   makeProjectResourceProfilePort,
@@ -33,13 +34,15 @@ export class ProjectDirectoryError extends Error {
   constructor(
     readonly code:
       | "invalid-path"
+      | "invalid-request"
       | "not-found"
       | "not-directory"
       | "permission-denied"
       | "parent-not-found"
       | "registry-unavailable",
+    message?: string,
   ) {
-    super(code);
+    super(message ?? code);
   }
 }
 
@@ -267,6 +270,10 @@ export const makeHostProjectDirectories = (options: {
     },
     prepare: async (input, create) => {
       const requested = directoryPath(input);
+      const requestedViolation = findDangerousRootViolation(requested);
+      if (requestedViolation !== undefined) {
+        throw new ProjectDirectoryError("invalid-request", requestedViolation);
+      }
       if (isSensitiveHostDirectory(requested, deniedRoots)) {
         throw new ProjectDirectoryError("permission-denied");
       }
@@ -292,6 +299,10 @@ export const makeHostProjectDirectories = (options: {
         }
       }
       const path = await canonicalDirectory(requested, deniedRoots);
+      const canonicalViolation = findDangerousRootViolation(path);
+      if (canonicalViolation !== undefined) {
+        throw new ProjectDirectoryError("invalid-request", canonicalViolation);
+      }
       persist(path);
       return {
         path,

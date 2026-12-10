@@ -7,7 +7,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
@@ -199,6 +199,66 @@ describe("human host directory admission", () => {
       const text = await catalog.text();
       expect(text).toContain('"directorySelectionSupported":true');
       expect(text).not.toContain(path);
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it("refuses binding homedir, filesystem root, and top-level system roots while allowing subdirectories and browsing", async () => {
+    const { root, host } = fixture();
+    const subProject = join(root, "valid-project");
+    mkdirSync(subProject);
+
+    for (const disallowed of [homedir(), "/", "/tmp", "/etc", "/usr", "/var"]) {
+      await expect(host.prepare(disallowed, false)).rejects.toMatchObject({
+        code: "invalid-request",
+      });
+    }
+
+    // Browsing homedir still works so users can navigate to project subdirectories
+    const homeListing = await host.browse(homedir());
+    expect(homeListing.path.length).toBeGreaterThan(0);
+
+    // Subdirectories under /tmp are still admitted
+    const prepared = await host.prepare(subProject, false);
+    expect(prepared.path).toBe(subProject);
+
+    // HTTP endpoint returns 400 project-directories/invalid-request for homedir
+    const handle = await startWebTransport({
+      http: {} as never,
+      webSocket: {} as never,
+      authenticator: makeStaticAuthenticator({
+        local: "user:local" as never,
+      }),
+      authenticatorConfigured: true,
+      sql: { unsafe: () => Effect.succeed([]) } as never,
+      projectDirectory: { list: () => Effect.succeed([]) },
+      projectResourceProfiles: host.profiles,
+      projectDirectories: host,
+      host: "127.0.0.1",
+      port: 0,
+      pollIntervalMs: 60_000,
+    });
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${handle.port}/project-directories`,
+        {
+          method: "POST",
+          headers: {
+            authorization: "Bearer local",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ path: homedir(), create: false }),
+        },
+      );
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        ok: false,
+        problem: {
+          code: "project-directories/invalid-request",
+          message: expect.stringContaining("dangerous root"),
+        },
+      });
     } finally {
       await handle.close();
     }

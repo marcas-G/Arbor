@@ -1,15 +1,11 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  rmSync,
-} from "node:fs";
+import { existsSync, lstatSync, mkdirSync } from "node:fs";
+import { mkdir, realpath, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type {
   ChangesetMergePort,
   ChildWorkspaceBaselineSynchronizer,
   WorkspaceIsolationCleaner,
+  WorkspaceIsolationMaterializationError,
   WorkspaceIsolationMaterializer,
 } from "@arbor/application";
 import {
@@ -22,6 +18,7 @@ import {
   type Workspace,
   type WorkspaceId,
   type WorkspaceIsolationRoot,
+  workspaceIsolationBranchName,
   workspaceIsolationTreePath,
 } from "@arbor/domain";
 import {
@@ -50,8 +47,9 @@ import {
   collectFileIndex,
   computeIndexDigest,
   copyAtomicReflinkFile,
-  copyTreeWithReflink,
+  copyTreeWithReflinkAsync,
   filesEqualByPath,
+  findDangerousRootViolation,
   hasSymlinkSegmentUnder,
   type IndexedFileEntry,
   readRegularFileBytes,
@@ -59,6 +57,26 @@ import {
   safeRealpath,
   writeAtomicBytes,
 } from "./workspace-isolation-fs.js";
+import {
+  createDetachedGitWorktree,
+  detectGitRepoRootAndHead,
+  gitRevParseHeadSync,
+  isGitWorktreeDirectory,
+  listGitWorktreeChangedPathsSync,
+  readGitObjectBytesSync,
+  removeGitWorktreeAsync,
+  syncGitWorktreeFromParentAsync,
+} from "./workspace-isolation-git.js";
+
+const bytesEqual = (
+  left: Uint8Array | undefined,
+  right: Uint8Array | undefined,
+): boolean => {
+  if (left === undefined && right === undefined) return true;
+  if (left === undefined || right === undefined) return false;
+  if (left.byteLength !== right.byteLength) return false;
+  return Buffer.compare(left, right) === 0;
+};
 
 const baselineDirOf = (childTreePath: string): string =>
   join(dirname(childTreePath), "baseline");
@@ -120,8 +138,64 @@ export interface ComputedIsolatedChangeset {
 export const computeIsolatedWorkspaceChangeset = (input: {
   readonly childTreePath: string;
   readonly scope?: ResponsibilityScope | undefined;
+  readonly baseCommitSha?: string | undefined;
 }): ComputedIsolatedChangeset => {
   const baselineDir = baselineDirOf(input.childTreePath);
+  const effectiveBaseCommit =
+    input.baseCommitSha ??
+    (!existsSync(baselineDir) && isGitWorktreeDirectory(input.childTreePath)
+      ? gitRevParseHeadSync(input.childTreePath)
+      : undefined);
+  const effectiveScope = input.scope ?? DEFAULT_RESPONSIBILITY_SCOPE;
+
+  if (effectiveBaseCommit !== undefined) {
+    const candidatePaths = listGitWorktreeChangedPathsSync(
+      input.childTreePath,
+      effectiveBaseCommit,
+    );
+    const changedPaths: string[] = [];
+    const diffChunks: string[] = [];
+    const headDigestParts: string[] = [];
+
+    for (const relPath of candidatePaths) {
+      const before = readGitObjectBytesSync(
+        input.childTreePath,
+        effectiveBaseCommit,
+        relPath,
+      );
+      const after = readRegularFileBytes(join(input.childTreePath, relPath));
+      if (!bytesEqual(before, after)) {
+        changedPaths.push(relPath);
+        diffChunks.push(renderUnifiedDiff(relPath, before, after));
+        headDigestParts.push(
+          `${relPath}:${after === undefined ? "deleted" : sha256Hex(Buffer.from(after).toString("base64"))}`,
+        );
+      }
+    }
+
+    const outOfScopePaths = outOfScopeChangedPaths(
+      changedPaths,
+      effectiveScope,
+    );
+    const fullDiff = diffChunks.join("\n");
+    return {
+      baseSnapshotDigest: sha256Hex(`git:${effectiveBaseCommit}`),
+      headSnapshotDigest: sha256Hex(
+        `git:${effectiveBaseCommit}\n${headDigestParts.join("\n")}`,
+      ),
+      changedPaths,
+      withinResponsibilityScope: isWithinResponsibilityScope(
+        changedPaths,
+        effectiveScope,
+      ),
+      outOfScopePaths,
+      diffText:
+        fullDiff.length > 64_000
+          ? `${fullDiff.slice(0, 64_000)}\n...[diff truncated]`
+          : fullDiff,
+    };
+  }
+
   const baseFiles = collectFileIndex(baselineDir);
   const headFiles = collectFileIndex(input.childTreePath);
   const allPaths = new Set<string>([...baseFiles.keys(), ...headFiles.keys()]);
@@ -139,7 +213,6 @@ export const computeIsolatedWorkspaceChangeset = (input: {
     }
   }
 
-  const effectiveScope = input.scope ?? DEFAULT_RESPONSIBILITY_SCOPE;
   const outOfScopePaths = outOfScopeChangedPaths(changedPaths, effectiveScope);
   const fullDiff = diffChunks.join("\n");
   return {
@@ -158,37 +231,64 @@ export const computeIsolatedWorkspaceChangeset = (input: {
   };
 };
 
+export interface ProductionWorkspaceIsolationMaterializerOptions {
+  readonly maxSnapshotFiles?: number | undefined;
+  readonly maxSnapshotBytes?: number | undefined;
+}
+
 /**
  * Production materializer for Child Workspace isolated execution roots.
  *
- * Uses CoW reflink filesystem copies (`IsolatedSnapshotCopy`) + a sibling
- * `baseline/` source snapshot and streaming path comparisons so
- * `apps/single-workspace` avoids buffering full repo contents in memory while
- * supporting exact 3-way changeset diffing, Scope Guard enforcement, atomic
- * parent merge, and Parent->Child baseline synchronization.
+ * Primary path for Git repositories: creates a detached `IsolatedGitWorktree`
+ * asynchronously without duplicating the repository into a `baseline/` copy.
+ * Fallback for non-Git directories: creates an async, bounded CoW reflink
+ * `IsolatedSnapshotCopy` guarded against dangerous host roots and runaway
+ * file/byte budgets.
  */
-export const makeProductionWorkspaceIsolationMaterializer =
-  (): WorkspaceIsolationMaterializer => ({
-    materialize: ({ dataDir, parentRootPath, expectedTreePath }) =>
-      Effect.sync((): WorkspaceIsolationRoot => {
+export const makeProductionWorkspaceIsolationMaterializer = (
+  options?: ProductionWorkspaceIsolationMaterializerOptions,
+): WorkspaceIsolationMaterializer => ({
+  materialize: ({ dataDir, workspaceId, parentRootPath, expectedTreePath }) =>
+    Effect.tryPromise({
+      try: async (): Promise<WorkspaceIsolationRoot> => {
         const workspaceContainerDir = dirname(expectedTreePath);
         const baselineDir = baselineDirOf(expectedTreePath);
         const resolvedDataDir = resolve(dataDir);
-        mkdirSync(workspaceContainerDir, { recursive: true, mode: 0o700 });
         const parentExists =
           parentRootPath.length > 0 && existsSync(parentRootPath);
         if (parentExists) {
-          const parentReal = realpathSync(parentRootPath);
+          const parentReal = await realpath(parentRootPath);
+          const violation = findDangerousRootViolation(parentReal);
+          if (violation !== undefined) {
+            throw new Error(violation);
+          }
+          const detectedGit = await detectGitRepoRootAndHead(parentReal);
+          if (detectedGit !== undefined) {
+            await createDetachedGitWorktree({
+              repoRoot: detectedGit.repoRoot,
+              worktreePath: expectedTreePath,
+              headSha: detectedGit.headSha,
+            });
+            return {
+              _tag: "IsolatedGitWorktree",
+              worktreePath: expectedTreePath,
+              branchName: workspaceIsolationBranchName(workspaceId),
+              baseCommitSha: detectedGit.headSha,
+            };
+          }
+          await mkdir(workspaceContainerDir, { recursive: true, mode: 0o700 });
           const excludedReal = safeRealpath(resolvedDataDir) ?? resolvedDataDir;
           const containerReal =
             safeRealpath(workspaceContainerDir) ??
             resolve(workspaceContainerDir);
-          const baseSnapshotDigest = copyTreeWithReflink({
+          const baseSnapshotDigest = await copyTreeWithReflinkAsync({
             parentReal,
             treePath: expectedTreePath,
             baselineDir,
             excludedReal,
             containerReal,
+            maxFiles: options?.maxSnapshotFiles,
+            maxBytes: options?.maxSnapshotBytes,
           });
           return {
             _tag: "IsolatedSnapshotCopy",
@@ -196,15 +296,20 @@ export const makeProductionWorkspaceIsolationMaterializer =
             baseSnapshotDigest,
           };
         }
-        mkdirSync(expectedTreePath, { recursive: true, mode: 0o700 });
-        mkdirSync(baselineDir, { recursive: true, mode: 0o700 });
+        await mkdir(expectedTreePath, { recursive: true, mode: 0o700 });
+        await mkdir(baselineDir, { recursive: true, mode: 0o700 });
         return {
           _tag: "IsolatedSnapshotCopy",
           copyPath: expectedTreePath,
           baseSnapshotDigest: computeIndexDigest(new Map()),
         };
+      },
+      catch: (error): WorkspaceIsolationMaterializationError => ({
+        _tag: "WorkspaceIsolationMaterializationFailed",
+        reason: error instanceof Error ? error.message : String(error),
       }),
-  });
+    }),
+});
 
 export const makeProductionChangesetMergePort = (deps: {
   readonly workspaces: Pick<WorkspaceRepositoryService, "findById">;
@@ -261,6 +366,134 @@ export const makeProductionChangesetMergePort = (deps: {
       }
 
       const baselineDir = baselineDirOf(childTreePath);
+      const gitBaseCommit =
+        childOpt.value.isolationRoot?._tag === "IsolatedGitWorktree"
+          ? childOpt.value.isolationRoot.baseCommitSha
+          : !existsSync(baselineDir) && isGitWorktreeDirectory(childTreePath)
+            ? gitRevParseHeadSync(childTreePath)
+            : undefined;
+
+      const parentReal = safeRealpath(parentTreePath);
+      if (parentReal === undefined) {
+        return {
+          _tag: "Conflict" as const,
+          reason: "Parent workspace root missing or invalid",
+          conflictedPaths: [],
+        };
+      }
+
+      if (gitBaseCommit !== undefined) {
+        const candidatePaths = new Set<string>(changeset.changedPaths);
+        for (const relPath of listGitWorktreeChangedPathsSync(
+          childTreePath,
+          gitBaseCommit,
+        )) {
+          candidatePaths.add(relPath);
+        }
+        const sortedChanged = [...candidatePaths].sort();
+        const conflictedPaths: string[] = [];
+        const mergedFiles = new Map<string, Uint8Array>();
+
+        for (const relPath of sortedChanged) {
+          const parentTarget = join(parentReal, relPath);
+          if (hasSymlinkSegmentUnder(parentReal, parentTarget)) {
+            conflictedPaths.push(relPath);
+            continue;
+          }
+          const baseBytes = readGitObjectBytesSync(
+            childTreePath,
+            gitBaseCommit,
+            relPath,
+          );
+          const childBytes = readRegularFileBytes(join(childTreePath, relPath));
+          const parentBytes = readRegularFileBytes(parentTarget);
+          if (
+            !bytesEqual(parentBytes, baseBytes) &&
+            !bytesEqual(parentBytes, childBytes)
+          ) {
+            if (
+              baseBytes !== undefined &&
+              parentBytes !== undefined &&
+              childBytes !== undefined &&
+              !isLikelyBinary(baseBytes) &&
+              !isLikelyBinary(parentBytes) &&
+              !isLikelyBinary(childBytes)
+            ) {
+              const baseText = decodeValidUtf8(baseBytes);
+              const parentText = decodeValidUtf8(parentBytes);
+              const childText = decodeValidUtf8(childBytes);
+              const merged =
+                baseText !== undefined &&
+                parentText !== undefined &&
+                childText !== undefined
+                  ? mergeThreeWayText(baseText, parentText, childText)
+                  : ({ _tag: "Conflict" } as const);
+              if (merged._tag === "Merged") {
+                mergedFiles.set(relPath, new TextEncoder().encode(merged.text));
+                continue;
+              }
+            }
+            conflictedPaths.push(relPath);
+          }
+        }
+
+        if (conflictedPaths.length > 0) {
+          const stagingRoot = join(dirname(childTreePath), "merge-staging");
+          let conflictDetail =
+            "Parent workspace modified overlapping file(s) after Child baseline";
+          try {
+            const staged = stageThreeWayMergeConflict({
+              stagingRoot,
+              baseDir: baselineDir,
+              parentDir: parentReal,
+              childDir: childTreePath,
+              changedPaths: sortedChanged,
+              readBaseText: (rel) => {
+                const bytes = readGitObjectBytesSync(
+                  childTreePath,
+                  gitBaseCommit,
+                  rel,
+                );
+                if (bytes === undefined || isLikelyBinary(bytes)) {
+                  return undefined;
+                }
+                return decodeValidUtf8(bytes);
+              },
+            });
+            conflictDetail = `${conflictDetail}. ${staged.artifactSummary}`;
+          } catch {
+            // Preserve fail-closed conflict result even if staging fails.
+          }
+          return {
+            _tag: "Conflict" as const,
+            reason: conflictDetail,
+            conflictedPaths,
+          };
+        }
+
+        for (const relPath of sortedChanged) {
+          const parentTarget = join(parentReal, relPath);
+          const childTarget = join(childTreePath, relPath);
+          const mergedBytes = mergedFiles.get(relPath);
+          if (mergedBytes !== undefined) {
+            const mode =
+              statModeOrUndefined(childTarget) ??
+              statModeOrUndefined(parentTarget) ??
+              0o644;
+            writeAtomicBytes(parentTarget, mergedBytes, mode);
+            continue;
+          }
+          const childBytes = readRegularFileBytes(childTarget);
+          if (childBytes === undefined) {
+            removeFileIfExists(parentTarget);
+          } else {
+            const mode = statModeOrUndefined(childTarget) ?? 0o644;
+            writeAtomicBytes(parentTarget, childBytes, mode);
+          }
+        }
+        return { _tag: "Merged" as const };
+      }
+
       const baseFiles = collectFileIndex(baselineDir);
       const childFiles = collectFileIndex(childTreePath);
       const parentFiles = collectFileIndex(parentTreePath);
@@ -278,15 +511,7 @@ export const makeProductionChangesetMergePort = (deps: {
         }
       }
 
-      const parentReal = safeRealpath(parentTreePath);
       const baselineReal = safeRealpath(baselineDir);
-      if (parentReal === undefined) {
-        return {
-          _tag: "Conflict" as const,
-          reason: "Parent workspace root missing or invalid",
-          conflictedPaths: [],
-        };
-      }
 
       const sortedChanged = [...candidatePaths].sort();
       const conflictedPaths: string[] = [];
@@ -401,9 +626,16 @@ export const makeProductionChangesetMergePort = (deps: {
 export const makeProductionChildBaselineSynchronizer =
   (): ChildWorkspaceBaselineSynchronizer => ({
     syncFromParent: ({ parentRootPath, childTreePath }) =>
-      Effect.sync(() => {
+      Effect.promise(async () => {
         if (!existsSync(parentRootPath) || !existsSync(childTreePath)) return;
         const baselineDir = baselineDirOf(childTreePath);
+        if (!existsSync(baselineDir) && isGitWorktreeDirectory(childTreePath)) {
+          await syncGitWorktreeFromParentAsync({
+            parentRootPath,
+            childTreePath,
+          });
+          return;
+        }
         mkdirSync(baselineDir, { recursive: true, mode: 0o700 });
         const baseFiles = collectFileIndex(baselineDir);
         const childFiles = collectFileIndex(childTreePath);
@@ -454,6 +686,9 @@ export const computeChildChangesetForWorkspace = (input: {
     const computed = computeIsolatedWorkspaceChangeset({
       childTreePath,
       scope: input.childWorkspace.responsibilityScope,
+      ...(input.childWorkspace.isolationRoot?._tag === "IsolatedGitWorktree"
+        ? { baseCommitSha: input.childWorkspace.isolationRoot.baseCommitSha }
+        : {}),
     });
     const diffBlobRef =
       input.blobs === undefined
@@ -509,16 +744,24 @@ export const buildChildChangesetForAcceptance = (input: {
 export const makeProductionWorkspaceIsolationCleaner =
   (): WorkspaceIsolationCleaner => ({
     cleanup: ({ dataDir, workspaceId, isolationRoot }) =>
-      Effect.sync(() => {
+      Effect.promise(async () => {
         const treePath =
           isolationRoot?._tag === "IsolatedGitWorktree"
             ? isolationRoot.worktreePath
             : isolationRoot?._tag === "IsolatedSnapshotCopy"
               ? isolationRoot.copyPath
               : workspaceIsolationTreePath(dataDir, workspaceId);
+        if (
+          isolationRoot?._tag === "IsolatedGitWorktree" ||
+          isGitWorktreeDirectory(treePath)
+        ) {
+          await removeGitWorktreeAsync(treePath).catch(() => undefined);
+        }
         const containerDir = dirname(treePath);
         if (existsSync(containerDir)) {
-          rmSync(containerDir, { recursive: true, force: true });
+          await rm(containerDir, { recursive: true, force: true }).catch(
+            () => undefined,
+          );
         }
       }),
   });

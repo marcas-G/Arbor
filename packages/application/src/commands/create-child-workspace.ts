@@ -44,6 +44,7 @@ import {
   resolveParentRootPath,
   validateChildIsolationPath,
   type WorkspaceIsolationCleaner,
+  type WorkspaceIsolationMaterializationError,
   type WorkspaceIsolationMaterializer,
 } from "./create-child-workspace-helpers.js";
 
@@ -53,7 +54,11 @@ export {
   type RetireChildWorkspacePayload,
   type RetireChildWorkspaceResult,
 } from "./retire-child-workspace.js";
-export type { WorkspaceIsolationCleaner, WorkspaceIsolationMaterializer };
+export type {
+  WorkspaceIsolationCleaner,
+  WorkspaceIsolationMaterializationError,
+  WorkspaceIsolationMaterializer,
+};
 
 export interface CreateChildWorkspacePayload {
   readonly parentWorkspaceId: WorkspaceId;
@@ -245,13 +250,31 @@ export const makeCreateChildWorkspaceHandler = (
       if (prepInputs === undefined) {
         return undefined;
       }
-      const materialized =
-        yield* dependencies.isolationMaterializer.materialize({
+      const materializedOutcome = yield* Effect.match(
+        dependencies.isolationMaterializer.materialize({
           dataDir,
           workspaceId: payload.workspaceId,
           parentRootPath: prepInputs.parentRootPath,
           expectedTreePath: prepInputs.expectedTreePath,
-        });
+        }),
+        {
+          onFailure: (error) => ({ _tag: "Failed" as const, error }),
+          onSuccess: (isolationRoot) => ({
+            _tag: "Ok" as const,
+            isolationRoot,
+          }),
+        },
+      );
+      if (materializedOutcome._tag === "Failed") {
+        return {
+          _tag: "Invalid",
+          error: {
+            _tag: "ResourceExhausted",
+            reason: materializedOutcome.error.reason,
+          },
+        } satisfies PreparedChildIsolation;
+      }
+      const materialized = materializedOutcome.isolationRoot;
       const cleanupEffect =
         dependencies.isolationCleaner === undefined
           ? Effect.void
@@ -373,13 +396,28 @@ export const makeCreateChildWorkspaceHandler = (
             dependencies.dataDir,
             payload.workspaceId,
           );
-          resolvedIsolationRoot =
-            yield* dependencies.isolationMaterializer.materialize({
+          const materializedOutcome = yield* Effect.match(
+            dependencies.isolationMaterializer.materialize({
               dataDir: dependencies.dataDir,
               workspaceId: payload.workspaceId,
               parentRootPath: resolveParentRootPath(parentWorkspace),
               expectedTreePath,
+            }),
+            {
+              onFailure: (error) => ({ _tag: "Failed" as const, error }),
+              onSuccess: (isolationRoot) => ({
+                _tag: "Ok" as const,
+                isolationRoot,
+              }),
+            },
+          );
+          if (materializedOutcome._tag === "Failed") {
+            return commandErr({
+              _tag: "ResourceExhausted",
+              reason: materializedOutcome.error.reason,
             });
+          }
+          resolvedIsolationRoot = materializedOutcome.isolationRoot;
           materializedInExecute = true;
         }
       }
