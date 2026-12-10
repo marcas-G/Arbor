@@ -24,13 +24,21 @@ import type { Effect } from "effect";
 import type { FormationDelegationApproval } from "../formation-plan.js";
 import type { CommandRejection } from "../rejection.js";
 
+export interface WorkspaceIsolationMaterializationError {
+  readonly _tag: "WorkspaceIsolationMaterializationFailed";
+  readonly reason: string;
+}
+
 export interface WorkspaceIsolationMaterializer {
   readonly materialize: (input: {
     readonly dataDir: string;
     readonly workspaceId: WorkspaceId;
     readonly parentRootPath: string;
     readonly expectedTreePath: string;
-  }) => Effect.Effect<WorkspaceIsolationRoot, never>;
+  }) => Effect.Effect<
+    WorkspaceIsolationRoot,
+    WorkspaceIsolationMaterializationError
+  >;
 }
 
 export interface WorkspaceIsolationCleaner {

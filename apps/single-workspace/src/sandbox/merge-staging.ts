@@ -106,6 +106,7 @@ export const stageThreeWayMergeConflict = (input: {
   readonly changedPaths: ReadonlyArray<string>;
   readonly parentLabel?: string;
   readonly childLabel?: string;
+  readonly readBaseText?: (relPath: string) => string | undefined;
 }): StagedMergeConflictResult => {
   mkdirSync(dirname(input.stagingRoot), { recursive: true, mode: 0o700 });
   rmSync(input.stagingRoot, { recursive: true, force: true });
@@ -119,7 +120,10 @@ export const stageThreeWayMergeConflict = (input: {
   const targetPaths: string[] = [];
 
   for (const relPath of [...new Set(input.changedPaths)].sort()) {
-    const baseText = readUtf8IfRegularFile(join(input.baseDir, relPath)) ?? "";
+    const baseText =
+      (input.readBaseText !== undefined
+        ? input.readBaseText(relPath)
+        : readUtf8IfRegularFile(join(input.baseDir, relPath))) ?? "";
     const parentPath = join(input.parentDir, relPath);
     const childPath = join(input.childDir, relPath);
     const parentText = readUtf8IfRegularFile(parentPath);

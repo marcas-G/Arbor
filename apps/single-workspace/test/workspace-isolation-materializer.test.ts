@@ -5,11 +5,11 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   createWorkspace,
   makeWorkspacePolicy,
@@ -29,6 +29,7 @@ import {
   computeIsolatedWorkspaceChangeset,
   makeProductionChangesetMergePort,
   makeProductionChildBaselineSynchronizer,
+  makeProductionWorkspaceIsolationCleaner,
   makeProductionWorkspaceIsolationMaterializer,
 } from "../src/sandbox/workspace-isolation-materializer.js";
 
@@ -47,9 +48,15 @@ afterEach(() => {
 });
 
 describe("makeProductionWorkspaceIsolationMaterializer", () => {
-  it("materializes an isolated snapshot copy for a git repository preserving .git and .venv without mutating parent", async () => {
+  it("materializes an IsolatedGitWorktree for a git repository without duplicating baseline/, computes changeset, merges 3-way, and cleans up", async () => {
     const repoDir = makeTemp("arbor-iso-git-");
     const dataDir = makeTemp("arbor-iso-data-");
+    const projectId = parse(ProjectId)(
+      "prj_01950000-0000-7000-8000-000000000099",
+    );
+    const parentId = parse(WorkspaceId)(
+      "ws_01950000-0000-7000-8000-000000000097",
+    );
     const workspaceId = parse(WorkspaceId)(
       "ws_01950000-0000-7000-8000-000000000099",
     );
@@ -64,15 +71,17 @@ describe("makeProductionWorkspaceIsolationMaterializer", () => {
       cwd: repoDir,
       stdio: "pipe",
     });
-    writeFileSync(join(repoDir, ".gitignore"), ".venv/\n");
     writeFileSync(join(repoDir, "app.py"), "VALUE = 1\n");
+    writeFileSync(join(repoDir, "remove-me.txt"), "old\n");
     execFileSync("git", ["add", "."], { cwd: repoDir, stdio: "pipe" });
     execFileSync("git", ["commit", "-m", "init"], {
       cwd: repoDir,
       stdio: "pipe",
     });
-    mkdirSync(join(repoDir, ".venv", "bin"), { recursive: true });
-    symlinkSync("/usr/bin/python3", join(repoDir, ".venv", "bin", "python"));
+    const expectedHead = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: repoDir,
+      encoding: "utf8",
+    }).trim();
 
     const materializer = makeProductionWorkspaceIsolationMaterializer();
     const root = await Effect.runPromise(
@@ -84,25 +93,243 @@ describe("makeProductionWorkspaceIsolationMaterializer", () => {
       }),
     );
 
-    expect(root._tag).toBe("IsolatedSnapshotCopy");
-    if (root._tag === "IsolatedSnapshotCopy") {
-      expect(root.copyPath).toBe(expectedTreePath);
-      expect(root.baseSnapshotDigest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(root._tag).toBe("IsolatedGitWorktree");
+    if (root._tag === "IsolatedGitWorktree") {
+      expect(root.worktreePath).toBe(expectedTreePath);
+      expect(root.baseCommitSha).toBe(expectedHead);
     }
+    expect(existsSync(join(dirname(expectedTreePath), "baseline"))).toBe(false);
     expect(readFileSync(join(expectedTreePath, "app.py"), "utf8")).toBe(
       "VALUE = 1\n",
     );
-    expect(existsSync(join(expectedTreePath, ".venv", "bin", "python"))).toBe(
-      true,
-    );
 
-    // Editing child snapshot does not mutate parent repo, and git diff works
+    // Modify, add, and delete files in child worktree without mutating parent
     writeFileSync(join(expectedTreePath, "app.py"), "VALUE = 2\n");
+    writeFileSync(join(expectedTreePath, "added.py"), "NEW = True\n");
+    unlinkSync(join(expectedTreePath, "remove-me.txt"));
     expect(readFileSync(join(repoDir, "app.py"), "utf8")).toBe("VALUE = 1\n");
-    const childDiff = execFileSync("git", ["-C", expectedTreePath, "diff"], {
+
+    const changeset = computeIsolatedWorkspaceChangeset({
+      childTreePath: expectedTreePath,
+      baseCommitSha: expectedHead,
+    });
+    expect(changeset.changedPaths).toEqual([
+      "added.py",
+      "app.py",
+      "remove-me.txt",
+    ]);
+    expect(changeset.diffText).toContain("+VALUE = 2");
+    expect(changeset.diffText).toContain("+NEW = True");
+
+    const parentWs = createWorkspace({
+      workspaceId: parentId,
+      projectId,
+      parentWorkspaceId: null,
+      name: "root",
+      responsibilityDefinition: {
+        purpose: "root",
+        ownedResponsibilities: ["root"],
+        obligations: [],
+        includes: [],
+        excludes: [],
+        interfaces: [],
+      },
+      responsibilityRevision: parse(ResponsibilityRevision)(0),
+      resourceBoundary: {
+        basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
+        addresses: [{ _tag: "FileTree", path: repoDir }],
+      },
+      resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
+      agentBinding: {
+        _tag: "ResponsibilityBoundAgentBinding",
+        workspaceId: parentId,
+      },
+      primarySessionId: parse(SessionId)(
+        "ses_01950000-0000-7000-8000-000000000095",
+      ),
+      workspacePolicy: makeWorkspacePolicy(),
+      workspacePolicyRevision: parse(Revision)(0),
+      revision: parse(Revision)(0),
+      isolationRoot: { _tag: "ProjectRootDirect", hostRealPath: repoDir },
+    });
+    const childWs = createWorkspace({
+      workspaceId,
+      projectId,
+      parentWorkspaceId: parentId,
+      name: "child-git",
+      responsibilityDefinition: {
+        purpose: "child",
+        ownedResponsibilities: ["child"],
+        obligations: [],
+        includes: [],
+        excludes: [],
+        interfaces: [],
+      },
+      responsibilityRevision: parse(ResponsibilityRevision)(0),
+      resourceBoundary: {
+        basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
+        addresses: [{ _tag: "FileTree", path: expectedTreePath }],
+      },
+      resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
+      agentBinding: {
+        _tag: "ResponsibilityBoundAgentBinding",
+        workspaceId,
+      },
+      primarySessionId: parse(SessionId)(
+        "ses_01950000-0000-7000-8000-000000000096",
+      ),
+      workspacePolicy: makeWorkspacePolicy(),
+      workspacePolicyRevision: parse(Revision)(0),
+      revision: parse(Revision)(0),
+      isolationRoot: root,
+    });
+
+    const mergePort = makeProductionChangesetMergePort({
+      workspaces: {
+        findById: (id: WorkspaceId) =>
+          Effect.succeed(
+            id === parentId
+              ? Option.some(parentWs)
+              : id === workspaceId
+                ? Option.some(childWs)
+                : Option.none(),
+          ),
+      } as never,
+    });
+    const merged = await Effect.runPromise(
+      mergePort
+        .applyChangeset({
+          childWorkspaceId: workspaceId,
+          parentWorkspaceId: parentId,
+          changeset: {
+            baseSnapshotRef: changeset.baseSnapshotDigest,
+            headSnapshotRef: changeset.headSnapshotDigest,
+            changedPaths: changeset.changedPaths,
+            diffBlobRef: "blob:git-diff",
+            withinResponsibilityScope: true,
+            outOfScopePaths: [],
+          },
+        })
+        .pipe(Effect.provideService(TransactionScope, {} as never)),
+    );
+    expect(merged._tag).toBe("Merged");
+    expect(readFileSync(join(repoDir, "app.py"), "utf8")).toBe("VALUE = 2\n");
+    expect(readFileSync(join(repoDir, "added.py"), "utf8")).toBe(
+      "NEW = True\n",
+    );
+    expect(existsSync(join(repoDir, "remove-me.txt"))).toBe(false);
+
+    // Clean up worktree cleanly
+    const cleaner = makeProductionWorkspaceIsolationCleaner();
+    await Effect.runPromise(
+      cleaner.cleanup({ dataDir, workspaceId, isolationRoot: root }),
+    );
+    expect(existsSync(expectedTreePath)).toBe(false);
+    const worktreeList = execFileSync("git", ["worktree", "list"], {
+      cwd: repoDir,
       encoding: "utf8",
     });
-    expect(childDiff).toContain("VALUE = 2");
+    expect(worktreeList).not.toContain(expectedTreePath);
+  });
+
+  it("enforces maxSnapshotFiles and maxSnapshotBytes budgets and cleans up partial directory on abort", async () => {
+    const srcDir = makeTemp("arbor-iso-budget-");
+    const dataDir = makeTemp("arbor-iso-budget-data-");
+    const wsFiles = parse(WorkspaceId)(
+      "ws_01950000-0000-7000-8000-000000000081",
+    );
+    const wsBytes = parse(WorkspaceId)(
+      "ws_01950000-0000-7000-8000-000000000082",
+    );
+    for (let i = 0; i < 5; i += 1) {
+      writeFileSync(join(srcDir, `f${i}.txt`), "x".repeat(200));
+    }
+
+    const fileBudgetTree = workspaceIsolationTreePath(dataDir, wsFiles);
+    const fileResult = await Effect.runPromise(
+      Effect.match(
+        makeProductionWorkspaceIsolationMaterializer({
+          maxSnapshotFiles: 3,
+        }).materialize({
+          dataDir,
+          workspaceId: wsFiles,
+          parentRootPath: srcDir,
+          expectedTreePath: fileBudgetTree,
+        }),
+        {
+          onFailure: (error) => ({ _tag: "Failed" as const, error }),
+          onSuccess: (value) => ({ _tag: "Ok" as const, value }),
+        },
+      ),
+    );
+    expect(fileResult._tag).toBe("Failed");
+    if (fileResult._tag === "Failed") {
+      expect(fileResult.error._tag).toBe(
+        "WorkspaceIsolationMaterializationFailed",
+      );
+      expect(fileResult.error.reason).toContain("file budget");
+    }
+    expect(existsSync(dirname(fileBudgetTree))).toBe(false);
+
+    const byteBudgetTree = workspaceIsolationTreePath(dataDir, wsBytes);
+    const byteResult = await Effect.runPromise(
+      Effect.match(
+        makeProductionWorkspaceIsolationMaterializer({
+          maxSnapshotBytes: 500,
+        }).materialize({
+          dataDir,
+          workspaceId: wsBytes,
+          parentRootPath: srcDir,
+          expectedTreePath: byteBudgetTree,
+        }),
+        {
+          onFailure: (error) => ({ _tag: "Failed" as const, error }),
+          onSuccess: (value) => ({ _tag: "Ok" as const, value }),
+        },
+      ),
+    );
+    expect(byteResult._tag).toBe("Failed");
+    if (byteResult._tag === "Failed") {
+      expect(byteResult.error._tag).toBe(
+        "WorkspaceIsolationMaterializationFailed",
+      );
+      expect(byteResult.error.reason).toContain("size budget");
+    }
+    expect(existsSync(dirname(byteBudgetTree))).toBe(false);
+  });
+
+  it("refuses dangerous host roots (homedir, /, /tmp) during materialization", async () => {
+    const dataDir = makeTemp("arbor-iso-guard-data-");
+    const workspaceId = parse(WorkspaceId)(
+      "ws_01950000-0000-7000-8000-000000000083",
+    );
+    const expectedTreePath = workspaceIsolationTreePath(dataDir, workspaceId);
+    const materializer = makeProductionWorkspaceIsolationMaterializer();
+
+    for (const dangerousRoot of [homedir(), "/", "/tmp"]) {
+      const result = await Effect.runPromise(
+        Effect.match(
+          materializer.materialize({
+            dataDir,
+            workspaceId,
+            parentRootPath: dangerousRoot,
+            expectedTreePath,
+          }),
+          {
+            onFailure: (error) => ({ _tag: "Failed" as const, error }),
+            onSuccess: (value) => ({ _tag: "Ok" as const, value }),
+          },
+        ),
+      );
+      expect(result._tag).toBe("Failed");
+      if (result._tag === "Failed") {
+        expect(result.error._tag).toBe(
+          "WorkspaceIsolationMaterializationFailed",
+        );
+        expect(result.error.reason).toContain("dangerous root");
+      }
+      expect(existsSync(expectedTreePath)).toBe(false);
+    }
   });
 
   it("materializes an IsolatedSnapshotCopy for a non-git directory", async () => {

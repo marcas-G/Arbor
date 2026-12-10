@@ -514,9 +514,16 @@ export const handleProjectDirectories = async (
   } catch (error) {
     const code =
       error instanceof ProjectDirectoryError ? error.code : "unavailable";
+    const message =
+      error instanceof ProjectDirectoryError && error.message !== error.code
+        ? error.message
+        : undefined;
     sendJson(response, 400, {
       ok: false,
-      problem: { code: `project-directories/${code}` },
+      problem: {
+        code: `project-directories/${code}`,
+        ...(message === undefined ? {} : { message }),
+      },
     });
   }
 };
