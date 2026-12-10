@@ -113,20 +113,15 @@ const verifierExecutableTools = new Set([
   "shell",
 ]);
 
-/** BE-P1-10 / Domain 04 §1.1: RootConversation exposes admitted read-only
- * inspection tools directly, plus network tools when Workspace network is
- * Enabled, without exposing write/mutation tools or shell. */
-const rootConversationReadOnlyTools = new Set([
-  "read",
-  "list",
-  "glob",
-  "grep",
-  "load_skill",
-  "read_artifact",
-  "code_intelligence",
-  "memory_read",
-]);
+/** Network executable tools filtered out of RootConversation when Workspace
+ * network is Disabled. */
 const rootConversationNetworkTools = new Set(["fetch", "websearch"]);
+
+const isNetworkExecutableTool = (tool: ModelFacingToolDefinition): boolean =>
+  rootConversationNetworkTools.has(tool.name) ||
+  tool.capabilityMetadata.some(
+    (capability) => capability === "net:read" || capability === "net:write",
+  );
 
 /** BE-P1-10: WorkspaceInput (InboxEpisode) exposes read-only read@2 and list@2. */
 const workspaceInputReadOnlyTools = new Set(["read", "list"]);
@@ -237,14 +232,9 @@ export const makeTurnProfileResolver = (dependencies: {
         }
       } else if (purpose === "RootConversation") {
         for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
-          const allowed =
-            rootConversationReadOnlyTools.has(ref.name) ||
-            (networkEnabled && rootConversationNetworkTools.has(ref.name));
-          if (!allowed) continue;
           const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
-          if (resolved.sideEffectSemantics === "ReadOnly") {
-            executableTools.push(resolved);
-          }
+          if (!networkEnabled && isNetworkExecutableTool(resolved)) continue;
+          executableTools.push(resolved);
         }
       } else if (purpose === "WorkspaceInput") {
         for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {

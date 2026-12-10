@@ -11,10 +11,10 @@
  *   --db <path>       development database (default: .dev-data/arbor-dev.db
  *                     under the repository root, git-ignored, disposable)
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveUserRuntimeContext } from "../cli/user-runtime.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -135,6 +135,106 @@ process.stdout.write(
   ].join("\n"),
 );
 
+const ensureDevLinuxSandboxAuthority = async ({
+  rootDir,
+  databasePath,
+  sandboxAuthorityDir,
+}) => {
+  if (process.platform !== "linux") return;
+  const bwrapCheck = spawnSync("bwrap", ["--version"], { stdio: "ignore" });
+  if (bwrapCheck.status !== 0) {
+    process.stdout.write(
+      "  sandbox:    bwrap not found on PATH; starting without NativeOsSupportedOnly\n",
+    );
+    return;
+  }
+  const previousAuthorityDir = process.env.ARBOR_SANDBOX_AUTHORITY_DIR;
+  process.env.ARBOR_SANDBOX_AUTHORITY_DIR = sandboxAuthorityDir;
+  try {
+    const authorityParent = dirname(sandboxAuthorityDir);
+    mkdirSync(authorityParent, { recursive: true, mode: 0o700 });
+    try {
+      chmodSync(authorityParent, 0o700);
+    } catch {
+      // Non-owned directory is surfaced by qualification/daemon checks.
+    }
+    const { probeInstalledLinuxSandbox } = await import(
+      pathToFileURL(
+        resolve(
+          rootDir,
+          "apps/single-workspace/dist/sandbox/sandbox-linux-capability.js",
+        ),
+      ).href
+    );
+    const { defaultSandboxAuthoritySource } = await import(
+      pathToFileURL(
+        resolve(
+          rootDir,
+          "apps/single-workspace/dist/sandbox/sandbox-authority-default.js",
+        ),
+      ).href
+    );
+    const bundlePath = join(sandboxAuthorityDir, "authority-bundle.json");
+    if (existsSync(bundlePath)) {
+      const capability = await probeInstalledLinuxSandbox(
+        defaultSandboxAuthoritySource(),
+      );
+      if (capability.status === "Supported") {
+        process.stdout.write(
+          `  sandbox:    ready (NativeOsSupportedOnly, ${sandboxAuthorityDir})\n`,
+        );
+        return;
+      }
+    }
+    const requalify = existsSync(sandboxAuthorityDir);
+    process.stdout.write(
+      requalify
+        ? "  sandbox:    existing authority is stale/unqualified; auto-requalifying linux-bwrap...\n"
+        : "  sandbox:    auto-qualifying local linux-bwrap sandbox authority (one-time)...\n",
+    );
+    const installModule = await import(
+      pathToFileURL(
+        resolve(
+          rootDir,
+          "apps/single-workspace/dist/transport/linux-environment-install.js",
+        ),
+      ).href
+    );
+    const runProvision = requalify
+      ? installModule.reinstallLinuxSandboxEnvironment
+      : installModule.installLinuxSandboxEnvironment;
+    const report = await runProvision({
+      outputDirectory: resolve(dirname(databasePath), "environment-checks"),
+      onProgress: (caseId, state) => {
+        if (state !== "running") {
+          const symbol = state === "PASS" ? "✓" : "!";
+          process.stdout.write(`    ${symbol} ${caseId}\n`);
+        }
+      },
+    });
+    if (report.installed) {
+      process.stdout.write(
+        `  sandbox:    qualified (NativeOsSupportedOnly, ${sandboxAuthorityDir})\n`,
+      );
+    } else {
+      process.stderr.write(
+        `  sandbox:    auto-qualification did not reach Supported (${report.status}); daemon will start fail-closed\n`,
+      );
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    process.stderr.write(
+      `  sandbox:    auto-qualification skipped/failed (${detail}); daemon will start fail-closed\n`,
+    );
+  } finally {
+    if (previousAuthorityDir === undefined) {
+      delete process.env.ARBOR_SANDBOX_AUTHORITY_DIR;
+    } else {
+      process.env.ARBOR_SANDBOX_AUTHORITY_DIR = previousAuthorityDir;
+    }
+  }
+};
+
 const devEnvInput = { ...process.env };
 delete devEnvInput.ARBOR_DATA_DIR;
 devEnvInput.ARBOR_DB = db;
@@ -148,6 +248,11 @@ const runtimeContext = resolveUserRuntimeContext({
   root,
   argv: args,
   env: devEnvInput,
+});
+await ensureDevLinuxSandboxAuthority({
+  rootDir: root,
+  databasePath: db,
+  sandboxAuthorityDir: runtimeContext.sandboxAuthorityDir,
 });
 const daemonEnv = {
   ...devEnvInput,

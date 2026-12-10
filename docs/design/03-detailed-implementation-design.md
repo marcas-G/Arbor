@@ -177,7 +177,7 @@ export type ExecutionEpisodeBinding =
 
 | `TurnProfile` 用途 | 允许的可执行工具（`executableTools`） | 允许的控制工具（`controlTools`） |
 |---|---|---|
-| **`RootConversation`** | **只读探索子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（按配置与网络开关可见） | `assign_work`, `guide_child`, `review_delivery`, `cancel_child_work`, `propose_workspace`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `ask_question` |
+| **`RootConversation`** | 全部当前工作区可见的内置工具（与 `WorkspaceWork` 同源；联网工具按 `networkEnabled` 过滤，并受 `Plan/Ask/Bypass` 与沙箱上限约束：`Plan` 严格只读，`Ask` 支持流内 `ExecutableApproval`，`Bypass` 沙箱内直通） | `assign_work`（Parent → Child 委派）, `guide_child`, `review_delivery`, `cancel_child_work`, `propose_workspace`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `spawn_agent`, `ask_question` |
 | **`WorkspaceWork`** | 全部当前工作区可见的 **13 内置工具**（受 `Plan/Ask/Bypass` 与沙箱上限约束） | `claim_completion`, `update_plan`, `spawn_agent`, `assign_work`, `guide_child`, `review_delivery`, `cancel_child_work`, `escalate`, `propose_workspace`, `allocate_workspace_sandbox`, `list_workspaces`, `read_workspace`, `wait`, `ask_question` |
 | **`ReadOnlySubagent`** | **严格只读子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（**物理屏蔽一切写工具与 `shell`**；支持 `.arbor/agents/*.md` 角色画像） | 仅返回调查结果控制出口 |
 | **`Verifier`** | **防篡改验证子集**：`read@2`, `list@2`, `glob@1`, `grep@1` + 临时副本内的 `shell@3`（**严禁暴露 `write`/`edit`/`patch`/`delete`/`move`**） | `record_verification_evidence`, `conclude_verification` |
@@ -292,7 +292,7 @@ export type ExecutionEpisodeBinding =
 
 | 切片编号 | 待对齐的源码与设计差异 | 目标源码位置 |
 |---|---|---|
-| **`CONV-01`** | 向 `RootConversation` 开放只读探索工具子集，并从 `Verifier` 的 `executableTools` 中剥离 `write`/`edit`/`patch`/`delete`/`move` 写工具 | `packages/model-context/src/turn-profile.ts` |
+| **`CONV-01`** | 在 `RootConversation` 启用统一工作区执行工具面（按 `networkEnabled` 与 `Plan/Ask/Bypass` 过滤），并从 `Verifier` 的 `executableTools` 中剥离 `write`/`edit`/`patch`/`delete`/`move` 写工具 | `packages/model-context/src/turn-profile.ts` |
 | **`CONV-02`** | 为 `fetch@1`、`websearch@1` 补齐 `capabilityMetadata: ["net:read"]` 并在 `Plan` 模式与工作区沙箱网络检查中放行/联动阻断；在 `ToolCatalogPortLive` 中移除未接通授权的 `...registered` 动态工具暴露（彻底闭环 `GAP-TOOL-01`）；对齐 `SHELL_RESULT_SCHEMA` 与 `shell.ts` 输出结构；彻底移除 `CreateProject` 残留的 `ConversationOnly` 分支 | `packages/tool-runtime/src/catalog.ts`, `packages/tool-runtime/src/tools/shell.ts`, `packages/application/src/authority-resolver-workspace-modes.ts`, `packages/application/src/commands/create-project.ts` |
 | **`CONV-03`** | 将子工作区（`Child Workspace`）执行根切换为独立 `IsolatedGitWorktree` / `IsolatedSnapshotCopy` + 变更集 `ResponsibilityScope` 校验合并，退役共享目录 `ownership.ts` 反链挖空写锁；固定 `spawn_agent` 为 `ReadOnlySubagent` | `adapters/environment-resolver-local`, `adapters/sandbox-local`, `packages/application/src/commands/{create-child-workspace,accept-complete}.ts` |
 | **`CONV-04`** | 新增不递增 `WorkRevision` 的 `RetryWorkExecution` 原位恢复命令；升级 `SteerWork` 支持自然语言输入并使 `DirectionGuidance` 不递增 `WorkRevision` / 不作废验证；将 `AcceptWorkOutcome` 与 `CompleteWork` 合并为单事务原子完成；增加孤儿 Verifier 启动自动重跑 | `packages/application/src/commands/{steer-work,accept-complete,retry-verification}.ts`, `packages/execution-runtime` |

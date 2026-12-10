@@ -46,7 +46,7 @@
 系统复用同一套底层 Agent Loop 与工具管线，仅区分两类执行绑定：
 
 1. **工作区主角色（`Workspace-bound Role`）**：绑定至具体 `Workspace`，读写该工作区的长期 `Primary Session` 与隔离环境。其运行片段封闭为三类主 Episode：
-   - **`ConversationResponseEpisode`**（仅限 `Root Workspace`）：响应用户在主工作台发起的对话消息，可直接调用**只读探索工具**调研代码与资料，并在需要实际修改或阶段交付时发起 `assign_work` 或 `propose_workspace`；
+   - **`ConversationResponseEpisode`**：响应用户在任意活跃 `Workspace` 对话框发起的消息，直接获得该工作区沙箱上限与当前 `permissionMode`（`Plan` / `Ask` / `Bypass`）准入的全部工具能力——`Plan` 模式严格只读（仅 `ReadOnly` 工具，过滤一切写工具与变更控制）、`Ask` 模式（默认）直接开放读写/命令/联网（启用时）/MCP 工具并在需要确认时于同一对话流内挂起 `ExecutableApproval` 批准后原位继续、`Bypass` 模式在工作区沙箱上限内直通执行；`assign_work` / `Work` 聚焦于 **Parent → Child Workspace 跨工作区委派与交付验收**，单工作区编辑文件或执行命令无需再向自身派发独立 `Work`；
    - **`WorkEpisode`**：围绕当前选中的 `Open Work` 执行规划（`LocalPlan`）、文件读写、沙箱命令执行、自检、调用只读临时子代理（`spawn_agent`）及声明完成（`claim_completion`）；
    - **`InboxEpisode`**：在无活跃 `WorkEpisode` 或安全边界上，集中消费来自父/子工作区的消息、阻塞求助与待验收交付结果（`accept_result`）。
 2. **执行期绑定临时角色（`Execution-bound Role`）**：不拥有长期 `Workspace` 身份与独立持久授权，生命周期随父/宿主流程收敛：
@@ -144,7 +144,7 @@
 
 ### 4.1 根对话探索与 `Work` 推进衔接
 
-1. **`RootConversation` 工具面**：向根工作区对话回合同时暴露**只读探索工具**（`read@2`、`list@2`、`glob@1`、`grep@1`、工作区允许联网时的 `fetch@1` 与已配置时的 `websearch@1`）及组织控制工具（`assign_work`、`propose_workspace`、`accept_result`、`list_workspaces`、`read_workspace`）。纯代码阅读、架构问答与方案推演直接在对话回合完成；涉及文件改动或命令执行时通过 `assign_work` 转入 `WorkEpisode`。
+1. **统一工作区对话执行模型（`RootConversation` 工具面）**：在任意工作区对话回合（`ConversationResponseEpisode`）中，模型直接获得该工作区沙箱上限与当前 `permissionMode` 准入的全部工具（本地文件读写、`shell@3`、工作区允许联网时的 `fetch@1` 与已配置时的 `websearch@1` 及已接通 MCP 工具）与子工作区治理控制工具（`assign_work`、`propose_workspace`、`guide_child`、`review_delivery`、`cancel_child_work`、`list_workspaces`、`read_workspace`、`allocate_workspace_sandbox`、`spawn_agent`、`ask_question`）：`Plan` 模式严格只读；`Ask` 模式（默认）直接执行并在命中需审批操作时于同一对话流内挂起 `ExecutableApproval`，批准后原位恢复；`Bypass` 模式在工作区沙箱上限内直通执行。`assign_work` / `Work` 聚焦于 **Parent → Child Workspace 跨工作区委派、交付与验收**，单工作区探索、代码修改、命令运行与验证均在当前对话回合直接完成，无需先向自身派发独立 `Work`。
 2. **`Work` 契约与自然语言增量纠偏（`SteerWork`）**：
    - 用户可直接输入自然语言纠偏指令，无需手填多字段全量替换表单；
    - 系统明确区分两类纠偏语义：
@@ -215,7 +215,7 @@ Producer 自检（WorkEpisode 内编译/测试自查）
 ## 7. 系统核心不变量（System Invariants）
 
 1. **三合一隔离不变量**：每个可写 `Workspace` 拥有唯一对应的隔离文件系统根与独立 OS 沙箱实例；任何两个并发活跃的 `Workspace` 绝不共享同一个可写宿主目录。
-2. **只读子代理不变量**：`RootConversation` 与 `spawn_agent` 临时子代理仅可调用 `ReadOnly` 工具（`fs:read` / `net:read`），物理不可获取 `fs:write` 或 `shell:exec` 执行权。
+2. **只读子代理与 `Plan` 模式不变量**：`spawn_agent` 临时子代理始终强制只读，仅可调用 `ReadOnly` 工具（`fs:read` / `net:read`），物理不可获取 `fs:write` 或 `shell:exec` 执行权；工作区对话回合（`ConversationResponseEpisode`）在 `Plan` 模式下同样严格只读，在 `Ask` / `Bypass` 模式下仍受工作区 Linux OS 沙箱边界与双轴权限上限约束。
 3. **权限单调继承与用户撤权不变量**：对任意子工作区，始终满足 `effectiveCapability(Child) ⊆ effectiveCapability(Parent)` 且 `effectiveMode(Child) <= effectiveMode(Parent)`；存在 `HumanRevoked` 锁时，非人类主体提交的任何授权或提权操作一律确定性拒绝。
 4. **外发读写解耦不变量**：工作区拥有 `fetch`/`websearch`（`net:read`）权限绝不隐式豁免 `shell` 外发写操作在 `Ask` 模式下的审批；工作区网络禁用时，`bwrap` 网络通道与宿主侧 `fetch`/`websearch` 同步阻断。
 5. **防篡改验证不变量**：独立验证器（`Verifier`）运行于独立临时副本，且其模型可见与运行时可执行工具集中严禁包含任何源码写入工具。
