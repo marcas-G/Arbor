@@ -75,10 +75,12 @@ export const startExecutableApproval = async (
     ...(qualification.trustedLocalSandboxPolicy === true
       ? {
           beforeResponse: async (call) => {
-            const requestedShell = call.tools.some(
-              (tool) => tool.function?.name === "shell",
-            );
-            if (requestedShell) {
+            const requestedWorkShell =
+              call.tools.some((tool) => tool.function?.name === "shell") &&
+              call.tools.some(
+                (tool) => tool.function?.name === "claim_completion",
+              );
+            if (requestedWorkShell) {
               markShellActionRequested();
               await shellActionGate;
             }
