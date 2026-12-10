@@ -247,6 +247,32 @@ describe("domain event catalog", () => {
       })._tag,
     ).toBe("MalformedPayload");
     expect(
+      decodeSupportedEventPayload("ResourceOwnershipChanged", 2, {
+        ...payload,
+        parentClaim: { ...claim, exclusions: [] },
+        childClaim: {
+          ...payload.childClaim,
+          region: {
+            resourceSpaceId: "filesystem",
+            normalizedRegion: {
+              kind: "FileTree",
+              path: "/data/workspaces/ws-child/tree",
+            },
+          },
+          sourceAddressSnapshot: {
+            _tag: "FileTree",
+            path: "/data/workspaces/ws-child/tree",
+          },
+        },
+      })._tag,
+    ).toBe("Decoded");
+    expect(
+      decodeSupportedEventPayload("ResourceOwnershipChanged", 2, {
+        ...payload,
+        parentClaim: { ...claim, exclusions: [] },
+      })._tag,
+    ).toBe("MalformedPayload");
+    expect(
       decodeSupportedEventPayload("ResourceOwnershipChanged", 1, {
         _tag: "ResourceOwnershipChanged",
       })._tag,
