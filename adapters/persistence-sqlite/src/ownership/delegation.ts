@@ -19,6 +19,12 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import type { OwnershipContext } from "./context.js";
+import {
+  isolatedChildTreePath,
+  makeIsolatedDelegationHelpers,
+} from "./isolated-delegation.js";
+
+export { isolatedChildTreePath };
 
 export const makeDelegationWrites = (
   context: OwnershipContext,
@@ -35,6 +41,9 @@ export const makeDelegationWrites = (
     ids,
     activationActor,
   } = context;
+  const { replayIsolatedDelegation, activateIsolatedDelegation } =
+    makeIsolatedDelegationHelpers(context);
+
   const activateDelegatedOwnership: OwnershipWriteServiceService["activateDelegatedOwnership"] =
     ({
       projectId,
@@ -88,6 +97,17 @@ export const makeDelegationWrites = (
               });
             }
             if (intent.value.status === "Active") {
+              const isolatedTreePath = isolatedChildTreePath(
+                child.value.isolationRoot,
+              );
+              if (isolatedTreePath !== undefined) {
+                return yield* replayIsolatedDelegation(
+                  delegation.parentWorkspaceId,
+                  childWorkspaceId,
+                  delegationSourceId,
+                  isolatedTreePath,
+                );
+              }
               const childClaims =
                 yield* repository.listActiveByWorkspace(childWorkspaceId);
               const parentClaims = yield* repository.listActiveByWorkspace(
@@ -187,6 +207,22 @@ export const makeDelegationWrites = (
             repository: "WorkspaceResourceActivationStore" as const,
             operation: "activate-delegated-ownership",
             reason: "delegation provenance is absent",
+          });
+        }
+        const isolatedTreePath = isolatedChildTreePath(
+          initial.child.isolationRoot,
+        );
+        if (isolatedTreePath !== undefined) {
+          return yield* activateIsolatedDelegation({
+            projectId,
+            childWorkspaceId,
+            childResourceBoundaryRevision,
+            delegationSourceId,
+            isolatedTreePath,
+            intent: initial.intent,
+            delegation,
+            parent: initial.parent,
+            child: initial.child,
           });
         }
         if (
