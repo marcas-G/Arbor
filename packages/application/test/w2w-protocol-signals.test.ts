@@ -247,7 +247,7 @@ describe("W2W workflow signal consumer Deliver & Alert + InboxAdvanced wake", ()
     expect(reevaluated).toContain(parentId);
   });
 
-  it("does NOT emit Parent W2W Alert when VerificationConcluded(Unknown) has conclusionReason Orphaned", async () => {
+  it("does NOT emit Parent W2W Alert, clear work_waits, or wake producer Workspace when VerificationConcluded(Unknown) has conclusionReason Orphaned", async () => {
     const childWork = makeWork(2);
     const parentWs = makeWorkspace(parentId, rootId, null);
     const childWs = makeWorkspace(childId, parentId, workId);
@@ -258,6 +258,8 @@ describe("W2W workflow signal consumer Deliver & Alert + InboxAdvanced wake", ()
       readonly envelopeKind?: string;
       readonly summary: string;
     }> = [];
+    const clearedWaits: WorkId[] = [];
+    const reevaluated: WorkspaceId[] = [];
     let seq = 10;
 
     const deps = {
@@ -269,8 +271,28 @@ describe("W2W workflow signal consumer Deliver & Alert + InboxAdvanced wake", ()
       },
       waits: {
         findByWork: () => Effect.succeed(Option.none()),
-        listActive: () => Effect.succeed([]),
-        clear: () => Effect.void,
+        listActive: () =>
+          Effect.succeed([
+            {
+              workId,
+              waitSpec: {
+                mode: "Any" as const,
+                conditions: [
+                  {
+                    _tag: "VerificationChanged" as const,
+                    workId,
+                    targetWorkRevision: 2,
+                  },
+                ],
+              },
+              registeredAt: "2026-12-04T10:00:00.000Z",
+              updatedAt: "2026-12-04T10:00:00.000Z",
+            },
+          ]),
+        clear: (id: WorkId) =>
+          Effect.sync(() => {
+            clearedWaits.push(id);
+          }),
       },
       works: {
         findById: () => Effect.succeed(Option.some(childWork)),
@@ -283,7 +305,11 @@ describe("W2W workflow signal consumer Deliver & Alert + InboxAdvanced wake", ()
           ),
       },
       scheduler: {
-        reevaluate: () => Effect.succeed({ _tag: "Idle" as const }),
+        reevaluate: (wsId: WorkspaceId) =>
+          Effect.sync(() => {
+            reevaluated.push(wsId);
+            return { _tag: "Idle" as const };
+          }),
       },
       dependencies: {} as never,
       messages: {} as never,
@@ -326,6 +352,8 @@ describe("W2W workflow signal consumer Deliver & Alert + InboxAdvanced wake", ()
 
     expect(outcomes).toHaveLength(1);
     expect(admitted).toEqual([]);
+    expect(clearedWaits).toEqual([]);
+    expect(reevaluated).toEqual([]);
   });
 });
 

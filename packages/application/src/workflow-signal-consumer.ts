@@ -215,16 +215,18 @@ const deliverVerificationConcluded = (
     if (Option.isNone(work)) {
       return yield* Effect.fail(invariant(event, `work not found: ${workId}`));
     }
-    yield* deliverVerificationWake(
-      {
-        verificationId: payload.verificationId as VerificationId,
-        workId,
-        targetWorkRevision: payload.targetWorkRevision as WorkRevision,
-        verdict,
-        ownerWorkspaceId: work.value.workspaceId,
-      },
-      deps,
-    );
+    if (payload.conclusionReason !== "Orphaned") {
+      yield* deliverVerificationWake(
+        {
+          verificationId: payload.verificationId as VerificationId,
+          workId,
+          targetWorkRevision: payload.targetWorkRevision as WorkRevision,
+          verdict,
+          ownerWorkspaceId: work.value.workspaceId,
+        },
+        deps,
+      );
+    }
     if (verdict === "Pass") {
       const owner = yield* deps.tx.transact(
         deps.workspaces.findById(work.value.workspaceId),

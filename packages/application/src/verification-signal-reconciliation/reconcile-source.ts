@@ -285,16 +285,25 @@ export const handleProvenSource = (
       scheduler: deps.scheduler,
     };
     if (row.phase === "Pending") {
-      yield* deliverVerificationWake(
-        {
-          verificationId,
-          workId,
-          targetWorkRevision: proof.source.workRevision as never,
-          verdict: proof.source.verdict as VerificationVerdict,
-          ownerWorkspaceId: proof.source.ownerWorkspaceId,
-        },
-        wakeDeps,
+      const verificationOpt = yield* deps.tx.transact(
+        deps.verifications.findById(verificationId),
       );
+      const isOrphanedConclusion =
+        Option.isSome(verificationOpt) &&
+        verificationOpt.value.state.status === "Concluded" &&
+        verificationOpt.value.state.conclusionReason === "Orphaned";
+      if (!isOrphanedConclusion) {
+        yield* deliverVerificationWake(
+          {
+            verificationId,
+            workId,
+            targetWorkRevision: proof.source.workRevision as never,
+            verdict: proof.source.verdict as VerificationVerdict,
+            ownerWorkspaceId: proof.source.ownerWorkspaceId,
+          },
+          wakeDeps,
+        );
+      }
       yield* probeBoundary(
         deps,
         "AfterVerificationWakeEffectBeforeDisposition",
