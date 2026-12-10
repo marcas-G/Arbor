@@ -205,6 +205,27 @@ const formationProposalState = oneOf("Pending", "Approved", "Rejected");
 const humanMessageState = oneOf("Pending", "Claimed", "Answered", "Declined");
 const conversationResponseState = oneOf("Queued", "Cancelled");
 
+const workspaceIsolationRoot: Validator = (value) =>
+  taggedUnionMember(value, {
+    ProjectRootDirect: tagged("ProjectRootDirect", {
+      hostRealPath: stringValue,
+    }),
+    IsolatedGitWorktree: tagged("IsolatedGitWorktree", {
+      worktreePath: stringValue,
+      branchName: stringValue,
+      baseCommitSha: stringValue,
+    }),
+    IsolatedSnapshotCopy: tagged("IsolatedSnapshotCopy", {
+      copyPath: stringValue,
+      baseSnapshotDigest: stringValue,
+    }),
+  });
+
+const responsibilityScope: Validator = (value) =>
+  objectWith(value, {
+    allowedWriteGlobs: arrayOf(stringValue),
+  });
+
 const concludeVerificationResult: Validator = (value) =>
   objectWith(
     value,
@@ -359,6 +380,7 @@ export const resultDecoders: ResultDecoderRegistry = {
           primarySessionId: id("SessionId"),
         },
         {
+          existingProject: booleanValue,
           workspaceAuthorization: (authorization) =>
             decodeWorkspaceSandboxAuthorization(authorization)?.state ===
             "Granted",
@@ -376,6 +398,8 @@ export const resultDecoders: ResultDecoderRegistry = {
           primarySessionId: id("SessionId"),
         },
         {
+          isolationRoot: workspaceIsolationRoot,
+          responsibilityScope,
           workspaceAuthorization: (authorization) =>
             decodeWorkspaceSandboxAuthorization(authorization)?.state ===
             "Granted",
