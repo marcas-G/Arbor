@@ -337,7 +337,13 @@ const areDisjointFileTreeRegions = (
   ) {
     return false;
   }
-  const norm = (p: string) => (p === "/" ? "/" : p.replace(/\/+$/, ""));
+  const norm = (p: string): string => {
+    let end = p.length;
+    while (end > 1 && p.charCodeAt(end - 1) === 47) {
+      end -= 1;
+    }
+    return end === p.length ? p : p.slice(0, end);
+  };
   const contains = (a: string, b: string) =>
     a === b || (a === "/" ? b.startsWith("/") : b.startsWith(`${a}/`));
   const pa = norm(parentRegion.normalizedRegion.path);
