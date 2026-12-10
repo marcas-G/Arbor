@@ -48,7 +48,7 @@ import {
 import { resolveEvalProviderConfig } from "./provider-config.mjs";
 import { collectSqliteTelemetry } from "./telemetry-collector.mjs";
 import {
-  buildPreflightFailConcludeCommand,
+  concludePreflightFailureEffect,
   preparePreflightVerification,
 } from "./verification-preflight-bridge.mjs";
 
@@ -473,18 +473,6 @@ export const runArborVerificationTask = async (input) => {
         },
       });
 
-      if (preflight !== null && !preflight.allPassed) {
-        yield* executeCommand(
-          buildPreflightFailConcludeCommand({
-            projectId: runtime.projectId,
-            systemPrincipal,
-            verificationId,
-            summary: preflight.formattedEvidence,
-          }),
-        );
-        return;
-      }
-
       const verifications = yield* VerificationRepository;
       const executions = yield* ExecutionRepository;
       const gateway = yield* CommandGateway;
@@ -502,7 +490,7 @@ export const runArborVerificationTask = async (input) => {
           projectId: runtime.projectId,
           ownerWorkspaceId: runtime.rootWorkspaceId,
           verifierExecutionId,
-          missionDigest: input.verificationMission.goal,
+          missionDigest: effectiveMission.goal,
         },
         {
           gateway,
@@ -513,6 +501,25 @@ export const runArborVerificationTask = async (input) => {
           principal: systemPrincipal,
         },
       );
+
+      if (preflight !== null && !preflight.allPassed) {
+        yield* concludePreflightFailureEffect({
+          Effect,
+          Option,
+          tx,
+          executions,
+          executeCommand,
+          projectId: runtime.projectId,
+          systemPrincipal,
+          verificationId,
+          verifierExecutionId,
+          mission: effectiveMission,
+          newId,
+          summary: preflight.formattedEvidence,
+        });
+        return;
+      }
+
       settlement = yield* runExecution(
         verifierExecutionId,
         { _tag: "WorkSelected" },
@@ -666,100 +673,73 @@ export const runArborChildDelegationTask = async (input) => {
         },
       });
 
-      const childWorkId = parse(WorkId)(newId("wrk"));
-      yield* executeCommand({
-        commandType: "AssignWork",
-        projectId: runtime.projectId,
-        actor: evalHuman,
-        payload: {
-          workId: childWorkId,
-          workspaceId: childWorkspaceId,
-          expectedWorkspaceRevision: 0,
-          objective: input.childObjective,
-          why: `CooperBench delegated feature (${input.taskId})`,
-          constraints: [],
-          completionExpectation: "Delegated feature implemented and tested.",
-          verificationMission: {
-            goal: `Verify child feature ${input.taskId}`,
-            criteria: [],
-            riskRequirements: [],
-          },
-          provenance: { predecessorWorkId: null, reason: "eval-child" },
-          revision: 0,
-        },
-        submissionContext: {
-          _tag: "System",
-          principal: evalHuman,
-          causationRef: `eval-child-work:${input.taskId}`,
-        },
-        authority: {
-          _tag: "AssignWorkAuthority",
-          targetWorkspaceId: childWorkspaceId,
-        },
-      });
+      const assignEvalWork = (workspaceId, role, objective) =>
+        Effect.gen(function* () {
+          const workId = parse(WorkId)(newId("wrk"));
+          yield* executeCommand({
+            commandType: "AssignWork",
+            projectId: runtime.projectId,
+            actor: evalHuman,
+            payload: {
+              workId,
+              workspaceId,
+              expectedWorkspaceRevision: 0,
+              objective,
+              why: `CooperBench ${role} feature (${input.taskId})`,
+              constraints: [],
+              completionExpectation: `${role} feature implemented and tested.`,
+              verificationMission: {
+                goal: `Verify ${role} feature ${input.taskId}`,
+                criteria: [],
+                riskRequirements: [],
+              },
+              provenance: { predecessorWorkId: null, reason: `eval-${role}` },
+              revision: 0,
+            },
+            submissionContext: {
+              _tag: "System",
+              principal: evalHuman,
+              causationRef: `eval-${role}-work:${input.taskId}`,
+            },
+            authority: {
+              _tag: "AssignWorkAuthority",
+              targetWorkspaceId: workspaceId,
+            },
+          });
+          return workId;
+        });
 
-      const parentWorkId = parse(WorkId)(newId("wrk"));
-      yield* executeCommand({
-        commandType: "AssignWork",
-        projectId: runtime.projectId,
-        actor: evalHuman,
-        payload: {
-          workId: parentWorkId,
-          workspaceId: runtime.rootWorkspaceId,
-          expectedWorkspaceRevision: 0,
-          objective: input.parentObjective,
-          why: `CooperBench parent feature (${input.taskId})`,
-          constraints: [],
-          completionExpectation: "Parent feature implemented and tested.",
-          verificationMission: {
-            goal: `Verify parent feature ${input.taskId}`,
-            criteria: [],
-            riskRequirements: [],
-          },
-          provenance: { predecessorWorkId: null, reason: "eval-parent" },
-          revision: 0,
-        },
-        submissionContext: {
-          _tag: "System",
-          principal: evalHuman,
-          causationRef: `eval-parent-work:${input.taskId}`,
-        },
-        authority: {
-          _tag: "AssignWorkAuthority",
-          targetWorkspaceId: runtime.rootWorkspaceId,
-        },
-      });
-
-      yield* evaluateAndSelect(childWorkspaceId, evalHuman, {
-        _tag: "WorkSelected",
-      });
-      const childExecId = parse(ExecutionId)(newId("exe"));
-      yield* admitExecution(
+      const childWorkId = yield* assignEvalWork(
         childWorkspaceId,
-        childExecId,
-        { _tag: "Work", workId: childWorkId },
-        evalHuman,
+        "child",
+        input.childObjective,
       );
-      childSettlement = yield* runExecution(
-        childExecId,
-        { _tag: "WorkSelected" },
-        evalHuman,
+      const parentWorkId = yield* assignEvalWork(
+        runtime.rootWorkspaceId,
+        "parent",
+        input.parentObjective,
       );
 
-      yield* evaluateAndSelect(runtime.rootWorkspaceId, evalHuman, {
-        _tag: "WorkSelected",
-      });
-      const parentExecId = parse(ExecutionId)(newId("exe"));
-      yield* admitExecution(
+      const runWorkspaceWork = (wsId, wId) =>
+        Effect.gen(function* () {
+          yield* evaluateAndSelect(wsId, evalHuman, { _tag: "WorkSelected" });
+          const execId = parse(ExecutionId)(newId("exe"));
+          yield* admitExecution(
+            wsId,
+            execId,
+            { _tag: "Work", workId: wId },
+            evalHuman,
+          );
+          return yield* runExecution(
+            execId,
+            { _tag: "WorkSelected" },
+            evalHuman,
+          );
+        });
+      childSettlement = yield* runWorkspaceWork(childWorkspaceId, childWorkId);
+      parentSettlement = yield* runWorkspaceWork(
         runtime.rootWorkspaceId,
-        parentExecId,
-        { _tag: "Work", workId: parentWorkId },
-        evalHuman,
-      );
-      parentSettlement = yield* runExecution(
-        parentExecId,
-        { _tag: "WorkSelected" },
-        evalHuman,
+        parentWorkId,
       );
     });
 
