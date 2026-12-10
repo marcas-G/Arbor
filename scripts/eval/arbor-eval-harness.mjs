@@ -28,7 +28,6 @@ import {
   Principal,
   ProjectId,
   parse,
-  ResourceBoundaryRevision,
   VerificationId,
   WorkId,
   WorkspaceId,
@@ -38,16 +37,20 @@ import {
   Clock,
   EnvironmentRevisionStore,
   ExecutionRepository,
-  ResourceOwnershipRepository,
   TransactionPort,
   VerificationRepository,
 } from "../../packages/ports/dist/index.js";
 import {
   applyChildWorktreeDiffIfNeeded,
   ensureEvalChildOwnershipClaim,
+  makeConflictReconciler,
 } from "./child-diff-bridge.mjs";
 import { resolveEvalProviderConfig } from "./provider-config.mjs";
 import { collectSqliteTelemetry } from "./telemetry-collector.mjs";
+import {
+  buildPreflightFailConcludeCommand,
+  preparePreflightVerification,
+} from "./verification-preflight-bridge.mjs";
 
 const hostSandboxAuthoritySource = defaultSandboxAuthoritySource();
 const evalHuman = parse(Principal)("user:arbor-eval");
@@ -177,24 +180,11 @@ const createProjectAndEnableBypass = (input) =>
       authority: { _tag: "CreateProjectAuthority" },
     });
 
-    const ownership = yield* ResourceOwnershipRepository;
-    const tx = yield* TransactionPort;
-    const resolvedRepo = realpathSync(input.repoDir);
-    yield* tx.transact(
-      ownership.insertClaim({
-        claimId: newId("roc"),
-        workspaceId: input.rootWorkspaceId,
-        region: {
-          resourceSpaceId: "filesystem",
-          normalizedRegion: { kind: "FileTree", path: resolvedRepo },
-        },
-        sourceAddressSnapshot: { _tag: "FileTree", path: resolvedRepo },
-        resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-        resolvedAtEnvironmentRevision: "local",
-        createdAt: new Date().toISOString(),
-        releasedAt: null,
-      }),
-    );
+    yield* ensureEvalChildOwnershipClaim({
+      childWorktreePath: input.repoDir,
+      childWorkspaceId: input.rootWorkspaceId,
+      newId,
+    });
 
     if (input.enableBypass !== false) {
       yield* executeCommand({
@@ -407,6 +397,8 @@ export const runArborVerificationTask = async (input) => {
   let error = null;
   let settlement = null;
 
+  const { preflight, effectiveMission } = preparePreflightVerification(input);
+
   try {
     const program = Effect.gen(function* () {
       const daemon = yield* ProductionDaemonService;
@@ -435,7 +427,7 @@ export const runArborVerificationTask = async (input) => {
           completionExpectation:
             input.completionExpectation ??
             "Candidate patch satisfies all requirements.",
-          verificationMission: input.verificationMission,
+          verificationMission: effectiveMission,
           provenance: { predecessorWorkId: null, reason: "eval-verifier" },
           revision: 0,
         },
@@ -464,7 +456,7 @@ export const runArborVerificationTask = async (input) => {
           verificationId,
           workId,
           observedWorkRevision: 0,
-          missionSnapshot: input.verificationMission,
+          missionSnapshot: effectiveMission,
           targetDeliverables: [],
           verifierExecutionId,
           executableMission: true,
@@ -480,6 +472,18 @@ export const runArborVerificationTask = async (input) => {
           workId,
         },
       });
+
+      if (preflight !== null && !preflight.allPassed) {
+        yield* executeCommand(
+          buildPreflightFailConcludeCommand({
+            projectId: runtime.projectId,
+            systemPrincipal,
+            verificationId,
+            summary: preflight.formattedEvidence,
+          }),
+        );
+        return;
+      }
 
       const verifications = yield* VerificationRepository;
       const executions = yield* ExecutionRepository;
@@ -770,14 +774,20 @@ export const runArborChildDelegationTask = async (input) => {
     error = err instanceof Error ? err.message : JSON.stringify(err);
   }
 
-  const { childDiffApplied, childDiffError } = applyChildWorktreeDiffIfNeeded({
-    childWorktreePath,
-    repoDir: input.repoDir,
-  });
-
+  const { childDiffApplied, childDiffError, conflictReconciled } =
+    await applyChildWorktreeDiffIfNeeded({
+      childWorktreePath,
+      repoDir: input.repoDir,
+      reconcileConflict: makeConflictReconciler({
+        runArborWorkTask,
+        taskId: input.taskId,
+        parentObjective: input.parentObjective,
+        childObjective: input.childObjective,
+        providerConfig: runtime.providerConfig,
+      }),
+    });
   const telemetry = collectSqliteTelemetry(runtime.databaseFile);
   cleanupTempRoot(runtime.tempRoot);
-
   return {
     taskId: input.taskId,
     provider: runtime.providerConfig.publicSummary,
@@ -787,6 +797,7 @@ export const runArborChildDelegationTask = async (input) => {
     parentSettlement,
     childDiffApplied,
     childDiffError,
+    conflictReconciled,
     error,
     telemetry,
   };
