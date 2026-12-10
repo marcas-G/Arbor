@@ -62,7 +62,7 @@ describe("multi-action B effect before settlement", () => {
         if (
           context.includes(marker) &&
           available.has("assign_work") &&
-          !available.has("patch")
+          !available.has("claim_completion")
         ) {
           return context.includes("WorkAssigned(")
             ? { _tag: "Text", text: `Work admitted for ${marker}.` }
@@ -96,7 +96,11 @@ describe("multi-action B effect before settlement", () => {
                 },
               };
         }
-        if (context.includes(marker) && available.has("patch")) {
+        if (
+          context.includes(marker) &&
+          available.has("patch") &&
+          available.has("claim_completion")
+        ) {
           if (!probeArmed) {
             if (!available.has("wait")) {
               return { _tag: "HttpError", status: 422 };

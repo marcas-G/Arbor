@@ -34,6 +34,12 @@ import {
   brokerEnvironmentVariables,
   findHostSocketInDirectories,
   findHostSocketInMounts,
+  hostNetworkProxyEnvironmentVariables,
+  resolveAuthorizedSshAgentSocket,
+  resolveHostDnsConfigMounts,
+  resolveReadOnlyKnownHostsFile,
+  SANDBOX_SSH_AGENT_SOCKET_PATH,
+  SANDBOX_SSH_KNOWN_HOSTS_PATH,
   validateBrokerExtraSockets,
 } from "./host-mount-socket-guard.js";
 import {
@@ -202,7 +208,7 @@ const validateNetworkPolicyAndProtocol = (
       failureCode: "InvalidNetworkPolicy",
     };
   if (
-    input.policy.networkPolicy.mode !== "Disabled" &&
+    input.policy.networkPolicy.mode === "Restricted" &&
     input.networkBroker === undefined
   )
     return {
@@ -237,8 +243,7 @@ const validateNetworkPolicyAndProtocol = (
         : inferBrokerProtocol(input.networkBroker);
     if (
       input.policy.providerId !== LINUX_BWRAP_PROVIDER_ID ||
-      (input.policy.networkBrokerControls.mode !== "Disabled" &&
-        brokerProtocol !== "V2")
+      (input.networkBroker !== undefined && brokerProtocol !== "V2")
     )
       return {
         _tag: "Unavailable",
@@ -378,21 +383,13 @@ const appendNetworkBrokerMounts = (
   argv: string[],
   networkBroker: SandboxNetworkBrokerBindingAny,
   protocol: "V1" | "V2",
+  networkNodeHost: string | undefined,
 ): string | undefined => {
-  let networkNodeHost: string | undefined;
-  try {
-    networkNodeHost = realpathSync.native(process.execPath);
-  } catch {
-    networkNodeHost = undefined;
-  }
   if (networkNodeHost === undefined) return undefined;
   argv.push(
     "--ro-bind",
     networkBroker.socketDirectory,
     "/arbor/network",
-    "--ro-bind",
-    networkNodeHost,
-    "/arbor/runtime/node",
     "--ro-bind",
     networkBroker.helperPath,
     "/arbor/runtime/network-proxy-helper.mjs",
@@ -506,6 +503,7 @@ export const buildBwrapPlanWithRuntime = (
     Buffer.from(commandFilter, "base64"),
     (byte) => `\\0${byte.toString(8).padStart(3, "0")}`,
   ).join("");
+  const isHostNetwork = input.policy.networkPolicy.mode === "Enabled";
   const argv = [
     "--die-with-parent",
     "--new-session",
@@ -513,7 +511,7 @@ export const buildBwrapPlanWithRuntime = (
     "--unshare-pid",
     "--unshare-ipc",
     "--unshare-uts",
-    "--unshare-net",
+    ...(isHostNetwork ? [] : ["--unshare-net"]),
     "--disable-userns",
     "--assert-userns-disabled",
     "--cap-drop",
@@ -598,6 +596,15 @@ export const buildBwrapPlanWithRuntime = (
   for (const root of hostToolchainRoots) {
     if (existsSync(root)) argv.push("--ro-bind", root, root);
   }
+  let hostNodeExecutable: string | undefined;
+  try {
+    hostNodeExecutable = realpathSync.native(process.execPath);
+  } catch {
+    hostNodeExecutable = undefined;
+  }
+  if (hostNodeExecutable !== undefined) {
+    argv.push("--ro-bind", hostNodeExecutable, "/arbor/runtime/node");
+  }
   let networkNodeHost: string | undefined;
   const protocol =
     input.networkBroker === undefined
@@ -608,6 +615,7 @@ export const buildBwrapPlanWithRuntime = (
       argv,
       input.networkBroker,
       protocol ?? "V2",
+      hostNodeExecutable,
     );
     if (networkNodeHost === undefined) {
       return {
@@ -616,15 +624,48 @@ export const buildBwrapPlanWithRuntime = (
       };
     }
   }
+  let authorizedSshAgentSocket: string | undefined;
+  if (isHostNetwork) {
+    for (const dnsMount of resolveHostDnsConfigMounts()) {
+      argv.push("--ro-bind", dnsMount.hostPath, dnsMount.sandboxPath);
+    }
+    authorizedSshAgentSocket = resolveAuthorizedSshAgentSocket(
+      input.ambientEnvironment,
+    );
+    if (authorizedSshAgentSocket !== undefined) {
+      argv.push(
+        "--ro-bind",
+        authorizedSshAgentSocket,
+        SANDBOX_SSH_AGENT_SOCKET_PATH,
+      );
+    }
+    const knownHostsFile = resolveReadOnlyKnownHostsFile(
+      input.ambientEnvironment,
+    );
+    if (knownHostsFile !== undefined) {
+      argv.push(
+        "--dir",
+        "/tmp/.ssh",
+        "--ro-bind",
+        knownHostsFile,
+        SANDBOX_SSH_KNOWN_HOSTS_PATH,
+      );
+    }
+  }
   const safePath = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
   const env: NodeJS.ProcessEnv = {
     ...validated.env,
     PATH: safePath,
     HOME: "/tmp",
     TMPDIR: "/tmp",
-    ...(input.networkBroker === undefined
-      ? {}
-      : brokerEnvironmentVariables(input.networkBroker, protocol ?? "V2")),
+    ...(input.networkBroker !== undefined
+      ? brokerEnvironmentVariables(input.networkBroker, protocol ?? "V2")
+      : isHostNetwork
+        ? hostNetworkProxyEnvironmentVariables(input.ambientEnvironment)
+        : {}),
+    ...(authorizedSshAgentSocket !== undefined
+      ? { SSH_AUTH_SOCK: SANDBOX_SSH_AGENT_SOCKET_PATH }
+      : {}),
   };
   for (const [key, value] of Object.entries(env)) {
     if (value !== undefined) argv.push("--setenv", key, value);

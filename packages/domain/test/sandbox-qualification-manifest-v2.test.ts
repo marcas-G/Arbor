@@ -2,33 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   decodeCanonicalSandboxLinuxQualificationManifestV2,
   encodeSandboxLinuxQualificationManifestV2,
+  expectedSandboxLinuxQualificationCasesV2,
   type SandboxLinuxQualificationManifestV2,
 } from "../src/index.js";
 
-const caseIds = [
-  "artifact-drift",
-  "cancel-before-spawn",
-  "cancel-running-tree",
-  "dns-mixed-denied",
-  "dns-rebinding",
-  "env-secret-absent",
-  "file-outside-denied",
-  "file-ro",
-  "file-rw",
-  "host-loopback-denied",
-  "namespace-escape-denied",
-  "output-bound",
-  "private-target-denied",
-  "process-limit",
-  "public-https",
-  "readonly-sharing",
-  "raw-network-denied",
-  "resource-cpu",
-  "resource-memory",
-  "same-namespace-tcp",
-  "socket-outside-denied",
-  "timeout-tree",
-].sort();
+const enabledCaseIds = expectedSandboxLinuxQualificationCasesV2("Enabled");
+const disabledCaseIds = expectedSandboxLinuxQualificationCasesV2("Disabled");
+const restrictedCaseIds =
+  expectedSandboxLinuxQualificationCasesV2("Restricted");
 
 const manifest: SandboxLinuxQualificationManifestV2 = {
   version: 2,
@@ -62,7 +43,7 @@ const manifest: SandboxLinuxQualificationManifestV2 = {
     role,
     sha256: "b".repeat(64),
   })) as SandboxLinuxQualificationManifestV2["artifactHashes"],
-  cases: caseIds.map((caseId) => ({
+  cases: enabledCaseIds.map((caseId) => ({
     caseId,
     verdict: "PASS" as const,
     evidenceRef: `blob:sha256:${"c".repeat(64)}` as const,
@@ -70,7 +51,10 @@ const manifest: SandboxLinuxQualificationManifestV2 = {
 };
 
 describe("Linux qualification manifest V2", () => {
-  it("round-trips the exact enabled case and artifact sets", () => {
+  it("round-trips the exact enabled host-network case and artifact sets", () => {
+    expect(enabledCaseIds).toContain("host-network-tcp");
+    expect(enabledCaseIds).not.toContain("host-loopback-denied");
+    expect(enabledCaseIds).not.toContain("raw-network-denied");
     const json = encodeSandboxLinuxQualificationManifestV2(manifest);
     expect(decodeCanonicalSandboxLinuxQualificationManifestV2(json)).toEqual(
       manifest,
@@ -82,24 +66,24 @@ describe("Linux qualification manifest V2", () => {
     ).toBeUndefined();
   });
 
-  it("requires the disabled case replacement and rejects extra cases", () => {
+  it("requires isolated-network cases for Disabled and Restricted and rejects extra cases", () => {
+    expect(disabledCaseIds).toContain("host-loopback-denied");
+    expect(disabledCaseIds).toContain("raw-network-denied");
+    expect(disabledCaseIds).toContain("disabled-egress-denied");
+    expect(restrictedCaseIds).toContain("host-loopback-denied");
+    expect(restrictedCaseIds).toContain("raw-network-denied");
+    expect(restrictedCaseIds).toContain("public-https");
+    expect(restrictedCaseIds).toContain("restricted-allow");
+    expect(restrictedCaseIds).toContain("restricted-deny");
+
     const disabled = {
       ...manifest,
       networkMode: "Disabled" as const,
-      cases: [
-        ...caseIds
-          .filter((caseId) => caseId !== "public-https")
-          .map((caseId) => ({
-            caseId,
-            verdict: "PASS" as const,
-            evidenceRef: `blob:sha256:${"c".repeat(64)}` as const,
-          })),
-        {
-          caseId: "disabled-egress-denied",
-          verdict: "PASS" as const,
-          evidenceRef: `blob:sha256:${"c".repeat(64)}` as const,
-        },
-      ].sort((left, right) => left.caseId.localeCompare(right.caseId)),
+      cases: disabledCaseIds.map((caseId) => ({
+        caseId,
+        verdict: "PASS" as const,
+        evidenceRef: `blob:sha256:${"c".repeat(64)}` as const,
+      })),
     } satisfies SandboxLinuxQualificationManifestV2;
     const json = encodeSandboxLinuxQualificationManifestV2(disabled);
     expect(decodeCanonicalSandboxLinuxQualificationManifestV2(json)).toEqual(
@@ -110,5 +94,20 @@ describe("Linux qualification manifest V2", () => {
         json.replace('"caseId":"timeout-tree"', '"caseId":"extra"'),
       ),
     ).toBeUndefined();
+
+    const restricted = {
+      ...manifest,
+      networkMode: "Restricted" as const,
+      cases: restrictedCaseIds.map((caseId) => ({
+        caseId,
+        verdict: "PASS" as const,
+        evidenceRef: `blob:sha256:${"c".repeat(64)}` as const,
+      })),
+    } satisfies SandboxLinuxQualificationManifestV2;
+    const restrictedJson =
+      encodeSandboxLinuxQualificationManifestV2(restricted);
+    expect(
+      decodeCanonicalSandboxLinuxQualificationManifestV2(restrictedJson),
+    ).toEqual(restricted);
   });
 });

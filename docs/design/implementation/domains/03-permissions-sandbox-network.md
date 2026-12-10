@@ -33,9 +33,13 @@ Every tool invocation passes through two orthogonal, deterministic checks before
 ## 2. Linux `bwrap` Sandbox & Workspace Network V2
 
 1. **Process Containment (`adapters/sandbox-native-posix`)**:
-   - Wrapped in per-invocation `systemd-run --user --scope` (`MemoryMax`, `MemorySwapMax=0`, `OOMPolicy=kill`, CPU quota) + `bwrap --unshare-all --die-with-parent`.
-   - Read-only system toolchain mounts reject host `S_IFSOCK` files; private tmpfs `/tmp` and `/run` **permit internal pathname `AF_UNIX` sockets** alongside intra-sandbox loopback TCP (`127.0.0.1` / `::1`), enabling test runners, compilers, and local dev servers without host socket leakage.
-2. **Outbound Proxy (`network-proxy-broker-v2`)**:
+   - Wrapped in per-invocation `systemd-run --user --scope` (`MemoryMax`, `MemorySwapMax=0`, `OOMPolicy=kill`, CPU quota) + `bwrap` (`--unshare-user`, `--unshare-pid`, `--unshare-ipc`, `--unshare-uts`, `--disable-userns`, `--cap-drop ALL`, `--die-with-parent`, read-only `/proc`).
+   - **Three-Tier Network Semantics**:
+     - `Disabled`: passes `--unshare-net` (fully offline; only intra-sandbox loopback TCP and private `/tmp`, `/run` pathname `AF_UNIX` sockets are available).
+     - `Restricted`: passes `--unshare-net` and attaches the host `network-proxy-broker-v2` allowlist proxy (only allowlisted origins; blocks host loopback, RFC1918/private/special-use targets, and DNS rebinding).
+     - `Enabled` (default): does **not** pass `--unshare-net` — shares the host network namespace directly (full TCP/UDP/DNS, package managers, `git` SSH, host proxy env passthrough, and VPN connectivity) while keeping all filesystem, PID, IPC, UTS, user-namespace, capability, and seccomp isolation unchanged. When host `SSH_AUTH_SOCK` points to an existing Unix socket, only that socket is explicitly bind-mounted read-only at `/run/arbor-ssh-agent.sock` with `SSH_AUTH_SOCK=/run/arbor-ssh-agent.sock`; when host `~/.ssh/known_hosts` exists as a regular file, only `known_hosts` is bind-mounted read-only at `$HOME/.ssh/known_hosts` (private keys `~/.ssh/id_*` are never mounted).
+   - Read-only system toolchain mounts reject host `S_IFSOCK` files; private tmpfs `/tmp` and `/run` **permit internal pathname `AF_UNIX` sockets** alongside intra-sandbox loopback TCP (`127.0.0.1` / `::1`), enabling test runners, compilers, and local dev servers without arbitrary host socket leakage.
+2. **Outbound Proxy (`network-proxy-broker-v2`, `Restricted` Mode)**:
    - Bridges sandbox traffic over a per-execution Unix socket to the host-trusted HTTP CONNECT / HTTP proxy:
      - **HTTPS `:443` (IPv4 & IPv6)**: end-to-end client TLS verification (no MITM CA generation), re-resolving all A/AAAA records per connection and blocking loopback, RFC1918, CGNAT, link-local, cloud metadata, and multicast ranges before dialing the verified numeric IP;
      - **Public Package HTTP `:80`**: permitted for standard Linux/language package mirrors under the same IP deny-set;

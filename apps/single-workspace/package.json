@@ -38,7 +38,6 @@
     "@arbor/secret-file": "workspace:*",
     "@arbor/tool-runtime": "workspace:*",
     "@arbor/worker-local": "workspace:*",
-    "dns-packet": "5.6.1",
     "effect": "4.0.0-rc.115",
     "proper-lockfile": "4.1.2",
     "ws": "8.23.1"
@@ -51,7 +50,6 @@
   },
   "devDependencies": {
     "@arbor/testkit": "workspace:*",
-    "@types/dns-packet": "5.6.5",
     "@types/proper-lockfile": "4.1.4",
     "@types/ws": "8.18.2"
   }

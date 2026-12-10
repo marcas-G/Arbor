@@ -14,11 +14,11 @@
     },
     {
       "path": "docs/design/02-system-design.md",
-      "sha256": "dd8301701736fbbc83deb409e8f344abfcb8f73dab73296592d889c358c13543"
+      "sha256": "9adee3936ba4ad2eaa562f6f4542b8db5f0000a972328fd5a11e5a9f68b9cf8f"
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "892eb40b455f80c66acc60c960e2ad82d190ba47e5cf36c79b82766fbbaa057e"
+      "sha256": "c49f9d0117d4a56df489f6758f2b99b889024238d18b6dfe3569dea7501aa0cb"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -38,7 +38,7 @@
     },
     {
       "path": "docs/design/implementation/domains/03-permissions-sandbox-network.md",
-      "sha256": "79b862e82e92a12f4caceebb2222bed838ff707d3108655e205c71b9fd1f7b2d"
+      "sha256": "95e1136841f657b89511e3de4fd7802c4e524b4dcc9fb831038d09071341f6b4"
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",

@@ -3,6 +3,7 @@ import { release } from "node:os";
 import {
   encodeSandboxEnforcementRuleSetV2,
   encodeSandboxLinuxQualificationManifestV2,
+  expectedSandboxLinuxQualificationCasesV2,
   networkBrokerControlsV2ForMode,
   sandboxEnforcementRuleSetV2ForProvider,
 } from "@arbor/domain";
@@ -109,30 +110,7 @@ describe("native POSIX sandbox policy plans", () => {
     const digest = createHash("sha256")
       .update(encodeSandboxEnforcementRuleSetV2(ruleSet), "utf8")
       .digest("hex");
-    const caseIds = [
-      "artifact-drift",
-      "cancel-before-spawn",
-      "cancel-running-tree",
-      "dns-mixed-denied",
-      "dns-rebinding",
-      "env-secret-absent",
-      "file-outside-denied",
-      "file-ro",
-      "file-rw",
-      "host-loopback-denied",
-      "namespace-escape-denied",
-      "output-bound",
-      "private-target-denied",
-      "process-limit",
-      "public-https",
-      "raw-network-denied",
-      "readonly-sharing",
-      "resource-cpu",
-      "resource-memory",
-      "same-namespace-tcp",
-      "socket-outside-denied",
-      "timeout-tree",
-    ];
+    const caseIds = expectedSandboxLinuxQualificationCasesV2("Enabled");
     const evidenceJson = encodeSandboxLinuxQualificationManifestV2({
       version: 2,
       providerId: "linux-bwrap",

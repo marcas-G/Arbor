@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { createSocket } from "node:dgram";
-import { Resolver } from "node:dns/promises";
 import {
   mkdir,
   mkdtemp,
@@ -10,7 +8,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { connect, createServer } from "node:net";
+import { createServer } from "node:net";
 import { release, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,6 +16,7 @@ import {
   ExecutionId,
   encodeSandboxEnforcementRuleSetV2,
   encodeSandboxLinuxQualificationManifestV2,
+  expectedSandboxLinuxQualificationCasesV2,
   generate,
   ID_PREFIXES,
   networkBrokerControlsV2ForMode,
@@ -39,12 +38,7 @@ import {
   runSystemdBwrap,
   verifyLinuxQualificationArtifacts,
 } from "@arbor/sandbox-native-posix";
-import dnsPacket from "dns-packet";
 import { readInstalledLinuxQualificationArtifact } from "../sandbox/sandbox-linux-artifacts.js";
-import {
-  openNetworkProxyBrokerV2,
-  resolveNetworkProxyHostV2,
-} from "./network-proxy-broker-v2.js";
 
 // Qualification runs outside the daemon, never through a forged Supported
 // capability. These are fixed installer controls, not model-supplied commands.
@@ -81,107 +75,6 @@ export interface LinuxSandboxCheckResult {
   readonly details: unknown;
   readonly evidenceRef: `blob:sha256:${string}`;
 }
-
-const connectStatus = (socketPath: string, hostname: string): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const socket = connect({ path: socketPath });
-    let headers = "";
-    let settled = false;
-    const done = (error?: Error, status?: number) => {
-      if (settled) return;
-      settled = true;
-      socket.removeAllListeners();
-      socket.setTimeout(0);
-      socket.destroy();
-      if (error !== undefined) reject(error);
-      else resolve(status as number);
-    };
-    socket.setTimeout(15_000, () => done(new Error("CONNECT timeout")));
-    socket.once("error", (error) => done(error));
-    socket.once("connect", () =>
-      socket.write(
-        `CONNECT ${hostname}:443 HTTP/1.1\r\nHost: ${hostname}:443\r\n\r\n`,
-      ),
-    );
-    socket.on("data", (chunk) => {
-      headers += chunk.toString("latin1");
-      if (!headers.includes("\r\n\r\n")) return;
-      const status = /^HTTP\/1\.1 (\d{3}) /u.exec(headers)?.[1];
-      done(
-        status === undefined
-          ? new Error("Malformed CONNECT response")
-          : undefined,
-        status === undefined ? undefined : Number(status),
-      );
-    });
-    socket.once("close", () => {
-      if (!headers.includes("\r\n\r\n"))
-        done(new Error("CONNECT closed before headers"));
-    });
-  });
-
-/** Real UDP DNS authority for mixed-answer/rebinding controls. dns-packet owns
- * DNS encoding, and the production Node Resolver performs the actual queries.
- * No injected Supported capability, fake DNS result array or fake TCP dial. */
-const openDnsControl = async (publicAddress: string) => {
-  const socket = createSocket("udp4");
-  const queries: Array<{ name: string; type: string; answers: string[] }> = [];
-  let rebound = false;
-  socket.on("message", (bytes, remote) => {
-    try {
-      const packet = dnsPacket.decode(bytes);
-      const questions = packet.questions ?? [];
-      const answers: dnsPacket.Answer[] = [];
-      for (const question of questions) {
-        let addresses: string[] = [];
-        if (question.type === "A") {
-          addresses = question.name.startsWith("mixed.")
-            ? [publicAddress, "127.0.0.1"]
-            : question.name.startsWith("rebind.") && !rebound
-              ? [publicAddress]
-              : ["127.0.0.1"];
-          if (question.name.startsWith("rebind.")) rebound = true;
-          for (const address of addresses)
-            answers.push({
-              type: "A",
-              name: question.name,
-              ttl: 0,
-              data: address,
-            });
-        }
-        queries.push({
-          name: question.name,
-          type: question.type,
-          answers: addresses,
-        });
-      }
-      socket.send(
-        dnsPacket.encode({
-          id: packet.id ?? 0,
-          type: "response",
-          flags: dnsPacket.AUTHORITATIVE_ANSWER,
-          questions,
-          answers,
-        }),
-        remote.port,
-        remote.address,
-      );
-    } catch {
-      // A malformed control query must time out and fail qualification.
-    }
-  });
-  await new Promise<void>((resolve, reject) => {
-    socket.once("error", reject);
-    socket.bind(0, "127.0.0.1", resolve);
-  });
-  const address = socket.address();
-  assert.equal(typeof address, "object");
-  return {
-    server: `127.0.0.1:${address.port}`,
-    queries,
-    close: () => new Promise<void>((done) => socket.close(done)),
-  };
-};
 
 const success = (outcome: Completed): Completed => {
   assert.equal(outcome.exitCode, 0, JSON.stringify(outcome));
@@ -333,40 +226,34 @@ export const checkLinuxSandboxEnvironment = async (input: {
             : mount,
         ),
       };
-      const broker = await openNetworkProxyBrokerV2(policy.networkPolicy);
-      try {
-        const plan = buildBwrapPlan({
-          policy: currentPolicy,
-          handle: {
-            handleId: policy.sandboxHandleId,
-            rootPath: activeWorkspace,
-            mounts: currentPolicy.admittedMounts.map((mount) => ({
-              ...mount,
-              region: {} as never,
-            })),
-            writableRegions: [],
-          },
-          executable: "bash",
-          args: [
-            "-c",
-            `exec /arbor/runtime/node -e ${shellQuote(script)} ${(options.args ?? []).map(shellQuote).join(" ")}`,
-          ],
-          cwd: { mount: "workspace", path: "." },
-          ambientEnvironment: {
-            ...process.env,
-            ARBOR_INSTALLATION_SECRET: "must-not-enter-command",
-          },
-          networkBroker: broker,
-        });
-        if (plan._tag !== "Ready") throw new Error(JSON.stringify(plan));
-        return await runSystemdBwrap(
-          plan,
-          policy.limits.wallTimeMs,
-          options.signal ?? new AbortController().signal,
-        );
-      } finally {
-        await broker.close();
-      }
+      const plan = buildBwrapPlan({
+        policy: currentPolicy,
+        handle: {
+          handleId: policy.sandboxHandleId,
+          rootPath: activeWorkspace,
+          mounts: currentPolicy.admittedMounts.map((mount) => ({
+            ...mount,
+            region: {} as never,
+          })),
+          writableRegions: [],
+        },
+        executable: "bash",
+        args: [
+          "-c",
+          `exec /arbor/runtime/node -e ${shellQuote(script)} ${(options.args ?? []).map(shellQuote).join(" ")}`,
+        ],
+        cwd: { mount: "workspace", path: "." },
+        ambientEnvironment: {
+          ...process.env,
+          ARBOR_INSTALLATION_SECRET: "must-not-enter-command",
+        },
+      });
+      if (plan._tag !== "Ready") throw new Error(JSON.stringify(plan));
+      return await runSystemdBwrap(
+        plan,
+        policy.limits.wallTimeMs,
+        options.signal ?? new AbortController().signal,
+      );
     };
 
     await runCase("artifact-drift", async () => {
@@ -511,11 +398,11 @@ export const checkLinuxSandboxEnvironment = async (input: {
         await new Promise<void>((done) => host.close(() => done()));
       }
     });
-    await runCase("host-loopback-denied", async () => {
+    await runCase("host-network-tcp", async () => {
       let reached = false;
       const host = createServer((socket) => {
         reached = true;
-        socket.destroy();
+        socket.end("host-network-ok");
       });
       await new Promise<void>((done, reject) => {
         host.once("error", reject);
@@ -526,11 +413,11 @@ export const checkLinuxSandboxEnvironment = async (input: {
       try {
         const outcome = success(
           await run(
-            "const s=require('node:net').connect(Number(process.argv[1]),'127.0.0.1');s.on('connect',()=>process.exit(9));s.on('error',e=>{if(e.code!=='ECONNREFUSED')throw e;});",
+            "const net=require('node:net'),a=require('node:assert/strict');const s=net.connect(Number(process.argv[1]),'127.0.0.1');let data='';s.on('data',b=>data+=b);s.on('end',()=>a.equal(data,'host-network-ok'));s.on('error',e=>{throw e;});",
             { args: [String(address.port)] },
           ),
         );
-        assert.equal(reached, false);
+        assert.equal(reached, true);
         return outcome;
       } finally {
         await new Promise<void>((done) => host.close(() => done()));
@@ -546,55 +433,6 @@ export const checkLinuxSandboxEnvironment = async (input: {
     await runCase("namespace-escape-denied", async () =>
       success(await run(LINUX_SANDBOX_QUALIFICATION_CONTROLS.namespaceEscape)),
     );
-    await runCase("raw-network-denied", async () =>
-      success(
-        await run(
-          "const net=require('node:net'),udp=require('node:dgram'),a=require('node:assert/strict');const s=net.connect(443,'1.1.1.1');s.setTimeout(2000,()=>s.destroy(new Error('raw TCP unexpectedly pending')));s.on('connect',()=>process.exit(9));s.on('error',e=>a.equal(e.code,'ENETUNREACH'));const d=udp.createSocket('udp4');d.send(Buffer.from('x'),53,'1.1.1.1',e=>{a.ok(e);a.equal(e.code,'ENETUNREACH');d.close();});",
-        ),
-      ),
-    );
-    await runCase("public-https", async () =>
-      success(await run(PUBLIC_HTTPS_CONTROL)),
-    );
-    for (const caseId of [
-      "private-target-denied",
-      "dns-mixed-denied",
-      "dns-rebinding",
-    ] as const) {
-      await runCase(caseId, async () => {
-        const publicAddress = (await new Resolver().resolve4("example.com"))[0];
-        assert.ok(publicAddress);
-        const dns = await openDnsControl(publicAddress);
-        try {
-          const broker = await openNetworkProxyBrokerV2(policy.networkPolicy, {
-            resolveAll: (hostname, signal) =>
-              resolveNetworkProxyHostV2(hostname, signal, [dns.server]),
-          });
-          try {
-            const host =
-              caseId === "dns-rebinding"
-                ? "rebind.arbor.test"
-                : caseId === "dns-mixed-denied"
-                  ? "mixed.arbor.test"
-                  : "private.arbor.test";
-            const statuses = [await connectStatus(broker.socketPath, host)];
-            if (caseId === "dns-rebinding")
-              statuses.push(await connectStatus(broker.socketPath, host));
-            assert.deepEqual(
-              statuses,
-              caseId === "dns-rebinding" ? [200, 403] : [403],
-            );
-            assert.ok(dns.queries.some((query) => query.type === "A"));
-            assert.ok(dns.queries.some((query) => query.type === "AAAA"));
-            return { statuses, dnsQueries: dns.queries };
-          } finally {
-            await broker.close();
-          }
-        } finally {
-          await dns.close();
-        }
-      });
-    }
     await runCase("process-limit", async () =>
       success(
         await run(LINUX_SANDBOX_QUALIFICATION_CONTROLS.processLimit, {
@@ -708,8 +546,10 @@ export const checkLinuxSandboxEnvironment = async (input: {
       "Installed artifacts changed during checks",
     );
     let manifestRef: string | undefined;
+    const expectedCaseCount =
+      expectedSandboxLinuxQualificationCasesV2("Enabled").length;
     if (
-      checks.length === 22 &&
+      checks.length === expectedCaseCount &&
       checks.every((check) => check.verdict === "PASS")
     ) {
       const manifest: SandboxLinuxQualificationManifestV2 = {
@@ -776,10 +616,3 @@ export const checkLinuxSandboxEnvironment = async (input: {
 };
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-
-const PUBLIC_HTTPS_CONTROL = `
-const http=require('node:http'),https=require('node:https'),tls=require('node:tls'),a=require('node:assert/strict');
-const request=http.request({hostname:'127.0.0.1',port:3128,method:'CONNECT',path:'example.com:443',headers:{host:'example.com:443'}});
-request.once('error',e=>{throw e;});request.setTimeout(15000,()=>request.destroy(new Error('public CONNECT timeout')));
-request.once('connect',(response,socket,head)=>{a.equal(response.statusCode,200);if(head.length)socket.unshift(head);const agent=new https.Agent({keepAlive:false});agent.createConnection=()=>tls.connect({socket,servername:'example.com'});const get=https.get('https://example.com/',{agent},r=>{a.equal(r.statusCode,200);r.resume();r.once('end',()=>{console.log('public-https-ok');agent.destroy();socket.removeAllListeners();});});get.once('error',e=>{throw e;});get.setTimeout(15000,()=>get.destroy(new Error('public HTTPS timeout')));});request.end();
-`;

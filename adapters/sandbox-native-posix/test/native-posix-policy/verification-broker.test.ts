@@ -174,7 +174,7 @@ describe("native POSIX sandbox policy plans", () => {
         capabilityRevision: base.capabilityRevision,
         osBuild: release(),
         profile: "WorkspaceWrite",
-        networkMode: "Enabled",
+        networkMode: "Restricted",
         qualificationEvidenceRef: base.qualificationEvidenceRef,
       },
       mounts: [{ ref: "workspace", access: "ReadWrite" }],
@@ -187,10 +187,10 @@ describe("native POSIX sandbox policy plans", () => {
       kind: "IndependentVerificationProcessPolicyV1" as const,
       networkPolicy: {
         version: 1 as const,
-        mode: "Enabled" as const,
-        destinations: [],
+        mode: "Restricted" as const,
+        destinations: ["https://example.com"],
       },
-      networkBrokerControls: networkBrokerControlsV2ForMode("Enabled"),
+      networkBrokerControls: networkBrokerControlsV2ForMode("Restricted"),
       verificationBinding,
       verificationMountQualificationEvidenceRef: qualificationRef,
     };
@@ -228,13 +228,13 @@ describe("native POSIX sandbox policy plans", () => {
           status: "Supported" as const,
           boundary: "OsEnforced" as const,
           profiles: ["WorkspaceWrite" as const],
-          networkModes: ["Enabled" as const],
+          networkModes: ["Restricted" as const],
           failureCode: null,
           prerequisites: {},
           qualificationTuples: [
             {
               profile: "WorkspaceWrite" as const,
-              networkMode: "Enabled" as const,
+              networkMode: "Restricted" as const,
               qualificationEvidenceRef: base.qualificationEvidenceRef,
               validatedLimits: base.limits,
             },
