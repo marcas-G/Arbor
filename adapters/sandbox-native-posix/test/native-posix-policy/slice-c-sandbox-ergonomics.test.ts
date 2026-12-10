@@ -27,4 +27,27 @@ describe("Slice C native-posix sandbox ergonomics", () => {
       "actual command stderr line 1\nactual command stderr line 2",
     );
   });
+
+  it("preserves fatal resource-limit termination lines (oom-kill and killed signals) and strips invocation ID headers", () => {
+    const oomRaw = [
+      "Running as unit: arbor-sandbox-3029039-1796835016523.service; invocation ID: 1e013e1eba22423b870888c92d6cd8d8",
+      "Finished with result: oom-kill",
+      "Main processes terminated with: code=killed/status=9/KILL",
+      "Service runtime: 2.398s",
+      "Memory peak: 4.0G",
+    ].join("\n");
+    expect(stripSystemdSupervisorStderr(oomRaw)).toBe(
+      "Finished with result: oom-kill\nMain processes terminated with: code=killed/status=9/KILL",
+    );
+
+    const xcpuRaw = [
+      "Running as unit: arbor-sandbox-3029039-1796835018918.service; invocation ID: abc123",
+      "Finished with result: signal",
+      "Main processes terminated with: code=killed/status=24/XCPU",
+      "CPU time consumed: 2min",
+    ].join("\n");
+    expect(stripSystemdSupervisorStderr(xcpuRaw)).toBe(
+      "Finished with result: signal\nMain processes terminated with: code=killed/status=24/XCPU",
+    );
+  });
 });

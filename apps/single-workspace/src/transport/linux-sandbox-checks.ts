@@ -54,7 +54,7 @@ export const LINUX_SETUP_LIMITS = Object.freeze({
   stderrBytes: 2 * 1024 * 1024,
   processCount: 512,
   memoryBytes: 4 * 1024 * 1024 * 1024,
-  cpuTimeMs: 300_000,
+  cpuTimeMs: 120_000,
 });
 
 type Completed = Extract<SandboxProcessOutcome, { readonly _tag: "Completed" }>;
