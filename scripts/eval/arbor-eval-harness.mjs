@@ -28,6 +28,7 @@ import {
   Principal,
   ProjectId,
   parse,
+  ResourceBoundaryRevision,
   VerificationId,
   WorkId,
   WorkspaceId,
@@ -37,6 +38,7 @@ import {
   Clock,
   EnvironmentRevisionStore,
   ExecutionRepository,
+  ResourceOwnershipRepository,
   TransactionPort,
   VerificationRepository,
 } from "../../packages/ports/dist/index.js";
