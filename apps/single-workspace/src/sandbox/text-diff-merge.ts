@@ -289,6 +289,28 @@ export type ThreeWayTextMergeResult =
   | { readonly _tag: "Merged"; readonly text: string }
   | { readonly _tag: "Conflict" };
 
+export interface ThreeWayConflictHunk {
+  readonly baseStartLine: number;
+  readonly baseEndLine: number;
+  readonly parentLines: ReadonlyArray<string>;
+  readonly childLines: ReadonlyArray<string>;
+}
+
+export type ThreeWayConflictRenderResult =
+  | { readonly _tag: "Merged"; readonly text: string }
+  | {
+      readonly _tag: "Conflict";
+      readonly markedText: string;
+      readonly conflictCount: number;
+      readonly hunks: ReadonlyArray<ThreeWayConflictHunk>;
+    };
+
+const CONFLICT_MARKER_LINE_RE = /^(?:<{7}(?: |$)|={7}$|>{7}(?: |$))/mu;
+
+/** Fail-closed check for unresolved standard Git-style conflict markers. */
+export const hasConflictMarkers = (text: string): boolean =>
+  CONFLICT_MARKER_LINE_RE.test(text);
+
 /**
  * Deterministic, fail-closed 3-way line merge for Child/Parent changeset
  * integration. Non-overlapping line hunks and identical convergent hunks merge
@@ -366,4 +388,180 @@ export const mergeThreeWayText = (
   const text =
     outLines.length === 0 ? "" : outEndsWithNewline ? `${joined}\n` : joined;
   return { _tag: "Merged", text };
+};
+
+/**
+ * Deterministic 3-way merge that renders standard `<<<<<<< / ======= / >>>>>>>`
+ * conflict markers and structured conflict hunks whenever `ours` and `theirs`
+ * modify overlapping regions relative to `base`.
+ */
+export const mergeThreeWayTextWithConflicts = (
+  base: string,
+  ours: string,
+  theirs: string,
+  labels?: { readonly parentLabel?: string; readonly childLabel?: string },
+): ThreeWayConflictRenderResult => {
+  const clean = mergeThreeWayText(base, ours, theirs);
+  if (clean._tag === "Merged") return clean;
+
+  const parentLabel = labels?.parentLabel ?? "parent";
+  const childLabel = labels?.childLabel ?? "child";
+  const baseParsed = parseTextLines(base);
+  const oursParsed = parseTextLines(ours);
+  const theirsParsed = parseTextLines(theirs);
+
+  const oursHunks = extractDiffHunks(baseParsed.lines, oursParsed.lines);
+  const theirsHunks = extractDiffHunks(baseParsed.lines, theirsParsed.lines);
+  if (oursHunks === undefined || theirsHunks === undefined) {
+    const fallbackLines = [
+      `<<<<<<< ${parentLabel}`,
+      ...oursParsed.lines,
+      "=======",
+      ...theirsParsed.lines,
+      `>>>>>>> ${childLabel}`,
+    ];
+    return {
+      _tag: "Conflict",
+      markedText: `${fallbackLines.join("\n")}\n`,
+      conflictCount: 1,
+      hunks: [
+        {
+          baseStartLine: 1,
+          baseEndLine: Math.max(1, baseParsed.lines.length),
+          parentLines: oursParsed.lines,
+          childLines: theirsParsed.lines,
+        },
+      ],
+    };
+  }
+
+  const outLines: string[] = [];
+  const conflictHunks: ThreeWayConflictHunk[] = [];
+  let baseCursor = 0;
+  let oi = 0;
+  let ti = 0;
+
+  const emitCleanHunk = (hunk: DiffHunk) => {
+    for (let k = baseCursor; k < hunk.baseStart; k += 1) {
+      outLines.push(baseParsed.lines[k] ?? "");
+    }
+    for (const line of hunk.insertLines) {
+      outLines.push(line);
+    }
+    baseCursor = hunk.baseEnd;
+  };
+
+  const applyHunksSlice = (
+    clusterStart: number,
+    clusterEnd: number,
+    hunks: ReadonlyArray<DiffHunk>,
+  ): string[] => {
+    const rendered: string[] = [];
+    let cursor = clusterStart;
+    for (const h of hunks) {
+      for (let k = cursor; k < h.baseStart; k += 1) {
+        rendered.push(baseParsed.lines[k] ?? "");
+      }
+      for (const line of h.insertLines) {
+        rendered.push(line);
+      }
+      cursor = h.baseEnd;
+    }
+    for (let k = cursor; k < clusterEnd; k += 1) {
+      rendered.push(baseParsed.lines[k] ?? "");
+    }
+    return rendered;
+  };
+
+  while (oi < oursHunks.length && ti < theirsHunks.length) {
+    const o = oursHunks[oi] as DiffHunk;
+    const t = theirsHunks[ti] as DiffHunk;
+    if (hunksEqual(o, t)) {
+      emitCleanHunk(o);
+      oi += 1;
+      ti += 1;
+    } else if (hunkStrictlyBefore(o, t)) {
+      emitCleanHunk(o);
+      oi += 1;
+    } else if (hunkStrictlyBefore(t, o)) {
+      emitCleanHunk(t);
+      ti += 1;
+    } else {
+      let clusterStart = Math.min(o.baseStart, t.baseStart);
+      let clusterEnd = Math.max(o.baseEnd, t.baseEnd);
+      const oCluster: DiffHunk[] = [o];
+      const tCluster: DiffHunk[] = [t];
+      oi += 1;
+      ti += 1;
+      let expanded = true;
+      while (expanded) {
+        expanded = false;
+        while (oi < oursHunks.length) {
+          const nextO = oursHunks[oi] as DiffHunk;
+          if (nextO.baseStart <= clusterEnd) {
+            oCluster.push(nextO);
+            clusterStart = Math.min(clusterStart, nextO.baseStart);
+            clusterEnd = Math.max(clusterEnd, nextO.baseEnd);
+            oi += 1;
+            expanded = true;
+          } else {
+            break;
+          }
+        }
+        while (ti < theirsHunks.length) {
+          const nextT = theirsHunks[ti] as DiffHunk;
+          if (nextT.baseStart <= clusterEnd) {
+            tCluster.push(nextT);
+            clusterStart = Math.min(clusterStart, nextT.baseStart);
+            clusterEnd = Math.max(clusterEnd, nextT.baseEnd);
+            ti += 1;
+            expanded = true;
+          } else {
+            break;
+          }
+        }
+      }
+      for (let k = baseCursor; k < clusterStart; k += 1) {
+        outLines.push(baseParsed.lines[k] ?? "");
+      }
+      const parentLines = applyHunksSlice(clusterStart, clusterEnd, oCluster);
+      const childLines = applyHunksSlice(clusterStart, clusterEnd, tCluster);
+      outLines.push(`<<<<<<< ${parentLabel}`);
+      outLines.push(...parentLines);
+      outLines.push("=======");
+      outLines.push(...childLines);
+      outLines.push(`>>>>>>> ${childLabel}`);
+      conflictHunks.push({
+        baseStartLine: clusterStart + 1,
+        baseEndLine: Math.max(clusterStart + 1, clusterEnd),
+        parentLines,
+        childLines,
+      });
+      baseCursor = clusterEnd;
+    }
+  }
+
+  while (oi < oursHunks.length) {
+    emitCleanHunk(oursHunks[oi] as DiffHunk);
+    oi += 1;
+  }
+  while (ti < theirsHunks.length) {
+    emitCleanHunk(theirsHunks[ti] as DiffHunk);
+    ti += 1;
+  }
+  for (let k = baseCursor; k < baseParsed.lines.length; k += 1) {
+    outLines.push(baseParsed.lines[k] ?? "");
+  }
+
+  const outEndsWithNewline =
+    oursParsed.endsWithNewline || theirsParsed.endsWithNewline;
+  const joined = outLines.join("\n");
+  const markedText =
+    outLines.length === 0 ? "" : outEndsWithNewline ? `${joined}\n` : joined;
+  return {
+    _tag: "Conflict",
+    markedText,
+    conflictCount: conflictHunks.length,
+    hunks: conflictHunks,
+  };
 };

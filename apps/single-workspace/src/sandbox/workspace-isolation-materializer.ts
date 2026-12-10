@@ -33,11 +33,19 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import {
+  disposeStagedMerge,
+  promoteStagedMerge,
+  stageThreeWayMergeConflict,
+} from "./merge-staging.js";
+import {
   decodeValidUtf8,
   isLikelyBinary,
   mergeThreeWayText,
   renderUnifiedDiff,
 } from "./text-diff-merge.js";
+
+export { disposeStagedMerge, promoteStagedMerge, stageThreeWayMergeConflict };
+
 import {
   collectFileIndex,
   computeIndexDigest,
@@ -336,10 +344,24 @@ export const makeProductionChangesetMergePort = (deps: {
         }
       }
       if (conflictedPaths.length > 0) {
+        const stagingRoot = join(dirname(childTreePath), "merge-staging");
+        let conflictDetail =
+          "Parent workspace modified overlapping file(s) after Child baseline";
+        try {
+          const staged = stageThreeWayMergeConflict({
+            stagingRoot,
+            baseDir: baselineDir,
+            parentDir: parentReal,
+            childDir: childTreePath,
+            changedPaths: sortedChanged,
+          });
+          conflictDetail = `${conflictDetail}. ${staged.artifactSummary}`;
+        } catch {
+          // Preserve fail-closed conflict result even if staging fails.
+        }
         return {
           _tag: "Conflict" as const,
-          reason:
-            "Parent workspace modified overlapping file(s) after Child baseline",
+          reason: conflictDetail,
           conflictedPaths,
         };
       }
