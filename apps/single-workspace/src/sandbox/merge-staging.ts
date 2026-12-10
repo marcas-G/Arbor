@@ -1,9 +1,11 @@
 import {
   chmodSync,
+  closeSync,
+  constants,
   cpSync,
-  existsSync,
-  lstatSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -38,16 +40,44 @@ export type PromoteStagedMergeResult =
       readonly unresolvedPaths: ReadonlyArray<string>;
     };
 
-const readUtf8IfRegularFile = (absPath: string): string | undefined => {
+type RegularUtf8Read =
+  | { readonly _tag: "Missing" }
+  | { readonly _tag: "Unsupported" }
+  | { readonly _tag: "Utf8"; readonly text: string };
+
+const readRegularUtf8Atomic = (absPath: string): RegularUtf8Read => {
+  let fd: number | undefined;
   try {
-    const st = lstatSync(absPath);
-    if (!st.isFile() || st.isSymbolicLink()) return undefined;
-    const buf = readFileSync(absPath);
-    if (buf.includes(0)) return undefined;
-    return buf.toString("utf8");
-  } catch {
-    return undefined;
+    fd = openSync(absPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const st = fstatSync(fd);
+    if (!st.isFile()) return { _tag: "Unsupported" };
+    const buf = readFileSync(fd);
+    if (buf.includes(0)) return { _tag: "Unsupported" };
+    return { _tag: "Utf8", text: buf.toString("utf8") };
+  } catch (err) {
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err &&
+      err.code === "ENOENT"
+    ) {
+      return { _tag: "Missing" };
+    }
+    return { _tag: "Unsupported" };
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Ignore close errors.
+      }
+    }
   }
+};
+
+const readUtf8IfRegularFile = (absPath: string): string | undefined => {
+  const res = readRegularUtf8Atomic(absPath);
+  return res._tag === "Utf8" ? res.text : undefined;
 };
 
 const writeAtomicUtf8 = (absPath: string, content: string, mode = 0o644) => {
@@ -187,20 +217,20 @@ export const promoteStagedMerge = (input: {
 
   for (const relPath of input.targetPaths) {
     const stagedPath = join(input.stagingRoot, relPath);
-    if (!existsSync(stagedPath)) {
+    const read = readRegularUtf8Atomic(stagedPath);
+    if (read._tag === "Missing") {
       stagedContents.set(relPath, null);
       continue;
     }
-    const text = readUtf8IfRegularFile(stagedPath);
-    if (text === undefined) {
+    if (read._tag === "Unsupported") {
       unresolvedPaths.push(relPath);
       continue;
     }
-    if (hasConflictMarkers(text)) {
+    if (hasConflictMarkers(read.text)) {
       unresolvedPaths.push(relPath);
       continue;
     }
-    stagedContents.set(relPath, text);
+    stagedContents.set(relPath, read.text);
   }
 
   if (unresolvedPaths.length > 0) {
