@@ -100,7 +100,7 @@ test("browser approval resumes the same action under explicitly configured Trust
           .map((tool) => tool.function?.name)
           .filter((name): name is string => name !== undefined),
       );
-      if (names.has("shell")) {
+      if (names.has("shell") && names.has("claim_completion")) {
         markShellActionRequested();
         await shellActionGate;
       }
