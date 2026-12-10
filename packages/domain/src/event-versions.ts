@@ -319,6 +319,40 @@ const strictOwnershipClaimV2 = (value: unknown): boolean =>
   (value.delegationSourceId === null ||
     typeof value.delegationSourceId === "string");
 
+const areDisjointFileTreeRegions = (
+  parentRegion: Record<string, unknown>,
+  childRegion: Record<string, unknown>,
+): boolean => {
+  if (
+    parentRegion.resourceSpaceId !== "filesystem" ||
+    childRegion.resourceSpaceId !== "filesystem" ||
+    !isRecord(parentRegion.normalizedRegion) ||
+    !isRecord(childRegion.normalizedRegion) ||
+    parentRegion.normalizedRegion.kind !== "FileTree" ||
+    childRegion.normalizedRegion.kind !== "FileTree" ||
+    typeof parentRegion.normalizedRegion.path !== "string" ||
+    typeof childRegion.normalizedRegion.path !== "string" ||
+    parentRegion.normalizedRegion.path.length === 0 ||
+    childRegion.normalizedRegion.path.length === 0
+  ) {
+    return false;
+  }
+  const norm = (p: string): string => {
+    let end = p.length;
+    while (end > 1 && p.charCodeAt(end - 1) === 47) {
+      end -= 1;
+    }
+    return end === p.length ? p : p.slice(0, end);
+  };
+  const contains = (a: string, b: string) =>
+    a === b || (a === "/" ? b.startsWith("/") : b.startsWith(`${a}/`));
+  const pa = norm(parentRegion.normalizedRegion.path);
+  const pb = norm(childRegion.normalizedRegion.path);
+  return (
+    pa.length > 0 && pb.length > 0 && !contains(pa, pb) && !contains(pb, pa)
+  );
+};
+
 const strictResourceOwnershipChangedV2 = (value: unknown): boolean => {
   if (
     !isRecord(value) ||
@@ -389,7 +423,10 @@ const strictResourceOwnershipChangedV2 = (value: unknown): boolean => {
             JSON.stringify(excluded.normalizedRegion) ===
               JSON.stringify(region.normalizedRegion)
           );
-        })
+        }) ||
+        (childClaim.releasedAt === null &&
+          parentClaim.releasedAt === null &&
+          areDisjointFileTreeRegions(parentRegion, childRegion))
       : value.operation === "Transferred"
         ? parentClaim.releasedAt !== null &&
           parentExclusions.length === 0 &&
