@@ -24,6 +24,7 @@ export const VerificationMission = Schema.Struct({
   goal: Schema.String,
   criteria: Schema.Array(VerificationCriterion),
   riskRequirements: Schema.Array(Schema.String),
+  preflightCommands: Schema.optional(Schema.Array(Schema.String)),
 });
 
 export type VerificationCriterionType = Schema.Schema.Type<

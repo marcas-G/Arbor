@@ -31,6 +31,10 @@ import {
   isMcpHooksTerminalRoute,
 } from "./v1-mcp-hooks-terminal-handlers.js";
 import {
+  handleMergeStagingRoute,
+  isMergeStagingRoute,
+} from "./v1-merge-staging-handlers.js";
+import {
   handleWave3V1Request,
   isWave3V1Route,
 } from "./v1-permission-diff-handlers.js";
@@ -425,6 +429,17 @@ export const handleV1Request = async (
 
   if (isWorkspaceInteractionRoute(path)) {
     const handled = await handleWorkspaceInteractionRoute(
+      request,
+      response,
+      path,
+      dispatchMethod,
+      config,
+    );
+    if (handled) return;
+  }
+
+  if (isMergeStagingRoute(path)) {
+    const handled = await handleMergeStagingRoute(
       request,
       response,
       path,

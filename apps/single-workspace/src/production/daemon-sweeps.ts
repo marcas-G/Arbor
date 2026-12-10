@@ -66,6 +66,10 @@ import {
   registerExecutionMessageLink,
 } from "../transport/conversation-progress-bridge.js";
 import type { ProductionDaemonConfig } from "./daemon-types.js";
+import {
+  type ProductionPreflightExecutor,
+  runProductionVerificationPreflight,
+} from "./verification-preflight-runner.js";
 
 export { MAX_ORPHAN_VERIFICATION_RETRIES };
 
@@ -360,6 +364,7 @@ export const spawnOpenVerifiersEffect = (deps: {
   readonly gateway: CommandGatewayService;
   readonly clock: ClockService;
   readonly principal: ProductionDaemonConfig["principal"];
+  readonly preflight?: ProductionPreflightExecutor;
 }) =>
   Effect.gen(function* () {
     const rows = yield* withSerializedSqliteRead(
@@ -385,13 +390,39 @@ export const spawnOpenVerifiersEffect = (deps: {
       const required = mission.criteria.filter(
         (criterion) => criterion.required,
       ).length;
+      let missionDigest = `${mission.goal} [criteria=${mission.criteria.length} required=${required}]`;
+      if (deps.preflight !== undefined) {
+        const preflightOutcome = yield* runProductionVerificationPreflight(
+          {
+            verification: verification.value,
+            projectId: row.project_id as never,
+            ownerWorkspaceId,
+            verifierExecutionId,
+          },
+          {
+            executePreflight: deps.preflight.executePreflight,
+            gateway: deps.gateway,
+            verifications: deps.verifications,
+            executions: deps.executions,
+            tx: deps.tx,
+            clock: deps.clock,
+            principal: deps.principal,
+          },
+        );
+        if (preflightOutcome._tag === "FailedAndConcluded") {
+          continue;
+        }
+        if (preflightOutcome._tag === "Passed") {
+          missionDigest = `${missionDigest}\n\n${preflightOutcome.formattedEvidence}`;
+        }
+      }
       yield* ensureVerifierSpawned(
         {
           verification: verification.value,
           projectId: row.project_id as never,
           ownerWorkspaceId,
           verifierExecutionId,
-          missionDigest: `${mission.goal} [criteria=${mission.criteria.length} required=${required}]`,
+          missionDigest,
         },
         {
           gateway: deps.gateway,
