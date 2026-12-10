@@ -352,7 +352,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       additionalProperties: false,
       required: ["addresses"],
       description:
-        "Optional explicit Parent-to-Child write-ownership delegation. Addresses may be canonical subregions within resourceBoundaryDraft; Runtime proves containment during activation. Omitted means the Child is formed without write ownership.",
+        "Optional explicit Parent-to-Child write-ownership delegation. Isolated child workspaces (IsolatedGitWorktree / IsolatedSnapshotCopy) automatically receive write ownership of their isolated working tree (governed by responsibilityScope), so resourceOwnershipDelegation is optional. For non-isolated workspaces, addresses may be canonical subregions within resourceBoundaryDraft and omitted means the Child is formed without write ownership.",
       properties: {
         addresses: {
           type: "array",

@@ -19,6 +19,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import type { OwnershipContext } from "./context.js";
+import { isolatedChildTreePath } from "./delegation.js";
 
 export const makeReclamationWrites = (
   context: OwnershipContext,
@@ -291,22 +292,40 @@ export const makeReclamationWrites = (
             const parentClaims = yield* repository.listActiveByWorkspace(
               initial.parentId,
             );
-            const exactTransfer = isEqualityOnlyCanonicalRegion(
-              initial.childClaim.region,
+            const isolatedTreePath = isolatedChildTreePath(
+              child.value.isolationRoot,
             );
-            const matchingParents = parentClaims.filter((claim) =>
-              (claim.exclusions ?? []).some(
-                (region) =>
-                  canonicalRegionString(region) ===
-                  canonicalRegionString(initial.childClaim.region),
-              ),
-            );
+            const exactTransfer =
+              isolatedTreePath === undefined &&
+              isEqualityOnlyCanonicalRegion(initial.childClaim.region);
+            const matchingParents =
+              isolatedTreePath === undefined
+                ? parentClaims.filter((claim) =>
+                    (claim.exclusions ?? []).some(
+                      (region) =>
+                        canonicalRegionString(region) ===
+                        canonicalRegionString(initial.childClaim.region),
+                    ),
+                  )
+                : [];
             let parentClaim: ResourceOwnershipClaimRecord;
             let parentClaimId: string | null = null;
             let expectedParentClaimRevision: number | null = null;
             let parentPostImage: ResourceOwnershipClaimRecord | null = null;
             let restoredParentClaim: ResourceOwnershipClaimRecord | null = null;
-            if (exactTransfer) {
+            if (isolatedTreePath !== undefined) {
+              const activeParent = parentClaims[0];
+              if (activeParent === undefined) {
+                return yield* Effect.fail<ResourceOwnershipRepositoryError>({
+                  _tag: "PersistenceConstraintViolation",
+                  repository: "ResourceOwnershipRepository",
+                  operation: "reclaim-delegated-ownership",
+                  constraintKind: "Constraint",
+                  constraint: "exact-parent-claim-missing",
+                });
+              }
+              parentClaim = activeParent;
+            } else if (exactTransfer) {
               const exactReleasedParents = initial.parentHistory.filter(
                 (claim) =>
                   claim.releasedAt !== null &&
@@ -412,39 +431,43 @@ export const makeReclamationWrites = (
                 });
               }
             }
-            const others = yield* repository.loadActiveConflicts(
-              initial.childClaim.region.resourceSpaceId,
-            );
-            const postImage = others
-              .filter(
-                (claim) =>
-                  claim.claimId !== initial.childClaim.claimId &&
-                  claim.claimId !== parentClaimId,
-              )
-              .concat(parentClaim);
-            for (let i = 0; i < postImage.length; i += 1) {
-              const left = postImage[i];
-              if (left === undefined) continue;
-              for (let j = i + 1; j < postImage.length; j += 1) {
-                const right = postImage[j];
-                if (
-                  right !== undefined &&
-                  ownershipRegionsOverlap(
-                    { allow: left.region, exclusions: left.exclusions ?? [] },
-                    {
-                      allow: right.region,
-                      exclusions: right.exclusions ?? [],
-                    },
-                    resourceRegionComparator,
-                  )
-                ) {
-                  return yield* Effect.fail<ResourceOwnershipRepositoryError>({
-                    _tag: "PersistenceConstraintViolation",
-                    repository: "ResourceOwnershipRepository",
-                    operation: "reclaim-delegated-ownership",
-                    constraintKind: "Constraint",
-                    constraint: "effective-resource-ownership-overlap",
-                  });
+            if (isolatedTreePath === undefined) {
+              const others = yield* repository.loadActiveConflicts(
+                initial.childClaim.region.resourceSpaceId,
+              );
+              const postImage = others
+                .filter(
+                  (claim) =>
+                    claim.claimId !== initial.childClaim.claimId &&
+                    claim.claimId !== parentClaimId,
+                )
+                .concat(parentClaim);
+              for (let i = 0; i < postImage.length; i += 1) {
+                const left = postImage[i];
+                if (left === undefined) continue;
+                for (let j = i + 1; j < postImage.length; j += 1) {
+                  const right = postImage[j];
+                  if (
+                    right !== undefined &&
+                    ownershipRegionsOverlap(
+                      { allow: left.region, exclusions: left.exclusions ?? [] },
+                      {
+                        allow: right.region,
+                        exclusions: right.exclusions ?? [],
+                      },
+                      resourceRegionComparator,
+                    )
+                  ) {
+                    return yield* Effect.fail<ResourceOwnershipRepositoryError>(
+                      {
+                        _tag: "PersistenceConstraintViolation",
+                        repository: "ResourceOwnershipRepository",
+                        operation: "reclaim-delegated-ownership",
+                        constraintKind: "Constraint",
+                        constraint: "effective-resource-ownership-overlap",
+                      },
+                    );
+                  }
                 }
               }
             }
