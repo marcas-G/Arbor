@@ -33,24 +33,12 @@ export const isMergeStagingRoute = (path: string): boolean =>
 interface WorkspaceStagingRow {
   readonly workspace_id: string;
   readonly parent_workspace_id: string | null;
-  readonly isolation_root: string | null;
   readonly resource_boundary: string | null;
 }
 
 const extractTreePath = (
-  isolationRootJson: string | null,
   resourceBoundaryJson: string | null,
 ): string | null => {
-  if (isolationRootJson !== null) {
-    try {
-      const parsed = JSON.parse(isolationRootJson) as Record<string, unknown>;
-      if (typeof parsed.worktreePath === "string") return parsed.worktreePath;
-      if (typeof parsed.snapshotPath === "string") return parsed.snapshotPath;
-      if (typeof parsed.rootPath === "string") return parsed.rootPath;
-    } catch {
-      // Fall through to resourceBoundary.
-    }
-  }
   if (resourceBoundaryJson !== null) {
     try {
       const parsed = JSON.parse(resourceBoundaryJson) as {
@@ -83,7 +71,7 @@ const resolveChildAndParentTrees = async (
     withSerializedSqliteRead(
       config.sql,
       config.sql.unsafe<WorkspaceStagingRow>(
-        "SELECT workspace_id, parent_workspace_id, isolation_root, resource_boundary FROM workspaces WHERE workspace_id = ? LIMIT 1",
+        "SELECT workspace_id, parent_workspace_id, resource_boundary FROM workspaces WHERE workspace_id = ? LIMIT 1",
         [workspaceId],
       ),
     ),
@@ -92,10 +80,7 @@ const resolveChildAndParentTrees = async (
   if (child === undefined) {
     return { ok: false, reason: "Workspace not found", notFound: true };
   }
-  const childTree = extractTreePath(
-    child.isolation_root,
-    child.resource_boundary,
-  );
+  const childTree = extractTreePath(child.resource_boundary);
   if (childTree === null || child.parent_workspace_id === null) {
     return {
       ok: false,
@@ -106,16 +91,14 @@ const resolveChildAndParentTrees = async (
     withSerializedSqliteRead(
       config.sql,
       config.sql.unsafe<WorkspaceStagingRow>(
-        "SELECT workspace_id, parent_workspace_id, isolation_root, resource_boundary FROM workspaces WHERE workspace_id = ? LIMIT 1",
+        "SELECT workspace_id, parent_workspace_id, resource_boundary FROM workspaces WHERE workspace_id = ? LIMIT 1",
         [child.parent_workspace_id],
       ),
     ),
   );
   const parent = parentRows[0];
   const parentDir =
-    parent === undefined
-      ? null
-      : extractTreePath(parent.isolation_root, parent.resource_boundary);
+    parent === undefined ? null : extractTreePath(parent.resource_boundary);
   return {
     ok: true,
     stagingRoot: join(dirname(childTree), "merge-staging"),
@@ -182,16 +165,15 @@ export const handleMergeStagingRoute = async (
           readonly name: string;
           readonly parent_workspace_id: string | null;
           readonly current_work_id: string | null;
-          readonly isolation_root: string | null;
           readonly resource_boundary: string | null;
         }>(
-          "SELECT workspace_id, name, parent_workspace_id, current_work_id, isolation_root, resource_boundary FROM workspaces WHERE project_id = ? AND workspace_id <> ? ORDER BY workspace_id",
+          "SELECT workspace_id, name, parent_workspace_id, current_work_id, resource_boundary FROM workspaces WHERE project_id = ? AND workspace_id <> ? ORDER BY workspace_id",
           [selfRow.project_id, workspaceId],
         ),
       ),
     );
     const peers = peerRows.map((row) => {
-      const tree = extractTreePath(row.isolation_root, row.resource_boundary);
+      const tree = extractTreePath(row.resource_boundary);
       const staged =
         tree !== null && row.parent_workspace_id !== null
           ? inspectStagedMerge(join(dirname(tree), "merge-staging"))

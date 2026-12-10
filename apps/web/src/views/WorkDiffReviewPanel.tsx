@@ -583,7 +583,9 @@ function WorkDiffReviewContent({
         {diffColumn}
         {verifierColumn}
       </div>
-      <MergeStagingPanel workspaceId={work?.workspaceId} />
+      {work?.lifecycle === "Open" && verification?.acceptance === null && (
+        <MergeStagingPanel workspaceId={work.workspaceId} />
+      )}
       <InlineDiffCommentsPanel
         filePaths={computedFiles.map((file) => file.path)}
         selectedTarget={commentTarget}
