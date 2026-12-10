@@ -82,10 +82,74 @@ export const preparePreflightVerification = (input) => {
   return { preflight, effectiveMission };
 };
 
+export const buildPreflightFailEvidenceCommands = ({
+  projectId,
+  systemPrincipal,
+  verificationId,
+  verifierExecutionId,
+  fencingGeneration,
+  workerId,
+  workerIncarnationId,
+  mission,
+  newId,
+  recordedAt = new Date().toISOString(),
+}) => {
+  const criteria =
+    Array.isArray(mission?.criteria) && mission.criteria.length > 0
+      ? mission.criteria
+      : [
+          {
+            criterionId: "preflight",
+            requirement: "Preflight",
+            required: true,
+          },
+        ];
+  const submissionContext = {
+    _tag: "ExecutionOrigin",
+    principal: systemPrincipal,
+    executionId: verifierExecutionId,
+    fencingGeneration,
+    workerId,
+    workerIncarnationId,
+  };
+  const authority = {
+    _tag: "VerifierExecutionAuthority",
+    verificationId,
+    executionId: verifierExecutionId,
+  };
+  const pairs = criteria.map((criterion) => {
+    const evidenceId = newId("evd");
+    return {
+      criterion,
+      evidenceId,
+      command: {
+        commandType: "RecordVerificationEvidence",
+        projectId,
+        actor: systemPrincipal,
+        payload: {
+          verificationId,
+          evidence: {
+            evidenceId,
+            criterionId: criterion.criterionId,
+            kind: "ReproductionLog",
+            recordedAt,
+          },
+        },
+        submissionContext,
+        authority,
+      },
+    };
+  });
+  return { pairs, submissionContext, authority };
+};
+
 export const buildPreflightFailConcludeCommand = ({
   projectId,
   systemPrincipal,
   verificationId,
+  pairs,
+  submissionContext,
+  authority,
   summary,
 }) => ({
   commandType: "ConcludeVerification",
@@ -94,16 +158,88 @@ export const buildPreflightFailConcludeCommand = ({
   payload: {
     verificationId,
     verdict: "Fail",
-    summary,
-    evidenceIds: [],
+    criteriaResults: pairs.map(({ criterion, evidenceId }) => ({
+      criterionId: criterion.criterionId,
+      requirement: criterion.requirement,
+      required: Boolean(criterion.required),
+      verdict: "Fail",
+      evidenceRefs: [evidenceId],
+    })),
+    summaryRef: `preflight://fail/${verificationId}?len=${String(summary ?? "").length}`,
   },
-  submissionContext: {
-    _tag: "System",
-    principal: systemPrincipal,
-    causationRef: `eval-ver-preflight:${verificationId}`,
-  },
-  authority: {
-    _tag: "ConcludeVerificationAuthority",
-    verificationId,
-  },
+  submissionContext,
+  authority,
 });
+
+export const concludePreflightFailureEffect = ({
+  Effect,
+  Option,
+  tx,
+  executions,
+  executeCommand,
+  projectId,
+  systemPrincipal,
+  verificationId,
+  verifierExecutionId,
+  mission,
+  newId,
+  summary,
+}) =>
+  Effect.gen(function* () {
+    const workerId = "eval-preflight";
+    const workerIncarnationId = `eval-preflight-${verificationId}`;
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const lease = yield* tx.transact(
+      executions.tryAcquireLease(
+        verifierExecutionId,
+        workerId,
+        workerIncarnationId,
+        expiresAt,
+      ),
+    );
+    if (Option.isNone(lease)) {
+      throw new Error(
+        `Failed to acquire preflight lease for ${verifierExecutionId}`,
+      );
+    }
+    const { pairs, submissionContext, authority } =
+      buildPreflightFailEvidenceCommands({
+        projectId,
+        systemPrincipal,
+        verificationId,
+        verifierExecutionId,
+        fencingGeneration: lease.value.generation,
+        workerId,
+        workerIncarnationId,
+        mission,
+        newId,
+      });
+    for (const entry of pairs) {
+      yield* executeCommand(entry.command);
+    }
+    yield* executeCommand(
+      buildPreflightFailConcludeCommand({
+        projectId,
+        systemPrincipal,
+        verificationId,
+        pairs,
+        submissionContext,
+        authority,
+        summary,
+      }),
+    );
+    yield* tx.transact(
+      executions.settle(
+        verifierExecutionId,
+        {
+          _tag: "Completed",
+          result: {
+            _tag: "VerificationConcluded",
+            verificationId,
+            verdict: "Fail",
+          },
+        },
+        new Date().toISOString(),
+      ),
+    );
+  });
