@@ -129,3 +129,54 @@ export const BACKGROUND_PROCESS_DEFINITION: ToolDefinition = {
   sideEffectSemantics: "NonIdempotent",
   source: "Builtin",
 };
+
+const INSPECT_PEER_WORKSPACE_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    workspaceId: {
+      type: "string",
+      description:
+        "Optional peer workspaceId within the same project. Omit to list all peer workspaces in this project.",
+    },
+    includeDiff: {
+      type: "boolean",
+      description:
+        "When inspecting a specific peer workspace, include a bounded unified diff excerpt.",
+    },
+    maxDiffChars: {
+      type: "integer",
+      minimum: 200,
+      maximum: 12000,
+      description: "Maximum UTF-8 characters of diff excerpt to return.",
+    },
+  },
+});
+
+const INSPECT_PEER_WORKSPACE_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  properties: {
+    projectId: { type: "string" },
+    peerCount: { type: "integer" },
+    peers: { type: "array" },
+    workspaceId: { type: "string" },
+    name: { type: "string" },
+    parentWorkspaceId: { type: ["string", "null"] },
+    currentWorkObjective: { type: ["string", "null"] },
+    changedPaths: { type: "array", items: { type: "string" } },
+    diffExcerpt: { type: "string" },
+  },
+});
+
+export const INSPECT_PEER_WORKSPACE_DEFINITION: ToolDefinition = {
+  name: "inspect_peer_workspace",
+  version: "1",
+  hash: "inspect_peer_workspace-v1-readonly-peer-visibility",
+  description:
+    "Read-only inspection of peer workspaces (parent, sibling, or child) within the same project: view their current work objective, modified paths, and optional bounded diff.",
+  inputSchemaJson: INSPECT_PEER_WORKSPACE_INPUT_SCHEMA,
+  resultSchemaJson: INSPECT_PEER_WORKSPACE_RESULT_SCHEMA,
+  capabilityMetadata: ["fs:read"],
+  sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};

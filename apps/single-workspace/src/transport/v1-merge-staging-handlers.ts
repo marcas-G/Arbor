@@ -20,9 +20,15 @@ const MERGE_STAGING_PATTERN =
   /^\/api\/v1\/workspaces\/([^/]+)\/merge-staging$/u;
 const MERGE_STAGING_PROMOTE_PATTERN =
   /^\/api\/v1\/workspaces\/([^/]+)\/merge-staging\/promote$/u;
+const MERGE_STAGING_DISCARD_PATTERN =
+  /^\/api\/v1\/workspaces\/([^/]+)\/merge-staging\/discard$/u;
+const PEER_WORKSPACES_PATTERN = /^\/api\/v1\/workspaces\/([^/]+)\/peers$/u;
 
 export const isMergeStagingRoute = (path: string): boolean =>
-  MERGE_STAGING_PATTERN.test(path) || MERGE_STAGING_PROMOTE_PATTERN.test(path);
+  MERGE_STAGING_PATTERN.test(path) ||
+  MERGE_STAGING_PROMOTE_PATTERN.test(path) ||
+  MERGE_STAGING_DISCARD_PATTERN.test(path) ||
+  PEER_WORKSPACES_PATTERN.test(path);
 
 interface WorkspaceStagingRow {
   readonly workspace_id: string;
@@ -124,9 +130,94 @@ export const handleMergeStagingRoute = async (
   method: string,
   config: V1TransportConfig,
 ): Promise<boolean> => {
+  const peersMatch = PEER_WORKSPACES_PATTERN.exec(path);
+  if (peersMatch !== null) {
+    if (method !== "GET") {
+      sendMethodNotAllowed(response, ["GET"]);
+      return true;
+    }
+    const workspaceId = safeDecodePathSegment(peersMatch[1] ?? "");
+    if (workspaceId === null || workspaceId.trim().length === 0) {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/invalid-request",
+          "validation",
+          "non-retryable",
+          {
+            detail: "invalid workspaceId",
+          },
+        ),
+      );
+      return true;
+    }
+    if (config.sql === undefined) {
+      sendJson(response, 200, { peers: [] });
+      return true;
+    }
+    const selfRows = await Effect.runPromise(
+      withSerializedSqliteRead(
+        config.sql,
+        config.sql.unsafe<{ readonly project_id: string }>(
+          "SELECT project_id FROM workspaces WHERE workspace_id = ? LIMIT 1",
+          [workspaceId],
+        ),
+      ),
+    );
+    const selfRow = selfRows[0];
+    if (selfRow === undefined) {
+      sendProblem(
+        response,
+        makeProblem("workspace/not-found", "not-found", "non-retryable", {
+          workspaceId,
+        }),
+      );
+      return true;
+    }
+    const peerRows = await Effect.runPromise(
+      withSerializedSqliteRead(
+        config.sql,
+        config.sql.unsafe<{
+          readonly workspace_id: string;
+          readonly name: string;
+          readonly parent_workspace_id: string | null;
+          readonly current_work_id: string | null;
+          readonly isolation_root: string | null;
+          readonly resource_boundary: string | null;
+        }>(
+          "SELECT workspace_id, name, parent_workspace_id, current_work_id, isolation_root, resource_boundary FROM workspaces WHERE project_id = ? AND workspace_id <> ? ORDER BY workspace_id",
+          [selfRow.project_id, workspaceId],
+        ),
+      ),
+    );
+    const peers = peerRows.map((row) => {
+      const tree = extractTreePath(row.isolation_root, row.resource_boundary);
+      const staged =
+        tree !== null && row.parent_workspace_id !== null
+          ? inspectStagedMerge(join(dirname(tree), "merge-staging"))
+          : null;
+      return {
+        workspaceId: row.workspace_id,
+        name: row.name,
+        parentWorkspaceId: row.parent_workspace_id,
+        currentWorkId: row.current_work_id,
+        hasStagedMergeConflict: staged?.staged === true,
+        unresolvedConflictCount: staged?.unresolvedPaths.length ?? 0,
+      };
+    });
+    sendJson(response, 200, {
+      projectId: selfRow.project_id,
+      workspaceId,
+      peers,
+    });
+    return true;
+  }
+
   const promoteMatch = MERGE_STAGING_PROMOTE_PATTERN.exec(path);
+  const discardMatch = MERGE_STAGING_DISCARD_PATTERN.exec(path);
   const baseMatch = MERGE_STAGING_PATTERN.exec(path);
-  const rawWorkspaceId = promoteMatch?.[1] ?? baseMatch?.[1];
+  const rawWorkspaceId =
+    promoteMatch?.[1] ?? discardMatch?.[1] ?? baseMatch?.[1];
   if (rawWorkspaceId === undefined) return false;
 
   const workspaceId = safeDecodePathSegment(rawWorkspaceId);
@@ -156,6 +247,16 @@ export const handleMergeStagingRoute = async (
       files: [],
       unresolvedPaths: [],
     });
+    return true;
+  }
+
+  if (discardMatch !== null) {
+    if (method !== "POST") {
+      sendMethodNotAllowed(response, ["POST"]);
+      return true;
+    }
+    disposeStagedMerge(resolved.stagingRoot);
+    sendJson(response, 200, { disposed: true });
     return true;
   }
 
