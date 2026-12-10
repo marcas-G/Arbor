@@ -28,7 +28,6 @@ import {
   Principal,
   ProjectId,
   parse,
-  ResourceBoundaryRevision,
   VerificationId,
   WorkId,
   WorkspaceId,
@@ -38,16 +37,20 @@ import {
   Clock,
   EnvironmentRevisionStore,
   ExecutionRepository,
-  ResourceOwnershipRepository,
   TransactionPort,
   VerificationRepository,
 } from "../../packages/ports/dist/index.js";
 import {
   applyChildWorktreeDiffIfNeeded,
   ensureEvalChildOwnershipClaim,
+  makeConflictReconciler,
 } from "./child-diff-bridge.mjs";
 import { resolveEvalProviderConfig } from "./provider-config.mjs";
 import { collectSqliteTelemetry } from "./telemetry-collector.mjs";
+import {
+  concludePreflightFailureEffect,
+  preparePreflightVerification,
+} from "./verification-preflight-bridge.mjs";
 
 const hostSandboxAuthoritySource = defaultSandboxAuthoritySource();
 const evalHuman = parse(Principal)("user:arbor-eval");
@@ -177,24 +180,11 @@ const createProjectAndEnableBypass = (input) =>
       authority: { _tag: "CreateProjectAuthority" },
     });
 
-    const ownership = yield* ResourceOwnershipRepository;
-    const tx = yield* TransactionPort;
-    const resolvedRepo = realpathSync(input.repoDir);
-    yield* tx.transact(
-      ownership.insertClaim({
-        claimId: newId("roc"),
-        workspaceId: input.rootWorkspaceId,
-        region: {
-          resourceSpaceId: "filesystem",
-          normalizedRegion: { kind: "FileTree", path: resolvedRepo },
-        },
-        sourceAddressSnapshot: { _tag: "FileTree", path: resolvedRepo },
-        resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-        resolvedAtEnvironmentRevision: "local",
-        createdAt: new Date().toISOString(),
-        releasedAt: null,
-      }),
-    );
+    yield* ensureEvalChildOwnershipClaim({
+      childWorktreePath: input.repoDir,
+      childWorkspaceId: input.rootWorkspaceId,
+      newId,
+    });
 
     if (input.enableBypass !== false) {
       yield* executeCommand({
@@ -407,6 +397,8 @@ export const runArborVerificationTask = async (input) => {
   let error = null;
   let settlement = null;
 
+  const { preflight, effectiveMission } = preparePreflightVerification(input);
+
   try {
     const program = Effect.gen(function* () {
       const daemon = yield* ProductionDaemonService;
@@ -435,7 +427,7 @@ export const runArborVerificationTask = async (input) => {
           completionExpectation:
             input.completionExpectation ??
             "Candidate patch satisfies all requirements.",
-          verificationMission: input.verificationMission,
+          verificationMission: effectiveMission,
           provenance: { predecessorWorkId: null, reason: "eval-verifier" },
           revision: 0,
         },
@@ -464,7 +456,7 @@ export const runArborVerificationTask = async (input) => {
           verificationId,
           workId,
           observedWorkRevision: 0,
-          missionSnapshot: input.verificationMission,
+          missionSnapshot: effectiveMission,
           targetDeliverables: [],
           verifierExecutionId,
           executableMission: true,
@@ -498,7 +490,7 @@ export const runArborVerificationTask = async (input) => {
           projectId: runtime.projectId,
           ownerWorkspaceId: runtime.rootWorkspaceId,
           verifierExecutionId,
-          missionDigest: input.verificationMission.goal,
+          missionDigest: effectiveMission.goal,
         },
         {
           gateway,
@@ -509,6 +501,25 @@ export const runArborVerificationTask = async (input) => {
           principal: systemPrincipal,
         },
       );
+
+      if (preflight !== null && !preflight.allPassed) {
+        yield* concludePreflightFailureEffect({
+          Effect,
+          Option,
+          tx,
+          executions,
+          executeCommand,
+          projectId: runtime.projectId,
+          systemPrincipal,
+          verificationId,
+          verifierExecutionId,
+          mission: effectiveMission,
+          newId,
+          summary: preflight.formattedEvidence,
+        });
+        return;
+      }
+
       settlement = yield* runExecution(
         verifierExecutionId,
         { _tag: "WorkSelected" },
@@ -662,100 +673,73 @@ export const runArborChildDelegationTask = async (input) => {
         },
       });
 
-      const childWorkId = parse(WorkId)(newId("wrk"));
-      yield* executeCommand({
-        commandType: "AssignWork",
-        projectId: runtime.projectId,
-        actor: evalHuman,
-        payload: {
-          workId: childWorkId,
-          workspaceId: childWorkspaceId,
-          expectedWorkspaceRevision: 0,
-          objective: input.childObjective,
-          why: `CooperBench delegated feature (${input.taskId})`,
-          constraints: [],
-          completionExpectation: "Delegated feature implemented and tested.",
-          verificationMission: {
-            goal: `Verify child feature ${input.taskId}`,
-            criteria: [],
-            riskRequirements: [],
-          },
-          provenance: { predecessorWorkId: null, reason: "eval-child" },
-          revision: 0,
-        },
-        submissionContext: {
-          _tag: "System",
-          principal: evalHuman,
-          causationRef: `eval-child-work:${input.taskId}`,
-        },
-        authority: {
-          _tag: "AssignWorkAuthority",
-          targetWorkspaceId: childWorkspaceId,
-        },
-      });
+      const assignEvalWork = (workspaceId, role, objective) =>
+        Effect.gen(function* () {
+          const workId = parse(WorkId)(newId("wrk"));
+          yield* executeCommand({
+            commandType: "AssignWork",
+            projectId: runtime.projectId,
+            actor: evalHuman,
+            payload: {
+              workId,
+              workspaceId,
+              expectedWorkspaceRevision: 0,
+              objective,
+              why: `CooperBench ${role} feature (${input.taskId})`,
+              constraints: [],
+              completionExpectation: `${role} feature implemented and tested.`,
+              verificationMission: {
+                goal: `Verify ${role} feature ${input.taskId}`,
+                criteria: [],
+                riskRequirements: [],
+              },
+              provenance: { predecessorWorkId: null, reason: `eval-${role}` },
+              revision: 0,
+            },
+            submissionContext: {
+              _tag: "System",
+              principal: evalHuman,
+              causationRef: `eval-${role}-work:${input.taskId}`,
+            },
+            authority: {
+              _tag: "AssignWorkAuthority",
+              targetWorkspaceId: workspaceId,
+            },
+          });
+          return workId;
+        });
 
-      const parentWorkId = parse(WorkId)(newId("wrk"));
-      yield* executeCommand({
-        commandType: "AssignWork",
-        projectId: runtime.projectId,
-        actor: evalHuman,
-        payload: {
-          workId: parentWorkId,
-          workspaceId: runtime.rootWorkspaceId,
-          expectedWorkspaceRevision: 0,
-          objective: input.parentObjective,
-          why: `CooperBench parent feature (${input.taskId})`,
-          constraints: [],
-          completionExpectation: "Parent feature implemented and tested.",
-          verificationMission: {
-            goal: `Verify parent feature ${input.taskId}`,
-            criteria: [],
-            riskRequirements: [],
-          },
-          provenance: { predecessorWorkId: null, reason: "eval-parent" },
-          revision: 0,
-        },
-        submissionContext: {
-          _tag: "System",
-          principal: evalHuman,
-          causationRef: `eval-parent-work:${input.taskId}`,
-        },
-        authority: {
-          _tag: "AssignWorkAuthority",
-          targetWorkspaceId: runtime.rootWorkspaceId,
-        },
-      });
-
-      yield* evaluateAndSelect(childWorkspaceId, evalHuman, {
-        _tag: "WorkSelected",
-      });
-      const childExecId = parse(ExecutionId)(newId("exe"));
-      yield* admitExecution(
+      const childWorkId = yield* assignEvalWork(
         childWorkspaceId,
-        childExecId,
-        { _tag: "Work", workId: childWorkId },
-        evalHuman,
+        "child",
+        input.childObjective,
       );
-      childSettlement = yield* runExecution(
-        childExecId,
-        { _tag: "WorkSelected" },
-        evalHuman,
+      const parentWorkId = yield* assignEvalWork(
+        runtime.rootWorkspaceId,
+        "parent",
+        input.parentObjective,
       );
 
-      yield* evaluateAndSelect(runtime.rootWorkspaceId, evalHuman, {
-        _tag: "WorkSelected",
-      });
-      const parentExecId = parse(ExecutionId)(newId("exe"));
-      yield* admitExecution(
+      const runWorkspaceWork = (wsId, wId) =>
+        Effect.gen(function* () {
+          yield* evaluateAndSelect(wsId, evalHuman, { _tag: "WorkSelected" });
+          const execId = parse(ExecutionId)(newId("exe"));
+          yield* admitExecution(
+            wsId,
+            execId,
+            { _tag: "Work", workId: wId },
+            evalHuman,
+          );
+          return yield* runExecution(
+            execId,
+            { _tag: "WorkSelected" },
+            evalHuman,
+          );
+        });
+      childSettlement = yield* runWorkspaceWork(childWorkspaceId, childWorkId);
+      parentSettlement = yield* runWorkspaceWork(
         runtime.rootWorkspaceId,
-        parentExecId,
-        { _tag: "Work", workId: parentWorkId },
-        evalHuman,
-      );
-      parentSettlement = yield* runExecution(
-        parentExecId,
-        { _tag: "WorkSelected" },
-        evalHuman,
+        parentWorkId,
       );
     });
 
@@ -770,14 +754,20 @@ export const runArborChildDelegationTask = async (input) => {
     error = err instanceof Error ? err.message : JSON.stringify(err);
   }
 
-  const { childDiffApplied, childDiffError } = applyChildWorktreeDiffIfNeeded({
-    childWorktreePath,
-    repoDir: input.repoDir,
-  });
-
+  const { childDiffApplied, childDiffError, conflictReconciled } =
+    await applyChildWorktreeDiffIfNeeded({
+      childWorktreePath,
+      repoDir: input.repoDir,
+      reconcileConflict: makeConflictReconciler({
+        runArborWorkTask,
+        taskId: input.taskId,
+        parentObjective: input.parentObjective,
+        childObjective: input.childObjective,
+        providerConfig: runtime.providerConfig,
+      }),
+    });
   const telemetry = collectSqliteTelemetry(runtime.databaseFile);
   cleanupTempRoot(runtime.tempRoot);
-
   return {
     taskId: input.taskId,
     provider: runtime.providerConfig.publicSummary,
@@ -787,6 +777,7 @@ export const runArborChildDelegationTask = async (input) => {
     parentSettlement,
     childDiffApplied,
     childDiffError,
+    conflictReconciled,
     error,
     telemetry,
   };

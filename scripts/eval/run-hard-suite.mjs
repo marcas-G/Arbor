@@ -357,6 +357,7 @@ export const runHardSuite = async (options = {}) => {
         taskId: cid,
         repoDir: workDir,
         objective: `Verify ${vs.feature} in ${vs.repoKey}.`,
+        preflightCommands: [pytestCmd],
         verificationMission: {
           goal: `Concisely verify ${vs.feature} in ${vs.repoKey}: inspect the patched test files (${testFiles.join(", ")}) and target implementation, execute targeted verification checks with \`PYTHONPATH=.:src python3\` (or \`${pytestCmd}\` if available in the isolated copy), and immediately conclude Pass or Fail.`,
           criteria: [
