@@ -5,6 +5,7 @@ export * from "./edit.js";
 export * from "./fetch.js";
 export * from "./glob.js";
 export * from "./grep.js";
+export * from "./inspect-peer-workspace.js";
 export * from "./list.js";
 export * from "./load-skill.js";
 export * from "./memory.js";

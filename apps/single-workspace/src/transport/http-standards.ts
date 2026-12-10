@@ -330,10 +330,17 @@ export const allowedMethodsForKnownV1Path = (
   if (/^\/api\/v1\/workspaces\/[^/]+\/files\/write$/u.test(path)) {
     return ["POST", "PUT"];
   }
+  if (/^\/api\/v1\/workspaces\/[^/]+\/peers$/u.test(path)) {
+    return ["GET"];
+  }
   if (/^\/api\/v1\/workspaces\/[^/]+\/merge-staging$/u.test(path)) {
     return ["GET", "DELETE"];
   }
-  if (/^\/api\/v1\/workspaces\/[^/]+\/merge-staging\/promote$/u.test(path)) {
+  if (
+    /^\/api\/v1\/workspaces\/[^/]+\/merge-staging\/(?:promote|discard)$/u.test(
+      path,
+    )
+  ) {
     return ["POST"];
   }
   if (/^\/api\/v1\/workspaces\/[^/]+\/clarifications$/u.test(path)) {

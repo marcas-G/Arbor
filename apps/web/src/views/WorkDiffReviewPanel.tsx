@@ -44,6 +44,7 @@ import {
   type DiffCommentTarget,
   InlineDiffCommentsPanel,
 } from "./InlineDiffCommentsPanel.js";
+import { MergeStagingPanel } from "./MergeStagingPanel.js";
 import { EnumBadge } from "./shared.js";
 import { VerificationView } from "./VerificationView.js";
 
@@ -582,6 +583,9 @@ function WorkDiffReviewContent({
         {diffColumn}
         {verifierColumn}
       </div>
+      {work?.lifecycle === "Open" && verification?.acceptance === null && (
+        <MergeStagingPanel workspaceId={work.workspaceId} />
+      )}
       <InlineDiffCommentsPanel
         filePaths={computedFiles.map((file) => file.path)}
         selectedTarget={commentTarget}
