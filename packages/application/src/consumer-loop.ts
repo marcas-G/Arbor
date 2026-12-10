@@ -208,24 +208,44 @@ export const pollOnce = <R>(
       const decodedEvent = decoded.event;
       const atomicHandler = deps.atomicHandler;
       if (atomicHandler?.matches(decodedEvent) === true) {
-        yield* deps.tx
-          .transact(
+        const priorQuarantined = [...quarantined];
+        const priorApplied = [...applied];
+        const atomicTxExit = yield* Effect.exit(
+          deps.tx.transact(
             Effect.gen(function* () {
-              for (const entry of quarantined.splice(0)) {
+              for (const entry of priorQuarantined) {
                 yield* deps.deadLetters.quarantine(
                   consumerId,
                   projectId,
                   entry.sequence,
                   entry.reason,
                 );
-                quarantinedCount += 1;
               }
-              const priorApplied = applied.splice(0);
               if (priorApplied.length > 0) {
                 yield* deps.projection.apply(priorApplied);
-                appliedCount += priorApplied.length;
               }
-              const result = yield* atomicHandler.apply(decodedEvent);
+              const applyExit = yield* Effect.exit(
+                atomicHandler.apply(decodedEvent),
+              );
+              if (Exit.isFailure(applyExit)) {
+                if (Cause.hasInterruptsOnly(applyExit.cause)) {
+                  return yield* Effect.failCause(
+                    applyExit.cause as Cause.Cause<never>,
+                  );
+                }
+                const defect = Cause.squash(applyExit.cause);
+                if (isTransientOperational(defect)) {
+                  return yield* Effect.fail({
+                    _tag: "AtomicTransient" as const,
+                    defect,
+                  });
+                }
+                return yield* Effect.fail({
+                  _tag: "AtomicPoison" as const,
+                  defect,
+                });
+              }
+              const result = applyExit.value;
               if (result.quarantineReason !== undefined) {
                 yield* deps.deadLetters.quarantine(
                   consumerId,
@@ -233,14 +253,8 @@ export const pollOnce = <R>(
                   decodedEvent.sequence,
                   result.quarantineReason,
                 );
-                quarantinedCount += 1;
               } else {
                 yield* deps.projection.apply([decodedEvent]);
-                appliedCount += 1;
-                if (result.record !== undefined) records.push(result.record);
-                if (result.afterCommit !== undefined) {
-                  afterCommit.push(result.afterCommit);
-                }
               }
               yield* deps.offsets.advance(
                 consumerId,
@@ -249,15 +263,44 @@ export const pollOnce = <R>(
               );
               return result;
             }),
-          )
-          .pipe(
-            Effect.mapError(
-              (cause): TransactionOperationalFailure => ({
-                _tag: "TransactionOperationalFailure",
-                cause,
-              }),
-            ),
-          );
+          ),
+        );
+        if (Exit.isFailure(atomicTxExit)) {
+          if (Cause.hasInterruptsOnly(atomicTxExit.cause)) {
+            return yield* Effect.failCause(
+              atomicTxExit.cause as Cause.Cause<never>,
+            );
+          }
+          const failure = Cause.squash(atomicTxExit.cause) as
+            | { readonly _tag?: string; readonly defect?: unknown }
+            | undefined;
+          if (failure?._tag === "AtomicPoison") {
+            quarantined.push({
+              sequence: decodedEvent.sequence,
+              reason: `handler defect: ${safeFailureReason(failure.defect)}`,
+            });
+            continue;
+          }
+          return yield* Effect.fail<ConsumerLoopError>({
+            _tag: "TransactionOperationalFailure",
+            cause:
+              failure?._tag === "AtomicTransient" ? failure.defect : failure,
+          });
+        }
+        const result = atomicTxExit.value;
+        quarantined.length = 0;
+        applied.length = 0;
+        quarantinedCount += priorQuarantined.length;
+        appliedCount += priorApplied.length;
+        if (result.quarantineReason !== undefined) {
+          quarantinedCount += 1;
+        } else {
+          appliedCount += 1;
+          if (result.record !== undefined) records.push(result.record);
+          if (result.afterCommit !== undefined) {
+            afterCommit.push(result.afterCommit);
+          }
+        }
         committedSequence = decodedEvent.sequence;
         continue;
       }

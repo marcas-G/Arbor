@@ -24,7 +24,7 @@ import {
   WorkspaceRepository,
 } from "@arbor/ports";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Deferred, Effect, Layer, Option } from "effect";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import { buildSingleWorkspaceLayer } from "../src/composition.js";
@@ -568,6 +568,134 @@ describe("M3A R5.3 / AH18 / AH19 scheduler isolation and fail-closed propagation
                 );
                 yield* syncTick4;
                 expect(workspaceErrors).toEqual([wsA]);
+              }),
+              testLayer,
+            ),
+          );
+        } finally {
+          db.cleanup();
+        }
+      }),
+    120_000,
+  );
+
+  it.live(
+    "fault-boundary: makeSchedulerTick catches Defects (Effect.die / sync throw) in runWorkspaceStepIsolated and records isolation error instead of silently killing forked fiber",
+    () =>
+      Effect.gen(function* () {
+        const db = factory.create();
+        try {
+          const projectId = parse(ProjectId)(
+            "prj_018f2b3c-4d5e-7abc-8def-0123456789dc",
+          );
+          const wsA = parse(WorkspaceId)(
+            "ws_018f2b3c-4d5e-7abc-8def-0123456789dc",
+          );
+          const sesA = parse(SessionId)(
+            "ses_018f2b3c-4d5e-7abc-8def-0123456789dc",
+          );
+          const principal = parse(Principal)("human:m3a-defect");
+
+          const base = buildSingleWorkspaceLayer({
+            databaseFile: db.databaseFilename,
+          });
+          const workspaceErrors: Array<{
+            workspaceId: WorkspaceId;
+            cause: unknown;
+          }> = [];
+          const inboxUpserts: WorkspaceId[] = [];
+          let defectMode: "die" | "throw" = "die";
+
+          const defectExecRepoLayer = Layer.effect(
+            ExecutionRepository,
+            Effect.gen(function* () {
+              const real = yield* ExecutionRepository;
+              return ExecutionRepository.of({
+                ...real,
+                findActiveMainByWorkspace: () =>
+                  defectMode === "die"
+                    ? Effect.die(new Error("simulated-defect-die"))
+                    : Effect.sync(() => {
+                        throw new Error("simulated-defect-throw");
+                      }),
+              });
+            }),
+          );
+          const spyInboxLayer = Layer.effect(
+            InboxProjectionStore,
+            Effect.gen(function* () {
+              const real = yield* InboxProjectionStore;
+              return InboxProjectionStore.of({
+                ...real,
+                admitUpsert: (row) =>
+                  Effect.sync(() => {
+                    inboxUpserts.push(row.recipientWorkspaceId);
+                  }).pipe(Effect.flatMap(() => real.admitUpsert(row))),
+              });
+            }),
+          );
+          const testLayer = Layer.provideMerge(
+            Layer.merge(defectExecRepoLayer, spyInboxLayer),
+            base,
+          );
+
+          yield* Effect.scoped(
+            Effect.provide(
+              Effect.gen(function* () {
+                const tx = yield* TransactionPort;
+                yield* tx.transact(
+                  seedProjectAndRootWorkspace({
+                    projectId,
+                    projectName: "defect-isolation",
+                    rootWorkspaceId: wsA,
+                    rootWorkspaceName: "root",
+                    sessionId: sesA,
+                  }),
+                );
+
+                // 1. Direct sequential tick catches Effect.die and isolates workspace.
+                defectMode = "die";
+                const syncTick = makeSchedulerTick(
+                  { databaseFile: db.databaseFilename },
+                  principal,
+                  {
+                    onWorkspaceError: (workspaceId, cause) => {
+                      workspaceErrors.push({ workspaceId, cause });
+                    },
+                  },
+                );
+                yield* syncTick;
+                expect(workspaceErrors).toHaveLength(1);
+                expect(workspaceErrors[0]?.workspaceId).toBe(wsA);
+                expect(String(workspaceErrors[0]?.cause)).toContain(
+                  "simulated-defect-die",
+                );
+                expect(inboxUpserts).toContain(wsA);
+
+                // 2. Forked executionScope tick catches sync throw Defect without killing fiber silently.
+                defectMode = "throw";
+                const forkedErrorRecorded = yield* Deferred.make<void>();
+                const executionScope = yield* Effect.scope;
+                const asyncTick = makeSchedulerTick(
+                  { databaseFile: db.databaseFilename },
+                  principal,
+                  {
+                    executionScope,
+                    onWorkspaceError: (workspaceId, cause) => {
+                      workspaceErrors.push({ workspaceId, cause });
+                      Effect.runSync(
+                        Deferred.succeed(forkedErrorRecorded, undefined),
+                      );
+                    },
+                  },
+                );
+                yield* asyncTick;
+                yield* Deferred.await(forkedErrorRecorded);
+                expect(workspaceErrors).toHaveLength(2);
+                expect(workspaceErrors[1]?.workspaceId).toBe(wsA);
+                expect(String(workspaceErrors[1]?.cause)).toContain(
+                  "simulated-defect-throw",
+                );
               }),
               testLayer,
             ),

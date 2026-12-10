@@ -628,35 +628,40 @@ const mergeCatalogDefinitions = (
   return [...builtins, ...nonBuiltinByName.values()];
 };
 
+const safeCall = <T>(fn: () => T, fallback: T): T => {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+};
+
 const loadRegisteredDefinitions = (
   registry: import("@arbor/ports").ProjectToolRegistryService,
   config: ToolCatalogConfig,
 ): Effect.Effect<ReadonlyArray<ToolDefinition>> =>
   Effect.gen(function* () {
-    if (config.projectId !== undefined) {
+    const projectIds =
+      config.projectId !== undefined
+        ? [config.projectId]
+        : config.resolveProjectIds !== undefined
+          ? yield* config.resolveProjectIds()
+          : [];
+    const filter = config.isRegisteredToolEnabled;
+    const loaded: ToolDefinition[] = [];
+    for (const projectId of projectIds) {
       const defs = yield* registry
-        .listRegisteredToolDefinitions(config.projectId)
+        .listRegisteredToolDefinitions(projectId)
         .pipe(Effect.orDie);
-      return config.isRegisteredToolEnabled === undefined
-        ? defs
-        : defs.filter(config.isRegisteredToolEnabled);
+      loaded.push(
+        ...(filter === undefined
+          ? defs
+          : defs.filter((tool) =>
+              safeCall(() => filter(tool) === true, false),
+            )),
+      );
     }
-    if (config.resolveProjectIds !== undefined) {
-      const projectIds = yield* config.resolveProjectIds();
-      const loaded: ToolDefinition[] = [];
-      for (const projectId of projectIds) {
-        const defs = yield* registry
-          .listRegisteredToolDefinitions(projectId)
-          .pipe(Effect.orDie);
-        loaded.push(
-          ...(config.isRegisteredToolEnabled === undefined
-            ? defs
-            : defs.filter(config.isRegisteredToolEnabled)),
-        );
-      }
-      return loaded;
-    }
-    return [];
+    return loaded;
   });
 
 export const ToolDefinitionStoreWithRegistryLive = (
@@ -671,7 +676,9 @@ export const ToolDefinitionStoreWithRegistryLive = (
           mergeCatalogDefinitions(
             BUILTIN_TOOLS,
             registered,
-            config.extraDefinitions?.() ?? [],
+            config.extraDefinitions === undefined
+              ? []
+              : safeCall(config.extraDefinitions, []),
           ),
         );
       return ToolDefinitionStore.of({
@@ -721,10 +728,11 @@ export const ToolCatalogPortLive = (
         config.testOnlyAllowTrustedLocalProcessExecution === true ||
         (config.processExecutionMode === "NativeOsSupportedOnly" &&
           config.nativeOsSupportedTupleAvailable === true);
+      const wsCfg = config.webSearchConfigured;
       const isWebSearchConfigured = (): boolean =>
-        typeof config.webSearchConfigured === "function"
-          ? config.webSearchConfigured() === true
-          : config.webSearchConfigured === true;
+        typeof wsCfg === "function"
+          ? safeCall(() => wsCfg() === true, false)
+          : wsCfg === true;
       const releaseTools = (tools: ReadonlyArray<ToolDefinition>) => {
         const webSearchAvailable = isWebSearchConfigured();
         return tools.filter(
@@ -752,7 +760,9 @@ export const ToolCatalogPortLive = (
             mergeCatalogDefinitions(
               BUILTIN_TOOLS,
               registered,
-              config.extraDefinitions?.() ?? [],
+              config.extraDefinitions === undefined
+                ? []
+                : safeCall(config.extraDefinitions, []),
             ),
           ),
         );

@@ -27,7 +27,7 @@ import {
   TransactionScope,
   WorkerDispatchPort,
 } from "@arbor/ports";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_MAX_EXECUTION_LEASE_GENERATIONS,
@@ -233,5 +233,90 @@ describe("runExecution anti-zombie lease generation ceiling", () => {
     expect(overCeiling.releasedLeases).toEqual([
       { executionId, generation: 4 },
     ]);
+  });
+
+  it("releases acquired lease cleanly via onExit when driveWithLease exits with a Defect", async () => {
+    const releasedLeases: Array<{
+      readonly executionId: ExecutionId;
+      readonly generation: LeaseGeneration;
+    }> = [];
+    const layer = Layer.mergeAll(
+      Layer.succeed(TransactionPort, {
+        transact: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          Effect.provideService(
+            effect,
+            TransactionScope,
+            {} as never,
+          ) as Effect.Effect<A, E, Exclude<R, TransactionScope>>,
+      } as never),
+      Layer.succeed(ExecutionRepository, {
+        findById: () => Effect.succeed(Option.some(execution)),
+      } as never),
+      Layer.succeed(AgentExecutionStateStore, {
+        find: () => Effect.succeed(Option.none()),
+        upsert: () => Effect.void,
+      } as never),
+      Layer.succeed(LeaseService, {
+        acquire: () =>
+          Effect.succeed({
+            executionId,
+            workerId: "worker:test",
+            workerIncarnationId: "inc:test",
+            generation: 1 as LeaseGeneration,
+            expiresAt: "2099-01-01T00:00:00.000Z",
+          }),
+        renew: () =>
+          Effect.succeed({
+            executionId,
+            workerId: "worker:test",
+            workerIncarnationId: "inc:test",
+            generation: 1 as LeaseGeneration,
+            expiresAt: "2099-01-01T00:00:00.000Z",
+          }),
+        release: (
+          releasedExecutionId: ExecutionId,
+          _workerId: string,
+          _incarnationId: string,
+          releasedGeneration: LeaseGeneration,
+        ) => {
+          releasedLeases.push({
+            executionId: releasedExecutionId,
+            generation: releasedGeneration,
+          });
+          return Effect.void;
+        },
+      } as never),
+      Layer.succeed(WorkerDispatchPort, {
+        dispatch: () => Effect.void,
+      } as never),
+      Layer.succeed(ExecutionDriverPort, {
+        drive: () => Effect.die(new Error("simulated-driver-defect")),
+      } as never),
+      Layer.succeed(RuntimeSafetyGate, {
+        admit: () => Effect.succeed({ _tag: "Allow" as const }),
+        evictExecution: () => Effect.void,
+      } as never),
+      Layer.succeed(RecoveryAttentionFactStore, {} as never),
+      Layer.succeed(CommandGateway, {} as never),
+      Layer.succeed(Clock, {
+        now: () => Effect.succeed(now),
+      } as never),
+      Layer.succeed(ControlApprovalStore, {
+        findPendingForExecution: () => Effect.succeed(Option.none()),
+      } as never),
+      Layer.succeed(ExecutableApprovalStore, {
+        findPendingForExecution: () => Effect.succeed(Option.none()),
+      } as never),
+      Layer.succeed(DomainEventJournal, {} as never),
+      Layer.succeed(IdGenerator, {} as never),
+    );
+
+    const exit = await Effect.runPromiseExit(
+      runExecution(executionId, { _tag: "Recovery" }, principal).pipe(
+        Effect.provide(layer),
+      ),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(releasedLeases).toEqual([{ executionId, generation: 1 }]);
   });
 });

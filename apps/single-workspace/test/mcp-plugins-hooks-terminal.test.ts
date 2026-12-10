@@ -134,4 +134,33 @@ describe("Batch 3 (Issues 214, 215, 216): MCP/Hooks config stores, plugin bundle
       list.some((p) => p.processId === bg.processId && p.status === "stopped"),
     ).toBe(true);
   });
+
+  it("ignores unreadable or non-directory skills/agents entries without aborting plugin discovery", () => {
+    const root = makeTmp();
+    const wsRoot = join(root, "ws");
+    const brokenPluginDir = join(wsRoot, ".arbor", "plugins", "a-broken");
+    const healthyPluginDir = join(wsRoot, ".arbor", "plugins", "b-healthy");
+    mkdirSync(brokenPluginDir, { recursive: true });
+    mkdirSync(join(healthyPluginDir, "skills", "s1"), { recursive: true });
+    writeFileSync(
+      join(brokenPluginDir, "arbor-plugin.json"),
+      JSON.stringify({ id: "a-broken", name: "Broken Subdirs" }),
+    );
+    // Regular files named `skills` and `agents` make readdirSync throw ENOTDIR.
+    writeFileSync(join(brokenPluginDir, "skills"), "not a directory");
+    writeFileSync(join(brokenPluginDir, "agents"), "not a directory");
+    writeFileSync(
+      join(healthyPluginDir, "arbor-plugin.json"),
+      JSON.stringify({ id: "b-healthy", name: "Healthy Plugin" }),
+    );
+
+    const plugins = discoverPluginBundles({
+      globalPluginsDir: join(root, "empty-global"),
+      workspaceRoot: wsRoot,
+    });
+    expect(plugins.map((p) => p.dto.id)).toEqual(["a-broken", "b-healthy"]);
+    expect(plugins[0]?.dto.skillCount).toBe(0);
+    expect(plugins[0]?.dto.agentCount).toBe(0);
+    expect(plugins[1]?.dto.skillCount).toBe(1);
+  });
 });

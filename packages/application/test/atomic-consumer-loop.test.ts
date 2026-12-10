@@ -337,4 +337,87 @@ describe("WorkBlocked atomic consumer apply", () => {
         expect(offsetTransaction).not.toBe(0);
       }),
   );
+
+  it.effect(
+    "catches and quarantines a Defect in atomicHandler.apply instead of crashing the consumer loop",
+    () =>
+      Effect.gen(function* () {
+        const quarantinedEvents: Array<{
+          readonly sequence: number;
+          readonly reason: string;
+        }> = [];
+        let offset = 0;
+        const handler = workflowSignalAtomicConsumerHandler({
+          applyBlockedWorkEpisodeAtomically: () =>
+            Effect.die(new Error("atomic-handler-defect")),
+        });
+        const result = yield* pollOnce("workflow-signals", projectId, 10, {
+          tx: {
+            transact: (
+              body: Effect.Effect<
+                unknown,
+                unknown,
+                import("@arbor/ports").TransactionScope
+              >,
+            ) => body,
+          } as never,
+          journal: {
+            readAfterRaw: () =>
+              Effect.succeed([
+                {
+                  eventIdRaw: event.eventId,
+                  projectIdRaw: projectId,
+                  sequenceRaw: 1,
+                  eventTypeRaw: event.eventType,
+                  eventVersionRaw: event.eventVersion,
+                  occurredAtRaw: event.occurredAt,
+                  aggregateRefRaw: event.aggregateRef,
+                  actorRaw: event.actor,
+                  causedByCommandIdRaw: event.causedByCommandId,
+                  causedByEventIdRaw: event.causedByEventId,
+                  correlationRefRaw: event.correlationRef,
+                  payloadJsonRaw: JSON.stringify(event.payload),
+                },
+              ]),
+            decodeRaw: () => Effect.succeed({ _tag: "Decoded", event }),
+          } as never,
+          offsets: {
+            read: () => Effect.succeed(offset),
+            advance: (
+              _consumerId: string,
+              _projectId: string,
+              sequence: number,
+            ) =>
+              Effect.sync(() => {
+                offset = sequence;
+              }),
+          } as never,
+          deadLetters: {
+            quarantine: (
+              _consumerId: string,
+              _projectId: string,
+              sequence: number,
+              reason: string,
+            ) =>
+              Effect.sync(() => {
+                quarantinedEvents.push({ sequence, reason });
+              }),
+          } as never,
+          projection: { apply: () => Effect.void } as never,
+          handlers: () =>
+            Effect.die("atomic WorkBlocked must bypass normal handler"),
+          atomicHandler: handler,
+        });
+        expect(result).toMatchObject({
+          fromSequence: 0,
+          lastSequence: 1,
+          applied: 0,
+          quarantined: 1,
+        });
+        expect(offset).toBe(1);
+        expect(quarantinedEvents).toHaveLength(1);
+        expect(quarantinedEvents[0]?.sequence).toBe(1);
+        expect(quarantinedEvents[0]?.reason).toContain("atomic-handler-defect");
+      }),
+  );
 });

@@ -42,9 +42,19 @@ export type StoredGit = Omit<V1GitHttpsCredentialDto, "secretConfigured"> & {
   readonly secret?: ArborProviderSecretConfig;
 };
 
+export interface QuarantinedLegacyDep {
+  readonly deploymentId: string;
+  readonly protocolFamily: string;
+  readonly reason: string;
+  readonly secret?: ArborProviderSecretConfig;
+  readonly raw: Record<string, unknown>;
+}
+
 export interface ConfigState {
   readonly runtime: unknown;
   readonly deployments: ReadonlyArray<StoredDep>;
+  readonly quarantinedDeployments: ReadonlyArray<QuarantinedLegacyDep>;
+  readonly activeLegacyDeploymentError?: string | undefined;
   readonly defaultDeploymentId: string | null;
   readonly webSearch: StoredWs | undefined;
   readonly gitCredentials: ReadonlyArray<StoredGit>;
@@ -147,7 +157,11 @@ const parseSecret = (raw: unknown): ArborProviderSecretConfig | undefined => {
     : undefined;
 };
 
-const parseDep = (raw: unknown): StoredDep | undefined => {
+type ParsedDepEntry =
+  | { readonly kind: "valid"; readonly dep: StoredDep }
+  | { readonly kind: "quarantined"; readonly legacy: QuarantinedLegacyDep };
+
+const parseDepEntry = (raw: unknown): ParsedDepEntry | undefined => {
   const r = rec(raw);
   if (!r) return undefined;
   const [id, mr, ep, pfRaw] = [
@@ -159,32 +173,46 @@ const parseDep = (raw: unknown): StoredDep | undefined => {
   if (!id || !mr || !ep || mr === "model-fake" || mr === "model-testecho")
     return undefined;
   const pfCheck = pfRaw !== undefined ? validateV1ProtocolFamily(pfRaw) : null;
-  if (pfCheck && !pfCheck.ok) fail("invalid-request", pfCheck.reason);
+  if (pfCheck && !pfCheck.ok) {
+    return {
+      kind: "quarantined",
+      legacy: clean<QuarantinedLegacyDep>({
+        deploymentId: id,
+        protocolFamily: pfRaw as string,
+        reason: pfCheck.reason,
+        secret: parseSecret(r.secret),
+        raw: r,
+      }),
+    };
+  }
   const pf: V1ProviderProtocolFamily = pfCheck?.ok
     ? pfCheck.protocolFamily
     : (v1ProtocolFamilyFromModelRef(mr) ?? "openai-responses");
-  return clean<StoredDep>({
-    deploymentId: id,
-    label: str(r, "label"),
-    protocolFamily: pf,
-    modelRef: mr,
-    endpoint: ep,
-    wireModelName: str(r, "wireModelName"),
-    lastCheckStatus:
-      r.lastCheckStatus === "ok" ||
-      r.lastCheckStatus === "failed" ||
-      r.lastCheckStatus === "untested"
-        ? r.lastCheckStatus
+  return {
+    kind: "valid",
+    dep: clean<StoredDep>({
+      deploymentId: id,
+      label: str(r, "label"),
+      protocolFamily: pf,
+      modelRef: mr,
+      endpoint: ep,
+      wireModelName: str(r, "wireModelName"),
+      lastCheckStatus:
+        r.lastCheckStatus === "ok" ||
+        r.lastCheckStatus === "failed" ||
+        r.lastCheckStatus === "untested"
+          ? r.lastCheckStatus
+          : undefined,
+      secret: parseSecret(r.secret),
+      executionPolicyOverrides: rec(r.executionPolicyOverrides) as
+        | ProviderExecutionPolicyOverrides
+        | undefined,
+      extraHeaders: Array.isArray(r.extraHeaders)
+        ? (r.extraHeaders as ReadonlyArray<Record<string, string>>)
         : undefined,
-    secret: parseSecret(r.secret),
-    executionPolicyOverrides: rec(r.executionPolicyOverrides) as
-      | ProviderExecutionPolicyOverrides
-      | undefined,
-    extraHeaders: Array.isArray(r.extraHeaders)
-      ? (r.extraHeaders as ReadonlyArray<Record<string, string>>)
-      : undefined,
-    reasoning: rec(r.reasoning) as V1ProviderReasoningConfig | undefined,
-  });
+      reasoning: rec(r.reasoning) as V1ProviderReasoningConfig | undefined,
+    }),
+  };
 };
 
 const parseWebSearch = (raw: unknown): StoredWs | undefined => {
@@ -219,6 +247,38 @@ const parseGitCredentials = (raw: unknown): ReadonlyArray<StoredGit> =>
       })
     : [];
 
+const readServicesRoot = (
+  configPath: string,
+  servicesPath: string,
+  legacyServicesPath?: string,
+): Record<string, unknown> | undefined => {
+  const servicesRoot =
+    readJsonObject(servicesPath, "services") ??
+    (legacyServicesPath
+      ? readJsonObject(legacyServicesPath, "services")
+      : undefined);
+  return servicesRoot ?? readJsonObject(configPath, "config");
+};
+
+export const readWebSearchState = (
+  configPath: string,
+  servicesPath: string,
+  legacyServicesPath?: string,
+): StoredWs | undefined =>
+  parseWebSearch(
+    readServicesRoot(configPath, servicesPath, legacyServicesPath)?.webSearch,
+  );
+
+export const readGitCredentialsState = (
+  configPath: string,
+  servicesPath: string,
+  legacyServicesPath?: string,
+): ReadonlyArray<StoredGit> =>
+  parseGitCredentials(
+    readServicesRoot(configPath, servicesPath, legacyServicesPath)
+      ?.gitCredentials,
+  );
+
 export const readState = (
   configPath: string,
   servicesPath: string,
@@ -230,16 +290,41 @@ export const readState = (
     (legacyServicesPath
       ? readJsonObject(legacyServicesPath, "services")
       : undefined);
-  const rawDeps = Array.isArray(configRoot?.deployments)
+  const rawEntries = Array.isArray(configRoot?.deployments)
     ? configRoot.deployments
-        .map(parseDep)
-        .filter((d): d is StoredDep => d !== undefined)
+        .map(parseDepEntry)
+        .filter((d): d is ParsedDepEntry => d !== undefined)
     : [];
-  const legacy = parseDep(configRoot?.provider);
-  const deployments = rawDeps.length > 0 ? rawDeps : legacy ? [legacy] : [];
+  const legacyProvider = parseDepEntry(configRoot?.provider);
+  const allEntries =
+    rawEntries.length > 0
+      ? rawEntries
+      : legacyProvider !== undefined
+        ? [legacyProvider]
+        : [];
+  const deployments: StoredDep[] = [];
+  const quarantinedDeployments: QuarantinedLegacyDep[] = [];
+  for (const entry of allEntries) {
+    if (entry.kind === "valid") {
+      deployments.push(entry.dep);
+    } else {
+      quarantinedDeployments.push(entry.legacy);
+    }
+  }
+  const legacyProviderId =
+    legacyProvider?.kind === "valid"
+      ? legacyProvider.dep.deploymentId
+      : legacyProvider?.legacy.deploymentId;
   const rawDef = configRoot
-    ? (str(configRoot, "defaultDeploymentId") ?? legacy?.deploymentId)
+    ? (str(configRoot, "defaultDeploymentId") ?? legacyProviderId)
     : undefined;
+  const quarantinedDefault =
+    rawDef !== undefined
+      ? quarantinedDeployments.find((q) => q.deploymentId === rawDef)
+      : undefined;
+  const activeLegacyDeploymentError =
+    quarantinedDefault?.reason ??
+    (deployments.length === 0 ? quarantinedDeployments[0]?.reason : undefined);
   const defaultDeploymentId = deployments.some((d) => d.deploymentId === rawDef)
     ? (rawDef ?? null)
     : (deployments[0]?.deploymentId ?? null);
@@ -247,6 +332,8 @@ export const readState = (
   return {
     runtime: configRoot?.runtime,
     deployments,
+    quarantinedDeployments,
+    activeLegacyDeploymentError,
     defaultDeploymentId,
     webSearch: parseWebSearch(servicesSource?.webSearch),
     gitCredentials: parseGitCredentials(servicesSource?.gitCredentials),
@@ -388,7 +475,10 @@ export const saveConfigState = (
     clean({
       runtime,
       provider: def,
-      deployments: next.deployments,
+      deployments: [
+        ...next.deployments,
+        ...next.quarantinedDeployments.map((q) => q.raw),
+      ],
       defaultDeploymentId: def?.deploymentId ?? null,
     }),
   );

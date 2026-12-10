@@ -39,7 +39,7 @@ export const makeWireModelNameResolver =
   (modelRef: string): string | undefined => {
     const trimmed = modelRef.trim();
     if (trimmed.length === 0) return undefined;
-    const { hostConfigDir, deploymentBinding } = input;
+    const { config, hostConfigDir, deploymentBinding } = input;
     if (
       deploymentBinding?.deployment.modelRef === trimmed &&
       typeof deploymentBinding.deployment.wireModelName === "string" &&
@@ -47,18 +47,26 @@ export const makeWireModelNameResolver =
     ) {
       return deploymentBinding.deployment.wireModelName.trim();
     }
-    if (hostConfigDir !== undefined) {
-      const settingsPath = join(hostConfigDir, "external-services.json");
-      const deployments = makeExternalServiceSettings({
-        configPath: settingsPath,
-      }).listModelDeployments().deployments;
-      const match = deployments.find((d) => d.modelRef === trimmed);
-      if (
-        match !== undefined &&
-        typeof match.wireModelName === "string" &&
-        match.wireModelName.trim().length > 0
-      ) {
-        return match.wireModelName.trim();
+    const settingsPath =
+      config.explicitConfigPath ??
+      (hostConfigDir !== undefined
+        ? join(hostConfigDir, "arbor.config.json")
+        : undefined);
+    if (settingsPath !== undefined) {
+      try {
+        const deployments = makeExternalServiceSettings({
+          configPath: settingsPath,
+        }).listModelDeployments().deployments;
+        const match = deployments.find((d) => d.modelRef === trimmed);
+        if (
+          match !== undefined &&
+          typeof match.wireModelName === "string" &&
+          match.wireModelName.trim().length > 0
+        ) {
+          return match.wireModelName.trim();
+        }
+      } catch {
+        return undefined;
       }
     }
     return undefined;

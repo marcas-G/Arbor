@@ -58,7 +58,7 @@ import {
   WorkspaceResourceActivationStore,
   WorkWaitStore,
 } from "@arbor/ports";
-import { Effect, Layer, Option, Semaphore } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Semaphore } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { T1RecoveryState } from "./health.js";
 import { isTransientSqliteLock } from "./main/daemon-helpers.js";
@@ -413,38 +413,50 @@ export const ProductionDaemonServiceLive = (
                 if (scope !== undefined && inFlight !== undefined) {
                   if (inFlight.has(execKey)) return null;
                   inFlight.add(execKey);
-                  const task = Effect.gen(function* () {
-                    if (!(yield* preDispatchCheck(executionId))) return;
-                    const settlement = yield* containFencingRejection(
-                      runExecution(
-                        executionId,
-                        wakeReason,
-                        config.principal,
-                        undefined,
-                        config.executionSettlementQualificationProbe,
-                        config.executionLeaseQualificationProbe,
-                      ),
-                    );
-                    onSettled?.(settlement);
-                    if (
-                      onSettled === undefined &&
-                      settlement !== null &&
-                      settlement !== undefined &&
-                      settlement._tag !== "ApprovalRequired"
-                    ) {
-                      publishExecutionSettled(execKey, settlement);
-                    }
-                  }).pipe(
-                    Effect.asVoid,
-                    Effect.tapError((cause) =>
-                      isTransientSqliteLock(cause)
-                        ? Effect.void
-                        : Effect.logError(
-                            "scheduler forked execution failed",
-                            cause,
+                  const task = Effect.flatMap(
+                    Effect.exit(
+                      Effect.gen(function* () {
+                        if (!(yield* preDispatchCheck(executionId))) return;
+                        const settlement = yield* containFencingRejection(
+                          runExecution(
+                            executionId,
+                            wakeReason,
+                            config.principal,
+                            undefined,
+                            config.executionSettlementQualificationProbe,
+                            config.executionLeaseQualificationProbe,
                           ),
+                        );
+                        onSettled?.(settlement);
+                        if (
+                          onSettled === undefined &&
+                          settlement !== null &&
+                          settlement !== undefined &&
+                          settlement._tag !== "ApprovalRequired"
+                        ) {
+                          publishExecutionSettled(execKey, settlement);
+                        }
+                      }),
                     ),
-                    Effect.catchIf(isTransientSqliteLock, () => Effect.void),
+                    (exit) => {
+                      if (Exit.isSuccess(exit)) {
+                        return Effect.void;
+                      }
+                      if (Cause.hasInterruptsOnly(exit.cause)) {
+                        return Effect.failCause(
+                          exit.cause as Cause.Cause<never>,
+                        );
+                      }
+                      const squashed = Cause.squash(exit.cause);
+                      if (isTransientSqliteLock(squashed)) {
+                        return Effect.void;
+                      }
+                      return Effect.logError(
+                        "scheduler forked execution failed",
+                        squashed,
+                      );
+                    },
+                  ).pipe(
                     Effect.ensuring(
                       Effect.sync(() => {
                         inFlight.delete(execKey);

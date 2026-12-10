@@ -332,4 +332,50 @@ describe("tool catalog", () => {
     expect(FETCH_DEFINITION.version).toBe("1");
     expect(WEBSEARCH_DEFINITION.version).toBe("1");
   });
+
+  it("degrades safely when webSearchConfigured, extraDefinitions, or isRegisteredToolEnabled callbacks throw", async () => {
+    const projectTool = {
+      name: "project-throwing-check",
+      version: "1",
+      hash: "project-throwing-check-v1",
+      description: "project tool",
+      inputSchemaJson: '{"type":"object"}',
+      resultSchemaJson: '{"type":"object"}',
+      capabilityMetadata: ["fs:read"],
+      sideEffectSemantics: "ReadOnly" as const,
+      source: "Project" as const,
+    };
+    const registry = Layer.succeed(ProjectToolRegistry, {
+      register: () => Effect.die("register is not used"),
+      lookup: () => Effect.succeed(Option.none()),
+      listRegisteredToolDefinitions: () => Effect.succeed([projectTool]),
+    });
+    const catalogLayer = Layer.provide(
+      ToolCatalogPortLive({
+        projectId: "prj_test" as never,
+        processExecutionMode: "Disabled",
+        webSearchConfigured: () => {
+          throw new Error("corrupt external service config");
+        },
+        extraDefinitions: () => {
+          throw new Error("mcp bridge unavailable");
+        },
+        isRegisteredToolEnabled: () => {
+          throw new Error("toggle lookup failed");
+        },
+      }),
+      registry,
+    );
+    const refs = await Effect.runPromise(
+      Effect.gen(function* () {
+        const catalog = yield* ToolCatalogPort;
+        return yield* catalog.visibleRefs();
+      }).pipe(Effect.provide(catalogLayer)),
+    );
+    expect(refs.some((ref) => ref.name === "websearch")).toBe(false);
+    expect(refs.some((ref) => ref.name === "project-throwing-check")).toBe(
+      false,
+    );
+    expect(refs.some((ref) => ref.name === "read")).toBe(true);
+  });
 });
