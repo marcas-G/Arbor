@@ -136,7 +136,7 @@ const installMockBackend = (options?: {
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
-      if (url.startsWith("/host-config/models")) {
+      if (url.startsWith("/api/v1/settings/models")) {
         return new Response(
           JSON.stringify({
             ok: true,

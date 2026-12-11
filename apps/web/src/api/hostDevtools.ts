@@ -303,34 +303,61 @@ export const fetchHostBackups = async (
   const backups = unwrapped.body.backups
     .map(parseBackupEntry)
     .filter((item): item is HostBackupEntry => item !== null);
-  let missingBlobs = extractMissingBlobs(unwrapped.body, backups);
-  if (!Array.isArray(unwrapped.body.missingBlobs)) {
-    try {
-      const scanRes = await fetch("/api/v1/maintenance/blobs/scan", {
-        method: "POST",
-        headers: authHeaders(options.token),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-      });
-      if (scanRes.ok) {
-        const scanJson = (await scanRes.json()) as unknown;
-        const scanUnwrapped = unwrapEnvelopeBody(
-          scanJson,
-          scanRes.status,
-          options,
-          "host-maintenance:backups-unauthenticated",
-          "host-maintenance:backups-invalid-response",
-        );
-        if (scanUnwrapped.kind === "body") {
-          missingBlobs = extractMissingBlobs(scanUnwrapped.body, backups);
-        }
-      }
-    } catch {
-      // Best-effort blob scan; backup inventory remains valid.
-    }
-  }
+  const missingBlobs = extractMissingBlobs(unwrapped.body, backups);
   return {
     ok: true,
     dto: { endpointMounted: true, backups, missingBlobs },
+  };
+};
+
+export const scanHostMissingBlobs = async (
+  backups: ReadonlyArray<HostBackupEntry>,
+  options: ViewFetchOptions,
+): Promise<ViewOutcome<ReadonlyArray<MissingBlobDiagnosticEntry>>> => {
+  let response: Response;
+  try {
+    response = await fetch("/api/v1/maintenance/blobs/scan", {
+      method: "POST",
+      headers: authHeaders(options.token),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    return {
+      ok: false,
+      problem: hostProblem("host-maintenance/blobs-scan-failed"),
+    };
+  }
+  if (response.status === 404) {
+    return { ok: true, dto: [] };
+  }
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
+    return {
+      ok: false,
+      problem: hostProblem("host-maintenance/blobs-scan-non-json"),
+    };
+  }
+  if (isUnsupportedDaemonRoute(response, parsed)) {
+    return { ok: true, dto: [] };
+  }
+  const unwrapped = unwrapEnvelopeBody(
+    parsed,
+    response.status,
+    options,
+    "host-maintenance:blobs-scan-unauthenticated",
+    "host-maintenance:blobs-scan-invalid-response",
+  );
+  if (unwrapped.kind === "problem") {
+    return { ok: false, problem: unwrapped.problem };
+  }
+  return {
+    ok: true,
+    dto: extractMissingBlobs(unwrapped.body, backups),
   };
 };
 

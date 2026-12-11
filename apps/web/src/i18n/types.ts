@@ -507,6 +507,7 @@ export interface SettingsMessages {
     readonly archiveButton: string;
   };
   readonly preferences: {
+    readonly title: string;
     readonly cardTitle: string;
     readonly themeLegend: string;
     readonly themeSystem: string;
@@ -525,6 +526,12 @@ export interface SettingsMessages {
     readonly orderConversationFirst: string;
     readonly workspaceWidthLabel: string;
     readonly resetLayout: string;
+  };
+  readonly maintenance: {
+    readonly scanBlobsButton: string;
+    readonly scanningBlobs: string;
+    readonly scanCleanResult: string;
+    readonly scanFailed: string;
   };
   readonly session: {
     readonly disconnectedTitle: string;

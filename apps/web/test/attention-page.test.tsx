@@ -323,7 +323,10 @@ describe("W-06 关注事项页（只读）", () => {
     expect(within(inspection).getByText("渲染工作区")).toBeTruthy();
     expect(within(inspection).getByTitle("ws_1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "打开目标工作区" }));
-    expect(window.location.pathname).toBe("/p/prj_1/workspace/ws_1");
+    expect(window.location.pathname).toBe("/p/prj_1");
+    expect(window.location.search).toBe(
+      "?stream=ws_1&inspect=ws_1&inspector=1",
+    );
   });
 
   it("VerifierOrphan 检查展示精确 Work/Verification/revision 绑定但不暴露未经解析的重试动作", async () => {
@@ -442,7 +445,10 @@ describe("W-06 关注事项页（只读）", () => {
     fireEvent.click(screen.getByRole("button", { name: "依赖死锁" }));
     fireEvent.click(screen.getByRole("button", { name: /wait-cycles#1/ }));
     fireEvent.click(screen.getByRole("button", { name: "打开目标工作区" }));
-    expect(window.location.pathname).toBe("/p/prj_1/workspace/ws_1");
+    expect(window.location.pathname).toBe("/p/prj_1");
+    expect(window.location.search).toBe(
+      "?stream=ws_1&inspect=ws_1&inspector=1",
+    );
     expect(urls.every((url) => url.startsWith("/views/"))).toBe(true);
   });
 

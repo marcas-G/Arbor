@@ -100,7 +100,7 @@ export const makeRecordDecisionSchema = (t: TranslateFn) => {
   return z.object({
     proposalId,
     expectedProposalRevision: z.number().int().min(1),
-    outcome: z.enum(["Approve", "Reject"]),
+    outcome: z.enum(["Approve", "Reject", "Modify"]),
   });
 };
 

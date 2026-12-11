@@ -31,6 +31,10 @@ import { NotificationSettingsPanel } from "../pages/settings/NotificationSetting
 import { RememberedRulesPanel } from "../pages/settings/RememberedRulesPanel.js";
 import { VersionCheckPanel } from "../pages/settings/VersionCheckPanel.js";
 import { FinOpsBudgetCard } from "../pages/usage/FinOpsBudgetCard.js";
+import {
+  DEFAULT_WORKBENCH_LAYOUT,
+  useWorkbenchLayoutPreference,
+} from "../pages/workbench/layoutPreference.js";
 import { useSession } from "../session/SessionContext.js";
 import { type ThemePreference, useTheme } from "../theme/ThemeProvider.js";
 
@@ -355,6 +359,7 @@ export function StudioSettingsModal({
 }) {
   const { locale, setLocale, t } = useI18n();
   const { preference, setPreference } = useTheme();
+  const [layout, setLayout] = useWorkbenchLayoutPreference();
   const { actor, token } = useSession();
   const [section, setSection] = useState<SettingsSection>(initialSection);
 
@@ -607,6 +612,72 @@ export function StudioSettingsModal({
                             label: t("settings.preferences.languageEn"),
                           },
                         ]}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="font-sans text-small font-medium text-foreground">
+                          {t("settings.preferences.orderLegend")}
+                        </span>
+                      </div>
+                      <PreferencePillGroup<"tree-first" | "conversation-first">
+                        name="studio-modal-workbench-order"
+                        ariaLabel={t("settings.preferences.orderLegend")}
+                        value={layout.order}
+                        onSelect={(order) =>
+                          setLayout((previous) => ({ ...previous, order }))
+                        }
+                        options={[
+                          {
+                            value: "tree-first",
+                            label: t(
+                              "settings.preferences.orderWorkspaceFirst",
+                            ),
+                          },
+                          {
+                            value: "conversation-first",
+                            label: t(
+                              "settings.preferences.orderConversationFirst",
+                            ),
+                          },
+                        ]}
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-2.5 px-4 py-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label
+                          htmlFor="studio-modal-workspace-width"
+                          className="font-sans text-small font-medium text-foreground"
+                        >
+                          {t("settings.preferences.workspaceWidthLabel")}
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-caption tabular-nums text-muted-foreground">
+                            {layout.treeBasis}%
+                          </span>
+                          <Button
+                            variant="quiet"
+                            onClick={() => setLayout(DEFAULT_WORKBENCH_LAYOUT)}
+                          >
+                            {t("settings.preferences.resetLayout")}
+                          </Button>
+                        </div>
+                      </div>
+                      <input
+                        id="studio-modal-workspace-width"
+                        type="range"
+                        min="30"
+                        max="70"
+                        step="1"
+                        className="min-h-6 w-full cursor-pointer accent-[var(--arbor-leaf)]"
+                        value={layout.treeBasis}
+                        aria-valuetext={`${layout.treeBasis}%`}
+                        onChange={(event) => {
+                          const treeBasis = Number(event.target.value);
+                          setLayout((previous) => ({ ...previous, treeBasis }));
+                        }}
                       />
                     </div>
                   </div>

@@ -6,16 +6,32 @@ import {
   fetchWorkspaceActivationStatus,
   type WorkspaceActivationStatusDto,
 } from "../api/workspaceFilesFinops.js";
+import { isWorkEpisodeBlockedRow } from "../components/AttentionBlockerActions.js";
 import { Button } from "../components/Button.js";
 import { Icon } from "../components/Icon.js";
+import {
+  BLOCKED_ACTION_DENIAL_MAP,
+  PROVIDER_FAILURE_CODE_MAP,
+  resolveEnumLabel,
+} from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { SessionContext } from "../session/SessionContext.js";
 
 export const BOILERPLATE_ACTIVATION_SUMMARY =
   "Project resource activation is pending; file actions are unavailable.";
 
+export const BOILERPLATE_WORK_BLOCKED_SUMMARY =
+  "Work is blocked by a terminal no-effect action denial.";
+
 export function formatAttentionRowSummary(
-  row: Pick<AttentionRow, "source" | "summaryRef" | "targetWorkspaceId">,
+  row: Pick<
+    AttentionRow,
+    | "source"
+    | "summaryRef"
+    | "targetWorkspaceId"
+    | "failureCode"
+    | "safeDiagnostic"
+  >,
   t: ReturnType<typeof useI18n>["t"],
   options?: {
     readonly workspaceName?: string | undefined;
@@ -32,6 +48,29 @@ export function formatAttentionRowSummary(
       });
     }
     return t("views.attentionPage.activationPendingSummaryRoot");
+  }
+  if (
+    isWorkEpisodeBlockedRow(row) &&
+    (row.summaryRef.trim().length === 0 ||
+      row.summaryRef === BOILERPLATE_WORK_BLOCKED_SUMMARY ||
+      row.summaryRef.startsWith("Work is blocked by "))
+  ) {
+    const code = row.failureCode?.trim();
+    if (code !== undefined && code.length > 0) {
+      const denial = resolveEnumLabel(BLOCKED_ACTION_DENIAL_MAP, code, t);
+      if (denial.known) {
+        return t("views.attentionPage.workEpisodeBlockedSummaryReason", {
+          reason: denial.label,
+        });
+      }
+      const provider = resolveEnumLabel(PROVIDER_FAILURE_CODE_MAP, code, t);
+      if (provider.known) {
+        return t("views.attentionPage.workEpisodeBlockedSummaryReason", {
+          reason: provider.label,
+        });
+      }
+    }
+    return t("views.attentionPage.workEpisodeBlockedSummary");
   }
   return row.summaryRef;
 }

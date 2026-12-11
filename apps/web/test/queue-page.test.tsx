@@ -632,9 +632,10 @@ describe("W-08 Governance Queue（待处理）", () => {
       screen.getAllByText(/Upstream model provider timed out/).length,
     ).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "打开工作详情" }));
-    expect(window.location.pathname).toBe(
-      "/p/prj_1/workspace/ws_root/work/wrk_blocked_1",
+    fireEvent.click(screen.getByRole("button", { name: "打开工作区" }));
+    expect(window.location.pathname).toBe("/p/prj_1");
+    expect(window.location.search).toBe(
+      "?stream=ws_root&inspect=ws_root&inspector=1",
     );
 
     fireEvent.click(screen.getByRole("button", { name: "查看全部关注事项" }));

@@ -14,7 +14,7 @@ describe("Batch 3 (Issues 214, 215, 216) Web UI: MCP/Plugins/Hooks & Terminal/Re
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init) => {
         const url = String(input);
-        if (url === "/host-config/mcp" && init?.method === "POST") {
+        if (url === "/api/v1/settings/mcp" && init?.method === "POST") {
           return new Response(
             JSON.stringify({
               ok: true,
@@ -68,7 +68,7 @@ describe("Batch 3 (Issues 214, 215, 216) Web UI: MCP/Plugins/Hooks & Terminal/Re
   it("runs a workspace terminal command and scans Repo Map symbols", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url === "/host-workspace/terminal") {
+      if (url === "/api/v1/workspaces/ws_1/terminal") {
         return new Response(
           JSON.stringify({
             ok: true,
@@ -84,7 +84,7 @@ describe("Batch 3 (Issues 214, 215, 216) Web UI: MCP/Plugins/Hooks & Terminal/Re
           { status: 200 },
         );
       }
-      if (url === "/host-workspace/code-intelligence") {
+      if (url === "/api/v1/workspaces/ws_1/code-intelligence") {
         return new Response(
           JSON.stringify({
             ok: true,

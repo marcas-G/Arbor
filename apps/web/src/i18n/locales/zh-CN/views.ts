@@ -254,10 +254,14 @@ export const viewsZhCN: ViewsMessages = {
     usageLabel: "用量",
     viewWorkspace: "查看工作",
     usageSummary: "处理量 {tokens} · 费用 {cost} · 运行次数 {turns}",
+    usageSummaryNoCost: "处理量 {tokens} · 运行次数 {turns}",
     attentionSummary: "需关注 {attention} · 需要处理 {actionRequired}",
   },
   workspace: {
     titleFallback: "工作区",
+    openInStudio: "在工作台打开",
+    executionRootLabel: "执行目录",
+    snapshotCopyLabel: "隔离快照",
     attentionBadge: "需关注 {count}",
     actionRequiredBadge: "需要处理 {count}",
     noResourceAddress: "无资源地址",
@@ -303,6 +307,14 @@ export const viewsZhCN: ViewsMessages = {
     activationPendingSummaryRoot: "工作区资源尚未激活，文件操作暂不可用。",
     activationPendingSummaryChild:
       "子工作区 {name} 的资源目录尚未激活，文件操作暂不可用。",
+    workEpisodeBlockedSummary:
+      "任务执行受阻，当前已暂停推进。可查看诊断详情、前往工作区继续，或直接清除此提醒。",
+    workEpisodeBlockedSummaryReason:
+      "任务执行因「{reason}」受阻，当前已暂停推进。",
+    diagnosticDetailsToggle: "查看诊断详情",
+    dismissBlockerButton: "清除提醒",
+    dismissingBlocker: "正在清除…",
+    dismissBlockerFailed: "清除提醒失败，请稍后重试。",
     createDirAndActivate: "创建目录并激活",
     activateWorkspaceNow: "立即激活",
     activatingWorkspace: "激活中…",

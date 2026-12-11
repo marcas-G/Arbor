@@ -119,6 +119,48 @@ export const formatRoute = (route: Route): string => {
   }
 };
 
+export interface StudioNavigationOptions {
+  readonly mode?: "stream" | "split" | "graph" | "inbox" | undefined;
+  readonly stream?: string | null | undefined;
+  readonly inspect?: string | null | undefined;
+  readonly inspector?: boolean | undefined;
+  readonly replace?: boolean | undefined;
+}
+
+export const formatStudioPath = (
+  projectId: string,
+  options?: Omit<StudioNavigationOptions, "replace">,
+): string => {
+  const params = new URLSearchParams();
+  if (options?.mode !== undefined && options.mode !== "stream") {
+    params.set("mode", options.mode);
+  }
+  if (typeof options?.stream === "string" && options.stream.length > 0) {
+    params.set("stream", options.stream);
+  }
+  if (typeof options?.inspect === "string" && options.inspect.length > 0) {
+    params.set("inspect", options.inspect);
+  }
+  if (options?.inspector === true) {
+    params.set("inspector", "1");
+  }
+  const qs = params.toString();
+  return qs.length > 0 ? `/p/${projectId}?${qs}` : `/p/${projectId}`;
+};
+
+export const navigateToStudio = (
+  projectId: string,
+  options?: StudioNavigationOptions,
+): void => {
+  const path = formatStudioPath(projectId, options);
+  if (options?.replace === true) {
+    history.replaceState(null, "", path);
+  } else {
+    history.pushState(null, "", path);
+  }
+  window.dispatchEvent(new PopStateEvent("popstate"));
+};
+
 /** navigation API over the History API (push/replace + popstate). */
 export const navigate = (
   route: Route,

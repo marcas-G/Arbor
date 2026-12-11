@@ -107,11 +107,10 @@ describe("W-04 TreePage (read-only navigation)", () => {
     expect(screen.getByText("需要处理 1")).toBeTruthy();
     expect(screen.getByText("维护 P13 视图渲染合同")).toBeTruthy();
     expect(
-      screen.getByText("处理量 1200 · 费用 0.42 USD · 运行次数 7"),
+      screen.getByText("处理量 1.2k · 费用 0.42 USD · 运行次数 7"),
     ).toBeTruthy();
-    expect(
-      screen.getByText("处理量 300 · 费用 暂不可用 · 运行次数 2"),
-    ).toBeTruthy();
+    expect(screen.getByText("处理量 300 · 运行次数 2")).toBeTruthy();
+    expect(screen.queryByText(/费用 暂不可用/)).toBeNull();
   });
 
   it("unknown status enum falls back to localized unknown label with muted badge and preserves raw value on title", async () => {

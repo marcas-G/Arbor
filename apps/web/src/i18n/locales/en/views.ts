@@ -262,11 +262,15 @@ export const viewsEn: ViewsMessages = {
     usageLabel: "Usage",
     viewWorkspace: "Open workspace",
     usageSummary: "{tokens} tokens · {cost} · {turns} turns",
+    usageSummaryNoCost: "{tokens} tokens · {turns} turns",
     attentionSummary:
       "Attention {attention} · Action Required {actionRequired}",
   },
   workspace: {
     titleFallback: "Workspace",
+    openInStudio: "Open in Studio",
+    executionRootLabel: "Execution root",
+    snapshotCopyLabel: "Isolated snapshot",
     attentionBadge: "Attention {count}",
     actionRequiredBadge: "Action Required {count}",
     noResourceAddress: "No resource addresses",
@@ -315,6 +319,14 @@ export const viewsEn: ViewsMessages = {
       "Workspace resource activation is pending; file actions are unavailable.",
     activationPendingSummaryChild:
       "Child workspace {name} resource activation is pending; file actions are unavailable.",
+    workEpisodeBlockedSummary:
+      "Work execution is blocked and paused. Inspect diagnostic details, continue in the workspace, or dismiss this alert.",
+    workEpisodeBlockedSummaryReason:
+      "Work execution is blocked ({reason}) and paused.",
+    diagnosticDetailsToggle: "Diagnostic details",
+    dismissBlockerButton: "Dismiss",
+    dismissingBlocker: "Dismissing…",
+    dismissBlockerFailed: "Failed to dismiss alert. Please try again.",
     createDirAndActivate: "Create folder & activate",
     activateWorkspaceNow: "Activate now",
     activatingWorkspace: "Activating…",

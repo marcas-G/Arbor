@@ -6,10 +6,14 @@ import type { AttentionRow, Problem } from "@arbor/api-contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { Route } from "../../api/router.js";
-import { navigate } from "../../api/router.js";
+import { navigateToStudio } from "../../api/router.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { RetryVerificationForm } from "../../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
+import {
+  DismissBlockerButton,
+  isWorkEpisodeBlockedRow,
+} from "../../components/AttentionBlockerActions.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Sheet } from "../../components/Sheet.js";
@@ -77,6 +81,7 @@ function AttentionInspection({
   actor,
   token,
   onSubmitted,
+  onDismissed,
 }: {
   readonly row: AttentionRow | null;
   readonly workspaceNames: ReadonlyMap<string, string>;
@@ -85,6 +90,7 @@ function AttentionInspection({
   readonly actor: string;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
+  readonly onDismissed: () => void;
 }) {
   const { t } = useI18n();
   if (row === null) {
@@ -269,22 +275,27 @@ function AttentionInspection({
       <p className={styles.readOnlyNote}>
         {t("views.attentionPage.readOnlyNote")}
       </p>
-      <Button
-        variant="quiet"
-        onClick={() => {
-          navigate({
-            name: "workspace",
-            projectId,
-            workspaceId: row.targetWorkspaceId,
-            tab:
-              row.source === "ConversationNeedsAttention"
-                ? "conversation"
-                : "overview",
-          });
-        }}
-      >
-        {t("views.attentionPage.openTargetWorkspace")}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="quiet"
+          onClick={() => {
+            navigateToStudio(projectId, {
+              stream: row.targetWorkspaceId,
+              inspect: row.targetWorkspaceId,
+              inspector: true,
+            });
+          }}
+        >
+          {t("views.attentionPage.openTargetWorkspace")}
+        </Button>
+        {isWorkEpisodeBlockedRow(row) ? (
+          <DismissBlockerButton
+            row={row}
+            token={token}
+            onDismissed={onDismissed}
+          />
+        ) : null}
+      </div>
       {row.source === "ConversationNeedsAttention" &&
       row.conversationAttention !== undefined ? (
         <ConversationAttentionActions
@@ -371,6 +382,9 @@ export function AttentionPage({
     void queryClient.invalidateQueries({ queryKey: ["view", "attention"] });
     void queryClient.invalidateQueries({ queryKey: ["view", "verification"] });
     void queryClient.invalidateQueries({ queryKey: ["view", "work-detail"] });
+  };
+  const onBlockerDismissed = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ["view"] });
   };
   const rows = query.data?.rows ?? [];
   const pendingActivationRows = rows.filter(
@@ -660,6 +674,7 @@ export function AttentionPage({
                         actor={session.actor ?? ""}
                         token={session.token ?? undefined}
                         onSubmitted={onSubmitted}
+                        onDismissed={onBlockerDismissed}
                       />
                     </aside>
                   ) : null}
@@ -676,6 +691,7 @@ export function AttentionPage({
                       actor={session.actor ?? ""}
                       token={session.token ?? undefined}
                       onSubmitted={onSubmitted}
+                      onDismissed={onBlockerDismissed}
                     />
                   </Sheet>
                 </div>

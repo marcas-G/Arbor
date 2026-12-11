@@ -32,6 +32,8 @@ import {
   parseGovernanceEntryKey,
 } from "../../queue/governance-target.js";
 import { useSession } from "../../session/SessionContext.js";
+import { formatAttentionRowSummary } from "../../studio/WorkspaceActivationActionBar.js";
+import { TimeText } from "../../views/shared.js";
 import {
   type ApprovedExecutableApprovalReceipt,
   decisionSummary,
@@ -539,6 +541,13 @@ export function QueuePage({
                                 : t("views.queuePage.badgeAcceptance")}
                       </Badge>
                       <span>{item.workspaceName}</span>
+                      {item.type === "attention-action" &&
+                      item.row.occurredAt.trim().length > 0 ? (
+                        <TimeText
+                          at={item.row.occurredAt}
+                          className="ml-auto font-mono text-caption text-subtle tabular-nums"
+                        />
+                      ) : null}
                     </span>
                     <span className={styles.itemSummary}>
                       {item.type === "acceptance"
@@ -548,7 +557,7 @@ export function QueuePage({
                           : item.type === "control-approval"
                             ? approvalTitle(item.summary, t)
                             : item.type === "attention-action"
-                              ? `${resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t).label} · ${item.row.summaryRef}`
+                              ? `${resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t).label} · ${formatAttentionRowSummary(item.row, t, { workspaceName: item.workspaceName })}`
                               : item.summary}
                     </span>
                     {item.type === "executable-approval" ? (

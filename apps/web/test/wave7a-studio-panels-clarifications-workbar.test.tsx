@@ -64,26 +64,26 @@ describe("Wave 7A — Re-mounted Studio panels, Child Clarifications & ActiveWor
       "fetch",
       vi.fn(async (input: unknown) => {
         const url = String(input);
-        const body = url.includes("/host-config/models")
+        const body = url.includes("/api/v1/settings/models")
           ? {
               activeDeploymentId: "dep_1",
               deployments: [],
               gitHttpsDomains: [],
             }
-          : url.includes("/host-config/mcp")
+          : url.includes("/api/v1/settings/mcp")
             ? { servers: [], discoveredTools: [] }
-            : url.includes("/host-config/plugins")
+            : url.includes("/api/v1/settings/plugins")
               ? { plugins: [] }
-              : url.includes("/host-config/hooks")
+              : url.includes("/api/v1/settings/hooks")
                 ? { hooks: [] }
-                : url.includes("/host-config/memory")
+                : url.includes("/api/v1/settings/memory")
                   ? { entries: [] }
-                  : url.includes("/host-config/routing")
+                  : url.includes("/api/v1/settings/routing")
                     ? {
                         roleBindings: {},
                         ollamaBaseUrl: "http://127.0.0.1:11434",
                       }
-                    : url.includes("/host-config/schedules")
+                    : url.includes("/api/v1/settings/schedules")
                       ? { schedules: [] }
                       : { projects: [] };
         return new Response(JSON.stringify({ ok: true, status: 200, body }), {
@@ -137,7 +137,7 @@ describe("Wave 7A — Re-mounted Studio panels, Child Clarifications & ActiveWor
 
     const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
-      if (url === "/host-workspace/clarifications/answer") {
+      if (url.endsWith("/clarifications/clr_child_1/answer")) {
         return new Response(
           JSON.stringify({
             ok: true,
@@ -147,7 +147,7 @@ describe("Wave 7A — Re-mounted Studio panels, Child Clarifications & ActiveWor
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
-      if (url.startsWith("/host-workspace/clarifications")) {
+      if (url.includes("/clarifications")) {
         const isChild = url.includes(encodeURIComponent(childWs.workspaceId));
         return new Response(
           JSON.stringify({
@@ -195,9 +195,10 @@ describe("Wave 7A — Re-mounted Studio panels, Child Clarifications & ActiveWor
       expect(
         fetchMock.mock.calls.some(
           ([u, reqInit]) =>
-            String(u) === "/host-workspace/clarifications/answer" &&
+            String(u) ===
+              `/api/v1/workspaces/${encodeURIComponent(childWs.workspaceId)}/clarifications/clr_child_1/answer` &&
             typeof (reqInit as RequestInit | undefined)?.body === "string" &&
-            String((reqInit as RequestInit).body).includes("clr_child_1"),
+            String((reqInit as RequestInit).body).includes("answers"),
         ),
       ).toBe(true);
     });

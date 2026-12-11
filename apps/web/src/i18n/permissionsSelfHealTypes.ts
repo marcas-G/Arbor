@@ -40,6 +40,13 @@ export interface PermissionsSelfHealMessages {
     readonly targetLabel: string;
     readonly revokeWorkspaceAuth: string;
     readonly revokeWorkspaceAuthAria: string;
+    readonly revokeWorkspaceAuthConfirmTitle: string;
+    readonly revokeWorkspaceAuthConfirmDesc: string;
+    readonly revokeWorkspaceAuthConfirmButton: string;
+    readonly revokeWorkspaceAuthCancelButton: string;
+    readonly workspaceModeLabel: string;
+    readonly workspaceModeUpdating: string;
+    readonly workspaceModeFailed: string;
     readonly revokeRule: string;
     readonly revokeRuleAria: string;
   };

@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { ATTENTION_SOURCES } from "@arbor/api-contracts";
+import {
+  ATTENTION_SOURCES,
+  CANONICAL_ATTENTION_CODES,
+} from "@arbor/api-contracts";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -216,6 +219,7 @@ describe("PR-2 exhaustive @arbor/api-contracts enum maps", () => {
         [
           ...new Set([
             ...ATTENTION_SOURCES,
+            ...CANONICAL_ATTENTION_CODES,
             "WorkspaceResourceActivationPending",
           ]),
         ],
@@ -421,7 +425,7 @@ describe("PR-2 exhaustive @arbor/api-contracts enum maps", () => {
       }
     }
 
-    expect(ATTENTION_SOURCES_LIST).toHaveLength(19);
+    expect(ATTENTION_SOURCES_LIST).toHaveLength(22);
   });
 
   it("falls back safely on unknown future enum values with muted badge and raw value in title", () => {

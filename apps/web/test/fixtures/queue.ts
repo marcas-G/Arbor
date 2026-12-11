@@ -139,6 +139,9 @@ export const installProjectQueue = (
       if (view === "attention") {
         return new Response(okBody({ rows: [] }), { status: 200 });
       }
+      if (view === "transcript") {
+        return new Response(okBody({ entries: [] }), { status: 200 });
+      }
       throw new Error(`unexpected request: ${url}`);
     }),
   );

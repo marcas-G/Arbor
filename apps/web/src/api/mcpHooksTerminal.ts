@@ -21,7 +21,7 @@ export const fetchMcpServers = async (
   signal?: AbortSignal,
 ): Promise<McpServersResponseDto | null> => {
   try {
-    const res = await fetch("/host-config/mcp", {
+    const res = await fetch("/api/v1/settings/mcp", {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       ...(signal !== undefined ? { signal } : {}),
     });
@@ -41,7 +41,7 @@ export const upsertMcpServer = async (
   token?: string | null,
 ): Promise<McpServersResponseDto | null> => {
   try {
-    const res = await fetch("/host-config/mcp", {
+    const res = await fetch("/api/v1/settings/mcp", {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify({ action: "upsert", server }),
@@ -62,7 +62,7 @@ export const removeMcpServer = async (
   token?: string | null,
 ): Promise<McpServersResponseDto | null> => {
   try {
-    const res = await fetch("/host-config/mcp", {
+    const res = await fetch("/api/v1/settings/mcp", {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify({ action: "remove", serverId }),
@@ -83,7 +83,7 @@ export const fetchPluginBundles = async (
   token?: string | null,
 ): Promise<ReadonlyArray<PluginBundleDto>> => {
   try {
-    const res = await fetch("/host-config/plugins", {
+    const res = await fetch("/api/v1/settings/plugins", {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify(workspaceId ? { workspaceId } : {}),
@@ -105,7 +105,7 @@ export const fetchLifecycleHooks = async (
   token?: string | null,
 ): Promise<ReadonlyArray<LifecycleHookRuleDto>> => {
   try {
-    const res = await fetch("/host-config/hooks", {
+    const res = await fetch("/api/v1/settings/hooks", {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return [];
@@ -126,7 +126,7 @@ export const saveLifecycleHooks = async (
   token?: string | null,
 ): Promise<ReadonlyArray<LifecycleHookRuleDto> | null> => {
   try {
-    const res = await fetch("/host-config/hooks", {
+    const res = await fetch("/api/v1/settings/hooks", {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify({ hooks }),
@@ -144,13 +144,21 @@ export const saveLifecycleHooks = async (
   }
 };
 
+const workspaceUrl = (
+  workspaceId: string,
+  ...segments: ReadonlyArray<string>
+): string => {
+  const path = [encodeURIComponent(workspaceId), ...segments].join("/");
+  return `/api/v1/workspaces/${path}`;
+};
+
 export const fetchWorkspaceCodeIntelligence = async (
   workspaceId: string,
   query?: string,
   token?: string | null,
 ): Promise<WorkspaceCodeIntelligenceDto | null> => {
   try {
-    const res = await fetch("/host-workspace/code-intelligence", {
+    const res = await fetch(workspaceUrl(workspaceId, "code-intelligence"), {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify({ workspaceId, ...(query ? { query } : {}) }),
@@ -171,10 +179,8 @@ export const fetchBackgroundProcesses = async (
   token?: string | null,
 ): Promise<ReadonlyArray<BackgroundProcessDto>> => {
   try {
-    const res = await fetch("/host-workspace/background-processes", {
-      method: "POST",
-      headers: authHeaders(token),
-      body: JSON.stringify({ workspaceId, action: "list" }),
+    const res = await fetch(workspaceUrl(workspaceId, "background-processes"), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return [];
     const json = (await res.json()) as {
@@ -197,11 +203,17 @@ export const stopBackgroundProcess = async (
   token?: string | null,
 ): Promise<ReadonlyArray<BackgroundProcessDto> | null> => {
   try {
-    const res = await fetch("/host-workspace/background-processes", {
-      method: "POST",
-      headers: authHeaders(token),
-      body: JSON.stringify({ workspaceId, action: "stop", processId }),
-    });
+    const res = await fetch(
+      workspaceUrl(
+        workspaceId,
+        "background-processes",
+        encodeURIComponent(processId),
+      ),
+      {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      },
+    );
     if (!res.ok) return null;
     const json = (await res.json()) as {
       readonly ok?: boolean;
@@ -227,7 +239,7 @@ export const runWorkspaceTerminalCommand = async (
   token?: string | null,
 ): Promise<WorkspaceTerminalRunResponseDto | null> => {
   try {
-    const res = await fetch("/host-workspace/terminal", {
+    const res = await fetch(workspaceUrl(input.workspaceId, "terminal"), {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify(input),

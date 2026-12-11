@@ -283,7 +283,7 @@ describe("Wave 3 Studio Core Regression Suite", () => {
         return okView({ items: [] });
       if (url.includes("/permission-mode"))
         return okBody({ permissionMode: "Ask" });
-      if (url.includes("/host-config/models"))
+      if (url.includes("/api/v1/settings/models"))
         return okBody({ providers: [], activeProviderId: null });
       return okView({ rows: [] });
     });
@@ -644,7 +644,7 @@ describe("Wave 3 Studio Core Regression Suite", () => {
     // Step 9: Terminal auto-fetches background processes, supports history & cite-to-chat
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url.includes("/host-workspace/background-processes")) {
+      if (url.includes("/api/v1/workspaces/ws_child/background-processes")) {
         return okBody({
           processes: [
             {
@@ -657,7 +657,7 @@ describe("Wave 3 Studio Core Regression Suite", () => {
           ],
         });
       }
-      if (url.includes("/host-workspace/terminal")) {
+      if (url.includes("/api/v1/workspaces/ws_child/terminal")) {
         return okBody({
           exitCode: 0,
           stdout: "hello world\n",

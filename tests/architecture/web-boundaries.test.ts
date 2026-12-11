@@ -100,6 +100,20 @@ describe("-web-boundaries", () => {
       "/host-maintenance/backups",
       "/host-maintenance/version-check",
       "/api/v1/environment/recheck",
+      "/api/v1/global-search",
+      "/api/v1/settings/models",
+      "/api/v1/settings/search",
+      "/api/v1/settings/external-services",
+      "/api/v1/settings/notifications",
+      "/api/v1/settings/finops",
+      "/api/v1/settings/mcp",
+      "/api/v1/settings/plugins",
+      "/api/v1/settings/hooks",
+      "/api/v1/settings/memory",
+      "/api/v1/settings/migrate",
+      "/api/v1/settings/routing",
+      "/api/v1/settings/ollama",
+      "/api/v1/settings/schedules",
       "/api/v1/settings/trusted-directories",
     ]);
     const transportApis = [
@@ -121,6 +135,7 @@ describe("-web-boundaries", () => {
           literal.startsWith("/host-preview") ||
           literal.startsWith("/host-maintenance/") ||
           literal.startsWith("/api/v1/maintenance/") ||
+          literal.startsWith("/api/v1/settings/models/") ||
           literal.startsWith("/api/v1/workspaces/") ||
           literal.startsWith("/api/v1/works/") ||
           allowed.has(literal);
@@ -155,11 +170,28 @@ describe("-web-boundaries", () => {
     expect(setup).toContain("apiKey");
   });
 
-  it("I3/EC-6: mutations go through POST /commands only — no other write verb target exists", () => {
-    const forbiddenMethods = new Set(["PUT", "PATCH", "DELETE"]);
+  it("I3/EC-6: domain mutations go through POST /commands only — REST PUT/DELETE restricted to governed /api/v1/* clients", () => {
+    const restApiClientsAllowedPutDelete = new Set([
+      join(webRoot, "src", "api", "hostConfig.ts"),
+      join(webRoot, "src", "api", "mcpHooksTerminal.ts"),
+      join(webRoot, "src", "api", "workspaceInteractions.ts"),
+      join(webRoot, "src", "api", "workspacePermissionMode.ts"),
+    ]);
     for (const { file, parsed } of parsedCodeFiles) {
       const literals = collectStringLiterals(parsed);
-      for (const method of forbiddenMethods) {
+      expect(
+        literals.includes("PATCH"),
+        `${file}: non-POST mutation method "PATCH"`,
+      ).toBe(false);
+      if (restApiClientsAllowedPutDelete.has(file)) {
+        expect(
+          literals.includes("/commands") ||
+            literals.some((literal) => literal.startsWith("/views/")),
+          `${file}: governed REST /api/v1/* client must not mix with /commands or /views/`,
+        ).toBe(false);
+        continue;
+      }
+      for (const method of ["PUT", "DELETE"] as const) {
         expect(
           literals.includes(method),
           `${file}: non-POST mutation method "${method}"`,
@@ -171,6 +203,7 @@ describe("-web-boundaries", () => {
   it("EC-9: no content search surface in the client (websearch host credential config allowed per TR-WPU-V1)", () => {
     for (const { file, parsed } of parsedCodeFiles) {
       for (const literal of collectStringLiterals(parsed)) {
+        if (literal === "/api/v1/settings/search") continue;
         expect(
           /(?:^|(?<!:))\/search(?:\/|$|\?)/i.test(literal),
           `${file}: search surface "${literal}" is out-of-v1`,

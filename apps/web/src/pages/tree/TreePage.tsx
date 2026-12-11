@@ -31,7 +31,7 @@ import {
   StudioStatusDot,
 } from "../../studio/StudioStatusDot.js";
 import { StudioTopologyCanvas } from "../../studio/StudioTopologyCanvas.js";
-import { formatCost } from "../../views/shared.js";
+import { formatCompactTokens, formatCost } from "../../views/shared.js";
 import styles from "./tree.styles.js";
 import { presentResponsibilityTree } from "./treePresentation.js";
 
@@ -46,8 +46,15 @@ function usageText(
   usageSummary: NonNullable<TreeViewNode["usageSummary"]>,
   t: TranslateFn,
 ): string {
+  const tokens = formatCompactTokens(usageSummary.tokens);
+  if (usageSummary.cost._tag !== "Known") {
+    return t("views.tree.usageSummaryNoCost", {
+      tokens,
+      turns: usageSummary.turns,
+    });
+  }
   return t("views.tree.usageSummary", {
-    tokens: usageSummary.tokens,
+    tokens,
     cost: formatCost(usageSummary.cost, t),
     turns: usageSummary.turns,
   });

@@ -225,9 +225,7 @@ describe("Slice D — Web Workbench UX, IME, WS 1008, ProblemCard & CLI hints", 
     fireEvent.keyDown(terminalInput, { key: "Enter", keyCode: 229 });
     expect(
       fetchMock.mock.calls.some((call) =>
-        String((call as ReadonlyArray<unknown>)[0] ?? "").includes(
-          "/host-workspace/terminal",
-        ),
+        String((call as ReadonlyArray<unknown>)[0] ?? "").includes("/terminal"),
       ),
     ).toBe(false);
 
@@ -486,6 +484,9 @@ describe("Slice D — Web Workbench UX, IME, WS 1008, ProblemCard & CLI hints", 
       </I18nProvider>,
     );
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "扫描孤立数据" }),
+    );
     expect(
       await screen.findByText(
         'arbor backup restore "<backup-dir>" --data-dir "<new-dir>"',

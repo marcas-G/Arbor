@@ -305,7 +305,7 @@ describe("R3.4 Composer draft persistence, @mention+attachment, effort, contextP
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url === "/host-config/notifications") {
+        if (url === "/api/v1/settings/notifications") {
           if (init?.method === "POST") {
             const body = JSON.parse(String(init.body)) as typeof savedPrefs;
             savedPrefs = { ...savedPrefs, ...body };
