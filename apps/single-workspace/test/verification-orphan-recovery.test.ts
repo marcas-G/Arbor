@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +26,10 @@ import { makeOrphanVerificationRecovery } from "../src/production/daemon-sweeps.
 import {
   cleanupOrphanVerificationDirectories,
   MAX_ORPHAN_VERIFICATION_RETRIES,
+  ORPHAN_VERIFICATION_GRACE_WINDOW_MS,
+  registerActiveVerificationRun,
   shouldAutoRetryOrphanedVerification,
+  unregisterActiveVerificationRun,
 } from "../src/sandbox/verification-runtime-directory.js";
 
 const tempDirs: string[] = [];
@@ -71,6 +75,11 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
     mkdirSync(activeVer, { mode: 0o700 });
     mkdirSync(legacyStale, { mode: 0o700 });
     mkdirSync(unrelatedDir, { mode: 0o700 });
+    const oldTime = new Date(
+      Date.now() - ORPHAN_VERIFICATION_GRACE_WINDOW_MS - 30_000,
+    );
+    utimesSync(staleVer, oldTime, oldTime);
+    utimesSync(legacyStale, oldTime, oldTime);
     symlinkSync(
       outsideDir,
       join(runtimeDir, "ver_00000000-0000-7000-8000-000000000099"),
@@ -92,6 +101,42 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
     expect(existsSync(outsideSentinel)).toBe(true);
   });
 
+  it("skips directories in the 60s grace window and process-local in-flight verification runs (P0-2)", () => {
+    const runtimeDir = makeTempDir("arbor-ver-inflight-");
+    const freshVerId = "ver_00000000-0000-7000-8000-0000000000a1";
+    const inFlightVerId = "ver_00000000-0000-7000-8000-0000000000a2";
+    const freshVerDir = join(runtimeDir, freshVerId);
+    const inFlightVerDir = join(runtimeDir, inFlightVerId);
+    mkdirSync(freshVerDir, { mode: 0o700 });
+    mkdirSync(inFlightVerDir, { mode: 0o700 });
+
+    const oldTime = new Date(
+      Date.now() - ORPHAN_VERIFICATION_GRACE_WINDOW_MS - 60_000,
+    );
+    utimesSync(inFlightVerDir, oldTime, oldTime);
+
+    registerActiveVerificationRun(inFlightVerId);
+    try {
+      const removedWhileActive = cleanupOrphanVerificationDirectories(
+        runtimeDir,
+        new Set(),
+      );
+      expect(removedWhileActive).toEqual([]);
+      expect(existsSync(freshVerDir)).toBe(true);
+      expect(existsSync(inFlightVerDir)).toBe(true);
+    } finally {
+      unregisterActiveVerificationRun(inFlightVerId);
+    }
+
+    const removedAfterRelease = cleanupOrphanVerificationDirectories(
+      runtimeDir,
+      new Set(),
+    );
+    expect(removedAfterRelease).toEqual([inFlightVerId]);
+    expect(existsSync(inFlightVerDir)).toBe(false);
+    expect(existsSync(freshVerDir)).toBe(true);
+  });
+
   it("retries orphaned open verifications up to cap and escalates once cap is reached", async () => {
     const runtimeDir = makeTempDir("arbor-orphan-recovery-");
     const projectId = parse(ProjectId)(
@@ -111,6 +156,11 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
     const exe2 = parse(ExecutionId)("exe_00000000-0000-7000-8000-000000000016");
     mkdirSync(join(runtimeDir, verRetryable), { mode: 0o700 });
     mkdirSync(join(runtimeDir, verCapped), { mode: 0o700 });
+    const oldTime = new Date(
+      Date.now() - ORPHAN_VERIFICATION_GRACE_WINDOW_MS - 30_000,
+    );
+    utimesSync(join(runtimeDir, verRetryable), oldTime, oldTime);
+    utimesSync(join(runtimeDir, verCapped), oldTime, oldTime);
 
     const submittedRetries: string[] = [];
     let idCounter = 1;

@@ -5,13 +5,33 @@ import {
 } from "../src/shell-risk-classifier.js";
 
 describe("shell risk classifier", () => {
-  it("allows routine workspace-local builds, tests, and reads under Ask", () => {
+  it("auto-allows strictly read-only shell commands and gates build/test/mutating commands under Ask (Step 15 Q2-A)", () => {
     for (const command of [
       "pwd",
       "ls -la",
+      "cat package.json",
+      "head -n 20 package.json",
+      "tail -n 20 package.json",
+      "wc -l README.md",
+      "rg pattern src/",
+      "grep -n foo src/index.ts",
+      'find src -name "*.ts"',
       "git status --short",
       "git diff --stat",
       "git log -n 5 --oneline",
+      "git branch",
+      "git branch -a",
+      "git branch --show-current",
+      "git branch --list 'feat/*'",
+      "git show HEAD --stat",
+      "git rev-parse HEAD",
+    ]) {
+      const classified = classifyShellCommand(command, { mode: "Ask" });
+      expect(classified.decision, command).toBe("Allow");
+      expect(classified.riskTags, command).toContain("ReadOnly");
+    }
+
+    for (const command of [
       "pnpm test",
       "pnpm build",
       "pnpm typecheck",
@@ -22,9 +42,20 @@ describe("shell risk classifier", () => {
       "pytest -q",
       "vitest run test/foo.test.ts",
       "tsc --noEmit",
+      "git branch new-branch",
+      "git branch -D old-branch",
+      "git branch -m main master",
+      "cat package.json > out.txt",
+      "ls -la >> out.txt",
+      "wc -l < package.json",
+      "cat $(echo package.json)",
+      "ls `pwd`",
+      "find . -delete",
+      "find . -exec rm {} ;",
+      "git status && rm -f tmp.txt",
     ]) {
       const classified = classifyShellCommand(command, { mode: "Ask" });
-      expect(classified.decision, command).toBe("Allow");
+      expect(classified.decision, command).toBe("RequireApproval");
     }
   });
 
@@ -190,14 +221,16 @@ describe("shell risk classifier", () => {
     }
   });
 
-  it("R1.2a: blocks node --test approval bypass when eval/print/preload flags are present", () => {
-    expect(classifyShellCommand("node --test", { mode: "Ask" }).decision).toBe(
-      "Allow",
-    );
-    expect(
-      classifyShellCommand("node --test test/foo.test.js", { mode: "Ask" })
-        .decision,
-    ).toBe("Allow");
+  it("R1.2a: classifies node --test as LocalBuildOrTest requiring approval in Ask and blocks eval/print/preload flags", () => {
+    const plainNodeTest = classifyShellCommand("node --test", { mode: "Ask" });
+    expect(plainNodeTest.decision).toBe("RequireApproval");
+    expect(plainNodeTest.riskTags).toContain("LocalBuildOrTest");
+
+    const fileNodeTest = classifyShellCommand("node --test test/foo.test.js", {
+      mode: "Ask",
+    });
+    expect(fileNodeTest.decision).toBe("RequireApproval");
+    expect(fileNodeTest.riskTags).toContain("LocalBuildOrTest");
 
     for (const command of [
       'node --test -e "console.log(1)"',
@@ -214,10 +247,9 @@ describe("shell risk classifier", () => {
       'node -e "console.log(1)" --test',
       "node --test -",
     ]) {
-      expect(
-        classifyShellCommand(command, { mode: "Ask" }).decision,
-        command,
-      ).toBe("RequireApproval");
+      const classified = classifyShellCommand(command, { mode: "Ask" });
+      expect(classified.decision, command).toBe("RequireApproval");
+      expect(classified.riskTags, command).not.toContain("LocalBuildOrTest");
     }
   });
 });

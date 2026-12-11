@@ -208,7 +208,7 @@ describe("Unified workspace conversation direct execution", () => {
             yield* daemon.daemon.conversationTick;
 
             const sql = yield* SqlClient;
-            // If Ask mode paused for inline ExecutableApproval, approve it and resume the same episode.
+            // Ask mode pauses for inline ExecutableApproval on write, then approves and resumes the same episode.
             const pendingApprovals = yield* sql.unsafe<{
               approval_id: string;
               revision: number;
@@ -216,13 +216,15 @@ describe("Unified workspace conversation direct execution", () => {
               "SELECT approval_id, revision FROM action_approvals WHERE workspace_id = ? AND route_kind = 'Executable' AND state = 'Pending'",
               [ROOT_WS],
             );
-            for (const pending of pendingApprovals) {
+            expect(pendingApprovals).toHaveLength(1);
+            for (const [idx, pending] of pendingApprovals.entries()) {
+              const suffix = String(idx + 1).padStart(4, "0");
               const approveRes = yield* boundary.submission.submit(
                 HUMAN,
                 { _tag: "External", principal: HUMAN },
                 {
                   commandType: "ResolveExecutableApproval",
-                  commandId: `cmd_approve_${pending.approval_id}`,
+                  commandId: `cmd_01950000-0000-7000-8000-00000000d2${suffix.slice(-2)}`,
                   projectId: PROJECT_ID,
                   actor: "user:local",
                   issuedAt: "2026-12-10T00:00:02.000Z",

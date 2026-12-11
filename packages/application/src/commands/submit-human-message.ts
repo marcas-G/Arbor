@@ -180,6 +180,18 @@ export const makeSubmitHumanMessageHandler = (
             );
             if (isDirectChild) {
               humanPrincipal = context.principal;
+            } else if (context._tag === "System") {
+              // Internal System delivery of a child workspace's completion
+              // report into its direct parent's visible conversation stream.
+              const isReportingToDirectParent =
+                yield* dependencies.isDirectChildOf(
+                  envelope.projectId,
+                  targetWorkspaceId,
+                  senderWorkspaceId,
+                );
+              if (isReportingToDirectParent) {
+                humanPrincipal = context.principal;
+              }
             }
           }
         }

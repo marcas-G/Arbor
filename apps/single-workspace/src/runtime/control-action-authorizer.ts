@@ -475,6 +475,18 @@ export const ControlActionAuthorizerLive: Layer.Layer<
         if (mode === "Deny") {
           return { _tag: "Denied" as const, reason: "policy denied action" };
         }
+        if (
+          input.action._tag === "MergeChild" &&
+          effectivePermissionMode === "Bypass"
+        ) {
+          return {
+            _tag: "Authorized" as const,
+            authorityRef:
+              "workspace-permission-mode:bypass:core.control.merge-child",
+            actionDigest,
+            controlBasisDigest,
+          };
+        }
         const grant = snapshot.activeGrants.find(
           (candidate) =>
             permissionGrantMatchesExecution(candidate, {

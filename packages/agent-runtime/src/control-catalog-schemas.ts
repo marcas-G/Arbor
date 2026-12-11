@@ -322,8 +322,18 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
         purpose: { type: "string", minLength: 1 },
         ownedResponsibilities: { type: "array", items: { type: "string" } },
         obligations: { type: "array", items: { type: "string" } },
-        includes: { type: "array", items: { type: "string" } },
-        excludes: { type: "array", items: { type: "string" } },
+        includes: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Clean repository-relative file paths or glob patterns only (e.g. 'packages/auth/**'). Never append parenthetical prose or explanations.",
+        },
+        excludes: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Clean repository-relative file paths or glob patterns excluded from this subsystem. Never append parenthetical prose or explanations.",
+        },
         interfaces: { type: "array", items: { type: "string" } },
       },
     },
@@ -331,6 +341,8 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       type: "object",
       additionalProperties: false,
       required: ["addresses"],
+      description:
+        "Logical repository paths owned by this architectural subsystem. Use _tag: 'FileTree' (Runtime automatically materializes an isolated working tree for every approved child Workspace).",
       properties: {
         addresses: {
           type: "array",
@@ -340,7 +352,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
             additionalProperties: false,
             required: ["_tag", "path"],
             properties: {
-              _tag: { enum: ["FileTree", "GitWorktree"] },
+              _tag: { enum: ["FileTree"] },
               path: { type: "string", minLength: 1 },
             },
           },
@@ -352,7 +364,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       additionalProperties: false,
       required: ["addresses"],
       description:
-        "Optional explicit Parent-to-Child write-ownership delegation. Isolated child workspaces (IsolatedGitWorktree / IsolatedSnapshotCopy) automatically receive write ownership of their isolated working tree (governed by responsibilityScope), so resourceOwnershipDelegation is optional. For non-isolated workspaces, addresses may be canonical subregions within resourceBoundaryDraft and omitted means the Child is formed without write ownership.",
+        "Optional explicit Parent-to-Child write-ownership delegation. Approved child Workspaces automatically receive an isolated working tree and write ownership governed by responsibilityScope, so resourceOwnershipDelegation is normally omitted.",
       properties: {
         addresses: {
           type: "array",
@@ -363,7 +375,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
             additionalProperties: false,
             required: ["_tag", "path"],
             properties: {
-              _tag: { enum: ["FileTree", "GitWorktree"] },
+              _tag: { enum: ["FileTree"] },
               path: { type: "string", minLength: 1, maxLength: 4096 },
             },
           },
@@ -375,7 +387,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       minLength: 1,
       maxLength: 8192,
       description:
-        "Preferred initial directive dispatched directly into the new child Workspace's unified conversation stream after approval (prefer initialPrompt over legacy initialWork).",
+        "Preferred initial directive dispatched directly into the new child Workspace's unified conversation stream after approval. Always prefer initialPrompt over legacy initialWork.",
     },
     initialWork: {
       type: "object",

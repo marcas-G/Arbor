@@ -39,6 +39,7 @@ import {
   WorkWaitStore,
 } from "@arbor/ports";
 import { Context, Effect, Layer, Option } from "effect";
+import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { makeProductionChildBaselineSynchronizer } from "../sandbox/workspace-isolation-materializer.js";
 import {
   type AnyProducerEvidenceRequest,
@@ -88,6 +89,7 @@ import {
   type W2WActionDependencies,
 } from "./control-actions/w2w.js";
 import { escalateHandler } from "./control-actions/w2w-escalate.js";
+import { mergeChildHandler } from "./control-actions/w2w-merge-child.js";
 import {
   type AcceptResultDependencies,
   acceptResultHandler,
@@ -143,6 +145,10 @@ export {
   type W2WActionDependencies,
 } from "./control-actions/w2w.js";
 export { escalateHandler } from "./control-actions/w2w-escalate.js";
+export {
+  type MergeChildActionDependencies,
+  mergeChildHandler,
+} from "./control-actions/w2w-merge-child.js";
 export {
   type AcceptResultDependencies,
   acceptResultHandler,
@@ -212,6 +218,7 @@ export const makeSingleWorkspaceControlActionHandlers = (
     Partial<{
       w2wWaits: W2WActionDependencies["waits"];
       w2wInbox: W2WActionDependencies["inbox"];
+      sql: SqlClient;
       clarificationStore: ClarificationStore;
       clarificationDataDir: string;
       runSubagentExecution: SpawnAgentActionDependencies["runSubagentExecution"];
@@ -231,6 +238,12 @@ export const makeSingleWorkspaceControlActionHandlers = (
     declareDependencyHandler(dependencies),
     produceDeliverableHandler(dependencies),
     escalateHandler(dependencies),
+    mergeChildHandler({
+      workspaces: dependencies.workspaces,
+      tx: dependencies.tx,
+      blobs: dependencies.blobs,
+      sql: dependencies.sql,
+    }),
     askQuestionHandler({
       tx: dependencies.tx,
       inbox: dependencies.inbox as Partial<
@@ -612,6 +625,7 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
         CurrentSandboxAuthoritySnapshotPort,
       );
       const scheduler = yield* Effect.serviceOption(ExecutionScheduler);
+      const sqlOpt = yield* Effect.serviceOption(SqlClient);
       return SingleWorkspaceControlActionHandlers.of(
         makeSingleWorkspaceControlActionHandlers({
           gateway,
@@ -696,6 +710,7 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
           ...(Option.isSome(scheduler) ? { scheduler: scheduler.value } : {}),
           w2wWaits: waits,
           w2wInbox: inbox,
+          ...(Option.isSome(sqlOpt) ? { sql: sqlOpt.value } : {}),
           ...(qualificationProbes.bindingAttention === undefined
             ? {}
             : {

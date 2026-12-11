@@ -25,6 +25,7 @@ import {
   CANCEL_CHILD_WORK_SCHEMA,
   ESCALATE_SCHEMA,
   GUIDE_CHILD_SCHEMA,
+  MERGE_CHILD_SCHEMA,
   REVIEW_DELIVERY_SCHEMA,
 } from "./control-catalog-w2w-schemas.js";
 
@@ -309,6 +310,16 @@ export const controlToolDefinitions =
         schemaJson: CANCEL_CHILD_WORK_SCHEMA,
         version: "1",
         requiredCapability: "agent:cancel-child-work",
+        legacyNames: [],
+      },
+      {
+        stableId: "core.control.merge-child",
+        name: "merge_child",
+        description:
+          "Merge verified changes from an active direct child Workspace's isolated working tree back into this Parent Workspace (enforces scope guard, 3-way conflict staging, and post-merge baseline sync; requires human approval in Ask mode, auto-executes in Bypass mode).",
+        schemaJson: MERGE_CHILD_SCHEMA,
+        version: "1",
+        requiredCapability: "agent:accept-result",
         legacyNames: [],
       },
       {

@@ -448,6 +448,7 @@ export const processConversationProjectsTick = <R = never>(deps: {
   readonly executions: ExecutionRepositoryService;
   readonly gateway: CommandGatewayService;
   readonly clock: ClockService;
+  readonly inbox?: Pick<InboxProjectionStoreService, "markConsumed">;
   readonly responseBodyOf: ReturnType<
     typeof import("../runtime/response-body.js").makeResponseBodyOf
   >;
@@ -500,6 +501,7 @@ export const processConversationProjectsTick = <R = never>(deps: {
             executions: deps.executions,
             clock: deps.clock,
             responseBodyOf: deps.responseBodyOf,
+            ...(deps.inbox === undefined ? {} : { inbox: deps.inbox }),
             breaker: deps.breaker,
             bindingFingerprint: activeFingerprint,
             configurationRevision: activeFingerprint,

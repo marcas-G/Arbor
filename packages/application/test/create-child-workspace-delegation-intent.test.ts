@@ -236,7 +236,7 @@ describe("CreateChildWorkspace delegated activation intent", () => {
   );
 
   it.effect(
-    "preserves declared S3 resourceBoundary instead of replacing it with isolationRoot tree when delegation approval is present",
+    "binds child resourceBoundary to isolationRoot tree path even when delegation approval is present (P0-1)",
     () =>
       Effect.gen(function* () {
         let createdBoundary: unknown;
@@ -284,7 +284,7 @@ describe("CreateChildWorkspace delegated activation intent", () => {
 
         const declaredBoundary = {
           basisResponsibilityRevision: parse(ResponsibilityRevision)(1),
-          addresses: [address],
+          addresses: [{ _tag: "GitWorktree" as const, path: "." }],
         };
         const approval = {
           delegationSourceId:
@@ -344,7 +344,10 @@ describe("CreateChildWorkspace delegated activation intent", () => {
           { session: { id: "create-child-s3-boundary-test" } },
         );
         expect(result.ok).toBe(true);
-        expect(createdBoundary).toEqual(declaredBoundary);
+        expect(createdBoundary).toEqual({
+          basisResponsibilityRevision: parse(ResponsibilityRevision)(1),
+          addresses: [{ _tag: "FileTree", path: expectedTreePath }],
+        });
       }),
   );
 });

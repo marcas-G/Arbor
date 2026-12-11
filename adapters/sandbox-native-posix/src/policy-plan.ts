@@ -42,6 +42,7 @@ import {
   SANDBOX_SSH_KNOWN_HOSTS_PATH,
   validateBrokerExtraSockets,
 } from "./host-mount-socket-guard.js";
+import { resolveHostNodeToolchainMounts } from "./host-toolchain-mounts.js";
 import {
   LINUX_BWRAP_PROVIDER_ID,
   MACOS_SEATBELT_PROVIDER_ID,
@@ -605,6 +606,8 @@ export const buildBwrapPlanWithRuntime = (
   if (hostNodeExecutable !== undefined) {
     argv.push("--ro-bind", hostNodeExecutable, "/arbor/runtime/node");
   }
+  const hostNodeToolchain = resolveHostNodeToolchainMounts();
+  argv.push(...hostNodeToolchain.argvArgs);
   let networkNodeHost: string | undefined;
   const protocol =
     input.networkBroker === undefined
@@ -652,9 +655,13 @@ export const buildBwrapPlanWithRuntime = (
       );
     }
   }
-  const safePath = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+  const safePath = [
+    ...hostNodeToolchain.pathPrefixes,
+    "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+  ].join(":");
   const env: NodeJS.ProcessEnv = {
     ...validated.env,
+    ...hostNodeToolchain.env,
     PATH: safePath,
     HOME: "/tmp",
     TMPDIR: "/tmp",

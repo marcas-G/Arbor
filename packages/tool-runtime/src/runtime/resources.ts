@@ -28,6 +28,31 @@ import {
 import type { makeNoEffectSettlement } from "./no-effect-settlement.js";
 import type { ToolExecutor } from "./types.js";
 
+/**
+ * When a Workspace runs inside an isolated child root (`IsolatedGitWorktree` or
+ * `IsolatedSnapshotCopy`), always bind filesystem tool admission to that
+ * isolated root — including for pre-existing DB rows whose persisted
+ * `resourceBoundary.addresses` still contains `{ _tag: "GitWorktree", path: "." }`.
+ */
+export const effectiveWorkspaceBoundaryAddresses = (
+  workspace: Workspace,
+): ReadonlyArray<ResourceAddress> => {
+  const iso = workspace.isolationRoot;
+  const isolationTreePath =
+    iso?._tag === "IsolatedGitWorktree"
+      ? iso.worktreePath
+      : iso?._tag === "IsolatedSnapshotCopy"
+        ? iso.copyPath
+        : undefined;
+  if (isolationTreePath === undefined || isolationTreePath.length === 0) {
+    return workspace.resourceBoundary.addresses;
+  }
+  const nonFsAddresses = workspace.resourceBoundary.addresses.filter(
+    (addr) => addr._tag !== "FileTree" && addr._tag !== "GitWorktree",
+  );
+  return [{ _tag: "FileTree", path: isolationTreePath }, ...nonFsAddresses];
+};
+
 /** Capture workspace/environment resource identity and return scoped revalidation functions. */
 export const resolveInvocationResources = (
   intent: ToolIntent,
@@ -98,7 +123,7 @@ export const resolveInvocationResources = (
       }
       boundaryWorkspace = workspace.value;
       address = primaryFilesystemAddress(
-        workspace.value.resourceBoundary.addresses,
+        effectiveWorkspaceBoundaryAddresses(workspace.value),
       );
       if (address === undefined) {
         return {
@@ -191,7 +216,7 @@ export const resolveInvocationResources = (
         intent.toolName === "memory_write")
     ) {
       const primary = primaryFilesystemAddress(
-        boundaryWorkspace.resourceBoundary.addresses,
+        effectiveWorkspaceBoundaryAddresses(boundaryWorkspace),
       );
       if (primary !== undefined) {
         address = primary;
@@ -219,8 +244,10 @@ export const resolveInvocationResources = (
           ),
         ),
       );
+    const capturedBoundaryAddresses =
+      effectiveWorkspaceBoundaryAddresses(capturedWorkspace);
     const resolvedBoundary = yield* environment
-      .resolve(context.projectId, capturedWorkspace.resourceBoundary.addresses)
+      .resolve(context.projectId, capturedBoundaryAddresses)
       .pipe(
         Effect.mapError(
           operationalFailure(
@@ -264,8 +291,9 @@ export const resolveInvocationResources = (
           currentWorkspace.value.projectId !== context.projectId ||
           currentWorkspace.value.resourceBoundaryRevision !==
             capturedWorkspace.resourceBoundaryRevision ||
-          JSON.stringify(currentWorkspace.value.resourceBoundary.addresses) !==
-            JSON.stringify(capturedWorkspace.resourceBoundary.addresses)
+          JSON.stringify(
+            effectiveWorkspaceBoundaryAddresses(currentWorkspace.value),
+          ) !== JSON.stringify(capturedBoundaryAddresses)
         ) {
           return yield* Effect.fail(V39_RESOURCE_RESOLUTION_STALE);
         }

@@ -21,6 +21,7 @@ import {
   decodeCancelChildWorkControl,
   decodeEscalateControl,
   decodeGuideChildControl,
+  decodeMergeChildControl,
   decodeReviewDeliveryControl,
 } from "./control-decode-w2w.js";
 import { decodeWaitControl } from "./control-decode-wait.js";
@@ -63,6 +64,7 @@ const CONTROL_TOOL_NAMES = new Map<string, string>([
   ["guide_child", "guide_child"],
   ["review_delivery", "review_delivery"],
   ["cancel_child_work", "cancel_child_work"],
+  ["merge_child", "merge_child"],
   ["escalate", "escalate"],
   ["ask_question", "ask_question"],
   // Existing manifests bind these aliases by version/hash. They are accepted
@@ -138,6 +140,8 @@ export const decodeControlInvocation = (
         return yield* decodeReviewDeliveryControl(invocation, object);
       case "cancel_child_work":
         return yield* decodeCancelChildWorkControl(invocation, object);
+      case "merge_child":
+        return yield* decodeMergeChildControl(invocation, object);
       case "escalate":
         return yield* decodeEscalateControl(invocation, object);
       case "ask_question":

@@ -40,6 +40,10 @@ import {
 } from "@arbor/sandbox-local";
 import { Effect, Option } from "effect";
 import { loadAncestorWorkspaceTreePaths } from "./dependency-overlays.js";
+import {
+  registerActiveVerificationRun,
+  unregisterActiveVerificationRun,
+} from "./verification-runtime-directory.js";
 
 export interface VerificationCommandEnvironmentDependencies {
   readonly transaction: TransactionPortService;
@@ -465,8 +469,12 @@ export const makeVerificationCommandEnvironmentPreparation = (
   const prepare = (executionId: ExecutionId, signal?: AbortSignal) =>
     Effect.suspend(() => {
       const copies: VerificationInputCopy[] = [];
+      let registeredVerificationId: string | undefined;
+      let transferredToPrepared = false;
       return Effect.gen(function* () {
         const before = yield* readCurrent(executionId);
+        registeredVerificationId = String(before.binding.verificationId);
+        registerActiveVerificationRun(registeredVerificationId);
         const sourceIdentities: string[] = [];
         const roots = new Set<string>();
         for (let index = 0; index < before.sources.length; index++) {
@@ -611,6 +619,7 @@ export const makeVerificationCommandEnvironmentPreparation = (
         }
         const ownedCopies = [...copies];
         copies.length = 0;
+        transferredToPrepared = true;
         let disposed = false;
         const prepared: PreparedVerificationCommandEnvironment = {
           ...before,
@@ -655,12 +664,18 @@ export const makeVerificationCommandEnvironmentPreparation = (
           dispose: () =>
             Effect.promise(async () => {
               disposed = true;
-              const settled = await Promise.allSettled(
-                ownedCopies.map((copy) => copy.dispose()),
-              );
-              if (settled.some((result) => result.status === "rejected")) {
-                throw new VerificationCommandEnvironmentError(
-                  "PreparationFailed",
+              try {
+                const settled = await Promise.allSettled(
+                  ownedCopies.map((copy) => copy.dispose()),
+                );
+                if (settled.some((result) => result.status === "rejected")) {
+                  throw new VerificationCommandEnvironmentError(
+                    "PreparationFailed",
+                  );
+                }
+              } finally {
+                unregisterActiveVerificationRun(
+                  String(before.binding.verificationId),
                 );
               }
             }),
@@ -671,13 +686,22 @@ export const makeVerificationCommandEnvironmentPreparation = (
         // failures and interruption between two captured mounts.
         Effect.ensuring(
           Effect.promise(async () => {
-            const settled = await Promise.allSettled(
-              copies.map((copy) => copy.dispose()),
-            );
-            if (settled.some((result) => result.status === "rejected")) {
-              throw new VerificationCommandEnvironmentError(
-                "PreparationFailed",
+            try {
+              const settled = await Promise.allSettled(
+                copies.map((copy) => copy.dispose()),
               );
+              if (settled.some((result) => result.status === "rejected")) {
+                throw new VerificationCommandEnvironmentError(
+                  "PreparationFailed",
+                );
+              }
+            } finally {
+              if (
+                !transferredToPrepared &&
+                registeredVerificationId !== undefined
+              ) {
+                unregisterActiveVerificationRun(registeredVerificationId);
+              }
             }
           }),
         ),

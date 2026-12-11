@@ -499,6 +499,7 @@ export const ProductionDaemonServiceLive = (
               executions,
               gateway,
               clock,
+              inbox,
               responseBodyOf,
               runIfDispatchable,
             });

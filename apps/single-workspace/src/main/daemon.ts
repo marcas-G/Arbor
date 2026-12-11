@@ -9,7 +9,9 @@ import {
   PersistenceHealthProbe,
   ProjectDirectory,
   ProjectResourceProfilePort,
+  ProviderPort,
   SandboxProcessPort,
+  SecretStorePort,
   TransactionPort,
   WorkspaceRepository,
 } from "@arbor/ports";
@@ -30,6 +32,7 @@ import {
   makeDaemonWorkspaceDiffProvider,
 } from "../runtime/work-diff-provider.js";
 import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-terminal-runner.js";
+import { makeWorkspaceVerifyAgentRunner } from "../sandbox/workspace-verify-agent.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { probeV1DeploymentConnection } from "../settings/provider-adapters-v1.js";
 import { defaultArborConfigPath } from "../settings/provider-config.js";
@@ -184,6 +187,8 @@ export const runProductionDaemon = (
       });
       const sandboxProcessPortOpt =
         yield* Effect.serviceOption(SandboxProcessPort);
+      const providerPortOpt = yield* Effect.serviceOption(ProviderPort);
+      const secretStoreOpt = yield* Effect.serviceOption(SecretStorePort);
       const workspacesOpt = yield* Effect.serviceOption(WorkspaceRepository);
       const blobsOpt = yield* Effect.serviceOption(BlobStorePort);
       const mcpToolBridgeOpt =
@@ -196,6 +201,43 @@ export const runProductionDaemon = (
       const environmentService = createEnvironmentRecheckService();
       const workDiffProvider = makeDaemonWorkDiffProvider(sql);
       const workspaceDiffProvider = makeDaemonWorkspaceDiffProvider(sql);
+      const workspaceVerifyAgentRunner = makeWorkspaceVerifyAgentRunner({
+        getProvider: () => {
+          if (config.modelSetup?.configured === false) return null;
+          if (config.providerHotReload !== undefined) {
+            if (config.providerHotReload.isUnconfigured?.() === true) {
+              return null;
+            }
+            const hotProvider = config.providerHotReload.getProviderPort();
+            const selection = config.providerHotReload.getActiveSelection?.();
+            if (hotProvider !== undefined && selection !== undefined) {
+              return {
+                provider: hotProvider,
+                modelRef: selection.modelRef,
+                secretRef: selection.secretRef,
+                secretStore:
+                  config.providerHotReload.getSecretStorePort() ??
+                  (Option.isSome(secretStoreOpt)
+                    ? secretStoreOpt.value
+                    : undefined),
+              };
+            }
+          }
+          if (Option.isSome(providerPortOpt)) {
+            return {
+              provider: providerPortOpt.value,
+              modelRef: "default",
+              secretStore: Option.isSome(secretStoreOpt)
+                ? secretStoreOpt.value
+                : undefined,
+            };
+          }
+          return null;
+        },
+        ...(Option.isSome(sandboxProcessPortOpt)
+          ? { sandboxProcessPort: sandboxProcessPortOpt.value }
+          : {}),
+      });
       const terminalRunnerForWorkspace = Option.isSome(sandboxProcessPortOpt)
         ? makeWorkspaceTerminalRunnerFactory({
             sql,
@@ -248,6 +290,7 @@ export const runProductionDaemon = (
           ...(Option.isSome(sandboxProcessPortOpt)
             ? { sandboxProcessPort: sandboxProcessPortOpt.value }
             : {}),
+          workspaceVerifyAgentRunner,
           verificationRuntimeDirectory:
             resolveVerificationRuntimeDirectory(databaseFile),
           ...(terminalRunnerForWorkspace !== undefined

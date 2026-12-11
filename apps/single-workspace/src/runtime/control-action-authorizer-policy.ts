@@ -25,6 +25,7 @@ export const stableIdOfAction = (action: AgentAction): string =>
     GuideChild: "core.control.guide-child",
     ReviewDelivery: "core.control.review-delivery",
     CancelChildWork: "core.control.cancel-child-work",
+    MergeChild: "core.control.merge-child",
     Escalate: "core.control.escalate",
     AskQuestion: "core.control.ask-question",
   })[action._tag];
@@ -48,6 +49,8 @@ export const targetOfAction = (
     case "GuideChild":
     case "CancelChildWork":
       return action.targetWorkspaceRef;
+    case "MergeChild":
+      return action.childWorkspaceId;
     default:
       return workspaceId;
   }
@@ -85,6 +88,12 @@ export const summaryOfAction = (
         mission: action.mission,
         constraints: action.constraints,
       });
+    case "MergeChild":
+      return JSON.stringify({
+        action: "MergeChild",
+        childWorkspaceId: action.childWorkspaceId,
+        allowOutOfScope: action.allowOutOfScope === true,
+      });
     default:
       return JSON.stringify({ action: action._tag, targetRef });
   }
@@ -98,6 +107,7 @@ export const mutatingControlActionsBlockedInPlan = new Set<AgentAction["_tag"]>(
     "GuideChild",
     "ReviewDelivery",
     "CancelChildWork",
+    "MergeChild",
     "ClaimCompletion",
     "DeclareDependency",
     "ProduceDeliverable",
@@ -147,7 +157,8 @@ export const controlApprovalModeOf = (
     }
   }
   return stableId === "core.control.assign-work" ||
-    stableId === "core.control.spawn-specialist"
+    stableId === "core.control.spawn-specialist" ||
+    stableId === "core.control.merge-child"
     ? "Ask"
     : "AllowWithinGrant";
 };

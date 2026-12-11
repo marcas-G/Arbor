@@ -25,6 +25,7 @@ import {
 } from "@arbor/ports";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import { discoverReadOnlyDependencyOverlays } from "../sandbox/dependency-overlays.js";
 import type { EnvironmentRecheckService } from "../transport/v1-runtime-preview-handlers.js";
 
 const LINUX_BWRAP_PROVIDER = "linux-bwrap" as const;
@@ -203,8 +204,9 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
           deps.sql.unsafe<{
             readonly workspace_id: string;
             readonly parent_workspace_id: string | null;
+            readonly resource_boundary?: string | null;
           }>(
-            `SELECT workspace_id, parent_workspace_id FROM workspaces WHERE project_id = ?`,
+            `SELECT workspace_id, parent_workspace_id, resource_boundary FROM workspaces WHERE project_id = ?`,
             [ws.project_id],
           ),
         ).pipe(
@@ -215,6 +217,9 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
         );
         const parents = new Map(
           parentRows.map((r) => [r.workspace_id, r.parent_workspace_id]),
+        );
+        const boundariesByWs = new Map(
+          parentRows.map((r) => [r.workspace_id, r.resource_boundary ?? null]),
         );
 
         const lineage: string[] = [];
@@ -402,6 +407,23 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
           entryKey: `terminal:${executionId}`,
           inputKind: "HumanInput" as const,
         };
+        const ancestorSourceRoots = lineage
+          .slice(1)
+          .map((id) => {
+            const raw = boundariesByWs.get(id);
+            return raw === undefined || raw === null
+              ? null
+              : extractWorkspaceRoot(raw, ws.root_resource_boundary);
+          })
+          .filter((value): value is string => value !== null);
+        const readOnlyDependencyOverlays =
+          ancestorSourceRoots.length > 0
+            ? discoverReadOnlyDependencyOverlays({
+                mountRef: "workspace",
+                targetMountRoot: canonicalRoot,
+                sourceRoots: ancestorSourceRoots,
+              })
+            : [];
         const request: SandboxProcessRequest = {
           policy: {
             kind: "OsEnforcedProcessPolicyV2",
@@ -409,7 +431,9 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
             episodeBinding,
             sandboxHandleId: handleId,
             policyRevision: 1,
-            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            expiresAt: new Date(
+              Date.now() + Math.max(60_000, timeoutMs + 30_000),
+            ).toISOString(),
             policyDigest,
             admittedMounts: [
               {
@@ -418,6 +442,9 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
                 access,
               },
             ],
+            ...(readOnlyDependencyOverlays.length > 0
+              ? { readOnlyDependencyOverlays }
+              : {}),
             environmentAllowlist: SANDBOX_ENV_ALLOWLIST,
             limits: proof.validatedLimits,
             auditRefs: [`terminal:${workspaceId}`],

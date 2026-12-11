@@ -185,6 +185,11 @@ export type AgentAction =
       readonly retireWorkspace?: boolean;
     }
   | {
+      readonly _tag: "MergeChild";
+      readonly childWorkspaceId: WorkspaceId;
+      readonly allowOutOfScope?: boolean;
+    }
+  | {
       readonly _tag: "Escalate";
       readonly category: W2WEscalationCategory;
       readonly summary: string;

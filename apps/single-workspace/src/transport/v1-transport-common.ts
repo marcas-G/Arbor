@@ -42,7 +42,10 @@ import type {
   WorkspacePreviewGateway,
   WorkspacePreviewLifecycle,
 } from "./v1-runtime-preview-handlers.js";
-import type { WorkspaceVerifyCommandRunner } from "./v1-workspace-merge-verify-handlers.js";
+import type {
+  WorkspaceVerifyAgentRunner,
+  WorkspaceVerifyCommandRunner,
+} from "./v1-workspace-merge-verify-handlers.js";
 
 export interface V1TransportConfig {
   readonly authenticator?: AuthenticatorService | undefined;
@@ -71,6 +74,7 @@ export interface V1TransportConfig {
   readonly workspaceVerifyCommandRunner?:
     | WorkspaceVerifyCommandRunner
     | undefined;
+  readonly workspaceVerifyAgentRunner?: WorkspaceVerifyAgentRunner | undefined;
   readonly workspaceVerifyCache?: Map<string, WorkspaceVerifyRes> | undefined;
   readonly http?: HttpShell | undefined;
   readonly terminalRunner?: SandboxProcessRunner | undefined;

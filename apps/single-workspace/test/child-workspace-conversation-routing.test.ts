@@ -415,7 +415,9 @@ describe("Backend child workspace conversation routing", () => {
               limit: 20,
             });
 
-            // 5. Mark child job Answered and verify deliverChildConversationReports sends idempotent Report to Parent
+            // 5. Mark child job Answered and verify deliverChildConversationReports delivers
+            //    an idempotent [Child Report] conversation turn to Parent (Step 15 Q1-A)
+            //    with strict loop guard preventing re-reporting when parent settles it.
             yield* sql.unsafe(
               "UPDATE conversation_response_jobs SET state = 'Answered', response_body = 'Health endpoint implemented and tested.', updated_at = '2026-12-06T00:00:10.000Z' WHERE message_id = ?",
               [childMsgId],
@@ -428,13 +430,31 @@ describe("Backend child workspace conversation routing", () => {
               [`answered:${childMsgId}`],
               { sql, gateway, clock, principal: HUMAN },
             );
-            const sentMessages = yield* sql.unsafe<{
-              readonly kind: string;
-              readonly sender_workspace_id: string;
-              readonly recipient_workspace_id: string;
+            const parentReportRows = yield* sql.unsafe<{
+              readonly message_id: string;
+              readonly root_workspace_id: string;
+              readonly human_principal: string;
               readonly body_ref: string;
+              readonly job_state: string | null;
             }>(
-              "SELECT kind, sender_workspace_id, recipient_workspace_id, body_ref FROM messages",
+              `SELECT hm.message_id, hm.root_workspace_id, hm.human_principal, hm.body_ref, j.state AS job_state
+                 FROM human_messages hm
+                 LEFT JOIN conversation_response_jobs j ON j.message_id = hm.message_id
+                WHERE hm.root_workspace_id = ? AND hm.human_principal = ?`,
+              [ROOT_WS, `workspace:${CHILD_WS}`],
+            );
+
+            // Loop guard: settling the parent's [Child Report] turn must NEVER re-report.
+            const reportMessageId = parentReportRows[0]?.message_id ?? "";
+            if (reportMessageId.length > 0) {
+              yield* sql.unsafe(
+                "UPDATE conversation_response_jobs SET state = 'Answered', response_body = 'Parent acknowledged report.', updated_at = '2026-12-06T00:00:11.000Z' WHERE message_id = ?",
+                [reportMessageId],
+              );
+            }
+            const loopGuardReports = yield* deliverChildConversationReports(
+              [`answered:${reportMessageId}`],
+              { sql, gateway, clock, principal: HUMAN },
             );
 
             return {
@@ -445,7 +465,8 @@ describe("Backend child workspace conversation routing", () => {
               childFull,
               firstReports,
               secondReports,
-              sentMessages,
+              parentReportRows,
+              loopGuardReports,
             };
           }),
           app,
@@ -477,20 +498,25 @@ describe("Backend child workspace conversation routing", () => {
           fullEntries.find((e) => e.kind === "HumanConversationTurn"),
         ).toMatchObject(expectedTurn);
 
-        // Report delivered once to ROOT_WS (idempotent on replay, human root message skipped)
+        // Report delivered once as a visible Parent conversation turn (idempotent on replay,
+        // human root message skipped, and loop-guarded when parent settles the report turn)
         expect(result.firstReports).toEqual([
           `reported:msg_01950000-0000-7000-8000-00000000c102->${ROOT_WS}`,
         ]);
         expect(result.secondReports).toEqual(result.firstReports);
-        expect(result.sentMessages).toHaveLength(1);
-        expect(result.sentMessages[0]).toMatchObject({
-          kind: "Report",
-          sender_workspace_id: CHILD_WS,
-          recipient_workspace_id: ROOT_WS,
+        expect(result.parentReportRows).toHaveLength(1);
+        expect(result.parentReportRows[0]).toMatchObject({
+          root_workspace_id: ROOT_WS,
+          human_principal: `workspace:${CHILD_WS}`,
+          job_state: "Queued",
         });
-        expect(result.sentMessages[0]?.body_ref).toContain(
+        expect(result.parentReportRows[0]?.body_ref).toMatch(
+          /^\[Child Report\]/,
+        );
+        expect(result.parentReportRows[0]?.body_ref).toContain(
           "Health endpoint implemented and tested.",
         );
+        expect(result.loopGuardReports).toEqual([]);
       }),
     120_000,
   );

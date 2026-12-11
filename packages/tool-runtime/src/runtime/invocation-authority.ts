@@ -332,6 +332,20 @@ export const resolveInvocationAuthority = (
 
     let needsApproval = executor.requiresApproval(intent);
     if (
+      !needsApproval &&
+      Option.isSome(workspacePermissions) &&
+      effectiveMode === "Ask" &&
+      context.independentVerificationTarget === undefined &&
+      (intent.toolName === "write" ||
+        intent.toolName === "edit" ||
+        intent.toolName === "multi_edit" ||
+        intent.toolName === "patch" ||
+        intent.toolName === "delete" ||
+        intent.toolName === "move")
+    ) {
+      needsApproval = true;
+    }
+    if (
       needsApproval &&
       context.executableApproval === undefined &&
       intent.approvalId === null

@@ -326,3 +326,44 @@ export const syncGitWorktreeFromParentAsync = async (input: {
     ]);
   }
 };
+
+/**
+ * After a child `IsolatedGitWorktree`'s changes have been merged into its
+ * parent workspace, snapshot/commit any remaining working-tree changes inside
+ * the isolated child worktree and return its updated HEAD commit SHA so the
+ * child's persisted `isolationRoot.baseCommitSha` advances cleanly and
+ * subsequent `/diff` / `merge-to-parent` calls see 0 unmerged changes.
+ */
+export const advanceGitWorktreeBaselineAsync = async (
+  worktreePath: string,
+): Promise<string | undefined> => {
+  if (!existsSync(worktreePath) || !isGitWorktreeDirectory(worktreePath)) {
+    return undefined;
+  }
+  const statusRes = await runGitAsync(worktreePath, ["status", "--porcelain"]);
+  if (statusRes.ok && statusRes.stdout.trim().length > 0) {
+    const addRes = await runGitAsync(worktreePath, ["add", "-A"]);
+    if (!addRes.ok) return undefined;
+    const commitRes = await runGitAsync(worktreePath, [
+      "-c",
+      "user.name=Arbor Workspace",
+      "-c",
+      "user.email=arbor@localhost",
+      "commit",
+      "--no-verify",
+      "-m",
+      "arbor: sync child baseline after merge to parent",
+    ]);
+    if (!commitRes.ok) {
+      // If commit failed because nothing remained staged, still inspect HEAD.
+      const recheck = await runGitAsync(worktreePath, [
+        "status",
+        "--porcelain",
+      ]);
+      if (!recheck.ok || recheck.stdout.trim().length > 0) {
+        return undefined;
+      }
+    }
+  }
+  return gitRevParseHeadSync(worktreePath);
+};

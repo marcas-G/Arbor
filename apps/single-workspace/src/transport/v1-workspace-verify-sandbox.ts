@@ -21,6 +21,7 @@ import {
   sha256Hex,
 } from "@arbor/ports";
 import { Effect } from "effect";
+import { discoverReadOnlyDependencyOverlays } from "../sandbox/dependency-overlays.js";
 
 const LINUX_BWRAP_PROVIDER = "linux-bwrap" as const;
 
@@ -38,6 +39,7 @@ export type WorkspaceVerifyCommandRunner = (input: {
   readonly copyRootPath: string;
   readonly command: string;
   readonly timeoutMs: number;
+  readonly sourceRoots?: ReadonlyArray<string>;
 }) => Promise<WorkspaceVerifyCommandResult>;
 
 interface ProbedLinuxCapability extends SandboxProviderCapability {
@@ -56,6 +58,7 @@ export const runCommandInSandboxCopy = async (input: {
   readonly copyRootPath: string;
   readonly command: string;
   readonly timeoutMs: number;
+  readonly sourceRoots?: ReadonlyArray<string>;
 }): Promise<WorkspaceVerifyCommandResult> => {
   const capabilities = (await Effect.runPromise(
     input.sandboxProcessPort.capabilities(),
@@ -88,6 +91,14 @@ export const runCommandInSandboxCopy = async (input: {
     };
   }
   const canonicalCopyRoot = realpathSync.native(input.copyRootPath);
+  const readOnlyDependencyOverlays =
+    input.sourceRoots !== undefined && input.sourceRoots.length > 0
+      ? discoverReadOnlyDependencyOverlays({
+          mountRef: "workspace",
+          targetMountRoot: canonicalCopyRoot,
+          sourceRoots: input.sourceRoots,
+        })
+      : [];
   const executionId = parse(ExecutionId)(
     `exe_${newUuid7("ws-verify-cmd", `${input.workspaceId}:${randomUUID()}`)}`,
   );
@@ -138,6 +149,9 @@ export const runCommandInSandboxCopy = async (input: {
           access: "ReadWrite",
         },
       ],
+      ...(readOnlyDependencyOverlays.length > 0
+        ? { readOnlyDependencyOverlays }
+        : {}),
       environmentAllowlist: SANDBOX_ENV_ALLOWLIST,
       limits: proof.validatedLimits,
       auditRefs: [`workspace-verify:${input.workspaceId}`],
