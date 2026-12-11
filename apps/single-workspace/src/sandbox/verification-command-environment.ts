@@ -39,11 +39,11 @@ import {
   type VerificationInputCopy,
 } from "@arbor/sandbox-local";
 import { Effect, Option } from "effect";
-import { loadAncestorWorkspaceTreePaths } from "./dependency-overlays.js";
 import {
   registerActiveVerificationRun,
   unregisterActiveVerificationRun,
-} from "./verification-runtime-directory.js";
+} from "./active-verification-registry.js";
+import { loadAncestorWorkspaceTreePaths } from "./dependency-overlays.js";
 
 export interface VerificationCommandEnvironmentDependencies {
   readonly transaction: TransactionPortService;

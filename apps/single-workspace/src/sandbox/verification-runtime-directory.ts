@@ -7,7 +7,18 @@ import type {
   ToolRuntimeError,
 } from "@arbor/ports";
 import { Cause, Effect, Exit, Result } from "effect";
+import {
+  isActiveInFlightVerificationRun,
+  registerActiveVerificationRun,
+  unregisterActiveVerificationRun,
+} from "./active-verification-registry.js";
 import { VerificationCommandEnvironmentError } from "./verification-command-environment.js";
+
+export {
+  isActiveInFlightVerificationRun,
+  registerActiveVerificationRun,
+  unregisterActiveVerificationRun,
+};
 
 /** Maximum number of automatic startup retries for an orphaned verification
  * before escalating to human Attention (Domain 02 §4.4 / BE-P1-06). */
@@ -20,24 +31,6 @@ export const shouldAutoRetryOrphanedVerification = (
 /** Grace window preventing orphan sweeps from deleting a newly created
  * temporary verification copy before it finishes scanning or registers. */
 export const ORPHAN_VERIFICATION_GRACE_WINDOW_MS = 60_000;
-
-const activeInFlightVerificationIds = new Set<string>();
-
-export const registerActiveVerificationRun = (verificationId: string): void => {
-  if (verificationId.length > 0) {
-    activeInFlightVerificationIds.add(verificationId);
-  }
-};
-
-export const unregisterActiveVerificationRun = (
-  verificationId: string,
-): void => {
-  activeInFlightVerificationIds.delete(verificationId);
-};
-
-export const isActiveInFlightVerificationRun = (
-  verificationId: string,
-): boolean => activeInFlightVerificationIds.has(verificationId);
 
 const isManagedVerificationRunDirName = (name: string): boolean =>
   name.startsWith("ver_") || name.startsWith("verification-");
@@ -69,7 +62,7 @@ export const cleanupOrphanVerificationDirectories = (
     if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
     if (!isManagedVerificationRunDirName(entry.name)) continue;
     if (activeVerificationIds.has(entry.name)) continue;
-    if (activeInFlightVerificationIds.has(entry.name)) continue;
+    if (isActiveInFlightVerificationRun(entry.name)) continue;
     const targetPath = join(runtimeDirectory, entry.name);
     if (graceWindowMs > 0) {
       try {
